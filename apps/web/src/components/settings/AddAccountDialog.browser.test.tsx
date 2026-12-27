@@ -97,7 +97,6 @@ const spareKey = AccountKey.make("claudeAgent:2222222222222222:none");
 const workKey = AccountKey.make(`claudeAgent:3333333333333333:${ORGANIZATION_ID}`);
 const proKey = AccountKey.make("codex:6666666666666666:none");
 const plusKey = AccountKey.make("codex:7777777777777777:none");
-const newPersonalKey = AccountKey.make("claudeAgent:4444444444444444:none");
 const newWorkKey = AccountKey.make(`claudeAgent:5555555555555555:${NEW_ORGANIZATION_ID}`);
 const createdAt = DateTime.makeUnsafe("2026-12-01T10:00:00Z");
 
@@ -313,12 +312,9 @@ function setup(
   const gates = {
     cancel: [] as Array<Promise<void>>,
     prepare: [] as Array<Promise<void>>,
-    readBack: [] as Array<Promise<void>>,
     start: [] as Array<Promise<void>>,
   };
   const prepareFailures: string[] = [];
-  const expired = new Set<string>();
-  const goneOnConfirm = new Set<string>();
   let flowCounter = 0;
   const opened: boolean[] = [];
   const known = (key: string) =>
@@ -365,17 +361,12 @@ function setup(
     },
     "environment-data:accounts.readBack": async (call) => {
       record("readBack", call);
-      await gates.readBack.shift();
       const key = refKey(call.environmentId, call.input.instanceId as string);
-      if (expired.has(key))
-        return failure("unknownInstance", "The provider instance is unavailable.");
       const back = readBacks.get(key);
       return back ? success(back) : failure("notSignedIn", "This login is not signed in.");
     },
     "environment-data:accounts.confirm": async (call) => {
       record("confirm", call);
-      if (goneOnConfirm.has(refKey(call.environmentId, call.input.instanceId as string)))
-        return failure("unknownInstance", "The provider instance is unavailable.");
       const back = readBacks.get(refKey(call.environmentId, call.input.instanceId as string));
       if (!back || back.identity.accountKey !== call.input.accountKey)
         return failure("identityChanged", "The login changed.");
@@ -407,10 +398,6 @@ function setup(
       return back && call.input.resolution === "registerAsNew"
         ? success(entry({ key: back.identity.accountKey }))
         : failure("unknownInstance", "Unknown instance.");
-    },
-    "environment-data:accounts.update": async (call) => {
-      record("update", call);
-      return success(entry({ key: call.input.accountKey as AccountKey }));
     },
     "environment-data:accounts.renamePool": async () => failure("unknownPool", "Unused."),
     "environment-data:provider:auth-start": async (call) => {
@@ -481,10 +468,6 @@ function setup(
       environmentId: EnvironmentId = devboxBiruk,
     ) => readBacks.set(refKey(environmentId, instanceId), back),
     prepareFailures,
-    expire: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) =>
-      expired.add(refKey(environmentId, instanceId)),
-    goneOnConfirm: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) =>
-      goneOnConfirm.add(refKey(environmentId, instanceId)),
     startElsewhere: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) => {
       const key = refKey(environmentId, instanceId);
       flowCounter += 1;
@@ -517,11 +500,6 @@ function setup(
     holdCancel: () => {
       const held = gate();
       gates.cancel.push(held.opened);
-      return held.open;
-    },
-    holdReadBack: () => {
-      const held = gate();
-      gates.readBack.push(held.opened);
       return held.open;
     },
     flowOf: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) =>
@@ -594,110 +572,19 @@ async function expectNothingPrivate() {
   expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
 }
 
-async function toSignIn() {
-  await expect.element(page.getByRole("radio", { name: /^devbox · biruk/ })).toBeChecked();
-  await userEvent.click(button("Next"));
-  await expect.element(button("Open claude.ai")).toBeVisible();
-}
 const instance = "claudeAgent_account_2";
+const workOnMacBook = {
+  kind: "signInElsewhere",
+  accountKey: workKey,
+  environmentId: macBook,
+} as const;
 
-async function toConfirm(
-  harness: ReturnType<typeof setup>,
-  back = readBackFor(instance, newPersonalKey),
-) {
-  harness.setReadBack(instance, back);
-  await toSignIn();
-  await harness.succeed(instance);
-  await userEvent.click(button("Next"));
-  await expect.element(dialog().getByLabelText("Label")).toBeVisible();
-}
+const toSignIn = () => expect.element(button("Open claude.ai")).toBeVisible();
 
 describe("AddAccountDialog", () => {
-  it("walks Claude through sign-in, confirm and other machines, and back", async () => {
-    using harness = setup();
-    harness.setReadBack(instance, readBackFor(instance, newPersonalKey));
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-
-    await expect.element(page.getByRole("radio", { name: "Claude" })).toBeChecked();
-    await expect
-      .element(page.getByRole("radio", { name: /^devbox · work/ }).getByText("Work accounts only"))
-      .toBeVisible();
-    await expectNothingPrivate();
-    const releasePrepare = harness.holdPrepare();
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByText("Starting sign-in on devbox · biruk…")).toBeVisible();
-    expect(harness.calls("prepare")).toEqual([
-      { environmentId: devboxBiruk, input: { provider: "claudeAgent" } },
-    ]);
-    releasePrepare();
-
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    await expect
-      .element(dialog().getByLabelText("Paste the code, or the address the browser ended on"))
-      .toBeVisible();
-    await expect
-      .element(dialog().getByText(`/home/biruk/.t3/accounts/homes/${instance}`))
-      .toBeVisible();
-    expect(harness.calls("start")).toEqual([
-      { environmentId: devboxBiruk, input: { instanceId: instance, callbackMode: "client" } },
-    ]);
-    await expect.element(button("Next")).toBeDisabled();
-    await harness.succeed(instance);
-    await expect.element(dialog().getByText("Signed in on devbox · biruk")).toBeVisible();
-
-    const releaseReadBack = harness.holdReadBack();
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByText("Reading the account…")).toBeVisible();
-    releaseReadBack();
-    await expect.element(dialog().getByText("Claude · Max")).toBeVisible();
-    await expect.element(dialog().getByText("Personal account")).toBeVisible();
-    await expect.element(dialog().getByLabelText("Label")).toHaveValue("Personal 3");
-    await expectNothingPrivate();
-
-    await userEvent.click(button("Add account"));
-    await expect.element(dialog().getByText("added to Personal Claude")).toBeVisible();
-    expect(harness.calls("confirm")).toEqual([
-      {
-        environmentId: devboxBiruk,
-        input: {
-          instanceId: instance,
-          accountKey: newPersonalKey,
-          label: "Personal 3",
-          icon: "house",
-          color: "#d0802b",
-          poolKey: personalClaude,
-          poolOverride: false,
-          boundaryOverride: false,
-        },
-      },
-    ]);
-    await expect.element(dialog().getByText("Personal 3 · Max")).toBeVisible();
-    await expect.element(dialog().getByText("Signed in just now")).toBeVisible();
-    await expect
-      .element(
-        dialog().getByText(
-          "devbox · work and MacBook hold work accounts only, so Personal Claude is not offered there.",
-        ),
-      )
-      .toBeVisible();
-    await expect.element(dialog().getByText("Override")).not.toBeInTheDocument();
-    await expectNothingPrivate();
-
-    await userEvent.click(button("Back"));
-    await expect.element(button("Add account")).toBeVisible();
-    await userEvent.click(button("Back"));
-    await expect.element(dialog().getByText("Signed in on devbox · biruk")).toBeVisible();
-    await userEvent.click(button("Back"));
-    await expect.element(page.getByRole("radio", { name: "Codex" })).toBeVisible();
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByText("Signed in on devbox · biruk")).toBeVisible();
-    expect(harness.calls("prepare")).toHaveLength(1);
-    expect(harness.calls("discard")).toEqual([]);
-  });
-
   it("forwards a pasted localhost address to the machine running the sign-in", async () => {
     using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
     await toSignIn();
 
     const address = "http://localhost/callback?code=abc&state=xyz";
@@ -706,24 +593,27 @@ describe("AddAccountDialog", () => {
       address,
     );
     await expect
-      .element(dialog().getByText("Callback link · finishing sign-in on devbox · biruk"))
+      .element(dialog().getByText("Callback link · finishing sign-in on MacBook"))
       .toBeVisible();
     expect(harness.calls("complete")).toEqual([
       {
-        environmentId: devboxBiruk,
-        input: { instanceId: instance, flowId: harness.flowOf(instance), callbackUrl: address },
+        environmentId: macBook,
+        input: {
+          instanceId: instance,
+          flowId: harness.flowOf(instance, macBook),
+          callbackUrl: address,
+        },
       },
     ]);
-    await harness.succeed(instance);
-    await expect.element(dialog().getByText("Signed in on devbox · biruk")).toBeVisible();
+    await harness.succeed(instance, macBook);
     await expect
-      .element(dialog().getByText("Callback link · finishing sign-in on devbox · biruk"))
+      .element(dialog().getByText("Callback link · finishing sign-in on MacBook"))
       .not.toBeInTheDocument();
   });
 
   it("sends a pasted code only on Continue, without the callback line", async () => {
     using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
     await toSignIn();
 
     await userEvent.fill(
@@ -735,10 +625,10 @@ describe("AddAccountDialog", () => {
     await vi.waitFor(() =>
       expect(harness.calls("complete")).toEqual([
         {
-          environmentId: devboxBiruk,
+          environmentId: macBook,
           input: {
             instanceId: instance,
-            flowId: harness.flowOf(instance),
+            flowId: harness.flowOf(instance, macBook),
             callbackUrl: "abc123#state",
           },
         },
@@ -747,65 +637,15 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByText(/Callback link/)).not.toBeInTheDocument();
   });
 
-  it("keeps a personal account out of Work Claude until Add anyway", async () => {
+  it("discards the sign-in it created once when closed", async () => {
     using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toConfirm(harness);
-
-    await userEvent.click(dialog().getByRole("combobox", { name: "Pool" }));
-    await userEvent.click(page.getByRole("option", { name: "Work Claude" }));
-    await expect.element(button("Add account")).toBeDisabled();
-    await expect.element(dialog().getByText("This is a personal account")).toBeVisible();
-    await expect
-      .element(
-        dialog().getByText(
-          "Work Claude only holds work accounts, so threads never move between work and personal sign-ins.",
-        ),
-      )
-      .toBeVisible();
-    await userEvent.click(button("Use Personal Claude"));
-    await expect.element(button("Add account")).toBeEnabled();
-    await expect.element(dialog().getByText("This is a personal account")).not.toBeInTheDocument();
-
-    await userEvent.click(dialog().getByRole("combobox", { name: "Pool" }));
-    await userEvent.click(page.getByRole("option", { name: "Work Claude" }));
-    await userEvent.click(button("Add to Work Claude anyway…"));
-    await expect
-      .element(
-        dialog().getByText(
-          "Work threads could then move onto this personal account, taking their history with them.",
-        ),
-      )
-      .toBeVisible();
-    await expect.element(button("Add account")).not.toBeInTheDocument();
-    await userEvent.click(button("Add anyway"));
-
-    await expect.element(dialog().getByText("added to Work Claude")).toBeVisible();
-    await expect.element(dialog().getByText("Override")).toBeVisible();
-    expect(harness.calls("confirm").map((call) => call.input)).toEqual([
-      {
-        instanceId: instance,
-        accountKey: newPersonalKey,
-        label: "Personal 3",
-        icon: "house",
-        color: "#d0802b",
-        poolKey: workClaude,
-        poolOverride: true,
-        boundaryOverride: false,
-      },
-    ]);
-    await expectNothingPrivate();
-  });
-
-  it("discards the sign-in it created once when closed at step 2", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
     await toSignIn();
 
     await userEvent.click(dialog().getByRole("button", { name: "Close" }));
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
-        { environmentId: devboxBiruk, input: { instanceId: instance } },
+        { environmentId: macBook, input: { instanceId: instance } },
       ]),
     );
     expect(harness.opened).toEqual([false]);
@@ -813,11 +653,20 @@ describe("AddAccountDialog", () => {
 
   it("shows that the machine is not connected and closes without reaching it", async () => {
     using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toSignIn();
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInAgain",
+          environmentId: macBook,
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          accountKey: workKey,
+        }}
+      />,
+    );
+    await expect.element(button("Open claude.ai")).toBeVisible();
 
-    await harness.disconnect(devboxBiruk);
-    await expect.element(dialog().getByText("devbox · biruk is not connected.")).toBeVisible();
+    await harness.disconnect(macBook);
+    await expect.element(dialog().getByText("MacBook is not connected.")).toBeVisible();
     await userEvent.click(button("Cancel"));
     expect(harness.opened).toEqual([false]);
     expect(harness.calls("discard")).toEqual([]);
@@ -826,11 +675,9 @@ describe("AddAccountDialog", () => {
   it("discards a sign-in whose start finishes after the dialog was closed", async () => {
     using harness = setup();
     const finishPrepare = harness.holdPrepare();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
 
-    await expect.element(page.getByRole("radio", { name: /^devbox · biruk/ })).toBeChecked();
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByText("Starting sign-in on devbox · biruk…")).toBeVisible();
+    await expect.element(dialog().getByText("Starting sign-in…")).toBeVisible();
     await userEvent.click(dialog().getByRole("button", { name: "Close" }));
     expect(harness.opened).toEqual([false]);
     expect(harness.calls("discard")).toEqual([]);
@@ -838,7 +685,7 @@ describe("AddAccountDialog", () => {
     finishPrepare();
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
-        { environmentId: devboxBiruk, input: { instanceId: instance } },
+        { environmentId: macBook, input: { instanceId: instance } },
       ]),
     );
   });
@@ -860,221 +707,69 @@ describe("AddAccountDialog", () => {
     await expect.element(button("Done")).toBeVisible();
   });
 
-  it("says no machine here can add accounts when none lets this session manage providers", async () => {
-    using harness = setup({ manageable: [] });
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-
-    await expect.element(dialog().getByText("No machine here can add accounts.")).toBeVisible();
-    await expect.element(button("Next")).toBeDisabled();
-    await userEvent.click(button("Cancel"));
-    expect(harness.opened).toEqual([false]);
-    expect(harness.calls("prepare")).toEqual([]);
-  });
-
   it("settles a failed start or read-back on its message with Try again", async () => {
     using harness = setup();
-    harness.prepareFailures.push("devbox · biruk could not make the folder.");
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    harness.prepareFailures.push("MacBook could not make the folder.");
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
 
-    await userEvent.click(button("Next"));
-    await expect
-      .element(dialog().getByText("devbox · biruk could not make the folder."))
-      .toBeVisible();
+    await expect.element(dialog().getByText("MacBook could not make the folder.")).toBeVisible();
     await userEvent.click(button("Try again"));
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    expect(harness.calls("prepare")).toHaveLength(2);
-
-    await harness.succeed(instance);
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByText("This login is not signed in.")).toBeVisible();
-    harness.setReadBack(instance, readBackFor(instance, newPersonalKey));
-    await userEvent.click(button("Try again"));
-    await expect.element(dialog().getByLabelText("Label")).toHaveValue("Personal 3");
-    expect(harness.calls("readBack")).toHaveLength(2);
-  });
-
-  it("prepares a fresh sign-in when the machine no longer has the instance being read back", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toSignIn();
-    await harness.succeed(instance);
-    harness.expire(instance);
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByText("The provider instance is unavailable.")).toBeVisible();
-    expect(harness.calls("prepare")).toHaveLength(1);
-
-    harness.setReadBack(
-      "claudeAgent_account_3",
-      readBackFor("claudeAgent_account_3", newPersonalKey),
-    );
-    await userEvent.click(button("Try again"));
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    expect(harness.calls("prepare")).toHaveLength(2);
-    await harness.succeed("claudeAgent_account_3");
-    await userEvent.click(button("Next"));
-    await expect.element(dialog().getByLabelText("Label")).toBeVisible();
-    expect(harness.calls("readBack").map((call) => call.input)).toEqual([
-      { instanceId: instance },
-      { instanceId: "claudeAgent_account_3" },
-    ]);
-  });
-
-  it("prepares a fresh sign-in when Confirm finds the instance gone", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toConfirm(harness);
-
-    harness.goneOnConfirm(instance);
-    await userEvent.click(button("Add account"));
-    await expect.element(dialog().getByText("The provider instance is unavailable.")).toBeVisible();
-    expect(harness.calls("prepare")).toHaveLength(1);
-    await expect.element(dialog().getByLabelText("Label")).not.toBeInTheDocument();
-
-    harness.setReadBack(
-      "claudeAgent_account_3",
-      readBackFor("claudeAgent_account_3", newPersonalKey),
-    );
-    await userEvent.click(button("Try again"));
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    expect(harness.calls("prepare")).toHaveLength(2);
-    expect(harness.calls("confirm")).toHaveLength(1);
-  });
-
-  it("keeps the running sign-in when Back and Next remount Add account's panel", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toSignIn();
-    const flowId = harness.flowOf(instance);
-    expect(flowId).not.toBeNull();
-
-    await userEvent.click(button("Back"));
-    await expect.element(button("Open claude.ai")).not.toBeInTheDocument();
-    await userEvent.click(button("Next"));
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    expect(harness.calls("cancel")).toEqual([]);
-    expect(harness.calls("start")).toHaveLength(1);
-
-    await harness.succeed(instance);
-    await expect.element(button("Next")).toBeEnabled();
-    expect(harness.calls("cancel")).toEqual([]);
-  });
-
-  it("stops saying personal threads never use a work account once it is also put in a personal pool", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toConfirm(
-      harness,
-      readBackFor(instance, newWorkKey, { machineVerdict: "outsideBoundary" }),
-    );
-
-    await userEvent.click(button("Sign in anyway…"));
-    await expect
-      .element(
-        dialog().getByText(
-          "Its login would sit in your personal home folder. Personal threads still never use it.",
-          { exact: true },
-        ),
-      )
-      .toBeVisible();
-    await userEvent.click(dialog().getByRole("combobox", { name: "Pool" }));
-    await userEvent.click(page.getByRole("option", { name: "Personal Claude" }));
-    await userEvent.click(button("Add to Personal Claude anyway…"));
-
-    await expect
-      .element(
-        dialog().getByText("Its login would sit in your personal home folder.", { exact: true }),
-      )
-      .toBeVisible();
-    await expect
-      .element(dialog().getByText(/Personal threads still never use it/))
-      .not.toBeInTheDocument();
-  });
-
-  it("reads the account again and asks for the override when Add account finds the machine now outside the boundary", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toConfirm(harness, readBackFor(instance, newWorkKey));
-    harness.setReadBack(
-      instance,
-      readBackFor(instance, newWorkKey, { machineVerdict: "outsideBoundary" }),
-    );
-
-    await userEvent.click(button("Add account"));
-    await expect
-      .element(dialog().getByText("This machine does not hold that account."))
-      .toBeVisible();
-    await userEvent.click(button("Try again"));
-
-    await expect.element(button("Sign in anyway…")).toBeVisible();
-    await expect.element(button("Add account")).toBeDisabled();
-    expect(harness.calls("readBack")).toHaveLength(2);
-  });
-
-  it("adds a work account on a personal machine only after Sign in anyway, then signs in elsewhere", async () => {
-    using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
-    await toConfirm(
-      harness,
-      readBackFor(instance, newWorkKey, { machineVerdict: "outsideBoundary" }),
-    );
-
-    await expect.element(dialog().getByText("Work org")).toBeVisible();
-    await expect.element(dialog().getByLabelText("Label")).toHaveValue("Work 2");
-    await expect
-      .element(dialog().getByText("devbox · biruk holds personal accounts only"))
-      .toBeVisible();
-    await expect.element(button("Add account")).toBeDisabled();
-    await userEvent.click(button("Sign in anyway…"));
-    await expect
-      .element(
-        dialog().getByText(
-          "Its login would sit in your personal home folder. Personal threads still never use it.",
-        ),
-      )
-      .toBeVisible();
-    await userEvent.click(button("Sign in anyway"));
-    await expect.element(dialog().getByText("added to Work Claude 2")).toBeVisible();
-    expect(harness.calls("confirm").map((call) => call.input.boundaryOverride)).toEqual([true]);
-
-    harness.setReadBack(
-      "claudeAgent_account_2",
-      readBackFor("claudeAgent_account_2", newWorkKey),
-      macBook,
-    );
     await userEvent.click(button("Sign in on MacBook"));
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed("claudeAgent_account_2", macBook);
-    await vi.waitFor(() => expect(harness.calls("confirm")).toHaveLength(2));
-    expect(harness.calls("confirm")[1]).toEqual({
-      environmentId: macBook,
-      input: {
-        instanceId: "claudeAgent_account_2",
-        accountKey: newWorkKey,
-        label: "Work 2",
-        icon: "briefcase",
-        color: "#d0802b",
-        poolKey: AccountPoolKey.make(`claudeAgent:org:${NEW_ORGANIZATION_ID}`),
-        poolOverride: false,
-        boundaryOverride: false,
-      },
-    });
+    expect(harness.calls("prepare")).toHaveLength(2);
 
-    harness.setReadBack(
-      "claudeAgent_account_2",
-      readBackFor("claudeAgent_account_2", workKey),
-      devboxWork,
-    );
+    await harness.succeed(instance, macBook);
+    await expect.element(dialog().getByText("This login is not signed in.")).toBeVisible();
+    harness.setReadBack(instance, readBackFor(instance, workKey), macBook);
+    await userEvent.click(button("Try again"));
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    await harness.succeed(instance, macBook);
+    await expect.element(dialog().getByText("Signed in just now")).toBeVisible();
+    expect(harness.calls("readBack")).toHaveLength(2);
+  });
+
+  it("confirms the same account on another machine, and discards a different one on Done", async () => {
+    using harness = setup();
+    const withoutWorkOnDevbox: AccountFleet = {
+      ...fleet,
+      accounts: fleet.accounts.map((account) =>
+        account.key === workKey ? { ...account, signIns: [] } : account,
+      ),
+    };
+    await using _screen = await render(<Owner mode={workOnMacBook} fleet={withoutWorkOnDevbox} />);
+    harness.setReadBack(instance, readBackFor(instance, workKey), macBook);
+    harness.setReadBack(instance, readBackFor(instance, newWorkKey), devboxWork);
+
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    await harness.succeed(instance, macBook);
+    await expect.element(dialog().getByText("Signed in just now")).toBeVisible();
+    expect(harness.calls("confirm")).toEqual([
+      {
+        environmentId: macBook,
+        input: {
+          instanceId: instance,
+          accountKey: workKey,
+          label: "Work",
+          icon: "briefcase",
+          color: "#c2569a",
+          poolKey: workClaude,
+          poolOverride: false,
+          boundaryOverride: false,
+        },
+      },
+    ]);
+
     await userEvent.click(button("Sign in on devbox · work"));
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed("claudeAgent_account_2", devboxWork);
+    await harness.succeed(instance, devboxWork);
     await expect.element(dialog().getByText("Signed in to a different account")).toBeVisible();
-    expect(harness.calls("confirm")).toHaveLength(2);
+    expect(harness.calls("confirm")).toHaveLength(1);
 
     await expectNothingPrivate();
     await userEvent.click(button("Done"));
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
-        { environmentId: devboxWork, input: { instanceId: "claudeAgent_account_2" } },
+        { environmentId: devboxWork, input: { instanceId: instance } },
       ]),
     );
   });
@@ -1116,7 +811,7 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByText("Signed in just now")).toBeVisible();
   });
 
-  it("starts the sign-in on the machine a canvas drop named, with the override already accepted", async () => {
+  it("starts the sign-in on the machine the caller named, with the override already accepted", async () => {
     using harness = setup();
     await using _screen = await render(
       <Owner
@@ -1142,7 +837,7 @@ describe("AddAccountDialog", () => {
     });
   });
 
-  it("starts nothing on a machine outside the boundary when the drop carried no override", async () => {
+  it("starts nothing on a machine outside the boundary when the caller gave no override", async () => {
     using harness = setup();
     await using _screen = await render(
       <Owner mode={{ kind: "signInElsewhere", accountKey: mainKey, environmentId: macBook }} />,
@@ -1204,17 +899,25 @@ describe("AddAccountDialog", () => {
     using harness = setup();
     // The desktop shell opens links itself, so no reserved browser tab opens during the test.
     using _bridge = stubGlobal("desktopBridge", {});
-    await using _screen = await render(<Owner mode={{ kind: "add", provider: "codex" }} />);
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInElsewhere",
+          accountKey: proKey,
+          environmentId: macBook,
+          boundaryOverride: true,
+        }}
+      />,
+    );
 
-    await userEvent.click(button("Next"));
     await expect.element(dialog().getByText("QX7M-4KD2")).toBeVisible();
     await expect.element(button("Open auth.openai.com/codex/device")).toBeVisible();
     const codexInstance = "codex_account_2";
-    const deviceFlow = harness.flowOf(codexInstance);
+    const deviceFlow = harness.flowOf(codexInstance, macBook);
     await userEvent.click(button("Browser ended on localhost:1455? Paste the address instead"));
     await expect.element(dialog().getByLabelText("Address the browser ended on")).toBeVisible();
     expect(harness.calls("cancel")).toEqual([
-      { environmentId: devboxBiruk, input: { instanceId: codexInstance, flowId: deviceFlow } },
+      { environmentId: macBook, input: { instanceId: codexInstance, flowId: deviceFlow } },
     ]);
     expect(harness.calls("start").map((call) => call.input.callbackMode)).toEqual([
       "client",
@@ -1225,16 +928,16 @@ describe("AddAccountDialog", () => {
   it("restarts a remote Claude sign-in in callback mode to paste the address instead", async () => {
     using harness = setup({ claudeRedirect: "none" });
     using _bridge = stubGlobal("desktopBridge", {});
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
 
     await toSignIn();
     await expect.element(dialog().getByLabelText("Paste the code", { exact: true })).toBeVisible();
-    const codeFlow = harness.flowOf(instance);
+    const codeFlow = harness.flowOf(instance, macBook);
     await userEvent.click(button("Browser ended on localhost? Paste the address instead"));
     await expect.element(dialog().getByLabelText("Address the browser ended on")).toBeVisible();
     await expect.element(dialog().getByText(/copy its address from the address bar/)).toBeVisible();
     expect(harness.calls("cancel")).toEqual([
-      { environmentId: devboxBiruk, input: { instanceId: instance, flowId: codeFlow } },
+      { environmentId: macBook, input: { instanceId: instance, flowId: codeFlow } },
     ]);
     expect(harness.calls("start").map((call) => call.input.callbackMode)).toEqual([
       "client",
@@ -1245,12 +948,12 @@ describe("AddAccountDialog", () => {
   it("offers the paste-address switch and the code label again when a failed paste attempt is retried", async () => {
     using harness = setup({ claudeRedirect: "none" });
     using _bridge = stubGlobal("desktopBridge", {});
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
 
     await toSignIn();
     await userEvent.click(button("Browser ended on localhost? Paste the address instead"));
     await expect.element(dialog().getByLabelText("Address the browser ended on")).toBeVisible();
-    await harness.fail(instance);
+    await harness.fail(instance, macBook);
     await userEvent.click(button("Try again"));
 
     await expect.element(dialog().getByLabelText("Paste the code", { exact: true })).toBeVisible();
@@ -1318,40 +1021,38 @@ describe("AddAccountDialog", () => {
 
   it("gives two machines their own sign-in when both name it claudeAgent_account_2", async () => {
     using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(
+      <Owner mode={{ kind: "signInElsewhere", accountKey: mainKey }} />,
+    );
 
-    await userEvent.click(button("Next"));
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    await userEvent.click(button("Back"));
-    await userEvent.click(page.getByRole("radio", { name: /^devbox · work/ }));
-    await userEvent.click(button("Next"));
-    await expect
-      .element(dialog().getByText("Starting sign-in on devbox · work…"))
-      .not.toBeInTheDocument();
-    await expect.element(button("Open claude.ai")).toBeVisible();
-    expect(harness.calls("start").map((call) => call.environmentId)).toEqual([
-      devboxBiruk,
-      devboxWork,
-    ]);
+    await userEvent.click(button("Sign in there anyway…"));
+    await userEvent.click(button("Sign in on MacBook anyway"));
+    await userEvent.click(button("Sign in on devbox · work anyway"));
+    await vi.waitFor(() =>
+      expect(harness.calls("start").map((call) => call.environmentId)).toEqual([
+        macBook,
+        devboxWork,
+      ]),
+    );
 
     await userEvent.click(dialog().getByRole("button", { name: "Close" }));
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
-        { environmentId: devboxBiruk, input: { instanceId: "claudeAgent_account_2" } },
-        { environmentId: devboxWork, input: { instanceId: "claudeAgent_account_2" } },
+        { environmentId: macBook, input: { instanceId: instance } },
+        { environmentId: devboxWork, input: { instanceId: instance } },
       ]),
     );
   });
 
   it("discards its pending sign-in when it unmounts without Close", async () => {
     using harness = setup();
-    const screen = await render(<Owner mode={{ kind: "add" }} />);
+    const screen = await render(<Owner mode={workOnMacBook} />);
     await toSignIn();
 
     await screen.unmount();
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
-        { environmentId: devboxBiruk, input: { instanceId: instance } },
+        { environmentId: macBook, input: { instanceId: instance } },
       ]),
     );
   });
@@ -1361,7 +1062,7 @@ describe("AddAccountDialog", () => {
     await using screen = await render(null, { router: false });
     await screen.rerender(
       <StrictMode>
-        <Owner mode={{ kind: "add" }} />
+        <Owner mode={workOnMacBook} />
       </StrictMode>,
     );
     await toSignIn();
@@ -1420,7 +1121,7 @@ describe("AddAccountDialog", () => {
 
   it("asks for the code only when the sign-in does not end on a localhost page", async () => {
     using harness = setup({ claudeRedirect: "none" });
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
     await toSignIn();
 
     const field = dialog().getByLabelText("Paste the code", { exact: true });
@@ -1438,7 +1139,7 @@ describe("AddAccountDialog", () => {
 
   it("waits for Continue on a pasted address that carries no code", async () => {
     using harness = setup();
-    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await using _screen = await render(<Owner mode={workOnMacBook} />);
     await toSignIn();
 
     await userEvent.fill(

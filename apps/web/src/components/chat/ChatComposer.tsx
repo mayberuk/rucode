@@ -434,7 +434,8 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
-import type { ComposerAccount } from "./ComposerAccountChip";
+import type { ComposerAccount as LegacyAccount } from "./ComposerAccountChip";
+import type { ComposerAccount } from "./ComposerAccountMenu";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -623,7 +624,7 @@ export interface ChatComposerProps {
   /** The new-thread strip names the permissions, so the controls row hides its chip. */
   permissionsShownInStrip: boolean;
   /** The account chip beside the model picker; null when the thread runs on no pooled account. */
-  account: ComposerAccount | null;
+  account: ComposerAccount | LegacyAccount | null;
 
   promptRef: React.RefObject<string>;
   composerImagesRef: React.RefObject<ComposerImageAttachment[]>;

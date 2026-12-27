@@ -257,6 +257,7 @@ export type ProjectionStoreV2Error = typeof ProjectionStoreV2Error.Type;
 
 export type ProjectionRecoveryKind =
   | "queued-runs"
+  | "account-waits"
   | "runtime"
   | "restart-continuations"
   | "subagent-results"
@@ -1109,6 +1110,9 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  readonly getAccountChoiceTime: (
+    thread: OrchestrationV2AppThread,
+  ) => Effect.Effect<DateTime.Utc | null, ProjectionStoreV2Error>;
   readonly getLimitRecoveryCandidates: (options: {
     readonly threadId?: ThreadId;
     readonly includePendingResumes?: boolean;
@@ -1118,6 +1122,7 @@ export interface ProjectionStoreV2Shape {
     readonly snooze: boolean;
     /** Also returns a failure from the last day that nothing waits on, so another account can take it. */
     readonly crossAccount?: boolean;
+    readonly includePoolRetries?: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
@@ -1919,6 +1924,7 @@ type ShellThreadRow = {
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly active_run_requested_at: string | null;
+  readonly account_wait_json: string | null;
   readonly handoff_blocked: number;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
@@ -2149,6 +2155,9 @@ const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
 const decodeThreadPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+);
+const decodeAccountWait = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.accountWait),
 );
 const decodeRunPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema),
@@ -2540,6 +2549,20 @@ function pendingRuntimeRequestSummary(
   };
 }
 
+function shellAccountFields({
+  accountMode,
+  accountChoice,
+  accountPool,
+  acceptedCrossings,
+}: OrchestrationV2AppThread) {
+  return {
+    ...(accountMode === undefined ? {} : { accountMode }),
+    ...(accountChoice === undefined ? {} : { accountChoice }),
+    ...(accountPool === undefined ? {} : { accountPool }),
+    ...(acceptedCrossings === undefined ? {} : { acceptedCrossings }),
+  };
+}
+
 function shellQuestionFields(thread: OrchestrationV2AppThread) {
   if (thread.openQuestions === undefined && thread.possibleQuestionAt === undefined) return;
   return shellQuestions({
@@ -2626,12 +2649,17 @@ export function threadShellFromProjection(
   // RuCode's own idle compactions stay out of the shell unless they fail, so thread lists,
   // notifications and the relay keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
-  const latestRun =
-    usageLimitRunPresentedAsLatest(
-      runs,
-      projection.turnItems,
-      providerSession?.lastError ?? null,
-    ) ?? latestUnheldRun(runs);
+  const accountWait = runs
+    .filter((run) => run.status === "queued" && run.accountWait)
+    .sort(
+      (a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal),
+    )[0]?.accountWait;
+  const limited = usageLimitRunPresentedAsLatest(
+    runs,
+    projection.turnItems,
+    providerSession?.lastError ?? null,
+  );
+  const latestRun = limited ?? latestUnheldRun(runs);
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)
@@ -2854,9 +2882,8 @@ export function threadShellFromProjection(
     ...(projection.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
-    ...(projection.thread.accountMode === undefined
-      ? {}
-      : { accountMode: projection.thread.accountMode }),
+    ...shellAccountFields(projection.thread),
+    ...(accountWait && { accountWait }),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -3040,6 +3067,7 @@ type ShellThreadState = {
   readonly latestRunQuiet: boolean;
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
+  readonly accountWait: OrchestrationV2ThreadShell["accountWait"];
   readonly handoffBlocked: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
   readonly activityRunStartedAt: DateTime.Utc | null;
@@ -3188,9 +3216,8 @@ function shellFromState(input: {
     ...(input.state.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
-    ...(input.state.thread.accountMode === undefined
-      ? {}
-      : { accountMode: input.state.thread.accountMode }),
+    ...shellAccountFields(input.state.thread),
+    ...(input.state.accountWait && { accountWait: input.state.accountWait }),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
@@ -7531,12 +7558,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ), 0)`;
     };
 
+    const getAccountChoiceTime = Effect.fn("ProjectionStore.getAccountChoiceTime")(
+      function* (thread: OrchestrationV2AppThread) {
+        if (thread.accountChoice?._tag !== "picked") return null;
+        // Thread touches change updatedAt. Only an accepted choice can renew a pick after removal.
+        const [choice] = yield* sql<{ accepted_at: string }>`
+          SELECT accepted_at FROM orchestration_command_receipts
+          WHERE aggregate_kind = 'thread' AND aggregate_id = ${thread.id}
+            AND status = 'accepted' AND command_type = 'thread.account-choice.set'
+          ORDER BY result_sequence DESC LIMIT 1
+        `;
+        return choice ? DateTime.makeUnsafe(choice.accepted_at) : thread.createdAt;
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         // Ends with refusedContinuationRetryAt's last backoff step.
         const waitsOnLimit = sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))`;
+        // The first retry after conversion can be the turn that assigns the thread's pool.
         const crossAccountRetry = sql`(
-          ${booleanInt(options.crossAccount === true)}
+          ${booleanInt(options.crossAccount === true || options.includePoolRetries === true)}
           AND julianday(COALESCE(r.completed_at, r.requested_at)) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
         )`;
         const rows = yield* sql<{
@@ -7618,6 +7661,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
                 : sql`(${waitsOnLimit} OR ${crossAccountRetry})
             AND t.archived_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs pending
+              WHERE pending.thread_id = t.thread_id AND pending.status = 'queued'
+                AND json_extract(pending.payload_json, '$.usageLimitContinuationOfRunId') = r.run_id
+            )
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND (
               (
@@ -7787,10 +7835,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         // The outer IN deduplicates candidates before ordering threads for recovery.
         const candidates = (() => {
           switch (kind) {
+            case "account-waits":
             case "queued-runs":
               return sql`
                 SELECT thread_id FROM (${recoveryRuns}) AS queued
                 WHERE status = 'queued'
+                  ${
+                    kind === "account-waits"
+                      ? sql`AND CASE WHEN json_valid(payload_json)
+                    THEN json_extract(payload_json, '$.accountWait') IS NOT NULL
+                    ELSE 0 END`
+                      : sql``
+                  }
                   AND NOT EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_runs AS active
                     WHERE active.thread_id = queued.thread_id
@@ -7912,6 +7968,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 -- A held queue already went through recovery.
                 WHERE status <> 'queued' OR CASE WHEN json_valid(payload_json)
                   THEN json_extract(payload_json, '$.queueHeld') IS NOT 1
+                    AND json_extract(payload_json, '$.accountWait') IS NULL
                   ELSE 1 END
                 UNION ALL
                 SELECT thread_id FROM orchestration_v2_projection_runtime_requests
@@ -7997,7 +8054,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND thread_id IN (${candidates})
             ${projects?.include === undefined ? sql`` : sql`AND project_id IN (SELECT value FROM json_each(${encodeIdList(projects.include)}))`}
             ${projects?.exclude === undefined ? sql`` : sql`AND project_id NOT IN (SELECT value FROM json_each(${encodeIdList(projects.exclude)}))`}
-            ${kind === "queued-runs" ? sql`AND archived_at IS NULL` : sql``}
+            ${kind === "queued-runs" || kind === "account-waits" ? sql`AND archived_at IS NULL` : sql``}
           ORDER BY updated_at ASC, thread_id ASC
         `;
         return rows.map((row) => ThreadId.make(row.thread_id));
@@ -13271,6 +13328,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               active.requested_at AS active_run_requested_at,
+              (
+                SELECT json_extract(q.payload_json, '$.accountWait')
+                FROM orchestration_v2_projection_runs q
+                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                WHERE q.thread_id = t.thread_id AND q.status = 'queued'
+                  AND json_extract(q.payload_json, '$.accountWait') IS NOT NULL
+                ORDER BY coalesce(json_extract(q.payload_json, '$.queuePosition'), q.ordinal), q.ordinal LIMIT 1
+              ) AS account_wait_json,
               -- Mirrors ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES over every run, held ones too.
               EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs r
@@ -13436,6 +13501,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 candidate.ordinal DESC, candidate.run_id DESC
               LIMIT 1
             ) AND blocked.status = 'failed'
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs waiting
+                WHERE waiting.thread_id = t.thread_id AND waiting.status = 'queued'
+                  AND json_extract(waiting.payload_json, '$.accountWait') IS NOT NULL
+                  AND json_extract(waiting.payload_json, '$.usageLimitContinuationOfRunId') = blocked.run_id
+              )
             WHERE t.deleted_at IS NULL${
               listedOnly
                 ? sql` AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
@@ -14206,6 +14277,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : { id: RunId.make(row.active_run_id), status: "running" },
             turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
           }),
+          accountWait:
+            row.account_wait_json === null
+              ? undefined
+              : yield* decodeAccountWait(row.account_wait_json),
           handoffBlocked: row.handoff_blocked === 1,
           ...shellActivity(row),
           ...threadErrorSummary(
@@ -14346,7 +14421,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id = fork.sourceId;
           }
         }
-        shells.push(shellFromState({ state, visibleItemCount }));
+        const accountChoiceAt = yield* getAccountChoiceTime(state.thread);
+        shells.push({
+          ...shellFromState({ state, visibleItemCount }),
+          ...(accountChoiceAt && { accountChoiceAt }),
+        });
       }
       return shells;
     });
@@ -15250,6 +15329,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRuntimeRequest: readOnReader(getRuntimeRequest),
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
+      getAccountChoiceTime: readOnReader(getAccountChoiceTime),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),

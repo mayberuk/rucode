@@ -373,7 +373,7 @@ const poolKey = AccountPoolKey.make("codex:personal");
 const clockOf = (value: DateTime.Utc) => DateTime.formatIso(value).slice(11, 16);
 
 const LABELS: Record<string, string> = { [codexMain]: "Main", [codexSpare]: "Spare" };
-const nameOf: AccountNameOf = (key) => LABELS[key] ?? "?";
+const nameOf: AccountNameOf = (key) => (key && LABELS[key]) ?? "?";
 
 function option(
   accountKey: AccountKey,

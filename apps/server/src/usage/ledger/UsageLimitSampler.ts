@@ -69,6 +69,7 @@ const make = Effect.gen(function* () {
           fresh.set(key, {
             accountKey,
             windowId: window.id,
+            ...(window.modelIds || window.providerIds ? {} : { kind: window.kind }),
             observedAt,
             usedPercent: window.usedPercent,
             resetsAt,

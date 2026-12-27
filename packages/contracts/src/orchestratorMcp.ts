@@ -40,6 +40,7 @@ import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   ThreadGroup,
+  ThreadHandoffAccount,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -126,7 +127,17 @@ export const OrchestratorMcpModelSelection = Schema.Any.check(
   Schema.makeFilter(() => true, { toJsonSchema: () => OrchestratorMcpModelSelectionJsonSchema }),
 ).pipe(Schema.decodeTo(ModelSelection, SchemaTransformation.passthrough({ strict: false })));
 
+export const orchestratorMcpAccountFields = {
+  account: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Account name or id to start on until its keep amount.",
+  }),
+  pool: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Name or id of the pool to follow.",
+  }),
+};
+
 export const OrchestratorMcpTarget = Schema.Struct({
+  ...orchestratorMcpAccountFields,
   providerInstanceId: Schema.optional(
     ProviderInstanceId.annotate({
       description: "Provider instance id from `orchestrator_capabilities`.",
@@ -393,6 +404,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   usage: Schema.optional(OrchestratorMcpDelegatedTaskUsage),
   failure: Schema.optional(Schema.NullOr(OrchestratorMcpDelegatedTaskFailure)),
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
+  accountNotice: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -450,6 +462,7 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   creationSource: OrchestrationV2CreationSource,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
+  accountNotice: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 
@@ -968,6 +981,7 @@ export type OrchestratorMcpImportedMessage = typeof OrchestratorMcpImportedMessa
 export const MAX_HANDOFF_SUBAGENT_BRANCHES = 500;
 
 export const OrchestratorMcpThreadImportInput = Schema.Struct({
+  account: Schema.optionalKey(ThreadHandoffAccount),
   group: Schema.optional(ThreadGroup),
   /** Where the conversation comes from; with `handoffId`, this names the import. */
   source: Schema.Struct({
@@ -1068,6 +1082,7 @@ export const OrchestratorMcpThreadHandoffResult = Schema.Struct({
 export type OrchestratorMcpThreadHandoffResult = typeof OrchestratorMcpThreadHandoffResult.Type;
 
 export const OrchestratorMcpThreadFreshHandoffInput = Schema.Struct({
+  ...orchestratorMcpAccountFields,
   file: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)).annotate({
     description:
       "Path of the handoff file you wrote: absolute, or relative to the thread's checkout.",
@@ -1476,6 +1491,7 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "task_not_found",
       "task_not_cancellable",
       "thread_not_found",
+      "handoff_not_imported",
       "run_not_found",
       "thread_not_sendable",
       "thread_not_interruptible",

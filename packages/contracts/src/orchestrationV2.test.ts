@@ -30,6 +30,8 @@ import {
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
   OrchestrationV2RpcSchemas,
+  OrchestrationV2RunJson,
+  OrchestrationV2ThreadLaunchInput,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadShell,
@@ -54,6 +56,9 @@ const encodeOrchestrationV2ProviderThreadJson = Schema.encodeSync(
   OrchestrationV2ProviderThreadJson,
 );
 const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(OrchestrationV2ProviderThread);
+const encodeAppThreadJson = Schema.encodeSync(OrchestrationV2AppThreadJson);
+const decodeRunJson = Schema.decodeUnknownSync(OrchestrationV2RunJson);
+const encodeRunJson = Schema.encodeSync(OrchestrationV2RunJson);
 const decodeThreadShellJson = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
 const encodeThreadShellJson = Schema.encodeSync(OrchestrationV2ThreadShellJson);
 const encodeThreadHistoryPage = Schema.encodeSync(
@@ -103,6 +108,20 @@ describe("orchestration V2 contracts", () => {
       },
       { name: "an automatic account mode", fields: { accountMode: { _tag: "automatic" } } },
       { name: "a pinned account mode", fields: { accountMode: pinned } },
+      {
+        name: "a pick and its crossing",
+        fields: {
+          choice: { _tag: "picked", accountKey: "account:spare" },
+          poolId: "pool:personal",
+          crossings: [
+            {
+              target: { _tag: "account", accountKey: "account:spare" },
+              fromOwner: "personal",
+              toOwner: "org:work",
+            },
+          ],
+        },
+      },
     ])("keeps $name in the command on decode and encode", ({ fields }) => {
       const command = { ...create, ...fields };
       expect(decode(command)).toStrictEqual(command);
@@ -147,6 +166,44 @@ describe("orchestration V2 contracts", () => {
     const codec = Schema.toCodecJson(OrchestrationV2Command);
     const decode = Schema.decodeUnknownSync(codec);
     const encode = Schema.encodeSync(codec);
+    const picked = { _tag: "picked", accountKey: "account:spare" };
+    const crossing = {
+      target: { _tag: "account", accountKey: "account:spare" },
+      fromOwner: "personal",
+      toOwner: "org:work",
+    };
+    it.each([
+      { choice: picked, poolId: "pool:a", crossings: [crossing] },
+      { poolId: "pool:b" },
+      { choice: { _tag: "automatic" }, createdBy: "agent" },
+    ])("round-trips an account choice %j", (fields) => {
+      const command = {
+        type: "thread.account-choice.set",
+        commandId: "choice-1",
+        threadId: "thread-1",
+        ...fields,
+      };
+      expect(encode(decode(command))).toStrictEqual(command);
+    });
+
+    it("retains a named login when decoding a delegation", () => {
+      const command = {
+        type: "delegated_task.request",
+        commandId: "delegate",
+        parentThreadId: "parent",
+        parentRunId: "run",
+        parentNodeId: "node",
+        task: "Research",
+        modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+        accountChoice: picked,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      };
+      expect(encode(decode(command))).toStrictEqual(command);
+    });
+
     const setMode = {
       type: "thread.account-mode.set",
       commandId: "account-mode-1",
@@ -779,6 +836,76 @@ describe("thread contracts", () => {
     visibleItemCount: 0,
   };
 
+  const crossing = {
+    target: { _tag: "account", accountKey: "other" },
+    fromOwner: "personal",
+    toOwner: "org:office",
+  };
+  const at = "2026-12-22T18:00:00.000Z";
+  const accountWait = {
+    reason: "pinnedLimit",
+    accountKey: "other",
+    until: at,
+    canSpendKept: false,
+  };
+  const choices = {
+    accountChoice: { _tag: "returnAtReset", accountKey: "other", at },
+    accountPool: { poolId: "pool", from: "account" },
+    acceptedCrossings: [{ ...crossing, at }],
+  };
+
+  it("launches with an optional pick, opaque pool and owner answer", () => {
+    const input = {
+      commandId: "launch",
+      projectId: thread.projectId,
+      title: thread.title,
+      modelSelection: thread.modelSelection,
+      runtimeMode: thread.runtimeMode,
+      interactionMode: thread.interactionMode,
+      workspaceStrategy: { type: "root" },
+      choice: { _tag: "picked", accountKey: "other" },
+      poolId: "pool",
+      crossings: [crossing],
+    };
+    const codec = Schema.toCodecJson(OrchestrationV2ThreadLaunchInput);
+    expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(input))).toStrictEqual(input);
+  });
+
+  it("stores the choice and acceptance dates on the thread and the wait on its shell", () => {
+    const decode = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
+    const saved = decode({ ...thread, ...choices });
+    const storedShell = decodeThreadShellJson({ ...shell, ...choices, accountWait });
+    expect(DateTime.formatIso(saved.acceptedCrossings![0]!.at)).toBe(at);
+    expect(DateTime.formatIso(storedShell.accountWait!.until!)).toBe(at);
+    expect(encodeAppThreadJson(saved)).toMatchObject(choices);
+    expect(encodeThreadShellJson(storedShell)).toMatchObject({ ...choices, accountWait });
+    const old = decode(thread);
+    for (const key of Object.keys(choices)) expect(old).not.toHaveProperty(key);
+  });
+
+  it.each([{}, { accountWait }])("round-trips a queued run with %j", (fields) => {
+    const run = {
+      id: "run",
+      threadId: thread.id,
+      ordinal: 1,
+      providerInstanceId: "codex",
+      modelSelection: thread.modelSelection,
+      providerThreadId: null,
+      userMessageId: "msg",
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: "queued",
+      requestedAt: thread.createdAt,
+      startedAt: null,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+      ...fields,
+    };
+    const decoded = decodeRunJson(run);
+    expect(encodeRunJson(decoded)).toStrictEqual(run);
+  });
+
   it("round-trips an app thread with two open questions and decodes older threads", () => {
     const decodeJson = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
     const decodeRuntime = Schema.decodeUnknownSync(OrchestrationV2AppThread);
@@ -903,6 +1030,8 @@ describe("thread contracts", () => {
 
     it("decodes an older shell with optional fields absent", () => {
       const decoded = decode(input);
+      for (const key of [...Object.keys(choices), "accountWait"])
+        expect(decoded).not.toHaveProperty(key);
       expect(decoded).not.toHaveProperty("handedOffFrom");
       expect(decoded).not.toHaveProperty("handedOffTo");
       expect(decoded).not.toHaveProperty("openQuestions");

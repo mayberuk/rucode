@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import { AGENT_SESSION_MARKER } from "@t3tools/provider-core/server/instanceEnvironment";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -368,6 +369,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const binary = effectiveConfig.binaryPath || "codex";
       const userEnv: NodeJS.ProcessEnv = {
         ...codexAppServerEnvironment(effectiveEnvironment),
+        [AGENT_SESSION_MARKER]: "1",
         ...(effectiveConfig.homePath
           ? {
               CODEX_HOME: expandHomePath(

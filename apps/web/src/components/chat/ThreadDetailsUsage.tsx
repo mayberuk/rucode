@@ -10,7 +10,9 @@ import {
   type UsageSummary,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { signInsOutsideScope, startedThreadPool } from "@t3tools/shared/accountPools";
 import {
   collectProviderUsageLimits,
   type LimitPace,
@@ -26,6 +28,7 @@ import { makeWindow } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { groupBy } from "effect/Array";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
@@ -35,6 +38,10 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { accountPools } from "../../state/accountPools";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { useAccountFleetWithReadings } from "../../state/accountSwitching";
+import { useQuietThreadShell } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -45,7 +52,8 @@ import { cn } from "../../lib/utils";
 import { useThreadInitiative } from "../../pluginCards/live/liveAtoms";
 import { useEnvironment } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatAccountTime, formatUpcomingTimestamp } from "../../timestampFormat";
+import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -66,6 +74,7 @@ import {
   poolSources,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
+  threadDetailsAccount,
   usageEstimateSplit,
   type UsageEstimateSegment,
   type UsageWindowSplit,
@@ -143,11 +152,13 @@ function threadUsageAccount(
 function UsageMeterTrack({
   row,
   stale,
+  showUsed,
   compact = false,
   segments,
 }: {
   readonly row: UsageMeterWindow;
   readonly stale: boolean;
+  readonly showUsed: boolean;
   readonly compact?: boolean;
   readonly segments?: readonly UsageEstimateSegment[] | undefined;
 }) {
@@ -156,7 +167,9 @@ function UsageMeterTrack({
   // Flex factors that sum below one leave part of the used fill empty.
   const segmentDivisor = segmentPercent > 0 && segmentPercent < 1 ? segmentPercent : 1;
   const tick =
-    row.elapsedPercent === null ? null : `clamp(3px, ${row.elapsedPercent}%, calc(100% - 3px))`;
+    row.elapsedPercent === null
+      ? null
+      : `clamp(3px, ${usageLimitDisplayPercent(100 - row.elapsedPercent, showUsed)}%, calc(100% - 3px))`;
   const left = `calc(${tick} - 2.5px)`;
   const right = `calc(${tick} + 2.5px)`;
   const gap =
@@ -179,7 +192,7 @@ function UsageMeterTrack({
         <span
           className={cn(
             segments
-              ? "flex h-full gap-px overflow-hidden rounded-full"
+              ? cn("flex h-full gap-px overflow-hidden rounded-full", !showUsed && "ml-auto")
               : [
                   "block h-full rounded-full transition-[width] duration-150 ease-out motion-reduce:transition-none",
                   stale
@@ -192,7 +205,10 @@ function UsageMeterTrack({
                 ],
           )}
           data-testid="usage-meter-fill"
-          style={{ width: `${row.usedPercent}%` }}
+          style={{
+            // The split divides what was used, so it covers that end of the bar in either mode.
+            width: `${segments ? row.usedPercent : usageLimitDisplayPercent(100 - row.usedPercent, showUsed)}%`,
+          }}
         >
           {segments?.map(({ kind, percent }) => (
             <span
@@ -306,8 +322,17 @@ export function ThreadDetailsThreadUsageMeter({
   readonly threadId: ThreadId;
   readonly cwd: string | null;
 }) {
-  return (
-    <ThreadDetailsUsageMeter {...props} providers={useProvidersForCwd(props.environmentId, cwd)} />
+  const providers = useProvidersForCwd(props.environmentId, cwd);
+  const details = useThreadDetailsAccount({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    providerInstanceId: props.providerInstanceId,
+    providers,
+    model: props.model,
+    now: Date.parse(`${useNowMinute()}:00Z`),
+  });
+  return details?.account === null ? null : (
+    <ThreadDetailsUsageMeter {...props} providers={providers} />
   );
 }
 
@@ -352,6 +377,7 @@ function UsageMeter({
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const environment = useEnvironment(environmentId);
   const environmentLabel = environment?.label ?? gt`Unknown environment`;
   const environmentConnected = environment?.connection.phase === "connected";
@@ -451,24 +477,26 @@ function UsageMeter({
           ? gt`${plural({ count }, { one: part`${{ count }} hour`, other: part`${{ count }} hours` })}`
           : gt`${plural({ count }, { one: part`${{ count }} day`, other: part`${{ count }} days` })}`;
     const label = length === null ? row.window.label : `${row.window.label} · ${length}`;
-    const used = gt`${{ used: row.usedPercent }}% used`;
+    const amount = showUsed
+      ? gt`${{ used: row.usedPercent }}% used`
+      : gt`${{ left: 100 - row.usedPercent }}% left`;
     const pace = row.pace === null ? null : paceLabels[row.pace];
-    return { row, shortLabel, label, used, pace, reset, resetHint };
+    return { row, shortLabel, label, amount, pace, reset, resetHint };
   });
   const header = rows.filter(({ row }) => model.header.includes(row));
   const accessibleName = [
     title,
     accountLabel,
     notice === null ? staleNotice : unavailable,
-    ...header.map(({ label, used, pace, reset }) =>
-      [label, used, pace ?? gt`Pace unavailable`, reset ?? gt`Reset time unavailable`].join(", "),
+    ...header.map(({ label, amount, pace, reset }) =>
+      [label, amount, pace ?? gt`Pace unavailable`, reset ?? gt`Reset time unavailable`].join(", "),
     ),
   ]
     .filter(Boolean)
     .join(". ");
 
   return (
-    <div className="px-1.5 pt-0.5 pb-1">
+    <div className="flex flex-col items-start px-1.5 pt-0.5 pb-1">
       <Popover
         handle={handle}
         onOpenChange={(open) => {
@@ -496,7 +524,7 @@ function UsageMeter({
           id={triggerId}
           handle={handle}
           openOnHover
-          render={<Button size="xs" variant="ghost" />}
+          render={<Button size="xs-multiline" variant="ghost" />}
           aria-label={accessibleName}
           onFocus={(event) => {
             if (
@@ -511,14 +539,15 @@ function UsageMeter({
           {header.length === 0 ? (
             <span className="text-muted-foreground">{notice === null ? title : unavailable}</span>
           ) : (
-            <span className="flex items-center gap-3 tabular-nums">
-              {header.map(({ row, shortLabel, resetHint }) => (
-                <span key={row.window.id} className="inline-flex items-center gap-1.25">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-3 tabular-nums">
+              {header.map(({ row, shortLabel, amount, resetHint }) => (
+                <span
+                  key={row.window.id}
+                  className="inline-flex items-center gap-1.25 whitespace-nowrap"
+                >
                   <span className="max-w-16 truncate text-muted-foreground">{shortLabel}</span>
-                  <UsageMeterTrack row={row} stale={stale} compact />
-                  <span className={meterPercentClass(row, stale)}>
-                    {gt`${{ used: row.usedPercent }}%`}
-                  </span>
+                  <UsageMeterTrack row={row} stale={stale} showUsed={showUsed} compact />
+                  <span className={meterPercentClass(row, stale)}>{amount}</span>
                   {resetHint ? <span className="text-muted-foreground">{resetHint}</span> : null}
                 </span>
               ))}
@@ -543,7 +572,7 @@ function UsageMeter({
             </div>
             {notice === null ? (
               <>
-                {rows.map(({ row, label, used, pace, reset }) => {
+                {rows.map(({ row, label, amount, pace, reset }) => {
                   const split = estimate?.splits.get(row.window.id);
                   return (
                     <div
@@ -556,16 +585,17 @@ function UsageMeter({
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-muted-foreground">{label}</span>
                         <span className={cn("shrink-0", meterPercentClass(row, stale))}>
-                          {used}
+                          {amount}
                         </span>
                       </div>
                       <UsageMeterTrack
                         row={row}
                         stale={stale}
+                        showUsed={showUsed}
                         segments={split?.segments ?? undefined}
                       />
                       <div className="flex flex-wrap items-center justify-between gap-x-2 text-muted-foreground tabular-nums">
-                        {!stale && row.tone !== null ? (
+                        {showUsed && !stale && row.tone !== null ? (
                           <span>{gt`${{ left: 100 - row.usedPercent }}% left`}</span>
                         ) : row.pace !== null ? (
                           <span className="inline-flex items-center gap-1.5">
@@ -608,15 +638,157 @@ function openUsageLimits() {
   saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "accounts" });
 }
 
+/** The thread's account and pool; null before pools and for a provider without them. */
+function useThreadDetailsAccount({
+  environmentId,
+  threadId,
+  providerInstanceId,
+  providers,
+  model,
+  now,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId | undefined;
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly providers: readonly ServerProvider[];
+  readonly model: string | null;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  const book = useAtomValue(accountPools.fleetAtom, (sync) =>
+    environmentPoolBook(sync, environmentId),
+  );
+  const thread = useQuietThreadShell(threadId === undefined ? null : { environmentId, threadId });
+  const machine = useEnvironment(environmentId);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const { fleet, readings } = useAccountFleetWithReadings();
+  if (book === null || thread === null) return null;
+  const instanceId = providerInstanceId ?? thread.modelSelection.instanceId;
+  const signIns = fleet.accounts.flatMap((account) =>
+    account.signIns.filter((signIn) => signIn.environmentId === environmentId),
+  );
+  const instance = book.instances.find(
+    (row) => row.environmentId === environmentId && row.instanceId === instanceId,
+  );
+  const loginId = instance?.sharesLoginOf ?? instanceId;
+  const accountKey =
+    book.instances.find((row) => row.environmentId === environmentId && row.instanceId === loginId)
+      ?.accountKey ??
+    signIns.find((row) => row.instanceId === loginId)?.accountKey ??
+    null;
+  const account = book.accounts.find((row) => row.key === accountKey && !row.existence.removed);
+  const provider =
+    account?.provider ??
+    providers.find((row) => row.instanceId === instanceId)?.driver ??
+    book.pools.find((row) => row.id === thread.accountPool?.poolId)?.provider;
+  if (provider !== "claudeAgent" && provider !== "codex") return null;
+  const accountPool = startedThreadPool(book, thread, accountKey);
+  if (accountPool === undefined) return null;
+  const scope = fleet.machines.find((row) => row.environmentId === environmentId)?.machineScope;
+  const turnedOff = signInsOutsideScope(book, scope ?? "any", signIns);
+  for (const row of providers) if (!row.enabled) turnedOff.add(row.instanceId);
+
+  return threadDetailsAccount(
+    {
+      book,
+      model,
+      environmentId,
+      provider: provider === "claudeAgent" ? "claudeAgent" : "codex",
+      thread: { ...thread, accountPool },
+      currentAccountKey: accountKey,
+      parentPoolId: null,
+      projectPoolId: null,
+      lastRunEndedAt: thread.latestRun?.completedAt
+        ? DateTime.makeUnsafe(thread.latestRun.completedAt)
+        : null,
+      backgroundWork: (thread.pendingBackgroundTasks?.length ?? 0) > 0,
+      midTurnLimit: null,
+      choiceMadeAt: thread.accountChoiceAt ?? null,
+      now: DateTime.makeUnsafe(now),
+      signIns,
+      readings,
+      turnedOff,
+      withoutModel: new Set(
+        providers
+          .filter(
+            (row) =>
+              model !== null &&
+              model !== "default" &&
+              row.models.length > 0 &&
+              !row.modelsIncomplete &&
+              !row.models.some(
+                (candidate) => candidate.slug === model || candidate.aliases?.includes(model),
+              ),
+          )
+          .map((row) => row.instanceId),
+      ),
+      withoutMemory: new Set(),
+    },
+    machine?.label ?? m(msg("Machine")),
+    (at) => formatAccountTime(at, timestampFormat, now),
+    (key) => {
+      const entry = fleetAccount(fleet, key);
+      return entry === null ? m(msg("Unknown account")) : accountDisplayLabel(entry, fleet, m);
+    },
+    m,
+  );
+}
+
+function ThreadDetailsAccountRows({
+  details,
+}: {
+  readonly details: NonNullable<ReturnType<typeof threadDetailsAccount>>;
+}) {
+  const m = useMessages();
+  const copy = accountPoolCopy.threadDetails;
+  const rows = [
+    { title: m(copy.account), value: details.account, note: details.accountState },
+    { title: m(copy.afterThat), value: details.afterThat, note: details.afterThatNote },
+    { title: m(copy.pool), value: details.pool, note: details.poolSource },
+  ];
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-account-heading"
+      title={m(copy.account)}
+      showHeading={false}
+    >
+      <dl className="grid gap-0.5 px-2.5 text-xs">
+        {rows.map(({ title, value, note }) =>
+          value === null ? null : (
+            <div
+              key={title}
+              className="grid min-h-8 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-baseline gap-x-2 py-1.5"
+            >
+              <dt className="text-muted-foreground">{title}</dt>
+              <dd className="m-0 min-w-0 text-end wrap-break-word">
+                <span dir="auto">{value}</span>
+                {note ? (
+                  <span dir="auto" className="block text-muted-foreground">
+                    {note}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          ),
+        )}
+      </dl>
+    </ThreadDetailsSection>
+  );
+}
+
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
   model,
   sources,
   cwd,
+  threadId,
+  showLimits = true,
 }: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
+  readonly threadId?: ThreadId;
+  readonly showLimits?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -625,8 +797,20 @@ export function ThreadDetailsUsage({
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
-  const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
+  const details = useThreadDetailsAccount({
+    environmentId,
+    threadId,
+    providerInstanceId,
+    providers,
+    model,
+    now,
+  });
+  const accountRows = details && <ThreadDetailsAccountRows details={details} />;
+  const limitsShown = showLimits && details?.account !== null;
+  const resolved = limitsShown
+    ? resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now)
+    : null;
+  const quotas = limitsShown ? resolveThreadHttpQuotas(providerInstanceId, sources) : [];
 
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
@@ -674,9 +858,11 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  if (!resolved && quotas.length === 0) return accountRows;
 
-  return (
+  const amountText = (percent: number) =>
+    showUsed ? gt`${{ used: percent }}% used` : gt`${{ left: percent }}% left`;
+  const limitsContent = (
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt`Usage limits`}
@@ -768,17 +954,12 @@ export function ThreadDetailsUsage({
                     {summary.map(({ key, reading: { window, displayed, tone } }) => (
                       <span key={key} className={limitValueColor(tone)}>
                         {!weekly && <span className="sr-only">{window.label} </span>}
-                        {displayed}%
+                        {amountText(displayed)}
                       </span>
                     ))}
                     {overflow > 0 ? (
                       <span className="text-muted-foreground">+{overflow}</span>
                     ) : null}
-                  </span>
-                  <span className="sr-only group-aria-expanded/limits:hidden">
-                    {showUsed
-                      ? gt({ context: "consumed usage" })`Used`
-                      : gt({ context: "remaining usage" })`Left`}
                   </span>
                   <ChevronDownIcon
                     aria-hidden
@@ -813,6 +994,12 @@ export function ThreadDetailsUsage({
         })}
       </div>
     </ThreadDetailsSection>
+  );
+  return (
+    <>
+      {accountRows}
+      {limitsContent}
+    </>
   );
 }
 
@@ -1091,7 +1278,7 @@ function LimitRow({
           )}
         >
           {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-          {displayed}%
+          {ariaValue}
         </span>
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16}>

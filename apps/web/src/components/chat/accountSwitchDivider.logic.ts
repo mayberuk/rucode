@@ -15,7 +15,7 @@ import type { AccountChip } from "./composerAccountChip.logic";
 
 export type FormatSwitchTime = (at: DateTime.Utc) => string;
 export type FormatSwitchTokens = (tokens: number) => string;
-export type AccountLabelOf = (accountKey: AccountKey) => string;
+export type AccountLabelOf = (accountKey: AccountKey | undefined) => string;
 
 /**
  * "yesterday at" and "tomorrow at" cannot follow the "at" these phrases already carry, so a time
@@ -43,9 +43,9 @@ export function accountSwitchLabeler(
   fleet: AccountFleet,
   poolKey: AccountPoolKey,
   resolve: MessageResolver = mSource,
-  keys: ReadonlyArray<AccountKey> = [],
+  keys: ReadonlyArray<AccountKey | undefined> = [],
 ): AccountLabelOf {
-  const registered = (accountKey: AccountKey) =>
+  const registered = (accountKey: AccountKey | undefined) =>
     fleet.accounts.find((entry) => entry.key === accountKey);
   const work = poolScopeOf(poolKey) === "work";
   const defaultLabel = (ordinal: number) =>
@@ -62,7 +62,7 @@ export function accountSwitchLabeler(
       return account === undefined ? [] : [accountDisplayLabel(account, fleet, resolve)];
     }),
   );
-  const fallbacks = new Map<AccountKey, string>();
+  const fallbacks = new Map<AccountKey | undefined, string>();
   let ordinal = 1;
   for (const key of keys) {
     if (registered(key) !== undefined || fallbacks.has(key)) continue;
@@ -156,7 +156,7 @@ export interface AccountSwitchThreadState {
   readonly sourceSignedInHere: boolean;
 }
 
-const signedInHere = (chip: AccountChip, accountKey: AccountKey) =>
+const signedInHere = (chip: AccountChip, accountKey: AccountKey | undefined) =>
   chip.options.find((option) => option.accountKey === accountKey)?.signedInHere ?? false;
 
 export function accountSwitchThreadState(
@@ -424,6 +424,7 @@ export function accountSwitchActions(
   const resetsAt = record.trigger?.resetsAt ?? null;
   if (
     resetsAt !== null &&
+    record.fromAccountKey &&
     DateTime.isGreaterThan(resetsAt, input.now) &&
     thread.mode._tag === "automatic" &&
     thread.accountKey === record.toAccountKey &&

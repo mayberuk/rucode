@@ -36,6 +36,8 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
 import * as ServerConfig from "../../config.ts";
 import { CoordinatorThread } from "../../orchestration-v2/IdleCompaction.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
@@ -142,8 +144,8 @@ const reading = (
   lastReadingAt: at(),
 });
 
-// Main is at its 5-hour move point (5% left); Spare has room.
-const mainAtFivePercent = [reading(mainKey, 95, 30), reading(spareKey, 10, 10)];
+// Main is at its 5-hour move point (2% left); Spare has room.
+const mainAtKeep = [reading(mainKey, 98, 30), reading(spareKey, 10, 10)];
 
 const run = (
   id: RunId,
@@ -263,6 +265,7 @@ const REACTOR_SPANS = new Set([
 /** Runs the reactor over one completed or failed run and returns what it dispatched. */
 const runReactor = (input: {
   readonly data: ReturnType<typeof threadData>;
+  readonly providers?: ReadonlyArray<import("@t3tools/contracts").ServerProvider>;
   readonly event?: ReturnType<typeof run>;
   readonly readings: ReadonlyArray<UsageAccountReading>;
   readonly registry?: AccountRegistrySnapshot;
@@ -293,14 +296,50 @@ const runReactor = (input: {
         return span;
       },
     });
+    const stamp = { by: environmentId, at: 0 };
+    const existence = { removed: false, stamp };
     const state = Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
-      snapshot: Effect.succeed({
+      snapshot: Effect.succeed<AccountSwitchingState.AccountSwitchingSnapshot>({
         registry: input.registry ?? registry(),
+        providers: input.providers ?? [],
+        book: {
+          version: 1,
+          instances: [],
+          machineDefaults: [],
+          accounts: registry().accounts.map(({ key, provider, icon, color, label }) => ({
+            key,
+            provider,
+            owner: "personal",
+            kind: "plan",
+            existence,
+            settings: { icon, color, name: label, stamp },
+          })),
+          memberships: [mainKey, spareKey].map((accountKey) => ({
+            poolId: poolKey,
+            accountKey,
+            existence: { ...existence, crossingAcceptedAt: null },
+            settings: { keep: null, order: 0, backup: false, stamp },
+          })),
+          pools: [
+            {
+              id: poolKey,
+              provider: "codex",
+              existence: { ...existence, replacedBy: null },
+              settings: {
+                owner: "personal",
+                name: null,
+                stamp,
+                switchAutomatically: true,
+                keep: { _tag: "percent", left: 2 },
+              },
+            },
+          ],
+        },
         readings: input.readings,
         settings: input.switching ?? DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
         readAt: at(),
       }),
-      refresh: () => Effect.die("The reactor never asks the state to refresh."),
+      refresh: (reason) => (reason === "confirmedLimit" ? Effect.void : Effect.die(reason)),
     });
     const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
       getThread: () => Effect.succeed(input.data.thread as never),
@@ -312,7 +351,10 @@ const runReactor = (input: {
         ),
     });
     const dependencies = Layer.mergeAll(
-      AccountTurnPlanner.layer.pipe(
+      AccountTurnPlanner.layerWithServices.pipe(
+        Layer.provide(Layer.mock(ProjectStore.ProjectStoreV2)({})),
+        Layer.provide(Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({})),
+        Layer.provide(input.ledger ?? Layer.mock(UsageLedgerStore.UsageLedgerStore)({})),
         Layer.provide(SecureRandom.layerWebCrypto),
         Layer.provide(projections),
         Layer.provide(
@@ -377,7 +419,7 @@ const compactCommand = {
   dispatchMode: { type: "start_immediately" },
 };
 
-it.effect("compacts before a move forecast from the thread's earlier turns", () =>
+it.effect("does not compact on a forecast from the thread's earlier turns", () =>
   Effect.gen(function* () {
     const data = threadData({});
     // 12% left and 20 points an hour: a 30-minute turn reaches the 5% move point, the 10-minute
@@ -396,112 +438,112 @@ it.effect("compacts before a move forecast from the thread's earlier turns", () 
       readings: [burning, reading(spareKey, 10, 10)],
       storedRuns: [earlier(1), earlier(2), data.completed],
     });
-    assert.deepEqual(dispatched as ReadonlyArray<unknown>, [compactCommand]);
+    assert.deepEqual(dispatched as ReadonlyArray<unknown>, []);
   }),
 );
 
 it.effect.each([
   {
-    name: "compacts a 231k thread on Main at 5% left with a warm cache",
+    name: "compacts a 231k thread on Main at 2% left with a warm cache",
     spec: {},
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: true,
   },
   {
     name: "compacts a thread exactly at the compaction size",
     spec: { contextTokens: 200_000 },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: true,
   },
   {
     name: "does not compact one token under the compaction size",
     spec: { contextTokens: 199_999 },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact an 84k thread",
     spec: { contextTokens: 84_000 },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "compacts over the compaction size the Switching rules set",
     spec: { contextTokens: 120_000 },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     switching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, compactOverTokens: 100_000 },
     compacts: true,
   },
   {
     name: "does not compact when the cache has expired",
     spec: { cacheExpiresInMs: -MINUTE },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact when the cache expires this instant",
     spec: { cacheExpiresInMs: 0 },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "compacts a Codex thread, which reports no cache expiry, within the idle window of its last turn",
     spec: { cacheExpiresInMs: null, usageAgeMs: 59 * MINUTE },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: true,
   },
   {
     name: "does not compact a Codex thread whose last turn is past the idle window",
     spec: { cacheExpiresInMs: null, usageAgeMs: 61 * MINUTE },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact a Claude thread whose provider reported no cache expiry",
     spec: { cacheExpiresInMs: null, driver: "claudeAgent" },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "compacts a Claude thread with a warm reported cache",
     spec: { driver: "claudeAgent" },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: true,
   },
   {
     name: "does not compact a snoozed thread",
     spec: { thread: { snoozedUntil: at(MINUTE) } },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "compacts a thread whose snooze has ended",
     spec: { thread: { snoozedUntil: at(-MINUTE) } },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: true,
   },
   {
     name: "does not compact a settled thread",
     spec: { thread: { settledAt: at() } },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact a thread settled by hand",
     spec: { thread: { settledOverride: "settled" } },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact an archived thread",
     spec: { thread: { archivedAt: at() } },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact a thread with a pending runtime request",
     spec: { runtimeRequests: [{ id: "request:1", status: "pending" }] },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
@@ -509,7 +551,7 @@ it.effect.each([
     spec: {
       contextTransfers: [{ type: "merge_back", targetThreadId: threadId, status: "pending" }],
     },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
@@ -523,7 +565,7 @@ it.effect.each([
         },
       },
     },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
@@ -538,7 +580,7 @@ it.effect.each([
         },
       },
     },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
@@ -553,26 +595,46 @@ it.effect.each([
         },
       },
     },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact the coordinator thread",
     spec: {},
     coordinator: true,
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact a thread with background work",
     spec: { backgroundTasks: [{ taskId: "task:1", kind: "command" }] },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact when the old account has no room left in a window",
     spec: {},
     readings: [reading(mainKey, 100, 30), reading(spareKey, 10, 10)],
+    compacts: false,
+  },
+  {
+    name: "does not compact through a confirmed limit after a healthy reading",
+    spec: {},
+    readings: [
+      {
+        ...reading(mainKey, 60, 30),
+        confirmedLimits: [
+          {
+            accountKey: mainKey,
+            windowId: null,
+            modelIds: null,
+            confirmedAt: at(-MINUTE),
+            until: at(30 * MINUTE),
+          },
+        ],
+      },
+      reading(spareKey, 10, 10),
+    ],
     compacts: false,
   },
   {
@@ -590,7 +652,7 @@ it.effect.each([
   {
     name: "does not compact a thread with a queued message",
     spec: { queued: true },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
@@ -602,13 +664,13 @@ it.effect.each([
   {
     name: "does not compact after a compaction",
     spec: { text: "/compact" },
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     compacts: false,
   },
   {
     name: "does not compact on a login that is signed in as another account",
     spec: {},
-    readings: mainAtFivePercent,
+    readings: mainAtKeep,
     registry: registry("mismatch"),
     compacts: false,
   },
@@ -775,7 +837,7 @@ it.effect.each(["completed", "failed"] as const)(
         const dispatched = yield* runReactor({
           data: settledThread(),
           event: spareRun(status),
-          readings: mainAtFivePercent,
+          readings: mainAtKeep,
           ledger,
           ingested,
         });
@@ -790,7 +852,7 @@ it.effect("the settle records an unknown cost when the ledger has no record of t
       const dispatched = yield* runReactor({
         data: settledThread(),
         event: spareRun(),
-        readings: mainAtFivePercent,
+        readings: mainAtKeep,
         ledger,
         ingested,
       });
@@ -804,7 +866,7 @@ it.effect("the settle records an unknown cost when the ledger is unavailable", (
     const dispatched = yield* runReactor({
       data: settledThread(),
       event: spareRun(),
-      readings: mainAtFivePercent,
+      readings: mainAtKeep,
       ledger: Layer.mock(UsageLedgerStore.UsageLedgerStore)({
         query: () =>
           Effect.fail(new UsageLedgerStore.UsageLedgerUnavailableError({ reason: "openFailed" })),
@@ -820,11 +882,51 @@ it.effect("the settle leaves a switch that has already settled alone", () =>
       const dispatched = yield* runReactor({
         data: settledThread(at(-MINUTE)),
         event: spareRun(),
-        readings: mainAtFivePercent,
+        readings: mainAtKeep,
         ledger,
         ingested,
       });
       assert.deepEqual(dispatched, []);
     }),
+  ),
+);
+
+it.effect.each([true, false])("records an uncontinued Codex limit with model scope=%s", (scoped) =>
+  withLedger([], (ledger) =>
+    Effect.gen(function* () {
+      const until = at(60 * MINUTE);
+      const modelIds = scoped ? ["gpt-5.1-codex"] : null;
+      const resetAt = DateTime.formatIso(until);
+      const data = threadData({
+        turnItems: [{ type: "error", runId, failure: { class: "usage_limit", resetAt } }],
+      });
+      const providers = [
+        {
+          instanceId: mainInstance,
+          usageLimits: {
+            windows: [
+              {
+                id: "primary",
+                resetsAt: resetAt,
+                usedPercent: 100,
+                modelIds: modelIds ?? undefined,
+              },
+            ],
+          },
+        },
+      ] as unknown as ReadonlyArray<import("@t3tools/contracts").ServerProvider>;
+      const commands = yield* runReactor({
+        data,
+        providers,
+        event: run(runId, 1, { status: "failed" }),
+        readings: [],
+        ledger,
+      });
+      assert.deepEqual(commands, []);
+      const store = yield* UsageLedgerStore.UsageLedgerStore;
+      assert.deepEqual(yield* store.confirmedLimits(at()), [
+        { accountKey: mainKey, windowId: "primary", modelIds, confirmedAt: at(), until },
+      ]);
+    }).pipe(Effect.provide(ledger)),
   ),
 );

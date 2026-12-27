@@ -12,7 +12,6 @@ import {
 } from "react";
 
 import { getCommandPaletteOpener } from "../commandPaletteStore";
-import { cn } from "../lib/utils";
 import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
@@ -30,13 +29,10 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 export function AppRouteModal({
   label,
   actionsRef,
-  fullWindow = false,
   children,
 }: {
   label: string;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
-  /** Fills the window at every width, as the narrow layout does, instead of floating inset. */
-  fullWindow?: boolean;
   children: ReactNode;
 }) {
   const closeAppModal = useCloseAppModal();
@@ -128,10 +124,7 @@ export function AppRouteModal({
           }
           // Electron hit-tests drag regions under the backdrop regardless of z-index; without
           // this, presses above the modal move the window instead of dismissing it.
-          className={cn(
-            "fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag]",
-            !fullWindow && "sm:p-6 sm:pt-(--app-modal-sm-top) lg:p-10 lg:pt-(--app-modal-lg-top)",
-          )}
+          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] sm:p-6 sm:pt-(--app-modal-sm-top) lg:p-10 lg:pt-(--app-modal-lg-top)"
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
           }}
@@ -167,20 +160,12 @@ export function AppRouteModal({
             aria-label={label}
             data-slot="dialog-popup"
             data-app-modal=""
-            className={cn(
-              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0",
-              fullWindow
-                ? "pt-(--app-modal-top-inset) pb-safe"
-                : "max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40",
-            )}
+            className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40 data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0"
           >
             {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
             <div
               aria-hidden
-              className={cn(
-                "absolute inset-x-0 top-0 h-(--app-modal-titlebar-height) [-webkit-app-region:drag]",
-                fullWindow ? "block" : "hidden max-sm:block",
-              )}
+              className="absolute inset-x-0 top-0 hidden h-(--app-modal-titlebar-height) [-webkit-app-region:drag] max-sm:block"
             />
             {children}
             <GlobalVoiceInputIndicator />

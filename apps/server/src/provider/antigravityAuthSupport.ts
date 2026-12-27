@@ -19,6 +19,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { AGENT_SESSION_MARKER } from "@t3tools/provider-core/server/instanceEnvironment";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityUserSkillDirectories,
@@ -806,11 +807,14 @@ export function buildAntigravityAcpSpawnInput(input: {
       ...(input.logFile === undefined ? [] : ["--log-file", input.logFile]),
     ],
     cwd: input.cwd,
-    env: antigravityEnvironment(
-      input.profile,
-      input.baseEnv ?? process.env,
-      input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
-    ),
+    env: {
+      ...antigravityEnvironment(
+        input.profile,
+        input.baseEnv ?? process.env,
+        input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
+      ),
+      [AGENT_SESSION_MARKER]: "1",
+    },
     extendEnv: false,
   };
 }

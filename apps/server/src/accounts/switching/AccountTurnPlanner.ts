@@ -1,6 +1,22 @@
 import {
   AccountProvider,
   isCompactionCommandMessage,
+  AccountPoolError,
+  threadAccountChoice,
+  AccountKey,
+  type AccountSignIn,
+  type AccountSwitchCause,
+  type PoolBookAccount,
+  type ProjectId,
+  type ThreadCrossingAcceptance,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
+  type AccountPoolKey,
+  type AccountRunWait,
+  type CrossingAnswer,
+  type ConfirmedLimit,
+  type ThreadAccountChoice,
+  type ThreadPoolChoice,
   type AccountRegistrySnapshot,
   type AccountSwitchRecord,
   type ModelSelection,
@@ -11,28 +27,29 @@ import {
   type ProviderInstanceId,
   type RunId,
   type ThreadAccountMode,
-  type ThreadId,
 } from "@t3tools/contracts";
 import {
   CLAUDE_ACCOUNT_SWITCH_NATIVE,
   CODEX_ACCOUNT_SWITCH_NATIVE,
-  expectedTurnMinutes,
-  FORECAST_TURN_SAMPLE,
-  isSwitchingProvider,
-  pickPoolAccount,
-  planTurnAccount,
-  poolCandidates,
-  newThreadAccount,
-  type PoolCandidate,
 } from "@t3tools/shared/accountSwitching";
 import {
-  effectivePoolKey,
-  mergeAccountFleet,
-  type AccountFleet,
-  type AccountFleetAccount,
-  type AccountFleetPool,
-} from "@t3tools/shared/accountRegistry";
-import { poolAccounts } from "@t3tools/shared/usageInsights";
+  crossingAccepted,
+  crossesOwner,
+  planPoolTurn,
+  poolCandidates,
+  resolveThreadPool,
+  signInsOutsideScope,
+  startedThreadPool,
+  type PoolTurnInput,
+  type PoolThread,
+} from "@t3tools/shared/accountPools";
+import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
+import { resetPeriod, blockingWindows } from "@t3tools/shared/usageInsights";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as Option from "effect/Option";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
+import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -49,6 +66,8 @@ import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 export const AccountSwitchRefusalReason = Schema.Literals([
   "signInMismatch",
   "outsidePool",
+  "crossingNotAccepted",
+  "personRequired",
   "notSignedInHere",
   "disabledForProject",
   "unboundThread",
@@ -70,6 +89,9 @@ export class AccountSwitchRefusedError extends Schema.TaggedError<AccountSwitchR
     switch (this.reason) {
       case "signInMismatch":
         return `${name} is signed in as a different account on this machine. Sign in to ${name} again in Settings → Accounts.`;
+      case "crossingNotAccepted":
+      case "personRequired":
+        return this.reason;
       case "outsidePool":
         return `${name} is not in this thread's pool.`;
       case "notSignedInHere":
@@ -84,8 +106,18 @@ export class AccountSwitchRefusedError extends Schema.TaggedError<AccountSwitchR
 
 export const isAccountSwitchRefusedError = Schema.is(AccountSwitchRefusedError);
 
-export type TurnStartDecision =
+/** Whether a parent's pin stops its agent naming the account or pool of a task it delegates. */
+export const pinRefusesDelegatedChoice = (
+  parent: Parameters<typeof threadAccountChoice>[0],
+  sameProvider: boolean,
+) => sameProvider && threadAccountChoice(parent)._tag === "pinned";
+
+export type TurnStartDecision = {
+  readonly assignPool?: ThreadPoolChoice;
+  readonly clearsMode?: boolean;
+} & (
   | { readonly _tag: "stay" }
+  | { readonly _tag: "wait"; readonly wait: AccountRunWait }
   | {
       readonly _tag: "move";
       readonly modelSelection: ModelSelection;
@@ -96,12 +128,33 @@ export type TurnStartDecision =
       /** The instance whose launch settings move along; absent when the destination's own apply. */
       readonly launchInstanceId?: ProviderInstanceId;
     }
-  | { readonly _tag: "refuse"; readonly error: AccountSwitchRefusedError };
+  | { readonly _tag: "refuse"; readonly error: AccountSwitchRefusedError }
+);
 
 /** Whether the thread's project, or this machine, turned a provider instance off. */
 type IsInstanceDisabled = (instanceId: ProviderInstanceId) => boolean;
 
+interface ThreadCreateInput {
+  readonly accountPool?: ThreadPoolChoice | undefined;
+  readonly poolId?: AccountPoolKey | undefined;
+  readonly parentPoolId?: AccountPoolKey | null | undefined;
+  readonly projectPoolId?: AccountPoolKey | null | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly person?: boolean;
+  readonly acceptedCrossings?: ReadonlyArray<ThreadCrossingAcceptance> | undefined;
+  readonly crossings?: ReadonlyArray<CrossingAnswer> | undefined;
+  readonly cwd?: string | undefined;
+  readonly modelSelection: ModelSelection;
+  readonly accountMode: ThreadAccountMode | undefined;
+  readonly accountChoice?: ThreadAccountChoice | undefined;
+  /** Launch settings the thread starts with, when they are not the named instance's own. */
+  readonly launchInstanceId?: ProviderInstanceId | undefined;
+  readonly isInstanceDisabled: IsInstanceDisabled;
+}
+
 export interface TurnStartInput {
+  readonly backgroundWork?: boolean;
+  readonly choiceMadeAt?: DateTime.Utc | null;
   readonly thread: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "runs" | "messages" | "providerThreads" | "providerTurns" | "turnItems"
@@ -127,23 +180,34 @@ export class AccountTurnPlanner extends Context.Service<
   AccountTurnPlanner,
   {
     /** The instance a new thread starts on: the pool's pick, a pinned account's, or the one named. */
-    readonly planThreadCreate: (input: {
-      readonly modelSelection: ModelSelection;
-      readonly accountMode: ThreadAccountMode | undefined;
-      /** Launch settings the thread starts with, when they are not the named instance's own. */
-      readonly launchInstanceId?: ProviderInstanceId | undefined;
-      readonly isInstanceDisabled: IsInstanceDisabled;
-    }) => Effect.Effect<
+    readonly planThreadCreate: (input: ThreadCreateInput) => Effect.Effect<
       {
         readonly modelSelection: ModelSelection;
         readonly accountMode: ThreadAccountMode | undefined;
         readonly launchInstanceId?: ProviderInstanceId;
+        readonly accountPool?: ThreadPoolChoice;
+        readonly accountChoice?: ThreadAccountChoice;
+        readonly wait?: AccountRunWait;
       },
       AccountSwitchRefusedError
     >;
+    readonly waitSnapshot?: Effect.Effect<AccountSwitchingState.AccountSwitchingSnapshot>;
+    readonly crossesOwner?: (
+      from: ProviderInstanceId,
+      to: ProviderInstanceId,
+    ) => Effect.Effect<boolean>;
+    readonly checkCrossing?: (input: {
+      readonly modelSelection: ModelSelection;
+      readonly choice: ThreadAccountChoice | undefined;
+      readonly poolId: AccountPoolKey | undefined;
+      readonly crossings?: ReadonlyArray<CrossingAnswer> | undefined;
+      readonly thread?: PoolThread;
+      readonly person?: boolean;
+      readonly keepsPin?: boolean;
+    }) => Effect.Effect<void, AccountPoolError>;
     readonly planTurnStart: (input: TurnStartInput) => Effect.Effect<TurnStartDecision>;
     readonly validateAccountMode: (
-      thread: Pick<OrchestrationV2AppThread, "modelSelection">,
+      thread: Pick<OrchestrationV2AppThread, "modelSelection"> & PoolThread,
       mode: ThreadAccountMode,
       isInstanceDisabled: IsInstanceDisabled,
     ) => Effect.Effect<void, AccountSwitchRefusedError>;
@@ -168,35 +232,86 @@ export class AccountTurnPlannerSlot extends Context.Reference<{
   current: AccountTurnPlanner["Service"] | null;
 }>("t3/accounts/switching/AccountTurnPlannerSlot", { defaultValue: () => ({ current: null }) }) {}
 
-interface BoundAccount {
-  readonly fleet: AccountFleet;
-  readonly account: AccountFleetAccount;
-  readonly pool: AccountFleetPool;
-  readonly signIn: AccountRegistrySnapshot["signIns"][number];
+type Snapshot = AccountSwitchingState.AccountSwitchingSnapshot;
+
+const needsYes = (book: Snapshot["book"], thread: PoolThread, accountKey: AccountKey) =>
+  !!thread.accountPool &&
+  crossesOwner(book, accountKey, thread.accountPool.poolId) &&
+  !crossingAccepted(book, thread, { _tag: "account", accountKey });
+
+function binding({ registry, book }: Snapshot, id: ProviderInstanceId) {
+  const local = (instanceId: ProviderInstanceId) =>
+    book.instances.find(
+      (i) => i.environmentId === registry.environmentId && i.instanceId === instanceId,
+    );
+  const copy = local(id);
+  const login = copy?.sharesLoginOf ? local(copy.sharesLoginOf) : copy;
+  const key =
+    login?.accountKey ??
+    registry.signIns.find((s) => s.instanceId === (copy?.sharesLoginOf ?? id))?.accountKey;
+  const account = book.accounts.find((a) => a.key === key);
+  const poolId = copy?.poolId ?? login?.poolId;
+  const primary = account && primaryPools(book).get(account.key);
+  return { account, poolId, primary };
 }
 
-function boundAccountOf(
-  registry: AccountRegistrySnapshot,
-  instanceId: ModelSelection["instanceId"],
-): BoundAccount | null {
-  const signIn = registry.signIns.find((candidate) => candidate.instanceId === instanceId);
-  if (signIn === undefined) return null;
-  const fleet = mergeAccountFleet([registry]);
-  const account = fleet.accounts.find((entry) => entry.key === signIn.accountKey);
-  if (account === undefined) return null;
-  const poolKey = effectivePoolKey(account);
-  const pool = fleet.pools.find((entry) => entry.key === poolKey);
-  return pool === undefined ? null : { fleet, account, pool, signIn };
+function matchesFailure(limit: ConfirmedLimit, until: DateTime.Utc, model: string) {
+  if (resetPeriod(limit.until) !== resetPeriod(until)) return false;
+  if (limit.modelIds === null) return true;
+  const plain = (name: string) => name.toLowerCase().replace(/\[[^\]]*\]$/, "");
+  const failed = plain(model);
+  return limit.modelIds.some(
+    (id) => plain(id) === failed || failed.split(/[^a-z]+/).includes(plain(id)),
+  );
 }
 
-const withoutDisabled = (
-  registry: AccountRegistrySnapshot,
-  isInstanceDisabled: IsInstanceDisabled,
-): AccountRegistrySnapshot => ({
-  ...registry,
-  signIns: registry.signIns.map((signIn) =>
-    isInstanceDisabled(signIn.instanceId) ? { ...signIn, eligibleForAutomatic: false } : signIn,
-  ),
+export const confirmFailure = Effect.fn("AccountTurnPlanner.confirmFailure")(function* (
+  state: AccountSwitchingState.AccountSwitchingState["Service"],
+  ledger: UsageLedgerStore.UsageLedgerStore["Service"],
+  run: OrchestrationV2Run,
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+) {
+  const item = items.findLast(
+    (i) => i.type === "error" && i.runId === run.id && i.failure.class === "usage_limit",
+  );
+  if (item?.type !== "error" || !item.failure.resetAt) return;
+  const until = DateTime.makeUnsafe(item.failure.resetAt);
+  const now = yield* DateTime.now;
+  if (!DateTime.isGreaterThan(until, now)) return;
+  const snapshot = yield* state.snapshot;
+  const { account } = binding(snapshot, run.providerInstanceId);
+  if (!account) return;
+  const model = run.modelSelection.model;
+  const matching = (yield* ledger.confirmedLimits(now)).find(
+    (limit) => limit.accountKey === account.key && matchesFailure(limit, until, model),
+  );
+  const provider = snapshot.providers.find((p) => p.instanceId === run.providerInstanceId);
+  const window =
+    account.provider === "codex"
+      ? provider?.usageLimits?.windows.find(
+          (w) =>
+            w.resetsAt &&
+            resetPeriod(DateTime.makeUnsafe(w.resetsAt)) === resetPeriod(until) &&
+            w.usedPercent >= 100 &&
+            (!w.modelIds?.length || w.modelIds.includes(model)),
+        )
+      : undefined;
+  yield* ledger.recordConfirmedLimit(
+    matching ?? {
+      accountKey: account.key,
+      windowId: window?.id ?? null,
+      modelIds:
+        account.provider === "claudeAgent"
+          ? [model]
+          : window?.modelIds?.length
+            ? window.modelIds
+            : null,
+      until,
+      confirmedAt: run.completedAt ?? now,
+    },
+    run.id,
+  );
+  yield* state.refresh("confirmedLimit");
 });
 
 // Where an instance signs in and which program it runs, not how the user set it up to behave.
@@ -259,10 +374,10 @@ const preferring = (
   };
 };
 
-const refusal = (reason: AccountSwitchRefusalReason, account: AccountFleetAccount | null) =>
+const refusal = (reason: AccountSwitchRefusalReason, account: PoolBookAccount | null | undefined) =>
   new AccountSwitchRefusedError({
     reason,
-    accountLabel: account?.label ?? null,
+    accountLabel: account?.settings.name ?? null,
     provider: account?.provider ?? null,
   });
 
@@ -277,11 +392,55 @@ const contextTokensOf = (thread: TurnStartInput["thread"]) => {
   return latest?.usedTokens ?? null;
 };
 
-// Wider than the sample, so it still fills once compaction runs are dropped.
-const FORECAST_RUNS_READ = FORECAST_TURN_SAMPLE * 4;
+const signedIn = (s: AccountSignIn) =>
+  (s.status === "signedIn" || s.status === "expiring") && s.eligibleForAutomatic;
+
+function checkTarget(
+  snapshot: Snapshot,
+  provider: AccountProvider,
+  key: AccountKey,
+  disabled: IsInstanceDisabled,
+) {
+  const account = snapshot.book.accounts.find((a) => a.key === key && !a.existence.removed);
+  if (!account || account.provider !== provider) return refusal("outsidePool", account);
+  const copies = snapshot.registry.signIns.filter((s) => s.accountKey === key);
+  const outside = signInsOutsideScope(snapshot.book, snapshot.registry.machineScope, copies);
+  const eligible = copies.filter((s) => signedIn(s) && !outside.has(s.instanceId));
+  if (!eligible.length)
+    return refusal(
+      copies.some((s) => s.status === "mismatch") ? "signInMismatch" : "notSignedInHere",
+      account,
+    );
+  if (eligible.every((s) => disabled(s.instanceId))) return refusal("disabledForProject", account);
+  return null;
+}
+
+function switchReason(cause: AccountSwitchCause, session: boolean): AccountSwitchRecord["reason"] {
+  switch (cause) {
+    case "limited":
+    case "limitedMidTurn":
+      return "limited";
+    case "keepReached":
+      return session ? "fiveHourLow" : "weeklyLow";
+    case "returnedAfterReset":
+      return "returnAtReset";
+    case "picked":
+    case "pinned":
+    case "poolChanged":
+      return "pinned";
+    case "cacheExpired":
+    case "leftBackup":
+      return "idleLow";
+    default:
+      return "signInLost";
+  }
+}
 
 const make = Effect.gen(function* () {
   const state = yield* AccountSwitchingState.AccountSwitchingState;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const memory = yield* ClaudePoolMemory.ClaudePoolMemory;
+  const ledger = yield* UsageLedgerStore.UsageLedgerStore;
   const random = yield* SecureRandom.SecureRandom;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -301,6 +460,7 @@ const make = Effect.gen(function* () {
       launchProfile(instances[candidate]) === profile;
     const isClaude = isClaudeInstance(settings, launchInstanceId);
     return {
+      settings,
       instanceId: launchInstanceId,
       launchesAlike,
       canCarry: isClaude && loginVariableIn(launch?.environment) === undefined,
@@ -313,258 +473,561 @@ const make = Effect.gen(function* () {
     };
   });
 
-  // Read from the store: the records a caller passes in omit older runs and their messages.
-  const typicalTurnMinutes = Effect.fn("AccountTurnPlanner.typicalTurnMinutes")(
-    function* (threadId: ThreadId, startingRunId: RunId) {
-      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
-      const completed = runs
-        .flatMap(({ id, status, startedAt, completedAt, userMessageId }) => {
-          if (id === startingRunId || status !== "completed") return [];
-          if (startedAt === null || completedAt === null) return [];
-          const endedAt = DateTime.toEpochMillis(completedAt);
-          const minutes = (endedAt - DateTime.toEpochMillis(startedAt)) / 60_000;
-          return [{ endedAt, minutes, userMessageId }];
-        })
-        .toSorted((left, right) => left.endedAt - right.endedAt)
-        .slice(-FORECAST_RUNS_READ);
-      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
-        messageIds: completed.map((turn) => turn.userMessageId),
+  const checkCrossing: NonNullable<AccountTurnPlanner["Service"]["checkCrossing"]> = Effect.fn(
+    "AccountTurnPlanner.checkCrossing",
+  )(function* ({ modelSelection, choice, poolId, crossings = [], thread, person, keepsPin }) {
+    const snapshot = yield* state.snapshot;
+    const { book } = snapshot;
+    const { primary } = binding(snapshot, modelSelection.instanceId);
+    const resolve = poolResolver(book);
+    const recorded = thread?.accountPool?.poolId;
+    // Not resolved: a yes is owed against the owner the thread had, even after its pool is replaced.
+    const source = recorded ? book.pools.find((row) => row.id === recorded) : primary;
+    const pool = poolId ? resolve(poolId) : source && resolve(source.id);
+    const reject = new AccountPoolError({
+      reason: "crossingNotAccepted",
+      message: "crossingNotAccepted",
+    });
+    if (crossings.length > 0 && person === false)
+      return yield* new AccountPoolError({ reason: "personRequired", message: "personRequired" });
+    if (poolId && !pool)
+      return yield* new AccountPoolError({ reason: "poolNotFound", message: "poolNotFound" });
+    const key = choice && choice._tag !== "automatic" ? choice.accountKey : null;
+    const account = book.accounts.find((a) => a.key === key && !a.existence.removed);
+    const current = source && resolve(source.id);
+    if (keepsPin && choice?._tag === "pinned" && pool?.id !== current?.id) {
+      const name = book.accounts.find((row) => row.key === key)?.settings.name;
+      return yield* new AccountPoolError({
+        reason: "accountNotFound",
+        message: `${name ?? "Account"} is pinned to this thread. Unpin it first.`,
       });
-      const compactions = new Set(messages.filter(isCompactionCommandMessage).map(({ id }) => id));
-      return expectedTurnMinutes(
-        completed.flatMap((turn) => (compactions.has(turn.userMessageId) ? [] : [turn.minutes])),
-      );
-    },
-    // The forecast only moves a thread early, so a failed read must not fail the turn.
-    (effect, threadId) =>
-      effect.pipe(
-        Effect.catchTags({
-          // A thread created by the command being planned has no stored history yet.
-          ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
-        }),
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not read the thread's turn lengths", { threadId, cause }).pipe(
-            Effect.as(null),
-          ),
-        ),
-      ),
-  );
-
-  const checkTarget = Effect.fnUntraced(function* (
-    bound: BoundAccount,
-    accountKey: AccountFleetAccount["key"],
-    isInstanceDisabled: IsInstanceDisabled,
-  ) {
-    const target = poolAccounts(bound.pool, bound.fleet).find(
-      (account) => account.key === accountKey,
-    );
-    if (target === undefined) {
-      return yield* refusal(
-        "outsidePool",
-        bound.fleet.accounts.find((account) => account.key === accountKey) ?? null,
-      );
     }
-    const eligible = target.signIns.filter((signIn) => signIn.eligibleForAutomatic);
-    if (eligible.length === 0) {
-      return yield* refusal(
-        target.signIns.some((signIn) => signIn.status === "mismatch")
-          ? "signInMismatch"
-          : "notSignedInHere",
-        target,
-      );
+    for (const { target, fromOwner, toOwner } of crossings) {
+      if (target._tag === "account") {
+        if (
+          target.accountKey !== key ||
+          pool?.settings.owner !== fromOwner ||
+          account?.owner !== toOwner
+        )
+          return yield* reject;
+      } else if (
+        target.poolId !== poolId ||
+        source?.settings.owner !== fromOwner ||
+        pool?.settings.owner !== toOwner
+      )
+        return yield* reject;
     }
-    if (eligible.every((signIn) => isInstanceDisabled(signIn.instanceId))) {
-      return yield* refusal("disabledForProject", target);
-    }
+    if (
+      source &&
+      pool &&
+      source.settings.owner &&
+      pool.settings.owner &&
+      source.settings.owner !== pool.settings.owner &&
+      !crossings.some((answer) => answer.target._tag === "pool") &&
+      !crossingAccepted(
+        book,
+        { ...thread, accountPool: { poolId: source.id, from: "thread" } },
+        { _tag: "pool", poolId: pool.id },
+      )
+    )
+      return yield* reject;
+    if (
+      key &&
+      pool &&
+      crossesOwner(book, key, pool.id) &&
+      !crossings.some((answer) => answer.target._tag === "account") &&
+      !crossingAccepted(
+        book,
+        { ...thread, accountPool: { poolId: pool.id, from: "thread" } },
+        { _tag: "account", accountKey: key },
+      )
+    )
+      return yield* reject;
   });
 
-  const planThreadCreate = Effect.fn("AccountTurnPlanner.planThreadCreate")(function* (input: {
-    readonly modelSelection: ModelSelection;
-    readonly accountMode: ThreadAccountMode | undefined;
-    readonly launchInstanceId?: ProviderInstanceId | undefined;
-    readonly isInstanceDisabled: IsInstanceDisabled;
-  }) {
-    const { registry, readings, settings } = yield* state.snapshot;
-    const bound = boundAccountOf(registry, input.modelSelection.instanceId);
-    const mode = input.accountMode;
-    const launch = yield* readLaunch(input.modelSelection.instanceId, input.launchInstanceId);
-    const asNamed = {
-      modelSelection: input.modelSelection,
-      accountMode: mode,
-      ...launch.carriedTo(input.modelSelection.instanceId),
-    };
-    if (bound === null) {
-      if (mode !== undefined && mode._tag !== "automatic") {
-        return yield* refusal("unboundThread", null);
-      }
-      return asNamed;
-    }
-    // A named login that is signed in as another account is refused when its first turn starts.
-    if (!settings.automatic && mode?._tag !== "pinned") return asNamed;
-    const { pool } = bound;
-    const available = preferring(
-      withoutDisabled(registry, input.isInstanceDisabled),
-      input.modelSelection.instanceId,
+  const facts = (
+    snapshot: Snapshot,
+    selection: ModelSelection,
+    disabled: IsInstanceDisabled,
+    launch: Effect.Success<ReturnType<typeof readLaunch>>,
+    now: DateTime.Utc,
+  ) => {
+    const { book, registry, providers, readings } = snapshot;
+    const preferred = preferring(
+      registry,
+      selection.instanceId,
       launch.instanceId,
       launch.launchesAlike,
     );
-    const fleet = mergeAccountFleet([available]);
-    const now = yield* DateTime.now;
-    const candidates = poolCandidates(pool, fleet, readings, registry.environmentId);
-    const instanceOf = (candidate: PoolCandidate | undefined) => candidate?.instanceId ?? null;
-    let instanceId = input.modelSelection.instanceId;
-    if (mode?._tag === "pinned") {
-      yield* checkTarget(bound, mode.accountKey, input.isInstanceDisabled);
-      instanceId =
-        instanceOf(candidates.find((candidate) => candidate.accountKey === mode.accountKey)) ??
-        instanceId;
-    } else if (mode === undefined || mode._tag === "automatic") {
-      // Nothing is running low yet, so a new thread never gives up its launch settings for room.
-      const keepsLaunch = launch.canCarry
-        ? fleet
-        : mergeAccountFleet([withoutDisabled(available, (id) => !launch.launchesAlike(id))]);
-      const picked = newThreadAccount(
-        pool,
-        keepsLaunch,
-        readings,
-        settings,
-        registry.environmentId,
-        now,
-      );
-      instanceId =
-        instanceOf(candidates.find((candidate) => candidate.accountKey === picked)) ?? instanceId;
-    }
-    const chosen = registry.signIns.find((signIn) => signIn.instanceId === instanceId);
-    if (chosen?.status === "mismatch") {
-      const chosenAccount = fleet.accounts.find((account) => account.key === chosen.accountKey);
-      const fallback =
-        mode?._tag === "pinned"
-          ? null
-          : pickPoolAccount(
-              candidates.filter((candidate) => candidate.accountKey !== chosen.accountKey),
-              settings,
-              now,
-            );
-      if (fallback?.instanceId == null) {
-        return yield* refusal("signInMismatch", chosenAccount ?? bound.account);
-      }
-      instanceId = fallback.instanceId;
+    const model = selection.model;
+    const turnedOff = signInsOutsideScope(book, registry.machineScope, registry.signIns);
+    const withoutModel = new Set<ProviderInstanceId>();
+    for (const signIn of preferred.signIns) {
+      const id = signIn.instanceId;
+      const provider = providers.find((p) => p.instanceId === id);
+      if (disabled(id) || provider?.enabled === false) turnedOff.add(id);
+      if (
+        provider?.models?.length &&
+        !provider.modelsIncomplete &&
+        model !== "default" &&
+        !provider.models.some((m) => m.slug === model || m.aliases?.includes(model))
+      )
+        withoutModel.add(id);
     }
     return {
-      modelSelection: { ...input.modelSelection, instanceId },
-      accountMode: input.accountMode,
-      ...launch.carriedTo(instanceId),
+      book,
+      readings,
+      signIns: preferred.signIns,
+      turnedOff,
+      withoutModel,
+      withoutMemory: new Set<AccountKey>(),
+      model,
+      environmentId: registry.environmentId,
+      now,
+    };
+  };
+
+  const choose = Effect.fnUntraced(function* (
+    input: PoolTurnInput,
+    poolId: AccountPoolKey,
+    launch: Effect.Success<ReturnType<typeof readLaunch>>,
+    cwd: string | null | undefined,
+  ) {
+    const withoutMemory = new Set<AccountKey>();
+    for (;;) {
+      const attempt = { ...input, withoutMemory };
+      const plan = planPoolTurn(attempt);
+      if (plan._tag === "wait") return { plan, instanceId: null };
+      const key = plan._tag === "move" ? plan.to.accountKey : input.currentAccountKey;
+      const copies = input.signIns.filter(
+        (s) =>
+          s.accountKey === key &&
+          !input.turnedOff.has(s.instanceId) &&
+          !input.withoutModel.has(s.instanceId),
+      );
+      const copy = copies.find(signedIn) ?? copies.find((s) => s.status === "unknown");
+      const instanceId = plan._tag === "move" ? plan.to.instanceId : copy?.instanceId;
+      if (!key || !instanceId || input.provider !== "claudeAgent" || cwd === undefined)
+        return { plan, instanceId };
+      const source = launch.carriedTo(instanceId).launchInstanceId ?? instanceId;
+      const program = programOf(launch.settings.providerInstances[source]);
+      if (
+        cwd &&
+        (yield* Effect.isSuccess(
+          memory.prepare({
+            book: input.book,
+            environmentId: input.environmentId,
+            poolId,
+            instanceId,
+            cwd,
+            executable: typeof program === "string" ? program : "claude",
+          }),
+        ))
+      )
+        return { plan, instanceId };
+      withoutMemory.add(key);
+    }
+  });
+
+  const planThreadCreate = Effect.fn("AccountTurnPlanner.planThreadCreate")(function* (
+    input: ThreadCreateInput,
+  ) {
+    const snapshot = yield* state.snapshot;
+    const { book, registry } = snapshot;
+    const { modelSelection, accountMode, person } = input;
+    const bound = binding(snapshot, modelSelection.instanceId);
+    const launch = yield* readLaunch(modelSelection.instanceId, input.launchInstanceId);
+    const start = (id: ProviderInstanceId) => ({
+      modelSelection: { ...modelSelection, instanceId: id },
+      accountMode,
+      ...launch.carriedTo(id),
+    });
+    const choice = threadAccountChoice(input);
+    const named =
+      input.accountPool ??
+      (input.poolId ? { poolId: input.poolId, from: "thread" as const } : undefined);
+    const provider =
+      bound.account?.provider ??
+      book.pools.find((p) => p.id === (named?.poolId ?? bound.poolId))?.provider;
+    if (!provider) {
+      if (choice._tag !== "automatic") return yield* refusal("unboundThread", null);
+      return start(modelSelection.instanceId);
+    }
+    if (named && poolResolver(book)(named.poolId)?.provider !== provider)
+      return yield* refusal("outsidePool", bound.account);
+    const projectPoolId =
+      input.projectPoolId ??
+      (input.projectId
+        ? resolveProjectSettings(launch.settings, input.projectId).settings.accountPools?.[provider]
+        : null) ??
+      null;
+    const parentPoolId = input.parentPoolId ?? null;
+    const knownProjectPool = projectPoolId && book.pools.some((p) => p.id === projectPoolId);
+    const copyPool =
+      !person && !parentPoolId && !knownProjectPool && bound.poolId
+        ? { poolId: bound.poolId, from: "account" as const }
+        : undefined;
+    const base = {
+      book,
+      environmentId: registry.environmentId,
+      provider,
+      parentPoolId,
+      projectPoolId,
+    };
+    const accountPool =
+      resolveThreadPool({ ...base, thread: { accountPool: named ?? copyPool } }) ??
+      (bound.primary ? { poolId: bound.primary.id, from: "account" as const } : null);
+    if (!accountPool) return yield* refusal("outsidePool", bound.account);
+    const { poolId } = accountPool;
+    if (input.crossings?.length || named?.from === "thread") {
+      const checked = yield* checkCrossing({
+        modelSelection,
+        choice,
+        poolId,
+        crossings: input.crossings,
+        thread: {
+          accountPool: resolveThreadPool({ ...base, thread: {} }) ?? undefined,
+          acceptedCrossings: input.acceptedCrossings,
+        },
+        ...(person !== undefined && { person }),
+      }).pipe(Effect.result);
+      if (checked._tag === "Failure")
+        return yield* refusal(
+          checked.failure.reason === "personRequired" ? "personRequired" : "crossingNotAccepted",
+          bound.account,
+        );
+    }
+    const switchOff = snapshot.machineSwitchDecides && !launch.settings.accountSwitching.automatic;
+    const heldPick = switchOff && choice._tag === "picked" ? choice : null;
+    if (switchOff && choice._tag !== "pinned" && !heldPick)
+      return {
+        ...start(modelSelection.instanceId),
+        accountPool,
+        ...(input.accountChoice && { accountChoice: input.accountChoice }),
+      };
+    const now = yield* DateTime.now;
+    const available = facts(snapshot, modelSelection, input.isInstanceDisabled, launch, now);
+    if (isClaudeInstance(launch.settings, launch.instanceId) && !launch.canCarry) {
+      for (const s of available.signIns)
+        if (!launch.launchesAlike(s.instanceId)) available.turnedOff.add(s.instanceId);
+    }
+    const acceptedCrossings = [
+      ...(input.acceptedCrossings ?? []),
+      ...(input.crossings ?? []).map((answer) => ({ ...answer, at: now })),
+    ];
+    if (choice._tag === "picked" && choice.spendKept && person !== true)
+      return yield* refusal("personRequired", bound.account);
+    let accountChoice =
+      choice._tag === "picked"
+        ? { _tag: "picked" as const, accountKey: choice.accountKey }
+        : input.accountChoice;
+    if (choice._tag === "pinned" && !choice.inheritedFrom) {
+      const error = checkTarget(snapshot, provider, choice.accountKey, input.isInstanceDisabled);
+      if (error) return yield* error;
+    }
+    // Left out, the plan meets a deleted project pool on the way and asks before changing owner.
+    const turnPool = !person && accountPool.from === "machine" ? undefined : accountPool;
+    const turn: PoolTurnInput = {
+      ...available,
+      ...base,
+      thread: { accountChoice, accountMode, acceptedCrossings, accountPool: turnPool },
+      currentAccountKey: choice._tag === "returnAtReset" ? (bound.account?.key ?? null) : null,
+      lastRunEndedAt: null,
+      backgroundWork: false,
+      choiceMadeAt: now,
+      midTurnLimit: null,
+    };
+    // Only keep can end a pick that still works with the keep waived, including outside the pool.
+    if (person && accountChoice?._tag === "picked" && planPoolTurn(turn).endsChoice) {
+      accountChoice = { ...accountChoice, spendKept: true };
+    }
+    let cwd: string | null | undefined = input.cwd;
+    if (provider === "claudeAgent" && cwd === undefined && input.projectId) {
+      const project = yield* projects.get(input.projectId).pipe(Effect.orDie);
+      cwd = Option.getOrUndefined(project)?.workspaceRoot ?? null;
+    }
+    const { plan, instanceId } = yield* choose(
+      {
+        ...turn,
+        thread: {
+          ...turn.thread,
+          accountChoice: heldPick
+            ? { _tag: "pinned", accountKey: heldPick.accountKey }
+            : accountChoice,
+        },
+      },
+      poolId,
+      launch,
+      cwd,
+    );
+    if (
+      plan._tag === "wait" &&
+      plan.wait.reason === "crossingNeedsYes" &&
+      !(choice._tag === "pinned" && choice.inheritedFrom)
+    )
+      return yield* refusal("crossingNotAccepted", bound.account);
+    if (
+      plan._tag === "wait" &&
+      registry.signIns.some(
+        (s) => s.instanceId === modelSelection.instanceId && s.status === "mismatch",
+      )
+    )
+      return yield* refusal("signInMismatch", bound.account);
+    if (plan.endsChoice) accountChoice = { _tag: "automatic" };
+    if (plan._tag === "wait" && heldPick) accountChoice = heldPick;
+    const pickedCopy = available.signIns.find((s) => s.accountKey === heldPick?.accountKey);
+    return {
+      ...start(instanceId ?? pickedCopy?.instanceId ?? modelSelection.instanceId),
+      accountPool,
+      ...(accountChoice && { accountChoice }),
+      ...(plan._tag === "wait" && { wait: plan.wait }),
     };
   });
 
-  const validateAccountMode = Effect.fn("AccountTurnPlanner.validateAccountMode")(function* (
-    thread: Pick<OrchestrationV2AppThread, "modelSelection">,
-    mode: ThreadAccountMode,
-    isInstanceDisabled: IsInstanceDisabled,
-  ) {
-    const { registry } = yield* state.snapshot;
-    const bound = boundAccountOf(registry, thread.modelSelection.instanceId);
-    if (bound === null) return yield* refusal("unboundThread", null);
-    if (mode._tag !== "automatic") {
-      yield* checkTarget(bound, mode.accountKey, isInstanceDisabled);
-    }
+  const validateAccountMode: AccountTurnPlanner["Service"]["validateAccountMode"] = Effect.fn(
+    "AccountTurnPlanner.validateAccountMode",
+  )(function* (thread, mode, disabled) {
+    const snapshot = yield* state.snapshot;
+    const { account } = binding(snapshot, thread.modelSelection.instanceId);
+    if (mode._tag === "automatic") return;
+    if (!account) return yield* refusal("unboundThread", null);
+    const error = checkTarget(snapshot, account.provider, mode.accountKey, disabled);
+    if (error) return yield* error;
+    const pool = startedThreadPool(snapshot.book, thread, account.key);
+    if (needsYes(snapshot.book, { ...thread, accountPool: pool }, mode.accountKey))
+      return yield* refusal("crossingNotAccepted", account);
   });
 
-  const planTurnStart = Effect.fn("AccountTurnPlanner.planTurnStart")(function* ({
-    thread,
-    run,
-    isInstanceDisabled,
-  }: TurnStartInput) {
-    const stay: TurnStartDecision = { _tag: "stay" };
-    if (isCompactionCommandMessage({ role: "user", ...run.message })) return stay;
-    if (holdsBufferedOutput(run.message)) return stay;
-    const { registry, readings, settings } = yield* state.snapshot;
-    const currentInstanceId = run.modelSelection.instanceId;
-    // A run that names another instance was picked by hand and launches as that instance does.
-    const launch = yield* readLaunch(
-      currentInstanceId,
-      thread.thread.providerInstanceId === currentInstanceId
-        ? thread.thread.launchInstanceId
-        : undefined,
+  const planTurnStart = Effect.fn("AccountTurnPlanner.planTurnStart")(function* (
+    input: TurnStartInput,
+  ): Effect.fn.Return<TurnStartDecision> {
+    const { thread, run, isInstanceDisabled } = input;
+    if (holdsBufferedOutput(run.message)) return { _tag: "stay" };
+    const current = run.modelSelection.instanceId;
+    const otherRuns = thread.runs.filter((r) => r.id !== run.id);
+    const lastEnded =
+      otherRuns
+        .filter((r) => r.completedAt && !(r.status === "cancelled" && r.startedAt === null))
+        .toSorted(
+          (a, b) => b.completedAt!.epochMilliseconds - a.completedAt!.epochMilliseconds,
+        )[0] ?? null;
+    const failed = otherRuns.find(
+      (r) => r.id === run.usageLimitContinuationOfRunId && r.status === "failed",
     );
-    // The current login keeps its standing: turning it off is no lost sign-in to move away from.
-    const bound = boundAccountOf(
-      preferring(
-        withoutDisabled(registry, (id) => id !== currentInstanceId && isInstanceDisabled(id)),
-        currentInstanceId,
-        launch.instanceId,
-        launch.launchesAlike,
-      ),
-      currentInstanceId,
-    );
-    if (bound === null) return stay;
-    const { fleet, account, pool, signIn } = bound;
-    const now = yield* DateTime.now;
-    const candidates = poolCandidates(pool, fleet, readings, registry.environmentId).map(
-      (candidate) =>
-        candidate.accountKey === account.key && signIn.status === "mismatch"
-          ? { ...candidate, instanceId: null, signInStatus: signIn.status }
-          : candidate,
-    );
-    const otherRuns = thread.runs.filter((candidate) => candidate.id !== run.id);
-    const lastEnded = otherRuns
-      .filter(
-        (candidate) =>
-          candidate.completedAt !== null &&
-          !(candidate.status === "cancelled" && candidate.startedAt === null),
-      )
-      .reduce<(typeof otherRuns)[number] | null>(
-        (latest, candidate) =>
-          latest === null ||
-          DateTime.toEpochMillis(candidate.completedAt!) >
-            DateTime.toEpochMillis(latest.completedAt!)
-            ? candidate
-            : latest,
-        null,
+    const error =
+      failed &&
+      thread.turnItems.findLast(
+        (i) => i.type === "error" && i.runId === failed.id && i.failure.class === "usage_limit",
       );
-    const limitedRun =
-      run.usageLimitContinuationOfRunId === undefined
-        ? undefined
-        : otherRuns.find((candidate) => candidate.id === run.usageLimitContinuationOfRunId);
-    const midTurnLimit =
-      limitedRun?.status === "failed" &&
+    const mid = error?.type === "error" ? error.failure : null;
+    const until = mid?.resetAt ? DateTime.makeUnsafe(mid.resetAt) : null;
+    const alreadyMoved =
+      !!failed &&
       thread.turnItems.some(
-        (item) =>
-          item.type === "error" &&
-          item.runId === limitedRun.id &&
-          item.failure.class === "usage_limit",
-      ) &&
-      // A retry that itself ran out after a move to another account does not move again.
-      !thread.turnItems.some(
-        (item) =>
-          item.type === "account_switch" &&
-          item.switch.runId === limitedRun.id &&
-          item.switch.reason === "limited",
+        (i) =>
+          i.type === "account_switch" &&
+          i.switch.runId === failed.id &&
+          (i.switch.cause === "limitedMidTurn" ||
+            (!i.switch.cause && i.switch.reason === "limited")),
       );
-    const plan = planTurnAccount({
-      provider: account.provider,
-      currentAccountKey: account.key,
-      mode: thread.thread.accountMode,
-      lastRunEndedAt: lastEnded?.completedAt ?? null,
-      midTurnLimit,
-      candidates,
-      settings,
-      now,
-      expectedTurnMinutes:
-        settings.automatic && isSwitchingProvider(account.provider)
-          ? yield* typicalTurnMinutes(thread.thread.id, run.id)
-          : null,
-    });
-    if (plan._tag === "refuse") {
-      return { _tag: "refuse", error: refusal("signInMismatch", account) } as const;
+    const recorded =
+      failed && until
+        ? yield* confirmFailure(state, ledger, failed, thread.turnItems).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+    const snapshot = yield* state.snapshot;
+    const { registry, book, readings } = snapshot;
+    const { account: login } = binding(snapshot, current);
+    const accountPool = startedThreadPool(book, thread.thread, login?.key ?? null);
+    if (!login && !accountPool) return { _tag: "stay" };
+    const provider =
+      login?.provider ?? book.pools.find((p) => p.id === accountPool?.poolId)?.provider;
+    const driver = snapshot.providers.find((p) => p.instanceId === current)?.driver;
+    // No account has this key: a signed-out copy forgets whose it was.
+    const key = AccountKey.make(`signed-out:${current}`);
+    const stamp = { at: 0, by: registry.environmentId };
+    const existence = { removed: true, stamp };
+    const settings = { name: null, icon: "cloud", color: "#000000", stamp } as const;
+    const account: PoolBookAccount | undefined =
+      login ?? (provider && { key, provider, kind: "plan", owner: "unknown", existence, settings });
+    const resolve = poolResolver(book);
+    const live = accountPool && resolve(accountPool.poolId);
+    const saved = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const projectPools = resolveProjectSettings(saved, thread.thread.projectId).settings;
+    const fallback =
+      provider &&
+      resolveThreadPool({
+        book,
+        provider,
+        environmentId: registry.environmentId,
+        parentPoolId: login ? (primaryPools(book).get(login.key)?.id ?? null) : null,
+        projectPoolId: projectPools.accountPools?.[provider] ?? null,
+        thread: {},
+      });
+    let choice = threadAccountChoice(thread.thread);
+    let unpinned = false;
+    if (choice._tag === "pinned" && choice.inheritedFrom) {
+      const parent = yield* projections.findThread(choice.inheritedFrom).pipe(Effect.orDie);
+      const pin = parent && threadAccountChoice(parent);
+      if (pin?._tag === "pinned") choice = { ...choice, accountKey: pin.accountKey };
+      else {
+        choice = { _tag: "automatic" };
+        unpinned = true;
+      }
     }
-    if (plan._tag !== "move" || plan.to.instanceId === null) return stay;
-    const limitedUntil = candidates.find((candidate) => candidate.accountKey === account.key)
-      ?.reading?.limitedUntil;
-    const limited =
-      midTurnLimit ||
-      plan.trigger?.leftPercent === 0 ||
-      (limitedUntil != null && DateTime.isGreaterThan(limitedUntil, now));
+    const pinnedKey = choice._tag === "pinned" ? choice.accountKey : null;
+    // A pin holds the thread in its pool; only a person choosing Automatic lets it go on in another.
+    const pool = live ?? (pinnedKey ? undefined : fallback && resolve(fallback.poolId));
+    if (!account || !accountPool || !pool || (!login && driver && driver !== provider))
+      return {
+        _tag: "wait",
+        wait: {
+          reason: login ? "removedFromPool" : "signedOut",
+          accountKey: pinnedKey ?? login?.key ?? null,
+          until: null,
+          canSpendKept: false,
+        },
+      };
+    if (pool.provider !== account.provider)
+      return { _tag: "refuse", error: refusal("outsidePool", account) };
+    const acceptedPool = thread.thread.acceptedCrossings?.findLast(
+      (a) => a.target._tag === "pool" && a.target.poolId === pool.id,
+    );
+    if (acceptedPool && acceptedPool.toOwner !== pool.settings.owner)
+      return { _tag: "refuse", error: refusal("crossingNotAccepted", account) };
+    const assign = thread.thread.accountPool ? {} : { assignPool: accountPool };
+    const now = yield* DateTime.now;
+    const launch = yield* readLaunch(
+      current,
+      thread.thread.providerInstanceId === current ? thread.thread.launchInstanceId : undefined,
+    );
+    const available = facts(snapshot, run.modelSelection, isInstanceDisabled, launch, now);
+    const switchOff = snapshot.machineSwitchDecides && !launch.settings.accountSwitching.automatic;
+    // Without this the first turn would end the wait a new thread's used-up pick began.
+    const firstPick = switchOff && choice._tag === "picked" && !lastEnded ? choice : null;
+    if (firstPick) choice = { _tag: "pinned", accountKey: firstPick.accountKey };
+    const stored =
+      mid && failed && alreadyMoved
+        ? yield* ledger.midTurnWait(failed.id).pipe(Effect.orDie)
+        : null;
+    const cleared =
+      recorded &&
+      until &&
+      failed?.providerInstanceId === current &&
+      !readings
+        .find((r) => r.accountKey === account.key)
+        ?.confirmedLimits?.some((limit) =>
+          matchesFailure(limit, until, failed.modelSelection.model),
+        );
+    const midTurnLimit =
+      mid && !cleared
+        ? {
+            alreadyMoved,
+            until,
+            ...(stored && {
+              wait: { until: stored.until, blockedAccountKeys: new Set(stored.blockedAccountKeys) },
+            }),
+          }
+        : null;
+    const compact = isCompactionCommandMessage({ role: "user", ...run.message });
+    const projected = { ...thread.thread, accountPool, accountChoice: choice };
+    const turn: PoolTurnInput = {
+      ...available,
+      provider: account.provider,
+      parentPoolId: null,
+      projectPoolId: pool.id,
+      thread: projected,
+      currentAccountKey: login?.key ?? null,
+      lastRunEndedAt: lastEnded?.completedAt ?? null,
+      backgroundWork:
+        input.backgroundWork ??
+        thread.providerThreads.some(
+          (t) =>
+            t.id === thread.thread.activeProviderThreadId && !!t.pendingBackgroundTasks?.length,
+        ),
+      midTurnLimit,
+      choiceMadeAt: input.choiceMadeAt ?? null,
+    };
+    const compactTurn = {
+      ...turn,
+      thread: { ...projected, accountChoice: { _tag: "pinned" as const, accountKey: account.key } },
+    };
+    const planned = compact && planPoolTurn(compactTurn)._tag === "stay" ? compactTurn : turn;
+    let cwd = thread.thread.worktreePath;
+    if (account.provider === "claudeAgent" && cwd == null) {
+      const project = yield* projects.get(thread.thread.projectId).pipe(Effect.orDie);
+      cwd = Option.getOrUndefined(project)?.workspaceRoot ?? null;
+    }
+    const { plan, instanceId } = yield* choose(planned, pool.id, launch, cwd);
+    const clearsMode = unpinned || !!plan.endsChoice;
+    const fields = { ...assign, ...(clearsMode && { clearsMode: true as const }) };
+    const mismatch = registry.signIns.some(
+      (s) => s.instanceId === current && s.status === "mismatch",
+    );
+    // As before pools, switching off moves a thread only to an account someone named.
+    if (
+      switchOff &&
+      !account.existence.removed &&
+      choice._tag !== "pinned" &&
+      !(plan._tag === "move" && (plan.cause === "picked" || plan.cause === "returnedAfterReset"))
+    ) {
+      if (mismatch) return { ...assign, _tag: "refuse", error: refusal("signInMismatch", account) };
+      if (needsYes(book, projected, account.key))
+        return { ...assign, _tag: "refuse", error: refusal("crossingNotAccepted", account) };
+      return { ...fields, _tag: "stay" };
+    }
+    if (plan._tag === "wait") {
+      if (
+        plan.wait.reason === "crossingNeedsYes" &&
+        live &&
+        login &&
+        !(choice._tag === "pinned" && choice.inheritedFrom)
+      )
+        return { ...assign, _tag: "refuse", error: refusal("crossingNotAccepted", account) };
+      if (mismatch && (!plan.wait.accountKey || plan.wait.accountKey === account.key))
+        return { ...assign, _tag: "refuse", error: refusal("signInMismatch", account) };
+      if (mid && failed && alreadyMoved && !stored && plan.wait.reason === "limit") {
+        const blockedAccountKeys = poolCandidates({ ...available, poolId: pool.id })
+          .filter((c) => c.block !== null || c.accountKey === account.key)
+          .map((c) => c.accountKey);
+        yield* ledger
+          .saveMidTurnWait(failed.id, { until: plan.wait.until, blockedAccountKeys }, until)
+          .pipe(Effect.orDie);
+      }
+      return { ...fields, _tag: "wait", wait: plan.wait };
+    }
+    if (plan._tag === "stay" && instanceId === current) return { ...fields, _tag: "stay" };
+    if (!instanceId)
+      return {
+        ...fields,
+        _tag: "wait",
+        wait: {
+          reason: "signedOut",
+          accountKey: login?.key ?? null,
+          until: null,
+          canSpendKept: false,
+        },
+      };
+    const to = plan._tag === "move" ? plan.to.accountKey : account.key;
+    const moveCause = plan._tag === "move" ? (plan.cause ?? "signInLost") : "signInLost";
+    const cause = firstPick && moveCause === "pinned" ? "picked" : moveCause;
+    const crossedOwner = login && book.accounts.find((a) => a.key === to)?.owner !== login.owner;
+    const reading = readings.find((r) => r.accountKey === account.key);
+    const window = blockingWindows(reading?.windows ?? [])
+      .filter((w) => !w.resetsAt || DateTime.isGreaterThan(w.resetsAt, now))
+      .toSorted((a, b) => b.usedPercent - a.usedPercent)[0];
+    const trigger =
+      cause === "limitedMidTurn"
+        ? { windowKind: window?.kind ?? "other", leftPercent: 0, resetsAt: until }
+        : window && (cause === "keepReached" || cause === "limited" || cause === "cacheExpired")
+          ? {
+              windowKind: window.kind,
+              leftPercent: 100 - window.usedPercent,
+              resetsAt: window.resetsAt,
+            }
+          : null;
     const compactionMessage =
       lastEnded === null
         ? undefined
@@ -580,7 +1043,7 @@ const make = Effect.gen(function* () {
             (item) => item.type === "compaction" && item.runId === lastEnded?.id,
           );
     const compacted = compaction?.type === "compaction" ? compaction : undefined;
-    const resetsAt = plan.trigger?.resetsAt ?? null;
+    const resetsAt = trigger?.resetsAt ?? null;
     const record: AccountSwitchRecord = {
       switchId: yield* random.uuidV4(),
       threadId: thread.thread.id,
@@ -588,20 +1051,23 @@ const make = Effect.gen(function* () {
       runId: run.id,
       threadTitle: thread.thread.title,
       provider: account.provider,
-      poolKey: pool.key,
-      fromAccountKey: account.key,
-      toAccountKey: plan.to.accountKey,
+      poolKey: pool.id,
+      ...(login && { fromAccountKey: login.key }),
+      toAccountKey: to,
       fromInstanceId: run.modelSelection.instanceId,
-      toInstanceId: plan.to.instanceId,
+      toInstanceId: instanceId,
       at: now,
-      reason: plan.reason,
-      trigger: plan.trigger,
+      reason: switchReason(cause, window?.kind === "session"),
+      cause,
+      ...(login && { crossedOwner }),
+      trigger,
       // The orchestrator replaces this with the transition it plans.
-      method: (
-        account.provider === "codex" ? CODEX_ACCOUNT_SWITCH_NATIVE : CLAUDE_ACCOUNT_SWITCH_NATIVE
-      )
-        ? "nativeResume"
-        : "summaryHandoff",
+      method:
+        login &&
+        !crossedOwner &&
+        (account.provider === "codex" ? CODEX_ACCOUNT_SWITCH_NATIVE : CLAUDE_ACCOUNT_SWITCH_NATIVE)
+          ? "nativeResume"
+          : "summaryHandoff",
       contextTokens: compacted?.afterTokenCount ?? contextTokensOf(thread),
       compactedFromTokens: compacted?.beforeTokenCount ?? null,
       savedMinutes:
@@ -616,15 +1082,28 @@ const make = Effect.gen(function* () {
     };
     return {
       _tag: "move",
-      modelSelection: { ...run.modelSelection, instanceId: plan.to.instanceId },
+      ...assign,
+      modelSelection: { ...run.modelSelection, instanceId },
       record,
-      clearsMode: plan.clearsMode,
-      canStay: plan.reason !== "pinned" && !limited && signIn.status !== "mismatch",
-      ...launch.carriedTo(plan.to.instanceId),
+      clearsMode,
+      canStay: !mismatch && ["keepReached", "cacheExpired", "leftBackup"].includes(cause),
+      ...launch.carriedTo(instanceId),
     } as const;
   });
 
-  const service = AccountTurnPlanner.of({ planThreadCreate, planTurnStart, validateAccountMode });
+  const service = AccountTurnPlanner.of({
+    planThreadCreate,
+    waitSnapshot: state.snapshot,
+    planTurnStart,
+    validateAccountMode,
+    checkCrossing,
+    crossesOwner: Effect.fn("AccountTurnPlanner.crossesOwner")(function* (from, to) {
+      const snapshot = yield* state.snapshot;
+      const a = binding(snapshot, from).account;
+      const b = binding(snapshot, to).account;
+      return !!a && !!b && a.owner !== b.owner;
+    }),
+  });
   const slot = yield* AccountTurnPlannerSlot;
   const previous = slot.current;
   yield* Effect.acquireRelease(
@@ -639,4 +1118,7 @@ const make = Effect.gen(function* () {
   return service;
 });
 
-export const layer = Layer.effect(AccountTurnPlanner, make);
+export const layerWithServices = Layer.effect(AccountTurnPlanner, make);
+export const layer = layerWithServices.pipe(
+  Layer.provide(Layer.merge(ProjectStore.layer, ClaudePoolMemory.layer)),
+);

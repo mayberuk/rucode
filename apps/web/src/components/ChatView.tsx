@@ -47,8 +47,14 @@ import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
+import { MoveAccountContext } from "./chat/AccountMoveMarker";
+import { accountWaitNames, useAccountPoolNotice } from "./chat/accountPoolNotices";
+import { useAccountFleet } from "../state/accounts";
+import { AddAccountDialog, type AddAccountMode } from "./settings/AddAccountDialog";
+import { AddToAccountsDialog } from "./settings/accountPools/add/AddToAccountsDialog";
 import { accountSwitchBannerItem } from "./chat/accountSwitchBanner";
 import {
+  useComposerAccounts,
   useDraftLaunchAccountMode,
   useThreadAccountChip,
   type AccountChipTarget,
@@ -123,6 +129,8 @@ import {
   type ServerProvider,
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
+  type AccountKey,
+  type AccountProvider,
   type ThreadAccountMode,
   type ThreadContextRecord,
   type ThreadId,
@@ -1657,6 +1665,54 @@ export default function ChatView(props: ChatViewProps) {
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
+  const activeUsageModel =
+    [
+      composerModelSelectionApplies ? composerSelectedModelSelection : null,
+      activeThread?.modelSelection,
+    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+  const [accountDialog, setAccountDialog] = useState<
+    | { readonly kind: "add"; readonly provider: AccountProvider }
+    | Exclude<AddAccountMode, { kind: "add" }>
+    | null
+  >(null);
+  const { fleet: accountFleet } = useAccountFleet();
+  const openAccountDialog = useStableCallback((key: AccountKey | null) => {
+    if (key === null) {
+      if (selectedProvider === "codex" || selectedProvider === "claudeAgent")
+        setAccountDialog({
+          kind: "add",
+          provider: selectedProvider === "codex" ? "codex" : "claudeAgent",
+        });
+      return;
+    }
+    const signIn = accountFleet.accounts
+      .find((row) => row.key === key)
+      ?.signIns.find((row) => row.environmentId === environmentId);
+    setAccountDialog(
+      signIn
+        ? { kind: "signInAgain", accountKey: key, environmentId, instanceId: signIn.instanceId }
+        : { kind: "signInElsewhere", accountKey: key, environmentId },
+    );
+  });
+  const openAccountSettings = useStableCallback(() => {
+    void navigate({ to: "/settings/accounts" });
+  });
+  const openAccountModel = useStableCallback(() => composerRef.current?.openModelPicker());
+  const poolAccount = useComposerAccounts({
+    ref: routeThreadRef,
+    threadKey: routeThreadKey,
+    draftId,
+    draft: draftThread,
+    shell: serverThread,
+    provider: multipleModelSelections === null ? selectedProvider : null,
+    entries: providerInstanceEntries,
+    model: activeUsageModel,
+    projectPools: activeProjectSettings.settings.accountPools,
+    canOperate: canOperateThread,
+    onManage: openAccountDialog,
+    onSettings: openAccountSettings,
+    onChooseModel: openAccountModel,
+  });
   const accountChipTarget: AccountChipTarget | null = isServerThread
     ? { kind: "thread", threadRef: routeThreadRef }
     : draftThread !== null && multipleModelSelections === null
@@ -1667,8 +1723,8 @@ export default function ChatView(props: ChatViewProps) {
           accountMode: draftThread.accountMode,
         }
       : null;
-  const accountChip = useThreadAccountChip(accountChipTarget);
-  const draftLaunchAccount = useDraftLaunchAccountMode(
+  const accountChip = useThreadAccountChip(poolAccount ? null : accountChipTarget);
+  const legacyLaunch = useDraftLaunchAccountMode(
     accountChip,
     environmentId,
     multipleModelSelections === null ? draftThread?.accountMode : undefined,
@@ -1692,11 +1748,6 @@ export default function ChatView(props: ChatViewProps) {
     readonly dismissKey: string;
   } | null>(null);
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const activeUsageModel =
-    [
-      composerModelSelectionApplies ? composerSelectedModelSelection : null,
-      activeThread?.modelSelection,
-    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -3205,6 +3256,17 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const shortenBeforeMove = useStableCallback((message: "/compact") => {
+    if (!compactDisabled) void sendStandaloneCommand(message, gt`Failed to compact context.`);
+  });
+  const poolNotice = useAccountPoolNotice(
+    poolAccount,
+    activeContextWindow,
+    latestServerUserItem?.type === "user_message" &&
+      latestServerUserItem.text.trim().toLowerCase() === "/compact" &&
+      compactionSettled,
+    compactDisabled ? null : shortenBeforeMove,
+  );
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
@@ -3218,6 +3280,7 @@ export default function ChatView(props: ChatViewProps) {
     // A pooled account is reassigned at launch instead of falling back to another model.
     const fallback =
       !isServerThread &&
+      poolAccount === null &&
       accountChip === null &&
       multipleModelSelections === null &&
       !composerModelSelectionExplicit &&
@@ -3262,22 +3325,29 @@ export default function ChatView(props: ChatViewProps) {
       deriveProviderExtensionStatuses(serverProjection),
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
-    const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
-    const accountSwitchItem = accountSwitchBannerItem(
-      {
-        chip: accountChip,
-        isDraft: !isServerThread,
-        unverifiedPin: isServerThread ? undefined : draftLaunchAccount.unverifiedPin,
-        dismissedKey:
-          dismissedAccountSwitch?.threadKey === routeThreadKey
-            ? dismissedAccountSwitch.dismissKey
-            : null,
-        onPin: changeAccountModeStable,
-        onDismiss: (dismissKey) =>
-          setDismissedAccountSwitch({ threadKey: routeThreadKey, dismissKey }),
-      },
-      messages,
-    );
+    // The account notice already says what the limit means for this thread.
+    const usageLimitsItems =
+      usageLimitsBanner === null ||
+      (poolNotice !== null && usageLimitsBanner.id.startsWith("usage-near-limit:"))
+        ? []
+        : [usageLimitsBanner];
+    const accountSwitchItem = poolAccount
+      ? poolNotice
+      : accountSwitchBannerItem(
+          {
+            chip: accountChip,
+            isDraft: !isServerThread,
+            unverifiedPin: isServerThread ? undefined : legacyLaunch.unverifiedPin,
+            dismissedKey:
+              dismissedAccountSwitch?.threadKey === routeThreadKey
+                ? dismissedAccountSwitch.dismissKey
+                : null,
+            onPin: changeAccountModeStable,
+            onDismiss: (dismissKey) =>
+              setDismissedAccountSwitch({ threadKey: routeThreadKey, dismissKey }),
+          },
+          messages,
+        );
     const accountSwitchItems = accountSwitchItem === null ? [] : [accountSwitchItem];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
@@ -3649,10 +3719,7 @@ export default function ChatView(props: ChatViewProps) {
     else if (consumeCommand()) await onForkFromRunStable(target);
   });
   const onForkLatest = forkTarget ? forkLatest : undefined;
-  const onCompactContext = () => {
-    if (compactDisabled) return;
-    void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
-  };
+  const onCompactContext = () => shortenBeforeMove("/compact");
 
   const {
     getModelDisabledReason,
@@ -3702,7 +3769,11 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
-    draftAccountMode: isServerThread ? undefined : draftLaunchAccount.mode,
+    draftAccount: poolAccount
+      ? poolAccount.draftAccount
+      : legacyLaunch.mode
+        ? { accountMode: legacyLaunch.mode }
+        : {},
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -3963,6 +4034,7 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread && activeThread ? (
       <>
         <QueuedRunsControl
+          accountNames={poolAccount ? accountWaitNames(poolAccount, messages) : undefined}
           ref={queuedRunsControlRef}
           canOperateThread={canOperateThread}
           steerShortcut={steerShortcut}
@@ -4332,129 +4404,149 @@ export default function ChatView(props: ChatViewProps) {
             }}
             className="relative flex min-h-0 flex-1 flex-col bg-background"
           >
-            <WorkspaceMutationIdContext value={workspaceMutationId}>
-              <ThreadTimeline
-                turnNavigationRef={turnNavigationRef}
-                pendingApprovals={pendingApprovals}
-                heldApprovalRequestIds={heldApprovalRequestIds}
-                respondingRequestIds={respondingRequestIds}
-                onRespondToApproval={onRespondToApprovalStable}
-                canOperateThread={canOperateThread}
-                threadDetailRef={routeThreadDetailRef}
-                entriesInput={timelineEntriesInput}
-                draftEntries={isServerThread ? null : draftTimelineEntries}
-                openQuestions={serverProjection?.thread.openQuestions}
-                activeThreadKey={activeThreadKey}
-                syncing={threadSyncPhase !== null}
-                detailLoading={threadDetailLoading}
-                citationRequest={citationRequest}
-                citationHistory={citationHistory}
-                onCommentAssistantText={commentAssistantTextStable}
-                getShortcutContext={getShortcutContextStable}
-                {...(sideChat.available && sideChatDisabledReason === null
-                  ? { onAskAssistantTextInSideChat: askInSideChatStable }
-                  : {})}
-                onReplyToResponse={replyToResponseStable}
-                {...(activeProject && !runsOutsideHostCheckout
-                  ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
-                  : {})}
-                isWorking={isWorking}
-                runlessWorkActive={runlessWorkStartedAt !== null}
-                isCompacting={isCompacting}
-                awaitingUser={
-                  activePendingApproval !== null
-                    ? "approval"
-                    : activePendingUserInput !== null ||
-                        // A secret request has no runtime request; the shell carries it.
-                        (activeThreadShell && isHeldForInput(activeThreadShell.source))
-                      ? "input"
-                      : activeThreadShell?.hasPendingUserInput === true &&
-                          !runFollowsCards(activeThreadShell.source)
-                        ? "question"
-                        : null
-                }
-                awaitingRequestId={
-                  activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
-                }
-                activeTurnStartedAt={activeWorkStartedAt}
-                providerStartingLabel={
-                  providerStartingRun?.providerStartingLabelMsg
-                    ? messages(providerStartingRun.providerStartingLabelMsg)
-                    : null
-                }
-                providerStarting={
-                  providerStartingRun?.providerStartingLabelMsg
-                    ? (providerStartingRun.providerStarting ?? null)
-                    : null
-                }
-                worktreeSetup={worktreeSetup}
-                onCancelWorktreeSetup={onCancelWorktreeSetupStable}
-                retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
-                onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
-                {...(draftId
-                  ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
-                  : {})}
-                {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
-                isPreparingWorktree={isPreparingWorktree}
-                footer={timelineFooter}
-                footerStatus={
-                  shownThreadSyncPhase === null ? null : (
-                    <ThreadSyncStatus phase={shownThreadSyncPhase} />
-                  )
-                }
-                listRef={legendListRef}
-                runs={serverProjection?.runs ?? []}
-                latestRun={activeActivityRun}
-                announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
-                detailBehindShell={isDetailBehindShell(
-                  activeLatestRun,
-                  activeThreadShell?.latestRun ?? null,
-                )}
-                runningRunId={activeRunningTurnId}
-                turnDiffSummaries={turnDiffSummaries}
-                activeThreadEnvironmentId={
-                  displayedThreadRef?.environmentId ?? activeThread.environmentId
-                }
-                routeThreadKey={displayedTimelineKey}
-                displayThreadKey={displayedTimelineKey}
-                announceTurnStatus={!isProviderSubagent}
-                onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
-                {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
-                onOpenThread={onOpenRelatedThreadStable}
-                subagentRequests={subagentRequests}
-                parentThreadLink={timelineOriginLink}
-                workflowOpening={workflowOpening}
-                supportsConversationRollback={supportsConversationRollback}
-                threadStartCheckpointAvailable={threadStartCheckpointAvailable}
-                availableRevertTurnCounts={availableRevertTurnCounts}
-                onRevertToTurnCount={onRevertTimelineTurnStable}
-                onUseArtifactTemplate={insertArtifactTemplateStable}
-                onSendAppMessage={sendAppMessageStable}
-                isRevertingCheckpoint={isRevertingCheckpoint}
-                onImageExpand={onExpandTimelineImageStable}
-                onFileOpen={openFileAttachmentStable}
-                onFileDownload={downloadFileAttachmentStable}
-                markdownCwd={gitCwd ?? undefined}
-                resolvedTheme={resolvedTheme}
-                timestampFormat={timestampFormat}
-                workspaceRoot={activeWorkspaceRoot}
-                skills={timelineSkills}
-                anchorMessageId={timelineAnchorMessageId}
-                onAnchorReady={onTimelineAnchorReadyStable}
-                onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
-                contentInsetEndAdjustment={composerTimelineInset}
-                liveFollowEnabled={timelineLiveFollowEnabled}
-                onIsAtEndChange={onIsAtEndChangeStable}
-                onViewportAttach={attachTimelineViewport}
-                onFooterGrow={onTimelineFooterGrowStable}
-                hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
-                emptyPlaceholderInset={composerReservedHeight}
-                topFadeEnabled={!hasTimelineTopBanner}
-                {...(threadHistoryControls === undefined
-                  ? {}
-                  : { historyControls: threadHistoryControls })}
+            {accountDialog === null ? null : accountDialog.kind === "add" ? (
+              <AddToAccountsDialog
+                open
+                provider={accountDialog.provider}
+                onOpenChange={(open) => {
+                  if (!open) setAccountDialog(null);
+                }}
               />
-            </WorkspaceMutationIdContext>
+            ) : (
+              <AddAccountDialog
+                open
+                mode={accountDialog}
+                fleet={accountFleet}
+                onOpenChange={(open) => {
+                  if (!open) setAccountDialog(null);
+                }}
+              />
+            )}
+            <MoveAccountContext value={poolAccount}>
+              <WorkspaceMutationIdContext value={workspaceMutationId}>
+                <ThreadTimeline
+                  turnNavigationRef={turnNavigationRef}
+                  pendingApprovals={pendingApprovals}
+                  heldApprovalRequestIds={heldApprovalRequestIds}
+                  respondingRequestIds={respondingRequestIds}
+                  onRespondToApproval={onRespondToApprovalStable}
+                  canOperateThread={canOperateThread}
+                  threadDetailRef={routeThreadDetailRef}
+                  entriesInput={timelineEntriesInput}
+                  draftEntries={isServerThread ? null : draftTimelineEntries}
+                  openQuestions={serverProjection?.thread.openQuestions}
+                  activeThreadKey={activeThreadKey}
+                  syncing={threadSyncPhase !== null}
+                  detailLoading={threadDetailLoading}
+                  citationRequest={citationRequest}
+                  citationHistory={citationHistory}
+                  onCommentAssistantText={commentAssistantTextStable}
+                  getShortcutContext={getShortcutContextStable}
+                  {...(sideChat.available && sideChatDisabledReason === null
+                    ? { onAskAssistantTextInSideChat: askInSideChatStable }
+                    : {})}
+                  onReplyToResponse={replyToResponseStable}
+                  {...(activeProject && !runsOutsideHostCheckout
+                    ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
+                    : {})}
+                  isWorking={isWorking}
+                  runlessWorkActive={runlessWorkStartedAt !== null}
+                  isCompacting={isCompacting}
+                  awaitingUser={
+                    activePendingApproval !== null
+                      ? "approval"
+                      : activePendingUserInput !== null ||
+                          // A secret request has no runtime request; the shell carries it.
+                          (activeThreadShell && isHeldForInput(activeThreadShell.source))
+                        ? "input"
+                        : activeThreadShell?.hasPendingUserInput === true &&
+                            !runFollowsCards(activeThreadShell.source)
+                          ? "question"
+                          : null
+                  }
+                  awaitingRequestId={
+                    activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
+                  }
+                  activeTurnStartedAt={activeWorkStartedAt}
+                  providerStartingLabel={
+                    providerStartingRun?.providerStartingLabelMsg
+                      ? messages(providerStartingRun.providerStartingLabelMsg)
+                      : null
+                  }
+                  providerStarting={
+                    providerStartingRun?.providerStartingLabelMsg
+                      ? (providerStartingRun.providerStarting ?? null)
+                      : null
+                  }
+                  worktreeSetup={worktreeSetup}
+                  onCancelWorktreeSetup={onCancelWorktreeSetupStable}
+                  retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
+                  onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                  {...(draftId
+                    ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
+                    : {})}
+                  {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
+                  isPreparingWorktree={isPreparingWorktree}
+                  footer={timelineFooter}
+                  footerStatus={
+                    shownThreadSyncPhase === null ? null : (
+                      <ThreadSyncStatus phase={shownThreadSyncPhase} />
+                    )
+                  }
+                  listRef={legendListRef}
+                  runs={serverProjection?.runs ?? []}
+                  latestRun={activeActivityRun}
+                  announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
+                  detailBehindShell={isDetailBehindShell(
+                    activeLatestRun,
+                    activeThreadShell?.latestRun ?? null,
+                  )}
+                  runningRunId={activeRunningTurnId}
+                  turnDiffSummaries={turnDiffSummaries}
+                  activeThreadEnvironmentId={
+                    displayedThreadRef?.environmentId ?? activeThread.environmentId
+                  }
+                  routeThreadKey={displayedTimelineKey}
+                  displayThreadKey={displayedTimelineKey}
+                  announceTurnStatus={!isProviderSubagent}
+                  onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
+                  {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
+                  onOpenThread={onOpenRelatedThreadStable}
+                  subagentRequests={subagentRequests}
+                  parentThreadLink={timelineOriginLink}
+                  workflowOpening={workflowOpening}
+                  supportsConversationRollback={supportsConversationRollback}
+                  threadStartCheckpointAvailable={threadStartCheckpointAvailable}
+                  availableRevertTurnCounts={availableRevertTurnCounts}
+                  onRevertToTurnCount={onRevertTimelineTurnStable}
+                  onUseArtifactTemplate={insertArtifactTemplateStable}
+                  onSendAppMessage={sendAppMessageStable}
+                  isRevertingCheckpoint={isRevertingCheckpoint}
+                  onImageExpand={onExpandTimelineImageStable}
+                  onFileOpen={openFileAttachmentStable}
+                  onFileDownload={downloadFileAttachmentStable}
+                  markdownCwd={gitCwd ?? undefined}
+                  resolvedTheme={resolvedTheme}
+                  timestampFormat={timestampFormat}
+                  workspaceRoot={activeWorkspaceRoot}
+                  skills={timelineSkills}
+                  anchorMessageId={timelineAnchorMessageId}
+                  onAnchorReady={onTimelineAnchorReadyStable}
+                  onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
+                  contentInsetEndAdjustment={composerTimelineInset}
+                  liveFollowEnabled={timelineLiveFollowEnabled}
+                  onIsAtEndChange={onIsAtEndChangeStable}
+                  onViewportAttach={attachTimelineViewport}
+                  onFooterGrow={onTimelineFooterGrowStable}
+                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  emptyPlaceholderInset={composerReservedHeight}
+                  topFadeEnabled={!hasTimelineTopBanner}
+                  {...(threadHistoryControls === undefined
+                    ? {}
+                    : { historyControls: threadHistoryControls })}
+                />
+              </WorkspaceMutationIdContext>
+            </MoveAccountContext>
 
             {showScrollToBottom && !isThreadFindActive && (
               <ScrollToEndButton
@@ -4673,13 +4765,14 @@ export default function ChatView(props: ChatViewProps) {
                               onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
                               permissionsShownInStrip={showComposerContextStrip && !isServerThread}
                               account={
-                                accountChip === null
+                                poolAccount ??
+                                (accountChip === null
                                   ? null
                                   : {
                                       chip: accountChip,
                                       isDraft: !isServerThread,
                                       onModeChange: changeAccountModeStable,
-                                    }
+                                    })
                               }
                               promptRef={promptRef}
                               composerImagesRef={composerImagesRef}

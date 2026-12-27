@@ -8,13 +8,18 @@ import {
   type ProviderInstance,
 } from "@t3tools/provider-core/server/driver";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { assert, it } from "@effect/vitest";
 import {
   AccountKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   AccountPoolKey,
   AccountSwitchingError,
+  AuthProvidersManageScope,
+  type AccountPoolSnapshot,
+  type AccountRegistrySnapshot,
   CommandId,
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
@@ -96,9 +101,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
@@ -237,6 +244,8 @@ import * as HomeWidgets from "./homeWidgets.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SlackService from "./slack/SlackService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
+import * as PoolConversionRun from "./accounts/pools/poolConversionRun.ts";
+import * as AccountPoolStore from "./accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -260,6 +269,7 @@ import * as BootServiceControl from "./bootServiceControl/BootServiceControl.ts"
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
+import { ConfirmedLimitsSlot } from "./usage/ledger/ConfirmedLimits.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -5113,6 +5123,7 @@ const layerUnusedRpcServices = Layer.mergeAll(
   Layer.mock(SlackService.SlackService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(AccountRegistry.AccountRegistry)({}),
+  Layer.mock(AccountPoolStore.AccountPoolStore)({}),
   Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
   Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
   Layer.mock(RelayClient.RelayClient)({}),
@@ -5365,6 +5376,372 @@ it.effect.each([
 );
 
 const switchListRpcs = pickWsRpcs([WS_METHODS.switchingListSwitches]);
+const poolRpcs = pickWsRpcs([
+  WS_METHODS.accountsConfirm,
+  WS_METHODS.accountsUpdate,
+  WS_METHODS.accountsReadBack,
+  WS_METHODS.accountsResolveMismatch,
+  WS_METHODS.accountsSubscribe,
+  WS_METHODS.accountsPoolsSubscribe,
+  WS_METHODS.accountsPoolsMerge,
+  WS_METHODS.accountsPoolsEdit,
+  WS_METHODS.accountsPoolsUndoConversion,
+  WS_METHODS.accountsPoolsConvertAgain,
+  WS_METHODS.accountsPoolsDismissNotice,
+]);
+
+it.effect.each([false, true])(
+  "serves old and new account readers with provider management %s",
+  (manage) =>
+    Effect.gen(function* () {
+      const scopes = manage
+        ? [AuthOrchestrationReadScope, AuthProvidersManageScope]
+        : [AuthOrchestrationReadScope];
+      const environmentId = EnvironmentId.make("desk");
+      const key = AccountKey.make("plan");
+      const remote = AccountKey.make("remote");
+      const home = AccountPoolKey.make("z-home");
+      const office = AccountPoolKey.make("a-office");
+      const stamp = { at: 100, by: environmentId };
+      const existence = { removed: false, stamp };
+      const at = DateTime.makeUnsafe(100);
+      const registry: AccountRegistrySnapshot = {
+        environmentId,
+        machineScope: "any",
+        signIns: [],
+        pools: [],
+        accounts: [
+          {
+            key,
+            provider: "codex",
+            plan: "plus",
+            planKind: "individual",
+            organizationId: null,
+            scope: "personal",
+            label: "Main",
+            icon: "house",
+            color: "#112233",
+            poolOverride: null,
+            createdAt: at,
+            updatedAt: at,
+          },
+        ],
+      };
+      const snapshot: AccountPoolSnapshot = {
+        state: "ready",
+        conversion: null,
+        book: {
+          version: 1,
+          instances: [],
+          machineDefaults: [],
+          accounts: [
+            {
+              key,
+              provider: "codex",
+              kind: "plan",
+              owner: "personal",
+              existence,
+              settings: { name: "Main", icon: "house", color: "#112233", stamp },
+            },
+            {
+              key: remote,
+              provider: "codex",
+              kind: "plan",
+              owner: "org:acme",
+              existence,
+              settings: { name: "Away", icon: "star", color: "#123456", stamp },
+            },
+          ],
+          pools: [office, home].map((id) => ({
+            id,
+            provider: "codex",
+            existence: { ...existence, replacedBy: null },
+            settings: {
+              name: id === home ? "Home" : "Office",
+              owner: id === home ? "personal" : "org:acme",
+              switchAutomatically: true,
+              keep: { _tag: "percent", left: 2 },
+              stamp,
+            },
+          })),
+          memberships: [
+            ...[office, home].map((poolId) => ({
+              poolId,
+              accountKey: key,
+              existence: { ...existence, crossingAcceptedAt: poolId === home ? null : 100 },
+              settings: { backup: false, order: 0, keep: null, stamp },
+            })),
+            {
+              poolId: office,
+              accountKey: remote,
+              existence: { ...existence, crossingAcceptedAt: null },
+              settings: { backup: false, order: 0, keep: null, stamp },
+            },
+          ],
+        },
+      };
+      const edit = { _tag: "renamePool", poolId: home, name: "New" } as const;
+      const handled: string[] = [];
+      const record = (method: string) =>
+        Effect.sync(() => {
+          handled.push(method);
+        });
+      const services = Layer.mergeAll(
+        overrideService(AccountRegistry.AccountRegistry, {
+          subscribe: () => Stream.succeed(registry),
+          confirm: () => Effect.succeed(registry.accounts[0]!),
+          update: () => Effect.succeed(registry.accounts[0]!),
+        }),
+        overrideService(AccountPoolStore.AccountPoolStore, {
+          subscribe: () => Stream.succeed(snapshot),
+          read: Effect.succeed(snapshot),
+          edit: (input, author) => {
+            assert.deepEqual(input, edit);
+            assert.equal(author, "person");
+            return record("edit");
+          },
+          merge: (book) => {
+            assert.deepEqual(book, snapshot.book);
+            return record("merge");
+          },
+          undoConversion: () => record("undo"),
+          convertAgain: () => record("again"),
+          dismissNotice: () => record("dismiss"),
+        }),
+      );
+      const client = yield* RpcTest.makeClient(poolRpcs).pipe(
+        Effect.provide(
+          Ws.layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("pools"),
+              subject: "pools",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            {},
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+      assert.deepEqual(
+        yield* client[WS_METHODS.accountsPoolsSubscribe]({}).pipe(
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        ),
+        snapshot,
+      );
+      assert.deepEqual(
+        yield* client[WS_METHODS.accountsSubscribe]({}).pipe(
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        ),
+        {
+          ...registry,
+          hasPools: true,
+          accounts: [{ ...registry.accounts[0]!, poolOverride: home }],
+          pools: [
+            {
+              key: office,
+              provider: "codex",
+              scope: "work",
+              organizationId: "acme",
+              name: "Office",
+              nameUpdatedAt: at,
+              accountKeys: [remote],
+            },
+            {
+              key: home,
+              provider: "codex",
+              scope: "personal",
+              organizationId: null,
+              name: "Home",
+              nameUpdatedAt: at,
+              accountKeys: [key],
+            },
+          ],
+        },
+      );
+      if (manage) {
+        const confirmed = yield* client[WS_METHODS.accountsConfirm]({
+          instanceId: ProviderInstanceId.make("codex"),
+          accountKey: key,
+          label: "Main",
+          icon: "house",
+          color: "#112233",
+          poolKey: office,
+          poolOverride: true,
+          boundaryOverride: false,
+        });
+        const updated = yield* client[WS_METHODS.accountsUpdate]({ accountKey: key });
+        assert.deepEqual([confirmed.poolOverride, updated.poolOverride], [home, home]);
+      }
+      for (const call of [
+        client[WS_METHODS.accountsPoolsEdit]({ edit }),
+        client[WS_METHODS.accountsPoolsMerge]({ book: snapshot.book }),
+        client[WS_METHODS.accountsPoolsUndoConversion]({}),
+        client[WS_METHODS.accountsPoolsConvertAgain]({}),
+        client[WS_METHODS.accountsPoolsDismissNotice]({}),
+      ]) {
+        if (manage) yield* call;
+        else
+          assert.containSubset(yield* Effect.flip(call), {
+            _tag: "EnvironmentAuthorizationError",
+            requiredPermission: AuthProvidersManageScope,
+          });
+      }
+      assert.deepEqual(handled, manage ? ["edit", "merge", "undo", "again", "dismiss"] : []);
+    }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.effect("account RPCs report no pool override for an account in its derived pool", () =>
+  Effect.gen(function* () {
+    const scopes = [AuthOrchestrationReadScope, AuthProvidersManageScope];
+    const environmentId = EnvironmentId.make("desk");
+    const key = AccountKey.make("plan");
+    const instanceId = ProviderInstanceId.make("codex");
+    const poolId = AccountPoolKey.make("codex:personal");
+    const stamp = { at: 100, by: environmentId };
+    const existence = { removed: false, stamp };
+    const at = DateTime.makeUnsafe(100);
+    const entry = {
+      key,
+      provider: "codex" as const,
+      plan: "plus",
+      planKind: "individual" as const,
+      organizationId: null,
+      scope: "personal" as const,
+      label: "Main",
+      icon: "house" as const,
+      color: "#112233",
+      // A move the registry still remembers but the pools no longer show.
+      poolOverride: AccountPoolKey.make("codex:org:acme"),
+      createdAt: at,
+      updatedAt: at,
+    };
+    const snapshot: AccountPoolSnapshot = {
+      state: "ready",
+      conversion: null,
+      book: {
+        version: 1,
+        instances: [],
+        machineDefaults: [],
+        accounts: [
+          {
+            key,
+            provider: "codex",
+            kind: "plan",
+            owner: "personal",
+            existence,
+            settings: { name: "Main", icon: "house", color: "#112233", stamp },
+          },
+        ],
+        pools: [
+          {
+            id: poolId,
+            provider: "codex",
+            existence: { ...existence, replacedBy: null },
+            settings: {
+              name: null,
+              owner: "personal",
+              switchAutomatically: true,
+              keep: { _tag: "percent", left: 2 },
+              stamp,
+            },
+          },
+        ],
+        memberships: [
+          {
+            poolId,
+            accountKey: key,
+            existence: { ...existence, crossingAcceptedAt: null },
+            settings: { backup: false, order: 0, keep: null, stamp },
+          },
+        ],
+      },
+    };
+    const services = Layer.mergeAll(
+      overrideService(AccountRegistry.AccountRegistry, {
+        subscribe: () =>
+          Stream.succeed({
+            environmentId,
+            machineScope: "any" as const,
+            signIns: [],
+            pools: [],
+            accounts: [entry],
+          }),
+        confirm: () => Effect.succeed(entry),
+        update: () => Effect.succeed(entry),
+        resolveMismatch: () => Effect.succeed(entry),
+        readBack: () =>
+          Effect.succeed({
+            instanceId,
+            identity: {
+              provider: "codex",
+              accountKey: key,
+              organizationId: null,
+              planKind: "individual",
+              plan: "plus",
+              loginExpiresAt: null,
+            },
+            registered: entry,
+            derivedPoolKey: poolId,
+            machineVerdict: "allowed",
+          }),
+      }),
+      overrideService(AccountPoolStore.AccountPoolStore, {
+        subscribe: () => Stream.succeed(snapshot),
+        read: Effect.succeed(snapshot),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(poolRpcs).pipe(
+      Effect.provide(
+        Ws.layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("derived-pool"),
+            subject: "derived-pool",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+
+    const subscribed = yield* client[WS_METHODS.accountsSubscribe]({}).pipe(
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    const confirmed = yield* client[WS_METHODS.accountsConfirm]({
+      instanceId,
+      accountKey: key,
+      label: "Main",
+      icon: "house",
+      color: "#112233",
+      poolKey: poolId,
+      poolOverride: false,
+      boundaryOverride: false,
+    });
+    const updated = yield* client[WS_METHODS.accountsUpdate]({ accountKey: key });
+    const readBack = yield* client[WS_METHODS.accountsReadBack]({ instanceId });
+    const resolved = yield* client[WS_METHODS.accountsResolveMismatch]({
+      instanceId,
+      resolution: "registerAsNew",
+    });
+
+    assert.deepEqual(
+      [subscribed.accounts[0], confirmed, updated, readBack.registered, resolved].map(
+        (account) => account?.poolOverride,
+      ),
+      [null, null, null, null, null],
+    );
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
 const switchLogFailure = new AccountSwitchingError({
   reason: "logUnavailable",
   message: "The account switch log cannot be read.",
@@ -5497,9 +5874,344 @@ it.effect.each(identityConfigTags)("requires orchestration read scope for %s", (
   }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 
+const accountChanges = pickWsRpcs([
+  WS_METHODS.providerConsumeResetCredit,
+  WS_METHODS.serverUpdateSettings,
+]);
+const desk = EnvironmentId.make("desk");
+const localKey = AccountKey.make("local");
+const localCopy = ProviderInstanceId.make("local-copy");
+const localAccounts: AccountRegistrySnapshot = {
+  environmentId: desk,
+  machineScope: "any",
+  pools: [],
+  accounts: [
+    {
+      key: localKey,
+      provider: "codex",
+      planKind: "individual",
+      plan: "plus",
+      scope: "personal",
+      organizationId: "workspace",
+      createdAt: DateTime.makeUnsafe(0),
+      updatedAt: DateTime.makeUnsafe(0),
+      poolOverride: null,
+      label: null,
+      icon: "house",
+      color: "#123456",
+    },
+  ],
+  signIns: [
+    {
+      accountKey: localKey,
+      instanceId: localCopy,
+      origin: "addAccount",
+      status: "signedIn",
+      observedAccountKey: null,
+      mismatchKind: null,
+      loginExpiresAt: null,
+      boundaryOverride: false,
+      eligibleForAutomatic: true,
+      checkedAt: null,
+    },
+  ],
+};
+const accountClient = Effect.gen(function* () {
+  const scopes = [AuthSettingsWriteScope, AuthProvidersManageScope];
+  return yield* RpcTest.makeClient(accountChanges).pipe(
+    Effect.provide(
+      Ws.layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("change"),
+          subject: "user",
+          method: "browser-session-cookie",
+          scopes,
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(Layer.merge(RpcAuthorization.layer(scopes))),
+    ),
+  );
+});
+
+it.effect.each(["ready", "converting", "notConverted", "undone", "readOnly"] as const)(
+  "the old switch edits only local pools when state is %s",
+  (state) =>
+    Effect.gen(function* () {
+      const stamp = { at: 1, by: desk };
+      const ids = ["first", "second", "remote", "removed"].map((id) => AccountPoolKey.make(id));
+      const snapshot: AccountPoolSnapshot = {
+        state,
+        conversion: null,
+        book: {
+          version: 1,
+          accounts: [],
+          instances: [],
+          machineDefaults: [],
+          pools: ids.map((id) => ({
+            id,
+            provider: "codex",
+            existence: { stamp, removed: false, replacedBy: null },
+            settings: {
+              owner: "personal",
+              name: null,
+              stamp,
+              switchAutomatically: true,
+              keep: { _tag: "percent", left: 2 },
+            },
+          })),
+          memberships: ids.map((poolId) => ({
+            poolId,
+            accountKey: poolId === "remote" ? AccountKey.make("remote") : localKey,
+            existence: { stamp, removed: poolId === "removed", crossingAcceptedAt: null },
+            settings: { backup: false, keep: null, stamp, order: 0 },
+          })),
+        },
+      };
+      const storage = yield* PoolConversionRun.open();
+      const fs = yield* FileSystem.FileSystem;
+      let writes = 0;
+      const { service } = yield* AccountPoolStore.open({
+        environmentId: desk,
+        changes: yield* Semaphore.make(1),
+        storage,
+        registry: () => storage.initial,
+        saveRegistry: storage.store.write,
+        onRestore: () => Effect.void,
+      }).pipe(
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...fs,
+            rename: (from, to) =>
+              ++writes === 2
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "Unknown",
+                      module: "FileSystem",
+                      method: "rename",
+                      description: "Interrupted write",
+                    }),
+                  )
+                : fs.rename(from, to),
+          }),
+        ),
+      );
+      yield* service.merge(snapshot.book);
+      const client = yield* accountClient.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ServerSettings.layerTest({}),
+            overrideService(AccountRegistry.AccountRegistry, {
+              subscribe: () => Stream.succeed(localAccounts),
+            }),
+            Layer.succeed(AccountPoolStore.AccountPoolStore, {
+              ...service,
+              read: Effect.succeed(snapshot),
+            }),
+          ),
+        ),
+      );
+      const update = (automatic: boolean) =>
+        client[WS_METHODS.serverUpdateSettings]({
+          patch: { accountSwitching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic } },
+        });
+      const switches = service.read.pipe(
+        Effect.map(({ book }) =>
+          Object.fromEntries(book.pools.map((p) => [p.id, p.settings.switchAutomatically])),
+        ),
+      );
+      const before = { first: true, second: true, remote: true, removed: true };
+      yield* update(true);
+      if (state === "ready") {
+        assert.equal((yield* Effect.flip(update(false)))._tag, "ServerSettingsError");
+        assert.deepEqual(yield* switches, before);
+      }
+      yield* update(false);
+      yield* update(false);
+      assert.deepEqual(
+        yield* switches,
+        state === "ready" ? { ...before, first: false, second: false } : before,
+      );
+      yield* update(true);
+      assert.deepEqual(yield* switches, before);
+      assert.equal(writes, state === "ready" ? 4 : 1);
+    }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.effect.each([
+  "copy",
+  "refreshFailed",
+  "redemptionFailed",
+  "unnamedRefreshFailed",
+  "hub",
+  "ambiguous",
+  "unknown",
+  "noCredit",
+  "fallback",
+  "unchanged",
+  "alreadyRedeemed",
+  "nothingToReset",
+] as const)("reset credit through %s clears only confirmed refills", (route) =>
+  Effect.gen(function* () {
+    const sourceId = UsageLimitSourceId.make("hub");
+    const failure =
+      route === "refreshFailed" || route === "redemptionFailed" || route === "unnamedRefreshFailed";
+    const hub = !failure && route !== "copy" && route !== "noCredit";
+    const outcome =
+      route === "noCredit" || route === "alreadyRedeemed" || route === "nothingToReset"
+        ? route
+        : "reset";
+    const creditId = "session";
+    const changes: unknown[] = [];
+    let redeemed = false;
+    const limits = () => ({
+      checkedAt:
+        redeemed && route !== "unchanged" ? "2026-12-26T11:01:00.000Z" : "2026-12-26T11:00:00.000Z",
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session" as const,
+          label: "session",
+          usedPercent: redeemed ? 0 : 100,
+        },
+        {
+          id: "seven_day",
+          kind: "weekly" as const,
+          label: "week",
+          usedPercent: route === "fallback" ? 100 : 50,
+        },
+      ],
+      ...(!redeemed
+        ? {
+            resetCredits: {
+              availableCount: 1,
+              nextCreditId: creditId,
+              options: [
+                {
+                  creditId,
+                  availableCount: 1,
+                  label: "session",
+                  description: "session",
+                  ...(route === "fallback" ||
+                  route === "unchanged" ||
+                  route === "unnamedRefreshFailed"
+                    ? {}
+                    : { clears: ["five_hour"] }),
+                },
+              ],
+            },
+          }
+        : {}),
+    });
+    const registry =
+      route === "ambiguous"
+        ? {
+            ...localAccounts,
+            accounts: [
+              ...localAccounts.accounts,
+              { ...localAccounts.accounts[0]!, key: AccountKey.make("second") },
+            ],
+          }
+        : localAccounts;
+    const request = { sourceId, accountId: "acct", creditId };
+    const driverKind = ProviderDriverKind.make(failure ? "claudeAgent" : "codex");
+    const instance = makeTestProviderInstance({ instanceId: localCopy, driverKind });
+    const client = yield* accountClient.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          overrideService(AccountRegistry.AccountRegistry, {
+            subscribe: () => Stream.succeed(registry),
+          }),
+          overrideService(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+            getInstance: (id) => {
+              assert.equal(id, localCopy);
+              assert.isFalse(hub);
+              return Effect.succeed({
+                ...instance,
+                snapshot: {
+                  ...instance.snapshot,
+                  getSnapshot: Effect.sync(() =>
+                    makeTestServerProvider({ instanceId: id, usageLimits: limits() }),
+                  ),
+                },
+                consumeResetCredit: (id) => {
+                  assert.equal(id, creditId);
+                  if (failure) {
+                    return Effect.fail(
+                      new ProviderDriverError({
+                        instanceId: localCopy,
+                        driver: driverKind,
+                        detail:
+                          route === "redemptionFailed"
+                            ? "Claude could not redeem the reset."
+                            : "The reset was applied, but Claude could not confirm the new limits. Refresh to check.",
+                        ...(route !== "redemptionFailed" && { resetApplied: true as const }),
+                      }),
+                    );
+                  }
+                  redeemed = true;
+                  return Effect.succeed(outcome);
+                },
+              });
+            },
+          }),
+          overrideService(UsageLimitSources.UsageLimitSources, {
+            current: Effect.sync(() => [
+              {
+                kind: "cliproxy" as const,
+                id: sourceId,
+                label: "Hub",
+                checkedAt: limits().checkedAt,
+                accounts: [
+                  {
+                    id: "acct",
+                    driver: ProviderDriverKind.make("codex"),
+                    workspaceId: route === "unknown" ? "different" : "workspace",
+                    usageLimits: limits(),
+                  },
+                ],
+              },
+            ]),
+            consumeResetCredit: (input) => {
+              assert.isTrue(hub);
+              assert.deepEqual(input, request);
+              redeemed = true;
+              return Effect.succeed({ outcome });
+            },
+          }),
+        ),
+      ),
+      Effect.provideService(ConfirmedLimitsSlot, {
+        current: {
+          list: () => Effect.die("unexpected list"),
+          record: () => Effect.die("unexpected record"),
+          clear: (key, windows) =>
+            Effect.sync(() => {
+              changes.push([key, windows]);
+            }),
+        },
+      }),
+    );
+    const consume = client[WS_METHODS.providerConsumeResetCredit](
+      hub ? request : { instanceId: localCopy, creditId },
+    );
+    if (failure) assert.equal((yield* Effect.flip(consume))._tag, "ProviderSetupError");
+    else assert.deepEqual(yield* consume, { outcome });
+    assert.deepEqual(
+      changes,
+      ["copy", "hub", "fallback", "refreshFailed"].includes(route)
+        ? [[localKey, { windowIds: ["five_hour"], unnamed: false }]]
+        : [],
+    );
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
 const launchThreadRpcs = pickWsRpcs([ORCHESTRATION_V2_WS_METHODS.launchThread]);
 
-it.effect("launchThread hands the launch service a new thread's initial account mode", () =>
+it.effect("launchThread hands the launch service a new thread's initial account settings", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunchService.ThreadLaunchInput> = [];
     const services = Layer.mergeAll(
@@ -5558,14 +6270,26 @@ it.effect("launchThread hands the launch service a new thread's initial account 
       accountKey: AccountKey.make("account:main"),
       at: DateTime.makeUnsafe("2026-12-22T18:00:00.000Z"),
     };
+    const account = {
+      choice: { _tag: "picked" as const, accountKey: AccountKey.make("account:spare") },
+      poolId: AccountPoolKey.make("pool:work"),
+      crossings: [
+        {
+          target: { _tag: "pool" as const, poolId: AccountPoolKey.make("pool:work") },
+          fromOwner: "personal" as const,
+          toOwner: "org:work" as const,
+        },
+      ],
+    };
 
     yield* Effect.flip(
-      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({ ...launch, accountMode }),
+      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({ ...launch, ...account, accountMode }),
     );
     yield* Effect.flip(client[ORCHESTRATION_V2_WS_METHODS.launchThread](launch));
 
     assert.lengthOf(launched, 2);
     assert.deepEqual(launched[0]?.accountMode, accountMode);
+    assert.deepInclude(launched[0], account);
     assert.notProperty(launched[1], "accountMode");
   }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );

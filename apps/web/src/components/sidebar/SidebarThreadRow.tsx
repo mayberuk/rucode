@@ -1,5 +1,11 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { accountWaitRow } from "@t3tools/client-runtime/state/accountNotices";
+import { threadWaitText } from "@t3tools/client-runtime/state/accountPoolText";
+import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
+import { AsyncResult } from "effect/reactivity";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -99,7 +105,13 @@ import {
   useEnvironmentScopeDenied,
 } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
-import { parseTimestampDate } from "../../timestampFormat";
+import { accountEnvironment } from "../../state/accounts";
+import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
+import { accountPools } from "../../state/accountPools";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
+import { AccountStateText } from "../AccountStateText";
+import { formatAccountTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -309,10 +321,9 @@ export function SidebarProviderStack(props: {
   const currentInstanceId = stack[stack.length - 1]!;
   const currentEntry = props.providerEntryByInstanceId.get(currentInstanceId) ?? null;
   if (currentEntry === null) return null;
-  const showInstanceBadge = shouldShowInstanceBadge(
-    currentEntry,
-    props.providerEntryByInstanceId.values(),
-  );
+  const showInstanceBadge =
+    props.thread.accountWait?.reason !== "emptyPool" &&
+    shouldShowInstanceBadge(currentEntry, props.providerEntryByInstanceId.values());
   const current = (
     <ProviderInstanceIcon
       driverKind={currentEntry.driverKind}
@@ -808,6 +819,60 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
+const NO_WAIT_BOOK = emptyPoolBook();
+
+function ThreadAccountWaitLabel({
+  thread,
+  timestampFormat,
+  id,
+}: {
+  readonly id: string;
+  readonly thread: SidebarThreadSummary;
+  readonly timestampFormat: TimestampFormat;
+}) {
+  const m = useMessages();
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  const book = useAtomValue(accountPools.fleetAtom, ({ book }) => book);
+  const registry = useAtomValue(accountEnvironment.snapshot(thread.environmentId));
+  const machine =
+    useEnvironmentIdentities().find((row) => row.environmentId === thread.environmentId)?.label ??
+    "";
+  const result = accountWaitRow({ thread, book: book ?? NO_WAIT_BOOK });
+  if (result._tag !== "ready" || result.row === null) return null;
+  const { wait, pinned, poolId, name } = result.row;
+  const { accountKey } = wait;
+  let account = name;
+  if (account === null && accountKey !== null) {
+    const fleet = mergeAccountFleet(AsyncResult.isSuccess(registry) ? [registry.value] : []);
+    const entry = fleetAccount(fleet, accountKey);
+    account = entry === null ? m(msg("Unknown account")) : accountDisplayLabel(entry, fleet, m);
+  }
+  const pool = book?.pools.find((row) => row.id === poolId);
+  const text = threadWaitText(
+    wait,
+    {
+      account,
+      pool: book && pool ? accountPoolLabel(book, pool.id, pool.provider) : null,
+      machine,
+      now: DateTime.makeUnsafe(now),
+      pinned,
+    },
+    { time: (at) => formatAccountTime(at, timestampFormat, now), resolve: m },
+  );
+  return (
+    <span
+      id={id}
+      className="inline-flex min-w-0 items-center gap-1 font-medium text-muted-foreground"
+    >
+      <ClockIcon aria-hidden className="size-3 shrink-0" />
+      <AccountStateText
+        text={{ short: text.until ?? text.short, long: text.long }}
+        className="min-w-0 truncate"
+      />
+    </span>
+  );
+}
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -988,6 +1053,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const hasAsk = props.askLine != null;
   const hasPill = props.statusPill != null;
   const pillId = useId();
+  const accountWaitId = useId();
   const askId = useId();
   const gt = useGT();
   const messages = useMessages();
@@ -1128,6 +1194,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const providerEntry = props.providerEntryByInstanceId.get(modelInstanceId) ?? null;
   const showInstanceBadge =
     providerEntry !== null &&
+    thread.accountWait?.reason !== "emptyPool" &&
     shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
   const selectedModel = providerEntry?.models.find(
     (model) => model.slug === thread.modelSelection.model,
@@ -1708,12 +1775,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       />
     );
   // A waiting row names what it waits on in place of the word, so the title keeps its room.
+  const accountWaitStatus =
+    thread.accountWait && status === "waiting" && !pendingSync && !hasPill ? (
+      <ThreadAccountWaitLabel
+        id={accountWaitId}
+        thread={thread}
+        timestampFormat={props.timestampFormat}
+      />
+    ) : null;
   const watcherReplacesWaiting =
     status === "waiting" && watcherTag !== null && !pendingSync && !isWokeStatus;
-  const looseWatcherTag = watcherReplacesWaiting ? null : watcherTag;
+  const looseWatcherTag = watcherReplacesWaiting || accountWaitStatus ? null : watcherTag;
   // Built beside `statusNode`, not inside it, so upstream's status markup stays unedited.
   const watcherStatusNode =
-    watcherReplacesWaiting && topStatus ? (
+    watcherReplacesWaiting && topStatus && !accountWaitStatus ? (
       <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
         <TopStatusIcon icon={topStatus.icon} />
         <span className="sr-only">{topStatus.label}</span>
@@ -1727,9 +1802,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     <span id={pillId} className="contents">
       {props.statusPill}
     </span>
-  ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
-  ) : null;
+  ) : (
+    (accountWaitStatus ??
+    (topStatus ? (
+      <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    ) : null))
+  );
   const roleTag = props.roleLabel ? (
     <span className="shrink-0 font-medium text-sidebar-foreground/80 text-xs">
       · {props.roleLabel}
@@ -1813,7 +1891,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       case "time":
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
-          <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
+          <span
+            className={cn(
+              "min-w-0 text-secondary-label text-xs tabular-nums [&_svg]:size-3.5",
+              accountWaitStatus ? "shrink truncate" : "shrink-[0.01] truncate",
+            )}
+          >
             {inTerminalTag}
             {looseWatcherTag}
             {watcherStatusNode ?? statusNode ?? timeOrSilence(activityTime)}
@@ -2062,6 +2145,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
+              aria-describedby={accountWaitStatus ? accountWaitId : undefined}
               aria-current={accessibility.current}
               data-testid={
                 outline
@@ -2138,7 +2222,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             ) : (
               <span
                 className={cn(
-                  "relative flex h-6 shrink-0 items-center justify-end",
+                  "relative flex h-6 items-center justify-end",
+                  accountWaitStatus ? "min-w-0 shrink" : "shrink-0",
                   outline ? "-ml-2.5 *:not-empty:ml-2.5" : "ml-auto min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
@@ -2169,41 +2254,44 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : topStatus &&
-                    (inFolder || isWokeStatus || sidebarStatusCountsAsWaiting(status)) ? (
-                    // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone unless
-                    // the thread waits on an answer.
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 text-xs font-medium",
-                        topStatus.className,
-                      )}
-                    >
-                      <TopStatusIcon icon={topStatus.icon} />
-                      {folderCarriesWatcher ? (
-                        <>
-                          <span className="sr-only">{topStatus.label}</span>
-                          {watcherTag}
-                        </>
-                      ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
-                        topStatus.label
-                      ) : null}
-                    </span>
                   ) : (
-                    timeOrSilence(
-                      outline ? null : (
-                        <span className="text-xs">
-                          <RelativeTimeLabel
-                            timestamp={
-                              variantAction === "unsettle"
-                                ? resolveSettledThreadTimestamp(thread)
-                                : resolveThreadActivityTimestamp(thread)
-                            }
-                          />
-                        </span>
-                      ),
-                    )
+                    (accountWaitStatus ??
+                    (topStatus &&
+                    (inFolder || isWokeStatus || sidebarStatusCountsAsWaiting(status)) ? (
+                      // Folder rows have no status line, so the status takes the time slot.
+                      // Outline rows keep the room for the title and show the icon alone unless
+                      // the thread waits on an answer.
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 text-xs font-medium",
+                          topStatus.className,
+                        )}
+                      >
+                        <TopStatusIcon icon={topStatus.icon} />
+                        {folderCarriesWatcher ? (
+                          <>
+                            <span className="sr-only">{topStatus.label}</span>
+                            {watcherTag}
+                          </>
+                        ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
+                          topStatus.label
+                        ) : null}
+                      </span>
+                    ) : (
+                      timeOrSilence(
+                        outline ? null : (
+                          <span className="text-xs">
+                            <RelativeTimeLabel
+                              timestamp={
+                                variantAction === "unsettle"
+                                  ? resolveSettledThreadTimestamp(thread)
+                                  : resolveThreadActivityTimestamp(thread)
+                              }
+                            />
+                          </span>
+                        ),
+                      )
+                    )))
                   )}
                 </span>
                 {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
@@ -2324,7 +2412,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             aria-label={accessibility.label}
             // The label replaces the row's contents for a screen reader, so these are added back.
             aria-describedby={
-              [hasPill && pillId, hasAsk && askId].filter(Boolean).join(" ") || undefined
+              [hasPill && pillId, hasAsk && askId, accountWaitStatus && accountWaitId]
+                .filter(Boolean)
+                .join(" ") || undefined
             }
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
@@ -2378,7 +2468,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             ) : (
               <span
                 className={cn(
-                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  "group/sidebar-status-slot relative ml-auto flex h-5 items-stretch justify-end text-xs",
+                  accountWaitStatus ? "min-w-0 shrink" : "shrink-0",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2394,7 +2485,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
                         ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    "flex min-w-0 items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
                   {statusInSlot ? inTerminalTag : null}
@@ -2579,6 +2670,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const providerEntry = props.providerEntryByInstanceId.get(modelInstanceId) ?? null;
   const showInstanceBadge =
     providerEntry !== null &&
+    thread.accountWait?.reason !== "emptyPool" &&
     shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
   const selectedModel = providerEntry?.models.find(
     (model) => model.slug === thread.modelSelection.model,

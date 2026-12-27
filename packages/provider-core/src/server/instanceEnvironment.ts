@@ -6,6 +6,8 @@ import * as Effect from "effect/Effect";
 
 import { expandHomeVariable } from "./pathExpansion.ts";
 
+export const AGENT_SESSION_MARKER = "RUCODE_AGENT_SESSION";
+
 /**
  * Appends the vendor CLI install folders after PATH's own entries, so a CLI RuCode just installed
  * resolves by name without a restart and never shadows the user's copy. A PATH-less env stays so.
@@ -46,7 +48,7 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
   const hostEnv = stripAppImageRuntimeEnv(baseEnv);
   if (!environment || environment.length === 0) {
-    return hostEnv;
+    return { ...hostEnv, [AGENT_SESSION_MARKER]: "1" };
   }
 
   const home = yield* HostProcess.HomeDirectory;
@@ -67,5 +69,6 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
     if (typeof variable.value !== "string") delete next[name];
     else next[name] = expandHomeVariable(name, variable.value, home);
   }
+  next[AGENT_SESSION_MARKER] = "1";
   return next;
 });

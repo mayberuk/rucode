@@ -36,6 +36,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as ConfirmedLimits from "./ConfirmedLimits.ts";
 import * as UsageInsights from "./UsageInsights.ts";
 import * as UsageLedgerStore from "./UsageLedgerStore.ts";
 
@@ -249,6 +250,7 @@ const openInsights = (
   Effect.map(
     Layer.build(
       UsageInsights.layer.pipe(
+        Layer.provide(ConfirmedLimits.layer),
         Layer.provide(Layer.succeed(UsageLedgerStore.UsageLedgerStore, store)),
         Layer.provide(others),
       ),
@@ -517,6 +519,107 @@ insightsTest(
           lastReadingAt: at(-20 * MINUTE),
         },
       ]);
+    }),
+);
+
+insightsTest(
+  "after restart healthy readings preserve live limits at their original scope until reset",
+  () =>
+    Effect.gen(function* () {
+      const weekly = {
+        accountKey: main,
+        windowId: "seven_day",
+        modelIds: null,
+        confirmedAt: at(-HOUR),
+        until: at(DAY),
+      };
+      const session = { ...weekly, windowId: "five_hour", until: at(HOUR) };
+      const model = {
+        ...weekly,
+        accountKey: spare,
+        windowId: "seven_day_fable",
+        modelIds: ["fable", "fable-fast"],
+      };
+      const signIns = [
+        { id: "a", accountKey: main },
+        { id: "b", accountKey: spare },
+      ];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* openStore;
+          for (const { id, accountKey } of signIns) {
+            yield* store.recordBinding({
+              providerInstanceId: instance(id),
+              accountKey,
+              at: at(-DAY),
+            });
+          }
+          const limits = Context.get(
+            yield* Layer.build(
+              ConfirmedLimits.layer.pipe(
+                Layer.provide(Layer.succeed(UsageLedgerStore.UsageLedgerStore, store)),
+              ),
+            ),
+            ConfirmedLimits.ConfirmedLimits,
+          );
+          yield* limits.record(weekly);
+          yield* limits.record(session);
+          yield* limits.record(model);
+          yield* store.insertLimitSamples([
+            {
+              accountKey: main,
+              windowId: "seven_day",
+              observedAt: at(-2 * DAY - MINUTE),
+              usedPercent: 61,
+              resetsAt: at(-2 * DAY),
+              environmentId: env,
+            },
+          ]);
+        }),
+      );
+      const insights = yield* openInsights(
+        yield* openStore,
+        collaborators({
+          signIns,
+          providers: [provider("a", { checkedAt: iso(0), windows: [fiveHour(), sevenDay()] })],
+        }),
+      );
+      const answer = yield* readWith(insights, { _tag: "accounts" });
+      assert.deepStrictEqual(answer.expiredAllowance, [
+        { accountKey: main, resetsAt: at(-2 * DAY), leftPercent: 39, sampleAgeMs: MINUTE },
+      ]);
+      assert(answer.body._tag === "accounts");
+      assert.deepStrictEqual(
+        answer.body.result.map(({ accountKey, limitedUntil, confirmedLimits }) => ({
+          accountKey,
+          limitedUntil,
+          confirmedLimits,
+        })),
+        [
+          { accountKey: main, limitedUntil: at(DAY), confirmedLimits: [session, weekly] },
+          { accountKey: spare, limitedUntil: null, confirmedLimits: [model] },
+        ],
+      );
+      yield* TestClock.adjust("1 hour");
+      const partial = yield* insights.read({ _tag: "accounts" });
+      assert(partial.body._tag === "accounts");
+      assert.deepStrictEqual(
+        partial.body.result.map((entry) => entry.confirmedLimits),
+        [[weekly], [model]],
+      );
+      yield* TestClock.adjust("23 hours");
+      const { body } = yield* insights.read({ _tag: "accounts" });
+      assert(body._tag === "accounts");
+      assert.deepStrictEqual(
+        body.result.map(({ limitedUntil, confirmedLimits }) => [
+          limitedUntil,
+          confirmedLimits ?? [],
+        ]),
+        [
+          [null, []],
+          [null, []],
+        ],
+      );
     }),
 );
 

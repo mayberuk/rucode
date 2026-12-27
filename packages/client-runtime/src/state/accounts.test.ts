@@ -1,10 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  AccountFleetCommands,
-  createAccountEnvironmentAtoms,
-  renamePoolEverywhere,
-  updateAccountEverywhere,
-} from "@t3tools/client-runtime/state/accounts";
+import { createAccountEnvironmentAtoms } from "@t3tools/client-runtime/state/accounts";
 import {
   AccountKey,
   AccountPoolKey,
@@ -49,7 +44,6 @@ const sessions = Atom.family((_environmentId: EnvironmentId) =>
 
 const devbox = EnvironmentId.make("devbox-biruk");
 const work = EnvironmentId.make("devbox-work");
-const macbook = EnvironmentId.make("macbook");
 const instanceId = ProviderInstanceId.make("codex_account_1");
 const accountKey = AccountKey.make("codex:0123456789abcdef:none");
 const poolKey = AccountPoolKey.make("codex:personal");
@@ -82,7 +76,9 @@ const authSession = {
 } satisfies AuthSessionState;
 
 type AccountTestClient = {
-  [Tag in Extract<EnvironmentUnaryRpcTag, `accounts.${string}`>]?: (
+  [
+    Tag in Exclude<Extract<EnvironmentUnaryRpcTag, `accounts.${string}`>, `accounts.pools${string}`>
+  ]?: (
     input: EnvironmentRpcInput<Tag>,
   ) => Effect.Effect<EnvironmentRpcSuccess<Tag>, AccountRegistryError>;
 } & {
@@ -208,14 +204,6 @@ describe("account snapshots", () => {
   );
 });
 
-const patch = {
-  label: null,
-  icon: "leaf",
-  color: "#9a5bd8",
-  poolKey,
-  poolOverride: false,
-} as const;
-const environmentIds = [devbox, work, macbook];
 const instance = { instanceId };
 
 describe("account commands", () => {
@@ -341,124 +329,6 @@ describe("account commands", () => {
       yield* Fiber.join(update);
       yield* Fiber.join(queued);
       expect(rename.mock.calls).toEqual([[{ poolKey, name: "Work" }], [{ poolKey, name: "Work" }]]);
-    }),
-  );
-});
-
-describe("account fleet writes", () => {
-  it.effect.each([
-    {
-      name: "updates the account",
-      method: WS_METHODS.accountsUpdate,
-      payload: { ...patch, accountKey },
-      response: { ...account, label: null, icon: "leaf", color: "#9a5bd8" },
-      run: () => updateAccountEverywhere({ accountKey, patch, environmentIds }),
-      rejection: new AccountRegistryError({
-        reason: "unknownAccount",
-        message: "Unknown account.",
-      }),
-    },
-    {
-      name: "clears the pool name",
-      method: WS_METHODS.accountsRenamePool,
-      payload: { poolKey, name: null },
-      response: undefined,
-      run: () => renamePoolEverywhere({ poolKey, name: null, environmentIds }),
-      rejection: new AccountRegistryError({ reason: "unknownPool", message: "Unknown pool." }),
-    },
-  ] as const)("$name on all three machines once and reports the rejected write", (test) =>
-    Effect.gen(function* () {
-      const started = yield* Queue.unbounded<EnvironmentId>();
-      const release = yield* Deferred.make<void>();
-      const applied: EnvironmentId[] = [];
-      const clients = environmentIds.map((environmentId) => {
-        const write = vi.fn((input: unknown) =>
-          Effect.gen(function* () {
-            expect(input).toEqual(test.payload);
-            yield* Queue.offer(started, environmentId);
-            yield* Deferred.await(release);
-            if (environmentId === work) return yield* test.rejection;
-            applied.push(environmentId);
-            return test.response;
-          }),
-        );
-        return { environmentId, write };
-      });
-      const { atoms, registry } = yield* setup(
-        clients.map(({ environmentId, write }) => [environmentId, { [test.method]: write }]),
-      );
-      const fiber = yield* test
-        .run()
-        .pipe(
-          Effect.provideService(AccountFleetCommands, atoms),
-          Effect.provideService(AtomRegistry.AtomRegistry, registry),
-          Effect.forkChild,
-        );
-      const inFlight = [
-        yield* Queue.take(started),
-        yield* Queue.take(started),
-        yield* Queue.take(started),
-      ];
-      expect(inFlight.sort()).toEqual([devbox, work, macbook].sort());
-      yield* Deferred.succeed(release, undefined);
-      expect(yield* Fiber.join(fiber)).toEqual({ failed: [work] });
-      expect(applied.sort()).toEqual([devbox, macbook].sort());
-      for (const { write } of clients) expect(write.mock.calls).toEqual([[test.payload]]);
-    }),
-  );
-
-  it.effect("attempts a repeated environment once and reports its failure once", () =>
-    Effect.gen(function* () {
-      const write = vi.fn((input: unknown) => {
-        expect(input).toEqual({ poolKey, name: "Work" });
-        return Effect.fail(
-          new AccountRegistryError({ reason: "unknownPool", message: "Unknown pool." }),
-        );
-      });
-      const { atoms, registry } = yield* setup([
-        [work, { [WS_METHODS.accountsRenamePool]: write }],
-      ]);
-      const result = yield* renamePoolEverywhere({
-        poolKey,
-        name: "Work",
-        environmentIds: [work, work],
-      }).pipe(
-        Effect.provideService(AccountFleetCommands, atoms),
-        Effect.provideService(AtomRegistry.AtomRegistry, registry),
-      );
-      expect(result).toEqual({ failed: [work] });
-      expect(write.mock.calls).toEqual([[{ poolKey, name: "Work" }]]);
-    }),
-  );
-
-  it.effect("reports an unexpected RPC failure without cancelling other writes", () =>
-    Effect.gen(function* () {
-      const expected = { accountKey, label: "Spare" };
-      const rejected = vi.fn((input: unknown) => {
-        expect(input).toEqual(expected);
-        return Effect.die(new Error("Unexpected RPC failure"));
-      });
-      const applied = vi.fn((input: unknown) =>
-        Effect.sync(() => {
-          expect(input).toEqual(expected);
-          return { ...account, label: "Spare" };
-        }),
-      );
-      const { atoms, registry } = yield* setup([
-        [work, { [WS_METHODS.accountsUpdate]: rejected }],
-        [macbook, { [WS_METHODS.accountsUpdate]: applied }],
-      ]);
-      const result = yield* updateAccountEverywhere({
-        accountKey,
-        patch: { label: "Spare" },
-        environmentIds: [work, macbook],
-      }).pipe(
-        Effect.provideService(AccountFleetCommands, atoms),
-        Effect.provideService(AtomRegistry.AtomRegistry, registry),
-      );
-      expect(result).toEqual({ failed: [work] });
-      expect(rejected.mock.calls).toEqual([[expected]]);
-      expect(applied.mock.calls).toEqual([[expected]]);
     }),
   );
 });

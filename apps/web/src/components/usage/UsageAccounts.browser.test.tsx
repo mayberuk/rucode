@@ -2,6 +2,9 @@ import {
   AccountKey,
   AccountPoolKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_KEEP,
+  type AccountPoolBook,
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
@@ -25,20 +28,26 @@ import type {
   AccountFleetAccount,
   AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { coarsePointer } from "../settings/accountPools/testkit/phone";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { accountPools } from "../../state/accountPools";
 import { accountEnvironment } from "../../state/accounts";
 import type { AccountSwitchListView } from "../../state/accountSwitchList";
 import type { UsageFleetView } from "../../state/usageInsights";
 
 const devboxId = vi.hoisted(() => "devbox-biruk");
 const state = vi.hoisted(() => ({
+  book: null as AccountPoolBook | null,
   accounts: null as unknown,
   activity: null as unknown,
   window: (() => null) as (query: unknown) => unknown,
@@ -616,6 +625,7 @@ function setup({
   readonly rules?: AccountSwitchingSettings | null;
   readonly switchList?: AccountSwitchListView;
 } = {}) {
+  state.book = null;
   state.accounts = accounts;
   state.activity = fleetView(activity);
   state.window = (query) => fleetView(windows[(query as UsageWindowQuery).accountKey] ?? null);
@@ -634,6 +644,8 @@ function setup({
   state.switchListArgs = [];
   state.refreshSwitchList.mockReset();
   state.accountFleet = {
+    enabled: [{ environmentId: devbox, label: LABELS[devbox], connection: { phase: "connected" } }],
+    manageable: new Set(state.canManage ? [devbox] : []),
     fleet,
     load: { snapshots: registrySnapshots(fleet), loading, failed },
     labelOf: (environmentId: EnvironmentId) => LABELS[environmentId] ?? environmentId,
@@ -847,8 +859,9 @@ describe("UsageAccountsView", () => {
       });
       const row = accountRow(screen.container, "acct-pro");
       const button = row.querySelector("button[aria-expanded]");
-      const [name, plan] = Array.from(button?.querySelectorAll("span.truncate") ?? []);
-      expect(textOf(plan ?? null)).toBe("ChatGPT Self Serve Business Prolite");
+      const name = button?.querySelector("span[dir=auto]");
+      expect(textOf(name ?? null)).toBe("Research account");
+      expect(button?.textContent).toContain("ChatGPT Self Serve Business Prolite");
       expect(name?.scrollWidth).toBeLessThanOrEqual((name?.clientWidth ?? 0) + 1);
     } finally {
       await page.viewport(1280, 800);
@@ -941,6 +954,11 @@ describe("UsageAccountsView", () => {
 
   it("lists seven consumers under Show all, folding the four loose threads into one row", async () => {
     setup();
+    const viewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+    await page.viewport(390, 844);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     await using screen = await renderView();
     const rowKeys = () =>
       Array.from(screen.container.querySelectorAll("[data-activity-row]"), textOf);
@@ -960,6 +978,11 @@ describe("UsageAccountsView", () => {
       "4 threads outside initiatives12% of Main · 10% of Pro · 6% of Work$4.65/h",
     ]);
     expect(rowKeys().some((text) => text.includes("Refactor the usage ledger reader"))).toBe(false);
+    for (const text of ["52% of Work's 5-hour window", "12% of Main · 10% of Pro · 6% of Work"]) {
+      const reason = screen.getByText(text, { exact: true }).element();
+      expect(reason.scrollWidth).toBeLessThanOrEqual(reason.clientWidth + 1);
+      expect(getComputedStyle(reason).whiteSpace).toBe("normal");
+    }
   });
 
   it("offers Sign in again on Plus and opens the dialog for its expired sign-in", async () => {
@@ -1082,15 +1105,13 @@ describe("UsageAccountsView", () => {
     expect(state.refreshAccountReads.mock.calls).toEqual([[[devbox]]]);
   });
 
-  it("points to Settings → Accounts when no account is registered", async () => {
+  it("offers to add an account when none is registered", async () => {
     setup({ fleet: { machines: [], pools: [], accounts: [] } });
     await using screen = await renderView();
     await expect
       .element(screen.getByText(/No account is registered on the selected machines/))
       .toBeVisible();
-    await expect
-      .element(screen.getByRole("link", { name: "Settings → Accounts" }))
-      .toHaveAttribute("href", "/settings/accounts");
+    await expect.element(screen.getByRole("button", { name: "Add account" })).toBeVisible();
     expect(screen.container.querySelector('[data-slot="skeleton"]')).toBeNull();
   });
 
@@ -1589,4 +1610,302 @@ describe("UsageAccountsView", () => {
     );
     expect(notices.some((notice) => notice.startsWith("CLI Proxy"))).toBe(true);
   });
+});
+
+vi.mock(import("../../state/accountPools"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    accountPools: {
+      ...actual.accountPools,
+      fleetAtom: Atom.make(() =>
+        syncPoolBooks(
+          state.book
+            ? [
+                {
+                  environmentId: devbox,
+                  snapshot: { state: "ready", book: state.book, conversion: null },
+                },
+              ]
+            : [],
+        ),
+      ).pipe(Atom.setIdleTTL(0)),
+    },
+  };
+});
+
+function setupSharedPools(backup: { readonly name: string } | null) {
+  setup();
+  const accountKey = AccountKey.make("acct-main");
+  state.activity = fleetView({
+    ...activity,
+    rows: activity.rows.flatMap((row) => {
+      const accounts = row.accounts.filter((account) => account.accountKey === accountKey);
+      return accounts.length === 0 ? [] : [{ ...row, accounts }];
+    }),
+  });
+  const stamp = { at: 1, by: devbox };
+  const existence = { removed: false, stamp };
+  const pools = ["Daily work", "Side projects"].map((name, index) => ({
+    id: AccountPoolKey.make(`user-pool-${index}`),
+    provider: "claudeAgent" as const,
+    existence: { ...existence, replacedBy: null },
+    settings: { name, owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp },
+  }));
+  const spareKey = AccountKey.make("acct-backup");
+  state.book = {
+    ...emptyPoolBook(),
+    pools,
+    accounts: [
+      {
+        key: accountKey,
+        provider: "claudeAgent",
+        kind: "plan",
+        owner: "personal",
+        existence,
+        settings: { name: "Shared Claude", color: "#135790", icon: "house", stamp },
+      },
+      ...(backup
+        ? [
+            {
+              key: spareKey,
+              provider: "claudeAgent" as const,
+              kind: "plan" as const,
+              owner: "personal",
+              existence,
+              settings: { name: backup.name, color: "#975310", icon: "house" as const, stamp },
+            },
+          ]
+        : []),
+    ],
+    memberships: [
+      ...pools.map(({ id }) => ({ poolId: id, key: accountKey, isBackup: false })),
+      ...(backup ? [{ poolId: pools[0]!.id, key: spareKey, isBackup: true }] : []),
+    ].map(({ poolId, key, isBackup }) => ({
+      poolId,
+      accountKey: key,
+      existence: { ...existence, crossingAcceptedAt: null },
+      settings: { backup: isBackup, order: 0, keep: null, stamp },
+    })),
+  };
+  return accountKey;
+}
+
+it("marks the Backup account of a pool", async () => {
+  setupSharedPools({ name: "Reserve Claude" });
+  await using screen = await renderView();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  await expect
+    .element(daily.getByRole("button", { name: "Reserve Claude Backup", exact: true }))
+    .toBeVisible();
+});
+
+it.each([
+  [false, "Reserve Claude is not signed in on devbox · biruk and devbox · work."],
+  [true, "Reserve Claude is not signed in on any machine."],
+])("claims no sign-in anywhere only when every machine was read: %s", async (allRead, text) => {
+  setupSharedPools({ name: "Reserve Claude" });
+  if (!allRead) {
+    const fleet = state.accountFleet as { readonly enabled: ReadonlyArray<unknown> };
+    state.accountFleet = {
+      ...fleet,
+      enabled: [...fleet.enabled, { environmentId: macbook, label: LABELS[macbook] }],
+    };
+  }
+  await using screen = await renderView();
+  await expect.element(screen.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(text, { exact: true })).toBeInTheDocument();
+});
+
+it("still lists an account that was removed from its only pool", async () => {
+  setupSharedPools({ name: "Reserve Claude" });
+  const book = state.book!;
+  state.book = {
+    ...book,
+    memberships: book.memberships.map((row) =>
+      row.accountKey === AccountKey.make("acct-backup")
+        ? { ...row, existence: { ...row.existence, removed: true } }
+        : row,
+    ),
+  };
+  await using screen = await renderView();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Claude, not in a pool" })
+        .getByRole("button", { name: /Reserve Claude/ }),
+    )
+    .toBeVisible();
+  expect(
+    screen
+      .getByRole("region", { name: "Daily work" })
+      .element()
+      .textContent?.includes("Reserve Claude"),
+  ).toBe(false);
+});
+
+it("shows a pooled account's limit as used when usage consumed is on", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, usageLimitsShowUsed: true });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  setupSharedPools(null);
+  await using screen = await renderView();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  await expect.element(daily.getByText(/88% used/)).toBeVisible();
+  await expect.element(daily.getByText(/12% left/)).not.toBeInTheDocument();
+});
+
+it("says in each pool's row what that pool keeps, on the matching bar", async () => {
+  setupSharedPools(null);
+  const book = state.book!;
+  // The week has 29% left, all of it kept by Daily work; the 5 hours have 12% left.
+  state.book = {
+    ...book,
+    memberships: book.memberships.map((row, index) => ({
+      ...row,
+      settings: {
+        ...row.settings,
+        keep: index === 0 ? { _tag: "percent" as const, left: 30 } : null,
+      },
+    })),
+  };
+  await using screen = await renderView();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  await expect.element(daily.getByText("Paused, 29% left", { exact: true })).toBeVisible();
+  await expect.element(daily.getByText(/^back /)).toBeVisible();
+  const side = screen.getByRole("region", { name: "Side projects" });
+  await expect.element(side.getByText("5 hours: 12% left", { exact: true })).toBeVisible();
+  const widths = [daily, side].map(
+    (pool) => pool.element().querySelector<HTMLElement>("[style*='width']")?.style.width,
+  );
+  expect(widths).toEqual(["29%", "12%"]);
+});
+
+it.each([
+  ["on its only machine", [], true],
+  ["while another machine can run it", ["signedIn"], false],
+] as const)(
+  "warns about an unchecked sign-in with no reading %s: %s",
+  async (_name, others, warns) => {
+    setupSharedPools(null);
+    const signIns = [
+      signIn("acct-main", devbox, "claude-main", "unknown"),
+      ...others.map((status) => signIn("acct-main", devboxWork, "claude-main", status)),
+    ];
+    const base = fleetWith();
+    const fleet = {
+      ...base,
+      accounts: base.accounts.map((row) => (row.key === "acct-main" ? { ...row, signIns } : row)),
+    };
+    state.accountFleet = {
+      ...(state.accountFleet as object),
+      fleet,
+      load: { snapshots: registrySnapshots(fleet), loading: [], failed: [] },
+    };
+    state.accounts = fleetView(readings.filter((row) => row.accountKey !== "acct-main"));
+    await using screen = await renderView();
+    const daily = screen.getByRole("region", { name: "Daily work" });
+    await expect
+      .element(daily.getByText(warns ? "Checking sign-in…" : "Usage unknown", { exact: true }))
+      .toBeVisible();
+    expect(
+      daily.getByRole("link", { name: "Review Shared Claude in Settings" }).elements(),
+    ).toHaveLength(warns ? 1 : 0);
+  },
+);
+
+it("shows a shared account and its limits in both named pools", async () => {
+  const accountKey = setupSharedPools(null);
+  await using screen = await renderView();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Daily work" })
+        .getByRole("button", { name: "Shared Claude Max", exact: true }),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Side projects" })
+        .getByRole("button", { name: "Shared Claude Max", exact: true }),
+    )
+    .toBeVisible();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  const side = screen.getByRole("region", { name: "Side projects" });
+  await expect.element(daily.getByText("9 sessions", { exact: true })).toBeVisible();
+  for (const pool of [daily, side]) {
+    await expect.element(pool.getByText(/^5 hours: \d+% left$/)).toBeVisible();
+    await expect.element(pool.getByText(/resets \d{1,2}:40/)).toBeVisible();
+  }
+  expect(
+    [...screen.container.querySelectorAll("[data-account-row]")].map((row) =>
+      row.getAttribute("data-account-row"),
+    ),
+  ).toEqual([accountKey, accountKey]);
+});
+
+function setupNoPools() {
+  setup({ fleet: { machines: [], pools: [], accounts: [] } });
+  state.book = emptyPoolBook();
+}
+
+const newAccountDialog = () => page.getByRole("dialog", { name: "Add a Claude account" });
+
+it("opens the new Add dialog from a page with no pools", async () => {
+  setupNoPools();
+  await using screen = await renderView();
+  await screen.getByRole("button", { name: "Add account" }).click();
+  await expect.element(newAccountDialog().getByRole("textbox", { name: "Name" })).toBeVisible();
+  await expect
+    .element(newAccountDialog().getByRole("checkbox", { name: "devbox · biruk", exact: true }))
+    .toBeVisible();
+  expect(state.dialogs).toEqual([]);
+});
+
+it("keeps the Add dialog and what was typed when the first pool arrives", async () => {
+  setupNoPools();
+  const view = () => (
+    <AppAtomRegistryProvider>
+      <UsageAccountsView frame={frame} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(view(), { router: "/usage" });
+  await screen.getByRole("button", { name: "Add account" }).click();
+  await userEvent.fill(newAccountDialog().getByRole("textbox", { name: "Name" }), "Side account");
+
+  setupSharedPools(null);
+  await act(() => appAtomRegistry.refresh(accountPools.fleetAtom));
+  await screen.rerender(view());
+
+  await expect.element(page.getByText("Daily work", { exact: true })).toBeInTheDocument();
+  await expect
+    .element(newAccountDialog().getByRole("textbox", { name: "Name" }))
+    .toHaveValue("Side account");
+});
+
+it("disables Add account where the session cannot manage accounts", async () => {
+  setupNoPools();
+  state.accountFleet = { ...(state.accountFleet as object), manageable: new Set() };
+  await using screen = await renderView();
+  await expect.element(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
+});
+
+it("shows the Add dialog on a touch phone without sideways scrolling", async () => {
+  const size = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+  await page.viewport(390, 844);
+  using _touch = coarsePointer();
+  try {
+    setupNoPools();
+    await using screen = await renderView();
+    await screen.getByRole("button", { name: "Add account" }).click();
+    await expect.element(newAccountDialog()).toBeVisible();
+    expect(globalThis.matchMedia("(pointer: coarse)").matches).toBe(true);
+    const popup = newAccountDialog().element();
+    const viewport = popup.querySelector('[data-slot="scroll-area-viewport"]')!;
+    expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+    await expect.poll(() => popup.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => popup.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  } finally {
+    await page.viewport(size.width, size.height);
+  }
 });

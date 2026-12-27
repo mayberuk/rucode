@@ -255,6 +255,11 @@ export interface EnvironmentThreadShell {
   readonly group?: OrchestrationV2ThreadShell["group"];
   /** Absent: automatic. */
   readonly accountMode?: OrchestrationV2ThreadShell["accountMode"];
+  readonly accountWait?: OrchestrationV2ThreadShell["accountWait"];
+  readonly accountChoice?: OrchestrationV2ThreadShell["accountChoice"];
+  readonly accountChoiceAt?: OrchestrationV2ThreadShell["accountChoiceAt"];
+  readonly accountPool?: OrchestrationV2ThreadShell["accountPool"];
+  readonly acceptedCrossings?: OrchestrationV2ThreadShell["acceptedCrossings"];
   readonly pullRequests: ReadonlyArray<import("@t3tools/contracts").ThreadPullRequestLink>;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
@@ -449,6 +454,13 @@ export function presentThreadShell(
       : { activeOrderAt: nullableIso(thread.activeOrderAt) }),
     ...(thread.group ? { group: thread.group } : {}),
     ...(thread.accountMode === undefined ? {} : { accountMode: thread.accountMode }),
+    ...(thread.accountWait === undefined ? {} : { accountWait: thread.accountWait }),
+    ...(thread.accountChoice === undefined ? {} : { accountChoice: thread.accountChoice }),
+    ...(thread.accountChoiceAt === undefined ? {} : { accountChoiceAt: thread.accountChoiceAt }),
+    ...(thread.accountPool === undefined ? {} : { accountPool: thread.accountPool }),
+    ...(thread.acceptedCrossings === undefined
+      ? {}
+      : { acceptedCrossings: thread.acceptedCrossings }),
     ...(thread.lastVisitedAt === undefined
       ? {}
       : { lastVisitedAt: nullableIso(thread.lastVisitedAt) }),

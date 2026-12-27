@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, getLocale, msg } from "gt-react";
 
@@ -233,6 +234,11 @@ const numericDateWithYearFormatter = new Intl.DateTimeFormat(timestampLocale, {
   timeZone: "UTC",
 });
 
+const weekdayFormatter = new Intl.DateTimeFormat(timestampLocale, {
+  weekday: "short",
+  timeZone: "UTC",
+});
+
 interface CalendarDay {
   year: number;
   /** Days since the epoch, so differences are whole days across DST shifts. */
@@ -310,6 +316,22 @@ export function formatUpcomingTimestamp(
   if (dayDiff === 0) return time;
   if (dayDiff === 1) return resolve(msg`tomorrow at ${{ time }}`);
   return `${formatNumericDate(date, targetDay.year === today.year, timeZone)} ${time}`;
+}
+
+/** Today is the time alone, a day less than a week away adds its weekday, and any other its date. */
+export function formatAccountTime(
+  at: DateTime.Utc,
+  timestampFormat: TimestampFormat,
+  nowMs: number = Date.now(),
+): string {
+  const date = DateTime.toDateUtc(at);
+  const time = formatTime(date, timestampFormat, undefined);
+  const today = calendarDay(new Date(nowMs), undefined);
+  const day = calendarDay(date, undefined);
+  const daysAway = Math.abs(day.index - today.index);
+  if (daysAway === 0) return time;
+  if (daysAway < 7) return `${weekdayFormatter.format(wallClockAsUtc(date))} ${time}`;
+  return `${formatNumericDate(date, day.year === today.year, undefined)} ${time}`;
 }
 
 const secondsLabel = (count: number, resolve: MessageResolver) =>

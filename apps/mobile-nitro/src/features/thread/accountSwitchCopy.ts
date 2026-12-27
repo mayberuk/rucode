@@ -18,7 +18,7 @@ import { m, type MessageResolver } from "../../i18n/messages.ts";
 import { accountLabel } from "../usage/accountGlanceCopy.ts";
 
 export type FormatSwitchTime = (at: DateTime.Utc) => string;
-export type AccountNameOf = (accountKey: AccountKey) => string;
+export type AccountNameOf = (accountKey: AccountKey | undefined) => string;
 
 // Only the accounts of a switch record feed its default names; the rest is never read.
 const nameProbe = (accountKey: AccountKey): AccountSwitchRecord => ({
@@ -46,9 +46,10 @@ const nameProbe = (accountKey: AccountKey): AccountSwitchRecord => ({
 
 function registeredName(
   fleet: AccountFleet,
-  accountKey: AccountKey,
+  accountKey: AccountKey | undefined,
   resolve: MessageResolver,
 ): string | null {
+  if (!accountKey) return null;
   // The switch view is what numbers default account names, so ask it about this account.
   const record = nameProbe(accountKey);
   const { from } = accountSwitchView({

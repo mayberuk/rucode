@@ -57,10 +57,17 @@ import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
 import {
+  AccountRunWait,
   AccountSwitchRecord,
   AccountSwitchTrigger,
+  CrossingAnswer,
+  ThreadAccountChoice,
   ThreadAccountMode,
+  ThreadCrossingAcceptance,
+  ThreadPoolChoice,
+  threadAccountChoice,
 } from "./accountSwitching.ts";
+import { AccountKey, AccountPoolKey } from "./accounts.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -218,6 +225,13 @@ export const OrchestrationV2WorkflowOrigin = Schema.Struct({
 });
 export type OrchestrationV2WorkflowOrigin = typeof OrchestrationV2WorkflowOrigin.Type;
 
+export const ThreadHandoffAccount = Schema.Struct({
+  choice: Schema.toCodecJson(ThreadAccountChoice),
+  poolId: AccountPoolKey,
+  poolOwner: Schema.NullOr(Schema.String),
+  acceptedCrossings: Schema.Array(Schema.toCodecJson(ThreadCrossingAcceptance)),
+});
+
 /** The git work a move sent with its import, so a retry confirms that import as sent. */
 const OrchestrationV2ThreadHandoffBundle = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -250,6 +264,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
+    sentAccount: Schema.optionalKey(ThreadHandoffAccount),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
     sentScratch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   }),
@@ -741,8 +756,17 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-  /** Absent: automatic. */
   accountMode: Schema.optional(ThreadAccountMode),
+  accountChoice: Schema.optional(ThreadAccountChoice),
+  accountPool: Schema.optional(ThreadPoolChoice),
+  /** What an agent last chose here. A person's choice clears it. */
+  agentAccountPick: Schema.optional(
+    Schema.Struct({
+      accountKey: Schema.optional(AccountKey),
+      poolId: Schema.optional(AccountPoolKey),
+    }),
+  ),
+  acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptance)),
   /**
    * The instance whose launch settings an account move carried here; the login is
    * `providerInstanceId`'s. Absent: that instance's own settings.
@@ -1057,6 +1081,7 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
+  accountWait: Schema.optional(AccountRunWait),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
@@ -3064,8 +3089,13 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-  /** Absent: automatic. */
   accountMode: Schema.optional(ThreadAccountMode),
+  accountChoice: Schema.optional(ThreadAccountChoice),
+  /** When a picked account was chosen: a removal from the pool older than this does not end it. */
+  accountChoiceAt: Schema.optional(Schema.DateTimeUtc),
+  accountPool: Schema.optional(ThreadPoolChoice),
+  acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptance)),
+  accountWait: Schema.optional(AccountRunWait),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -3165,6 +3195,11 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   group: OrchestrationV2ThreadShell.fields.group,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
   accountMode: OrchestrationV2ThreadShell.fields.accountMode,
+  accountChoice: OrchestrationV2ThreadShell.fields.accountChoice,
+  accountChoiceAt: OrchestrationV2ThreadShell.fields.accountChoiceAt,
+  accountPool: OrchestrationV2ThreadShell.fields.accountPool,
+  acceptedCrossings: OrchestrationV2ThreadShell.fields.acceptedCrossings,
+  accountWait: OrchestrationV2ThreadShell.fields.accountWait,
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
   opens: OrchestrationV2ThreadShell.fields.opens,
   titleRegeneration: OrchestrationV2ThreadShell.fields.titleRegeneration,
@@ -3384,15 +3419,37 @@ export type OrchestrationV2StoredEvent = typeof OrchestrationV2StoredEvent.Type;
 
 const [AutomaticAccountMode, PinnedAccountMode, ReturnAtResetAccountMode] =
   ThreadAccountMode.members;
+const ReturnAtResetAccountModeJson = ReturnAtResetAccountMode.mapFields((mode) => ({
+  ...mode,
+  at: Schema.DateTimeUtcFromString,
+}));
 const ThreadAccountModeJson = Schema.Union([
   AutomaticAccountMode,
   PinnedAccountMode,
-  ReturnAtResetAccountMode.mapFields((mode) => ({ ...mode, at: Schema.DateTimeUtcFromString })),
+  ReturnAtResetAccountModeJson,
 ]);
+
+const [automaticChoice, pickedChoice, pinnedChoice] = ThreadAccountChoice.members;
+const ThreadAccountChoiceJson = Schema.Union([
+  automaticChoice,
+  pickedChoice,
+  pinnedChoice,
+  ReturnAtResetAccountModeJson,
+]);
+const ThreadCrossingAcceptanceJson = ThreadCrossingAcceptance.mapFields((fields) => ({
+  ...fields,
+  at: Schema.DateTimeUtcFromString,
+}));
+const AccountRunWaitJson = AccountRunWait.mapFields((fields) => ({
+  ...fields,
+  until: Schema.NullOr(Schema.DateTimeUtcFromString),
+}));
 
 export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((fields) => ({
   ...fields,
   accountMode: Schema.optional(ThreadAccountModeJson),
+  accountChoice: Schema.optional(ThreadAccountChoiceJson),
+  acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptanceJson)),
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
@@ -3446,6 +3503,7 @@ export const OrchestrationV2ThreadVisitJson = Schema.Struct({
 
 export const OrchestrationV2RunJson = OrchestrationV2Run.mapFields((fields) => ({
   ...fields,
+  accountWait: Schema.optional(AccountRunWaitJson),
   requestedAt: Schema.DateTimeUtcFromString,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
@@ -3632,6 +3690,9 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   accountMode: Schema.optional(ThreadAccountModeJson),
+  accountChoice: Schema.optional(ThreadAccountChoiceJson),
+  acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptanceJson)),
+  accountWait: Schema.optional(AccountRunWaitJson),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
@@ -3851,6 +3912,29 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+/** Whether the thread's account or pool was chosen by a person, so an agent may not replace it. */
+export function personChoseThreadAccount(
+  thread: Pick<
+    OrchestrationV2AppThread,
+    "accountChoice" | "accountMode" | "accountPool" | "agentAccountPick"
+  >,
+): boolean {
+  const choice = threadAccountChoice(thread);
+  const { accountPool, agentAccountPick: agent } = thread;
+  const agentPicked =
+    choice._tag === "picked" && !choice.spendKept && choice.accountKey === agent?.accountKey;
+  return (
+    (choice._tag !== "automatic" && !agentPicked) ||
+    (accountPool?.from === "thread" && accountPool.poolId !== agent?.poolId)
+  );
+}
+
+const accountChoiceFields = {
+  choice: Schema.optional(ThreadAccountChoice),
+  poolId: Schema.optional(AccountPoolKey),
+  crossings: Schema.optional(Schema.Array(CrossingAnswer)),
+};
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -3879,7 +3963,10 @@ export const OrchestrationV2Command = Schema.Union([
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
     accountMode: Schema.optional(ThreadAccountMode),
+    ...accountChoiceFields,
     parentThreadId: Schema.optionalKey(ThreadId),
+    /** Only the server sets this: the thread whose pin and pool the new one keeps. */
+    accountFrom: Schema.optional(ThreadId),
     reviewPullRequest: Schema.optional(
       Schema.Struct({
         ...ThreadPullRequestKey.fields,
@@ -4045,6 +4132,16 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     accountMode: ThreadAccountMode,
+    createdBy: Schema.optional(OrchestrationV2Actor),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.account-choice.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    ...accountChoiceFields,
+    /** Applied with the choice, or neither is. */
+    modelSelection: Schema.optional(ModelSelection),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
@@ -4403,6 +4500,8 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
+    accountChoice: Schema.optional(pickedChoice),
+    poolId: Schema.optional(AccountPoolKey),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,
@@ -4961,6 +5060,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   group: Schema.optional(ThreadGroup),
   /** The new thread's initial account mode. Ignored for an existing thread. */
   accountMode: Schema.optional(ThreadAccountMode),
+  ...accountChoiceFields,
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

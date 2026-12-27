@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as ProviderSwitch from "./ProviderSwitchService.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
@@ -257,6 +258,57 @@ it.effect.each(["codex", "claudeAgent"] as const)(
       });
       assert.equal(result.transition.type, "restart_and_resume");
     }).pipe(Effect.provide(layerTest(sharedHistoryInstances(instanceDriver)))),
+);
+
+it.effect.each(["codex", "claudeAgent"] as const)(
+  "forces a written summary between owners even on a shared %s home",
+  (instanceDriver) =>
+    Effect.gen(function* () {
+      nativeSwitch[instanceDriver] = true;
+      const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+      const result = yield* service.plan({
+        projection: projection(),
+        crossedOwner: true,
+        targetModelSelection: {
+          instanceId: ProviderInstanceId.make("account_spare"),
+          model: "gpt-5.1-codex",
+        },
+      });
+      assert.deepEqual(result, {
+        instanceChanged: true,
+        releaseProviderSessionIds: [currentSessionId],
+        transition: { type: "create_with_handoff" },
+      });
+    }).pipe(Effect.provide(layerTest(sharedHistoryInstances(instanceDriver)))),
+);
+
+it.effect("a direct switch checks the two logins even without a planned move", () =>
+  Effect.gen(function* () {
+    nativeSwitch.claudeAgent = true;
+    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+    const result = yield* service.plan({
+      projection: projection(),
+      targetModelSelection: {
+        instanceId: ProviderInstanceId.make("account_spare"),
+        model: "sonnet",
+      },
+    });
+    assert.deepEqual(result.transition, { type: "create_with_handoff" });
+  }).pipe(
+    Effect.provide(layerTest(sharedHistoryInstances("claudeAgent"))),
+    Effect.provideService(AccountTurnPlannerSlot, {
+      current: {
+        crossesOwner: (from, to) => {
+          assert.equal(from, currentInstanceId);
+          assert.equal(to, "account_spare");
+          return Effect.succeed(true);
+        },
+        planThreadCreate: () => Effect.die("unexpected create"),
+        planTurnStart: () => Effect.die("unexpected turn"),
+        validateAccountMode: () => Effect.die("unexpected validation"),
+      },
+    }),
+  ),
 );
 
 it.effect("keeps one driver's switch from deciding another driver's move", () =>

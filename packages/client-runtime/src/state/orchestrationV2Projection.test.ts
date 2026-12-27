@@ -10,6 +10,8 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
   EventId,
   MessageId,
   PlanId,
@@ -24,6 +26,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { presentThreadShell } from "./models.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,
@@ -166,14 +170,35 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
   it("applies a thread's new account mode without counting it as activity", () => {
     const accountMode = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
     const later = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
+    const account = {
+      accountMode,
+      accountChoice: { ...accountMode, inheritedFrom: ThreadId.make("parent") },
+      accountPool: { poolId: AccountPoolKey.make("pool:work"), from: "parent" },
+      acceptedCrossings: [
+        {
+          target: { _tag: "account", accountKey: accountMode.accountKey },
+          fromOwner: "personal",
+          toOwner: "org:work",
+          at: later,
+        },
+      ],
+    } as const;
     const next = applyOrchestrationV2ProjectionEvent(emptyProjection, {
       id: EventId.make("event-account-mode"),
       type: "thread.account-mode-updated",
       threadId,
       occurredAt: later,
-      payload: { ...emptyProjection.thread, accountMode },
+      payload: { ...emptyProjection.thread, ...account },
     });
-    expect(next?.thread).toStrictEqual({ ...emptyProjection.thread, accountMode });
+    expect(next?.thread).toStrictEqual({ ...emptyProjection.thread, ...account });
+    const shell = presentThreadShell(EnvironmentId.make("other-device"), {
+      ...v2ThreadShell,
+      ...account,
+    });
+    expect(shell.accountMode).toStrictEqual(account.accountMode);
+    expect(shell.accountChoice).toStrictEqual(account.accountChoice);
+    expect(shell.accountPool).toStrictEqual(account.accountPool);
+    expect(shell.acceptedCrossings).toStrictEqual(account.acceptedCrossings);
     expect(next?.updatedAt).toEqual(emptyProjection.updatedAt);
   });
 

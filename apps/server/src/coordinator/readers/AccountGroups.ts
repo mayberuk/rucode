@@ -11,6 +11,10 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
+import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
+import * as Option from "effect/Option";
+import { AccountPoolStore } from "../../accounts/pools/AccountPoolStore.ts";
+import { ServerEnvironmentIdentity } from "../../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import type { Measured } from "./MachineView.ts";
@@ -112,6 +116,24 @@ export const sampleAccountUsage = Effect.gen(function* () {
   const labelByInstance = new Map(
     providers.map((provider) => [provider.instanceId, accountLabel(provider)] as const),
   );
+  const store = yield* Effect.serviceOption(AccountPoolStore);
+  const identity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
+  if (Option.isSome(store) && Option.isSome(identity)) {
+    const { book } = yield* store.value.read;
+    const environmentId = yield* identity.value.getEnvironmentId;
+    const resolve = poolResolver(book);
+    const byAccount = primaryPools(book);
+    const local = book.instances.filter((i) => i.environmentId === environmentId);
+    for (const instance of local) {
+      const login = instance.sharesLoginOf
+        ? local.find((i) => i.instanceId === instance.sharesLoginOf)
+        : instance;
+      const pool =
+        (login?.accountKey && byAccount.get(login.accountKey)) ||
+        (instance.poolId && resolve(instance.poolId));
+      if (pool?.settings.name) labelByInstance.set(instance.instanceId, pool.settings.name);
+    }
+  }
   const kept: Array<{ readonly path: string; readonly label: string }> = [];
   for (const scope of controlGroups.scopes) {
     if (scope.threadId === undefined) continue;
@@ -160,7 +182,7 @@ export const sampleAccountUsage = Effect.gen(function* () {
         provider.installed &&
         provider.auth.status === "authenticated",
     )
-    .map(accountLabel);
+    .map((provider) => labelByInstance.get(provider.instanceId) ?? accountLabel(provider));
   if (swallowedReads > 0) {
     yield* Effect.logWarning("account sample: some reads failed", { failedReads: swallowedReads });
   }

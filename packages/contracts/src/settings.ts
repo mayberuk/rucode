@@ -32,6 +32,7 @@ import {
   AccountSwitchingSettings,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
 } from "./accountSwitching.ts";
+import { AccountPoolKey, AccountProvider } from "./accounts.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
@@ -1407,6 +1408,7 @@ export const WorktreeCleanup = Schema.NullOr(
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
+  "accountPools",
   "worktreeCleanup",
   "defaultModelSelection",
   "defaultRuntimeMode",
@@ -1445,9 +1447,12 @@ export const ProjectProviderInstanceOverride = Schema.Struct({
 });
 export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOverride.Type;
 
+const ProjectAccountPools = Schema.Record(AccountProvider, Schema.optionalKey(AccountPoolKey));
+
 /** Absent keys inherit; null is a value for nullable settings.
  * providerInstances overrides fields per instance; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
+  accountPools: ForwardCompatibleOptional(ProjectAccountPools),
   worktreeCleanup: Schema.optionalKey(WorktreeCleanup),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
@@ -1782,6 +1787,7 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  accountPools: Schema.optionalKey(ProjectAccountPools),
   accountSwitching: AccountSwitchingSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ACCOUNT_SWITCHING_SETTINGS)),
   ),

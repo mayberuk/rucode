@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { createModelSelection } from "@t3tools/shared/model";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 
@@ -69,6 +69,10 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         'import * as NodeFS from "node:fs";',
         `const check = ${check};`,
         "const args = process.argv.slice(2);",
+        'if (process.env.RUCODE_AGENT_SESSION !== "1") {',
+        '  process.stderr.write("Missing RuCode agent session marker\\n");',
+        "  process.exit(18);",
+        "}",
         'if (args.includes("--version")) {',
         '  console.log(check.cliProbeVersion === null ? "unknown" : `codex-cli ${check.cliProbeVersion}`);',
         "  process.exit(0);",
@@ -173,6 +177,10 @@ function withFakeCodexEnv<A, E, R>(
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.stubEnv("RUCODE_AGENT_SESSION", "0")),
+      () => Effect.sync(() => vi.unstubAllEnvs()),
+    );
     const fs = yield* FileSystem.FileSystem;
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-text-" });
     const codexPath = yield* makeFakeCodexBinary(tempDir, input);

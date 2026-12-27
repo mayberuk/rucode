@@ -214,10 +214,28 @@ export const UsageWindowForecast = Schema.Struct({
 });
 export type UsageWindowForecast = typeof UsageWindowForecast.Type;
 
+export const ConfirmedLimit = Schema.Struct({
+  accountKey: AccountKey,
+  windowId: Schema.NullOr(Schema.String),
+  modelIds: Schema.NullOr(Schema.Array(Schema.String)),
+  until: Schema.DateTimeUtc,
+  confirmedAt: Schema.DateTimeUtc,
+});
+export type ConfirmedLimit = typeof ConfirmedLimit.Type;
+
+export const ExpiredAllowance = Schema.Struct({
+  accountKey: AccountKey,
+  resetsAt: Schema.DateTimeUtc,
+  leftPercent: ServerProviderUsageWindow.fields.usedPercent,
+  sampleAgeMs: NonNegativeInt,
+});
+export type ExpiredAllowance = typeof ExpiredAllowance.Type;
+
 export const UsageAccountReading = Schema.Struct({
   accountKey: AccountKey,
   providerInstanceIds: Schema.Array(ProviderInstanceId),
   windows: Schema.Array(UsageWindowForecast),
+  confirmedLimits: Schema.optionalKey(Schema.Array(ConfirmedLimit)),
   limitedUntil: Schema.NullOr(Schema.DateTimeUtc),
   /** Sessions with a request in the last 10 minutes. */
   activeSessions: NonNegativeInt,
@@ -309,6 +327,7 @@ export const UsageReadBody = Schema.Union([
 export type UsageReadBody = typeof UsageReadBody.Type;
 
 export const UsageMachineAnswer = Schema.Struct({
+  expiredAllowance: Schema.optionalKey(Schema.Array(ExpiredAllowance)),
   environmentId: EnvironmentId,
   asOf: Schema.DateTimeUtc,
   status: UsageLedgerStatus,
@@ -446,6 +465,7 @@ export const UsageToolSpendGroup = Schema.Struct({
 export type UsageToolSpendGroup = typeof UsageToolSpendGroup.Type;
 
 export const UsageToolAnswer = Schema.Struct({
+  expiredAllowance: Schema.optionalKey(Schema.Array(ExpiredAllowance)),
   asOf: Schema.DateTimeUtc,
   partial: Schema.Boolean,
   missingMachines: Schema.Array(

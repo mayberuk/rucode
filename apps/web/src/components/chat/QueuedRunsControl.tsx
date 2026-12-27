@@ -61,6 +61,7 @@ import { toastManager } from "../ui/toast";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { AccountWaitingLine, type AccountWaitNames } from "./accountPoolNotices";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
@@ -100,6 +101,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
+  readonly accountNames?: AccountWaitNames | undefined;
   readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
@@ -146,8 +148,11 @@ export function QueuedRunsControl({
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
+  // A thread waiting for an account cannot be hurried; the wait line says what sends it.
+  const waitsForAccount = queued.some(({ run }) => run.accountWait);
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
     !props.workspaceMissing &&
+    !waitsForAccount &&
     (workflow?.canSendNow === true ||
       (workflow?.canPromoteToSteer === true &&
         !stopBlocksPromotion &&
@@ -166,6 +171,7 @@ export function QueuedRunsControl({
       key: run.id,
       message,
       runId: run.id,
+      accountWait: run.accountWait,
       messageId: run.userMessageId,
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
@@ -188,6 +194,7 @@ export function QueuedRunsControl({
       key: message.id,
       message: undefined,
       runId: null,
+      accountWait: null,
       messageId: null,
       startsOwnTurn: false,
       stopBlocksPromotion: false,
@@ -351,6 +358,9 @@ export function QueuedRunsControl({
               aria-current={isEditing ? "true" : undefined}
               className="group/queued flex w-full flex-col items-end gap-1"
             >
+              {item.accountWait && props.accountNames ? (
+                <AccountWaitingLine wait={item.accountWait} names={props.accountNames} />
+              ) : null}
               <QueuedMessage
                 environmentId={props.environmentId}
                 message={item.message}

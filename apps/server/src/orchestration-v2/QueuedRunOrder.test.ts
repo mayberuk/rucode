@@ -155,6 +155,30 @@ describe("queued run delivery order", () => {
     ]);
   });
 
+  it.each([
+    ["backgroundWork", ["run:wake", "run:user", "run:monitor"]],
+    ["pinnedLimit", ["run:user", "run:monitor", "run:wake"]],
+  ])("orders a later provider wake around a message waiting for %s", (reason, expected) => {
+    const run = (name: string, ordinal: number, accountWait?: object) => ({
+      id: `run:${name}`,
+      ordinal,
+      requestedAt: at(`10:0${ordinal}:00`),
+      status: "queued",
+      userMessageId: `message:${name}`,
+      accountWait,
+    });
+    const projection = {
+      messages: [
+        { id: "message:user", createdBy: "user", creationSource: "web" },
+        { id: "message:monitor", createdBy: "agent", creationSource: "server", notification },
+        { id: "message:wake", createdBy: "agent", creationSource: "provider", notification },
+      ],
+      runs: [run("user", 1, { reason }), run("monitor", 2), run("wake", 3)],
+    } as never;
+
+    expect(queuedRunsInDeliveryOrder(projection).map(({ id }) => id)).toEqual(expected);
+  });
+
   it("keeps a requeued wake ahead of the later wakes it was placed before", () => {
     const projection = {
       messages: [

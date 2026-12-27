@@ -49,26 +49,30 @@ const snapshot = {
 };
 
 describe("AccountRegistrySnapshot", () => {
-  it("decodes accounts, pools and sign-ins from JSON", () => {
-    expect(decodeSnapshot(snapshot)).toEqual({
-      ...snapshot,
-      accounts: [
-        {
-          ...account,
-          createdAt: DateTime.makeUnsafe("2026-12-18T10:00:00.000Z"),
-          updatedAt: DateTime.makeUnsafe("2026-12-19T11:00:00.000Z"),
-        },
-      ],
-      pools: [{ ...pool, nameUpdatedAt: DateTime.makeUnsafe("2026-12-19T12:00:00.000Z") }],
-      signIns: [
-        {
-          ...signIn,
-          loginExpiresAt: DateTime.makeUnsafe("2026-12-21T00:00:00.000Z"),
-          checkedAt: DateTime.makeUnsafe("2026-12-19T13:00:00.000Z"),
-        },
-      ],
-    });
-  });
+  it.each([{}, { hasPools: true }])(
+    "decodes accounts, pools and sign-ins from JSON with %j",
+    (capabilities) => {
+      expect(decodeSnapshot({ ...snapshot, ...capabilities })).toEqual({
+        ...snapshot,
+        ...capabilities,
+        accounts: [
+          {
+            ...account,
+            createdAt: DateTime.makeUnsafe("2026-12-18T10:00:00.000Z"),
+            updatedAt: DateTime.makeUnsafe("2026-12-19T11:00:00.000Z"),
+          },
+        ],
+        pools: [{ ...pool, nameUpdatedAt: DateTime.makeUnsafe("2026-12-19T12:00:00.000Z") }],
+        signIns: [
+          {
+            ...signIn,
+            loginExpiresAt: DateTime.makeUnsafe("2026-12-21T00:00:00.000Z"),
+            checkedAt: DateTime.makeUnsafe("2026-12-19T13:00:00.000Z"),
+          },
+        ],
+      });
+    },
+  );
 
   it.each([
     ["upper-case colour", { color: "#9A5BD8" }],

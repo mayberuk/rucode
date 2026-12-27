@@ -121,6 +121,7 @@ export const AccountPool = Schema.Struct({
 export type AccountPool = typeof AccountPool.Type;
 
 export const AccountRegistrySnapshot = Schema.Struct({
+  hasPools: Schema.optionalKey(Schema.Boolean),
   environmentId: EnvironmentId,
   machineScope: MachineAccountScope,
   accounts: Schema.Array(AccountRegistryEntry),

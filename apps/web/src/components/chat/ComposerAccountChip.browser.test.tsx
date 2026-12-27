@@ -3,7 +3,6 @@ import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   JARVIS_THREAD_TAG,
-  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type AccountRegistryEntry,
@@ -14,7 +13,7 @@ import {
 import { effectivePoolKey, mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
-import { useReducer, useState, type ComponentProps } from "react";
+import { useReducer, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -22,7 +21,6 @@ import type { DraftAccountMode } from "../../composerDraftStore";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
 import { measureRestingComposerControls } from "./restingComposerControlsMeasurement";
-import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
 const state = vi.hoisted(() => ({
   shell: null as unknown,
@@ -85,6 +83,7 @@ import { useDraftLaunchAccountMode, useThreadAccountChip } from "../../state/acc
 import { accountSwitchBannerItem } from "./accountSwitchBanner";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { composerControlsProps } from "./composerControlsTestProps";
 
 // Local wall-clock times, so the menu's formatted times read as in the mock data.
 const local = (hour: number, minute: number, day = 17) =>
@@ -262,60 +261,6 @@ function setup(options: {
   state.refresh.mockClear();
 }
 
-const runtimeOptions = runtimeModeOptions.map((mode) => resolveRuntimeModeOption(mode));
-const driver = ProviderDriverKind.make("claudeAgent");
-const model = "sonnet";
-type ControlsProps = ComponentProps<typeof ComposerControlsBar>;
-const controlsProps: Omit<
-  ControlsProps,
-  "account" | "modelPickerOpen" | "onModelPickerOpenChange"
-> = {
-  environmentId: DEVBOX,
-  onAddProvider: undefined,
-  workspaceCwd: null,
-  routeKind: "server",
-  routeThreadRef: threadRef,
-  draftId: null,
-  selectedProvider: driver,
-  selectedInstanceId: MAIN_INSTANCE,
-  selectedModel: model,
-  selectedProviderModels: [],
-  composerModelOptions: null,
-  reportedModelSelection: null,
-  promptUltrathink: "none",
-  onPromptEdit: () => {},
-  effortDisplay: "label",
-  permissionsShownInStrip: false,
-  compatibleRuntimeMode: "full-access",
-  defaultRuntimeMode: "full-access",
-  compatibleRuntimeModeOptions: runtimeOptions,
-  handleRuntimeModeChange: () => {},
-  composerControlsCollapsed: false,
-  composerControlsHidden: false,
-  restingHiddenBlockCount: 0,
-  iconOnlyBlockCount: 0,
-  showProviderUnavailable: false,
-  providerSetupInstanceId: undefined,
-  onOpenProviderSetup: () => {},
-  providerCatalogPending: false,
-  isSendBusy: false,
-  multipleModelsEnabled: false,
-  multipleModelSelections: null,
-  onMultipleModelSelectionsChange: () => {},
-  selectedModelSelection: { instanceId: MAIN_INSTANCE, model },
-  onProviderModelSelect: () => {},
-  activeThreadModelSelection: null,
-  selectedModelForPickerWithCustomFallback: model,
-  lockedProvider: driver,
-  lockedContinuationGroupKey: null,
-  providerInstanceEntries: [],
-  keybindings: [],
-  modelOptionsByInstance: new Map(),
-  terminalOpen: false,
-  modelPickerIconClassName: undefined,
-  getModelDisabledReason: () => null,
-};
-
 /** Plays the server: a mode the command sends comes back on the thread. */
 function Composer({
   onModeChange,
@@ -348,7 +293,7 @@ function Composer({
     <>
       <ComposerBannerStack items={banner === null ? [] : [banner]} />
       <ComposerControlsBar
-        {...controlsProps}
+        {...composerControlsProps}
         iconOnlyBlockCount={iconOnlyBlockCount}
         account={chip === null ? null : { chip, isDraft: false, onModeChange: changeMode }}
         modelPickerOpen={pickerOpen}
@@ -380,8 +325,11 @@ describe("ComposerAccountChip", () => {
     const swatch = chip.element().querySelector<HTMLElement>("[data-composer-account-swatch] > *");
     const glyph = swatch?.querySelector("svg");
     expect(glyph).not.toBeNull();
-    expect(getComputedStyle(glyph!).color).toBe("rgb(154, 91, 216)");
-    const picker = page.getByRole("button", { name: model, exact: true });
+    expect(glyph!.parentElement!.style.color).toMatch(/#9a5bd8|rgb\(154, 91, 216\)/);
+    const picker = page.getByRole("button", {
+      name: composerControlsProps.selectedModel,
+      exact: true,
+    });
     expect(
       chip.element().compareDocumentPosition(picker.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -707,7 +655,9 @@ describe("when the chip has nothing to offer", () => {
   ])("shows no chip and no banner on %s", async (_name, instanceId) => {
     setup({ instanceId });
     await using _screen = await render(<Composer onModeChange={() => {}} />);
-    await expect.element(page.getByRole("button", { name: model, exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: composerControlsProps.selectedModel, exact: true }))
+      .toBeVisible();
     await expect.element(chipButton()).not.toBeInTheDocument();
     await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
   });
@@ -754,7 +704,9 @@ describe("when the chip has nothing to offer", () => {
   it("shows no chip and no banner on a Jarvis thread, whose composer has no chip to unpin from", async () => {
     setup({ tags: [JARVIS_THREAD_TAG] });
     await using _screen = await render(<Composer onModeChange={() => {}} />);
-    await expect.element(page.getByRole("button", { name: model, exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: composerControlsProps.selectedModel, exact: true }))
+      .toBeVisible();
     await expect.element(chipButton()).not.toBeInTheDocument();
     await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
   });
@@ -787,7 +739,9 @@ describe("when the chip has nothing to offer", () => {
   it("leaves the model picker without an Account row", async () => {
     setup({});
     await using _screen = await render(<Composer onModeChange={() => {}} />);
-    await userEvent.click(page.getByRole("button", { name: model, exact: true }));
+    await userEvent.click(
+      page.getByRole("button", { name: composerControlsProps.selectedModel, exact: true }),
+    );
     const picker = page.getByRole("dialog");
     await expect.element(picker).toBeVisible();
     expect(picker.element().textContent).not.toMatch(/Account|Main|Spare/);

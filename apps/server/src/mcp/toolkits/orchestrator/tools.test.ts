@@ -3,6 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
+import { ProjectToolkit } from "../project/tools.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 
 const decodeSend = Schema.decodeUnknownExit(OrchestratorToolkit.tools.t3_thread_send.successSchema);
@@ -35,7 +36,9 @@ it("points t3_thread_handoff and t3_thread_fresh_handoff at each other", () => {
   };
   expect(schema.required).toEqual(["file"]);
   expect(Object.keys(schema.properties).toSorted()).toEqual([
+    "account",
     "file",
+    "pool",
     "targetEnvironmentId",
     "targetProjectId",
     "threadId",
@@ -56,4 +59,18 @@ it("asks for a model on delegate_task and on every create_threads entry", () => 
   const { delegate_task: delegate, create_threads: create } = OrchestratorToolkit.tools;
   expect(delegate.description).toContain("Needs `target.model` unless");
   expect(create.description).toContain("Each entry needs `target.model` unless");
+});
+
+const decodeDelegate = Schema.decodeSync(OrchestratorToolkit.tools.delegate_task.parametersSchema);
+const decodeLaunch = Schema.decodeSync(ProjectToolkit.tools.t3_thread_launch.parametersSchema);
+
+it("decodes an account name and pool id on delegation and launch inputs", () => {
+  const choice = { account: "Personal spare", pool: "pool-personal" };
+  expect(
+    decodeDelegate({
+      task: "Check the report",
+      target: JSON.stringify({ model: "gpt-5", ...choice }),
+    }).target,
+  ).toEqual({ model: "gpt-5", ...choice });
+  expect(decodeLaunch({ title: "Report", ...choice })).toEqual({ title: "Report", ...choice });
 });

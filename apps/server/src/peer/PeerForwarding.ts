@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import type * as Tool from "effect/ai/Tool";
 
+import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
@@ -50,13 +51,17 @@ export class PeerForwarding extends Context.Service<
   {
     /**
      * Runs `tool` in the linked environment `environmentId` with `params`. A
-     * `t3_thread_wait` goes in pieces short enough to survive any route.
+     * `t3_thread_wait` goes in pieces short enough to survive any route. An account or pool must
+     * come from `checkAccountRequest`.
      */
     readonly call: <T extends Tool.Any>(
       scope: Scope,
       tool: T,
       environmentId: EnvironmentId,
-      params: Tool.Parameters<T>,
+      params: Tool.Parameters<T> &
+        ("pool" extends keyof Tool.Parameters<T>
+          ? Pick<CheckedAccountRequest, "account" | "pool">
+          : unknown),
     ) => Effect.Effect<Tool.Success<T>, OrchestratorMcpFailure>;
     /** `t3_thread_read` there. */
     readonly readThread: (

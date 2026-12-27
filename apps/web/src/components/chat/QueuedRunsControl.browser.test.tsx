@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import { RunId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { AccountKey, RunId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { createRef, Profiler, type ComponentProps } from "react";
@@ -130,6 +131,64 @@ const baseProps = {
 async function renderQueue(props: Partial<ComponentProps<typeof QueuedRunsControl>> = {}) {
   return renderUi(<QueuedRunsControl {...baseProps} {...props} />);
 }
+
+it.each([
+  ["limit", "Waits until 4:25 PM", 16],
+  ["limit", "Waits for usage", 13],
+  ["pinnedLimit", "Waits for usage", null],
+  ["signedOut", "Sign-in needed", null],
+  ["backgroundWork", "Finishing work", null],
+  ["emptyPool", "No account", null],
+] as const)(
+  "shows the queued %s until the server reports the run started",
+  async (reason, expected, hour) => {
+    setup();
+    await page.viewport(390, 844);
+    const now = new Date(2026, 11, 20, 14);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    const wait = {
+      reason,
+      accountKey: AccountKey.make("spare"),
+      until: hour ? DateTime.makeUnsafe(new Date(2026, 11, 20, hour, 25)) : null,
+      canSpendKept: false,
+    };
+    state.workflow = {
+      activeRun: null,
+      queuedRuns: [
+        {
+          run: { id: "queued", userMessageId: "next", accountWait: wait },
+          text: "Finish the work",
+          attachments: [],
+        },
+      ],
+    };
+    const props = {
+      ...baseProps,
+      accountNames: {
+        accountName: (key: AccountKey) => {
+          expect(key).toBe("spare");
+          return "Spare";
+        },
+        pool: "Personal",
+        machine: "Laptop",
+        pinned: false,
+        cause: () => null,
+      },
+    } as const;
+    await using screen = await renderUi(<QueuedRunsControl {...props} />);
+    const line = page.getByText(expected, { exact: true });
+    await expect.element(line).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+    expect(line.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    expect(line.element().scrollWidth).toBeLessThanOrEqual(line.element().clientWidth);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect.element(line).toBeVisible();
+    state.workflow = { activeRun: { id: "queued" }, queuedRuns: [] };
+    document.dispatchEvent(new Event("visibilitychange"));
+    await screen.rerender(<QueuedRunsControl {...props} />);
+    await expect.element(line).not.toBeInTheDocument();
+  },
+);
 
 it("does not re-render while assistant text streams into the thread", async () => {
   setup();

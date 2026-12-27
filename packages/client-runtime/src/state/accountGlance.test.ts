@@ -33,7 +33,6 @@ import {
   accountGlance,
   accountReadingsOf,
   accountSwitchView,
-  boundInstanceIds,
   combineAccountSnapshots,
   uniformAutomaticSwitching,
 } from "./accountGlance.ts";
@@ -390,6 +389,27 @@ describe("accountGlance", () => {
     ]);
   });
 
+  it("shows limits without next, hand-off, or coverage for a server-managed pool", () => {
+    const fleet: AccountFleet = {
+      ...switchableFleet,
+      machines: [{ environmentId: devbox, machineScope: "any", hasPools: true }],
+    };
+    const [pool] = glance(fleet, switchableReadings);
+    expect(pool!.coverage).toBeNull();
+    expect(
+      pool!.rows.map((row) => [
+        row.accountKey,
+        row.fiveHour?.leftPercent,
+        row.weekly?.leftPercent,
+        row.state,
+        row.forecast,
+      ]),
+    ).toEqual([
+      [codexMain, 12, 29, { _tag: "inUse", agents: 9 }, { _tag: "none" }],
+      [codexSpare, 88, 62, { _tag: "idle" }, { _tag: "none" }],
+    ]);
+  });
+
   it("marks the hand-off destination next, not the account a new thread would get", () => {
     const [pool] = glance(switchableFleet, [
       reading(
@@ -448,12 +468,20 @@ describe("accountGlance", () => {
     });
   });
 
-  it("shows Pro lasting past reset and Plus asking for sign-in with its last reading", () => {
-    const codexPool = glance(mockFleet, mockReadings)[1]!;
-    expect(codexPool.coverage).toEqual({ coveredUntil: at("Tue 08:00"), gap: null, waiting: [] });
+  it.each([
+    { name: "an older fleet", hasPools: false },
+    { name: "a server-managed pool", hasPools: true },
+  ])("keeps an expired account's last reading with $name", ({ hasPools }) => {
+    const fleet: AccountFleet = hasPools
+      ? { ...mockFleet, machines: [{ environmentId: devbox, machineScope: "any", hasPools }] }
+      : mockFleet;
+    const codexPool = glance(fleet, mockReadings)[1]!;
+    expect(codexPool.coverage).toEqual(
+      hasPools ? null : { coveredUntil: at("Tue 08:00"), gap: null, waiting: [] },
+    );
     expect(rowOf([codexPool], pro)).toMatchObject({
       state: { _tag: "inUse", agents: 2 },
-      forecast: { _tag: "lastsPastReset" },
+      forecast: { _tag: hasPools ? "none" : "lastsPastReset" },
       signInTarget: null,
     });
     expect(rowOf([codexPool], plus)).toMatchObject({
@@ -699,14 +727,6 @@ describe("uniformAutomaticSwitching", () => {
     { values: [off, on], expected: null },
   ])("reads $expected", ({ values, expected }) => {
     expect(uniformAutomaticSwitching(values)).toBe(expected);
-  });
-});
-
-describe("boundInstanceIds", () => {
-  it("names every instance an account is signed in on", () => {
-    expect(boundInstanceIds(mockFleet)).toEqual(
-      new Set(["main", "spare", "work", "pro", "plus"].map(instance)),
-    );
   });
 });
 

@@ -4,25 +4,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  AccountFleet,
-  AccountFleetAccount,
-  AccountFleetSignIn,
-} from "@t3tools/shared/accountRegistry";
-import type * as DateTime from "effect/DateTime";
+import type { AccountFleetSignIn } from "@t3tools/shared/accountRegistry";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ClockIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { accountEnvironment } from "../../state/accounts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { AccountSwatch } from "./AccountAppearancePicker";
-import type { AddAccountMode } from "./AddAccountDialog";
-import { accountDisplayLabel, planDisplayName } from "./addAccountDialog.logic";
-import { signInAction, signInStatusText } from "./accountsInspector.logic";
 
-export function useCommandFailure() {
+function useCommandFailure() {
   const gt = useGT();
   const m = useMessages();
   return (result: AtomCommandResult<unknown, unknown>) => {
@@ -41,27 +31,21 @@ export function SignOutControls({
   signIn,
   canManage,
   leading,
-  confirming: confirmingFromParent,
-  onCancel,
 }: {
   readonly account: string;
   readonly machine: string;
   readonly signIn: AccountFleetSignIn;
   readonly canManage: boolean;
   readonly leading?: ReactNode;
-  readonly confirming?: boolean;
-  readonly onCancel?: () => void;
 }) {
   const failureOf = useCommandFailure();
   const signOut = useAtomCommand(accountEnvironment.signOut, { reportFailure: false });
-  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const confirming = confirmingFromParent ?? asking;
   const cancel = () => {
-    setAsking(false);
+    setConfirming(false);
     setFailure(null);
-    onCancel?.();
   };
   const confirm = async () => {
     setPending(true);
@@ -84,7 +68,7 @@ export function SignOutControls({
           size="xs"
           variant="ghost-destructive"
           disabled={!canManage}
-          onClick={() => setAsking(true)}
+          onClick={() => setConfirming(true)}
         >
           <T>Sign out</T>
         </Button>
@@ -120,181 +104,83 @@ export function SignOutControls({
   );
 }
 
-/** One sign-in line: its status with the time that goes with it, and the action that fixes it. */
-export function SignInInspectorPanel({
-  account,
-  signIn,
-  fleet,
-  machine,
-  canManage,
-  now,
-  when,
-  onOpenDialog,
+/** A registry command on one sign-in, saying why when it fails. */
+function SignInCommandButton({
+  disabled,
+  run,
+  children,
 }: {
-  readonly account: AccountFleetAccount;
-  readonly signIn: AccountFleetSignIn;
-  readonly fleet: AccountFleet;
-  readonly machine: string;
-  readonly canManage: boolean;
-  readonly now: DateTime.Utc;
-  readonly when: (at: DateTime.Utc) => string;
-  readonly onOpenDialog: (mode: AddAccountMode) => void;
+  readonly disabled: boolean;
+  readonly run: () => Promise<AtomCommandResult<unknown, unknown>>;
+  readonly children: (pending: boolean) => ReactNode;
 }) {
-  const gt = useGT();
-  const resolve = useMessages();
   const failureOf = useCommandFailure();
-  const recheck = useAtomCommand(accountEnvironment.recheck, { reportFailure: false });
-  const resolveMismatch = useAtomCommand(accountEnvironment.resolveMismatch, {
-    reportFailure: false,
-  });
-  const [reviewOpen, setReviewOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const label = accountDisplayLabel(account, fleet, resolve);
-  const status = signInStatusText(signIn, now, when, resolve);
-  const action = signInAction(signIn.status);
-  const attention = signIn.status !== "signedIn";
-  const plan = planDisplayName(account.provider, account.plan);
-  const run = async (command: () => Promise<AtomCommandResult<unknown, unknown>>) => {
+  const click = async () => {
     setPending(true);
     setFailure(null);
-    const result = await command();
+    const result = await run();
     setPending(false);
     setFailure(failureOf(result));
   };
-  const signInAgain = (
-    <Button
-      size="xs"
-      variant="outline"
-      disabled={!canManage}
-      onClick={() =>
-        onOpenDialog({
-          kind: "signInAgain",
-          environmentId: signIn.environmentId,
-          instanceId: signIn.instanceId,
-          accountKey: account.key,
-        })
-      }
-    >
-      <T>Sign in again</T>
-    </Button>
-  );
-  const checkAgain = (
-    <Button
-      size="xs"
-      variant="outline"
-      disabled={!canManage || pending}
-      onClick={() =>
-        void run(() =>
-          recheck({
-            environmentId: signIn.environmentId,
-            input: { instanceId: signIn.instanceId },
-          }),
-        )
-      }
-    >
-      {pending ? <T>Checking…</T> : <T>Check again</T>}
-    </Button>
-  );
-  const review = (
-    <Button
-      size="xs"
-      variant="outline"
-      aria-expanded={reviewOpen}
-      aria-label={gt`Review the account on ${{ machine }}`}
-      onClick={() => setReviewOpen((open) => !open)}
-    >
-      <T>Review</T>
-    </Button>
-  );
-
   return (
-    <div className="grid gap-3 px-4 pb-4 text-xs">
-      <div className="grid gap-1">
-        <p
-          className={
-            attention
-              ? "inline-flex items-center gap-1.5 font-medium text-warning-foreground"
-              : "inline-flex items-center gap-1.5 font-medium text-foreground/80"
-          }
-        >
-          {signIn.status === "expiring" ? (
-            <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-          ) : attention ? (
-            <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-          ) : null}
-          <span>{status}</span>
-        </p>
-        {signIn.status === "mismatch" ? (
-          <p className="text-pretty text-muted-foreground">
-            {gt`Threads there can't use ${{ account: label }}.`}
-          </p>
-        ) : null}
-      </div>
-      {reviewOpen ? (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5">
-          <dt className="text-muted-foreground">
-            <T>Registered</T>
-          </dt>
-          <dd className="flex min-w-0 items-center gap-2 text-foreground">
-            <AccountSwatch icon={account.icon} color={account.color} />
-            <span className="truncate">{plan ? `${label} · ${plan}` : label}</span>
-          </dd>
-          <dt className="text-muted-foreground">
-            <T>Signed in now</T>
-          </dt>
-          <dd className="text-warning-foreground">
-            {signIn.mismatchKind === "otherOrganization" ? (
-              <T>A different organization</T>
-            ) : (
-              <T>A different account</T>
-            )}
-          </dd>
-        </dl>
-      ) : null}
+    <>
+      <Button
+        size="sm-touch"
+        variant="outline"
+        disabled={disabled || pending}
+        onClick={() => void click()}
+      >
+        {children(pending)}
+      </Button>
       {failure ? (
-        <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
+        <p role="alert" className="w-full text-xs text-destructive [overflow-wrap:anywhere]">
           {failure}
         </p>
       ) : null}
-      <SignOutControls
-        key={`${signIn.environmentId}:${signIn.instanceId}`}
-        account={label}
-        machine={machine}
-        signIn={signIn}
-        canManage={canManage}
-        leading={
-          action === "signInAgain" ? (
-            signInAgain
-          ) : action === "checkAgain" ? (
-            checkAgain
-          ) : action === "review" ? (
-            reviewOpen ? (
-              <>
-                {review}
-                {signInAgain}
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={!canManage || pending}
-                  onClick={() =>
-                    void run(() =>
-                      resolveMismatch({
-                        environmentId: signIn.environmentId,
-                        input: { instanceId: signIn.instanceId, resolution: "registerAsNew" },
-                      }),
-                    )
-                  }
-                >
-                  <T>Use as a new account</T>
-                </Button>
-              </>
-            ) : (
-              review
-            )
-          ) : null
-        }
-      />
-    </div>
+    </>
+  );
+}
+
+interface SignInCommandProps {
+  readonly signIn: Pick<AccountFleetSignIn, "environmentId" | "instanceId">;
+  readonly canManage: boolean;
+}
+
+export function CheckSignInButton({ signIn, canManage }: SignInCommandProps) {
+  const recheck = useAtomCommand(accountEnvironment.recheck, { reportFailure: false });
+  return (
+    <SignInCommandButton
+      disabled={!canManage}
+      run={() =>
+        recheck({
+          environmentId: signIn.environmentId,
+          input: { instanceId: signIn.instanceId },
+        })
+      }
+    >
+      {(pending) => (pending ? <T>Checking…</T> : <T>Check again</T>)}
+    </SignInCommandButton>
+  );
+}
+
+/** Keeps the login a machine is signed in to, as an account of its own. */
+export function UseAsNewAccountButton({ signIn, canManage }: SignInCommandProps) {
+  const resolveMismatch = useAtomCommand(accountEnvironment.resolveMismatch, {
+    reportFailure: false,
+  });
+  return (
+    <SignInCommandButton
+      disabled={!canManage}
+      run={() =>
+        resolveMismatch({
+          environmentId: signIn.environmentId,
+          input: { instanceId: signIn.instanceId, resolution: "registerAsNew" },
+        })
+      }
+    >
+      {() => <T>Use as a new account</T>}
+    </SignInCommandButton>
   );
 }

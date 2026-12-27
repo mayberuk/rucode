@@ -1,5 +1,8 @@
-import type {
-  AccountKey,
+import { accountPoolPageModel } from "@t3tools/client-runtime/state/accountPoolPage";
+import {
+  AccountPoolKey,
+  type AccountKey,
+  type AccountPoolBook,
   AccountSwitchingSettings,
   EnvironmentId,
   ProviderInstanceId,
@@ -44,7 +47,9 @@ import * as DateTime from "effect/DateTime";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { planDisplayName } from "../settings/addAccountDialog.logic";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import type { FleetLoad, PoolGroup } from "../settings/accountsSettings.logic";
 
 const DAY_MS = 86_400_000;
@@ -284,9 +289,11 @@ export function readingStatusText(
   resolve: MessageResolver = mSource,
   /** The account its pool starts new threads on, which says more than its idle forecast. */
   next = false,
+  showSessionUnit = false,
 ): string {
   const nextText = resolve(msg({ context: "the account new threads start on" })`Next`);
   if (state.kind === "stale") {
+    if (showSessionUnit) return next ? nextText : "";
     const when = whenText(state.window.observedAt, now, context, resolve);
     const stale = showUsed
       ? resolve(msg`Last ${{ percent: roundPercent(state.window.usedPercent) }}% used, ${{ when }}`)
@@ -296,10 +303,18 @@ export function readingStatusText(
     return next ? `${stale} · ${nextText}` : stale;
   }
   const parts: string[] = [];
-  if (state.activeSessions > 0) {
-    parts.push(resolve(msg`In use · ${{ count: state.activeSessions }}`));
+  const count = state.activeSessions;
+  if (count > 0) {
+    parts.push(
+      resolve(
+        showSessionUnit
+          ? msg`${plural({ count }, { one: part`${{ count }} session`, other: part`${{ count }} sessions` })}`
+          : msg`In use · ${{ count: state.activeSessions }}`,
+      ),
+    );
   }
   if (next) return [...parts, nextText].join(" · ");
+  if (showSessionUnit) return parts.join(" · ");
   const forecast = state.forecast;
   if (forecast?.kind === "runsOut") {
     parts.push(resolve(msg`Runs out ~${{ time: dayClockText(forecast.at, now, context) }}`));
@@ -787,4 +802,70 @@ const EMAIL_ADDRESS = /[^\s@·:,;()<>"']+@[^\s·:,;()<>"']+/g;
 /** The tab names accounts by label, never by address; a hub names its accounts by email or file. */
 export function redactAddresses(text: string, resolve: MessageResolver = mSource): string {
   return text.replace(EMAIL_ADDRESS, resolve(msg("Unknown account")));
+}
+
+export function usageAccountPools(
+  book: AccountPoolBook,
+  fleet: AccountFleet,
+  readings: readonly UsageAccountReading[],
+  now: DateTime.Utc,
+  resolve: MessageResolver = mSource,
+) {
+  const roster = accountPoolPageModel({
+    sync: { state: "ready", book, knownBook: book, machines: [], targets: [], notUpdated: [] },
+    signIns: fleet.accounts.flatMap(({ signIns }) => signIns),
+    readings: { _tag: "ready", values: readings },
+    now,
+  });
+  const registered = new Map(fleet.accounts.map((account) => [account.key, account]));
+  const accounts: AccountFleetAccount[] = roster.accounts.map(
+    ({ key, provider, owner, existence, settings }) => {
+      const entry = registered.get(key);
+      const createdAt = DateTime.makeUnsafe(existence.stamp.at);
+      return {
+        key,
+        provider,
+        organizationId: owner === "personal" ? null : owner.slice("org:".length),
+        planKind: owner === "personal" ? "individual" : "organization",
+        scope: owner === "personal" ? "personal" : "work",
+        plan: entry?.plan ?? null,
+        label: settings.name,
+        icon: settings.icon,
+        color: settings.color,
+        poolOverride: null,
+        createdAt: entry?.createdAt ?? createdAt,
+        updatedAt: entry?.updatedAt ?? createdAt,
+        signIns: entry?.signIns ?? [],
+      };
+    },
+  );
+  const byKey = new Map(accounts.map((account) => [account.key, account]));
+  const groups: PoolGroup[] = roster.pools.map(({ id, provider, settings, rows }) => ({
+    key: id,
+    provider,
+    scope: settings.owner?.startsWith("org:") ? "work" : "personal",
+    name: accountPoolLabel(book, id, provider),
+    named: settings.name !== null,
+    accounts: rows.flatMap(({ accountKey }) => {
+      const account = byKey.get(accountKey);
+      return account === undefined ? [] : [account];
+    }),
+  }));
+  const pooled = new Set(groups.flatMap((group) => group.accounts.map(({ key }) => key)));
+  for (const provider of ["claudeAgent", "codex"] as const) {
+    const left = accounts.filter((row) => row.provider === provider && !pooled.has(row.key));
+    if (left.length === 0) continue;
+    groups.push({
+      key: AccountPoolKey.make(`no-pool:${provider}`),
+      provider,
+      scope: left[0]!.scope,
+      name: resolve(accountPoolCopy.usage.noPool(provider === "claudeAgent" ? "Claude" : "Codex")),
+      named: false,
+      accounts: left,
+    });
+  }
+  const limits = new Map(
+    roster.pools.map(({ id, rows }) => [id, new Map(rows.map((row) => [row.accountKey, row]))]),
+  );
+  return { accounts, groups, limits };
 }

@@ -238,6 +238,12 @@ import {
   MachineAccountScope,
 } from "./accounts.ts";
 import {
+  AccountPoolBook,
+  AccountPoolEdit,
+  AccountPoolError,
+  AccountPoolSnapshot,
+} from "./accountPools.ts";
+import {
   AccountSwitchingError,
   AccountSwitchList,
   AccountSwitchListInput,
@@ -982,6 +988,12 @@ export const WS_METHODS = {
   threadKeptSummary: "threads.keptSummary",
   issuesLinkedThreads: "issues.linkedThreads",
   accountsSubscribe: "accounts.subscribe",
+  accountsPoolsSubscribe: "accounts.poolsSubscribe",
+  accountsPoolsMerge: "accounts.poolsMerge",
+  accountsPoolsEdit: "accounts.poolsEdit",
+  accountsPoolsUndoConversion: "accounts.poolsUndoConversion",
+  accountsPoolsConvertAgain: "accounts.poolsConvertAgain",
+  accountsPoolsDismissNotice: "accounts.poolsDismissNotice",
   accountsPrepareSignIn: "accounts.prepareSignIn",
   accountsReadBack: "accounts.readBack",
   accountsConfirm: "accounts.confirm",
@@ -2109,6 +2121,32 @@ const WsAccountsSubscribeRpc = Rpc.make(WS_METHODS.accountsSubscribe, {
   error: AccountRpcError,
   stream: true,
 });
+
+const PoolRpcError = Schema.Union([AccountPoolError, EnvironmentAuthorizationError]);
+const WsAccountsPoolsSubscribeRpc = Rpc.make(WS_METHODS.accountsPoolsSubscribe, {
+  payload: Schema.Struct({}),
+  success: AccountPoolSnapshot,
+  error: PoolRpcError,
+  stream: true,
+});
+
+const WsAccountsPoolsMergeRpc = Rpc.make(WS_METHODS.accountsPoolsMerge, {
+  payload: Schema.Struct({ book: AccountPoolBook }),
+  error: PoolRpcError,
+});
+
+const WsAccountsPoolsEditRpc = Rpc.make(WS_METHODS.accountsPoolsEdit, {
+  payload: Schema.Struct({ edit: AccountPoolEdit }),
+  error: PoolRpcError,
+});
+
+const poolAction = { payload: Schema.Struct({}), error: PoolRpcError };
+const WsAccountsPoolsUndoConversionRpc = Rpc.make(
+  WS_METHODS.accountsPoolsUndoConversion,
+  poolAction,
+);
+const WsAccountsPoolsConvertAgainRpc = Rpc.make(WS_METHODS.accountsPoolsConvertAgain, poolAction);
+const WsAccountsPoolsDismissNoticeRpc = Rpc.make(WS_METHODS.accountsPoolsDismissNotice, poolAction);
 
 const WsAccountsPrepareSignInRpc = Rpc.make(WS_METHODS.accountsPrepareSignIn, {
   payload: Schema.Struct({ provider: AccountProvider }),
@@ -3591,6 +3629,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsReadyToTryOlderRpc,
   WsThreadKeptSummaryRpc,
   WsAccountsSubscribeRpc,
+  WsAccountsPoolsSubscribeRpc,
+  WsAccountsPoolsMergeRpc,
+  WsAccountsPoolsEditRpc,
+  WsAccountsPoolsUndoConversionRpc,
+  WsAccountsPoolsConvertAgainRpc,
+  WsAccountsPoolsDismissNoticeRpc,
   WsAccountsPrepareSignInRpc,
   WsAccountsReadBackRpc,
   WsAccountsConfirmRpc,

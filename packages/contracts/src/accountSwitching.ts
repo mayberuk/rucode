@@ -43,6 +43,95 @@ export const ThreadAccountMode = Schema.Union([
 ]);
 export type ThreadAccountMode = typeof ThreadAccountMode.Type;
 
+const [automatic, , returnAtReset] = ThreadAccountMode.members;
+export const ThreadAccountChoice = Schema.Union([
+  automatic,
+  Schema.TaggedStruct("picked", {
+    accountKey: AccountKey,
+    spendKept: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.TaggedStruct("pinned", {
+    accountKey: AccountKey,
+    inheritedFrom: Schema.optionalKey(ThreadId),
+  }),
+  returnAtReset,
+]);
+export type ThreadAccountChoice = typeof ThreadAccountChoice.Type;
+
+export function threadAccountChoice(thread: {
+  readonly accountChoice?: ThreadAccountChoice | undefined;
+  readonly accountMode?: ThreadAccountMode | undefined;
+}): ThreadAccountChoice {
+  return thread.accountChoice ?? thread.accountMode ?? { _tag: "automatic" };
+}
+
+export const ThreadPoolChoice = Schema.Struct({
+  poolId: AccountPoolKey,
+  from: Schema.Literals(["thread", "parent", "project", "machine", "account"]),
+});
+export type ThreadPoolChoice = typeof ThreadPoolChoice.Type;
+
+export const CrossingTarget = Schema.Union([
+  Schema.TaggedStruct("account", { accountKey: AccountKey }),
+  Schema.TaggedStruct("pool", { poolId: AccountPoolKey }),
+]);
+export type CrossingTarget = typeof CrossingTarget.Type;
+
+export const CrossingAnswer = Schema.Struct({
+  target: CrossingTarget,
+  fromOwner: Schema.String,
+  toOwner: Schema.String,
+});
+export type CrossingAnswer = typeof CrossingAnswer.Type;
+
+export const ThreadCrossingAcceptance = Schema.Struct({
+  ...CrossingAnswer.fields,
+  at: Schema.DateTimeUtc,
+});
+export type ThreadCrossingAcceptance = typeof ThreadCrossingAcceptance.Type;
+
+export const AccountSwitchCause = Schema.Literals([
+  "keepReached",
+  "limited",
+  "limitedMidTurn",
+  "signInLost",
+  "removedFromPool",
+  "modelMissing",
+  "leftBackup",
+  "cacheExpired",
+  "picked",
+  "pinned",
+  "poolChanged",
+  "returnedAfterReset",
+  "notAllowedHere",
+  "memoryUnavailable",
+]);
+export type AccountSwitchCause = typeof AccountSwitchCause.Type;
+
+export const AccountRunWait = Schema.Struct({
+  reason: Schema.Literals([
+    "limit",
+    "pinnedLimit",
+    "pinnedSignedOut",
+    "signedOut",
+    "emptyPool",
+    "removedFromPool",
+    "otherLogin",
+    "checking",
+    "notAllowedHere",
+    "kindUnsupported",
+    "modelMissing",
+    "backgroundWork",
+    "memoryUnavailable",
+    "crossingNeedsYes",
+    "spending",
+  ]),
+  accountKey: Schema.NullOr(AccountKey),
+  until: Schema.NullOr(Schema.DateTimeUtc),
+  canSpendKept: Schema.Boolean,
+});
+export type AccountRunWait = typeof AccountRunWait.Type;
+
 export const AccountSwitchReason = Schema.Literals([
   "fiveHourLow",
   "weeklyLow",
@@ -76,12 +165,15 @@ export const AccountSwitchRecord = Schema.Struct({
   threadTitle: Schema.NullOr(Schema.String),
   provider: AccountProvider,
   poolKey: AccountPoolKey,
-  fromAccountKey: AccountKey,
+  /** Absent when the login moved from was signed out, which leaves no account to name. */
+  fromAccountKey: Schema.optional(AccountKey),
   toAccountKey: AccountKey,
   fromInstanceId: ProviderInstanceId,
   toInstanceId: ProviderInstanceId,
   at: Schema.DateTimeUtc,
   reason: AccountSwitchReason,
+  cause: Schema.optional(AccountSwitchCause),
+  crossedOwner: Schema.optional(Schema.Boolean),
   /** Null for `pinned`, `returnAtReset` and `signInLost`. */
   trigger: Schema.NullOr(AccountSwitchTrigger),
   method: AccountSwitchMethod,

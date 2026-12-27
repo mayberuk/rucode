@@ -102,12 +102,17 @@ describe("Antigravity process environment", () => {
         BROWSER: profile.browserCommand,
         PYTHONUNBUFFERED: "1",
         ELECTRON_RUN_AS_NODE: "1",
+        RUCODE_AGENT_SESSION: "1",
       },
     });
   });
 
   it("passes only the configured method's credential and keeps the GCP pair out of the environment", () => {
-    const baseEnv = { PATH: "/usr/bin", GOOGLE_API_KEY: "ambient-key" };
+    const baseEnv = {
+      PATH: "/usr/bin",
+      GOOGLE_API_KEY: "ambient-key",
+      RUCODE_AGENT_SESSION: "0",
+    };
     const spawnFor = (auth: AntigravityAuthConfig) =>
       buildAntigravityAcpSpawnInput({
         installation: { executablePath: "/usr/bin/agy" },
@@ -124,6 +129,7 @@ describe("Antigravity process environment", () => {
       gcpLocation: "us-central1",
     });
     expect(geminiKey.GEMINI_API_KEY).toBe("gemini-secret");
+    expect(geminiKey.RUCODE_AGENT_SESSION).toBe("1");
     expect(geminiKey.GOOGLE_API_KEY).toBeUndefined();
     expect(geminiKey.GOOGLE_CLOUD_PROJECT).toBeUndefined();
 

@@ -3,6 +3,7 @@ import {
   USAGE_LEDGER_GROUP_LIMIT,
   USAGE_LEDGER_SERIES_LIMIT,
   type AccountKey,
+  type ConfirmedLimit,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageAccountReading,
@@ -78,7 +79,7 @@ export function blockingWindows<T extends { readonly windowId: string }>(
 
 // Probes and stream events can report one reset with different sub-second precision; no two
 // resets fall within a minute of each other, so the minute names the reset period.
-const resetPeriod = (resetsAt: DateTime.Utc | null) =>
+export const resetPeriod = (resetsAt: DateTime.Utc | null) =>
   resetsAt === null ? null : Math.round(millis(resetsAt) / MINUTE);
 
 function latestExhaustedReset(
@@ -88,12 +89,17 @@ function latestExhaustedReset(
     readonly resetsAt: DateTime.Utc | null;
   }>,
   now: DateTime.Utc,
+  confirmedLimits: ReadonlyArray<ConfirmedLimit>,
 ): DateTime.Utc | null {
   const resets = blockingWindows(windows).flatMap(({ usedPercent, resetsAt }) =>
     usedPercent >= 100 && resetsAt !== null && millis(resetsAt) > millis(now)
       ? [millis(resetsAt)]
       : [],
   );
+  for (const limit of confirmedLimits) {
+    if (limit.modelIds === null && millis(limit.until) > millis(now))
+      resets.push(millis(limit.until));
+  }
   return resets.length === 0 ? null : utc(Math.max(...resets));
 }
 
@@ -105,6 +111,7 @@ function parseReset(window: ServerProviderUsageWindow): DateTime.Utc | null {
 export function limitedUntilFor(
   limits: ServerProviderUsageLimits | undefined,
   now: DateTime.Utc,
+  confirmedLimits: ReadonlyArray<ConfirmedLimit> = [],
 ): DateTime.Utc | null {
   return latestExhaustedReset(
     (limits?.windows ?? []).map((window) => ({
@@ -113,6 +120,7 @@ export function limitedUntilFor(
       resetsAt: parseReset(window),
     })),
     now,
+    confirmedLimits,
   );
 }
 
@@ -368,13 +376,16 @@ export function mergeAccountReadings(
         millis(window.observedAt) > millis(newest.observedAt) ? window : newest,
       ),
     );
+    const confirmedLimits = readings
+      .flatMap((reading) => reading.confirmedLimits ?? [])
+      .filter((limit) => millis(limit.until) > millis(asOf));
     const lastReadings = readings.flatMap((reading) => millisOrNull(reading.lastReadingAt) ?? []);
     return {
       accountKey: readings[0]!.accountKey,
       providerInstanceIds: [...new Set(readings.flatMap((reading) => reading.providerInstanceIds))],
       windows,
-      // Derived from the winning windows: an older machine may still report a limit since lifted.
-      limitedUntil: latestExhaustedReset(windows, asOf),
+      ...(confirmedLimits.length > 0 ? { confirmedLimits } : {}),
+      limitedUntil: latestExhaustedReset(windows, asOf, confirmedLimits),
       activeSessions: sum(readings, (reading) => reading.activeSessions),
       lastReadingAt: lastReadings.length === 0 ? null : utc(Math.max(...lastReadings)),
     };

@@ -40,3 +40,13 @@ Shared vocabulary across RuCode. Architecture and lifecycle constraints belong i
 | Runtime mode      | The thread's permission policy. See [permission modes](../user/permission-modes.md).                         |
 | Interaction mode  | How the agent approaches the task, such as planning. Separate from permission policy.                        |
 | Checkpoint        | A saved workspace state used for diffs and restore, stored as a hidden Git ref.                              |
+
+## Accounts
+
+| Term      | Meaning                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------- |
+| Account   | A Claude or Codex subscription sign-in, whichever machines and instances are signed in to it. |
+| Owner     | Whether an account or pool is personal or belongs to one organization.                        |
+| Pool      | A list of one provider's accounts, made by a person, that threads run on.                     |
+| Backup    | A pool member used only when no other member can run.                                         |
+| Pool book | The accounts, pools and memberships each environment keeps and clients merge across machines. |

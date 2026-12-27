@@ -13,7 +13,7 @@ import {
   ThreadGroup,
   ThreadId,
 } from "@t3tools/contracts";
-import { withoutQuestions } from "@t3tools/provider-core/server/subagentProjection";
+import { inheritedThreadFields } from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -121,7 +121,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         // The source is still the one a coordinator runs.
         overseenByThreadId: _overseenByThreadId,
         ...inherited
-      } = withoutQuestions(input.sourceProjection.thread);
+      } = inheritedThreadFields(input.sourceProjection.thread);
       const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,

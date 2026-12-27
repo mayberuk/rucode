@@ -1,5 +1,7 @@
+import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
 import {
   EnvironmentId,
+  type AccountKey,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
@@ -18,6 +20,13 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { resolveThreadPool, type PoolTurnInput } from "@t3tools/shared/accountPools";
+import type * as DateTime from "effect/DateTime";
+import { mSource, msg } from "gt-react";
+
+import type { MessageResolver } from "../../i18n/messages";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 
 const SEGMENT_ORDER = ["thisInitiative", "otherInitiatives", "everythingElse"] as const;
 
@@ -184,4 +193,71 @@ export function poolSources(window: Pick<LimitPoolWindow, "members">) {
   );
   const signedIn = window.members.some(({ account }) => account.environments.length > 0);
   return { hubs: [...new Set(hubs)], signedIn };
+}
+
+export function threadDetailsAccount(
+  input: PoolTurnInput,
+  machine: string,
+  timeOf: (at: DateTime.Utc) => string,
+  fallbackAccount: (key: AccountKey) => string,
+  m: MessageResolver = mSource,
+) {
+  const model = accountMenuModel(input);
+  const resolved = model._tag === "ready" ? model.details.pool : resolveThreadPool(input);
+  const account = model._tag === "ready" ? model.details.account : input.currentAccountKey;
+  const afterThat = model._tag === "ready" ? model.details.afterThat : null;
+  const current =
+    model._tag === "ready"
+      ? model.sections
+          .flatMap((section) => section.rows)
+          .find((row) => row.accountKey === model.details.account)
+      : undefined;
+  const pinned = model._tag === "ready" && model.choice._tag === "pinned";
+  if (account == null && resolved === null) return null;
+  const copy = accountPoolCopy.threadDetails;
+  const menu = accountPoolCopy.menu;
+  const nameOf = (key: AccountKey) =>
+    input.book.accounts.find((row) => row.key === key)?.settings.name ?? fallbackAccount(key);
+  const afterName = afterThat && nameOf(afterThat.accountKey);
+  let following = null;
+  let afterThatNote = null;
+  if (afterThat && afterName !== null) {
+    switch (afterThat._tag) {
+      case "backTo":
+        following = afterThat.at
+          ? m(menu.backTo(afterName, timeOf(afterThat.at)))
+          : m(menu.next(afterName));
+        break;
+      case "onlySignedIn":
+        following = m(menu.onlySignedIn(afterName));
+        break;
+      case "next":
+        following = afterName;
+        if (current?.keep._tag === "percent" && current.reason !== "keepReached")
+          afterThatNote = m(copy.whenDownTo(nameOf(current.accountKey), current.keep.left));
+        break;
+      case "nextBack":
+        following = m(menu.nextBack(afterName, timeOf(afterThat.at)));
+        break;
+      case "waitsAfterThis":
+        // A pin already says it waits for that account.
+        following = pinned ? null : m(copy.waitsUntilBack(afterName));
+        break;
+    }
+  }
+  const source = {
+    thread: copy.threadPool,
+    parent: copy.parentPool,
+    project: copy.projectDefault,
+    machine: copy.machineDefault(machine),
+  };
+  return {
+    account: account === null || account === undefined ? null : nameOf(account),
+    afterThat: following,
+    afterThatNote,
+    accountState: pinned ? m(msg("Pinned")) : null,
+    pool: resolved && accountPoolLabel(input.book, resolved.poolId, input.provider),
+    // The account's own pool is the ordinary case and needs no explanation.
+    poolSource: resolved && resolved.from !== "account" ? m(source[resolved.from]) : null,
+  };
 }

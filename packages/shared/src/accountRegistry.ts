@@ -45,6 +45,7 @@ export interface AccountFleet {
   readonly machines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly machineScope: MachineAccountScope;
+    readonly hasPools?: boolean;
   }>;
   readonly accounts: ReadonlyArray<AccountFleetAccount>;
   readonly pools: ReadonlyArray<AccountFleetPool>;
@@ -103,15 +104,6 @@ export function machineVerdict(
   return machineScope === "any" || machineScope === accountScope ? "allowed" : "outsideBoundary";
 }
 
-export function poolVerdict(
-  account: Pick<AccountIdentity, "provider" | "planKind" | "organizationId">,
-  poolKey: AccountPoolKey,
-): "allowed" | "outsideBoundary" {
-  return poolScopeOf(poolKey) === poolScopeOf(derivedPoolKey(account))
-    ? "allowed"
-    : "outsideBoundary";
-}
-
 export function pickUnusedAccountColor(used: Iterable<AccountColor>): AccountColor {
   const usedColors = new Set(used);
   return ACCOUNT_COLORS.find((color) => !usedColors.has(color)) ?? ACCOUNT_COLORS[0]!;
@@ -164,7 +156,11 @@ export function mergeAccountFleet(snapshots: ReadonlyArray<AccountRegistrySnapsh
   }
 
   return {
-    machines: snapshots.map(({ environmentId, machineScope }) => ({ environmentId, machineScope })),
+    machines: snapshots.map(({ environmentId, machineScope, hasPools }) => ({
+      environmentId,
+      machineScope,
+      ...(hasPools === undefined ? {} : { hasPools }),
+    })),
     accounts: [...accounts.values()].map((entry) => ({
       ...entry,
       signIns: signIns.get(entry.key) ?? [],

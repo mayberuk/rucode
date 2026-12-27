@@ -7,6 +7,8 @@ export class ProviderDriverError extends Schema.TaggedError<ProviderDriverError>
     driver: ProviderDriverKind,
     instanceId: ProviderInstanceId,
     detail: Schema.String,
+    /** A reset credit was redeemed, though the follow-up usage reading could not confirm it. */
+    resetApplied: Schema.optionalKey(Schema.Literal(true)),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

@@ -8,9 +8,11 @@ import {
   type OrchestrationV2ThreadProjection,
   type RunId,
   OrchestratorMcpFailure,
+  resolveProjectProviderInstanceEnabled,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import { INDEFINITE_SNOOZE_UNTIL, SIDEBAR_PROFILE_TAG_PREFIX } from "@t3tools/contracts/settings";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -19,6 +21,13 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
+import { AccountTurnPlannerSlot } from "../../../accounts/switching/AccountTurnPlanner.ts";
+import {
+  accountChoiceActor,
+  accountChoiceFailure,
+  resolveAccountChoice,
+} from "../../OrchestratorMcpService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -318,7 +327,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) =>
+      input.modelSelection === undefined && input.account === undefined && input.pool === undefined,
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
@@ -334,28 +344,112 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
+          scope,
           threads,
+          limits,
           projection: { thread },
         } = yield* readThread(input.threadId);
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
-          picked: modelSelection.options,
-          descriptors: providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === modelSelection.instanceId),
-          ),
-          held:
-            thread.modelSelection.instanceId === modelSelection.instanceId
-              ? thread.modelSelection.options
-              : undefined,
-        });
-        const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
-        const result = yield* threads
-          .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
-          .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
+        const modelSelection = input.modelSelection;
+        if (modelSelection !== undefined) {
+          const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+          yield* refuseAgentModePick({
+            callerRuntimeMode: limits.runtimeMode,
+            picked: modelSelection.options,
+            descriptors: providerOptionDescriptors(
+              providers.find((provider) => provider.instanceId === modelSelection.instanceId),
+            ),
+            held:
+              thread.modelSelection.instanceId === modelSelection.instanceId
+                ? thread.modelSelection.options
+                : undefined,
+          });
+        }
+        const actor = yield* accountChoiceActor(scope);
+        const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+          Effect.mapError(unavailable),
+        );
+        const runsOn = modelSelection?.instanceId ?? thread.providerInstanceId;
+        const account = yield* resolveAccountChoice(
+          yield* checkAccountRequest({
+            work: "change",
+            thread,
+            person: actor === "user",
+            request: {
+              account: input.account,
+              pool: input.pool,
+              ...(runsOn !== thread.providerInstanceId && { instanceId: runsOn }),
+            },
+            runsOn,
+          }),
+          modelSelection ?? thread.modelSelection,
+          {
+            thread,
+            person: actor === "user",
+            projectPools: resolveProjectSettings(settings, thread.projectId).settings.accountPools,
+          },
+        );
+        let sequence: number | undefined;
+        if (account.choice || account.poolId) {
+          let choice = account.choice;
+          const { current } = yield* AccountTurnPlannerSlot;
+          if (actor === "user" && choice && current) {
+            const planned = yield* current
+              .planThreadCreate({
+                modelSelection: modelSelection ?? thread.modelSelection,
+                projectId: thread.projectId,
+                accountMode: undefined,
+                accountChoice: choice,
+                accountPool: account.poolId
+                  ? { poolId: account.poolId, from: "thread" }
+                  : thread.accountPool,
+                acceptedCrossings: thread.acceptedCrossings,
+                person: true,
+                isInstanceDisabled: (instanceId) =>
+                  !resolveProjectProviderInstanceEnabled(settings, thread.projectId, instanceId),
+              })
+              .pipe(
+                Effect.mapError((error) =>
+                  accountChoiceFailure(
+                    new OrchestratorMcpFailure({
+                      code: "invalid_request",
+                      message: error.message,
+                    }),
+                  ),
+                ),
+              );
+            if (planned.accountChoice?._tag === "picked") choice = planned.accountChoice;
+          }
+          const result = yield* threads
+            .dispatch({
+              type: "thread.account-choice.set",
+              threadId: thread.id,
+              commandId: yield* newCommandId(),
+              createdBy: actor,
+              poolId: account.poolId,
+              choice,
+              modelSelection,
+            })
+            .pipe(Effect.mapError((error) => accountChoiceFailure(dispatchFailure(error))));
+          sequence = result.sequence;
+        } else if (modelSelection !== undefined) {
+          const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
+          const result = yield* threads
+            .dispatch({
+              type,
+              threadId: thread.id,
+              commandId: yield* newCommandId(),
+              modelSelection,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = result.sequence;
+        }
+        if (sequence === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Pass a model, account, or pool to configure.",
+          });
+        return { sequence };
       }),
     ),
   ),

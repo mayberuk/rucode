@@ -388,13 +388,16 @@ function StandardThreadDetails(props: ThreadDetailsPanelProps) {
             visible.tasks && props.taskList ? (
               <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
             ) : null,
-          usage: visible.usage ? (
-            <ThreadDetailsUsage
-              {...props.usage}
-              environmentId={props.environmentId}
-              cwd={props.gitCwd}
-            />
-          ) : null,
+          usage:
+            visible.usage || props.isServerThread ? (
+              <ThreadDetailsUsage
+                {...props.usage}
+                showLimits={visible.usage}
+                {...(props.isServerThread ? { threadId: props.threadId } : {})}
+                environmentId={props.environmentId}
+                cwd={props.gitCwd}
+              />
+            ) : null,
           usageMeter: visible.usageMeter ? (
             <ThreadDetailsThreadUsageMeter
               environmentId={props.environmentId}

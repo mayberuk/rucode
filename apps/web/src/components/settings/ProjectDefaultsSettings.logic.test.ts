@@ -1,10 +1,21 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  AccountPoolKey,
+  DEFAULT_KEEP,
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import { createModelSelection } from "@t3tools/shared/model";
 import { describe, expect, it } from "vite-plus/test";
 
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
+import {
+  projectPoolOptions,
+  resolveDefaultModelSettingsPresentation,
+} from "./ProjectDefaultsSettings.logic";
 
 const claudeId = ProviderInstanceId.make("claudeAgent");
 const high = [{ id: "effort", value: "high" }];
@@ -85,5 +96,61 @@ describe("resolveDefaultModelSettingsPresentation", () => {
       selection: savedClaude,
       providerNote: "This provider is not available on this environment.",
     });
+  });
+});
+
+it("resolves a deleted Claude override and keeps the Codex override independent", () => {
+  const previous = AccountPoolKey.make("previous");
+  const replacement = AccountPoolKey.make("replacement");
+  const codex = AccountPoolKey.make("codex-team");
+  const stamp = { at: 1, by: EnvironmentId.make("machine") };
+  const book = {
+    ...emptyPoolBook(),
+    pools: [
+      {
+        id: previous,
+        provider: "claudeAgent",
+        existence: { removed: true, replacedBy: replacement, stamp },
+        settings: {
+          name: "Old team",
+          owner: null,
+          keep: DEFAULT_KEEP,
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+      {
+        id: replacement,
+        provider: "claudeAgent",
+        existence: { removed: false, replacedBy: null, stamp },
+        settings: {
+          name: "New team",
+          owner: null,
+          keep: DEFAULT_KEEP,
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+      {
+        id: codex,
+        provider: "codex",
+        existence: { removed: false, replacedBy: null, stamp },
+        settings: {
+          name: "Codex team",
+          owner: null,
+          keep: DEFAULT_KEEP,
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+    ],
+  } as const;
+  expect(projectPoolOptions(book, "claudeAgent", [previous])).toEqual({
+    value: replacement,
+    options: [{ value: replacement, label: "New team" }],
+  });
+  expect(projectPoolOptions(book, "codex", [codex])).toEqual({
+    value: codex,
+    options: [{ value: codex, label: "Codex team" }],
   });
 });

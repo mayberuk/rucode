@@ -135,7 +135,7 @@ const make = Effect.gen(function* () {
         DateTime.toEpochMillis(record.at) >= sinceMs &&
         (input.threadId === undefined || record.threadId === input.threadId) &&
         (accounts === null ||
-          accounts.has(record.fromAccountKey) ||
+          (record.fromAccountKey && accounts.has(record.fromAccountKey)) ||
           accounts.has(record.toAccountKey)),
     );
     return { switches: mergeSwitchLists([matching]).slice(0, input.limit ?? DEFAULT_LIMIT) };

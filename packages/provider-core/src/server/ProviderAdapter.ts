@@ -3,6 +3,8 @@ import * as NodeCrypto from "node:crypto";
 
 import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
 import {
+  type AccountKey,
+  type AccountPoolKey,
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
@@ -49,6 +51,7 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import { AGENT_SESSION_MARKER } from "./instanceEnvironment.ts";
 import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
@@ -94,7 +97,9 @@ export function runtimePolicyEnvironment(
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(policy?.environment ?? {}).map(([name, value]) => [name, Redacted.value(value)]),
+    Object.entries(policy?.environment ?? {})
+      .filter(([name]) => name.toUpperCase() !== AGENT_SESSION_MARKER)
+      .map(([name, value]) => [name, Redacted.value(value)]),
   );
 }
 
@@ -637,6 +642,11 @@ export const ProviderAdapterError = Schema.Union([
 export type ProviderAdapterError = typeof ProviderAdapterError.Type;
 
 export interface ProviderAdapterOpenSessionInput {
+  readonly accountKey?: AccountKey;
+  readonly poolMemory?: {
+    readonly projectMemoryDirectory: string;
+    readonly agentMemoryRoot: string;
+  };
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
@@ -1116,6 +1126,16 @@ export class ProviderAdapter extends Context.Service<
      * skips its own check, which only knows the version from the last status probe.
      */
     readonly checksVersionAtHandshake?: boolean;
+    readonly preparePoolSession?: (input: {
+      readonly poolId: AccountPoolKey | undefined;
+      readonly runtimePolicy: ProviderAdapterRuntimePolicy;
+    }) => Effect.Effect<
+      {
+        readonly session: Pick<ProviderAdapterOpenSessionInput, "accountKey" | "poolMemory">;
+        readonly poolChanged: (poolId: AccountPoolKey | undefined) => Effect.Effect<boolean>;
+      },
+      Error
+    >;
     /**
      * Completes once the provider instance behind this adapter is torn down (settings change,
      * disable, removal). Sessions it opened are dead from then on and must not be reused.

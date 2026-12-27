@@ -1,3 +1,5 @@
+import type { AccountRunWait } from "@t3tools/contracts";
+
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 import { withoutCallCards } from "./threadShell.ts";
@@ -28,6 +30,7 @@ export type ThreadListStatusInput = Pick<
   | "connectionPhase"
   | "remoteWorking"
 > & {
+  readonly accountWait?: AccountRunWait | undefined;
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   readonly source?:
     | Pick<EnvironmentThreadShell["source"], "pendingBackgroundTasks" | "pendingRuntimeRequest">
@@ -93,6 +96,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (request) return request;
   const connectionStatus = resolveThreadConnectionStatus(thread);
   if (connectionStatus !== null) return connectionStatus;
+  if (thread.accountWait !== undefined) return "waiting";
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }

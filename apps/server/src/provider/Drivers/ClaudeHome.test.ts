@@ -24,7 +24,9 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         const resolved = path.resolve(NodeOS.homedir(), ".claude-work");
 
         expect(yield* resolveClaudeHomePath({ homePath })).toBe(resolved);
-        expect((yield* makeClaudeEnvironment({ homePath })).CLAUDE_CONFIG_DIR).toBe(resolved);
+        expect(yield* makeClaudeEnvironment({ homePath }, {})).toEqual({
+          CLAUDE_CONFIG_DIR: resolved,
+        });
         expect(yield* makeClaudeCredentialKey({ homePath })).toBe(`claude:home:${resolved}`);
         expect(yield* makeClaudeContinuationGroupKey({ homePath })).toBe(
           `claude:projects:${path.join(resolved, "projects")}`,
@@ -148,6 +150,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_CODE_ENTRYPOINT: "t3-code",
           CLAUDE_CODE_MCP_APPS_HOST: "1",
           KEEP: "1",
+          RUCODE_AGENT_SESSION: "1",
         });
         expect(
           yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, host),
@@ -156,6 +159,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_CODE_MCP_APPS_HOST: "1",
           CLAUDE_EFFORT: "low",
           KEEP: "1",
+          RUCODE_AGENT_SESSION: "1",
         });
 
         yield* fileSystem.writeFileString(

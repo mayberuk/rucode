@@ -3,6 +3,7 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { WorkLogBlock } from "./WorkLog";
 import { use } from "react";
 import { V2LifecycleRow } from "./V2LifecycleRow";
+import { AccountMoveSummary, AccountMoveMarker, MoveAccountContext } from "./AccountMoveMarker";
 import { AccountSwitchDivider } from "./AccountSwitchDivider";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
@@ -78,6 +79,20 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     );
   }
   if (item.type === "account_switch") {
+    const account = use(MoveAccountContext);
+    if (account)
+      return (
+        <AccountMoveMarker
+          record={item.switch}
+          summary={
+            item.switch.method === "summaryHandoff" && ctx.threadRef ? (
+              <AccountMoveSummary threadRef={ctx.threadRef} runId={item.runId} />
+            ) : null
+          }
+          book={account.input.book}
+          account={visibility === "local" ? account : null}
+        />
+      );
     return (
       <AccountSwitchDivider
         environmentId={ctx.activeThreadEnvironmentId}

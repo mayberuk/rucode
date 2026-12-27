@@ -43,21 +43,24 @@ describe("ExecutionEnvironmentDescriptor", () => {
     expect(() => decodeDescriptor({ ...descriptor, ...fields })).toThrow();
   });
 
-  it("keeps linkUsageRead when advertised and leaves it absent on an older server", () => {
-    expect(decodeDescriptor(descriptor).capabilities).not.toHaveProperty("linkUsageRead");
-    expect(
-      decodeDescriptor({
-        ...descriptor,
-        capabilities: { ...descriptor.capabilities, linkUsageRead: true },
-      }).capabilities.linkUsageRead,
-    ).toBe(true);
-    expect(() =>
-      decodeDescriptor({
-        ...descriptor,
-        capabilities: { ...descriptor.capabilities, linkUsageRead: "yes" },
-      }),
-    ).toThrow();
-  });
+  it.each(["linkUsageRead", "threadAccountChoice"] as const)(
+    "keeps %s only when advertised",
+    (capability) => {
+      expect(decodeDescriptor(descriptor).capabilities).not.toHaveProperty(capability);
+      expect(
+        decodeDescriptor({
+          ...descriptor,
+          capabilities: { ...descriptor.capabilities, [capability]: true },
+        }).capabilities[capability],
+      ).toBe(true);
+      expect(() =>
+        decodeDescriptor({
+          ...descriptor,
+          capabilities: { ...descriptor.capabilities, [capability]: "yes" },
+        }),
+      ).toThrow();
+    },
+  );
 
   it("decodes old, recognized and future manual installation descriptors", () => {
     expect(decodeDescriptor(descriptor).capabilities.serverInstallation).toBeUndefined();

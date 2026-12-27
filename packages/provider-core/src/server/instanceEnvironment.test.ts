@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { SecretProviderId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -11,6 +12,7 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "./instanceEnvironment.ts";
+import { runtimePolicyEnvironment } from "./ProviderAdapter.ts";
 
 // Effect's spawner extends the real process.env, so these cases set it and return what was there.
 function replaceServerEnv(values: Record<string, string | undefined>) {
@@ -48,6 +50,7 @@ describe("mergeProviderInstanceEnvironment", () => {
           CLAUDE_CONFIG_DIR: path.join("/home/ada", tail),
           GROK_HOME: path.join("/home/ada", tail),
           CUSTOM_VALUE: value,
+          RUCODE_AGENT_SESSION: "1",
         });
         expect(baseEnv).toEqual({
           CODEX_HOME: "~/.inherited-codex",
@@ -77,6 +80,7 @@ describe("mergeProviderInstanceEnvironment", () => {
                 },
                 sensitive: true,
               },
+              { name: "RUCODE_AGENT_SESSION", value: "0", sensitive: false },
             ],
             { ANTHROPIC_API_KEY: "inherited", OPENAI_API_KEY: "inherited", PATH: "/bin" },
           ),
@@ -84,6 +88,7 @@ describe("mergeProviderInstanceEnvironment", () => {
           OPENROUTER_API_KEY: "sk-or-test",
           ANTHROPIC_API_KEY: "",
           PATH: "/bin",
+          RUCODE_AGENT_SESSION: "1",
         });
       }),
   );
@@ -123,6 +128,7 @@ describe("mergeProviderInstanceEnvironment", () => {
           LD_LIBRARY_PATH: keptLibraryPath,
           XDG_DATA_DIRS: "/usr/share",
           ...(environment ? { CUSTOM_VALUE: "set" } : {}),
+          RUCODE_AGENT_SESSION: "1",
         });
       }),
   );
@@ -138,7 +144,7 @@ describe("mergeProviderInstanceEnvironment", () => {
       };
       const keys = Object.keys(runtime);
       yield* Effect.acquireRelease(
-        Effect.sync(() => replaceServerEnv(runtime)),
+        Effect.sync(() => replaceServerEnv({ ...runtime, RUCODE_AGENT_SESSION: "0" })),
         (previous) => Effect.sync(() => replaceServerEnv(previous)),
       );
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -147,13 +153,13 @@ describe("mergeProviderInstanceEnvironment", () => {
           process.execPath,
           [
             "-e",
-            `process.stdout.write(JSON.stringify(${JSON.stringify(keys)}.filter((key) => key in process.env)))`,
+            `process.stdout.write(JSON.stringify({ runtimeKeys: ${JSON.stringify(keys)}.filter((key) => key in process.env), marker: process.env.RUCODE_AGENT_SESSION }))`,
           ],
           { env: yield* mergeProviderInstanceEnvironment(undefined), extendEnv: true },
         ),
       );
 
-      expect(JSON.parse(seen)).toEqual([]);
+      expect(JSON.parse(seen)).toEqual({ runtimeKeys: [], marker: "1" });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -173,16 +179,53 @@ describe("mergeProviderInstanceEnvironment", () => {
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
         ),
-      ).toEqual({ CODEX_HOME: "/home/ada/corp" });
+      ).toEqual({ CODEX_HOME: "/home/ada/corp", RUCODE_AGENT_SESSION: "1" });
       // Upper case sorts first, so it also wins where a spawn merges the parent environment back.
-      expect(yield* merge("win32")).toEqual({ HTTPS_PROXY: "http://gateway", PATH: "/bin" });
+      expect(yield* merge("win32")).toEqual({
+        HTTPS_PROXY: "http://gateway",
+        PATH: "/bin",
+        RUCODE_AGENT_SESSION: "1",
+      });
       expect(yield* merge("linux")).toEqual({
         HTTPS_PROXY: "http://mine",
         Https_Proxy: "http://gateway",
         PATH: "/bin",
+        RUCODE_AGENT_SESSION: "1",
       });
     }),
   );
+
+  it.effect("keeps the marker when its configured secret does not resolve", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* mergeProviderInstanceEnvironment(
+          [
+            {
+              name: "rucode_agent_session",
+              value: {
+                provider: SecretProviderId.make("personal"),
+                reference: "op://Test/Marker/value",
+              },
+              sensitive: true,
+            },
+          ],
+          { RuCode_Agent_Session: "0" },
+        ).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+      ).toEqual({ RUCODE_AGENT_SESSION: "1" });
+    }),
+  );
+});
+
+it("keeps workspace variables from overriding the provider's session marker", () => {
+  expect(
+    runtimePolicyEnvironment({
+      environment: {
+        PATH: Redacted.make("/bin"),
+        RUCODE_AGENT_SESSION: Redacted.make("0"),
+        rucode_agent_session: Redacted.make("other"),
+      },
+    }),
+  ).toEqual({ PATH: "/bin" });
 });
 
 describe("withVendorCliInstallPath", () => {

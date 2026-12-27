@@ -38,6 +38,7 @@ import {
 import {
   expectedPoolMoves,
   forecastSwitchingCoverage,
+  isServerManagedPool,
   newThreadAccount,
   poolSwitchingState,
   type ExpectedPoolMove,
@@ -222,6 +223,7 @@ function rowForecast(input: {
   readonly reading: UsageAccountReading | null;
   readonly move: ExpectedPoolMove | undefined;
   readonly poolSize: number;
+  readonly serverManaged: boolean;
   readonly now: DateTime.Utc;
 }): GlanceForecast {
   const { reading, move } = input;
@@ -236,6 +238,7 @@ function rowForecast(input: {
       };
     }
   }
+  if (input.serverManaged) return { _tag: "none" };
   // A window that has reset since it was read says nothing about what comes next.
   const current = windows.filter(
     (window) => window.resetsAt === null || millis(window.resetsAt) > millis(input.now),
@@ -286,6 +289,7 @@ export function accountGlance(input: {
 
   return pools.map((pool) => {
     const members = [...poolAccounts(pool, fleet)].sort(byLabelThenKey);
+    const serverManaged = isServerManagedPool(pool, fleet);
     const moves = expectedPoolMoves(pool, fleet, readings, settings, now);
     const next =
       moves[0]?.toAccountKey ?? newThreadAccount(pool, fleet, readings, settings, null, now);
@@ -306,7 +310,10 @@ export function accountGlance(input: {
             .indexOf(pool) + 1,
       },
       switching: poolSwitchingState(pool, fleet, settings),
-      coverage: hasReading ? forecastSwitchingCoverage(pool, fleet, readings, settings, now) : null,
+      coverage:
+        !serverManaged && hasReading
+          ? forecastSwitchingCoverage(pool, fleet, readings, settings, now)
+          : null,
       rows: members.map((account) => {
         const reading = readings.find((entry) => entry.accountKey === account.key) ?? null;
         const windows = blockingWindows(reading?.windows ?? []);
@@ -334,6 +341,7 @@ export function accountGlance(input: {
             reading,
             move: moves.find((move) => move.fromAccountKey === account.key),
             poolSize: members.length,
+            serverManaged,
             now,
           }),
           signInTarget: signIn
@@ -349,14 +357,8 @@ export function accountGlance(input: {
   });
 }
 
-export function boundInstanceIds(fleet: AccountFleet): ReadonlySet<ProviderInstanceId> {
-  return new Set(
-    fleet.accounts.flatMap((account) => account.signIns.map((signIn) => signIn.instanceId)),
-  );
-}
-
 interface SwitchParty {
-  readonly accountKey: AccountKey;
+  readonly accountKey: AccountKey | undefined;
   readonly label: AccountLabel | null;
   /** Null once the account is no longer registered. */
   readonly defaultLabel: DefaultLabel | null;
@@ -388,10 +390,10 @@ export function accountSwitchView(input: {
 }): AccountSwitchView {
   const { record, fleet, mode } = input;
   const labels = defaultLabels(fleet);
-  const party = (accountKey: AccountKey): SwitchParty => ({
+  const party = (accountKey: AccountKey | undefined): SwitchParty => ({
     accountKey,
     label: fleet.accounts.find((account) => account.key === accountKey)?.label ?? null,
-    defaultLabel: labels.get(accountKey) ?? null,
+    defaultLabel: (accountKey && labels.get(accountKey)) ?? null,
   });
   const resetsAt = record.trigger?.resetsAt ?? null;
   const canReturn =
@@ -413,7 +415,10 @@ export function accountSwitchView(input: {
     savedMinutes: record.savedMinutes,
     firstTurnCacheWriteTokens: record.firstTurnCacheWriteTokens,
     settled: record.settledAt !== null,
-    returnAction: canReturn ? { accountKey: record.fromAccountKey, at: resetsAt } : null,
+    returnAction:
+      canReturn && record.fromAccountKey
+        ? { accountKey: record.fromAccountKey, at: resetsAt }
+        : null,
     pinAction: pinned ? null : { accountKey: record.toAccountKey },
   };
 }
