@@ -1086,7 +1086,24 @@ describe("states", () => {
 
     await app.push(inbox({ questions: [q1] }));
 
-    await expect.element(line).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Showing \d+ of/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Couldn't read/)).not.toBeInTheDocument();
+  });
+
+  it("counts an older server's parked questions once, cut off or not", async () => {
+    // Its total leaves out the ones whose time ran out, which it sends apart.
+    const older = {
+      questions: [question("q1")],
+      parked: [question("p1", { parkedAt: fromNow(-HOUR) })],
+    };
+    await using app = await openPage(inbox({ ...older, questionTotal: 2 }));
+    await expect
+      .element(text("Showing 2 of 3 questions. Answer some to see the rest."))
+      .toBeVisible();
+
+    await app.push(inbox({ ...older, questionTotal: 1 }));
+
+    await expect.element(page.getByText(/Showing \d+ of/)).not.toBeInTheDocument();
   });
 
   it("does not say nothing needs the person while a question cannot be read", async () => {

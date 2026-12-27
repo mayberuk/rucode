@@ -440,7 +440,7 @@ function MissingQuestions({ view }: { view: Inbox["view"] }) {
   const gt = useGT();
   const shown = view.questions.length;
   const total = view.questionTotal;
-  const cut = total - shown - view.parked.length;
+  const cut = total - shown;
   const count = view.unreadable;
   if (cut <= 0 && count === 0) return null;
   return (
