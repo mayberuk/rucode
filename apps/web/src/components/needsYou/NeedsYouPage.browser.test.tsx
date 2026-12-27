@@ -273,6 +273,7 @@ describe("answering", () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
     await userEvent.click(button("Close without answering"));
     await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q1" }]);
+    await expect.element(page.getByText("Closed. Nothing was picked.").first()).toBeVisible();
     expect(app.calls.answer).toEqual([]);
   });
 

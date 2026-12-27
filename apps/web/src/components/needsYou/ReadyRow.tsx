@@ -183,7 +183,7 @@ export function ReadyRow(props: {
         </div>
         {canReport && !isNight ? (
           <p className="text-muted-foreground text-xs">
-            {gt`“It works” takes it off the list. “It doesn't work” opens its chat, so you can say what is wrong.`}
+            {gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">

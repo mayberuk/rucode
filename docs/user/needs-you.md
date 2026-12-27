@@ -36,7 +36,7 @@ is due, so look there when you finish a piece of work. **Answer it early** shows
 ## Answer
 
 Choose an answer, or press its number. If the question asks you to judge something, open that first
-with the button above the answers. Choose **Close without answering** if it no longer matters. An answer
+with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left.
 
