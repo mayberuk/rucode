@@ -22,6 +22,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
 import { ChatRow, LaterWorkRow } from "./ChatRow";
+import { Overnight, OvernightRow } from "./Overnight";
 import { AnsweredEarlier, QuestionRow } from "./QuestionRow";
 import { READY_HASH } from "./readyHash";
 import { ReadyRow } from "./ReadyRow";
@@ -97,16 +98,21 @@ function Older({
       <ul>
         {older.items.map((item) => {
           const key = readyKey(item);
+          const projectTitle = projectOf(item.environmentId, item.threadId)?.title ?? null;
           return (
             <li key={key}>
-              <ReadyRow
-                item={item}
-                projectTitle={projectOf(item.environmentId, item.threadId)?.title ?? null}
-                environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
-                open={opener.isOpen(key)}
-                onOpenChange={(open) => opener.set(key, open)}
-                older
-              />
+              {item.source === "night" ? (
+                <OvernightRow item={item} projectTitle={projectTitle} />
+              ) : (
+                <ReadyRow
+                  item={item}
+                  projectTitle={projectTitle}
+                  environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
+                  open={opener.isOpen(key)}
+                  onOpenChange={(open) => opener.set(key, open)}
+                  older
+                />
+              )}
             </li>
           );
         })}
@@ -366,8 +372,10 @@ function ReadyView() {
 
   const [marked, setMarked] = useState<string | null>(null);
 
-  const ready = view.ready.filter((item) => item.doneAt === null);
-  const shown = view.ready.filter((item) => item.doneAt === null || readyKey(item) === marked);
+  const reports = view.ready.filter((item) => item.source !== "night");
+  const overnight = view.ready.filter((item) => item.source === "night");
+  const ready = reports.filter((item) => item.doneAt === null);
+  const shown = reports.filter((item) => item.doneAt === null || readyKey(item) === marked);
   const [first] = ready;
   const openKey = chosen === undefined ? first && readyKey(first) : chosen;
   const opener: Opener = {
@@ -402,7 +410,16 @@ function ReadyView() {
           })}
         </ul>
       ) : null}
-      {ready.length === 0 && readEverything(inbox) ? (
+      {[...new Set(overnight.map((item) => item.environmentId))].map((environmentId) => (
+        <Overnight
+          key={environmentId}
+          environmentId={environmentId}
+          environmentName={inbox.multiple ? inbox.name(environmentId) : null}
+          items={overnight.filter((item) => item.environmentId === environmentId)}
+          projectTitle={(item) => projectOf(item.environmentId, item.threadId)?.title ?? null}
+        />
+      ))}
+      {view.readyCount + view.overnightCount === 0 && readEverything(inbox) ? (
         <PageEmptyState
           className="py-16"
           icon={<CircleCheckIcon />}

@@ -31,7 +31,9 @@ export interface CombinedQuestionInbox {
   readonly olderTotal: number;
   readonly lastRefusal: InEnvironment<NonNullable<QuestionInboxState["lastRefusal"]>> | null;
   readonly needsYou: number;
+  /** What the person can try. A chat that only finished overnight is listed but not counted. */
   readonly readyCount: number;
+  readonly overnightCount: number;
   readonly problems: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly status: Exclude<QuestionInboxStatus, "ok">;
@@ -91,6 +93,7 @@ export function combineQuestionInboxes(
     join((state) => state.ready),
     (item) => item.reportedAt,
   );
+  const open = ready.filter((item) => item.doneAt === null);
   const refusals = sent.flatMap(({ environmentId, state }) =>
     state.lastRefusal === null ? [] : [{ ...state.lastRefusal, environmentId }],
   );
@@ -110,7 +113,8 @@ export function combineQuestionInboxes(
     needsYou:
       sum((state) => state.questionTotal) -
       questions.filter((item) => item.pending !== null).length,
-    readyCount: ready.filter((item) => item.doneAt === null).length,
+    readyCount: open.filter((item) => item.source !== "night").length,
+    overnightCount: open.filter((item) => item.source === "night").length,
     problems: sent.flatMap(({ environmentId, state }) =>
       state.status === "ok" ? [] : [{ environmentId, status: state.status, asOf: state.asOf }],
     ),

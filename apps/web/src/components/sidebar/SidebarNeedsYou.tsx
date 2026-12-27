@@ -43,7 +43,7 @@ export function SidebarNeedsYou() {
           )}
         </SidebarMenuButton>
       </SidebarMenuItem>
-      {place === "ready" || view.readyCount + view.olderTotal > 0 ? (
+      {place === "ready" || view.readyCount + view.overnightCount + view.olderTotal > 0 ? (
         <SidebarMenuItem>
           <SidebarMenuButton
             isActive={place === "ready"}

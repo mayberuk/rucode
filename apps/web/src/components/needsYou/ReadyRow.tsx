@@ -86,7 +86,6 @@ export function ReadyRow(props: {
     openThread();
   };
 
-  const isNight = item.source === "night";
   const settled = item.settled && shell?.settledOverride !== "active";
   const link = item.link !== null && /^https?:\/\//i.test(item.link) ? item.link : null;
   // A pull request shows the code, which is no way to try the work.
@@ -107,7 +106,7 @@ export function ReadyRow(props: {
           </Button>
         }
       >
-        {isNight ? gt`Taken off the list` : gt`You said it works`}
+        {gt`You said it works`}
       </Receipt>
     );
   }
@@ -128,17 +127,6 @@ export function ReadyRow(props: {
       }
     >
       <div className="flex flex-col gap-4 px-3 pt-1 pb-3">
-        {isNight ? (
-          <p
-            className={
-              item.failed ? "text-destructive-foreground text-sm" : "text-muted-foreground text-sm"
-            }
-          >
-            {item.failed
-              ? gt`This stopped with an error overnight.`
-              : gt`This finished overnight. Its chat says what changed.`}
-          </p>
-        ) : null}
         {item.how ? (
           <p className="whitespace-pre-wrap text-sm wrap-anywhere" dir={textDirection(item.how)}>
             {item.how}
@@ -169,14 +157,8 @@ export function ReadyRow(props: {
               <ExternalLinkIcon aria-hidden />
               {gt`Open the page`}
             </Button>
-          ) : isNight ? (
-            <Button onClick={openThread}>{gt`Open chat`}</Button>
           ) : null}
-          {!canReport ? null : isNight ? (
-            <Button variant="secondary" disabled={sending} onClick={() => void done()}>
-              {gt`Done`}
-            </Button>
-          ) : (
+          {canReport ? (
             <>
               <Button
                 variant="secondary"
@@ -191,23 +173,18 @@ export function ReadyRow(props: {
                 {gt`It doesn't work`}
               </Button>
             </>
-          )}
+          ) : null}
         </div>
-        {canReport && !isNight ? (
+        {canReport ? (
           <p className="text-muted-foreground text-xs">
             {gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
           </p>
         ) : null}
-        {canReport && isNight ? (
-          <p className="text-muted-foreground text-xs">{gt`“Done” takes it off the list.`}</p>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0 empty:hidden">
-          {isNight ? null : (
-            <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>
-              <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
-              <span className="truncate">{gt`Open chat: ${{ name: item.threadTitle }}`}</span>
-            </InlineButton>
-          )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">
+          <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>
+            <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
+            <span className="truncate">{gt`Open chat: ${{ name: item.threadTitle }}`}</span>
+          </InlineButton>
           {link !== null && page === null ? (
             <InlineButton tone="muted" touchTarget="padded" onClick={() => openIt(link)}>
               <ExternalLinkIcon aria-hidden className="me-1 size-3.5" />

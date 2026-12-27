@@ -141,6 +141,7 @@ const inbox = vi.hoisted(() => {
   const empty = {
     needsYou: 0,
     readyCount: 0,
+    overnightCount: 0,
     olderTotal: 0,
     questions: [],
     loading: [],
@@ -3036,6 +3037,7 @@ describe("sidebar needs you", () => {
     { name: "with something ready to try", readyCount: 2, label: "Needs you 4" },
     { name: "with nothing ready to try", readyCount: 0, label: "Needs you 4" },
     { name: "with only older work", readyCount: 0, olderTotal: 1, label: "Needs you 4" },
+    { name: "with only overnight chats", readyCount: 0, overnightCount: 1, label: "Needs you 4" },
     {
       name: "with a list it could not read",
       readyCount: 0,
@@ -3052,6 +3054,7 @@ describe("sidebar needs you", () => {
       ...inbox.empty,
       needsYou: 3,
       readyCount: view.readyCount,
+      overnightCount: view.overnightCount ?? 0,
       olderTotal: view.olderTotal ?? 0,
     };
     inbox.failed = inbox.incomplete = view.failed === true;
@@ -3077,7 +3080,11 @@ describe("sidebar needs you", () => {
     );
     const readyRow = screen.getByRole("link", { name: /^Ready to try/ }).elements();
     expect(readyRow.map((link) => link.ariaLabel)).toEqual(
-      view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
+      view.readyCount > 0
+        ? ["Ready to try 2"]
+        : view.olderTotal || view.overnightCount
+          ? ["Ready to try"]
+          : [],
     );
   });
 });

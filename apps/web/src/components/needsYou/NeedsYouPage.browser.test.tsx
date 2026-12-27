@@ -793,35 +793,49 @@ describe("ready to try", () => {
       .toBeVisible();
   });
 
-  it("lists night entries and unread pull requests", async () => {
+  it("names the pull requests it could not check", async () => {
+    const url = "https://example.test/repo/pull/1";
     await using _app = await openReady(
+      inbox({ ready: [ready("thread-work", { unreadPullRequests: [url] })] }),
+    );
+    await expect.element(text(`Couldn't check whether ${url} is merged`)).toBeVisible();
+  });
+
+  it("lists chats that finished overnight apart, uncounted, and clears them together", async () => {
+    const night = (thread: string, fields: Partial<ReadyToTryItem> = {}) =>
+      ready(thread, { source: "night", what: null, how: null, ...fields });
+    await using app = await openReady(
+      inbox({
+        ready: [night("thread-other", { failed: true }), ready("thread-work"), night("thread-b")],
+      }),
+    );
+    await expect.element(page.getByRole("link", { name: "Ready to try 1" })).toBeVisible();
+    await expect.element(button("It works")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Finished overnight" })).toBeVisible();
+    await expect.element(text("Stopped with an error")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: /Title of thread-b/ }))
+      .toHaveAttribute("href", expect.stringContaining("thread-b"));
+
+    await userEvent.click(button("Clear"));
+    await expect.element(text("2 chats")).toBeVisible();
+    const doneAt = fromNow(0);
+    await app.push(
       inbox({
         ready: [
-          ready("thread-work", { source: "night", what: null, how: null }),
-          ready("thread-other", {
-            source: "night",
-            failed: true,
-            what: null,
-            how: null,
-            unreadPullRequests: [
-              "https://example.test/repo/pull/1",
-              "https://example.test/repo/pull/2",
-            ],
-          }),
+          night("thread-other", { failed: true, doneAt }),
+          ready("thread-work"),
+          night("thread-b", { doneAt }),
         ],
       }),
     );
-    await expect.element(text("Title of thread-work")).toBeVisible();
     await expect
-      .element(text("This finished overnight. Its chat says what changed."))
-      .toBeVisible();
-    await userEvent.click(row("Title of thread-other"));
-    await expect.element(text("This stopped with an error overnight.")).toBeVisible();
-    for (const number of [1, 2]) {
-      await expect
-        .element(text(`Couldn't check whether https://example.test/repo/pull/${number} is merged`))
-        .toBeVisible();
-    }
+      .element(page.getByRole("link", { name: /Title of thread-b/ }))
+      .not.toBeInTheDocument();
+    await expect.element(button("It works")).toBeVisible();
+
+    await userEvent.click(button("Undo"));
+    await expect.element(text("2 chats")).not.toBeInTheDocument();
   });
 
   it("stands apart from the questions, and the empty question list leads to it", async () => {

@@ -163,6 +163,7 @@ describe("combineQuestionInboxes", () => {
       lastRefusal: { detail: "newer", at: "2026-12-26T11:00:00.000Z", environmentId: home },
       needsYou: 3,
       readyCount: 2,
+      overnightCount: 0,
       problems: [],
       loading: [],
     });
@@ -221,7 +222,7 @@ describe("combineQuestionInboxes", () => {
     expect(combined.questions).toHaveLength(2);
   });
 
-  it("leaves done entries out of the ready count", () => {
+  it("counts neither done entries nor chats that finished overnight as ready to try", () => {
     const combined = combineQuestionInboxes([
       {
         environmentId: home,
@@ -229,13 +230,14 @@ describe("combineQuestionInboxes", () => {
           ready: [
             ready("open", "2026-12-26T01:00:00.000Z"),
             ready("done", "2026-12-26T02:00:00.000Z", "2026-12-26T03:00:00.000Z"),
+            { ...ready("night", "2026-12-26T04:00:00.000Z"), source: "night" },
           ],
         }),
       },
     ]);
 
-    expect(combined.readyCount).toBe(1);
-    expect(combined.ready).toHaveLength(2);
+    expect(combined).toMatchObject({ readyCount: 1, overnightCount: 1 });
+    expect(combined.ready).toHaveLength(3);
   });
 });
 
