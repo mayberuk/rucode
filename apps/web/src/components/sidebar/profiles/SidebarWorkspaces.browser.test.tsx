@@ -7,9 +7,12 @@ import {
   ProjectId,
   RuntimeRequestId,
   ThreadId,
+  type QuestionInboxState,
   type SidebarProfile,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -20,6 +23,7 @@ import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useUiStateStore } from "~/uiStateStore";
 import {
   addSecondEnvironment,
+  answerRpc,
   dispatchedCommands,
   dropConnection,
   ENVIRONMENT_ID,
@@ -79,6 +83,20 @@ const drivenBy = (name: string, coordinator: string): FakeThread =>
 const homeRow = (name: string) => `${ENVIRONMENT_ID}:${name}`;
 const workRow = (name: string) => `${WORK_LOGIN}:${name}`;
 
+const noQuestions: QuestionInboxState = {
+  status: "ok",
+  asOf: "2026-03-17T19:12:28.000Z",
+  chiefThreadId: null,
+  questions: [],
+  questionTotal: 0,
+  parked: [],
+  notCounted: { coordinator: 0, agents: 0 },
+  ready: [],
+  olderTotal: 0,
+  lastRefusal: null,
+};
+const sendNoQuestions = () => Stream.concat(Stream.succeed(noQuestions), Stream.never);
+
 const listedRows = () =>
   [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")]
     .map((row) => row.dataset.sidebarRow)
@@ -134,7 +152,11 @@ async function openWorkspaces(
 }
 
 it("lists both logins in one list and draws no switcher while no workspace is set up", async () => {
-  const { app } = await openWorkspaces({ profiles: [] });
+  using _questions = answerRpc(WS_METHODS.questionInboxSubscribe, sendNoQuestions);
+  const { app } = await openWorkspaces({
+    profiles: [],
+    second: { answers: { [WS_METHODS.questionInboxSubscribe]: sendNoQuestions } },
+  });
   await using _app = app;
   await expectRows([
     homeRow("home-notes"),
