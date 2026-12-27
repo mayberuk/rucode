@@ -16,11 +16,13 @@ const INITIATIVE_GROUP_PREFIX = "init-";
 export const InitiativeId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,58}$/));
 
 export const LaunchRecord = Schema.Struct({
-  initiativeId: InitiativeId,
+  initiativeId: Schema.NullOr(InitiativeId),
   launcherThreadId: Schema.NullOr(ThreadId),
   orchestratorSession: Schema.NullOr(Schema.String),
   providerInstance: Schema.NullOr(Schema.String),
   recordedAt: IsoDateTime,
+  /** When the job should be done. Absent and null both mean no expected time. */
+  doneBy: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
 });
 export type LaunchRecord = typeof LaunchRecord.Type;
 

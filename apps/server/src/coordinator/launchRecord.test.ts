@@ -53,6 +53,25 @@ it.effect("stores one launch fact per driver and reads it back", () =>
   }).pipe(Effect.provide(storeLayer)),
 );
 
+it.effect.each<{ name: string; fields: Partial<LaunchRecord> }>([
+  { name: "an expected time", fields: { doneBy: "2026-12-22T12:00:00.000Z" } },
+  { name: "no expected time", fields: { doneBy: null } },
+  {
+    name: "a time and no initiative",
+    fields: { initiativeId: null, doneBy: "2026-12-22T12:00:00.000Z" },
+  },
+])("reads back a launch stored with $name", ({ fields }) =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* recordLaunch(store, driver, launch(fields));
+
+    assert.deepStrictEqual(yield* readLaunch(store, driver), { ...launch(), ...fields });
+    assert.deepStrictEqual(yield* listLaunches(store), [
+      { threadId: driver, record: { ...launch(), ...fields } },
+    ]);
+  }).pipe(Effect.provide(storeLayer)),
+);
+
 it.effect("a second record for the same driver replaces the first", () =>
   Effect.gen(function* () {
     const store = yield* CoordinatorStore.CoordinatorStore;

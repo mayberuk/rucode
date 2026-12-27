@@ -57,7 +57,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { cleanAgentTitle } from "./agentTitle.ts";
-import { launcherFor, recordInitiativeLaunch } from "./initiativeLaunch.ts";
+import { launcherFor, recordDriverLaunch } from "./initiativeLaunch.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
@@ -340,7 +340,10 @@ const launchesThread = McpToolAccess.startsThreads(
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const context = yield* readCaller();
       const { caller } = context;
-      const launcherThreadId = yield* launcherFor(context, input.initiative);
+      const isDriver = input.initiative !== undefined || input.driverDoneBy !== undefined;
+      const launcherThreadId = isDriver
+        ? yield* launcherFor(context, input.initiative?.launcherThreadId)
+        : null;
       if (input.reviewPullRequest !== undefined && !scope.capabilities.has("pull-requests")) {
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
@@ -705,6 +708,7 @@ const launchesThread = McpToolAccess.startsThreads(
           ? {}
           : { handedOffFrom: input.handedOffFrom }),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
+
         // A link's word for it, like `delegatedFrom`: nothing else may name a run.
         ...(linkOrigin === undefined || input.workflowRun === undefined
           ? {}
@@ -736,17 +740,17 @@ const launchesThread = McpToolAccess.startsThreads(
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
-      const launchRecord =
-        input.initiative === undefined
-          ? undefined
-          : yield* recordInitiativeLaunch({
-              scope,
-              threads: context.threads,
-              thread,
-              initiative: input.initiative,
-              launcherThreadId,
-              fresh,
-            });
+      const launchRecord = isDriver
+        ? yield* recordDriverLaunch({
+            scope,
+            threads: context.threads,
+            thread,
+            initiative: input.initiative,
+            launcherThreadId,
+            driverDoneBy: input.driverDoneBy,
+            fresh,
+          })
+        : undefined;
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({
