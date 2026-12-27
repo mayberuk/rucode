@@ -188,7 +188,7 @@ export function ReadyRow(props: {
             </>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">
           {isNight ? null : (
             <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>
               <MessageSquareIcon aria-hidden className="me-1 size-3.5" />

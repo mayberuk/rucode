@@ -818,7 +818,13 @@ describe("states", () => {
     await using app = await openPage(
       inbox({ status: "failed", asOf: fromNow(-12 * MINUTE), questions: [question("q1")] }),
     );
-    await expect.element(text("Last read 12 minutes ago")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Couldn't read the questions on Render scenarios · Last read 12 minutes ago",
+        ),
+      )
+      .toBeVisible();
     await expect.poll(() => pageRoot().querySelector("h1 + span")?.textContent).toBe("1");
     await expect.element(text("Should we merge q1?")).toBeVisible();
     const before = app.calls.subscribe;

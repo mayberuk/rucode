@@ -124,8 +124,10 @@ export function QuestionDetail(props: {
   showSource?: boolean;
   /** Whether the number keys answer it. */
   digits?: boolean;
+  /** Nobody can act on it yet. */
+  later?: boolean;
 }) {
-  const { question, answer, rest = "", showSource = true, digits = false } = props;
+  const { question, answer, rest = "", showSource = true, digits = false, later = false } = props;
   const { environmentId, earlier, fallback, open } = question;
   const gt = useGT();
   const m = useMessages();
@@ -188,7 +190,9 @@ export function QuestionDetail(props: {
         ? gt`If you don't answer, “${{ answer: fallback.label }}” is picked at ${{
             time: formatUpcomingTimestamp(fallback.at, timestampFormat, now, undefined, m),
           }}.`
-        : gt`Nothing is decided until you answer.`;
+        : later
+          ? null
+          : gt`Nothing is decided until you answer.`;
 
   return (
     <div className="space-y-3 pb-3">
@@ -281,8 +285,12 @@ export function QuestionDetail(props: {
           )}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 text-muted-foreground text-xs">
-        <span className="min-w-0 wrap-anywhere">{silence}</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 text-muted-foreground text-xs pointer-coarse:gap-y-0 pointer-coarse:px-1.5">
+        {silence === null ? null : (
+          <span className="min-w-0 wrap-anywhere max-sm:basis-full pointer-coarse:px-1.5">
+            {silence}
+          </span>
+        )}
         {source}
         {props.environmentName ? <span>{props.environmentName}</span> : null}
         {answer.readOnly ? null : (

@@ -160,15 +160,13 @@ function Problems({ inbox }: { inbox: Inbox }) {
       if (status === "dp-too-old") {
         return { environmentId, text: gt`dispatch on ${{ name }} is too old`, retry: false };
       }
-      const age = asOf === null ? null : lastRead(asOf);
+      const failure = gt`Couldn't read the questions on ${{ name }}`;
       return {
         environmentId,
         text:
-          age === null
-            ? gt`Couldn't read the questions on ${{ name }}`
-            : inbox.multiple
-              ? `${name}: ${age}`
-              : age,
+          asOf === null || now - Date.parse(asOf) < 60_000
+            ? failure
+            : `${failure} · ${lastRead(asOf)}`,
         retry: true,
       };
     }),

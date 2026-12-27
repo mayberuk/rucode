@@ -138,6 +138,7 @@ export function QuestionRow(props: {
         rest={rest}
         environmentName={props.environmentName}
         digits={props.open}
+        later={props.laterIn !== undefined}
       />
     </InboxItem>
   );

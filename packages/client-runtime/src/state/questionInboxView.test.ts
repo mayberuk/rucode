@@ -8,7 +8,14 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { combineQuestionInboxes, olderAfterRead, undoSecondsLeft } from "./questionInboxView.ts";
+import {
+  chatsNotListed,
+  combineQuestionInboxes,
+  olderAfterRead,
+  soonestFirst,
+  splitQuestion,
+  undoSecondsLeft,
+} from "./questionInboxView.ts";
 
 const home = EnvironmentId.make("home");
 const work = EnvironmentId.make("work");
@@ -228,6 +235,91 @@ describe("combineQuestionInboxes", () => {
 
     expect(combined.readyCount).toBe(1);
     expect(combined.ready).toHaveLength(2);
+  });
+});
+
+it("puts first what is decided without the user within two hours, the nearest end on top", () => {
+  const at = (id: string, time: string | null) => ({
+    id,
+    ...(time === null ? {} : { fallback: { label: "Wait", at: `2026-12-26T${time}:00.000Z` } }),
+  });
+  const ordered = soonestFirst(
+    [
+      at("no end", null),
+      at("already passed", "11:00"),
+      at("in five hours", "17:00"),
+      at("in ninety minutes", "13:30"),
+      at("in ten minutes", "12:10"),
+    ],
+    Date.parse("2026-12-26T12:00:00.000Z"),
+  );
+  expect(ordered.map(({ id }) => id)).toEqual([
+    "in ten minutes",
+    "in ninety minutes",
+    "no end",
+    "already passed",
+    "in five hours",
+  ]);
+});
+
+describe("splitQuestion", () => {
+  const background = `The nightly import reads every supplier file twice. ${"It takes a while. ".repeat(8)}`;
+
+  it("reads the sentence that asks on its own and keeps every other word", () => {
+    expect(splitQuestion(`${background}Should it stop at 6? Nothing is lost.`)).toEqual({
+      headline: "Should it stop at 6?",
+      rest: `${background.trim()}\n\nNothing is lost.`,
+    });
+  });
+
+  it("takes the first line when nothing asks", () => {
+    expect(splitQuestion("Enter the store key.\nIt is in the vault.")).toEqual({
+      headline: "Enter the store key",
+      rest: "It is in the vault.",
+    });
+  });
+
+  it("leaves a short question whole", () => {
+    expect(splitQuestion(" It failed twice. Try again? ")).toEqual({
+      headline: "It failed twice. Try again?",
+      rest: "",
+    });
+  });
+});
+
+describe("chatsNotListed", () => {
+  const chat = (
+    environmentId: EnvironmentId,
+    id: string,
+    kind: "question" | "decision" | "approval" | "possible-question",
+    more = 0,
+  ) => ({ thread: { environmentId, id: ThreadId.make(id) }, ask: { kind, more } });
+  const kept = (chats: ReadonlyArray<ReturnType<typeof chat>>, home_: QuestionInboxState) =>
+    chatsNotListed(
+      chats,
+      combineQuestionInboxes([
+        { environmentId: home, state: home_ },
+        { environmentId: work, state: null },
+      ]),
+    ).map(({ thread }) => thread.id);
+
+  it("leaves out a chat whose only question is listed, but not one that asks more", () => {
+    const listed = state({ questions: [question("a", "2026-12-26T10:00:00.000Z")] });
+    expect(kept([chat(home, "thread-1", "question")], listed)).toEqual([]);
+    expect(kept([chat(home, "thread-1", "question", 1)], listed)).toEqual(["thread-1"]);
+    expect(kept([chat(home, "thread-2", "question")], listed)).toEqual(["thread-2"]);
+  });
+
+  it("always shows an approval, never a guess", () => {
+    expect(
+      kept([chat(home, "ask", "approval"), chat(home, "guess", "possible-question")], state()),
+    ).toEqual(["ask"]);
+  });
+
+  it("shows a dispatch decision only where the list could not be read", () => {
+    const chats = [chat(home, "here", "decision"), chat(work, "there", "decision")];
+    expect(kept(chats, state())).toEqual(["there"]);
+    expect(kept(chats, state({ status: "failed" }))).toEqual(["here", "there"]);
   });
 });
 

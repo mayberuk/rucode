@@ -108,17 +108,20 @@ export function soonestFirst<A extends Pick<QuestionInboxItem, "fallback">>(
 
 const HEADLINE_MAX = 200;
 
+const withoutFullStop = (sentence: string) => sentence.replace(/(?<!\.)\.$/, "");
+
 /** The sentence that asks, to read on its own, and the rest of a long question. */
 export function splitQuestion(text: string): { readonly headline: string; readonly rest: string } {
   const whole = text.trim();
-  if (whole.length <= 140 && !whole.includes("\n")) return { headline: whole, rest: "" };
+  if (whole.length <= 140 && !whole.includes("\n"))
+    return { headline: withoutFullStop(whole), rest: "" };
   const asks = whole
     .split(/(?<=[.!?])\s+|\n+/)
     .find((sentence) => sentence.endsWith("?") && sentence.length <= HEADLINE_MAX);
   const headline = asks ?? whole.split("\n")[0]!;
   const at = whole.indexOf(headline);
   const parts = [whole.slice(0, at).trim(), whole.slice(at + headline.length).trim()];
-  return { headline, rest: parts.filter(Boolean).join("\n\n") };
+  return { headline: withoutFullStop(headline), rest: parts.filter(Boolean).join("\n\n") };
 }
 
 /** The chats that ask for something no listed question already asks for them. */
