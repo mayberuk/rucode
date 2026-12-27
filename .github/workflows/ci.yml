@@ -386,7 +386,7 @@ jobs:
 
       - name: Test release checks
         if: matrix.group == 'packages'
-        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
+        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/ui-review.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
 
       - name: Finish installing browser secret helper build libraries
         if: matrix.group == 'packages'
@@ -839,6 +839,9 @@ jobs:
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Require every job to pass
         env:
@@ -854,6 +857,22 @@ jobs:
                 .value.result == "success"
                 or (.value.result == "skipped"
                   and (($renamed[.key] // [.key]) | all(.[]; $gates[.] == "false"))))' > /dev/null
+
+      # Here and not in a job of its own: this job runs last and reads the PR text as it is then, and
+      # ui-review-text.yml reruns only this job when the text is edited afterwards.
+      - name: Checkout for the UI review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github/scripts
+      - name: Require a UI review for visible changes
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/ui-review.cjs "$PR_NUMBER"
 
       # thread-transfer-report.yml reads these artifacts after CI, so a run whose
       # server tests ran must have produced them.
