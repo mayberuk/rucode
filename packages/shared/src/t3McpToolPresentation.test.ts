@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   T3_MCP_TOOL_NAMES,
   resolveT3McpSummaryAction,
+  resolveT3McpToolDefinition,
   resolveT3McpToolPresentation,
 } from "./t3McpToolPresentation.ts";
 
@@ -42,6 +43,15 @@ describe("server upkeep tools", () => {
     expect(resolveT3McpToolPresentation(`mcp__t3-code__${name}`)).toEqual({
       displayName,
       logo: "t3-code",
+    });
+  });
+});
+
+describe("edit_note", () => {
+  it("reads as an edit in the work log, beside create_note", () => {
+    expect(resolveT3McpToolDefinition("mcp__t3-code__edit_note")).toMatchObject({
+      labels: ["Edit", "Editing", "Edited", "a note"],
+      icon: resolveT3McpToolDefinition("mcp__t3-code__create_note")?.icon,
     });
   });
 });

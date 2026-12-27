@@ -3,6 +3,8 @@ import {
   IssueTrackerKind,
   type IssueTrackerProjectBinding,
   MessageId,
+  type OrchestratorMcpEnvironmentLink,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
   type RuntimeMode,
@@ -21,13 +23,17 @@ import type {
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tool from "effect/ai/Tool";
 
 import * as ServerConfig from "../../../config.ts";
@@ -48,6 +54,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import { v2PullRequestThread } from "../../../../testkit/PullRequestFixtures.ts";
 import * as IssueTrackerBindings from "../../../persistence/IssueTrackerBindings.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -64,11 +71,13 @@ const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
 const GITHUB = IssueTrackerKind.make("github");
+const HERE = EnvironmentId.make("environment-1");
+const LAPTOP = EnvironmentId.make("environment-laptop");
 
 const invocation = (
   capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
 ): McpInvocationContext.McpInvocationScope => ({
-  environmentId: EnvironmentId.make("environment-1"),
+  environmentId: HERE,
   requestNamespace: "provider-session-1",
   thread: {
     threadId: THREAD_ID,
@@ -155,9 +164,18 @@ const linear: StandaloneIssueTrackerApi = {
   probeCredential: () => Effect.succeed({ account: "user", scopes: [] }),
 };
 
-const projectLayer = Layer.mock(ProjectService.ProjectService)({
-  getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
-  listShells: () => Effect.succeed([project]),
+const projectLayer = (projects: ReadonlyArray<OrchestrationProjectShell>) =>
+  Layer.mock(ProjectService.ProjectService)({
+    getShell: (id) => Effect.succeed(Option.fromNullishOr(projects.find((one) => one.id === id))),
+    listShells: () => Effect.succeed(projects),
+  });
+
+/** The project's repository, for whatever asks which one a note belongs to. */
+const repositoryLayer = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+  resolve: (cwd) =>
+    cwd === project.workspaceRoot
+      ? Effect.succeed(project.repositoryIdentity!)
+      : Effect.die(`resolved the repository of ${cwd}`),
 });
 
 const message = (
@@ -237,9 +255,18 @@ const threadLayer = (runtimeMode: RuntimeMode) =>
     ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer)),
   );
 
+type ProjectRow = Option.Option.Value<
+  Effect.Success<ReturnType<ProjectStore.ProjectStoreV2["Service"]["get"]>>
+>;
+
 /** What the note services need but saving, reading and closing a note never call. */
 const noteServiceDoubles = Layer.mergeAll(
-  Layer.mock(ProjectStore.ProjectStoreV2)({ get: () => Effect.succeedNone }),
+  Layer.mock(ProjectStore.ProjectStoreV2)({
+    get: (id) =>
+      id === PROJECT_ID
+        ? Effect.succeedSome({ workspaceRoot: project.workspaceRoot } as ProjectRow)
+        : Effect.die(`read project ${id}`),
+  }),
   Layer.mock(TextGeneration.TextGeneration)({}),
   Layer.mock(T3ProjectFileLoader.T3ProjectFileLoader)({}),
   Layer.mock(GitWorkflow.GitWorkflowService)({}),
@@ -250,12 +277,19 @@ const noteServiceDoubles = Layer.mergeAll(
   NodeCrypto.layerSecureRandom,
 );
 
+type Peers = Pick<PeerForwarding.PeerForwarding["Service"], "call" | "links">;
+
 /** The real issue service over a real notes folder, beside a git host that holds one issue. */
 const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
   notesDirectory?: string,
   binding?: IssueTrackerProjectBinding,
   runtimeMode: RuntimeMode = "full-access",
+  options: {
+    readonly peers?: Peers;
+    readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
+  } = {},
 ) {
+  const projectsHere = projectLayer(options.projects ?? [project]);
   const threads = threadLayer(runtimeMode);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -269,7 +303,7 @@ const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
     Layer.provide(
       Layer.mergeAll(
         serverConfigLayer,
-        projectLayer,
+        projectsHere,
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
           list: () => Effect.succeed(new Map(binding ? [[PROJECT_ID, binding]] : [])),
@@ -283,15 +317,23 @@ const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
       Layer.mergeAll(
         registry,
         issueLayer,
-        projectLayer,
+        projectsHere,
         threads,
         serverConfigLayer,
         noteServiceDoubles,
-        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+        repositoryLayer,
       ),
     ),
   );
-  const layerDependencies = Layer.mergeAll(issueLayer, projectLayer, threads, noteLayer);
+  const layerDependencies = Layer.mergeAll(
+    issueLayer,
+    projectsHere,
+    threads,
+    noteLayer,
+    options.peers === undefined
+      ? Layer.empty
+      : Layer.mock(PeerForwarding.PeerForwarding)(options.peers),
+  );
   const toolkit = yield* IssuesToolkit.pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
@@ -319,8 +361,136 @@ const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
     .pipe(Effect.map((names) => names.filter((name) => name.endsWith(".md"))));
   const noteUrl = (key: string) =>
     path.toFileUrl(path.join(folder, `${key}.md`)).pipe(Effect.map((url) => url.href));
-  return { call, noteFiles, noteUrl, store: notes.notes };
+  return { call, folder, noteFiles, noteUrl, store: notes.notes };
 });
+
+const noteCli: McpInvocationContext.McpInvocationScope = {
+  ...invocation(["issues"]),
+  thread: undefined,
+  client: { sessionId: "session-cli", label: "t3 note cli", access: "full-access" },
+};
+
+/** How a call that this machine forwards arrives on a linked one. */
+const overLink: McpInvocationContext.McpInvocationScope = {
+  ...noteCli,
+  environmentId: LAPTOP,
+  client: { sessionId: "link", label: "Desktop", access: "full-access", linked: true },
+};
+
+const linkTo = (
+  label: string,
+  overrides: Partial<OrchestratorMcpEnvironmentLink> = {},
+): OrchestratorMcpEnvironmentLink => ({
+  environmentId: EnvironmentId.make(`environment-${label.toLowerCase()}`),
+  label,
+  status: "reachable",
+  access: "full-access",
+  expiresAt: "2027-01-01T00:00:00.000Z",
+  lastError: null,
+  ...overrides,
+});
+
+const failure = (message: string) =>
+  new OrchestratorMcpFailure({ code: "orchestration_error", message });
+
+const isFailure = Schema.is(OrchestratorMcpFailure);
+
+interface PeerCall {
+  readonly environmentId: EnvironmentId;
+  readonly tool: string;
+  readonly params: Record<string, unknown>;
+}
+
+/** Linked machines that answer with JSON, which is decoded as the real client decodes it. */
+const makePeers = (
+  links: ReadonlyArray<OrchestratorMcpEnvironmentLink> | OrchestratorMcpFailure,
+  answer: (call: PeerCall) => Effect.Effect<unknown, OrchestratorMcpFailure>,
+) => {
+  const calls: Array<PeerCall> = [];
+  const fromHere = (scope: McpInvocationContext.McpInvocationScope) =>
+    scope.environmentId === HERE ? Effect.void : Effect.die("asked for another machine's links");
+  const peers: Peers = {
+    links: (scope) =>
+      Effect.andThen(
+        fromHere(scope),
+        isFailure(links)
+          ? Effect.fail(links)
+          : Effect.succeed({ environmentId: HERE, links, notListed: "Not listed." }),
+      ),
+    call: (scope, tool, environmentId, params) => {
+      const { environmentId: _target, ...sent } = params as Record<string, unknown>;
+      const call = { environmentId, tool: tool.name, params: sent };
+      calls.push(call);
+      return fromHere(scope).pipe(
+        Effect.andThen(answer(call)),
+        Effect.flatMap((json) =>
+          // oxlint-disable-next-line t3code/no-inline-schema-compile -- each tool call carries its own response schema
+          Schema.decodeUnknownEffect(tool.successSchema as Schema.Decoder<never>)(json).pipe(
+            Effect.orDie,
+          ),
+        ),
+      );
+    },
+  };
+  return { peers, calls };
+};
+
+const noLinksAsked: Peers = {
+  links: () => Effect.die("asked for the links"),
+  call: () => Effect.die("called another machine"),
+};
+
+/** A second machine with its own notes folder, linked as "Laptop", and this one beside it. */
+const makeTwoMachines = Effect.fn("makeTwoMachines")(function* () {
+  const laptop = yield* makeHarness(undefined, undefined, "full-access", { peers: noLinksAsked });
+  const { peers, calls } = makePeers([linkTo("Laptop")], ({ environmentId, tool, params }) =>
+    environmentId === LAPTOP
+      ? laptop
+          .call(tool as "list_notes", params as never, ["issues"], overLink)
+          .pipe(Effect.mapError((error) => failure(error.message)))
+      : Effect.die(`called ${environmentId}`),
+  );
+  const here = yield* makeHarness(undefined, undefined, "full-access", { peers });
+  return { here, laptop, calls };
+});
+
+/** A note as a machine too old to say where it lives lists it. */
+const listedNote = (key: string, updatedAt: string) => ({
+  projectId: "project-there",
+  tracker: "notes",
+  host: "notes",
+  scope: "notes",
+  key,
+  url: `file:///notes/${key}.md`,
+  displayKey: key,
+  title: key,
+  state: { category: "open", name: "Open" },
+  author: null,
+  assignees: [],
+  labels: [],
+  updatedAt,
+  commentCount: 0,
+  status: "open",
+  comesBack: null,
+  someday: false,
+  flag: false,
+  built: null,
+  created: "2026-08-01T00:00:00.000Z",
+  closedAt: null,
+  repeatOf: null,
+  startedByItself: false,
+});
+const LATER = "2099-01-02T00:00:00.000Z";
+const EARLIER = "2000-01-01T00:00:00.000Z";
+
+const notesAnswer = (
+  issues: ReadonlyArray<unknown>,
+  nextCursors: Record<string, string> = {},
+  errors: ReadonlyArray<unknown> = [],
+) => ({ issues, nextCursors, errors });
+
+const placed = (notes: ReadonlyArray<{ key: string; environmentId?: string; machine?: string }>) =>
+  notes.map((note) => [note.key, note.environmentId, note.machine]);
 
 const scoped = <A, E>(test: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   test.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -339,6 +509,7 @@ describe("note tools", () => {
       );
       const names = (yield* exposure.search("session", "note")).map((tool) => tool.name);
       expect(names).toContain("create_note");
+      expect(names).toContain("edit_note");
       expect(names).toContain("list_notes");
     }),
   );
@@ -346,6 +517,7 @@ describe("note tools", () => {
   // A tool marked read-only is not refused to a Jarvis caller.
   it.each([
     ["create_note", false],
+    ["edit_note", false],
     ["list_notes", true],
   ] as const)("%s declares whether it writes", (name, readonly) => {
     expect(Context.get(IssuesToolkit.tools[name].annotations, Tool.Readonly)).toBe(readonly);
@@ -430,7 +602,10 @@ describe("note tools", () => {
           displayKey: first.key,
           title: "Invoice follow-up",
           state: { category: "open", name: "Open" },
+          environmentId: HERE,
+          machine: "this machine",
         });
+        expect(listed.notSearched).toEqual([]);
         expect(listed.nextCursors).toEqual({});
         expect(listed.errors).toEqual([]);
         // The git host's issue is there to be left out.
@@ -627,12 +802,6 @@ describe("note tools", () => {
       error: { _tag: "IssueThreadNotFoundError", threadId: "thread-missing" },
     },
     {
-      refused: "a command-line call with neither project nor thread",
-      scope: commandLine,
-      params: { said: "lost" },
-      error: { _tag: "IssueProjectRequiredError" },
-    },
-    {
       refused: "a note with no words",
       scope: invocation(["issues"]),
       params: {},
@@ -671,11 +840,6 @@ describe("note tools", () => {
       }),
     ),
   );
-
-  const noteCli: McpInvocationContext.McpInvocationScope = {
-    ...commandLine,
-    client: { sessionId: "session-cli", label: "t3 note cli", access: "full-access" },
-  };
 
   it.effect("does not trust a report made with no calling thread", () =>
     scoped(
@@ -797,11 +961,608 @@ describe("note tools", () => {
     ),
   );
 
+  it.effect.each([
+    { from: "no project and no thread", scope: noteCli, params: {}, repository: null },
+    {
+      from: "a named project",
+      scope: noteCli,
+      params: { projectId: PROJECT_ID },
+      repository: "T3Tools/T3Code",
+    },
+    {
+      from: "a named thread",
+      scope: noteCli,
+      params: { threadId: THREAD_ID },
+      repository: "T3Tools/T3Code",
+    },
+    {
+      from: "the calling thread",
+      scope: invocation(["issues"]),
+      params: {},
+      repository: "T3Tools/T3Code",
+    },
+  ])("files a note from $from under $repository", ({ scope, params, repository }) =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+
+        const created = yield* harness.call(
+          "create_note",
+          { said: saidWords, ...params },
+          ["issues"],
+          scope,
+        );
+
+        expect(created.projectId).toBe(PROJECT_ID);
+        expect((yield* harness.store.get(created.key)).repository).toBe(repository);
+      }),
+    ),
+  );
+
+  it.effect("lists nothing and refuses every change on a machine with no project", () =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(undefined, undefined, "full-access", { projects: [] });
+        const key = "2026-12-01-ab12cd34";
+
+        expect(yield* harness.call("list_notes", {}, ["issues"], noteCli)).toEqual({
+          issues: [],
+          nextCursors: {},
+          errors: [],
+          notSearched: [],
+        });
+        const refusals = [
+          yield* harness
+            .call("create_note", { said: "lost" }, ["issues"], noteCli)
+            .pipe(Effect.flip),
+          yield* harness
+            .call("edit_note", { key, title: "Lost" }, ["issues"], noteCli)
+            .pipe(Effect.flip),
+          yield* harness
+            .call("set_issue_state", { key, state: "Closed" }, ["issues"], noteCli)
+            .pipe(Effect.flip),
+        ];
+        for (const refusal of refusals) {
+          expect(refusal).toMatchObject({
+            _tag: "NoteError",
+            reason: "invalid",
+            detail: "RuCode has no project on that machine yet. Add one, then retry.",
+          });
+        }
+        expect(yield* harness.noteFiles).toEqual([]);
+      }),
+    ),
+  );
+
+  describe("edit_note", () => {
+    // A tracker scoped "NOTES" would take the edit if the note's tracker were not pinned.
+    const binding = { tracker: LINEAR, scope: "NOTES" };
+
+    it.effect("changes only the title, and keeps the body, the words and the history", () =>
+      scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness(undefined, binding);
+          const { key } = yield* harness.call("create_note", { said: saidWords });
+          yield* harness.store.update(key, () => ({ status: "closed" }));
+          const before = yield* harness.store.get(key);
+
+          const edited = yield* harness.call(
+            "edit_note",
+            { key, title: "Sidebar goes blank" },
+            ["issues"],
+            noteCli,
+          );
+
+          expect(edited).toEqual({
+            projectId: PROJECT_ID,
+            tracker: "notes",
+            host: "notes",
+            scope: "notes",
+            key,
+          });
+          expect(before.history).toHaveLength(2);
+          expect(yield* harness.store.get(key)).toEqual({
+            ...before,
+            title: "Sidebar goes blank",
+            updated: expect.any(String),
+          });
+        }),
+      ),
+    );
+
+    it.effect("replaces the whole body and keeps the title", () =>
+      scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness(undefined, binding);
+          const { key } = yield* harness.call("create_note", { said: saidWords });
+          const before = yield* harness.store.get(key);
+
+          yield* harness.call("edit_note", { key, body: "Only on the phone." });
+
+          expect(yield* harness.store.get(key)).toMatchObject({
+            title: before.title,
+            body: "Only on the phone.",
+          });
+        }),
+      ),
+    );
+
+    it.effect.each([
+      {
+        refused: "an edit of nothing",
+        params: {},
+        scope: invocation(["issues"]),
+        error: { _tag: "IssueOperationError", detail: "Nothing to change." },
+      },
+      {
+        refused: "a read-only client",
+        params: { title: "No" },
+        scope: { ...noteCli, client: { ...noteCli.client!, access: "read-only" as const } },
+        error: { _tag: "OrchestratorMcpFailure", code: "capability_denied" },
+      },
+    ])("refuses $refused and changes nothing", ({ params, scope, error }) =>
+      scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness();
+          const { key } = yield* harness.call("create_note", { said: saidWords });
+          const before = yield* harness.store.get(key);
+
+          const refusal = yield* harness
+            .call("edit_note", { key, ...params }, ["issues"], scope)
+            .pipe(Effect.flip);
+
+          expect(refusal).toMatchObject(error);
+          expect(yield* harness.store.get(key)).toEqual(before);
+        }),
+      ),
+    );
+  });
+
+  describe("on linked machines", () => {
+    it.effect("lists every machine's notes, newest first, each with where it lives", () =>
+      scoped(
+        Effect.gen(function* () {
+          const { peers, calls } = makePeers(
+            [linkTo("Laptop"), linkTo("Box")],
+            ({ environmentId }) =>
+              Effect.succeed(
+                environmentId === LAPTOP
+                  ? notesAnswer(
+                      [
+                        // The link that answered decides, not what the answer claims.
+                        {
+                          ...listedNote("laptop-b", LATER),
+                          environmentId: HERE,
+                          machine: "this machine",
+                        },
+                        listedNote("laptop-a", LATER),
+                        listedNote("laptop-old", EARLIER),
+                      ],
+                      {},
+                      [{ projectId: "project-there", message: "damaged: Could not be read." }],
+                    )
+                  : notesAnswer([listedNote("box-newest", "2099-01-03T00:00:00.000Z")]),
+              ),
+          );
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          const { key } = yield* harness.call("create_note", { said: "here" });
+
+          const filter = { state: "all", query: "e", limit: 7 } as const;
+          const listed = yield* harness.call("list_notes", filter);
+
+          expect(placed(listed.issues)).toEqual([
+            ["box-newest", "environment-box", "Box"],
+            ["laptop-b", LAPTOP, "Laptop"],
+            ["laptop-a", LAPTOP, "Laptop"],
+            [key, HERE, "this machine"],
+            ["laptop-old", LAPTOP, "Laptop"],
+          ]);
+          expect(listed.nextCursors).toEqual({});
+          expect(listed.errors).toEqual([
+            { projectId: "project-there", message: "Laptop: damaged: Could not be read." },
+          ]);
+          expect(listed.notSearched).toEqual([]);
+          expect(calls).toEqual([
+            { environmentId: LAPTOP, tool: "list_notes", params: filter },
+            { environmentId: "environment-box", tool: "list_notes", params: filter },
+          ]);
+        }),
+      ),
+    );
+
+    it.effect("names each machine it could not search, and still lists the others", () =>
+      scoped(
+        Effect.gen(function* () {
+          const asked = yield* Deferred.make<void>();
+          const { peers, calls } = makePeers(
+            [
+              linkTo("Limited", { access: "auto-accept-edits" }),
+              linkTo("Expired", { status: "expired", lastError: "Not shown." }),
+              linkTo("Off", { status: "unreachable", lastError: "Off did not answer at home." }),
+              linkTo("Silent", { status: "unreachable" }),
+              linkTo("Old"),
+              linkTo("Broken"),
+              linkTo("Late"),
+              linkTo("Slow"),
+            ],
+            ({ environmentId }) => {
+              switch (environmentId) {
+                case "environment-old":
+                  return Effect.fail(
+                    failure(
+                      "Pass projectId: this MCP client is not running inside a RuCode thread.",
+                    ),
+                  );
+                case "environment-broken":
+                  return Effect.fail(failure("The linked environment answered HTTP 400."));
+                case "environment-late":
+                  return Effect.sleep("9999 millis").pipe(
+                    Effect.as(notesAnswer([listedNote("late", LATER)])),
+                  );
+                case "environment-slow":
+                  return Effect.andThen(Deferred.succeed(asked, undefined), Effect.never);
+                default:
+                  return Effect.die(`called ${environmentId}`);
+              }
+            },
+          );
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          const { key } = yield* harness.call("create_note", { said: "here" });
+
+          const listing = yield* harness.call("list_notes", {}).pipe(Effect.forkScoped);
+          yield* Deferred.await(asked);
+          yield* TestClock.adjust("9999 millis");
+          yield* TestClock.adjust("1 millis");
+          const listed = yield* Fiber.join(listing);
+
+          expect(placed(listed.issues)).toEqual([
+            ["late", "environment-late", "Late"],
+            [key, HERE, "this machine"],
+          ]);
+          expect(listed.nextCursors).toEqual({});
+          expect(listed.notSearched).toEqual([
+            {
+              environmentId: "environment-limited",
+              machine: "Limited",
+              reason: "Its link does not have full access.",
+            },
+            {
+              environmentId: "environment-expired",
+              machine: "Expired",
+              reason: "Its link expired. Link it again.",
+            },
+            {
+              environmentId: "environment-off",
+              machine: "Off",
+              reason: "Off did not answer at home.",
+            },
+            {
+              environmentId: "environment-silent",
+              machine: "Silent",
+              reason: "It did not answer.",
+            },
+            {
+              environmentId: "environment-old",
+              machine: "Old",
+              reason: "It runs an older RuCode version. Update it to search its notes.",
+            },
+            {
+              environmentId: "environment-broken",
+              machine: "Broken",
+              reason: "The linked environment answered HTTP 400.",
+            },
+            {
+              environmentId: "environment-slow",
+              machine: "Slow",
+              reason: "It did not answer within 10 seconds.",
+            },
+          ]);
+          expect(calls.map((call) => call.environmentId).toSorted()).toEqual([
+            "environment-broken",
+            "environment-late",
+            "environment-old",
+            "environment-slow",
+          ]);
+        }),
+      ),
+    );
+
+    it.effect("asks four machines at a time", () =>
+      scoped(
+        Effect.gen(function* () {
+          let running = 0;
+          let mostRunning = 0;
+          const { peers } = makePeers(
+            ["A", "B", "C", "D", "E", "F"].map((name) => linkTo(name)),
+            () =>
+              Effect.gen(function* () {
+                mostRunning = Math.max(mostRunning, ++running);
+                // Every machine asked together is counted before the first one answers.
+                yield* Effect.yieldNow;
+                running--;
+                return notesAnswer([]);
+              }),
+          );
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          yield* harness.call("list_notes", {});
+          expect(mostRunning).toBe(4);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      { when: "the call came through a link", scope: overLink, params: {}, peers: noLinksAsked },
+      {
+        when: "a project is named",
+        scope: invocation(["issues"]),
+        params: { projectId: PROJECT_ID },
+        peers: noLinksAsked,
+      },
+      {
+        when: "a policy turns links off",
+        scope: { ...invocation(["issues"]), linkedEnvironments: false },
+        params: {},
+        peers: noLinksAsked,
+      },
+      {
+        when: "the caller may not use the links",
+        scope: invocation(["issues"]),
+        params: {},
+        peers: makePeers(failure("It cannot use this environment's links."), () =>
+          Effect.die("called another machine"),
+        ).peers,
+      },
+    ])("lists only this machine's notes when $when", ({ scope, params, peers }) =>
+      scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          const { key } = yield* harness.call("create_note", { said: "here" });
+
+          const listed = yield* harness.call("list_notes", params, ["issues"], scope);
+
+          expect(placed(listed.issues)).toEqual([[key, scope.environmentId, "this machine"]]);
+          expect(listed).toMatchObject({ nextCursors: {}, errors: [], notSearched: [] });
+        }),
+      ),
+    );
+
+    const laptopCursor = `${LAPTOP}/notes notes`;
+
+    it.effect("goes on only with the machines the cursors name, each with its own", () =>
+      scoped(
+        Effect.gen(function* () {
+          const { peers, calls } = makePeers(
+            [linkTo("Laptop"), linkTo("Box")],
+            ({ environmentId, params }) =>
+              Effect.succeed(
+                environmentId !== LAPTOP
+                  ? notesAnswer([listedNote("box", LATER)])
+                  : params.cursors === undefined
+                    ? notesAnswer([listedNote("laptop-1", LATER)], { "notes notes": "1" })
+                    : notesAnswer([listedNote("laptop-2", EARLIER)]),
+              ),
+          );
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          yield* harness.call("create_note", { said: "one" });
+          yield* harness.call("create_note", { said: "two" });
+
+          const first = yield* harness.call("list_notes", { limit: 1 });
+          expect(first.nextCursors).toEqual({
+            "notes notes": expect.any(String),
+            [laptopCursor]: "1",
+          });
+          const { [laptopCursor]: laptopNext, ...hereNext } = first.nextCursors;
+          calls.length = 0;
+
+          const laptop = yield* harness.call("list_notes", {
+            limit: 1,
+            cursors: { [laptopCursor]: laptopNext! },
+          });
+          expect(placed(laptop.issues)).toEqual([["laptop-2", LAPTOP, "Laptop"]]);
+          expect(laptop.nextCursors).toEqual({});
+          expect(calls).toEqual([
+            {
+              environmentId: LAPTOP,
+              tool: "list_notes",
+              params: { limit: 1, cursors: { "notes notes": "1" } },
+            },
+          ]);
+          calls.length = 0;
+
+          const here = yield* harness.call("list_notes", { limit: 1, cursors: hereNext });
+          expect(here.issues.map((note) => note.machine)).toEqual(["this machine"]);
+          expect(here.nextCursors).toEqual({});
+          expect(calls).toEqual([]);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      {
+        why: "does not answer",
+        links: [linkTo("Laptop")],
+        machine: "Laptop",
+        reason: "Gone to sleep.",
+        called: 1,
+      },
+      {
+        why: "is off",
+        links: [linkTo("Laptop", { status: "unreachable" })],
+        machine: "Laptop",
+        reason: "It did not answer.",
+        called: 0,
+      },
+      { why: "is not linked now", links: [], machine: LAPTOP, reason: "Gone to sleep.", called: 1 },
+      {
+        why: "cannot be looked up",
+        links: failure("The links could not be read."),
+        machine: LAPTOP,
+        reason: "The links could not be read.",
+        called: 0,
+      },
+    ])("keeps the cursor of a machine that $why", ({ links, machine, reason, called }) =>
+      scoped(
+        Effect.gen(function* () {
+          const { peers, calls } = makePeers(links, () => Effect.fail(failure("Gone to sleep.")));
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          yield* harness.call("create_note", { said: "not asked for" });
+          const cursors = { [laptopCursor]: "1" };
+
+          expect(yield* harness.call("list_notes", { cursors })).toEqual({
+            issues: [],
+            nextCursors: cursors,
+            errors: [],
+            notSearched: [{ environmentId: LAPTOP, machine, reason }],
+          });
+          expect(calls).toHaveLength(called);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      { between: "the listed ones are closed", change: "close" },
+      { between: "new ones are saved", change: "save" },
+    ])("repeats and drops no note when $between between pages", ({ change }) =>
+      scoped(
+        Effect.gen(function* () {
+          const { here, laptop } = yield* makeTwoMachines();
+          const saved: Array<string> = [];
+          for (const machine of [here, laptop]) {
+            for (const said of ["one", "two", "three"]) {
+              saved.push((yield* machine.call("create_note", { said })).key);
+            }
+          }
+
+          const seen: Array<string> = [];
+          let page = yield* here.call("list_notes", { limit: 1 });
+          for (let pages = 1; ; pages += 1) {
+            expect(pages).toBeLessThanOrEqual(3);
+            seen.push(...page.issues.map((note) => note.key));
+            if (Object.keys(page.nextCursors).length === 0) break;
+            for (const note of page.issues) {
+              const environmentId = note.environmentId!;
+              if (change === "close") {
+                yield* here.call("set_issue_state", {
+                  environmentId,
+                  key: note.key,
+                  state: "Closed",
+                });
+              } else {
+                yield* here.call("create_note", { said: "new", environmentId });
+              }
+            }
+            page = yield* here.call("list_notes", { limit: 1, cursors: page.nextCursors });
+          }
+
+          expect(seen.toSorted()).toEqual(saved.toSorted());
+        }),
+      ),
+    );
+
+    /** One note on the laptop, and a file with the same key here. */
+    const makeTwins = Effect.fn("makeTwins")(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const machines = yield* makeTwoMachines();
+      const { key } = yield* machines.laptop.call("create_note", { said: saidWords });
+      const twin = path.join(machines.here.folder, `${key}.md`);
+      yield* fs.copyFile(path.join(machines.laptop.folder, `${key}.md`), twin);
+      const text = yield* fs.readFileString(twin);
+      const expectUnchangedHere = Effect.gen(function* () {
+        expect(yield* machines.here.noteFiles).toEqual([`${key}.md`]);
+        expect(yield* fs.readFileString(twin)).toBe(text);
+      });
+      return { ...machines, key, expectUnchangedHere };
+    });
+
+    it.effect("reads, edits, closes and reopens a note on its own machine only", () =>
+      scoped(
+        Effect.gen(function* () {
+          const { here, laptop, calls, key, expectUnchangedHere } = yield* makeTwins();
+          const target = { environmentId: LAPTOP, key };
+
+          yield* here.call("edit_note", { ...target, title: "Edited there" });
+          expect(yield* here.call("read_issue", target)).toMatchObject({
+            key,
+            title: "Edited there",
+          });
+
+          yield* here.call("set_issue_state", { ...target, state: "Closed", fixedBy: "4f2a9c1" });
+          expect(yield* laptop.store.get(key)).toMatchObject({
+            title: "Edited there",
+            status: "closed",
+            built: { url: "4f2a9c1", label: "4f2a9c1" },
+          });
+
+          yield* here.call("set_issue_state", { ...target, state: "Open" });
+          expect((yield* laptop.store.get(key)).status).toBe("open");
+
+          expect(calls.map((call) => [call.environmentId, call.tool])).toEqual([
+            [LAPTOP, "edit_note"],
+            [LAPTOP, "read_issue"],
+            [LAPTOP, "set_issue_state"],
+            [LAPTOP, "set_issue_state"],
+          ]);
+          yield* expectUnchangedHere;
+        }),
+      ),
+    );
+
+    it.effect("saves a note on the named machine only", () =>
+      scoped(
+        Effect.gen(function* () {
+          const { here, laptop, key, expectUnchangedHere } = yield* makeTwins();
+
+          const created = yield* here.call("create_note", {
+            environmentId: LAPTOP,
+            said: "the backup ran twice",
+          });
+
+          expect((yield* laptop.store.get(created.key)).said).toBe("the backup ran twice");
+          expect((yield* laptop.noteFiles).toSorted()).toEqual(
+            [`${key}.md`, `${created.key}.md`].toSorted(),
+          );
+          yield* expectUnchangedHere;
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["create_note", { said: "lost" }],
+      ["edit_note", { title: "Lost" }],
+      ["comment_on_issue", { body: "Lost" }],
+      ["set_issue_state", { state: "Closed", fixedBy: "4f2a9c1" }],
+    ] as const)(
+      "fails %s with the machine's own failure, and changes nothing here",
+      ([tool, change]) =>
+        scoped(
+          Effect.gen(function* () {
+            const refusal = failure("Laptop did not answer. The call did not run there.");
+            const { peers, calls } = makePeers([], () => Effect.fail(refusal));
+            const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+            const { key } = yield* harness.call("create_note", { said: saidWords });
+            const before = yield* harness.store.get(key);
+            const params = tool === "create_note" ? change : { key, ...change };
+
+            const failed = yield* harness
+              .call(tool, { environmentId: LAPTOP, ...params } as never)
+              .pipe(Effect.flip);
+
+            expect(failed).toEqual(refusal);
+            expect(calls).toEqual([{ environmentId: LAPTOP, tool, params }]);
+            expect(yield* harness.store.get(key)).toEqual(before);
+            expect(yield* harness.noteFiles).toEqual([`${key}.md`]);
+          }),
+        ),
+    );
+  });
+
   it("offers agents no tool that starts a thread from a note", () => {
     expect(Object.keys(IssuesToolkit.tools).toSorted()).toEqual([
       "comment_on_issue",
       "create_issue",
       "create_note",
+      "edit_note",
       "link_issue",
       "list_issues",
       "list_notes",
