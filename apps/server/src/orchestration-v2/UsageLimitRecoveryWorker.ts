@@ -94,10 +94,16 @@ const makeSweep = Effect.gen(function* () {
         turnItemRunIds: [failedRunId],
       },
     );
+    const pooled = records.thread.accountPool !== undefined;
+    if (!pooled && !preferences.accountSwitching.automatic) return false;
     if (yield* projections.hasRunInterruptRequest(thread.id, failedRunId)) return false;
     // Nobody asked for a compaction turn, so its limit must not start a turn of the owner's work.
     if (records.messages.some(isCompactionCommandMessage)) return false;
     const decision = yield* active.planTurnStart({
+      choiceMadeAt:
+        records.thread.accountChoice?._tag === "picked"
+          ? yield* projections.getAccountChoiceTime(records.thread)
+          : null,
       thread: { ...records, messages: [] },
       run: {
         id: RunId.make(`cross-account:${failedRunId}`),
@@ -112,12 +118,14 @@ const makeSweep = Effect.gen(function* () {
     return (
       decision._tag === "move" &&
       isSwitchingProvider(decision.record.provider) &&
-      !records.turnItems.some(
-        (item) =>
-          item.type === "account_switch" &&
-          item.switch.runId === failedRunId &&
-          item.switch.reason === "limited",
-      )
+      (pooled ||
+        decision.assignPool !== undefined ||
+        !records.turnItems.some(
+          (item) =>
+            item.type === "account_switch" &&
+            item.switch.runId === failedRunId &&
+            item.switch.reason === "limited",
+        ))
     );
   });
 
@@ -127,37 +135,24 @@ const makeSweep = Effect.gen(function* () {
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
-  return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
-    const now = yield* DateTime.now;
-    const nowMs = DateTime.toEpochMillis(now);
-    const readVersion = yield* due.version;
-    const idle = yield* due.isIdle(nowMs);
-    if (!idle) waiting = yield* projections.getRecoveryThreadIds("account-waits");
-    // Sign-ins, pool readings and live session work can change before a stored reset
-    // without writing a thread event. Only the planner sees all three.
-    for (const threadId of waiting) {
-      yield* orchestrator.resumeAccountWait(threadId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.limit-recovery.resume-wait-failed", {
-            threadId,
-            cause,
-          }),
-        ),
-      );
-    }
-    if (idle) return;
+  const recoverLimits = Effect.fn("UsageLimitRecoveryWorker.recoverLimits")(function* (
+    now: DateTime.Utc,
+    nowMs: number,
+    readVersion: number,
+  ) {
     const preferences = yield* settings.getSettings;
-    const crossAccount = planner.current !== null && preferences.accountSwitching.automatic;
+    const canPlan = planner.current !== null;
     const candidates = yield* projections.getLimitRecoveryCandidates({
       now,
       autoResume: preferences.autoResumeLimitedThreads,
       snooze: preferences.snoozeLimitedThreads,
-      crossAccount,
+      crossAccount: canPlan && preferences.accountSwitching.automatic,
+      includePoolRetries: canPlan,
     });
     let acted = false;
     for (const thread of candidates) {
       if (
-        crossAccount &&
+        canPlan &&
         thread.latestRunId !== null &&
         isUnarmed(thread) &&
         nowMs - DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt) <=
@@ -221,6 +216,29 @@ const makeSweep = Effect.gen(function* () {
     if (acted) return;
     const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
     yield* due.record(readVersion, wakeAt ?? Infinity, nowMs);
+  });
+
+  return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const readVersion = yield* due.version;
+    if (!(yield* due.isIdle(nowMs))) {
+      waiting = yield* projections.getRecoveryThreadIds("account-waits");
+      // A limited run's continuation takes precedence over an ordinary message waiting behind it.
+      yield* recoverLimits(now, nowMs, readVersion);
+    }
+    // Sign-ins, pool readings and live session work can change before a stored reset
+    // without writing a thread event. Only the planner sees all three.
+    for (const threadId of waiting) {
+      yield* orchestrator.resumeAccountWait(threadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.limit-recovery.resume-wait-failed", {
+            threadId,
+            cause,
+          }),
+        ),
+      );
+    }
   });
 });
 

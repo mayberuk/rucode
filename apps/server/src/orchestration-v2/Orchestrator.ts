@@ -277,6 +277,7 @@ import {
   holdsBufferedOutput,
   isAccountSwitchRefusedError,
   type AccountSwitchRefusedError,
+  type AccountTurnPlanner,
   type TurnStartInput,
   type TurnStartDecision,
 } from "../accounts/switching/AccountTurnPlanner.ts";
@@ -1395,7 +1396,8 @@ function followsCurrentConversation(
 }
 
 interface DispatchMessageOptions {
-  readonly preserveQueueHold: boolean;
+  readonly preserveQueueHold?: boolean;
+  readonly initialAccountWait?: OrchestrationV2Run["accountWait"];
   readonly askingProviderThreadId?: ProviderThreadId | undefined;
 }
 
@@ -1420,7 +1422,7 @@ function accountRefusalFailure(error: AccountSwitchRefusedError) {
 function withModelSelection(
   { launchInstanceId: carried, ...thread }: OrchestrationV2AppThread,
   modelSelection: ModelSelection,
-  accountMove?: { readonly launchInstanceId?: ProviderInstanceId } | null,
+  accountMove?: { readonly launchInstanceId?: ProviderInstanceId | undefined } | null,
 ): OrchestrationV2AppThread {
   const launchInstanceId = accountMove
     ? accountMove.launchInstanceId
@@ -1450,7 +1452,7 @@ function turnAccountUpdate(
   decision: TurnStartDecision,
   now: DateTime.Utc,
 ) {
-  const clear = decision._tag === "move" && decision.clearsMode;
+  const clear = decision.clearsMode;
   const pool = decision.assignPool;
   if (
     !clear &&
@@ -3353,9 +3355,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (storedQueuedRun === undefined) {
         return;
       }
-      if (options?.accountWaitOnly && !storedQueuedRun.accountWait) return;
+      const waiting = projection.runs.some((run) => run.status === "queued" && run.accountWait);
+      if (options?.accountWaitOnly && !waiting) return;
       if (
-        storedQueuedRun.accountWait &&
+        waiting &&
         (accountPlanner.current === null ||
           projection.thread.settledOverride === "settled" ||
           projection.runtimeRequests.some((request) => request.status === "pending"))
@@ -5414,24 +5417,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const planNewThreadSelection = Effect.fn("Orchestrator.planNewThreadSelection")(function* (
-    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
-    projectId: ProjectId,
-    modelSelection: ModelSelection,
-    accountMode: ThreadAccountMode | undefined,
-    accountChoice: ThreadAccountChoice | undefined,
-    launchInstanceId?: ProviderInstanceId,
+    command: Extract<
+      OrchestrationV2Command,
+      { type: "thread.create" | "thread.fork" | "delegated_task.request" }
+    >,
+    input: Omit<
+      Parameters<AccountTurnPlanner["Service"]["planThreadCreate"]>[0],
+      "isInstanceDisabled" | "person" | "projectId"
+    > & { projectId: ProjectId },
   ) {
     const planner = accountPlanner.current;
-    if (planner === null) {
-      return { modelSelection, ...(launchInstanceId === undefined ? {} : { launchInstanceId }) };
+    // Native imports resume a conversation stored in the named instance's home.
+    if (planner === null || (command.type === "thread.create" && command.importedNativeThread)) {
+      return { modelSelection: input.modelSelection, launchInstanceId: input.launchInstanceId };
     }
     const planned = yield* planner
       .planThreadCreate({
-        modelSelection,
-        accountMode,
-        accountChoice,
-        launchInstanceId,
-        isInstanceDisabled: yield* disabledInstancesFor(projectId),
+        ...input,
+        person:
+          command.createdBy === "user" &&
+          !(command.type === "thread.create" && command.initialMessage?.scheduledTaskId),
+        isInstanceDisabled: yield* disabledInstancesFor(input.projectId),
       })
       .pipe(
         Effect.mapError(
@@ -5443,7 +5449,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-    return planned;
+    return {
+      modelSelection: planned.modelSelection,
+      launchInstanceId: planned.launchInstanceId,
+      wait: planned.wait,
+      account: {
+        ...(planned.accountPool && { accountPool: planned.accountPool }),
+        ...(planned.accountChoice && accountChoiceFields(planned.accountChoice)),
+      },
+    };
   });
 
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
@@ -5488,17 +5502,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? inheritedThreadAccount(parent)
         : undefined;
     const account = yield* checkedAccountFields(command, command.modelSelection, now);
-    // A native import resumes a conversation stored in the named instance's home.
-    const planned =
-      command.importedNativeThread === undefined
-        ? yield* planNewThreadSelection(
-            command,
-            command.projectId,
-            command.modelSelection,
-            account.accountMode,
-            account.accountChoice,
-          )
-        : { modelSelection: command.modelSelection };
+    const planned = yield* planNewThreadSelection(command, {
+      projectId: command.projectId,
+      modelSelection: command.modelSelection,
+      accountMode: account.accountMode ?? inherited?.accountMode,
+      accountChoice: account.accountChoice ?? inherited?.accountChoice,
+      accountPool: account.accountPool,
+      poolId: command.poolId,
+      parentPoolId: inherited?.accountPool?.poolId,
+      crossing: command.crossing,
+      acceptedCrossings: account.acceptedCrossings,
+      cwd: command.worktreePath ?? undefined,
+    });
     const { modelSelection } = planned;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -5523,6 +5538,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
       ...inherited,
       ...account,
+      ...planned.account,
       ...(planned.launchInstanceId === undefined
         ? {}
         : { launchInstanceId: planned.launchInstanceId }),
@@ -5617,7 +5633,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
-    return modelSelection;
+    return planned;
   });
 
   const dispatchThreadVisit = Effect.fn("orchestrationV2.dispatch.threadVisit")(function* (
@@ -8140,12 +8156,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       })
       .pipe(mapDispatchError(command));
 
+    const planned = yield* planNewThreadSelection(command, {
+      projectId: targetThread.projectId,
+      modelSelection: targetThread.modelSelection,
+      accountMode: targetThread.accountMode,
+      accountChoice: targetThread.accountChoice,
+      parentPoolId: sourceProjection.thread.accountPool?.poolId,
+      launchInstanceId: targetThread.launchInstanceId,
+      cwd: targetThread.worktreePath ?? undefined,
+    });
     yield* emitEvent({
       type: "thread.created",
       threadId: command.targetThreadId,
-      providerInstanceId: targetThread.providerInstanceId,
+      providerInstanceId: planned.modelSelection.instanceId,
       occurredAt: now,
-      payload: targetThread,
+      payload: {
+        ...withModelSelection(targetThread, planned.modelSelection, planned),
+        ...planned.account,
+      },
     });
     if (madeGroup !== undefined) {
       yield* emitEvent({
@@ -9403,6 +9431,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
             );
     const decision = yield* planner.planTurnStart({
+      choiceMadeAt: yield* projectionStore
+        .getAccountChoiceTime(projection.thread)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: projection.thread.id, cause }),
+          ),
+        ),
       thread: { ...projection, turnItems: [...projection.turnItems, ...turnItems] },
       run,
       isInstanceDisabled: yield* disabledInstancesFor(projection.thread.projectId),
@@ -10622,7 +10657,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       deferred === undefined || command.restartContinuationOfRunId !== undefined
         ? undefined
         : projection.runs.find((run) => run.id === deferred.runId && run.status === "queued");
-    const waitingRun = projection.runs.find((run) => run.status === "queued" && run.accountWait);
+    const waitingRun =
+      command.usageLimitContinuationOfRunId === undefined
+        ? projection.runs.find((run) => run.status === "queued" && run.accountWait)
+        : undefined;
     const queueBehindRun =
       activeRun ?? worktreeMissingRun ?? steerFollowUpSource ?? deferredRun ?? waitingRun;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
@@ -10659,9 +10697,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : projection.thread.modelSelection;
     }
     // A queued run decides its account when it leaves the queue.
-    let accountWait: OrchestrationV2Run["accountWait"];
+    let accountWait = options?.initialAccountWait;
     let accountSwitch: Extract<TurnStartDecision, { readonly _tag: "move" }> | null = null;
-    if (!shouldQueue && startsOrQueuesRun) {
+    if (!shouldQueue && startsOrQueuesRun && !accountWait) {
       const runId = idAllocator.derive.run({
         threadId: command.threadId,
         ordinal: nextRunOrdinal(projection),
@@ -10910,7 +10948,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         existingItem.senderThreadId === command.senderThreadId
           ? existingItem.delegatedTaskPrompt
           : undefined;
-      let steerFollowUpQueuePosition: number | undefined;
+      let insertAt = command.usageLimitContinuationOfRunId === undefined ? undefined : 1;
       if (command.steerFollowUpAfterRunOrdinal !== undefined) {
         const afterRunOrdinal = command.steerFollowUpAfterRunOrdinal;
         const steerOrdinal = existingItem?.ordinal ?? -1;
@@ -10920,7 +10958,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             item.type === "user_message" && item.ordinal < steerOrdinal ? [item.messageId] : [],
           ),
         );
-        steerFollowUpQueuePosition =
+        insertAt =
           Math.max(
             0,
             ...projection.runs
@@ -10961,7 +10999,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition:
           queuedRunStop !== undefined
             ? 1
-            : (steerFollowUpQueuePosition ??
+            : (insertAt ??
               Math.max(
                 0,
                 ...projection.runs
@@ -11062,12 +11100,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: run,
       });
-      if (steerFollowUpQueuePosition !== undefined) {
+      if (insertAt !== undefined) {
         for (const queued of projection.runs) {
-          if (
-            queued.status !== "queued" ||
-            (queued.queuePosition ?? queued.ordinal) < steerFollowUpQueuePosition
-          )
+          if (queued.status !== "queued" || (queued.queuePosition ?? queued.ordinal) < insertAt)
             continue;
           yield* emitEvent({
             type: "run.updated",
@@ -12933,16 +12968,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "personRequired",
         });
       }
-      const { modelSelection, launchInstanceId } = yield* planNewThreadSelection(
-        command,
-        parentThread.projectId,
-        command.modelSelection,
-        undefined,
-        command.accountChoice,
-        command.modelSelection.instanceId === parentThread.providerInstanceId
-          ? parentThread.launchInstanceId
-          : undefined,
-      );
+      const planned = yield* planNewThreadSelection(command, {
+        projectId: parentThread.projectId,
+        modelSelection: command.modelSelection,
+        accountMode: undefined,
+        accountChoice: command.accountChoice,
+        parentPoolId: sameProvider ? parentThread.accountPool?.poolId : undefined,
+        launchInstanceId:
+          command.modelSelection.instanceId === parentThread.providerInstanceId
+            ? parentThread.launchInstanceId
+            : undefined,
+        cwd:
+          command.workspaceStrategy === undefined
+            ? (parentThread.worktreePath ?? undefined)
+            : undefined,
+      });
+      const { modelSelection, launchInstanceId } = planned;
       const targetAdapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -12988,6 +13029,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           creationSource: command.creationSource,
         }),
         ...(command.accountChoice && accountChoiceFields(command.accountChoice)),
+        ...planned.account,
         launchInstanceId,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
@@ -13115,7 +13157,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? { type: "start_immediately" }
             : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
       } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
-      yield* dispatchMessage(childMessageCommand, events, effects);
+      yield* dispatchMessage(childMessageCommand, events, effects, {
+        initialAccountWait: planned.wait,
+      });
       // Marked here, not through the command, which other senders also use.
       yield* Ref.update(events, (pending) =>
         pending.map((event): OrchestrationV2DomainEvent => {
@@ -20277,13 +20321,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let cancelledWait = false;
     switch (command.type) {
       case "thread.create": {
-        const modelSelection = yield* dispatchThreadCreate(command, events);
+        const { modelSelection, wait } = yield* dispatchThreadCreate(command, events);
         const initialMessage = threadCreateInitialMessage({ ...command, modelSelection });
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
             withoutGuestAttribution(initialMessage),
             events,
             effects,
+            { initialAccountWait: wait },
           );
         }
         break;
@@ -21114,12 +21159,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
-    // A restart continuation resumes the ended run, so it must not be overtaken by the queue.
+    // A continuation resumes the ended run, so it must not be overtaken by the queue.
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
     if (
       command.type === "message.dispatch" &&
       command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
       command.steerFollowUpOfRunId === undefined &&
       (command.dispatchMode.type === "start_immediately" ||
         command.dispatchMode.type === "queue_after_active" ||

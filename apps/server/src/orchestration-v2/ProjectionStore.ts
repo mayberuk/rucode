@@ -1103,6 +1103,9 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  readonly getAccountChoiceTime: (
+    thread: OrchestrationV2AppThread,
+  ) => Effect.Effect<DateTime.Utc | null, ProjectionStoreV2Error>;
   readonly getLimitRecoveryCandidates: (options: {
     readonly threadId?: ThreadId;
     readonly includePendingResumes?: boolean;
@@ -1112,6 +1115,7 @@ export interface ProjectionStoreV2Shape {
     readonly snooze: boolean;
     /** Also returns a failure from the last day that nothing waits on, so another account can take it. */
     readonly crossAccount?: boolean;
+    readonly includePoolRetries?: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
@@ -2636,14 +2640,21 @@ export function threadShellFromProjection(
     .sort(
       (a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal),
     )[0]?.accountWait;
+  const limited = usageLimitRunPresentedAsLatest(
+    runs,
+    projection.turnItems,
+    providerSession?.lastError ?? null,
+  );
   const latestRun =
-    (accountWait
-      ? null
-      : usageLimitRunPresentedAsLatest(
-          runs,
-          projection.turnItems,
-          providerSession?.lastError ?? null,
-        )) ?? latestUnheldRun(runs);
+    limited &&
+    !runs.some(
+      (run) =>
+        run.status === "queued" &&
+        run.accountWait &&
+        run.usageLimitContinuationOfRunId === limited.id,
+    )
+      ? limited
+      : latestUnheldRun(runs);
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)
@@ -7541,12 +7552,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ), 0)`;
     };
 
+    const getAccountChoiceTime = Effect.fn("ProjectionStore.getAccountChoiceTime")(
+      function* (thread: OrchestrationV2AppThread) {
+        if (thread.accountChoice?._tag !== "picked") return null;
+        // Thread touches change updatedAt. Only an accepted choice can renew a pick after removal.
+        const [choice] = yield* sql<{ accepted_at: string }>`
+          SELECT accepted_at FROM orchestration_command_receipts
+          WHERE aggregate_kind = 'thread' AND aggregate_id = ${thread.id}
+            AND status = 'accepted' AND command_type = 'thread.account-choice.set'
+          ORDER BY result_sequence DESC LIMIT 1
+        `;
+        return choice ? DateTime.makeUnsafe(choice.accepted_at) : thread.createdAt;
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         // Ends with refusedContinuationRetryAt's last backoff step.
         const waitsOnLimit = sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))`;
         const crossAccountRetry = sql`(
-          ${booleanInt(options.crossAccount === true)}
+          (${booleanInt(options.crossAccount === true)} OR
+            (${booleanInt(options.includePoolRetries === true)} AND json_extract(t.payload_json, '$.accountPool') IS NOT NULL))
           AND julianday(COALESCE(r.completed_at, r.requested_at)) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
         )`;
         const rows = yield* sql<{
@@ -13441,6 +13468,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 candidate.ordinal DESC, candidate.run_id DESC
               LIMIT 1
             ) AND blocked.status = 'failed'
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs waiting
+                WHERE waiting.thread_id = t.thread_id AND waiting.status = 'queued'
+                  AND json_extract(waiting.payload_json, '$.accountWait') IS NOT NULL
+                  AND json_extract(waiting.payload_json, '$.usageLimitContinuationOfRunId') = blocked.run_id
+              )
             WHERE t.deleted_at IS NULL${
               listedOnly
                 ? sql` AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
@@ -14130,11 +14163,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
         let latestRunQuietWake = row.latest_run_quiet_wake === 1;
         let latestRunQuiet = yield* quietRunFromToolsJson(row.latest_run_quiet_tools_json);
-        if (
-          row.account_wait_json === null &&
-          row.blocking_run_id !== null &&
-          row.blocking_failure_payload_json !== null
-        ) {
+        if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
           const blockingFailure = yield* decodeTurnItemPayload(
             row.blocking_failure_payload_json,
           ).pipe(Effect.orElseSucceed(() => null));
@@ -15257,6 +15286,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRuntimeRequest: readOnReader(getRuntimeRequest),
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
+      getAccountChoiceTime: readOnReader(getAccountChoiceTime),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
