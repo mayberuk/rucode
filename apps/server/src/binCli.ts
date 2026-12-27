@@ -255,7 +255,7 @@ function makeSubcommandEntries(
     },
     {
       name: "note",
-      description: "Save, close, and list RuCode Notes on the running server.",
+      description: "Save, read, change and close RuCode Notes, here or on a linked machine.",
       load: () => import("./cli/note.ts").then((m) => m.noteCliCommand),
     },
     {

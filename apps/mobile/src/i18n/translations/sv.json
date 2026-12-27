@@ -3332,6 +3332,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "one": ["Försökte kommentera ", ["count"], " ärende"], "other": ["Försökte kommentera ", ["count"], " ärenden"] }]],
   "fe624e918c303c7f": [["count", "plural", { "one": ["Ändrade status för ", ["count"], " ärende"], "other": ["Ändrade status för ", ["count"], " ärenden"] }]],
   "fe82450b252e9336": [["count", "plural", { "one": ["Försökte ändra status för ", ["count"], " ärende"], "other": ["Försökte ändra status för ", ["count"], " ärenden"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "one": ["Redigerade ", ["count"], " anteckning"], "other": ["Redigerade ", ["count"], " anteckningar"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "one": ["Försökte redigera ", ["count"], " anteckning"], "other": ["Försökte redigera ", ["count"], " anteckningar"] }]],
   "20f346f2c784002c": [["count", "plural", { "one": ["Länkade ", ["count"], " ärende"], "other": ["Länkade ", ["count"], " ärenden"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "one": ["Försökte länka ", ["count"], " ärende"], "other": ["Försökte länka ", ["count"], " ärenden"] }]],
   "7422c8df2867398d": [["count", "plural", { "one": ["Tog bort länken till ", ["count"], " ärende"], "other": ["Tog bort länkarna till ", ["count"], " ärenden"] }]],

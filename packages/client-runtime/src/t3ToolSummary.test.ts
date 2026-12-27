@@ -1,3 +1,4 @@
+import { resolveT3McpSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
 import { describe, expect, it } from "vite-plus/test";
 
 import { summarizeT3ToolCalls, type T3ToolSummaryCall } from "./t3ToolSummary.ts";
@@ -27,6 +28,15 @@ describe("summarizeT3ToolCalls", () => {
       label: "Tried to send 1 message to 1 thread",
       failedCount: 1,
     });
+  });
+
+  it("counts edited notes as notes, not issue state changes", () => {
+    const action = resolveT3McpSummaryAction("mcp__t3-code__edit_note", {})!;
+    const edit = completed({ key: "NOTE-1" }, { key: "NOTE-1" });
+    expect(summarizeT3ToolCalls(action, [edit, edit]).label).toBe("Edited 2 notes");
+    expect(summarizeT3ToolCalls(action, [{ ...edit, outcome: "failed" }]).label).toBe(
+      "Tried to edit 1 note",
+    );
   });
 
   it("does not confuse a child's failure or wait timeout with failure of the orchestration call", () => {

@@ -153,6 +153,7 @@ import {
 import { type NoteChipRef, noteChipRefsEqual } from "../../lib/noteContext";
 import {
   fetchNoteSnapshot,
+  fetchNoteText,
   linkNoteToThread,
   NOTE_SNAPSHOT_DEADLINE_MS,
   readNoteLinkMetadata,
@@ -1610,6 +1611,8 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         draftAttachmentCount: composerAttachmentsSnapshot.length,
         fetchSnapshot: fetchNoteSnapshot,
+        fetchText: fetchNoteText,
+        machineLabel: (id) => readEnvironmentPresentation(id)?.entry.target.label ?? id,
         deadline: AbortSignal.timeout(NOTE_SNAPSHOT_DEADLINE_MS),
       }).finally(() => {
         sendInFlightRef.current = false;
@@ -2269,6 +2272,7 @@ export function useComposerSend(input: ComposerSendInput) {
         if (sentNotes.length > 0) {
           void linkSentNotes({
             notes: sentNotes,
+            environmentId,
             threadId: threadIdForSend,
             projectId: activeProject.id,
             readLinkMetadata: readNoteLinkMetadata,

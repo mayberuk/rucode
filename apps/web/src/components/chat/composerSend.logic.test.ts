@@ -203,6 +203,15 @@ function snapshotFiles(prefix: string, count: number): IssueSnapshotResult["atta
 
 const neverExpires = () => new AbortController().signal;
 
+const sameMachineOnly = {
+  fetchText: async (note: NoteChipRef): Promise<never> => {
+    throw new Error(`${note.key} is on the thread's machine`);
+  },
+  machineLabel: (environmentId: EnvironmentId): never => {
+    throw new Error(`${environmentId} needs no label`);
+  },
+};
+
 const payloadText = (preparation: NoteSendPreparation, index = 0) =>
   preparation.status === "ready"
     ? (preparation.notes[index]!.records.note.payload as { text: string; title: string })
@@ -235,6 +244,7 @@ describe("note chips at send", () => {
         notes: referencedNoteContexts(draft),
         environmentId: local,
         draftAttachmentCount: 0,
+        ...sameMachineOnly,
         fetchSnapshot: async (note) => {
           fetched.push(note);
           return noteSnapshot({ title: "Renamed since", body: "edited after the chip was added" });
@@ -275,6 +285,7 @@ describe("note chips at send", () => {
         notes: referencedNoteContexts(draft),
         environmentId: local,
         draftAttachmentCount: 0,
+        ...sameMachineOnly,
         fetchSnapshot: async (note) => {
           fetched.push(note.key);
           return noteSnapshot({ title: note.title });
@@ -304,6 +315,7 @@ describe("note chips at send", () => {
         notes: referencedNoteContexts(before!),
         environmentId: local,
         draftAttachmentCount: 0,
+        ...sameMachineOnly,
         fetchSnapshot: async (note) => {
           fetched.push(note.key);
           if (note.key === beta.key) throw missing;
@@ -322,24 +334,138 @@ describe("note chips at send", () => {
     }
   });
 
-  it("refuses a note on another machine before reading any note", async () => {
-    const elsewhere = noteRef("2026-12-01-dddddddd", "Elsewhere", remote);
-    let fetches = 0;
+  const elsewhere = noteRef("2026-12-01-dddddddd", "Elsewhere", remote);
+  const textRead = {
+    title: "Elsewhere now",
+    state: { category: "open" as const, name: "Open" },
+    repository: null,
+    body: "as it is at send time",
+    fileNames: ["photo.png", "trace.log"],
+  };
+
+  it("sends a note on another machine as text, leaving its files and naming them", async () => {
+    const read: string[] = [];
     const preparation = await prepareNoteSend({
       notes: [alpha, elsewhere],
       environmentId: local,
       draftAttachmentCount: 0,
-      fetchSnapshot: async () => {
-        fetches += 1;
-        return noteSnapshot();
+      fetchSnapshot: async (note) => {
+        read.push(`snapshot ${note.key}`);
+        return noteSnapshot({ attachments: snapshotFiles("here", 1) });
       },
+      fetchText: async (note) => {
+        read.push(`text ${note.key}`);
+        return textRead;
+      },
+      machineLabel: (id) => (id === remote ? "Devbox" : "wrong machine"),
       deadline: neverExpires(),
     });
-    expect(preparation).toEqual({ status: "elsewhere", note: elsewhere });
-    expect(fetches).toBe(0);
-    if (preparation.status !== "elsewhere") throw new Error(preparation.status);
-    expect(noteSendFailureCopy(preparation).description).toContain("Elsewhere");
+    if (preparation.status !== "ready") throw new Error(preparation.status);
+    expect(read).toEqual([`snapshot ${alpha.key}`, `text ${elsewhere.key}`]);
+    expect(preparation.attachments.map((file) => file.id)).toEqual(["here-0"]);
+    expect(preparation.notes[1]!.records.files).toEqual([]);
+    expect(preparation.notes[1]!.records.note.payload).toMatchObject({
+      text: "as it is at send time",
+      title: "Elsewhere now",
+      machine: "Devbox",
+      environmentId: remote,
+    });
+    expect(preparation.notes[0]!.records.note.payload).not.toHaveProperty("machine");
+    expect(preparation.skippedFiles).toEqual([
+      { note: elsewhere, file: { name: "photo.png", reason: "other-machine" } },
+      { note: elsewhere, file: { name: "trace.log", reason: "other-machine" } },
+    ]);
+    expect(skippedNoteFilesCopy(preparation.skippedFiles).description).toBe(
+      "photo.png: it is on another machine; trace.log: it is on another machine",
+    );
   });
+
+  it.each(["failed", "timed-out"] as const)(
+    "does not send when another machine's note read ends %s",
+    async (status) => {
+      const deadline = new AbortController();
+      const failure = new Error("gone");
+      const preparation = await prepareNoteSend({
+        notes: [elsewhere],
+        environmentId: local,
+        draftAttachmentCount: 0,
+        fetchSnapshot: async () => {
+          throw new Error("a note elsewhere is never snapshotted");
+        },
+        fetchText: () => {
+          if (status === "failed") return Promise.reject(failure);
+          queueMicrotask(() => deadline.abort());
+          return new Promise(() => {});
+        },
+        machineLabel: () => "Devbox",
+        deadline: deadline.signal,
+      });
+      expect(preparation).toEqual(
+        status === "failed"
+          ? { status, note: elsewhere, error: failure }
+          : { status, note: elsewhere },
+      );
+    },
+  );
+
+  it("does not silently drop files of another machine's note that could not be listed", async () => {
+    const preparation = await prepareNoteSend({
+      notes: [elsewhere],
+      environmentId: local,
+      draftAttachmentCount: 0,
+      fetchSnapshot: async () => {
+        throw new Error("a note elsewhere is never snapshotted");
+      },
+      machineLabel: () => "Devbox",
+      fetchText: async () => ({ ...textRead, fileNames: null }),
+      deadline: neverExpires(),
+    });
+    if (preparation.status !== "ready") throw new Error(preparation.status);
+    expect(preparation.skippedFiles).toEqual([
+      { note: elsewhere, file: { name: "Elsewhere now", reason: "unlisted" } },
+    ]);
+    expect(skippedNoteFilesCopy(preparation.skippedFiles)).toEqual({
+      title: "Some note files may not be attached",
+      description: "Elsewhere now: its files couldn't be listed",
+    });
+  });
+
+  it.each(["failed", "timed-out"] as const)(
+    "keeps the draft and its chip when another machine's note read ends %s",
+    async (status) => {
+      const target = scopeThreadRef(local, ThreadId.make(`note-elsewhere-${status}`));
+      const store = useComposerDraftStore.getState();
+      try {
+        store.setPrompt(target, "Look at");
+        addComposerDraftNoteContexts(target, [elsewhere]);
+        const before = store.getComposerDraft(target)!;
+        const deadline = new AbortController();
+        const preparation = await prepareNoteSend({
+          notes: referencedNoteContexts(before),
+          environmentId: local,
+          draftAttachmentCount: 0,
+          fetchSnapshot: async () => {
+            throw new Error("a note elsewhere is never snapshotted");
+          },
+          machineLabel: () => "Devbox",
+          fetchText: () => {
+            if (status === "failed") return Promise.reject(new Error("gone"));
+            queueMicrotask(() => deadline.abort());
+            return new Promise(() => {});
+          },
+          deadline: deadline.signal,
+        });
+        expect(preparation).toMatchObject({ status, note: elsewhere });
+        const after = useComposerDraftStore.getState().getComposerDraft(target);
+        expect(after).toBe(before);
+        expect(after?.noteContexts).toEqual([elsewhere]);
+        if (preparation.status === "ready") throw new Error(preparation.status);
+        expect(noteSendFailureCopy(preparation).title).toContain("Elsewhere");
+      } finally {
+        store.clearComposerContent(target);
+      }
+    },
+  );
 
   it("treats a read still unanswered at the deadline as failed and reads nothing after it", async () => {
     const deadline = new AbortController();
@@ -349,6 +475,7 @@ describe("note chips at send", () => {
       notes: [alpha, beta],
       environmentId: local,
       draftAttachmentCount: 0,
+      ...sameMachineOnly,
       fetchSnapshot: (note, signal) => {
         fetched.push(note.key);
         signals.push(signal);
@@ -372,6 +499,7 @@ describe("note chips at send", () => {
       notes: [alpha],
       environmentId: local,
       draftAttachmentCount: 0,
+      ...sameMachineOnly,
       fetchSnapshot: async () => {
         deadline.abort();
         throw new Error("interrupted");
@@ -391,6 +519,7 @@ describe("note chips at send", () => {
         notes: [alpha],
         environmentId: local,
         draftAttachmentCount: draftFiles,
+        ...sameMachineOnly,
         fetchSnapshot: async () => noteSnapshot({ attachments: snapshotFiles("pending", 2) }),
         deadline: neverExpires(),
       });
@@ -409,6 +538,7 @@ describe("note chips at send", () => {
       notes: [alpha],
       environmentId: local,
       draftAttachmentCount: 0,
+      ...sameMachineOnly,
       fetchSnapshot: async () =>
         noteSnapshot({
           attachments: [
@@ -443,6 +573,7 @@ describe("note chips at send", () => {
       notes: [alpha, beta],
       environmentId: local,
       draftAttachmentCount: 0,
+      ...sameMachineOnly,
       fetchSnapshot: async (note) =>
         note === alpha
           ? noteSnapshot({ attachments: snapshotFiles("kept", 1), skipped })
@@ -467,6 +598,7 @@ describe("note chips at send", () => {
       notes: [alpha],
       environmentId: local,
       draftAttachmentCount: 0,
+      ...sameMachineOnly,
       fetchSnapshot: async () => noteSnapshot({ attachments: snapshotFiles("kept", 1) }),
       deadline: neverExpires(),
     });
@@ -510,8 +642,16 @@ describe("linkSentNotes", () => {
     const threadId = ThreadId.make("sent-thread");
     const projectId = ProjectId.make("thread-project");
     const linked: unknown[] = [];
+    const elsewhere = noteRef("2026-12-01-dddddddd", "Elsewhere", remote);
     const unlinked = await linkSentNotes({
-      notes: [sent(alpha, "Alpha now"), sent(beta, "Beta now"), sent(gamma, "Gamma now")],
+      environmentId: local,
+      // The other machine's note is skipped: not linked, and not reported as failed to link.
+      notes: [
+        sent(alpha, "Alpha now"),
+        sent(beta, "Beta now"),
+        sent(gamma, "Gamma now"),
+        sent(elsewhere, "Elsewhere now"),
+      ],
       threadId,
       projectId,
       readLinkMetadata: async (note) => {

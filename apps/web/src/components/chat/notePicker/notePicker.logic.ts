@@ -30,22 +30,15 @@ export function notePickerSections<Row extends IssueListEntry>(
   return sections;
 }
 
-export function togglePickerNote(selection: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  const next = new Set(selection);
-  if (!next.delete(id)) next.add(id);
+/** Keeps the note itself, so one whose machine drops out of the list is still the one attached. */
+export function togglePickerNote(
+  selection: ReadonlyMap<string, NoteChipRef>,
+  id: string,
+  note: NoteChipRef,
+): ReadonlyMap<string, NoteChipRef> {
+  const next = new Map(selection);
+  if (!next.delete(id)) next.set(id, note);
   return next;
-}
-
-export function orderedPickerNotes(
-  selection: ReadonlySet<string>,
-  available: ReadonlyMap<string, NoteChipRef>,
-): ReadonlyArray<NoteChipRef> {
-  const notes: NoteChipRef[] = [];
-  for (const id of selection) {
-    const note = available.get(id);
-    if (note !== undefined) notes.push(note);
-  }
-  return notes;
 }
 
 export function notePickerAttachCount(

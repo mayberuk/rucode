@@ -4,6 +4,7 @@ import { use, type ReactElement } from "react";
 
 import type { SentNote } from "~/lib/noteContext";
 import { useQuietThreadShell } from "~/state/entities";
+import { useEnvironment } from "~/state/environments";
 import { noteLinkOptions, type NoteLinkTarget } from "../../notes/notesSearch.logic";
 import { Button } from "../../ui/button";
 import { TimelineRowCtx } from "../timelineRowContext";
@@ -20,16 +21,18 @@ export function OpenNoteAction({ target }: { target: NoteLinkTarget }): ReactEle
 export function OpenSentNoteAction({
   note,
 }: {
-  note: Pick<SentNote, "host" | "scope" | "key">;
+  note: Pick<SentNote, "host" | "scope" | "key" | "environmentId" | "projectId">;
 }): ReactElement | null {
   const { threadRef } = use(TimelineRowCtx);
   const shell = useQuietThreadShell(threadRef);
+  const noteEnvironment = useEnvironment(note.environmentId ?? null);
   if (threadRef === null) return null;
 
   const target = sentNoteLinkTarget({
     environmentId: threadRef.environmentId,
     note,
     links: shell?.issues ?? [],
+    knowsNoteEnvironment: noteEnvironment !== null,
   });
   return target ? <OpenNoteAction target={target} /> : null;
 }

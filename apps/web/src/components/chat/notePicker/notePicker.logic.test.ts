@@ -8,12 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { NoteChipRef } from "~/lib/noteContext";
 
-import {
-  notePickerAttachCount,
-  notePickerSections,
-  orderedPickerNotes,
-  togglePickerNote,
-} from "./notePicker.logic";
+import { notePickerAttachCount, notePickerSections, togglePickerNote } from "./notePicker.logic";
 
 const now = new Date("2026-06-12T19:00:00.000Z");
 const options = { now, timeZone: "UTC", query: "" };
@@ -186,38 +181,29 @@ const onboardingRef: NoteChipRef = {
   key: "onboarding",
   title: "Sketch the onboarding copy",
 };
-const available = new Map([
-  ["checklist", checklistRef],
-  ["onboarding", onboardingRef],
-]);
-
 describe("picker selection", () => {
-  it("adds by id and resolves in the order selected even when the list has a different order", () => {
-    const initial = new Set<string>();
-    const first = togglePickerNote(initial, "onboarding");
-    const second = togglePickerNote(first, "checklist");
+  it("adds and resolves in the order selected", () => {
+    const initial = new Map<string, NoteChipRef>();
+    const first = togglePickerNote(initial, "onboarding", onboardingRef);
+    const second = togglePickerNote(first, "checklist", checklistRef);
 
     expect([...initial]).toEqual([]);
-    expect([...first]).toEqual(["onboarding"]);
-    expect(orderedPickerNotes(second, available)).toEqual([onboardingRef, checklistRef]);
+    expect([...first.values()]).toEqual([onboardingRef]);
+    expect([...second.values()]).toEqual([onboardingRef, checklistRef]);
   });
 
   it("removes a second toggle and appends a reselected item at the end", () => {
-    const selected = new Set(["onboarding", "checklist"]);
-    const removed = togglePickerNote(selected, "onboarding");
+    const selected = new Map([
+      ["onboarding", onboardingRef],
+      ["checklist", checklistRef],
+    ]);
+    const removed = togglePickerNote(selected, "onboarding", onboardingRef);
 
-    expect(orderedPickerNotes(removed, available)).toEqual([checklistRef]);
-    expect(orderedPickerNotes(togglePickerNote(removed, "onboarding"), available)).toEqual([
+    expect([...removed.values()]).toEqual([checklistRef]);
+    expect([...togglePickerNote(removed, "onboarding", onboardingRef).values()]).toEqual([
       checklistRef,
       onboardingRef,
     ]);
-  });
-
-  it("skips selected ids that have disappeared and resolves the current note refs", () => {
-    const renamed = { ...checklistRef, title: "Tighten the checklist" };
-    expect(
-      orderedPickerNotes(new Set(["gone", "checklist"]), new Map([["checklist", renamed]])),
-    ).toEqual([renamed]);
   });
 
   it.each([

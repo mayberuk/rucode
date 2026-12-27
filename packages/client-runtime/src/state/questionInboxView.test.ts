@@ -160,6 +160,8 @@ describe("combineQuestionInboxes", () => {
       ],
       notCounted: { coordinator: 5, agents: 10 },
       olderTotal: 8,
+      questionTotal: 3,
+      unreadable: 0,
       lastRefusal: { detail: "newer", at: "2026-12-26T11:00:00.000Z", environmentId: home },
       needsYou: 3,
       readyCount: 2,
@@ -233,6 +235,16 @@ describe("combineQuestionInboxes", () => {
 
     expect(combined.needsYou).toBe(204);
     expect(combined.questions).toHaveLength(2);
+  });
+
+  it("adds up each environment's total and unreadable, none from one that does not say", () => {
+    const combined = combineQuestionInboxes([
+      { environmentId: home, state: state({ questionTotal: 205, unreadable: 2 }) },
+      { environmentId: work, state: state({ questionTotal: 1 }) },
+    ]);
+
+    expect(combined.questionTotal).toBe(206);
+    expect(combined.unreadable).toBe(2);
   });
 
   it("counts no done entry, and leaves out what an older server lists as finished overnight", () => {

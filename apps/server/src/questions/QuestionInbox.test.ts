@@ -505,6 +505,7 @@ it.effect(
           },
         ],
         questionTotal: 6,
+        unreadable: 1,
         parked: [],
         later: [],
         notCounted: { coordinator: 1, agents: 1 },
@@ -703,6 +704,37 @@ it.effect("sends 200 of 700 open questions, the newest, and the true number", ()
     expect(state.questions).toHaveLength(200);
     expect(state.questions[0]?.id).toBe("000000000699-1");
     expect(state.questions.at(-1)?.id).toBe("000000000500-1");
+  }),
+);
+
+it.effect("says how many open questions of the person's it cannot read", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [
+        question(Q1),
+        { id: Q2, for: "person" },
+        { for: "a new kind" },
+        { id: "333333333333-3", for: "coordinator" },
+        { id: "444444444444-4", for: "agent" },
+      ],
+    });
+    const state = yield* h.inbox.state;
+    expect(idsOf(state)).toEqual([Q1]);
+    expect(state.unreadable).toBe(2);
+    expect(state.questionTotal).toBe(1);
+
+    yield* h.list(question(Q1));
+    expect(yield* h.reread).not.toHaveProperty("unreadable");
+  }),
+);
+
+it.effect("stops counting the unreadable once the last good read is too old", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1), { id: Q2, for: "person" }] });
+    expect((yield* h.inbox.state).unreadable).toBe(1);
+    yield* h.uninstall;
+    yield* TestClock.setTime(startMs + 30 * MINUTE);
+    expect(yield* h.reread).not.toHaveProperty("unreadable");
   }),
 );
 

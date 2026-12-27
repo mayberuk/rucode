@@ -117,6 +117,9 @@ const ListedQuestion = Schema.Struct({
 const decodeList = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
 const decodeListed = Schema.decodeUnknownOption(ListedQuestion);
 const decodeId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+const decodeForOthers = Schema.decodeUnknownOption(
+  Schema.Struct({ for: Schema.Literals(["coordinator", "agent"]) }),
+);
 
 const messageLink = (link: string) => {
   const [threadId, messageId, ...rest] = link.split("/");
@@ -169,7 +172,11 @@ const toQuestion = (listed: typeof ListedQuestion.Type): DpQuestion => ({
 interface ListRead {
   readonly questions: ReadonlyArray<DpQuestion>;
   /** Open in dp, though this server cannot read them. `after` counts the `questions` dp listed first. */
-  readonly skipped: ReadonlyArray<{ readonly id: string | null; readonly after: number }>;
+  readonly skipped: ReadonlyArray<{
+    readonly id: string | null;
+    readonly after: number;
+    readonly forOthers?: true;
+  }>;
 }
 
 /** Decodes record by record, so one odd record never hides the others. */
@@ -185,7 +192,8 @@ function decodeQuestionList(stdout: string): DpJsonRead<ListRead> {
     if (Option.isSome(listed)) questions.push(toQuestion(listed.value));
     else {
       const id = Option.getOrNull(decodeId(record))?.id ?? null;
-      skipped.push({ id, after: questions.length });
+      const others = Option.isSome(decodeForOthers(record)) ? { forOthers: true as const } : {};
+      skipped.push({ id, after: questions.length, ...others });
     }
   }
   return { kind: "ok", value: { questions, skipped } };
