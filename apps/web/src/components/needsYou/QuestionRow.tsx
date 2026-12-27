@@ -87,6 +87,7 @@ export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: str
   return (
     <Receipt
       title={splitQuestion(question.question).headline}
+      dropped={optionKey === null}
       action={
         thread ? (
           <InlineButton

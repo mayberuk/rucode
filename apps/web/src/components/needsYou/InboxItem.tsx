@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MinusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -27,15 +27,24 @@ export function RowMeta({ urgent = false, children }: { urgent?: boolean; childr
 export function Receipt(props: {
   title: string;
   saving?: boolean;
+  /** Put away without an answer. */
+  dropped?: boolean;
   problem?: string | null;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className={cn(ROW_CLASS, "items-center")}>
-      <span className="flex size-4 shrink-0 text-success">
+      <span
+        className={cn(
+          "flex size-4 shrink-0",
+          props.dropped ? "text-muted-foreground" : "text-success",
+        )}
+      >
         {props.saving ? (
           <Spinner className="size-4" />
+        ) : props.dropped ? (
+          <MinusIcon aria-hidden className="size-4" />
         ) : (
           <CheckIcon aria-hidden className="size-4" />
         )}

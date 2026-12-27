@@ -280,6 +280,21 @@ describe("answering", () => {
     await expect.element(button("Open chat")).toBeVisible();
   });
 
+  it("opens the question the person left for its chat, even when a newer one is on top", async () => {
+    const oneChat = { threads: [{ threadId: WORK, title: "Fix retries" }], threadCount: 1 };
+    const [q1, q2] = [question("q1"), question("q2", oneChat)];
+    await using app = await openPage(inbox({ questions: [q1, q2] }));
+    await userEvent.click(row("Should we merge q2?"));
+    await userEvent.click(button("Open chat “Fix retries”"));
+    await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
+    await app.push(inbox({ questions: [question("q3", { raisedAt: fromNow(-MINUTE) }), q1, q2] }));
+
+    app.router.history.back();
+
+    await expect.element(row("Should we merge q2?")).toHaveAttribute("aria-expanded", "true");
+    await expect.element(row("Should we merge q3?")).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("says once what happens without an answer, and where to say more to a coordinator", async () => {
     await using _app = await openPage(
       inbox({
@@ -831,11 +846,11 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(text("Installed on devbox and server: dispatch 2.1")).toBeVisible();
+    await expect.element(text("dispatch 2.1 is installed on devbox and server.")).toBeVisible();
     await expect
-      .element(text("Should be on laptop: dispatch 2.1. Nobody has checked."))
+      .element(text("dispatch 2.1 should be on laptop, but nobody has checked."))
       .toBeVisible();
-    await expect.element(text("Should be on laptop: gitty. Nobody has checked.")).toBeVisible();
+    await expect.element(text("gitty should be on laptop, but nobody has checked.")).toBeVisible();
   });
 
   it("names the pull requests it could not check", async () => {

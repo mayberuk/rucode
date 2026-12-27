@@ -52,6 +52,8 @@ export function ReadyRow(props: {
   const { environmentId, threadId } = item;
   const gt = useGT();
   const list = new Intl.ListFormat(useLocale(), { type: "conjunction" });
+  const copies = installs(item.installedOn);
+  const alike = new Set(copies.map(({ copy }) => copy)).size === 1;
   const navigate = useNavigate();
   const openLink = useOpenLink(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
@@ -146,15 +148,19 @@ export function ReadyRow(props: {
             {item.how}
           </p>
         ) : null}
-        {item.installedOn.length > 0 ? (
+        {copies.length > 0 ? (
           <ul className="space-y-1 text-muted-foreground text-xs">
-            {installs(item.installedOn).map(({ copy, checked, places }) => {
+            {copies.map(({ copy, checked, places }) => {
               const where = list.format(places);
               return (
                 <li key={`${checked}:${copy}`} className="wrap-anywhere">
-                  {checked
-                    ? gt`Installed on ${{ where }}: ${{ copy }}`
-                    : gt`Should be on ${{ where }}: ${{ copy }}. Nobody has checked.`}
+                  {alike
+                    ? checked
+                      ? gt`Installed on ${{ where }}.`
+                      : gt`It should be on ${{ where }}, but nobody has checked.`
+                    : checked
+                      ? gt`${{ copy }} is installed on ${{ where }}.`
+                      : gt`${{ copy }} should be on ${{ where }}, but nobody has checked.`}
                 </li>
               );
             })}

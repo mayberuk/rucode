@@ -1,9 +1,11 @@
+import { useAtom } from "@effect/atom-react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { olderAfterRead, soonestFirst } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { plural, part, useGT } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { PageEmptyState } from "~/components/PageEmptyState";
@@ -38,6 +40,16 @@ const questionKey = (question: InboxQuestion) => `${question.environmentId}:${qu
 /** One thread can have several older entries. */
 const readyKey = (item: InboxReadyItem) =>
   `${item.environmentId}:${item.threadId}:${item.reportedAt}`;
+
+const lastOpenAtoms = {
+  questions: Atom.make<string | null>(null).pipe(Atom.keepAlive),
+  ready: Atom.make<string | null>(null).pipe(Atom.keepAlive),
+};
+
+/** What was open when the person left the list, so that it is open when they are back from a chat. */
+function useLastOpen(list: keyof typeof lastOpenAtoms) {
+  return useAtom(lastOpenAtoms[list]);
+}
 
 /** The key of the one open item, and what a row needs to open or close itself. */
 interface Opener {
@@ -377,8 +389,13 @@ function ReadyView() {
   const overnight = view.ready.filter((item) => item.source === "night");
   const ready = reports.filter((item) => item.doneAt === null);
   const shown = reports.filter((item) => item.doneAt === null || readyKey(item) === marked);
-  const [first] = ready;
+  const [lastOpen, setLastOpen] = useLastOpen("ready");
+  const first = ready.find((item) => readyKey(item) === lastOpen) ?? ready[0];
   const openKey = chosen === undefined ? first && readyKey(first) : chosen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps what is open for after this page is gone
+  useEffect(() => {
+    if (openKey !== undefined) setLastOpen(openKey);
+  }, [openKey, setLastOpen]);
   const opener: Opener = {
     isOpen: (key) => key === openKey,
     openedByItself: () => false,
@@ -456,9 +473,14 @@ function QuestionsView() {
   const unanswered = questions.filter(
     ({ pending, progress }) => pending === null && progress?.status !== "recording",
   );
-  const [first] = unanswered;
+  const [lastOpen, setLastOpen] = useLastOpen("questions");
+  const first = unanswered.find((question) => questionKey(question) === lastOpen) ?? unanswered[0];
   // Kept from here on, so that a question that arrives never opens under the person's hand.
   if (chosen === undefined && first !== undefined) setChosen(questionKey(first));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps what is open for after this page is gone
+  useEffect(() => {
+    if (chosen !== undefined) setLastOpen(chosen);
+  }, [chosen, setLastOpen]);
   const [advancedTo, setAdvancedTo] = useState<string | null>(null);
   const opener: Opener = {
     isOpen: (key) => key === chosen,
