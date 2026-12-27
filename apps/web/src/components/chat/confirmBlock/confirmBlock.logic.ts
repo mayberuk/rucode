@@ -1,7 +1,9 @@
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+import {
+  QUESTION_TEXT_MAX_CHARS,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
+  type RunId,
 } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 
@@ -551,7 +553,7 @@ export function questionsStillWait(
     readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>;
   },
 ): boolean {
-  const waiting = (thread.openQuestions ?? []).filter(({ text }) => replyText.includes(text));
+  const waiting = (thread.openQuestions ?? []).filter(({ text }) => replyAsks(replyText, text));
   const answer = laterItems.findLast((item) => {
     if (item.type !== "user_message") return false;
     if (item.createdBy !== "user" || item.scheduledTaskId !== undefined) return false;
@@ -562,4 +564,31 @@ export function questionsStillWait(
     return waiting.some(({ runId }) => runId !== undefined && runId === answer.runId);
   }
   return waiting.length > 0 || !thread.dismissedQuestionKeys?.length;
+}
+
+/** The server records a question without its bold markers. */
+export const replyAsks = (replyText: string, recorded: string) =>
+  replyText.replaceAll("**", "").includes(recorded);
+
+const askedText = (text: string) =>
+  text.replaceAll("**", "").trim().replace(PICK_ANY_PREFIX, "").trim();
+
+/**
+ * Whether the server recorded every one of the reply's questions and then closed it, such as on a
+ * coordinator's card. A question that is only missing from the open ones may not be recorded yet.
+ */
+export function questionsEndedElsewhere(
+  questions: ReadonlyArray<ConfirmQuestion>,
+  runId: RunId | null,
+  closedQuestions: OrchestrationV2AppThread["closedQuestions"] = [],
+): boolean {
+  const closed = closedQuestions.filter((question) => question.runId === runId);
+  return questions.every((question) => {
+    const asked = askedText(question.text);
+    return closed.some(({ text }) =>
+      text.length < QUESTION_TEXT_MAX_CHARS
+        ? askedText(text) === asked
+        : asked.startsWith(askedText(text)),
+    );
+  });
 }

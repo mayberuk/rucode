@@ -14,7 +14,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { presentThreadShell, type PendingSubagentRequest } from "../models.ts";
 import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
 import { resolveThreadListRowStatus } from "../threadStatus.ts";
-import { resolveThreadAsk, resolveWaitingAsk, type ThreadAsk } from "./attention.ts";
+import {
+  askBesidesListed,
+  resolveThreadAsk,
+  resolveWaitingAsk,
+  type ThreadAsk,
+} from "./attention.ts";
 import type { SidebarThreadStatus } from "./status.ts";
 
 const environmentId = EnvironmentId.make("environment-a");
@@ -326,5 +331,119 @@ describe("resolveThreadAsk", () => {
         askOf({ ...overseen, pendingRuntimeRequest: request("request-1", "command", "10:00") }),
       ).toEqual({ kind: "approval", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" });
     });
+  });
+});
+
+describe("askBesidesListed", () => {
+  const listedQuestion = (text: string) => ({ source: "question" as const, question: text });
+  const card = { source: "call" as const, question: "Publish the release?" };
+  const long = "Move the old records first ".repeat(12).trim();
+  const cards = {
+    pendingRuntimeRequest: {
+      ...request("question:call-a:1", "user_input", "09:00"),
+      callCardsOnly: true,
+    },
+    openQuestions: [question("call-a", "Publish the release?", "09:00")],
+    openQuestionCount: 5,
+  } satisfies Partial<OrchestrationV2ThreadShell>;
+
+  it.each<
+    [
+      string,
+      Partial<OrchestrationV2ThreadShell>,
+      SidebarThreadStatus,
+      Parameters<typeof askBesidesListed>[2],
+      string | null | "all listed",
+    ]
+  >([
+    ["nothing listed", recorded, "input", [], "Ship it today?"],
+    [
+      "every question listed",
+      recorded,
+      "input",
+      [listedQuestion("Ship it today?"), listedQuestion("Which name?")],
+      "all listed",
+    ],
+    [
+      "one of two listed, without its Markdown",
+      {
+        ...recorded,
+        openQuestions: [
+          question("a", "Ship `it` today?", "09:00"),
+          question("b", "Which name?", "09:30"),
+        ],
+      },
+      "input",
+      [listedQuestion("Ship it today?")],
+      "Which name?",
+    ],
+    [
+      "a long question the shell cut",
+      {
+        ...recorded,
+        openQuestions: [
+          {
+            ...question("a", "Move the old…", "09:00"),
+            text: `${long.slice(0, 200).trimEnd()}...`,
+          },
+        ],
+        openQuestionCount: 1,
+      },
+      "input",
+      [listedQuestion(long)],
+      "all listed",
+    ],
+    ["only cards, more than the shell carries", cards, "input", [card], "all listed"],
+    [
+      "a card and a question of its own",
+      {
+        ...recorded,
+        openQuestions: [...cards.openQuestions, question("b", "Which name?", "09:30")],
+      },
+      "input",
+      [card],
+      "Which name?",
+    ],
+    [
+      "more questions than the shell carries",
+      { ...recorded, openQuestionCount: 4 },
+      "input",
+      [listedQuestion("Ship it today?"), listedQuestion("Which name?")],
+      null,
+    ],
+    [
+      "a question its run waits on",
+      { ...recorded, pendingRuntimeRequest: request("ask-1", "user_input", "10:00") },
+      "input",
+      [listedQuestion("Ship it today?"), listedQuestion("Which name?")],
+      null,
+    ],
+    [
+      "an approval",
+      { ...recorded, pendingRuntimeRequest: request("ask-1", "command", "10:00") },
+      "approval",
+      [listedQuestion("Ship it today?")],
+      null,
+    ],
+    [
+      "a card whose own card is not listed",
+      cards,
+      "input",
+      [{ ...card, question: "Merge it?" }],
+      "Publish the release?",
+    ],
+    [
+      "a listed dispatch decision",
+      {},
+      "decision",
+      [{ ...listedQuestion("Ship it today?"), decision: { dir: "/plan", id: "ship" } }],
+      "all listed",
+    ],
+    ["an unlisted dispatch decision", {}, "decision", [listedQuestion("Ship it today?")], null],
+  ])("with %s", (_name, source, status, listed, expected) => {
+    const thread = presentThreadShell(environmentId, { ...v2ThreadShell, ...source });
+    const ask = resolveWaitingAsk(thread, status)!;
+    const besides = askBesidesListed(thread, ask, listed);
+    expect(besides === null ? "all listed" : besides.text).toBe(expected);
   });
 });

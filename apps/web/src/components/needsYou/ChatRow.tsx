@@ -49,16 +49,43 @@ const threadLink = (environmentId: EnvironmentId, threadId: ThreadId) => ({
   params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
 });
 
+function useWaitingWords({ thread, ask, unlistedAsk, listedCount: count }: WaitingChat): string {
+  const gt = useGT();
+  // A failure's own text is the program's error, which its chat explains better.
+  const words = useAskWords(ask.kind === "failed" ? { ...ask, text: null } : (unlistedAsk ?? ask));
+  const plainWords = ask.kind === "question" ? words.replaceAll("`", "") : words;
+  if (unlistedAsk === null) {
+    return gt`${plural(
+      { count },
+      { one: "Its question is in the list above", other: "Its questions are in the list above" },
+    )}`;
+  }
+  // The chat can ask a listed question again in other words, which nothing here can tell apart.
+  if (count > 0 && ask.kind === "question" && unlistedAsk.text !== null) {
+    return gt`Its question is in the list above. In the chat it asks: “${{ question: plainWords }}”`;
+  }
+  if (ask.kind === "request") {
+    return gt`${plural(
+      { count: thread.pendingGuestMessageCount ?? 1 },
+      {
+        one: part`${{ count: thread.pendingGuestMessageCount ?? 1 }} guest message waiting`,
+        other: part`${{ count: thread.pendingGuestMessageCount ?? 1 }} guest messages waiting`,
+      },
+    )}`;
+  }
+  if (ask.kind === "action" && ask.text === null) return gt`A step only you can do`;
+  return plainWords;
+}
+
 /** A chat that waits for the person, who answers it there. */
 export function ChatRow(props: { chat: WaitingChat; projectTitle: string | null }) {
-  const { thread, ask, listed } = props.chat;
-  // A failure's own text is the program's error, which its chat explains better.
-  const words = useAskWords(ask.kind === "failed" ? { ...ask, text: null } : ask);
+  const { thread } = props.chat;
+  const words = useWaitingWords(props.chat);
   return (
     <Link {...threadLink(thread.environmentId, thread.id)} className={LINK_CLASS}>
       <Lines
         first={thread.title}
-        second={listed ? null : words}
+        second={words}
         meta={
           props.projectTitle ? (
             <RowMeta>

@@ -1,6 +1,8 @@
 import type { PluginCardKind } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import {
+  CheckIcon,
+  ChevronDownIcon,
   EyeIcon,
   GitBranchIcon,
   LayersIcon,
@@ -47,53 +49,80 @@ export function PluginCardTimelineRow({
   const messages = useMessages();
   const renderer = pluginCardRenderer(row.card.kind);
   if (renderer === null) return null;
-  const card = createElement(renderer, {
+  const loop = row.card.kind === "dispatch.runProgress" ? row.card.data.fixLoop : undefined;
+  const asLine = cardRendersAsLine(row.card, row.presence);
+  const collapsed = asLine && row.collapsed;
+  const rendererProps = {
     card: row.card,
     createdAt: row.createdAt,
     environmentId: activeThreadEnvironmentId,
     threadRef: { environmentId: activeThreadEnvironmentId, threadId: row.card.threadId },
-  });
-  if (!cardRendersAsLine(row.card, row.presence)) {
-    return <div className="mt-4 min-w-0 px-1">{card}</div>;
-  }
-  const summary = cardSummary(
-    row.card,
-    (iso) => formatShortTimestamp(iso, timestampFormat),
-    messages,
-  );
-  const Icon = KIND_ICONS[row.card.kind];
+    collapsed,
+  };
+  const card = createElement(renderer, rendererProps);
+  if (!asLine && loop === undefined) return <div className="mt-4 min-w-0 px-1">{card}</div>;
+  const summary = asLine
+    ? cardSummary(row.card, (iso) => formatShortTimestamp(iso, timestampFormat), messages)
+    : null;
+  const fixedLoop = loop?.state === "fixed" && loop.gateFailedAt === null;
+  const foldableLoop = asLine && loop?.state === "fixed";
+  const Icon = fixedLoop ? CheckIcon : KIND_ICONS[row.card.kind];
   return (
-    <div className="min-w-0">
-      <WorkLogButton
-        aria-expanded={!row.collapsed}
-        onClick={() => onToggleWorkGroup(row.id, row.id)}
-        icon={
-          <Icon
-            aria-hidden
-            className="size-4 shrink-0 stroke-2 text-icon-muted opacity-70 light:brightness-60"
-          />
-        }
-        label={<span className="block truncate">{summary.label}</span>}
-        trailing={
-          <>
-            {summary.outcome === null ? null : (
-              <span
-                className={cn(
-                  "shrink-0 text-xs",
-                  // Work-log rows keep routine outcomes muted and colour only failures and warnings.
-                  summary.outcome.tone === "destructive" || summary.outcome.tone === "warning"
-                    ? toneClassName(summary.outcome.tone)
-                    : "text-muted-foreground",
-                )}
-              >
-                {summary.outcome.label}
-              </span>
-            )}
-            <TimelineRowTimestamp createdAt={row.createdAt} timestampFormat={timestampFormat} />
-          </>
-        }
-      />
-      {row.collapsed ? null : <div className="min-w-0 px-1">{card}</div>}
+    <div className={cn("min-w-0", !asLine && "mt-3")}>
+      {summary === null ? null : (
+        <WorkLogButton
+          aria-expanded={!row.collapsed}
+          onClick={() => onToggleWorkGroup(row.id, row.id)}
+          wrapLabel={foldableLoop}
+          icon={
+            <Icon
+              aria-hidden
+              className={cn(
+                "size-4 shrink-0 stroke-2",
+                fixedLoop
+                  ? "text-success-foreground"
+                  : "text-icon-muted opacity-70 light:brightness-60",
+              )}
+            />
+          }
+          label={
+            <span
+              className={foldableLoop ? "block max-sm:min-h-11 max-sm:py-2.5" : "block truncate"}
+            >
+              {summary.label}
+            </span>
+          }
+          trailing={
+            <>
+              {summary.outcome === null ? null : (
+                <span
+                  className={cn(
+                    "shrink-0 text-xs",
+                    // Work-log rows keep routine outcomes muted and colour only failures and warnings.
+                    summary.outcome.tone === "destructive" || summary.outcome.tone === "warning"
+                      ? toneClassName(summary.outcome.tone)
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {summary.outcome.label}
+                </span>
+              )}
+              {foldableLoop ? (
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn(
+                    "size-4 shrink-0 self-center text-muted-foreground",
+                    !row.collapsed && "rotate-180",
+                  )}
+                />
+              ) : (
+                <TimelineRowTimestamp createdAt={row.createdAt} timestampFormat={timestampFormat} />
+              )}
+            </>
+          }
+        />
+      )}
+      {collapsed && loop === undefined ? null : <div className="min-w-0 px-1">{card}</div>}
     </div>
   );
 }

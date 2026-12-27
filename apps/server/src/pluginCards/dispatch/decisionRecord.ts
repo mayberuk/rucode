@@ -78,6 +78,60 @@ export const listDecisionRecords = Effect.fn("DispatchReader.listDecisionRecords
   return records as ReadonlyArray<DispatchDecisionRecord>;
 });
 
+const WIDEN_WORD = `(?:[A-Za-z0-9/._-]+|'[^']*'(?:"'"'[^']*')*)`;
+const WIDEN_COMMAND = new RegExp(
+  `(?:^| && )dp wave widen \\d+ --phase ${WIDEN_WORD} --path (${WIDEN_WORD}) --reason ${WIDEN_WORD}(?: --part ${WIDEN_WORD})?(?: --dir ${WIDEN_WORD})?(?: --spec ${WIDEN_WORD})?(?= && |$)`,
+  "gy",
+);
+
+export const readFixLoopWidenFiles = Effect.fn("DispatchReader.readFixLoopWidenFiles")(function* ({
+  dir,
+  id,
+}: {
+  readonly dir: string;
+  readonly id: string;
+}) {
+  if (id === "" || id === "." || id === ".." || /[^A-Za-z0-9._-]/.test(id)) return [];
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs
+    .readFileString(path.join(dir, ".claude", "work", "decisions", `${id}.json`))
+    .pipe(Effect.option);
+  if (Option.isNone(text)) return [];
+  const record = decodeRecord(text.value);
+  if (Option.isNone(record) || record.value.id !== id || record.value.kind !== "fix-loop")
+    return [];
+  const option = record.value.options.find(({ key }) => key === "widen");
+  if (option === undefined) return [];
+  const marker = "; first run: ";
+  const start = option.label.indexOf(marker);
+  const command = option.command || (start === -1 ? "" : option.label.slice(start + marker.length));
+  const paths = new Set<string>();
+  let matchedLength = 0;
+  for (const [matched, word] of command.matchAll(WIDEN_COMMAND)) {
+    if (!word) return [];
+    const file = word.startsWith("'") ? word.slice(1, -1).replaceAll(`'"'"'`, "'") : word;
+    if (!file) return [];
+    paths.add(file);
+    matchedLength += matched.length;
+  }
+  if (matchedLength !== command.length) return [];
+  const files = [...paths];
+  return files.map((file) => {
+    const segments = file.split("/");
+    let depth = 1;
+    let suffix = segments.slice(-depth).join("/");
+    while (
+      depth < segments.length &&
+      files.some((other) => other !== file && (other === suffix || other.endsWith("/" + suffix)))
+    ) {
+      depth += 1;
+      suffix = segments.slice(-depth).join("/");
+    }
+    return suffix;
+  });
+});
+
 const nonEmpty = (value: string | undefined) =>
   value === undefined || value === "" ? null : value;
 

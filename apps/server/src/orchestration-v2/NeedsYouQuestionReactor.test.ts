@@ -223,6 +223,7 @@ it.effect("keeps the first-asked time for a repeated question and clears an omit
         firstAskedAt: completion(1).completedAt,
       }),
     ]);
+    expect(thread.closedQuestions ?? []).toEqual([]);
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -250,6 +251,10 @@ it.effect("keeps the person's questions through an agent's run, until the overse
     const overseen = yield* completeRun(3, "Done.", fromAgent);
     expect(overseen.overseenByThreadId).toBe(coordinator);
     expect(overseen.openQuestions).toEqual([]);
+    expect(overseen.closedQuestions).toEqual([
+      { text: "Keep the existing name?", runId: completion(1).id },
+      { text: "Ship this on Friday?", runId: completion(2).id },
+    ]);
   }).pipe(Effect.provide(layerTest)),
 );
 

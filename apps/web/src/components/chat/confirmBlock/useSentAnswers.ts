@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { MessageId, OrchestrationV2TurnItem, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  MessageId,
+  OrchestrationV2TurnItem,
+  RunId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import type { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { Atom } from "effect/reactivity";
 
@@ -9,6 +14,7 @@ import {
   type ConfirmSection,
   parseConfirmSection,
   parseSentAnswers,
+  questionsEndedElsewhere,
   splitSentAnswerText,
 } from "./confirmBlock.logic";
 
@@ -18,7 +24,11 @@ const confirmHistory = Atom.family((key: string) => {
   const parsedSections = new WeakMap<OrchestrationV2TurnItem, ConfirmSection | null>();
   return Atom.make((get) => {
     const sentQuestions = new Map<MessageId, ConfirmSection["questions"]>();
-    let pending: { id: MessageId; questions: ConfirmSection["questions"] } | null = null;
+    // Undefined while the loaded history holds no questions: older pages may still hold some.
+    let pending:
+      | { id: MessageId; runId: RunId | null; questions: ConfirmSection["questions"] }
+      | null
+      | undefined;
     for (const { item } of get(
       environmentThreadDetails.timelineVisibleTurnItemsAtom(parseThreadKey(key)),
     )) {
@@ -28,8 +38,10 @@ const confirmHistory = Atom.family((key: string) => {
           section = parseConfirmSection(item.text);
           parsedSections.set(item, section);
         }
-        if (section !== null) pending = { id: item.messageId, questions: section.questions };
-      } else if (item.type === "user_message" && pending !== null) {
+        if (section !== null) {
+          pending = { id: item.messageId, runId: item.runId, questions: section.questions };
+        }
+      } else if (item.type === "user_message" && pending) {
         const { answerText } = splitSentAnswerText(item.text);
         if (
           /^\d+\. /.test(answerText) &&
@@ -40,20 +52,43 @@ const confirmHistory = Atom.family((key: string) => {
         }
       }
     }
-    return { sentQuestions, answerableMessageId: pending?.id ?? null };
+    return { sentQuestions, answerable: pending };
   }).pipe(Atom.setIdleTTL(0));
 });
 
 const unloadedConfirmMessageId = Atom.make<MessageId | null | undefined>(undefined);
 
+const noConfirmMessageId = Atom.make<MessageId | null>(null);
+
+/** The message whose questions the server closed without an answer in this chat. */
+export const endedConfirmMessageIdAtom = Atom.family((key: string | null) =>
+  key === null
+    ? noConfirmMessageId
+    : Atom.make((get) => {
+        const { answerable } = get(confirmHistory(key));
+        if (!answerable) return null;
+        const thread = get(environmentThreadDetails.quietThreadAtom(parseThreadKey(key)))
+          ?.projection.thread;
+        return questionsEndedElsewhere(
+          answerable.questions,
+          answerable.runId,
+          thread?.closedQuestions,
+        )
+          ? answerable.id
+          : null;
+      }).pipe(Atom.setIdleTTL(0)),
+);
+
 export const answerableConfirmMessageIdAtom = Atom.family((key: string | null) =>
   key === null
     ? unloadedConfirmMessageId
-    : Atom.make((get) =>
-        get(environmentThreadDetails.statusAtom(parseThreadKey(key))) === "live"
-          ? get(confirmHistory(key)).answerableMessageId
-          : undefined,
-      ).pipe(Atom.setIdleTTL(0)),
+    : Atom.make((get) => {
+        if (get(environmentThreadDetails.statusAtom(parseThreadKey(key))) !== "live")
+          return undefined;
+        const { answerable } = get(confirmHistory(key));
+        if (!answerable) return answerable;
+        return answerable.id === get(endedConfirmMessageIdAtom(key)) ? null : answerable.id;
+      }).pipe(Atom.setIdleTTL(0)),
 );
 
 const sentQuestions = Atom.family((key: string) =>

@@ -635,9 +635,12 @@ const OrchestrationV2OpenQuestionSummary = Schema.Struct({
   firstAskedAt: Schema.DateTimeUtc,
 });
 
+/** A longer question is recorded cut to this. */
+export const QUESTION_TEXT_MAX_CHARS = 500;
+
 export const OrchestrationV2OpenQuestion = Schema.Struct({
   ...OrchestrationV2OpenQuestionSummary.fields,
-  text: Schema.String.check(Schema.isMaxLength(500)),
+  text: Schema.String.check(Schema.isMaxLength(QUESTION_TEXT_MAX_CHARS)),
   /** Absent for a coordinator's call card, which waits for the person whatever its runs do. */
   runId: Schema.optional(RunId),
   /** The run that wrote it, once a later run without a reply took it over as `runId`. */
@@ -719,6 +722,10 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** Request id of the question opened last. It outlives that question, so an older one stays quiet. */
   questionAlertId: Schema.optional(Schema.NullOr(RuntimeRequestId)),
   dismissedQuestionKeys: Schema.optional(Schema.Array(Schema.String)),
+  /** The latest recorded questions that ended without the person writing here, by the run that asked. */
+  closedQuestions: Schema.optional(
+    Schema.Array(Schema.Struct({ text: Schema.String, runId: RunId })),
+  ),
   possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),

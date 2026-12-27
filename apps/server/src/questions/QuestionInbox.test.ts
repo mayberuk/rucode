@@ -455,6 +455,7 @@ it.effect(
           {
             ...bare,
             id: "b2b2b2b2b2b2-2",
+            decision: { dir: "/srv/sample/paper-garden", id: "seed-budget" },
             question: "Buy the larger box of paper seeds?",
             initiative: "Paper garden",
             initiativeSlug: "paper-garden",
@@ -616,6 +617,65 @@ it.effect.each([
     record: { question: "Is the kite right?", open: { url: "file:///etc/hosts" } },
     now: { question: "Is the kite right?" },
   },
+  // The sentence dp's fix loop writes, which quotes the fault as Go quotes a string.
+  {
+    name: "a stuck fix in work with no initiative",
+    record: {
+      question:
+        'The automatic repair stopped in step 2 (Gift card balances) of the gift-cards branch while working on task 3. The review flagged "Balance ignores \\"store credit\\"". It tried to fix the problem 2 times. The problem is still open after those attempts. What should happen next?',
+      initiative: "standalone:gift-cards",
+      part: "gift-cards",
+      options: [{ key: "try-again", label: "Try once more" }],
+    },
+    now: {
+      question: "Gift cards is stuck on “Gift card balances”. What should happen next?",
+      why: 'Balance ignores "store credit". The fixer tried 2 times. The problem is still open after those attempts.',
+      options: [
+        { key: "try-again", label: "Try once more", effect: "The fixer gets one more go at it." },
+      ],
+    },
+  },
+  {
+    name: "a stuck fix in a run without its own checkout",
+    record: {
+      question:
+        "The automatic repair stopped in step 1 (Print the order total) of the wave-1 branch. It tried to fix the problem once. The automatic repair ran out of time. What should happen next?",
+      initiative: "standalone:wave-1",
+      part: "wave-1",
+      decision: { dir: "/srv/sample/order-printer", id: "d-1" },
+      changed: "the automatic repair stopped again",
+      options: [
+        { key: "try-again", label: "Try once more" },
+        { key: "widen", label: "Also let it change a.ts, b.ts, c.ts, then try again" },
+      ],
+    },
+    now: {
+      question: "Order printer is stuck on “Print the order total”. What should happen next?",
+      changed: null,
+      options: [
+        {
+          key: "widen",
+          label: "Also let it change a.ts, b.ts, c.ts, then try again",
+          shortLabel: "Also let it change 3 more files, then try again",
+          effect: "The fixer may also edit a.ts, b.ts, c.ts.",
+        },
+        { key: "try-again", label: "Try once more" },
+      ],
+    },
+  },
+  {
+    name: "a stuck fix in one part of an initiative",
+    record: {
+      question:
+        "The automatic repair stopped in step 2 of the refund-emails branch. It tried to fix the problem once. The automatic repair ran out of time. What should happen next?",
+      initiative: "shop-2026-12",
+      part: "refund-emails",
+    },
+    now: {
+      question: "Shop, refund-emails part is stuck at step 2. What should happen next?",
+      why: "The fixer tried once. The automatic repair ran out of time.",
+    },
+  },
 ])("words $name plainly and counts it only when it can be done now", ({ record, now, later }) =>
   Effect.gen(function* () {
     const h = yield* harness({ questions: [question(Q1, record)] });
@@ -700,16 +760,18 @@ it.effect("can always send the list, however long a record's texts are", () =>
 
 it.effect("shows a card and a question about the same decision once", () =>
   Effect.gen(function* () {
+    const Q3 = "333333333333-3";
     const decision = { dir: "/srv/sample/garden", id: "seed-budget" };
     const h = yield* harness({
       questions: [
-        question(Q1, { decision }),
+        question(Q1, { decision: { dir: "/srv/sample/plot/../garden/", id: "seed-budget" } }),
+        question(Q3, { raisedAt: "2026-03-09T08:00:00Z" }),
         question(Q2, { for: "coordinator", decision: { dir: decision.dir, id: "for-others" } }),
       ],
       cards: [
         card("call_same", { dispatchDecision: { dir: "/srv/sample/garden/", id: "seed-budget" } }),
         card("call_other_folder", {
-          dispatchDecision: { dir: "/srv/other", id: "seed-budget" },
+          dispatchDecision: { dir: "/srv/other/", id: "seed-budget" },
           why: [
             { text: "Rain is due on Friday.", source: { kind: "repo", ref: "a", label: "a" } },
             { text: "The tin is open.", source: { kind: "repo", ref: "b", label: "b" } },
@@ -729,11 +791,27 @@ it.effect("shows a card and a question about the same decision once", () =>
       Q1,
       "call:call_other_folder",
       "call:call_other_id",
+      Q3,
     ]);
-    expect(state.questionTotal).toBe(4);
+    expect(state.questions.map((item) => item.decision)).toEqual([
+      undefined,
+      decision,
+      { dir: "/srv/other", id: "seed-budget" },
+      { dir: decision.dir, id: "for-others" },
+      undefined,
+    ]);
+    expect(state.questions.map((item) => "decision" in item)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(state.questionTotal).toBe(5);
     expect(state.questions[2]).toEqual({
       id: "call:call_other_folder",
       source: "call",
+      decision: { dir: "/srv/other", id: "seed-budget" },
       question: "Paint the sample fence?",
       initiative: null,
       options: [
@@ -758,7 +836,7 @@ it.effect("shows a card and a question about the same decision once", () =>
 
     h.world.cards = [];
     yield* h.cardsChanged;
-    expect(idsOf(yield* h.nextState)).toEqual([Q1]);
+    expect(idsOf(yield* h.nextState)).toEqual([Q1, Q3]);
     expect(yield* h.listCalls).toBe(1);
   }),
 );

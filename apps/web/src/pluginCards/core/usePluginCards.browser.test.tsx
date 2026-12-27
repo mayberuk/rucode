@@ -80,7 +80,7 @@ it("distinguishes a missing thread snapshot from an empty list without rendering
   const cards = screen.getByTestId("thread-cards");
   expect(subscription).toHaveBeenCalledWith({
     environmentId: threadRef.environmentId,
-    input: { threadId: threadRef.threadId },
+    input: { threadId: threadRef.threadId, unreadableRuns: true },
   });
   await expect.element(cards).not.toHaveAttribute("data-thread-id");
   await expect.element(cards).toBeEmptyDOMElement();

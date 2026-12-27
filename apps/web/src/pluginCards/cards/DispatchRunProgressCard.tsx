@@ -15,6 +15,7 @@ import { cn } from "~/lib/utils";
 import { PluginCardShell } from "../core/PluginCardShell";
 import { PluginCardStep } from "../core/PluginCardStep";
 import type { PluginCardRendererProps } from "../core/types";
+import { FixLoopCard } from "./FixLoopCard";
 import { agentModelName, engineDriverKind, useAgentModelCatalog } from "../live/agentModels.logic";
 import {
   childDotClassName,
@@ -194,10 +195,33 @@ function PhaseChildren({
   );
 }
 
-export function DispatchRunProgressCard({
-  card,
-  environmentId,
-}: PluginCardRendererProps<"dispatch.runProgress">) {
+export function DispatchRunProgressCard(
+  props: PluginCardRendererProps<"dispatch.runProgress"> & { readonly collapsed?: boolean },
+) {
+  const gt = useGT();
+  const { fixLoop: loop, unreadable } = props.card.data;
+  // Older servers can report an unknown run outcome in the reason even when checks failed.
+  const failedChecks =
+    props.card.data.reason === "dp reported no outcome" ? null : props.card.data.reason;
+  if (unreadable === true)
+    return (
+      <p className="text-muted-foreground text-sm">
+        {gt`This run's progress can't be read, so it isn't known whether the work goes on. Ask the main agent to check.`}
+      </p>
+    );
+  return loop === undefined ? (
+    <RunProgressCard {...props} />
+  ) : (
+    <FixLoopCard
+      loop={loop}
+      failedChecks={failedChecks}
+      threadRef={props.threadRef}
+      collapsed={props.collapsed ?? false}
+    />
+  );
+}
+
+function RunProgressCard({ card, environmentId }: PluginCardRendererProps<"dispatch.runProgress">) {
   const gt = useGT();
   const messages = useMessages();
   const data = card.data;

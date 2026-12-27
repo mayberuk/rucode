@@ -106,6 +106,88 @@ it.layer(NodeServices.layer)("readRunFeed", (it) => {
     }),
   );
 
+  const step = {
+    schema: "dp-run/1",
+    ts: "2026-11-21T16:50:00Z",
+    run: "r-1",
+    dir: "/repo/wt",
+    part: "core",
+    wave: 2,
+  };
+  const loopOpened = {
+    ...step,
+    event: "fixloop-opened",
+    pid: 77,
+    phase: "list",
+    state: "fixing",
+    try: 1,
+    fault: "The list is empty",
+  };
+  const { fault: _fault, ...loopMoved } = { ...loopOpened, event: "fixloop-moved", try: 2 };
+  const loopStuck = {
+    ...step,
+    event: "fixloop-settled",
+    pid: 77,
+    state: "stuck",
+    reason: "two-failed",
+    decision: "d-1",
+  };
+  const loopFixed = { ...step, event: "fixloop-settled", pid: 77, state: "fixed" };
+  const gateSettled = { ...step, event: "gate-settled", outcome: "passed" };
+
+  it.effect("reads the fix loop's events and the settled gate with exactly their fields", () =>
+    Effect.gen(function* () {
+      const { fs, feed } = yield* feedDir;
+      const { decision: _decision, ...stuckWithoutDecision } = loopStuck;
+      const rows = [
+        loopOpened,
+        ...["waiting", "checking", "reviewing", "fixed", "stuck"].map((state) => ({
+          ...loopMoved,
+          state,
+        })),
+        ...["two-failed", "outside", "disagree", "time", "no-start"].map((reason) => ({
+          ...loopStuck,
+          reason,
+        })),
+        stuckWithoutDecision,
+        loopFixed,
+        { ...loopFixed, state: "clean" },
+        ...["passed", "failed", "blocked", "cancelled"].map((outcome) => ({
+          ...gateSettled,
+          outcome,
+        })),
+      ];
+      yield* fs.writeFileString(feed, rows.map((row) => line({ ...row, extra: 1 })).join(""));
+      assert.deepEqual<unknown>((yield* readRunFeed(feed, null)).rows, rows);
+    }),
+  );
+
+  it.effect("skips a loop or gate row with a missing or unknown value and reads the rest", () =>
+    Effect.gen(function* () {
+      const { fs, feed } = yield* feedDir;
+      const without = (row: Record<string, unknown>, key: string) =>
+        Object.fromEntries(Object.entries(row).filter(([name]) => name !== key));
+      const bad: ReadonlyArray<Record<string, unknown>> = [
+        ...["ts", "run", "dir", "part", "wave", "pid", "phase", "state", "try"].map((key) =>
+          without(loopMoved, key),
+        ),
+        ...["ts", "run", "dir", "part", "wave", "pid", "state", "reason"].map((key) =>
+          without(loopStuck, key),
+        ),
+        ...["ts", "run", "dir", "part", "wave", "outcome"].map((key) => without(gateSettled, key)),
+        { ...loopOpened, ts: "soon" },
+        { ...loopOpened, state: "paused" },
+        { ...loopOpened, try: 0 },
+        { ...loopOpened, fault: 7 },
+        { ...loopStuck, reason: "bored" },
+        { ...loopFixed, state: "fixing" },
+        { ...loopOpened, event: "fixloop-paused" },
+      ];
+      yield* fs.writeFileString(feed, [...bad, loopOpened].map(line).join(""));
+      assert.deepEqual<unknown>((yield* readRunFeed(feed, null)).rows, [loopOpened]);
+    }),
+  );
+
   it.effect("leaves an incomplete last line unread until its newline arrives", () =>
     Effect.gen(function* () {
       const { fs, feed } = yield* feedDir;

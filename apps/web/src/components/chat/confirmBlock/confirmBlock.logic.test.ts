@@ -9,6 +9,7 @@ import {
   nextUnansweredQuestion,
   parseConfirmSection,
   parseSentAnswers,
+  questionsEndedElsewhere,
   questionsStillWait,
   setHeldNote,
   setHeldText,
@@ -1137,5 +1138,21 @@ describe("questionsStillWait", () => {
   it("closes when the question was dismissed, but not on a server that records none", () => {
     expect(waits([], { openQuestions: [], dismissedQuestionKeys: ["ship"] })).toBe(false);
     expect(waits([], {})).toBe(true);
+  });
+});
+
+describe("questionsEndedElsewhere", () => {
+  const run = RunId.make("ask");
+  const { questions } = parseConfirmSection("**Just confirm — 1. Ship it?**")!;
+  const long = "Move the old records first. ".repeat(30);
+  const { questions: longQuestion } = parseConfirmSection(`**Just confirm — 1. ${long}**`)!;
+
+  it("needs proof that this run's question was recorded and closed", () => {
+    expect(questionsEndedElsewhere(questions, run)).toBe(false);
+    expect(questionsEndedElsewhere(questions, run, [])).toBe(false);
+    expect(questionsEndedElsewhere(questions, run, [{ text: "Ship", runId: run }])).toBe(false);
+    expect(questionsEndedElsewhere(questions, run, [{ text: "Ship it?", runId: run }])).toBe(true);
+    const cut = [{ text: long.slice(0, 500), runId: run }];
+    expect(questionsEndedElsewhere(longQuestion, run, cut)).toBe(true);
   });
 });

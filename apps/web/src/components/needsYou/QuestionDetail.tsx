@@ -94,7 +94,9 @@ function Answers(props: {
               onClick={(event) => (props.isStray(event) ? undefined : press(index))}
             >
               <span className="min-w-0 flex-1 text-start text-sm wrap-anywhere">
-                <span dir={textDirection(option.label)}>{option.label}</span>
+                <span dir={textDirection(option.shortLabel ?? option.label)}>
+                  {option.shortLabel ?? option.label}
+                </span>
                 {question.wouldPick === option.key ? (
                   <span className="ms-2 font-normal text-xs">{gt`Suggested`}</span>
                 ) : null}
@@ -145,8 +147,6 @@ export function QuestionDetail(props: {
   /** The part of the question that its heading leaves out. */
   rest?: string;
   environmentName?: string | null;
-  /** Left out where the question already stands in the thread that asks it. */
-  showSource?: boolean;
   /** Whether the number keys answer it. */
   digits?: boolean;
   /** Whether it opened because the one before it was answered. */
@@ -154,7 +154,7 @@ export function QuestionDetail(props: {
   /** Nobody can act on it yet, so its answers stay out of sight until asked for. */
   later?: boolean;
 }) {
-  const { question, answer, rest = "", showSource = true, digits = false, later = false } = props;
+  const { question, answer, rest = "", digits = false, later = false } = props;
   const { environmentId, earlier, fallback, open } = question;
   const gt = useGT();
   const m = useMessages();
@@ -190,46 +190,47 @@ export function QuestionDetail(props: {
   const count = question.threadCount;
   const [thread] = question.threads;
   const slug = question.initiativeSlug;
-  const source = !showSource ? null : thread === undefined ? (
-    slug ? (
+  const source =
+    thread === undefined ? (
+      slug ? (
+        <InlineButton
+          tone="muted"
+          touchTarget="padded"
+          className="min-w-0 shrink"
+          onClick={() => void navigate({ to: "/board", search: { environmentId, slug } })}
+        >
+          <SquareKanbanIcon aria-hidden className="me-1 size-3.5 shrink-0" />
+          <span className="truncate">{gt`Open board “${{ name: question.initiative ?? slug }}”`}</span>
+        </InlineButton>
+      ) : null
+    ) : count === 1 ? (
       <InlineButton
         tone="muted"
         touchTarget="padded"
         className="min-w-0 shrink"
-        onClick={() => void navigate({ to: "/board", search: { environmentId, slug } })}
+        onClick={() => openThread(thread.threadId)}
       >
-        <SquareKanbanIcon aria-hidden className="me-1 size-3.5 shrink-0" />
-        <span className="truncate">{gt`Open board “${{ name: question.initiative ?? slug }}”`}</span>
+        <MessageSquareIcon aria-hidden className="me-1 size-3.5 shrink-0" />
+        <span className="truncate">{gt`Open chat “${{ name: thread.title }}”`}</span>
       </InlineButton>
-    ) : null
-  ) : count === 1 ? (
-    <InlineButton
-      tone="muted"
-      touchTarget="padded"
-      className="min-w-0 shrink"
-      onClick={() => openThread(thread.threadId)}
-    >
-      <MessageSquareIcon aria-hidden className="me-1 size-3.5 shrink-0" />
-      <span className="truncate">{gt`Open chat “${{ name: thread.title }}”`}</span>
-    </InlineButton>
-  ) : (
-    <Menu>
-      <MenuTrigger render={<InlineButton tone="muted" touchTarget="padded" />}>
-        <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
-        {gt`${plural(
-          { count },
-          { one: part`Open ${{ count }} chat`, other: part`Open one of ${{ count }} chats` },
-        )}`}
-      </MenuTrigger>
-      <MenuPopup align="start">
-        {question.threads.map(({ threadId, title }) => (
-          <MenuItem key={threadId} onClick={() => openThread(threadId)}>
-            {title}
-          </MenuItem>
-        ))}
-      </MenuPopup>
-    </Menu>
-  );
+    ) : (
+      <Menu>
+        <MenuTrigger render={<InlineButton tone="muted" touchTarget="padded" />}>
+          <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
+          {gt`${plural(
+            { count },
+            { one: part`Open ${{ count }} chat`, other: part`Open one of ${{ count }} chats` },
+          )}`}
+        </MenuTrigger>
+        <MenuPopup align="start">
+          {question.threads.map(({ threadId, title }) => (
+            <MenuItem key={threadId} onClick={() => openThread(threadId)}>
+              {title}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    );
 
   const silence =
     question.waitsFor !== undefined
