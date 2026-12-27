@@ -11,7 +11,7 @@ import { sentNoteLinkTarget, threadNoteLinkTarget } from "./noteLinkTargets";
 
 const environmentId = EnvironmentId.make("linked-workspace");
 const note: NoteChipRef = {
-  environmentId: EnvironmentId.make("composer-workspace"),
+  environmentId,
   projectId: ProjectId.make("composer-project"),
   tracker: "notes",
   host: "notes.example.test",
@@ -73,6 +73,46 @@ describe("sentNoteLinkTarget", () => {
         ],
       }),
     ).toStrictEqual(expected);
+  });
+});
+
+describe("a sent note from another machine", () => {
+  const devbox = EnvironmentId.make("devbox");
+  const remote = { ...note, environmentId: devbox };
+  const own = { environmentId: "devbox", projectId: "composer-project", key: "Release-17" };
+
+  it("opens on its own machine, past a thread link with the same key", () => {
+    expect(
+      sentNoteLinkTarget({
+        environmentId,
+        note: remote,
+        links: [link],
+        knowsNoteEnvironment: true,
+      }),
+    ).toStrictEqual(own);
+  });
+
+  it("has no target when this client does not have that machine", () => {
+    expect(sentNoteLinkTarget({ environmentId, note: remote, links: [link] })).toBeUndefined();
+  });
+
+  it("has no target when the message did not record its project", () => {
+    const { projectId: _, ...unfiled } = remote;
+    expect(
+      sentNoteLinkTarget({
+        environmentId,
+        note: unfiled,
+        links: [link],
+        knowsNoteEnvironment: true,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("matches the thread's links for a message sent before the machine was recorded", () => {
+    const { environmentId: _, projectId: __, ...legacy } = note;
+    expect(sentNoteLinkTarget({ environmentId, note: legacy, links: [link] })).toStrictEqual(
+      expected,
+    );
   });
 });
 

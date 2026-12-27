@@ -59,7 +59,9 @@ In a project whose environment supports issues, choose **Note…** from the comp
 menu or press `Alt+Shift+N` on Windows or Linux or `⌥⇧N` on macOS. The shortcut works when
 a terminal doesn't have focus.
 
-The picker shows only the current project's open notes, including **Picked up**. Today's notes
+The picker shows the current project's open notes and those of your other connected machines,
+including **Picked up**. A note from another machine is marked with that machine's icon and name.
+Machines that couldn't be searched are named below the list. Today's notes
 appear under **Today · {repository}**, or **Today** if there is no repository. Older notes appear
 under **Earlier**. Type in **Search notes** to find titles containing every word you type.
 
@@ -68,6 +70,10 @@ under **Earlier**. Type in **Search notes** to find titles containing every word
   any, this attaches the highlighted note.
 - Press `Esc` or click outside to close the picker. **No open notes** offers **New note**.
   **No notes match** means your search found no matching titles.
+
+A note from another machine sends its text without its files, and RuCode names the files it left
+behind. The note stays **Open** and isn't linked to the thread. The `@` menu lists only the
+current project's notes.
 
 You can also type `@` in the composer. A bare `@` offers up to five of today's open notes
 under **Notes**, alongside the other `@` suggestions. Type part of a title to see up to five
@@ -93,8 +99,9 @@ the agent's question.
 
 ## Find notes after sending
 
-A note links to its thread when you send a message carrying it. Attaching a note to a draft leaves
-it unlinked. If the message sends but a note fails to link, RuCode warns you.
+A note from the thread's own machine links to the thread when you send a message carrying it.
+Attaching a note to a draft leaves it unlinked. If the message sends but a note fails to link,
+RuCode warns you. **Open note** takes a note from another machine to that machine.
 
 On web and desktop, hover over a note chip in a sent message to see the **As sent at {time}**
 preview. Choose **Open note** to see the current note. In thread details, the **Notes** group

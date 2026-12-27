@@ -1,11 +1,13 @@
 import type { ComposerContextId, EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { useGT, plural, part } from "gt-react";
+import { useGT, useLocale, plural, part } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { noteContextId, type NoteChipRef } from "~/lib/noteContext";
+import { useEnvironmentMachines, useEnvironments } from "~/state/environments";
 import { useIssueList } from "~/state/issues";
 
+import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { openNoteCapture } from "../../issue/NoteCaptureDialog";
 import { NOTES_TRACKER } from "../../issue/noteCapture.logic";
 import { noteChipRefFromEntry } from "../../issue/noteSelection.logic";
@@ -47,29 +49,58 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
   const gt = useGT();
   const nowMinute = useNowMinute();
   const now = new Date(`${nowMinute}:00Z`);
-  const list = useIssueList([
-    {
-      environmentId,
-      input: { state: "open", projectId, host: NOTES_TRACKER, sort: "created", limit: 200 },
-    },
-  ]);
+  const environments = useEnvironments().environments;
+  const machines = useEnvironmentMachines();
+  const locale = useLocale();
+  const others = environments.filter((machine) => machine.environmentId !== environmentId);
+  const searchable = others.filter(
+    (machine) =>
+      machine.connection.phase === "connected" &&
+      machine.serverConfig?.environment.capabilities.issues === true,
+  );
+  const input = { state: "open", host: NOTES_TRACKER, sort: "created", limit: 200 } as const;
+  // Two lists: one merged list could not show this machine's rows while another is silent.
+  const list = useIssueList([{ environmentId, input: { ...input, projectId } }]);
+  const otherList = useIssueList(
+    searchable.map((machine) => ({ environmentId: machine.environmentId, input })),
+  );
   const [query, setQuery] = useState("");
   const [highlightedId, setHighlightedId] = useState<ComposerContextId>();
   const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set());
   const searchRef = useRef<HTMLInputElement>(null);
   const closed = useRef(false);
 
-  const rows = list.answers.flatMap(([environmentId, answer]) =>
+  const folderError = list.answers[0]?.[1].errors[0]?.message;
+  const error = list.isPending ? null : (list.error ?? folderError ?? null);
+  // A saved list is from an earlier visit, so that machine has not answered this time.
+  const otherAnswers = otherList.answers.filter(([, answer]) => !("saved" in answer));
+  const threadAnswers = list.isPending || error !== null ? [] : list.answers;
+  const rows = [...threadAnswers, ...otherAnswers].flatMap(([answeredBy, answer]) =>
     answer.entries.flatMap((entry) => {
-      if (entry.state.category !== "open" || entry.projectId !== projectId) return [];
-      const note = noteChipRefFromEntry({ ...entry, environmentId });
+      if (entry.state.category !== "open") return [];
+      // Project ids are per machine, so only this machine's list is narrowed to the project.
+      if (answeredBy === environmentId && entry.projectId !== projectId) return [];
+      const note = noteChipRefFromEntry({ ...entry, environmentId: answeredBy });
       return note === null ? [] : [{ ...entry, note, id: noteContextId(note) }];
     }),
   );
-  const folderError = list.answers[0]?.[1].errors[0]?.message;
-  const error = list.error ?? folderError ?? null;
-  const ready = !list.isPending && error === null;
-  const sections = ready ? notePickerSections(rows, { query, now }) : [];
+
+  // A connected machine whose config has not arrived yet may still turn out to take notes.
+  const stillConnecting = ({ connection, serverConfig }: (typeof others)[number]) =>
+    connection.phase === "connecting" ||
+    (connection.phase === "connected" && serverConfig === null);
+  const searching = otherList.isPending || others.some(stillConnecting);
+  const answers = new Map(otherAnswers);
+  const notSearched = others.filter((machine) => {
+    if (stillConnecting(machine)) return false;
+    if (!searchable.includes(machine)) return true;
+    const answer = answers.get(machine.environmentId);
+    return answer === undefined ? !otherList.isPending : answer.errors.length > 0;
+  });
+
+  const pending = list.isPending || searching;
+  const loading = pending && rows.length === 0 && error === null;
+  const sections = notePickerSections(rows, { query, now });
   const visibleIds = sections.flatMap((section) => section.rows.map((row) => row.id));
   const available = new Map(rows.map((row) => [row.id, row.note]));
   const activeId =
@@ -77,7 +108,7 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
       ? highlightedId
       : visibleIds[0];
   const highlighted = activeId === undefined ? undefined : available.get(activeId);
-  const selected = ready ? orderedPickerNotes(selection, available) : [];
+  const selected = orderedPickerNotes(selection, available);
   const count = notePickerAttachCount(selected, highlighted);
 
   const toggle = (id: string) => setSelection((current) => togglePickerNote(current, id));
@@ -146,6 +177,9 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
               {rows.map((row) => {
                 const checked = selection.has(row.id);
                 const imageCount = row.attachmentCount ?? 0;
+                const machine = others.find(
+                  (candidate) => candidate.environmentId === row.note.environmentId,
+                );
                 return (
                   <CommandItem
                     key={row.id}
@@ -170,6 +204,17 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
                           </>
                         ) : null}
                         {row.state.name}
+                        {machine ? (
+                          <>
+                            {" · "}
+                            <EnvironmentMachineIcon
+                              kind={machines.get(machine.environmentId) ?? "server"}
+                              aria-hidden
+                              className="me-1 inline size-3 align-[-0.125em]"
+                            />
+                            {machine.label}
+                          </>
+                        ) : null}
                       </span>
                     </span>
                   </CommandItem>
@@ -178,12 +223,10 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
             </CommandGroup>
           ))}
         </CommandList>
-        {sections.length === 0 && (
-          <div className="flex items-center justify-between gap-2 px-5 py-3 text-secondary-label text-xs">
-            {list.isPending ? (
-              <p role="status">{gt`Loading notes`}</p>
-            ) : error !== null ? (
-              <>
+        {(error !== null || sections.length === 0 || searching || notSearched.length > 0) && (
+          <div className="flex flex-col gap-2 px-5 py-3 text-secondary-label text-xs empty:hidden">
+            {error !== null && (
+              <div className="flex items-center justify-between gap-2">
                 <p role="alert" className="min-w-0 wrap-anywhere">
                   {error}
                 </p>
@@ -197,9 +240,11 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
                 >
                   {gt`Retry`}
                 </CommandFooterAction>
-              </>
-            ) : rows.length === 0 ? (
-              <>
+              </div>
+            )}
+            {loading && <p role="status">{gt`Loading notes`}</p>}
+            {!pending && error === null && rows.length === 0 && (
+              <div className="flex items-center justify-between gap-2">
                 <p role="status">{gt`No open notes`}</p>
                 <CommandFooterAction
                   type="button"
@@ -210,14 +255,38 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
                 >
                   {gt`New note`}
                 </CommandFooterAction>
-              </>
-            ) : (
+              </div>
+            )}
+            {!pending && rows.length > 0 && sections.length === 0 && (
               <p role="status">{gt`No notes match`}</p>
+            )}
+            {searching && !loading && <p role="status">{gt`Searching your other machines`}</p>}
+            {notSearched.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <p role="status" className="min-w-0 wrap-anywhere">
+                  {gt`Not searched: ${{
+                    machines: new Intl.ListFormat(locale, { style: "short", type: "unit" }).format(
+                      notSearched.map((machine) => machine.label),
+                    ),
+                  }}`}
+                </p>
+                {otherList.error !== null && (
+                  <CommandFooterAction
+                    type="button"
+                    onClick={() => {
+                      searchRef.current?.focus();
+                      otherList.retry();
+                    }}
+                  >
+                    {gt`Retry`}
+                  </CommandFooterAction>
+                )}
+              </div>
             )}
           </div>
         )}
         <CommandFooter>
-          <span className="flex items-center gap-3 text-secondary-label text-xs">
+          <span className="flex items-center gap-3 text-secondary-label text-xs max-sm:hidden">
             <span className="inline-flex items-center gap-1.5">
               <Kbd aria-hidden>Tab</Kbd>
               {gt`Select`}

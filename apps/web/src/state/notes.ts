@@ -16,6 +16,7 @@ import {
 import type { AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import type { NoteText } from "../components/chat/composerSend.logic";
 import type { NoteChipRef } from "../lib/noteContext";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { issueEnvironment } from "./issues";
@@ -102,6 +103,24 @@ async function pickUpSentNote({ environmentId, key }: NoteChipRef, threadId: Thr
     environmentId,
     input: { key: note.key, status: "picked-up", threadId },
   });
+}
+
+/** Read afresh for sending a note on another machine, which copies none of its files. */
+export async function fetchNoteText(note: NoteChipRef, signal: AbortSignal): Promise<NoteText> {
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    issueEnvironment.detail({ environmentId: note.environmentId, input: issueRef(note) }),
+    { refresh: true, reportFailure: false, signal },
+  );
+  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  const { title, state, repository, body, attachments = [] } = result.value;
+  return {
+    title,
+    state,
+    repository: repository ?? null,
+    body,
+    fileNames: attachments.map((attachment) => attachment.name),
+  };
 }
 
 export async function linkNoteToThread(input: {
