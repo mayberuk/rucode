@@ -148,6 +148,11 @@ describe("accountMenuModel", () => {
     },
   );
 
+  it("gives a thread in an empty pool no account, whatever it last ran on", () => {
+    const result = menu({ book: { ...book, memberships: [] } });
+    expect(result.details).toMatchObject({ account: null, afterThat: null });
+  });
+
   it("returns to Automatic when a stored pick reaches its keep amount", () => {
     const readings = [reading(spare, 90)];
     const result = menu({ currentAccountKey: spare, thread: { accountChoice: picked }, readings });

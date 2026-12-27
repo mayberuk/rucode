@@ -153,7 +153,9 @@ export function accountPoolBannerItem(
                     variant="outline"
                     onClick={() => onChange({ choice: { _tag: "automatic" } })}
                   >
-                    {m(copy.menu.unpin)}
+                    {banner._tag === "pinnedWait" && banner.unpinTo
+                      ? m(copy.menu.unpinAndUse(name(banner.unpinTo)))
+                      : m(copy.menu.unpin)}
                   </Button>
                 );
             }
@@ -170,7 +172,7 @@ export function accountPoolBannerItem(
                 })
               }
             >
-              <span dir="auto" className="min-w-0 wrap-anywhere">
+              <span dir="auto" className="min-w-0 wrap-break-word">
                 {m(spendLabel(name(last.accountKey), Math.round(last.percent)))}
               </span>
             </Button>
@@ -260,32 +262,46 @@ export function AccountWaitingLine({
   const m = useMessages();
   const passed = useDeadlinePassed(wait.until ? DateTime.toEpochMillis(wait.until) : null);
   const name = wait.accountKey && accountName?.(wait.accountKey);
+  // The banner says why; this line says whether the message sends by itself.
   const line =
     wait.reason === "signedOut" || wait.reason === "pinnedSignedOut"
       ? m(copy.waitingBox.sendsAfterSignIn)
-      : (wait.reason === "limit" || wait.reason === "pinnedLimit") && name && wait.until && !passed
-        ? m(
-            copy.waitingBox.sendsWhenBack(
-              name,
-              formatUpcomingTimestamp(
-                DateTime.formatIso(wait.until),
-                timestampFormat,
-                undefined,
-                undefined,
-                m,
-              ),
-            ),
-          )
-        : wait.reason === "limit" || wait.reason === "pinnedLimit"
-          ? m(name ? copy.waitingBox.sendsWhenAccountBack(name) : copy.waitingBox.sendsWhenAnyBack)
-          : m(copy.waitingBox.reasons[wait.reason]);
+      : wait.reason === "emptyPool"
+        ? m(copy.waitingBox.sendsWhenPoolHasAccount)
+        : wait.reason === "backgroundWork"
+          ? m(copy.waitingBox.sendsAfterBackgroundWork)
+          : wait.reason === "crossingNeedsYes"
+            ? m(copy.waitingBox.sendsAfterYes)
+            : (wait.reason === "limit" || wait.reason === "pinnedLimit") &&
+                name &&
+                wait.until &&
+                !passed
+              ? m(
+                  copy.waitingBox.sendsWhenBack(
+                    name,
+                    formatUpcomingTimestamp(
+                      DateTime.formatIso(wait.until),
+                      timestampFormat,
+                      undefined,
+                      undefined,
+                      m,
+                    ),
+                  ),
+                )
+              : wait.reason === "limit" || wait.reason === "pinnedLimit"
+                ? m(
+                    name
+                      ? copy.waitingBox.sendsWhenAccountBack(name)
+                      : copy.waitingBox.sendsWhenAnyBack,
+                  )
+                : m(copy.sidebar.waiting);
   return (
     <div
       role="status"
       className="flex max-w-full items-start gap-1.5 text-xs text-muted-foreground"
     >
       <Clock3Icon aria-hidden className="size-3.5 shrink-0" />
-      <span dir="auto" className="min-w-0 whitespace-normal wrap-anywhere">
+      <span dir="auto" className="min-w-0 whitespace-normal wrap-break-word">
         {line}
       </span>
     </div>

@@ -296,7 +296,8 @@ describe("usageEstimateSplit", () => {
 it.each([
   {
     pinned: true,
-    afterThat: "This thread waits for Spare Claude",
+    // The pin already says it waits, so nothing follows it.
+    afterThat: null,
     afterThatNote: null,
     accountState: "Pinned",
     from: "project",

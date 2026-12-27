@@ -96,9 +96,7 @@ function bottomText(
     case "pinned":
       return m(copy.menu.pinned(account));
     case "backTo":
-      return line.at
-        ? m(copy.menu.backTo(account, time(line.at)))
-        : m(copy.menu.waitsAfterThis(account));
+      return line.at ? m(copy.menu.backTo(account, time(line.at))) : m(copy.menu.next(account));
     case "onlySignedIn":
       return m(copy.menu.onlySignedIn(account));
     case "waitsAfterThis":
@@ -223,7 +221,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
   };
   if (ask)
     return (
-      <div className="p-3 text-sm wrap-anywhere">
+      <div className="p-3 text-sm wrap-break-word">
         {issue}
         <p role="alert" dir="auto" ref={focusWarning} tabIndex={-1}>
           {m(
@@ -245,7 +243,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                 onChange({ ...ask.update, crossings: [ask.crossing.answer] });
               }}
             >
-              <span dir="auto" className="min-w-0 wrap-anywhere">
+              <span dir="auto" className="min-w-0 wrap-break-word">
                 {m(confirmLabel(ask.name))}
               </span>
             </Button>
@@ -267,7 +265,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
   const rowClass = "flex min-h-9 w-full min-w-0 items-center gap-2 text-start sm:min-h-5";
   return (
     <div
-      className="flex flex-col gap-0.5 wrap-anywhere"
+      className="flex flex-col gap-0.5 wrap-break-word"
       onKeyDown={moveFocus}
       onPointerLeave={() => setPreview(undefined)}
     >
@@ -309,16 +307,8 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
           {menu.automaticChecked ? <CheckIcon /> : null}
         </span>
       </Button>
-      {menu.automaticChecked ? (
-        <p className="border-t border-border px-2.5 pt-2 pb-1 text-xs text-foreground/85">
-          {m(copy.menu.pickLasts)}
-        </p>
-      ) : null}
       {menu.sections.map((section) => (
-        <div
-          key={section._tag}
-          className="border-t border-border pt-0.5 [p+&]:border-t-0 [p+&]:pt-0"
-        >
+        <div key={section._tag} className="border-t border-border pt-0.5">
           {section._tag === "pool" ? null : (
             <div dir="auto" className="px-2.5 py-1 text-xs text-foreground/85">
               {section._tag === "backup"
@@ -377,8 +367,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span dir="auto">{label}</span>
                         {row.mark === "nextTurn" ? (
-                          <span className="flex items-center gap-1.5 text-xs font-normal text-foreground/85">
-                            <span aria-hidden className="size-2 rounded-full bg-warning" />
+                          <span className="text-xs font-normal text-foreground/85">
                             {m(copy.menu.nextTurn)}
                           </span>
                         ) : null}
@@ -429,8 +418,8 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
             onClick={() => setExpanded(!expanded)}
           >
             <span className={rowClass}>
-              {m(copy.menu.pool)}
-              <span dir="auto" className="ms-auto min-w-0 text-xs text-foreground/85">
+              <span className="shrink-0">{m(copy.menu.pool)}</span>
+              <span dir="auto" className="min-w-0 flex-1 text-end text-xs text-foreground/85">
                 {pool}
               </span>
               {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
@@ -533,7 +522,11 @@ export function ComposerAccountMenu({
     return null;
   const key = menu._tag === "ready" ? menu.details.account : input.currentAccountKey;
   const details = input.book.accounts.find((row) => row.key === key)?.settings;
-  const name = details?.name ?? account.currentName ?? m(copy.page.account);
+  const name =
+    details?.name ??
+    (menu._tag === "ready" && key == null
+      ? m(copy.menu.noAccount)
+      : (account.currentName ?? m(copy.page.account)));
   const title = m(copy.banners.chooseAccount);
   const trigger = banner ? (
     <Button size="xs" variant="outline">

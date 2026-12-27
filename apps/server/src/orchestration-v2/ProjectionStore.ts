@@ -2645,16 +2645,7 @@ export function threadShellFromProjection(
     projection.turnItems,
     providerSession?.lastError ?? null,
   );
-  const latestRun =
-    limited &&
-    !runs.some(
-      (run) =>
-        run.status === "queued" &&
-        run.accountWait &&
-        run.usageLimitContinuationOfRunId === limited.id,
-    )
-      ? limited
-      : latestUnheldRun(runs);
+  const latestRun = limited ?? latestUnheldRun(runs);
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)

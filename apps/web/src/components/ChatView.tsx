@@ -3329,7 +3329,12 @@ export default function ChatView(props: ChatViewProps) {
       deriveProviderExtensionStatuses(serverProjection),
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
-    const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
+    // The account notice already says what the limit means for this thread.
+    const usageLimitsItems =
+      usageLimitsBanner === null ||
+      (poolNotice !== null && usageLimitsBanner.id.startsWith("usage-near-limit:"))
+        ? []
+        : [usageLimitsBanner];
     const accountSwitchItem = poolAccount
       ? poolNotice
       : accountSwitchBannerItem(

@@ -211,7 +211,15 @@ export function usageLimitRunPresentedAsLatest(
   sessionError: string | null,
 ): OrchestrationV2Run | null {
   const blocked = usageLimitBlockedRun(runs, turnItems, sessionError);
-  return blocked !== null && runs.some((run) => run.ordinal > blocked.ordinal) ? blocked : null;
+  if (blocked === null || !runs.some((run) => run.ordinal > blocked.ordinal)) return null;
+  // A continuation waiting for an account makes the thread waiting, not limited.
+  const continues = runs.some(
+    (run) =>
+      run.status === "queued" &&
+      run.accountWait &&
+      run.usageLimitContinuationOfRunId === blocked.id,
+  );
+  return continues ? null : blocked;
 }
 
 export function latestUnheldRun(

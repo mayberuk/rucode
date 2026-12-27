@@ -69,7 +69,7 @@ it.each([
   ],
   [
     { reason: "limited" },
-    "Home ran out mid-turn · continued on Acme",
+    "Continued on Acme · Home ran out mid-turn",
     "The previous account reached its limit.",
   ],
 ] as const)("opens the move for %s with the accounts and cause", async (fields, line, why) => {

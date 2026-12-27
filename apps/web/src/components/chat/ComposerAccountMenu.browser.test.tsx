@@ -180,7 +180,7 @@ it("marks Automatic's next turn, then checks the confirmed pick and exposes Pin 
   const { view, onChange } = setup();
   await using screen = await render(view());
   await button(/Home/).click();
-  await expect.element(button(/^Home/).getByText("Next turn")).toBeVisible();
+  await expect.element(button(/^Home/).getByText("Runs next")).toBeVisible();
   await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
   await expect.element(page.getByText("Runs on Home until 2% is left, then Spare")).toBeVisible();
   const row = button(/^Spare/);
@@ -353,11 +353,7 @@ it("says the running order, how long a pick lasts and where each pool leads befo
   const order = page.getByText(
     "The account whose week resets soonest runs first. Backup accounts run last.",
   );
-  const lasts = page.getByText(
-    "Pick one to use it until it is down to the amount it keeps, then Automatic returns.",
-  );
   await expect.element(order).toBeVisible();
-  await expect.element(lasts).toBeVisible();
   await button(/Pool.*Personal/).click();
   await expect
     .element(page.getByText("This thread will use the accounts in the pool you choose."))
@@ -365,7 +361,6 @@ it("says the running order, how long a pick lasts and where each pool leads befo
   await expect.element(button("Claude 2")).toHaveAccessibleDescription("Next turn runs on Spare");
 
   await screen.rerender(view({ ...facts(true), thread: { accountChoice: picked } }));
-  await expect.element(lasts).not.toBeInTheDocument();
   await screen.rerender(view(facts(false)));
   await expect.element(order).not.toBeInTheDocument();
   await expect
@@ -745,14 +740,14 @@ it.each([
     await expect.element(button("Automatic")).toBeEnabled();
     await expect.element(button(/^Home/)).not.toBeInTheDocument();
     await expect.element(button(/^Pool/)).not.toBeInTheDocument();
-    await expect.element(page.getByText("Next turn")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Runs next")).not.toBeInTheDocument();
     if (accountChoice)
       await expect.element(page.getByRole("switch", { name: "Pin to Spare" })).toBeEnabled();
   },
 );
 
 it.each([
-  ["personal", false, "Waits for Home"],
+  ["personal", false, "Waits until it’s back"],
   ["personal", true, "Acme"],
   ["any", false, "Acme"],
 ] as const)(

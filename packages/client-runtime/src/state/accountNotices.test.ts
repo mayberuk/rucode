@@ -231,7 +231,7 @@ describe("threadAccountNotice", () => {
     });
   });
 
-  it("gives a recorded wait priority over a forecast and offers unpin", () => {
+  it("gives a recorded wait priority over a forecast and says where unpin leads", () => {
     expect(threadAccountNotice({ ...long, thread })).toEqual({
       _tag: "ready",
       banner: {
@@ -241,6 +241,8 @@ describe("threadAccountNotice", () => {
         wait: pinnedWait,
         actions: ["unpin"],
         useLast: null,
+        // Unpinning would only land on the account already being waited for.
+        unpinTo: null,
       },
       waitingBox: { action: "queue", line: "sendsWhenBack", wait: pinnedWait },
     });
@@ -327,9 +329,31 @@ describe("threadAccountNotice", () => {
       threadAccountNotice({ ...long, thread: { ...input.thread, accountWait: wait } }),
     ).toEqual({
       _tag: "ready",
-      banner: { _tag: tag, poolId, environmentId, wait, actions, useLast: null },
+      banner: {
+        _tag: tag,
+        poolId,
+        environmentId,
+        wait,
+        actions,
+        useLast: null,
+        ...(tag === "pinnedWait" && { unpinTo: null }),
+      },
       waitingBox: { action: "queue", line, wait },
     });
+  });
+
+  it("names the account unpinning would move to", () => {
+    const readings = [
+      { ...reading, windows: [{ ...reading.windows[0]!, usedPercent: 10 }] },
+      {
+        ...reading,
+        accountKey: spare,
+        providerInstanceIds: [toInstanceId],
+        windows: [{ ...reading.windows[0]!, usedPercent: 100 }],
+      },
+    ];
+    const notice = threadAccountNotice({ ...long, currentAccountKey: spare, readings, thread });
+    expect(notice).toMatchObject({ banner: { _tag: "pinnedWait", unpinTo: home } });
   });
 });
 
@@ -354,6 +378,16 @@ describe("accountWaitRow", () => {
       _tag: "ready",
       row: { _tag: "waiting", accountKey: null, name: null, until: null },
     });
+    // An empty pool's wait records the bound account, which the thread is not waiting for.
+    expect(
+      accountWaitRow({
+        ...input,
+        thread: { accountWait: { ...pinnedWait, reason: "emptyPool", until: null } },
+      }),
+    ).toEqual({
+      _tag: "ready",
+      row: { _tag: "waiting", accountKey: null, name: null, until: null },
+    });
     expect(accountWaitRow(input)).toEqual({ _tag: "ready", row: null });
   });
 });
@@ -364,7 +398,7 @@ describe("accountMoveMarker", () => {
   it("keeps the original trigger and reason on a pre-pools move", () => {
     expect(accountMoveMarker({ book: input.book, record })).toEqual({
       _tag: "ready",
-      line: "downToWithReset",
+      line: "downTo",
       from,
       to,
       reason: "fiveHourLow",
@@ -382,6 +416,7 @@ describe("accountMoveMarker", () => {
     ["continued", { cause: "limitedMidTurn", trigger: null }],
     ["summary", { cause: "keepReached", method: "summaryHandoff" }],
     ["downTo", { cause: "keepReached", trigger: { ...record.trigger!, resetsAt: null } }],
+    ["reachedLimit", { cause: "keepReached", trigger: { ...record.trigger!, leftPercent: 0.2 } }],
     ["moved", { cause: "picked", trigger: null }],
     ["moved", { cause: "cacheExpired", trigger: { ...record.trigger!, leftPercent: 60 } }],
   ] as const)(

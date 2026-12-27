@@ -201,7 +201,11 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
   const explicit = choice._tag === "picked" || choice._tag === "pinned" ? choice : null;
   const nextAccountKey =
     plan._tag === "move" ? plan.to.accountKey : plan._tag === "stay" ? currentAccountKey : null;
-  const selected = nextAccountKey ?? explicit?.accountKey ?? currentAccountKey;
+  // An empty pool has no account for this thread, whatever it last ran on.
+  const selected =
+    plan._tag === "wait" && plan.wait.reason === "emptyPool"
+      ? null
+      : (nextAccountKey ?? explicit?.accountKey ?? currentAccountKey);
   const rowOf = ({ accountKey, instanceId, block, backAt, keep }: PoolCandidate) => {
     const { settings, owner } = byKey.get(accountKey)!;
     return {

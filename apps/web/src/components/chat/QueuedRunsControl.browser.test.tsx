@@ -137,7 +137,8 @@ it.each([
   ["limit", "Sends when Spare is back", 13],
   ["pinnedLimit", "Sends when Spare is back", null],
   ["signedOut", "Sends after you sign in", null],
-  ["backgroundWork", "This thread is waiting for background work to finish.", null],
+  ["backgroundWork", "Sends by itself when the background work ends", null],
+  ["emptyPool", "Sends by itself once the pool has an account", null],
 ] as const)(
   "shows the queued %s until the server reports the run started",
   async (reason, expected, hour) => {
@@ -172,6 +173,7 @@ it.each([
     await using screen = await renderUi(<QueuedRunsControl {...props} />);
     const line = page.getByText(expected, { exact: true });
     await expect.element(line).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send now" })).not.toBeInTheDocument();
     expect(line.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
     expect(line.element().scrollWidth).toBeLessThanOrEqual(line.element().clientWidth);
     document.dispatchEvent(new Event("visibilitychange"));

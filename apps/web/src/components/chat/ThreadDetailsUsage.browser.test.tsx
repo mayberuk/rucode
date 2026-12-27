@@ -718,7 +718,6 @@ it.each(["ready", "readOnly", "offline"] as const)(
     const rows = [...screen.container.querySelectorAll("dl > div")];
     expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
       ["Account", `${detailsName}Pinned`],
-      ["After that", `This thread waits for ${detailsName}`],
       ["Pool", `${detailsPoolName}Project default`],
     ]);
     for (const row of rows) expect(row.scrollWidth).toBe(row.clientWidth);

@@ -54,6 +54,16 @@ function waitReserve(input: PoolTurnInput, wait: AccountRunWait, poolId: Account
   return account ? useLast(input, account.accountKey) : null;
 }
 
+/** Where the thread would go without its pin; null when it would still wait. */
+function unpinTarget(input: PoolTurnInput, pinned: AccountKey | null) {
+  const plan = planPoolTurn({
+    ...input,
+    thread: { ...input.thread, accountChoice: { _tag: "automatic" } },
+  });
+  // The server's wait outranks a reading that still shows room on the pinned account.
+  return plan._tag === "move" && plan.to.accountKey !== pinned ? plan.to.accountKey : null;
+}
+
 function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
   const [tag, actions] = waitBanners[wait.reason];
   const poolId = resolveThreadPool(input)?.poolId ?? null;
@@ -67,6 +77,7 @@ function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
       wait,
       actions,
       useLast: waitReserve(input, wait, poolId),
+      ...(tag === "pinnedWait" && { unpinTo: unpinTarget(input, wait.accountKey) }),
     },
     waitingBox: {
       action: "queue",
@@ -132,6 +143,13 @@ function accountName(book: AccountPoolBook, key: AccountKey | null) {
   return book.accounts.find((account) => account.key === key)?.settings.name ?? null;
 }
 
+const WAITS_ON_AN_ACCOUNT: ReadonlySet<AccountRunWait["reason"]> = new Set([
+  "limit",
+  "pinnedLimit",
+  "signedOut",
+  "pinnedSignedOut",
+]);
+
 export function accountWaitRow(
   input: AccountViewInput & {
     readonly book: AccountPoolBook;
@@ -142,8 +160,10 @@ export function accountWaitRow(
   if (issue) return issue;
   const wait = input.thread.accountWait;
   if (!wait) return { _tag: "ready", row: null } as const;
-  const { accountKey, until } =
-    wait.reason === "backgroundWork" ? { accountKey: null, until: null } : wait;
+  // The other waits record the bound account, which is not what the thread is waiting for.
+  const { accountKey, until } = WAITS_ON_AN_ACCOUNT.has(wait.reason)
+    ? wait
+    : { accountKey: null, until: null };
   return {
     _tag: "ready",
     row: {
@@ -166,7 +186,7 @@ function markerLine(record: AccountSwitchRecord, owner: string | undefined) {
     return trigger ? "companyAccount" : "movedToCompany";
   if (record.method === "summaryHandoff") return trigger ? "summary" : "movedWithSummary";
   if (!trigger) return "moved";
-  return trigger.resetsAt === null ? "downTo" : "downToWithReset";
+  return Math.round(trigger.leftPercent) === 0 ? "reachedLimit" : "downTo";
 }
 
 export function accountMoveMarker(

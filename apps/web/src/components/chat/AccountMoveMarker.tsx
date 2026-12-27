@@ -27,7 +27,6 @@ type Props = {
 
 export function AccountMoveMarker(props: Props) {
   const m = useMessages();
-  const format = usePrimarySettings((settings) => settings.timestampFormat);
   const { book, record } = props;
   const marker = accountMoveMarker({ book, record });
   if (marker._tag !== "ready") return null;
@@ -52,13 +51,8 @@ export function AccountMoveMarker(props: Props) {
         return markers.continued(from, to);
       case "downTo":
         return markers.downTo(from, left, to);
-      case "downToWithReset":
-        return markers.downToWithReset(
-          from,
-          left,
-          formatDateTimeTimestamp(DateTime.formatIso(trigger!.resetsAt!), format),
-          to,
-        );
+      case "reachedLimit":
+        return markers.reachedLimit(from, to);
     }
   };
   const label = m(line());
@@ -106,7 +100,7 @@ function MoveDetails({ record, from, to, account, summary }: Props & { from: str
   const menu = account?.menu;
   const rows = menu?._tag === "ready" ? menu.sections.flatMap((section) => section.rows) : [];
   return (
-    <div className="max-h-[65dvh] space-y-2 overflow-y-auto py-1 text-sm wrap-anywhere">
+    <div className="max-h-[65dvh] space-y-2 overflow-y-auto py-1 text-sm wrap-break-word">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <PopoverTitle>{m(copy.markers.why)}</PopoverTitle>
         <time dateTime={at} className="text-xs text-foreground/85 tabular-nums">
@@ -144,7 +138,7 @@ function MoveDetails({ record, from, to, account, summary }: Props & { from: str
                   })
                 }
               >
-                <span dir="auto" className="min-w-0 wrap-anywhere">
+                <span dir="auto" className="min-w-0 wrap-break-word">
                   {m(index === 0 ? confirmLabel(label) : copy.menu.pinTo(label))}
                 </span>
               </Button>

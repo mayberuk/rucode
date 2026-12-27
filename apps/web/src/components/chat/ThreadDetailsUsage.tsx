@@ -724,22 +724,24 @@ function ThreadDetailsAccountRows({
       showHeading={false}
     >
       <dl className="grid gap-0.5 px-2.5 text-xs">
-        {rows.map(({ title, value, note }) => (
-          <div
-            key={title}
-            className="grid min-h-8 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-baseline gap-x-2 py-1.5"
-          >
-            <dt className="text-muted-foreground">{title}</dt>
-            <dd className="m-0 min-w-0 text-end wrap-anywhere">
-              <span dir="auto">{value ?? m(msg("Unavailable"))}</span>
-              {note ? (
-                <span dir="auto" className="block text-muted-foreground">
-                  {note}
-                </span>
-              ) : null}
-            </dd>
-          </div>
-        ))}
+        {rows.map(({ title, value, note }) =>
+          value === null ? null : (
+            <div
+              key={title}
+              className="grid min-h-8 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-baseline gap-x-2 py-1.5"
+            >
+              <dt className="text-muted-foreground">{title}</dt>
+              <dd className="m-0 min-w-0 text-end wrap-break-word">
+                <span dir="auto">{value}</span>
+                {note ? (
+                  <span dir="auto" className="block text-muted-foreground">
+                    {note}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          ),
+        )}
       </dl>
     </ThreadDetailsSection>
   );

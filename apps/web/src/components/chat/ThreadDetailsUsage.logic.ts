@@ -237,9 +237,8 @@ export function threadDetailsAccount(
           afterThatNote = m(copy.whenDownTo(nameOf(current.accountKey), current.keep.left));
         break;
       case "waitsAfterThis":
-        following = pinned
-          ? m(accountPoolCopy.banners.pinnedWait(afterName))
-          : m(accountPoolCopy.sidebar.waitsFor(afterName));
+        // A pin already says it waits for that account.
+        following = pinned ? null : m(copy.waitsUntilBack);
         break;
     }
   }
@@ -248,7 +247,6 @@ export function threadDetailsAccount(
     parent: copy.parentPool,
     project: copy.projectDefault,
     machine: copy.machineDefault(machine),
-    account: copy.accountPool,
   };
   return {
     account: account === null || account === undefined ? null : nameOf(account),
@@ -256,6 +254,7 @@ export function threadDetailsAccount(
     afterThatNote,
     accountState: pinned ? m(msg("Pinned")) : null,
     pool: resolved && accountPoolLabel(input.book, resolved.poolId, input.provider),
-    poolSource: resolved && m(source[resolved.from]),
+    // The account's own pool is the ordinary case and needs no explanation.
+    poolSource: resolved && resolved.from !== "account" ? m(source[resolved.from]) : null,
   };
 }

@@ -24,6 +24,9 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
+import { deriveThreadRuntime } from "../../../../packages/client-runtime/src/state/threadExecution.ts";
+import { resolveThreadListStatus } from "../../../../packages/client-runtime/src/state/threadStatus.ts";
 import {
   makeProviderThread,
   makeRun,
@@ -147,6 +150,28 @@ const provide = <A, E, R>(program: Effect.Effect<A, E, R>) =>
     Effect.provide(runtime(SqlitePersistence.layerMemory)),
     Effect.provideService(AccountTurnPlannerSlot, { current: null }),
   );
+
+it.effect.each(["emptyPool", "pinnedLimit"] as const)(
+  "a message waiting on %s shows as waiting, never as working, failed or not sent",
+  (reason) =>
+    Effect.gen(function* () {
+      const { orchestrator, projection, decide } = yield* setup;
+      decide({ _tag: "wait", wait: { ...wait, reason } });
+      yield* orchestrator.dispatch(send);
+      const stored = yield* projection;
+      // No sent-message item exists until it starts, so there is nothing to mark "Not sent".
+      assert.deepEqual(stored.turnItems, []);
+      const runtime = deriveThreadRuntime(stored);
+      assert.strictEqual(runtime?.status, "idle");
+      assert.isNull(runtime?.activeRunId);
+      assert.isNull(runtime?.lastError ?? null);
+      const shell = yield* orchestrator.getThreadShell(threadId);
+      assert.strictEqual(
+        resolveThreadListStatus(presentThreadShell(EnvironmentId.make("local"), shell!)),
+        "waiting",
+      );
+    }).pipe(provide),
+);
 
 it.effect(
   "a direct wait keeps the edited prompt ahead of later messages and starts only once",

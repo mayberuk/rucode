@@ -162,7 +162,9 @@ export const accountPoolCopy = {
   menu: {
     automatic: msg("Automatic"),
     pool: msg("Pool"),
-    nextTurn: msg("Next turn"),
+    nextTurn: msg("Runs next"),
+    noAccount: msg("No account"),
+    unpinAndUse: (account: string) => msg`Unpin and use ${{ account }}`,
     unpin: msg("Unpin"),
     outsidePool: (pool: string) => msg`Outside ${{ pool }}`,
     notOnMachine: (machine: string) => msg`Not on ${{ machine }}`,
@@ -176,15 +178,14 @@ export const accountPoolCopy = {
     backTo: (account: string, time: string) => msg`Back to ${{ account }} ${{ time }}`,
     onlySignedIn: (account: string) => msg`Only ${{ account }} is signed in here`,
     next: (account: string) => msg`Next is ${{ account }}`,
-    waitsAfterThis: (account: string) => msg`Waits for ${{ account }} after this`,
+    waitsAfterThis: (account: string) =>
+      msg`When ${{ account }} runs out, this thread waits for it`,
     order: msg("The account whose week resets soonest runs first."),
     orderWithBackup: msg(
       "The account whose week resets soonest runs first. Backup accounts run last.",
     ),
     switchingOff: msg("This pool does not switch accounts by itself."),
-    pickLasts: msg(
-      "Pick one to use it until it is down to the amount it keeps, then Automatic returns.",
-    ),
+
     pickedUntil: (account: string, percent: number) =>
       msg`Stays on ${{ account }} until ${{ percent }}% is left, then Automatic`,
     runsUntil: (account: string, percent: number, next: string) =>
@@ -200,15 +201,15 @@ export const accountPoolCopy = {
     why: msg("Why this thread moved"),
     moved: (from: string, to: string) => msg`Moved from ${{ from }} to ${{ to }}`,
     downTo: (from: string, percent: number, to: string) =>
-      msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}`,
-    downToWithReset: (from: string, percent: number, time: string, to: string) =>
-      msg`${{ from }} is down to ${{ percent }}%, back ${{ time }} · now on ${{ to }}`,
+      msg`Now on ${{ to }} · ${{ from }} was down to ${{ percent }}%`,
+    reachedLimit: (from: string, to: string) =>
+      msg`Now on ${{ to }} · ${{ from }} reached its limit`,
     continued: (from: string, to: string) =>
-      msg`${{ from }} ran out mid-turn · continued on ${{ to }}`,
+      msg`Continued on ${{ to }} · ${{ from }} ran out mid-turn`,
     companyAccount: (from: string, percent: number, to: string) =>
-      msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}, a company account`,
+      msg`Now on ${{ to }}, a company account · ${{ from }} was down to ${{ percent }}%`,
     summary: (from: string, percent: number, to: string) =>
-      msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}, with a summary of this thread`,
+      msg`Now on ${{ to }}, with a summary of this thread · ${{ from }} was down to ${{ percent }}%`,
     movedToCompany: (from: string, to: string) =>
       msg`Moved from ${{ from }} to ${{ to }}, a company account`,
     movedWithSummary: (from: string, to: string) =>
@@ -263,6 +264,9 @@ export const accountPoolCopy = {
       msg`Sends when ${{ account }} is back, ${{ time }}`,
     sendsWhenAccountBack: (account: string) => msg`Sends when ${{ account }} is back`,
     sendsWhenAnyBack: msg("Sends when an account is back"),
+    sendsWhenPoolHasAccount: msg("Sends by itself once the pool has an account"),
+    sendsAfterBackgroundWork: msg("Sends by itself when the background work ends"),
+    sendsAfterYes: msg("Sends after you say yes"),
     reasons: {
       limit: msg("Every account that can run here is at its limit."),
       pinnedLimit: msg("The pinned account is at its limit."),
@@ -316,12 +320,13 @@ export const accountPoolCopy = {
     account: msg("Account"),
     afterThat: msg("After that"),
     pool: msg("Pool"),
+    waitsUntilBack: msg("Waits until it’s back"),
     nextIfBack: (account: string, backup: string) =>
       msg`${{ account }} if it’s back, or ${{ backup }}`,
     machineDefault: (machine: string) => msg`${{ machine }} default`,
     projectDefault: msg("Project default"),
     parentPool: msg("From the parent thread"),
-    accountPool: msg("From the account"),
+
     threadPool: msg("Chosen for this thread"),
     whenDownTo: (account: string, percent: number) =>
       msg`When ${{ account }} is down to ${{ percent }}%`,
