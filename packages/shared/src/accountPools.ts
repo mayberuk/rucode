@@ -413,6 +413,11 @@ export interface PoolTurnInput extends PoolAccountFacts, ThreadPoolInput {
   readonly midTurnLimit: {
     readonly alreadyMoved: boolean;
     readonly until: DateTime.Utc | null;
+    /** On retries, preserve the wait at the second stop. Fresh readings lose expired limits. */
+    readonly wait?: {
+      readonly until: DateTime.Utc | null;
+      readonly blockedAccountKeys: ReadonlySet<AccountKey>;
+    };
   } | null;
   /**
    * When the person made the thread's choice. It tells an account removed from the pool since
@@ -535,14 +540,17 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
     thread.accountPool !== undefined &&
     crossesOwner(book, accountKey, thread.accountPool.poolId) &&
     !crossingAccepted(book, thread, { _tag: "account", accountKey });
-  /** When the account last left the pool; null when it is in the pool or never was. */
-  const removedAt = (accountKey: AccountKey): number | null => {
+  const choice = threadAccountChoice(thread);
+  const removedFromPool = (accountKey: AccountKey) => {
     const rows = pool
       ? membershipRows(book, pool.id).filter((row) => row.accountKey === accountKey)
       : [];
-    return rows.length > 0 && rows.every((row) => row.existence.removed)
-      ? Math.max(...rows.map((row) => row.existence.stamp.at))
-      : null;
+    const pickedAt =
+      choice._tag === "picked" && choice.accountKey === accountKey ? input.choiceMadeAt : null;
+    return (
+      rows.every((row) => row.existence.removed) &&
+      rows.some((row) => pickedAt === null || row.existence.stamp.at > millis(pickedAt))
+    );
   };
   const canStayOn = (candidate: PoolCandidate) =>
     candidate.accountKey === currentAccountKey &&
@@ -557,7 +565,6 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
       : waitFor("backgroundWork", currentAccountKey, here?.backAt ?? null);
   };
 
-  const choice = threadAccountChoice(thread);
   if (choice._tag === "pinned") {
     const { accountKey } = choice;
     if (needsYes(accountKey)) return waitFor("crossingNeedsYes", accountKey);
@@ -578,10 +585,9 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   if (choice._tag === "picked") {
     const { accountKey } = choice;
     const target = single(accountKey, choice.spendKept ? NO_KEEP : undefined);
-    const removed = removedAt(accountKey);
     ends =
       target === null ||
-      (removed !== null && (input.choiceMadeAt === null || removed > millis(input.choiceMadeAt))) ||
+      removedFromPool(accountKey) ||
       ["signedOut", "otherLogin", "limited", "keepReached"].includes(target.block ?? "");
     if (!ends && target) {
       if (needsYes(accountKey)) return waitFor("crossingNeedsYes", accountKey);
@@ -601,15 +607,17 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
 
   const switches = pool?.settings.switchAutomatically ?? true;
   if (switches && limitedMidTurn && midTurnLimit.alreadyMoved) {
+    const { wait } = midTurnLimit;
+    const elapsed = wait?.until != null && millis(wait.until) <= now;
     const stoppedAt = input.lastRunEndedAt;
-    // A retry may use a reset since the stop. An account already usable then must
-    // not trigger a second immediate move.
     const returned = candidates.some(({ accountKey, block, keep }) => {
-      if (block !== null || stoppedAt === null) return false;
+      if (block !== null) return false;
+      if (wait) return wait.blockedAccountKeys.has(accountKey);
+      if (stoppedAt === null) return false;
       const reading = input.readings.find((entry) => entry.accountKey === accountKey);
       return allowanceOf(reading, input.model, keep, millis(stoppedAt)).block !== null;
     });
-    if (!returned) {
+    if (!elapsed && !returned) {
       const waiting = candidates.filter(
         ({ block }) => block === "limited" || block === "keepReached",
       );
@@ -641,7 +649,7 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
     if (to === null) return plan(waitForAny(open));
     if (currentAccountKey === null) return plan(move(to, null));
     const outside = single(currentAccountKey);
-    if (outside === null || removedAt(currentAccountKey) !== null)
+    if (outside === null || removedFromPool(currentAccountKey))
       return plan(move(to, "removedFromPool"));
     if (!pickedHere) return plan(move(to, "poolChanged"));
     return plan(move(to, limitedMidTurn ? "limitedMidTurn" : causeOfBlock(outside.block)));
