@@ -6,6 +6,10 @@ import {
   MessageId,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   OrchestratorMcpFailure,
+  type OrchestratorMcpThreadImportInput,
+  PEER_LINK_USAGE_READ_ROUTE,
+  threadAccountChoice,
+  UsageMachineAnswer,
   ThreadHandoffError,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadHandoff,
@@ -18,6 +22,8 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
+import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -32,8 +38,10 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import * as AccountPoolStore from "../../accounts/pools/AccountPoolStore.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
@@ -245,6 +253,7 @@ const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
+  const pools = yield* Effect.serviceOption(AccountPoolStore.AccountPoolStore);
   const git = yield* HandoffGit.HandoffGit;
   const taskFolders = yield* TaskFolders.TaskFolders;
   const httpClient = yield* HttpClient.HttpClient;
@@ -255,6 +264,103 @@ const make = Effect.gen(function* () {
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
   );
+
+  const decodeUsage = Schema.decodeUnknownEffect(Schema.toCodecJson(UsageMachineAnswer));
+  const linkedLogin = Effect.fn("ThreadHandoff.linkedLogin")(function* (
+    peer: PeerLinks.ResolvedPeerLink,
+    instanceId: OrchestrationV2AppThread["modelSelection"]["instanceId"],
+  ) {
+    if (peer.capabilities.linkUsageRead !== true) return;
+    const answer = yield* httpClient
+      .execute(
+        HttpClientRequest.post(peer.url + PEER_LINK_USAGE_READ_ROUTE).pipe(
+          HttpClientRequest.setHeaders({ authorization: `Bearer ${peer.token}` }),
+          HttpClientRequest.bodyJsonUnsafe({ _tag: "accounts" }),
+        ),
+      )
+      .pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap((response) => response.json),
+        Effect.flatMap(decodeUsage),
+        Effect.timeout(PeerLinks.probeTimeout(peer.url)),
+        Effect.orElseSucceed(() => undefined),
+      );
+    if (answer?.environmentId !== peer.link.environmentId || answer.body._tag !== "accounts")
+      return;
+    const matches = answer.body.result.filter((row) =>
+      row.providerInstanceIds.includes(instanceId),
+    );
+    return matches.length === 1 ? matches[0]?.accountKey : undefined;
+  });
+
+  const accountForMove = Effect.fn("ThreadHandoff.accountForMove")(function* (
+    thread: OrchestrationV2AppThread,
+    { environmentId, sentAccount }: Departing,
+  ): Effect.fn.Return<OrchestratorMcpThreadImportInput["account"], ThreadHandoffError> {
+    const peer = yield* links
+      .resolve(environmentId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
+        ),
+      );
+    if (sentAccount && peer.capabilities.threadAccountChoice === true) return sentAccount;
+    const choice = threadAccountChoice(thread);
+    const book = Option.isSome(pools) ? (yield* pools.value.read).book : undefined;
+    const { instanceId } = thread.modelSelection;
+    const binding = book?.instances.find(
+      (row) => row.environmentId === hereId && row.instanceId === instanceId,
+    );
+    const poolId = thread.accountPool?.poolId ?? binding?.poolId;
+    const pool = book?.pools.find((row) => row.id === poolId);
+    if (peer.capabilities.threadAccountChoice !== true) {
+      const update = new ThreadHandoffError({
+        reason: "refused",
+        message: `Update RuCode on ${peer.link.label} before moving this thread so it keeps its account choice.`,
+      });
+      if (
+        sentAccount ||
+        choice._tag !== "automatic" ||
+        !book ||
+        !pool ||
+        pool.existence.removed ||
+        !pool.settings.owner
+      )
+        return yield* update;
+      const key = yield* linkedLogin(peer, instanceId);
+      const login = book.accounts.find((row) => row.key === key && !row.existence.removed);
+      if (!login || login.provider !== pool.provider || login.owner !== pool.settings.owner)
+        return yield* update;
+      const oldKey = derivedPoolKey({
+        provider: login.provider,
+        planKind: login.owner === "personal" ? "individual" : "organization",
+        organizationId: login.owner === "personal" ? null : login.owner.slice("org:".length),
+      });
+      const legacy = book.pools.find((row) => row.id === oldKey && !row.existence.removed);
+      if (legacy?.provider !== pool.provider || legacy.settings.owner !== pool.settings.owner)
+        return yield* update;
+      return undefined;
+    }
+    if (!pool || pool.existence.removed) {
+      if (
+        poolId == null &&
+        !binding?.accountKey &&
+        choice._tag === "automatic" &&
+        !thread.acceptedCrossings?.length
+      )
+        return undefined;
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message: "Choose an available account pool on this machine before moving the thread.",
+      });
+    }
+    return {
+      choice: choice._tag === "pinned" ? { _tag: "pinned", accountKey: choice.accountKey } : choice,
+      poolId: pool.id,
+      poolOwner: pool.settings.owner,
+      acceptedCrossings: thread.acceptedCrossings ?? [],
+    };
+  });
 
   /** The thread's agent, acting on its own behalf there through the link. */
   const scopeFor = (thread: {
@@ -708,6 +814,7 @@ const make = Effect.gen(function* () {
     const scope = scopeFor(thread);
     let replaceBundle = false;
     const attempt = Effect.gen(function* () {
+      const account = yield* accountForMove(thread, handoff);
       const projectId =
         handoff.sentScratch !== undefined
           ? undefined
@@ -807,7 +914,12 @@ const make = Effect.gen(function* () {
                 setHandoff(
                   threadId,
                   "departing",
-                  { ...handoff, confirmingImport: true, sentScratch },
+                  {
+                    ...handoff,
+                    confirmingImport: true,
+                    ...(account && { sentAccount: account }),
+                    sentScratch,
+                  },
                   `replace-scratch:${sentScratch}`,
                 ).pipe(Effect.uninterruptible),
         );
@@ -888,6 +1000,7 @@ const make = Effect.gen(function* () {
             ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
             : "";
       const importArgs = {
+        ...(account && { account }),
         source: {
           environmentId: hereId,
           threadId,
@@ -903,6 +1016,7 @@ const make = Effect.gen(function* () {
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
+      const missCode = account ? "handoff_not_imported" : "thread_not_found";
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         Effect.suspend(() =>
           forwarding
@@ -912,7 +1026,7 @@ const make = Effect.gen(function* () {
               handoff.environmentId,
               scratch === undefined ? args : { ...args, scratch },
             )
-            .pipe(Effect.mapError(provenMiss)),
+            .pipe(Effect.mapError((failure) => (account ? failure : provenMiss(failure)))),
         );
       const group = thread.group;
       const sendImport = group
@@ -929,6 +1043,7 @@ const make = Effect.gen(function* () {
       const importThere = sendImport.pipe(
         Effect.catchIf(
           (failure) =>
+            account === undefined &&
             handoff.confirmingImport === true &&
             failure.code === "invalid_request" &&
             !ALREADY_IMPORTED_REFUSAL.test(failure.message),
@@ -978,6 +1093,7 @@ const make = Effect.gen(function* () {
           {
             ...handoff,
             confirmingImport: true,
+            ...(account && { sentAccount: account }),
             ...(bundle === undefined ? {} : { sentBundle: bundle }),
             ...(scratch === undefined ? {} : { sentScratch: scratch }),
           },
@@ -993,7 +1109,7 @@ const make = Effect.gen(function* () {
       if (
         scratch !== undefined &&
         reply._tag === "Failure" &&
-        (reply.failure.code === "invalid_request" || reply.failure.code === "thread_not_found") &&
+        (reply.failure.code === "invalid_request" || reply.failure.code === missCode) &&
         reply.failure.message === UPLOAD_OWNER_REFUSAL
       ) {
         // The replacement command is durable even if its import reply never arrived.
@@ -1009,7 +1125,7 @@ const make = Effect.gen(function* () {
                 new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
             ),
           );
-        const missing = reply.failure.code === "thread_not_found";
+        const missing = reply.failure.code === missCode;
         if (Option.isSome(replaced)) {
           uncertain = !missing;
           return yield* fromRemote(reply.failure);
@@ -1025,7 +1141,7 @@ const make = Effect.gen(function* () {
       if (reply._tag === "Success") return reply.success;
       if (
         bundle !== undefined &&
-        (reply.failure.code === "thread_not_found" || reply.failure.code === "invalid_request") &&
+        (reply.failure.code === missCode || reply.failure.code === "invalid_request") &&
         (confirmOnly
           ? reply.failure.message ===
             "The file must be a pending upload from t3_attachment_prepare_upload."
@@ -1035,8 +1151,7 @@ const make = Effect.gen(function* () {
         delete recovery.upload;
         // Only a confirmed miss lets a missing checkout end the move. A second
         // lost upload stays scheduled until the next sweep.
-        uncertain =
-          replaceBundle || !handoff.confirmingImport || reply.failure.code !== "thread_not_found";
+        uncertain = replaceBundle || !handoff.confirmingImport || reply.failure.code !== missCode;
         replaceBundle = true;
         return yield* fromRemote(reply.failure);
       }
@@ -1044,11 +1159,17 @@ const make = Effect.gen(function* () {
         // On retry even a peer's invalid_request can precede the import lookup.
         uncertain =
           ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
-          (handoff.confirmingImport === true && reply.failure.code !== "thread_not_found");
+          (handoff.confirmingImport === true && reply.failure.code !== missCode);
         return yield* fromRemote(reply.failure);
       }
       uncertain = true;
-      return yield* importThere.pipe(Effect.mapError(() => fromRemote(reply.failure)));
+      return yield* importThere.pipe(
+        Effect.mapError((retry) => {
+          if (retry.code !== "handoff_not_imported") return fromRemote(reply.failure);
+          uncertain = false;
+          return fromRemote(retry);
+        }),
+      );
     }).pipe(Effect.scoped, Effect.result);
     let result = yield* attempt;
     // Replace once per sweep. On the initial send the next sweep must read the persisted fence.

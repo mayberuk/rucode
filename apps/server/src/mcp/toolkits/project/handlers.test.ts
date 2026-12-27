@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  AccountPoolKey,
   ChatAttachmentId,
   EnvironmentId,
   EventId,
@@ -1940,7 +1941,50 @@ it.effect("a client that is not a linked environment cannot import a thread", ()
   ),
 );
 
+it.effect("refuses an unknown pool before creating a No project folder", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { built, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        linked: true,
+        launched: [],
+      });
+      const config = yield* ServerConfig.ServerConfig.pipe(Effect.provideContext(built));
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const result = yield* call("t3_thread_import", {
+        source: { environmentId: "elsewhere", threadId: "thread-there", handoffId: "scratch-move" },
+        account: {
+          choice: { _tag: "automatic" },
+          poolId: "unknown",
+          poolOwner: "personal",
+          acceptedCrossings: [],
+        },
+        scratch: "pending:folder",
+        title: "Moved",
+        modelSelection,
+        messages: [],
+      });
+      expect(result.at(-1)?.result).toMatchObject({
+        code: "handoff_not_imported",
+        message: expect.stringMatching(/connect both machines to the app once/i),
+      });
+      expect(yield* fs.exists(path.join(config.stateDir, "scratch"))).toBe(false);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect.each([
+  {
+    name: "with an unknown pool keeps the definitive refusal",
+    failure: { code: "handoff_not_imported", message: "Connect both machines to the app once." },
+    answered: { code: "handoff_not_imported", message: "Connect both machines to the app once." },
+  },
+  {
+    name: "refused before the checkout with an account proves nothing landed",
+    failure: { code: "invalid_request", message: "Nothing was created there. The bundle is gone." },
+    answered: { code: "handoff_not_imported", message: "The bundle is gone." },
+  },
   {
     name: "refused before anything was written says no thread is here",
     failure: { code: "invalid_request", message: "Nothing was created there. The bundle is gone." },
@@ -1960,11 +2004,24 @@ it.effect.each([
 ] as const)("an import $name", ({ failure, answered }) =>
   Effect.scoped(
     Effect.gen(function* () {
+      const account =
+        answered.code === "handoff_not_imported"
+          ? {
+              choice: { _tag: "automatic" as const },
+              poolId: AccountPoolKey.make("pool-a"),
+              poolOwner: "personal",
+              acceptedCrossings: [],
+            }
+          : undefined;
       const { projectId, modelSelection, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "full-access",
         linked: true,
         launched: [],
-        importThread: () => Effect.fail(new OrchestratorMcpFailure(failure)),
+        importThread: (input) => {
+          expect(input.account).toEqual(account);
+          expect(input.source.handoffId).toBe("handoff-failed");
+          return Effect.fail(new OrchestratorMcpFailure(failure));
+        },
       });
       const result = yield* call("t3_thread_import", {
         source: {
@@ -1972,6 +2029,7 @@ it.effect.each([
           threadId: ThreadId.make("thread-there"),
           handoffId: "handoff-failed",
         },
+        ...(account && { account }),
         projectId,
         title: "Moved",
         modelSelection,

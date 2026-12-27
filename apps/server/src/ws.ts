@@ -55,6 +55,8 @@ import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
   type AccountKey,
+  ServerSettingsError,
+  type ServerProviderUsageLimits,
   type AccountPoolSnapshot,
   type AccountRegistryEntry,
   type AccountRegistrySnapshot,
@@ -343,6 +345,9 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
+import { poolResolver } from "@t3tools/shared/accountPoolBook";
+import { ConfirmedLimitsSlot, clearedWindows } from "./usage/ledger/ConfirmedLimits.ts";
+import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -2360,6 +2365,8 @@ export const layerServerConfigWsRpc = (options: {
   ServerConfigWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const { currentSession, settingsClient, directFileAttachments } = options;
+      const poolStore = yield* Effect.serviceOption(AccountPoolStore.AccountPoolStore);
+      const registry = yield* Effect.serviceOption(AccountRegistry.AccountRegistry);
       const checkpointStore = yield* CheckpointStore.CheckpointStore;
       const connectionScope = yield* Effect.scope;
       const keybindings = yield* Keybindings.Keybindings;
@@ -2588,9 +2595,56 @@ export const layerServerConfigWsRpc = (options: {
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            const previous =
+              patch.accountSwitching?.automatic === undefined
+                ? undefined
+                : (yield* serverSettings.getSettings).accountSwitching.automatic;
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            const automatic = settings.accountSwitching.automatic;
+            if (
+              previous !== undefined &&
+              previous !== automatic &&
+              Option.isSome(poolStore) &&
+              Option.isSome(registry) &&
+              currentSession.subject !== "mcp-client"
+            ) {
+              const { book, state } = yield* poolStore.value.read;
+              if (state === "ready") {
+                const current = yield* Stream.runHead(registry.value.subscribe());
+                const signed = new Set(
+                  Option.getOrUndefined(current)
+                    ?.signIns.filter((s) => s.status === "signedIn" || s.status === "expiring")
+                    .map((s) => s.accountKey),
+                );
+                const resolve = poolResolver(book);
+                const ids = new Set(
+                  book.memberships.flatMap((row) => {
+                    const pool = resolve(row.poolId);
+                    return pool && !row.existence.removed && signed.has(row.accountKey)
+                      ? [pool.id]
+                      : [];
+                  }),
+                );
+                for (const poolId of ids)
+                  yield* poolStore.value
+                    .edit(
+                      { _tag: "setPoolSwitch", poolId, switchAutomatically: automatic },
+                      "person",
+                    )
+                    .pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new ServerSettingsError({
+                            operation: "write-file",
+                            settingsPath: config.settingsPath,
+                            cause,
+                          }),
+                      ),
+                    );
+              }
+            }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
@@ -3724,6 +3778,31 @@ export const layerWsRpc = (
         const usage = yield* UsageService.UsageService;
         const usageFederation = yield* UsageFederation.UsageFederation;
         const accountSwitchLog = yield* AccountSwitchLog.AccountSwitchLog;
+        const registry = yield* AccountRegistry.AccountRegistry;
+        const confirmed = yield* ConfirmedLimitsSlot;
+        const switching = yield* Effect.serviceOption(AccountSwitchingState.AccountSwitchingState);
+        const accounts = Effect.suspend(() => Stream.runHead(registry.subscribe())).pipe(
+          Effect.map(Option.getOrUndefined),
+        );
+        const clearReset = Effect.fn("ws.clearReset")(function* (
+          accountKey: AccountKey,
+          before: ServerProviderUsageLimits | undefined,
+          after: ServerProviderUsageLimits | undefined,
+          creditId: string | undefined,
+        ) {
+          if (!confirmed.current) return;
+          const credits = before?.resetCredits;
+          const credit = credits?.options?.find(
+            (c) => c.creditId === (creditId ?? credits.nextCreditId),
+          );
+          const windows = clearedWindows({
+            credit,
+            after: after?.checkedAt === before?.checkedAt ? undefined : after,
+          });
+          if (!windows.windowIds.length && !windows.unnamed) return;
+          yield* confirmed.current.clear(accountKey, windows).pipe(Effect.ignore({ log: true }));
+          if (Option.isSome(switching)) yield* switching.value.refresh("confirmedLimit");
+        });
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4644,7 +4723,39 @@ export const layerWsRpc = (
           [WS_METHODS.providerConsumeResetCredit]:
             /* Request instrumentation already owns the span; keep this helper in that context. */
             Effect.fnUntraced(function* (input) {
-              if ("sourceId" in input) return yield* usageLimitSources.consumeResetCredit(input);
+              if ("sourceId" in input) {
+                const hub = usageLimitSources.current.pipe(
+                  Effect.map((sources) =>
+                    sources
+                      .find((s) => s.id === input.sourceId)
+                      ?.accounts.find((a) => a.id === input.accountId),
+                  ),
+                );
+                const before = yield* hub;
+                const result = yield* usageLimitSources.consumeResetCredit(input);
+                if (
+                  result.outcome === "reset" &&
+                  before?.driver === "codex" &&
+                  before.workspaceId
+                ) {
+                  const matches = (yield* accounts)?.accounts.filter(
+                    (a) => a.provider === "codex" && a.organizationId === before.workspaceId,
+                  );
+                  const after = yield* hub;
+                  if (
+                    matches?.length === 1 &&
+                    after?.workspaceId === before.workspaceId &&
+                    after.driver === before.driver
+                  )
+                    yield* clearReset(
+                      matches[0]!.key,
+                      before.usageLimits,
+                      after.usageLimits,
+                      input.creditId,
+                    );
+                }
+                return result;
+              }
               const instance = yield* providerInstances.getInstance(input.instanceId);
               if (instance === undefined || !instance.enabled) {
                 return yield* new ProviderSetupError({
@@ -4660,6 +4771,12 @@ export const layerWsRpc = (
                   detail: "This provider does not bank reset credits.",
                 });
               }
+              const before = (yield* instance.snapshot.getSnapshot).usageLimits;
+              const login = (yield* accounts)?.signIns.find(
+                (s) =>
+                  s.instanceId === input.instanceId &&
+                  (s.status === "signedIn" || s.status === "expiring"),
+              );
               const outcome = yield* instance.consumeResetCredit(input.creditId).pipe(
                 Effect.mapError(
                   (error) =>
@@ -4671,6 +4788,10 @@ export const layerWsRpc = (
                     }),
                 ),
               );
+              if (outcome === "reset" && login) {
+                const after = (yield* instance.snapshot.getSnapshot).usageLimits;
+                yield* clearReset(login.accountKey, before, after, input.creditId);
+              }
               return { outcome };
             }),
           [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),

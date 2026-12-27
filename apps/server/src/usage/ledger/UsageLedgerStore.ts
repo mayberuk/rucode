@@ -9,6 +9,7 @@ import {
   USAGE_LEDGER_SERIES_LIMIT,
   type ExpiredAllowance,
   type ProviderInstanceId,
+  type RunId,
   type ServerProviderUsageWindow,
   type UsageCategoryCost,
   type UsageCostSource,
@@ -204,7 +205,16 @@ export class UsageLedgerStore extends Context.Service<
     readonly confirmedLimits: (
       now: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<ConfirmedLimit>, Failure>;
-    readonly recordConfirmedLimit: (limit: ConfirmedLimit) => Effect.Effect<void, Failure>;
+    readonly midTurnWait: (id: RunId) => Effect.Effect<typeof MidTurnWait.Type | null, Failure>;
+    readonly saveMidTurnWait: (
+      id: RunId,
+      wait: typeof MidTurnWait.Type,
+      expires: DateTime.Utc | null,
+    ) => Effect.Effect<void, Failure>;
+    readonly recordConfirmedLimit: (
+      limit: ConfirmedLimit,
+      failedRunId?: RunId,
+    ) => Effect.Effect<void, Failure>;
     readonly clearConfirmedLimits: (
       accountKey: AccountKey,
       windows: { readonly windowIds: ReadonlyArray<string>; readonly unnamed: boolean },
@@ -320,8 +330,16 @@ const openLedger = Effect.fn("UsageLedgerStore.open")(function* (filename: strin
 const limitJson = Schema.fromJsonString(Schema.toCodecJson(ConfirmedLimit));
 const encodeLimit = Schema.encodeEffect(limitJson);
 const decodeLimit = Schema.decodeEffect(limitJson);
-const limitKey = (accountKey: AccountKey, windowId: string | null) =>
-  `confirmedLimit:${JSON.stringify([accountKey, windowId])}`;
+const limitKey = ({ accountKey, windowId, modelIds }: ConfirmedLimit) =>
+  `confirmedLimit:${JSON.stringify(modelIds === null ? [accountKey, windowId] : [accountKey, windowId, modelIds.toSorted()])}`;
+
+const MidTurnWait = Schema.Struct({
+  until: Schema.NullOr(Schema.DateTimeUtc),
+  blockedAccountKeys: Schema.Array(AccountKey),
+});
+const waitJson = Schema.fromJsonString(Schema.toCodecJson(MidTurnWait));
+const encodeWait = Schema.encodeEffect(waitJson);
+const decodeWait = Schema.decodeEffect(waitJson);
 
 // With one max(), SQLite takes rowid and used_percent from the same last pre-reset sample.
 // Model windows can share the account reset, so only the plan's own weekly window counts.
@@ -806,8 +824,33 @@ const make = Effect.gen(function* () {
       AND json_extract(value, '$.until') <= ${DateTime.formatIso(now)}
   `;
 
+  const midTurnWait = Effect.fn("UsageLedgerStore.midTurnWait")(function* (id: RunId) {
+    return yield* withSql("midTurnWait", (sql) =>
+      Effect.gen(function* () {
+        const [row] = yield* sql<{
+          value: string;
+        }>`SELECT value FROM meta WHERE key = ${"midTurnWait:" + id}`;
+        return row ? yield* decodeWait(row.value) : null;
+      }),
+    );
+  });
+  const saveMidTurnWait = Effect.fn("UsageLedgerStore.saveMidTurnWait")(function* (
+    id: RunId,
+    wait: typeof MidTurnWait.Type,
+    expires: DateTime.Utc | null,
+  ) {
+    return yield* withSql("saveMidTurnWait", (sql) =>
+      Effect.gen(function* () {
+        const value = yield* encodeWait(wait);
+        yield* sql`DELETE FROM meta WHERE key GLOB 'midTurnWait:*' AND json_extract(value,'$.expires') <= ${DateTime.formatIso(yield* DateTime.now)}`;
+        yield* sql`INSERT OR IGNORE INTO meta (key,value) VALUES (${"midTurnWait:" + id},json_set(${value},'$.expires',${expires ? DateTime.formatIso(expires) : null}))`;
+      }),
+    );
+  });
+
   const recordConfirmedLimit = Effect.fn("UsageLedgerStore.recordConfirmedLimit")(function* (
     limit: ConfirmedLimit,
+    failedRunId?: RunId,
   ) {
     return yield* withSql("recordConfirmedLimit", (sql) =>
       sql.withTransaction(
@@ -815,9 +858,16 @@ const make = Effect.gen(function* () {
           const now = yield* DateTime.now;
           yield* dropExpired(sql, now);
           if (!DateTime.isGreaterThan(limit.until, now)) return;
+          if (failedRunId) {
+            // A continuation and the reactor see the same failure, even after a credit has cleared it.
+            yield* sql`DELETE FROM meta WHERE key GLOB 'limitFailure:*' AND value <= ${DateTime.formatIso(now)}`;
+            const inserted =
+              yield* sql`INSERT OR IGNORE INTO meta(key,value) VALUES (${"limitFailure:" + failedRunId},${DateTime.formatIso(limit.until)}) RETURNING key`;
+            if (!inserted.length) return;
+          }
           const value = yield* encodeLimit(limit);
           yield* sql`
-            INSERT INTO meta (key, value) VALUES (${limitKey(limit.accountKey, limit.windowId)}, ${value})
+            INSERT INTO meta (key, value) VALUES (${limitKey(limit)}, ${value})
             ON CONFLICT (key) DO UPDATE SET value = excluded.value
             WHERE json_extract(excluded.value, '$.until') > json_extract(meta.value, '$.until')
           `;
@@ -833,9 +883,11 @@ const make = Effect.gen(function* () {
       sql.withTransaction(
         Effect.gen(function* () {
           yield* dropExpired(sql, yield* DateTime.now);
-          const keys = windows.windowIds.map((id) => limitKey(accountKey, id));
-          if (windows.unnamed) keys.push(limitKey(accountKey, null));
-          if (keys.length > 0) yield* sql`DELETE FROM meta WHERE key IN ${sql.in(keys)}`;
+          const ids = windows.windowIds;
+          yield* sql`DELETE FROM meta WHERE key GLOB 'confirmedLimit:*'
+            AND json_extract(value,'$.accountKey') = ${accountKey}
+            AND ((json_extract(value,'$.windowId') IS NULL AND ${windows.unnamed ? 1 : 0}=1)
+              OR json_extract(value,'$.windowId') IN (SELECT value FROM json_each(${JSON.stringify(ids)})))`;
         }),
       ),
     );
@@ -1042,6 +1094,8 @@ const make = Effect.gen(function* () {
     query,
     expiredAllowance,
     confirmedLimits,
+    midTurnWait,
+    saveMidTurnWait,
     recordConfirmedLimit,
     clearConfirmedLimits,
     limitSamples,

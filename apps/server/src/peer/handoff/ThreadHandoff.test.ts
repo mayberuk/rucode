@@ -5,6 +5,11 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AccountKey,
+  AccountPoolKey,
+  type AccountPoolBook,
+  DEFAULT_KEEP,
+  type ThreadAccountChoice,
   type AuthMcpClientAccess,
   CommandId,
   EnvironmentId,
@@ -23,6 +28,13 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
+import * as Semaphore from "effect/Semaphore";
+import * as PoolConversionRun from "../../accounts/pools/poolConversionRun.ts";
+import * as AccountPoolStore from "../../accounts/pools/AccountPoolStore.ts";
+import * as LinkUsageHttp from "../linkUsageHttp.ts";
+import * as UsageFederation from "../../usage/ledger/UsageFederation.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -92,8 +104,8 @@ import * as ThreadHandoff from "./ThreadHandoff.ts";
 // and both with a real clone of the same repository. The thread arrives with
 // its conversation and its git work, and only one copy stays live.
 
-const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box");
+const laptop = descriptorOf("environment-laptop", "Laptop", { threadAccountChoice: true });
+const box = descriptorOf("environment-box", "Box", { threadAccountChoice: true });
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
@@ -324,15 +336,30 @@ const serve = <E, R, E2, R2, E3>(input: {
   });
 
 /** Wraps forwarding so the first `lost` import replies never arrive, after the import ran there. */
-const layerLosingImportReplies = (lost: Ref.Ref<number>) =>
+const layerLosingImportReplies = (lost: Ref.Ref<number>, firstFailure?: OrchestratorMcpFailure) =>
   Layer.effect(
     PeerForwarding.PeerForwarding,
     Effect.gen(function* () {
       const peer = yield* PeerForwarding.PeerForwarding;
       return PeerForwarding.PeerForwarding.of({
         ...peer,
-        call: (scope, tool, environmentId, input) =>
-          peer.call(scope, tool, environmentId, input).pipe(
+        call: (scope, tool, environmentId, input) => {
+          if (firstFailure && tool.name === "t3_thread_import") {
+            expect(environmentId).toBe(box.environmentId);
+            expect(input).toMatchObject({
+              source: { environmentId: laptop.environmentId, threadId },
+              account: {
+                poolId: custom,
+                poolOwner: "personal",
+                choice: { _tag: "automatic" },
+                acceptedCrossings: [],
+              },
+            });
+            const failure = firstFailure;
+            firstFailure = undefined;
+            return Effect.fail(failure);
+          }
+          return peer.call(scope, tool, environmentId, input).pipe(
             Effect.tap(() =>
               tool.name === "t3_thread_import"
                 ? Ref.getAndUpdate(lost, (count) => Math.max(0, count - 1)).pipe(
@@ -349,7 +376,8 @@ const layerLosingImportReplies = (lost: Ref.Ref<number>) =>
                   )
                 : Effect.void,
             ),
-          ),
+          );
+        },
       });
     }),
   ).pipe(Layer.provide(PeerForwarding.layer));
@@ -371,7 +399,93 @@ const layerPausingFirstPack = (pause: Effect.Effect<void>) =>
     }),
   ).pipe(Layer.provide(HandoffGit.layer));
 
+const personal = AccountPoolKey.make("codex:personal");
+const company = AccountPoolKey.make("codex:org:acme");
+const custom = AccountPoolKey.make("custom");
+const login = AccountKey.make("personal-login");
+const work = AccountKey.make("work-login");
+const stamp = { at: 1, by: laptop.environmentId };
+const book: AccountPoolBook = {
+  ...emptyPoolBook(),
+  pools: [personal, company, custom].map((id) => ({
+    id,
+    provider: "codex",
+    existence: { stamp, removed: false, replacedBy: null },
+    settings: {
+      name: null,
+      owner: id === company ? "org:acme" : "personal",
+      stamp,
+      keep: DEFAULT_KEEP,
+      switchAutomatically: true,
+    },
+  })),
+  accounts: [login, work].map((key) => ({
+    key,
+    provider: "codex",
+    kind: "plan",
+    owner: key === login ? "personal" : "org:acme",
+    existence: { stamp, removed: false },
+    settings: { stamp, name: null, icon: "house", color: "#abcdef" },
+  })),
+  instances: [laptop, box].map(({ environmentId }) => ({
+    environmentId,
+    instanceId: modelSelection.instanceId,
+    accountKey: environmentId === laptop.environmentId ? login : work,
+    poolId: environmentId === laptop.environmentId ? personal : company,
+    sharesLoginOf: null,
+    stamp,
+  })),
+};
+
+const usageRoute = (keys: readonly AccountKey[]) =>
+  LinkUsageHttp.layer.pipe(
+    Layer.provide(
+      Layer.succeed(UsageFederation.UsageFederation, {
+        read: (input) => {
+          expect(input).toEqual({ reach: "machine", request: { _tag: "accounts" } });
+          const asOf = DateTime.makeUnsafe(1000);
+          return Effect.succeed({
+            asOf,
+            machines: [],
+            partial: false,
+            answers: [
+              {
+                environmentId: box.environmentId,
+                asOf,
+                status: { state: "ready", reason: null, lastIngestAt: null, otelReceiver: "off" },
+                body: {
+                  _tag: "accounts",
+                  result: [
+                    {
+                      accountKey: login,
+                      providerInstanceIds: [ProviderInstanceId.make("other")],
+                      windows: [],
+                      limitedUntil: null,
+                      activeSessions: 0,
+                      lastReadingAt: null,
+                    },
+                    ...keys.map((accountKey) => ({
+                      accountKey,
+                      providerInstanceIds: [modelSelection.instanceId],
+                      windows: [],
+                      limitedUntil: null,
+                      activeSessions: 0,
+                      lastReadingAt: null,
+                    })),
+                  ],
+                },
+              },
+            ],
+          });
+        },
+      }),
+    ),
+  );
+
 interface EnvironmentOptions {
+  readonly book?: AccountPoolBook;
+  readonly usage?: readonly AccountKey[];
+  readonly firstImportFailure?: OrchestratorMcpFailure | undefined;
   /** The temp directory the test works in; the environment keeps its state under it. */
   readonly root: string;
   readonly repo: string;
@@ -447,6 +561,24 @@ const makeEnvironment = (descriptor: ExecutionEnvironmentDescriptor, options: En
     });
     const layerSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(
       Layer.provideMerge(
+        Layer.effect(
+          AccountPoolStore.AccountPoolStore,
+          Effect.gen(function* () {
+            const storage = yield* PoolConversionRun.open();
+            const { service } = yield* AccountPoolStore.open({
+              environmentId: descriptor.environmentId,
+              changes: yield* Semaphore.make(1),
+              storage,
+              registry: () => storage.initial,
+              saveRegistry: () => Effect.die("Unexpected registry write"),
+              onRestore: () => Effect.die("Unexpected restore"),
+            });
+            if (options.book) yield* service.merge(options.book);
+            return service;
+          }),
+        ),
+      ),
+      Layer.provideMerge(
         seedProjects(options.projects ?? [projectAt(`project:${name}`, options.repo)]),
       ),
       // The links' own database stays out: the environment keeps its threads and projects in core's.
@@ -484,7 +616,10 @@ const makeEnvironment = (descriptor: ExecutionEnvironmentDescriptor, options: En
     const served = yield* serve({
       descriptor,
       tools,
-      routes: ServerHttp.layerAttachmentUploadRoute,
+      routes: Layer.merge(
+        ServerHttp.layerAttachmentUploadRoute,
+        options.usage ? usageRoute(options.usage) : Layer.empty,
+      ),
       config: layerConfig,
       databaseFile: databaseFile("auth"),
       port: options.port ?? 0,
@@ -533,7 +668,7 @@ const makeEnvironment = (descriptor: ExecutionEnvironmentDescriptor, options: En
       Layer.provideMerge(
         options.lostImportReplies === undefined
           ? PeerForwarding.layer
-          : layerLosingImportReplies(options.lostImportReplies),
+          : layerLosingImportReplies(options.lostImportReplies, options.firstImportFailure),
       ),
       Layer.provide(
         options.pauseFirstPack === undefined
@@ -1416,6 +1551,225 @@ const flakyThreadsOn = (environment: Environment) =>
       ),
     );
 
+const choose = (a: Environment, choice: ThreadAccountChoice) =>
+  a.threads.dispatch({
+    type: "thread.account-choice.set",
+    commandId: CommandId.make("choose-account"),
+    threadId,
+    poolId: custom,
+    choice,
+    ...(choice._tag === "automatic"
+      ? {}
+      : {
+          crossing: {
+            target: { _tag: "account", accountKey: work },
+            fromOwner: "personal",
+            toOwner: "org:acme",
+          },
+        }),
+  });
+
+it.live.each([
+  {
+    choice: { _tag: "picked", accountKey: work, spendKept: true },
+    expected: { _tag: "picked", accountKey: work, spendKept: true },
+  },
+  {
+    choice: { _tag: "pinned", accountKey: work, inheritedFrom: ThreadId.make("parent") },
+    expected: { _tag: "pinned", accountKey: work },
+  },
+] as const)(
+  "sends the $choice._tag account and saved permission without a local parent",
+  ({ choice, expected }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured, book });
+        const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured, book });
+        yield* link(a, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        yield* choose(a, choice);
+        const before = (yield* a.orchestrator.getThreadProjection(threadId)).thread;
+        expect(before.acceptedCrossings).toHaveLength(1);
+        const move = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+        if (move.state !== "departed") throw new Error("Move did not land");
+        const { thread } = yield* idle(b.orchestrator, move.threadId);
+        expect(thread.accountPool).toEqual({ poolId: custom, from: "thread" });
+        expect(thread.accountChoice).toEqual(expected);
+        expect(thread.acceptedCrossings).toEqual(before.acceptedCrossings);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  { name: "same owner", keys: [login], choice: { _tag: "automatic" }, allowed: true },
+  { name: "unknown derived pool", keys: [login], choice: { _tag: "automatic" }, allowed: false },
+  { name: "no usage capability", keys: [login], choice: { _tag: "automatic" }, allowed: false },
+  { name: "other owner", keys: [work], choice: { _tag: "automatic" }, allowed: false },
+  { name: "missing instance", keys: [], choice: { _tag: "automatic" }, allowed: false },
+  {
+    name: "unrecognized login",
+    keys: [AccountKey.make("unknown")],
+    choice: { _tag: "automatic" },
+    allowed: false,
+  },
+  { name: "ambiguous login", keys: [login, work], choice: { _tag: "automatic" }, allowed: false },
+  { name: "usage read failed", keys: undefined, choice: { _tag: "automatic" }, allowed: false },
+  { name: "picked", keys: [login], choice: { _tag: "picked", accountKey: login }, allowed: false },
+  { name: "pinned", keys: [login], choice: { _tag: "pinned", accountKey: login }, allowed: false },
+] as const)(
+  "checks an older Box before packing or sending the conversation ($name)",
+  ({ name, keys, choice, allowed }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const packed = yield* Ref.make(false);
+        const a = yield* makeEnvironment(laptop, {
+          root,
+          repo: laptopRepo,
+          captured,
+          book:
+            name === "unknown derived pool"
+              ? { ...book, pools: book.pools.filter((p) => p.id !== personal) }
+              : book,
+          pauseFirstPack: Ref.set(packed, true),
+        });
+        const b = yield* makeEnvironment(
+          descriptorOf("environment-box", "Box", { linkUsageRead: name !== "no usage capability" }),
+          { root, repo: boxRepo, captured, ...(keys && { usage: keys }) },
+        );
+        yield* link(a, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        yield* choose(a, choice);
+        const start = a.handoff.start({ threadId, environmentId: box.environmentId });
+        if (allowed) {
+          const move = yield* start;
+          if (move.state !== "departed") throw new Error("Move did not land");
+          const there = yield* idle(b.orchestrator, move.threadId);
+          expect(there.thread.accountPool).toBeUndefined();
+          expect(there.messages.map((m) => m.text)).toContain(
+            "LAPTOP_QUESTION: why does the login test flake?",
+          );
+        } else {
+          const error = yield* start.pipe(Effect.flip);
+          expect(error.message).toMatch(/update .*Box/i);
+          expect(yield* Ref.get(packed)).toBe(false);
+          expect(yield* flakyThreadsOn(b)).toEqual([]);
+          yield* sendAfterRestart(a);
+          expect((yield* idle(a.orchestrator, threadId)).messages.map((m) => m.text)).toContain(
+            "Are you still there?",
+          );
+        }
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  "first attempt",
+  "lost request",
+  "restart",
+  "different owner",
+  "deleted",
+  "missing local pool",
+])("a pool refusal releases the source (%s)", (when) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeEnvironment(laptop, {
+        root,
+        repo: laptopRepo,
+        captured,
+        book: when === "missing local pool" ? emptyPoolBook() : book,
+        lostImportReplies: yield* Ref.make(0),
+        firstImportFailure:
+          when === "lost request"
+            ? new OrchestratorMcpFailure({
+                code: "orchestration_error",
+                message: "Request lost.",
+              })
+            : undefined,
+      });
+      const remote =
+        when === "deleted" || when === "different owner"
+          ? {
+              ...book,
+              pools: book.pools.map((pool) =>
+                pool.id !== custom
+                  ? pool
+                  : when === "deleted"
+                    ? {
+                        ...pool,
+                        existence: { ...pool.existence, removed: true, replacedBy: personal },
+                      }
+                    : { ...pool, settings: { ...pool.settings, owner: "org:acme" } },
+              ),
+            }
+          : emptyPoolBook();
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured, book: remote });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* choose(a, { _tag: "automatic" });
+      const advice =
+        when === "missing local pool"
+          ? /choose an available account pool/i
+          : /connect both machines to the app once/i;
+      if (when === "restart") {
+        yield* seedRestartedDeparture(a);
+        yield* a.handoff.settle(threadId);
+      } else {
+        const error = yield* a.handoff
+          .start({ threadId, environmentId: box.environmentId })
+          .pipe(Effect.flip);
+        expect(error.message).toMatch(advice);
+      }
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+        state: "failed",
+        lastError: expect.stringMatching(advice),
+      });
+      expect(yield* flakyThreadsOn(b)).toEqual([]);
+      yield* sendAfterRestart(a);
+      expect((yield* idle(a.orchestrator, threadId)).messages.map((m) => m.text)).toContain(
+        "Are you still there?",
+      );
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("an unrelated missing thread on an account retry cannot release the source", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeEnvironment(laptop, {
+        root,
+        repo: laptopRepo,
+        captured,
+        book,
+        lostImportReplies: yield* Ref.make(0),
+        firstImportFailure: new OrchestratorMcpFailure({
+          code: "thread_not_found",
+          message: "Caller missing.",
+        }),
+      });
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured, book });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* choose(a, { _tag: "automatic" });
+      yield* seedRestartedDeparture(a);
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+        state: "departing",
+        confirmingImport: true,
+      });
+      yield* sendAfterRestart(a).pipe(Effect.flip);
+      expect(yield* flakyThreadsOn(b)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("a refused retry of a move whose import reply was lost releases the source thread", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1663,7 +2017,9 @@ it.live("a stalled upload does not block another thread's accepted move", () =>
         yield* git(healthyRepo, ["config", `url.${origin}.insteadOf`, forgeUrl]);
         const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: turns });
-        const healthy = descriptorOf("environment-healthy", "Healthy box");
+        const healthy = descriptorOf("environment-healthy", "Healthy box", {
+          threadAccountChoice: true,
+        });
         const c = yield* makeEnvironment(healthy, {
           root,
           repo: healthyRepo,
@@ -2853,12 +3209,14 @@ it.live(
         const path = yield* Path.Path;
         const { root, laptopRepo, boxRepo } = yield* makeRepos;
         const laptopOptions: EnvironmentOptions = {
+          book,
           root,
           repo: laptopRepo,
           captured: yield* Ref.make<ReadonlyArray<CapturedTurn>>([]),
         };
         const boxReplies = yield* Ref.make(0);
         const boxOptions: EnvironmentOptions = {
+          book,
           root,
           repo: boxRepo,
           captured: yield* Ref.make<ReadonlyArray<CapturedTurn>>([]),
@@ -2891,6 +3249,13 @@ it.live(
         );
 
         // The laptop takes the thread back, and both the reply and its retry are lost.
+        yield* b.environment.threads.dispatch({
+          type: "thread.account-choice.set",
+          threadId: boxThreadId,
+          commandId: CommandId.make("choose-return-account"),
+          poolId: company,
+          choice: { _tag: "picked", accountKey: work },
+        });
         yield* Ref.set(boxReplies, 2);
         yield* Effect.flip(
           b.environment.handoff.start({
@@ -2910,8 +3275,19 @@ it.live(
             runs.every((run) => run.status === "completed"),
         );
 
+        const changed = {
+          ...book,
+          pools: book.pools.map((pool) =>
+            pool.id === company
+              ? {
+                  ...pool,
+                  settings: { ...pool.settings, owner: "personal", stamp: { ...stamp, at: 2 } },
+                }
+              : pool,
+          ),
+        };
         const [a2, b2] = yield* restartBoth([
-          { server: a, descriptor: laptop, options: laptopOptions },
+          { server: a, descriptor: laptop, options: { ...laptopOptions, book: changed } },
           { server: b, descriptor: box, options: { ...boxOptions, lostImportReplies: undefined } },
         ]);
         const laptopEnv = a2!.environment;
@@ -2922,6 +3298,9 @@ it.live(
           ({ thread }) => thread.handoff?.state === "departed",
         );
         expect(settled.thread.handoff).toMatchObject({ state: "departed", threadId });
+        const returned = (yield* laptopEnv.orchestrator.getThreadProjection(threadId)).thread;
+        expect(returned.accountPool).toEqual({ poolId: company, from: "thread" });
+        expect(returned.accountChoice).toEqual({ _tag: "picked", accountKey: work });
         yield* sendTo(laptopEnv, threadId, "LAPTOP_AGAIN: carry on.");
         const refused = yield* Effect.flip(sendTo(boxEnv, boxThreadId, "Still here?"));
         expect(refused.message).toBe("This thread moved to Laptop. Continue it there.");
@@ -2958,12 +3337,14 @@ it.live(
         const { root, laptopRepo, boxRepo } = yield* makeRepos;
         const laptopReplies = yield* Ref.make(0);
         const laptopOptions: EnvironmentOptions = {
+          book,
           root,
           repo: laptopRepo,
           captured: yield* Ref.make<ReadonlyArray<CapturedTurn>>([]),
           lostImportReplies: laptopReplies,
         };
         const boxOptions: EnvironmentOptions = {
+          book,
           root,
           repo: boxRepo,
           captured: yield* Ref.make<ReadonlyArray<CapturedTurn>>([]),
@@ -2975,6 +3356,7 @@ it.live(
         yield* seedThread(a.environment, laptopRepo);
         yield* workOnLaptop(laptopRepo);
 
+        yield* choose(a.environment, { _tag: "pinned", accountKey: work });
         yield* Ref.set(laptopReplies, 2);
         yield* Effect.flip(
           a.environment.handoff.start({
@@ -2988,15 +3370,27 @@ it.live(
         const arrived = yield* flakyThreadsOn(b.environment);
         expect(arrived).toHaveLength(1);
         const boxThreadId = arrived[0]!;
-        yield* idle(b.environment.orchestrator, boxThreadId);
+        const imported = yield* idle(b.environment.orchestrator, boxThreadId);
+        expect(imported.thread.accountChoice).toEqual({ _tag: "pinned", accountKey: work });
+        const deleted = {
+          ...book,
+          pools: book.pools.map((pool) =>
+            pool.id === custom
+              ? {
+                  ...pool,
+                  existence: { removed: true, replacedBy: personal, stamp: { ...stamp, at: 2 } },
+                }
+              : pool,
+          ),
+        };
 
         const [a2, b2] = yield* restartBoth([
           {
             server: a,
             descriptor: laptop,
-            options: { ...laptopOptions, lostImportReplies: undefined },
+            options: { ...laptopOptions, book: deleted, lostImportReplies: undefined },
           },
-          { server: b, descriptor: box, options: boxOptions },
+          { server: b, descriptor: box, options: { ...boxOptions, book: deleted } },
         ]);
         const laptopEnv = a2!.environment;
         const boxEnv = b2!.environment;

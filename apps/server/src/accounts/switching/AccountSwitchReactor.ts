@@ -69,6 +69,8 @@ const make = Effect.gen(function* () {
   const compactBeforeMove = Effect.fn("AccountSwitchReactor.compactBeforeMove")(
     function* (threadId: ThreadId, completed: OrchestrationV2Run) {
       const thread = yield* projections.getThread(threadId);
+      if (thread.snoozedUntil && DateTime.isGreaterThan(thread.snoozedUntil, yield* DateTime.now))
+        return;
       const activeProviderThreadIds =
         thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
       const records = yield* projections.getThreadRecords(
@@ -106,7 +108,7 @@ const make = Effect.gen(function* () {
         isInstanceDisabled: (instanceId) =>
           !resolveProjectProviderInstanceEnabled(current, records.thread.projectId, instanceId),
       });
-      if (decision._tag !== "move") return;
+      if (decision._tag !== "move" || !decision.canStay) return;
       const { record } = decision;
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
       const stateRecords = yield* projections.getThreadRecords(
@@ -134,14 +136,12 @@ const make = Effect.gen(function* () {
       const cacheExpiresMs =
         lastUsage?.promptCacheExpiresAt !== undefined
           ? Date.parse(lastUsage.promptCacheExpiresAt)
-          : // Only Claude reports an expiry; Codex's cache counts as warm until the rules' idle point.
-            lastUsage === undefined || driver === "claudeAgent"
+          : lastUsage === undefined || driver === "claudeAgent"
             ? Number.NaN
-            : Date.parse(lastUsage.updatedAt) + snapshot.settings.idleAfterMinutes * MINUTE_MS;
+            : Date.parse(lastUsage.updatedAt) + 60 * MINUTE_MS;
       if (
         record.contextTokens === null ||
         record.contextTokens < snapshot.settings.compactOverTokens ||
-        // A compaction turn is never refused, so it must not run on a login that is another account.
         fromSignIn?.eligibleForAutomatic !== true ||
         !hasRoom(
           snapshot.readings.find((reading) => reading.accountKey === record.fromAccountKey),
@@ -196,9 +196,11 @@ const make = Effect.gen(function* () {
   const settle = Effect.fn("AccountSwitchReactor.settle")(
     function* (threadId: ThreadId, ended: OrchestrationV2Run) {
       const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
-        turnItemTypes: ["account_switch"],
+        turnItemTypes: ended.status === "failed" ? ["account_switch", "error"] : ["account_switch"],
         turnItemRunIds: [ended.id],
       });
+      if (ended.status === "failed")
+        yield* AccountTurnPlanner.confirmFailure(state, ledger, ended, turnItems);
       const item = turnItems.find(
         (candidate) =>
           candidate.type === "account_switch" &&

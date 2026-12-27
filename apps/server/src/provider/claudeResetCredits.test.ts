@@ -52,7 +52,10 @@ describe("claudeResetCreditsToContract", () => {
     ],
     ["Fable type", { type: "fable" }, ["seven_day_fable"]],
     ["provider alias", { clears: ["seven_day_overage_included"] }, ["seven_day_fable"]],
-    ["invalid ids cannot broaden a reset", { clears: [null, "  ", 2] }, []],
+    ["unknown kind relies on the later reading", { clears: [null, "  ", 2] }, undefined],
+    ["empty weekly list", { type: "weekly", clears: [] }, ["seven_day"]],
+    ["invalid session ids", { type: "session", clears: [null, 2, " "] }, ["five_hour"]],
+    ["unreadable weekly list", { type: "weekly", clears: "?" }, ["seven_day"]],
     ["Fable without window ids", { gives_back_weekly: true }, ["seven_day_fable"]],
   ] as const)("names the refilled windows for %s", (_, fields, expected) => {
     const credits = ClaudeResetCredits.claudeResetCreditsToContract(

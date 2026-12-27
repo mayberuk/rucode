@@ -31,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import * as AccountPoolStore from "../accounts/pools/AccountPoolStore.ts";
 import * as ServerConfig from "../config.ts";
 import { liveDispatchRunIn } from "../peer/handoff/checkoutInUse.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
@@ -138,7 +139,7 @@ export const ReturningCheckout = Context.Reference<
 const ReturnMarkerJson = Schema.fromJsonString(
   Schema.Struct({ threadId: ThreadId, linkSessionId: Schema.optional(Schema.String) }),
 );
-const decodeReturnMarker = Schema.decodeUnknownOption(ReturnMarkerJson);
+const decodeReturnMarker = Schema.decodeEffect(ReturnMarkerJson);
 const encodeReturnMarker = Schema.encodeSync(ReturnMarkerJson);
 
 type ImportInput<E> = OrchestratorMcpThreadImportInput & {
@@ -158,6 +159,10 @@ type ImportInput<E> = OrchestratorMcpThreadImportInput & {
 export class ThreadImportService extends Context.Service<
   ThreadImportService,
   {
+    readonly checkScratchAccount: (
+      source: OrchestratorMcpThreadImportInput["source"],
+      account: ImportAccount,
+    ) => Effect.Effect<void, OrchestratorMcpFailure | ThreadImportWriteError>;
     readonly importThread: <E = never>(
       input: ImportInput<E>,
     ) => Effect.Effect<
@@ -290,6 +295,36 @@ export const importedThreadId = (
       Effect.orDie,
     );
 
+type ImportAccount = NonNullable<OrchestratorMcpThreadImportInput["account"]>;
+
+const checkAccount = Effect.fn("ThreadImportService.checkAccount")(function* (
+  account: ImportAccount,
+) {
+  const store = yield* Effect.serviceOption(AccountPoolStore.AccountPoolStore);
+  const book = Option.isSome(store) ? (yield* store.value.read).book : undefined;
+  const pool = book?.pools.find((row) => row.id === account.poolId);
+  if (!pool || pool.existence.removed || pool.settings.owner !== account.poolOwner) {
+    const reason = !pool
+      ? "This machine does not know that account pool."
+      : pool.existence.removed
+        ? "That account pool was deleted."
+        : "That account pool has a different owner here.";
+    return yield* new OrchestratorMcpFailure({
+      code: "handoff_not_imported",
+      message: `${reason} Connect both machines to the app once, then check the thread’s pool and try again.`,
+    });
+  }
+});
+
+function accountFields({ choice, poolId, acceptedCrossings }: ImportAccount) {
+  return {
+    accountPool: { poolId, from: "thread" as const },
+    accountChoice: choice,
+    accountMode: choice._tag === "picked" ? { _tag: "automatic" as const } : choice,
+    acceptedCrossings,
+  };
+}
+
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -298,7 +333,9 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const initiativesDir = yield* dispatchInitiativesRoot;
+  // A retry must wait across both destination locks when a return falls back to a new thread.
   const imports = yield* KeyedLock.make<ThreadId>();
+  const destinations = yield* KeyedLock.make<ThreadId>();
 
   const sourceDigest = (source: OrchestratorMcpThreadImportInput["source"]) =>
     crypto
@@ -318,10 +355,32 @@ const make = Effect.gen(function* () {
 
   const readReturnMarker = Effect.fn("ThreadImportService.readReturnMarker")(function* (
     file: string,
+    threadId: ThreadId,
   ) {
     return yield* fileSystem.readFileString(file).pipe(
-      Effect.map((text) => Option.getOrNull(decodeReturnMarker(text))),
-      Effect.orElseSucceed(() => null),
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+      Effect.flatMap((text) => (text === null ? Effect.succeed(null) : decodeReturnMarker(text))),
+      Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })),
+    );
+  });
+
+  const checkScratchAccount = Effect.fn("ThreadImportService.checkScratchAccount")(function* (
+    source: OrchestratorMcpThreadImportInput["source"],
+    account: ImportAccount,
+  ) {
+    const id = yield* importedThreadId(crypto, source);
+    yield* imports.withLock(
+      id,
+      Effect.gen(function* () {
+        if (yield* readReturnMarker(yield* returnMarkerPath(source), id)) return;
+        const landed = yield* threads
+          .getThreadShell(id)
+          .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId: id, cause })));
+        if (!landed) yield* checkAccount(account);
+      }),
     );
   });
 
@@ -467,7 +526,7 @@ const make = Effect.gen(function* () {
       .getThreadShell(threadId)
       .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
     if (shell === null || shell.deletedAt !== null) return { _tag: "NotReturning" };
-    const recorded = yield* readReturnMarker(markerPath);
+    const recorded = yield* readReturnMarker(markerPath, importedId);
     const from =
       shell.handoff?.state === "departed"
         ? shell.handoff.label
@@ -509,6 +568,7 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => new ThreadImportWriteError({ threadId: importedId, cause })),
       );
     if (landed !== null) return { _tag: "NotReturning" };
+    if (input.account) yield* checkAccount(input.account);
 
     const freshBranch = `${input.bundle?.branch ?? "handoff"}-${input.source.handoffId.slice(0, 8)}`;
     const fallback = (why: string): ReturnOutcome => ({
@@ -579,6 +639,27 @@ const make = Effect.gen(function* () {
           }
           workspace = applied.success;
         }
+        if (input.account) {
+          const account = input.account;
+          yield* Effect.gen(function* () {
+            const { thread } = yield* threads.getThreadRecords(threadId, []);
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make(`${IMPORT_EVENT_PREFIX}:account:${importedId}`),
+                  type: "thread.account-mode-updated",
+                  threadId,
+                  providerInstanceId: thread.providerInstanceId,
+                  occurredAt: yield* DateTime.now,
+                  payload: { ...thread, ...accountFields(account) },
+                },
+              ],
+            });
+          }).pipe(
+            Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })),
+            Effect.tapError(() => workspace?.undo ?? Effect.void),
+          );
+        }
         yield* writeReturnMarker(markerPath, {
           threadId,
           ...(input.linkOrigin === undefined ? {} : { linkSessionId: input.linkOrigin.sessionId }),
@@ -603,12 +684,20 @@ const make = Effect.gen(function* () {
     "ThreadImportService.importThread",
   )(function* (input) {
     const threadId = yield* importedThreadId(crypto, input.source);
+    return yield* imports.withLock(threadId, land(threadId, input));
+  });
+
+  const land = Effect.fn("ThreadImportService.land")(function* <E>(
+    threadId: ThreadId,
+    input: ImportInput<E>,
+  ) {
     const markerPath = yield* returnMarkerPath(input.source);
     const returning =
-      (yield* readReturnMarker(markerPath))?.threadId ?? (yield* departedTo(input, threadId));
+      (yield* readReturnMarker(markerPath, threadId))?.threadId ??
+      (yield* departedTo(input, threadId));
     let fallback: { readonly branch: string; readonly reason: string } | undefined;
     if (returning !== undefined) {
-      const outcome = yield* imports.withLock(
+      const outcome = yield* destinations.withLock(
         returning,
         returnThread(returning, threadId, markerPath, input),
       );
@@ -650,7 +739,7 @@ const make = Effect.gen(function* () {
       }
       if (outcome._tag === "Fallback") fallback = outcome;
     }
-    const created = yield* imports.withLock(
+    const created = yield* destinations.withLock(
       threadId,
       Effect.gen(function* () {
         const existing = yield* threads
@@ -659,6 +748,7 @@ const make = Effect.gen(function* () {
         let landed = existing;
         let workspace: ImportedWorkspace | undefined;
         if (existing === null) {
+          if (input.account) yield* checkAccount(input.account);
           workspace =
             input.workspace === undefined
               ? undefined
@@ -677,6 +767,7 @@ const make = Effect.gen(function* () {
           const thread: OrchestrationV2AppThread = {
             createdBy: "agent",
             creationSource: "mcp",
+            ...(input.account && accountFields(input.account)),
             id: threadId,
             projectId: input.projectId,
             title: input.title,
@@ -877,7 +968,7 @@ const make = Effect.gen(function* () {
       );
   });
 
-  return ThreadImportService.of({ importThread });
+  return ThreadImportService.of({ importThread, checkScratchAccount });
 });
 
 export const layer = Layer.effect(ThreadImportService, make);

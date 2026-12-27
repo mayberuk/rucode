@@ -830,6 +830,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "Every message needs a createdAt that is a date.",
           });
+        const imports = yield* ThreadImportService.ThreadImportService;
+        // Even resolving a No project destination can create its project and root folder.
+        if (input.scratch !== undefined && input.account) {
+          yield* imports
+            .checkScratchAccount(input.source, input.account)
+            .pipe(Effect.catchTags({ ThreadImportWriteError: unavailable }));
+        }
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
@@ -881,7 +888,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           modelSelection: input.modelSelection,
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
-        const imports = yield* ThreadImportService.ThreadImportService;
         const bundle = input.bundle;
         const workspace =
           bundle === undefined
@@ -920,7 +926,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               // Any other failure can follow the write, so the sender must keep asking.
               return error.message.startsWith(ThreadImportService.REFUSED_BEFORE_WRITE)
                 ? new OrchestratorMcpFailure({
-                    code: "thread_not_found",
+                    code: input.account ? "handoff_not_imported" : "thread_not_found",
                     message: error.message.slice(ThreadImportService.REFUSED_BEFORE_WRITE.length),
                   })
                 : error;

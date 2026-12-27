@@ -224,6 +224,13 @@ export const OrchestrationV2WorkflowOrigin = Schema.Struct({
 });
 export type OrchestrationV2WorkflowOrigin = typeof OrchestrationV2WorkflowOrigin.Type;
 
+export const ThreadHandoffAccount = Schema.Struct({
+  choice: Schema.toCodecJson(ThreadAccountChoice),
+  poolId: AccountPoolKey,
+  poolOwner: Schema.NullOr(Schema.String),
+  acceptedCrossings: Schema.Array(Schema.toCodecJson(ThreadCrossingAcceptance)),
+});
+
 /** The git work a move sent with its import, so a retry confirms that import as sent. */
 const OrchestrationV2ThreadHandoffBundle = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -256,6 +263,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
+    sentAccount: Schema.optionalKey(ThreadHandoffAccount),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
     sentScratch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   }),

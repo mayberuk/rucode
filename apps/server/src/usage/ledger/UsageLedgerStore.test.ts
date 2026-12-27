@@ -1274,6 +1274,26 @@ ledgerTest("re-pricing a multi-call record with unchanged rates keeps the first 
   }),
 );
 
+ledgerTest("keeps model limits side by side and clears only the refilled window", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(T0);
+    const store = yield* openStore;
+    const a = {
+      accountKey: main,
+      windowId: "primary",
+      modelIds: ["a"],
+      confirmedAt: utc(T0),
+      until: utc(T0 + DAY),
+    };
+    const b = { ...a, modelIds: ["b"], until: utc(T0 + HOUR) };
+    const c = { ...a, windowId: "secondary" };
+    for (const limit of [a, b, c]) yield* store.recordConfirmedLimit(limit);
+    assert.deepStrictEqual(yield* store.confirmedLimits(utc(T0)), [a, b, c]);
+    yield* store.clearConfirmedLimits(main, { windowIds: ["primary"], unnamed: false });
+    assert.deepStrictEqual(yield* store.confirmedLimits(utc(T0)), [c]);
+  }),
+);
+
 ledgerTest(
   "reopens the later confirmation per account and window and drops expired keys on write",
   () =>

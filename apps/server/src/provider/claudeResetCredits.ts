@@ -37,7 +37,7 @@ const Grant = Schema.Struct({
   ends_at: Schema.optional(Schema.NullOr(Schema.String)),
   paused: Schema.optional(Schema.Boolean),
   usable_now: Schema.optional(Schema.Boolean),
-  clears: Schema.optional(Schema.Array(Schema.Unknown)),
+  clears: Schema.optional(Schema.Unknown),
   type: Schema.optional(Schema.Unknown),
   gives_back_weekly: Schema.optional(Schema.Boolean),
 });
@@ -118,25 +118,31 @@ const RESET_KINDS = {
 } as const;
 type ResetKind = keyof typeof RESET_KINDS;
 
+const namedWindows = (grant: typeof Grant.Type) =>
+  Array.isArray(grant.clears)
+    ? grant.clears.flatMap((id: unknown) => {
+        if (typeof id !== "string" || !id.trim()) return [];
+        return [
+          id.trim() === "seven_day_overage_included" ? claudeScopedWindowId("Fable") : id.trim(),
+        ];
+      })
+    : [];
 const grantKind = (grant: typeof Grant.Type): ResetKind => {
   if (grant.gives_back_weekly || grant.type === "fable") return "fable";
   if (grant.type === "session" || grant.type === "weekly" || grant.type === "full") {
     return grant.type;
   }
-  const clears = grant.clears ?? [];
+  const clears = namedWindows(grant);
   const session = clears.includes("five_hour");
   const other = clears.some((limit) => limit !== "five_hour");
   return session && !other ? "session" : other && !session ? "weekly" : "full";
 };
 
-function grantWindows(grant: typeof Grant.Type, kind: ResetKind): ReadonlyArray<string> {
+function grantWindows(grant: typeof Grant.Type, kind: ResetKind) {
   if (kind === "fable") return [claudeScopedWindowId("Fable")];
-  if (grant.clears) {
-    return grant.clears.flatMap((id) => {
-      if (typeof id !== "string" || !id.trim()) return [];
-      return [id === "seven_day_overage_included" ? claudeScopedWindowId("Fable") : id.trim()];
-    });
-  }
+  const ids = namedWindows(grant);
+  if (ids.length) return ids;
+  if (grant.type !== kind) return undefined;
   if (kind === "session") return ["five_hour"];
   if (kind === "weekly") return ["seven_day"];
   return ["five_hour", "seven_day"];
@@ -173,10 +179,11 @@ export function claudeResetCreditsToContract(
       const target = grants?.[0];
       if (!grants || !target) return [];
       const optionExpiresAt = expiresAt(target);
+      const clears = grantWindows(target, kind);
       return [
         {
           creditId: target.id,
-          clears: grantWindows(target, kind),
+          ...(clears ? { clears } : {}),
           ...RESET_KINDS[kind],
           availableCount: grants.reduce((sum, grant) => sum + grant.resets_left, 0),
           ...(optionExpiresAt ? { expiresAt: optionExpiresAt } : {}),
