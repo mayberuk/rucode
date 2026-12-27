@@ -157,7 +157,7 @@ function ReadonlyConfirmBlock({
         </Fragment>
       ))}
       {endedElsewhere ? (
-        <p className="ms-7 text-xs text-muted-foreground">{gt`No answer needed any more`}</p>
+        <div className="ms-7 text-xs text-muted-foreground">{gt`No answer needed any more`}</div>
       ) : null}
     </div>
   );
