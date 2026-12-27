@@ -1,10 +1,13 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { onTestFinished } from "vite-plus/test";
+import { onTestFinished, vi } from "vite-plus/test";
 
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentShell } from "~/state/shell";
+import { ENVIRONMENT_ID } from "./fakeEnvironment";
 import { render } from "./render";
 
 type AppRouter = ReturnType<typeof getRouter>;
@@ -35,33 +38,25 @@ export function finishTestAfter(stack: AsyncDisposableStack) {
 /**
  * Boots the whole app at `path`, with onboarding done. Install the fake environment first.
  * `beforeRender` gets the loaded router, for a test that watches where the first render goes.
- * The test does not end until the result is disposed; `unmount` alone is not enough.
+ * Returns once the environment's threads have loaded: a file's first connection can outlast the
+ * one second that vi.waitFor allows. The test does not end until the result is disposed; `unmount`
+ * alone is not enough.
  */
 export async function openApp(path: string, beforeRender?: (router: AppRouter) => void) {
-  const release = holdTestOpen();
-  try {
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-    });
-    const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
-    await router.load();
-    beforeRender?.(router);
-    // AppRoot brings its own router.
-    const screen = await render(<AppRoot router={router} />, { router: false });
-    return {
-      ...screen,
-      router,
-      [Symbol.asyncDispose]: async () => {
-        try {
-          await screen[Symbol.asyncDispose]();
-        } finally {
-          release();
-        }
-      },
-    };
-  } catch (error) {
-    release();
-    throw error;
-  }
+  await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+  await router.load();
+  beforeRender?.(router);
+  // AppRoot brings its own router.
+  const screen = stack.use(await render(<AppRoot router={router} />, { router: false }));
+  await vi.waitUntil(() => appAtomRegistry.get(environmentShell.hasSnapshotAtom(ENVIRONMENT_ID)), {
+    timeout: 10_000,
+  });
+  const owned = stack.move();
+  return { ...screen, router, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
