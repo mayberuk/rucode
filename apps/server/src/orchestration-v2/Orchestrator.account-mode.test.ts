@@ -730,7 +730,17 @@ it.effect.each([
       queued ? { type: "queue.resume", commandId: CommandId.make("resume"), threadId } : send,
     );
     const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
-    assert.strictEqual(runs.at(-1)?.status, decision._tag === "refuse" ? "failed" : "starting");
+    const status = {
+      refuse: "failed",
+      wait: "queued",
+      stay: "starting",
+      move: "starting",
+    } as const;
+    assert.strictEqual(runs.at(-1)?.status, status[decision._tag]);
+    assert.deepEqual(
+      runs.at(-1)?.accountWait,
+      decision._tag === "wait" ? decision.wait : undefined,
+    );
     assert.strictEqual(runs.at(-1)?.providerInstanceId, expected);
     assert.deepEqual(thread.accountPool, assignPool);
     assert.deepEqual(thread.accountChoice, choice);
