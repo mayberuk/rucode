@@ -27,11 +27,14 @@ export type NoteRepeatFinding = typeof Finding.Type;
 export class NoteRepeatTry extends Context.Service<
   NoteRepeatTry,
   {
-    /** `key` names the report. The same key finds the same helper again after a restart. */
+    /**
+     * `key` names the report. The same key finds the same helper again after a restart, and its
+     * answer counts even when there is no `tryIt` or project to launch one with now.
+     */
     readonly run: (input: {
       readonly key: string;
-      readonly projectId: ProjectId;
-      readonly tryIt: string;
+      readonly projectId: ProjectId | null;
+      readonly tryIt: string | null;
       readonly report: string;
     }) => Effect.Effect<NoteRepeatFinding>;
     /** Ends the helper of the report `key` if one is left, such as from before a restart. */
@@ -86,7 +89,7 @@ const make = Effect.gen(function* () {
   /** Null when there is no answer: none was given, or no helper could be asked. */
   const ask = Effect.fn("NoteRepeatTry.ask")(function* (
     helper: { readonly id: string; readonly threadId: ThreadId },
-    { projectId, tryIt, report }: Parameters<NoteRepeatTry["Service"]["run"]>[0],
+    { projectId: launchIn, tryIt, report }: Parameters<NoteRepeatTry["Service"]["run"]>[0],
   ) {
     const { id, threadId } = helper;
     const messageId = MessageId.make(id);
@@ -97,7 +100,10 @@ const make = Effect.gen(function* () {
         : (yield* threads.getThreadRecords(threadId, ["runs"])).runs.find(
             (candidate) => candidate.userMessageId === messageId,
           );
+    const projectId = existing?.projectId ?? launchIn;
+    if (projectId === null) return null;
     if (run === undefined) {
+      if (tryIt === null) return null;
       const { settings } = resolveProjectSettings(yield* serverSettings.getSettings, projectId);
       const registered = yield* providers.getProviders;
       const modelSelection = resolveThreadRecapModelSelection(settings, registered);
@@ -232,7 +238,7 @@ const make = Effect.gen(function* () {
   );
 
   const run: NoteRepeatTry["Service"]["run"] = Effect.fn("NoteRepeatTry.run")(function* (input) {
-    const { key, projectId } = input;
+    const { key } = input;
     const logged = logging({ key });
     const id = yield* helperId(key);
     const threadId = ThreadId.make(id);
@@ -244,9 +250,10 @@ const make = Effect.gen(function* () {
     );
 
     yield* Effect.gen(function* () {
-      if ((yield* threads.getThreadShell(threadId)) === null) return;
+      const helper = yield* threads.getThreadShell(threadId);
+      if (helper === null) return;
       if (found === null) {
-        yield* interrupt(threadId, projectId).pipe(
+        yield* interrupt(threadId, helper.projectId).pipe(
           Effect.catchCause(logged("Could not stop the helper that tries a reported fault")),
         );
       }
