@@ -3796,11 +3796,6 @@ const make = Effect.gen(function* () {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         yield* refuseRemoteProfile(scope, input.target);
-        if (input.target.account !== undefined || input.target.pool !== undefined) {
-          return yield* invalidAccountChoice(
-            "A delegated task cannot select an account or pool on a linked environment.",
-          );
-        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3872,9 +3867,6 @@ const make = Effect.gen(function* () {
             explicitInstance: input.target?.providerInstanceId !== undefined,
             parentPool: parent.thread.accountPool,
           });
-      if (account.poolId !== undefined) {
-        return yield* invalidAccountChoice("A delegated task cannot select a pool on this server.");
-      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -3978,6 +3970,7 @@ const make = Effect.gen(function* () {
             .dispatch({
               type: "delegated_task.request",
               ...(account.choice && { accountChoice: account.choice }),
+              ...(account.poolId && { poolId: account.poolId }),
               createdBy: "agent",
               creationSource: "mcp",
               commandId,

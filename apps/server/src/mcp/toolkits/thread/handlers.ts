@@ -417,11 +417,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               createdBy: actor,
               poolId: account.poolId,
               choice,
+              modelSelection,
             })
             .pipe(Effect.mapError((error) => accountChoiceFailure(dispatchFailure(error))));
           sequence = result.sequence;
-        }
-        if (modelSelection !== undefined) {
+        } else if (modelSelection !== undefined) {
           const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
           const result = yield* threads
             .dispatch({

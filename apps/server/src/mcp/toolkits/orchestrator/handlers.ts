@@ -256,12 +256,25 @@ const handlers = {
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const handoff = yield* ThreadHandoff.ThreadHandoff;
+        const { caller } = yield* readCaller();
+        const account = caller
+          ? yield* OrchestratorMcpService.resolveAccountChoice(input, caller.modelSelection, {
+              thread: caller,
+            })
+          : {};
         // An agent only asks: the user confirms in the thread and picks the machine.
         const proposed = yield* handoff
           .propose(scope, {
             environmentId: input.environmentId,
             projectId: input.projectId,
             continuationPrompt: input.continuationPrompt,
+            requestedAccount:
+              account.choice || account.poolId
+                ? {
+                    ...(account.choice && { accountKey: account.choice.accountKey }),
+                    ...(account.poolId && { poolId: account.poolId }),
+                  }
+                : undefined,
           })
           .pipe(
             Effect.mapError(

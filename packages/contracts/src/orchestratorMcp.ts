@@ -1051,6 +1051,7 @@ export const OrchestratorMcpThreadImportResult = Schema.Struct({
 export type OrchestratorMcpThreadImportResult = typeof OrchestratorMcpThreadImportResult.Type;
 
 export const OrchestratorMcpThreadHandoffInput = Schema.Struct({
+  ...orchestratorMcpAccountFields,
   environmentId: Schema.optional(
     EnvironmentId.annotate({
       description: "Suggested machine, linked or not. Omit to let the user pick.",

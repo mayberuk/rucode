@@ -332,6 +332,22 @@ const make = Effect.gen(function* () {
           }),
         ).pipe(Effect.provideService(LaunchFence.LaunchFence, launchFence));
       }
+      const namesChoice = target.account !== undefined || target.pool !== undefined;
+      const carriesChoice =
+        (namesChoice || target.providerInstanceId !== undefined) &&
+        (yield* links.resolve(target.environmentId).pipe(
+          Effect.map((peer) => peer.capabilities.threadAccountChoice === true),
+          Effect.orElseSucceed(() => false),
+        ));
+      if (namesChoice && !carriesChoice) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "The linked environment cannot take an account or pool yet. Update RuCode there, or omit both.",
+        });
+      }
+      const account =
+        target.account ?? (target.pool === undefined ? target.providerInstanceId : undefined);
       const instanceId =
         target.driverKind === undefined
           ? (target.providerInstanceId ?? inherited.instanceId)
@@ -395,6 +411,8 @@ const make = Effect.gen(function* () {
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+          ...(carriesChoice && account !== undefined && { account }),
+          ...(target.pool !== undefined && { pool: target.pool }),
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           // A remote worktree branches from the peer project's default branch, fetching only its configured remote.

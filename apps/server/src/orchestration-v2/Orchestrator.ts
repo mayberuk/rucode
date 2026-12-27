@@ -6579,32 +6579,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const toolOverridesChanged =
       command.type === "thread.tool-overrides.set" &&
       !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides);
+    const nextSelection =
+      command.type === "thread.model-selection.set" ||
+      command.type === "provider.switch" ||
+      command.type === "thread.account-choice.set"
+        ? command.modelSelection
+        : undefined;
     const needsProviderState =
       toolOverridesChanged ||
       command.type === "thread.runtime-mode.set" ||
-      command.type === "thread.model-selection.set" ||
-      command.type === "provider.switch" ||
+      nextSelection !== undefined ||
       command.type === "thread.archive" ||
       command.type === "thread.settle" ||
       workspaceSessionsDetach;
     const providerContext = needsProviderState
       ? yield* projectionStore
-          .getThreadProviderContext(
-            command.threadId,
-            command.type === "thread.model-selection.set" || command.type === "provider.switch"
-              ? command.modelSelection.instanceId
-              : undefined,
-          )
+          .getThreadProviderContext(command.threadId, nextSelection?.instanceId)
           .pipe(mapDispatchError(command))
       : null;
     let providerSwitchPlan = null;
-    if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
-      yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+    if (nextSelection !== undefined) {
+      yield* providerAdapters.get(nextSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestratorProviderAdapterError({
               commandId: command.commandId,
-              providerInstanceId: command.modelSelection.instanceId,
+              providerInstanceId: nextSelection.instanceId,
               cause,
             }),
         ),
@@ -6612,7 +6612,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const plan = yield* providerSwitchService
         .plan({
           projection: providerContext!,
-          targetModelSelection: command.modelSelection,
+          targetModelSelection: nextSelection,
         })
         .pipe(mapDispatchError(command));
       if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
@@ -6865,7 +6865,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const accountUpdate =
       command.type === "thread.account-choice.set"
-        ? yield* checkedAccountFields(command, thread.modelSelection, now, thread)
+        ? yield* checkedAccountFields(command, nextSelection ?? thread.modelSelection, now, {
+            ...thread,
+            modelSelection: nextSelection ?? thread.modelSelection,
+          })
         : undefined;
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
@@ -6997,8 +7000,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
-        case "thread.account-choice.set":
-          return { ...thread, ...accountUpdate };
+        case "thread.account-choice.set": {
+          const chosen = { ...thread, ...accountUpdate };
+          return nextSelection === undefined
+            ? chosen
+            : { ...withModelSelection(chosen, nextSelection), updatedAt: now };
+        }
         case "thread.group.set":
           return groupSnoozedUntil === null
             ? { ...thread, group: command.group }
@@ -7523,6 +7530,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     if (command.type === "thread.pull-request.watch" && updatedThread === thread) return;
+    if (command.type === "thread.account-choice.set" && nextSelection !== undefined) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.account-mode-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, ...accountUpdate },
+      });
+    }
     const eventType = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -7555,7 +7574,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
         case "thread.account-choice.set":
-          return "thread.account-mode-updated" as const;
+          if (nextSelection === undefined) return "thread.account-mode-updated" as const;
+          return thread.providerInstanceId === nextSelection.instanceId
+            ? ("thread.model-selection-updated" as const)
+            : ("thread.provider-switched" as const);
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
         case "thread.workspace.move":
@@ -7596,7 +7618,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
 
     if (
-      command.type === "thread.model-selection.set" &&
+      command.type !== "provider.switch" &&
+      nextSelection !== undefined &&
       providerSwitchPlan !== null &&
       !providerSwitchPlan.instanceChanged &&
       providerSwitchPlan.releaseProviderSessionIds.length === 0
@@ -7627,7 +7650,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 type: "provider-session.apply-model-selection",
                 providerSessionId,
                 providerThreadId: providerThread.id,
-                modelSelection: command.modelSelection,
+                modelSelection: nextSelection,
               },
             } satisfies PendingOrchestrationEffectV2,
           ]);
@@ -12959,9 +12982,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         parentThread,
         command.modelSelection.instanceId,
       );
+      const accountChoice =
+        command.accountChoice ??
+        (command.poolId === undefined ? undefined : { _tag: "automatic" as const });
       if (
-        command.accountChoice &&
-        (command.accountChoice.spendKept ||
+        accountChoice &&
+        (command.accountChoice?.spendKept ||
           (sameProvider &&
             command.createdBy !== "user" &&
             threadAccountChoice(parentThread)._tag === "pinned"))
@@ -12976,7 +13002,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projectId: parentThread.projectId,
         modelSelection: command.modelSelection,
         accountMode: undefined,
-        accountChoice: command.accountChoice,
+        accountChoice,
+        poolId: command.poolId,
         parentPoolId: sameProvider ? parentThread.accountPool?.poolId : undefined,
         launchInstanceId:
           command.modelSelection.instanceId === parentThread.providerInstanceId
@@ -13032,7 +13059,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdBy: command.createdBy,
           creationSource: command.creationSource,
         }),
-        ...(command.accountChoice && accountChoiceFields(command.accountChoice)),
+        ...(accountChoice && accountChoiceFields(accountChoice)),
+        ...(command.poolId && { accountPool: { poolId: command.poolId, from: "thread" as const } }),
         ...planned.account,
         launchInstanceId,
         runtimeMode: command.runtimeMode,
@@ -14681,6 +14709,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.continuationPrompt === undefined
             ? {}
             : { continuationPrompt: command.continuationPrompt }),
+          ...(command.requestedAccount && { requestedAccount: command.requestedAccount }),
           handoffStatus: command.handoffStatus,
           ...(command.acceptedEnvironmentId === undefined
             ? {}

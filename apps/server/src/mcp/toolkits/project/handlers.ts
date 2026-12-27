@@ -669,19 +669,27 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      // A linked delegation always sends an instance; it repeats it as `account` when its caller named it.
+      const delegatedInstance =
+        input.delegatedFrom !== undefined &&
+        input.pool === undefined &&
+        input.account === input.modelSelection?.instanceId;
       const explicitInstance =
         input.modelSelection !== undefined &&
-        input.delegatedFrom === undefined &&
-        input.workflowRun === undefined;
+        (input.delegatedFrom === undefined ? input.workflowRun === undefined : delegatedInstance);
       const choosing =
         !replaying && (explicitInstance || input.account !== undefined || input.pool !== undefined);
       const actor = choosing ? yield* OrchestrationMcp.accountChoiceActor(scope) : "agent";
       const account = choosing
-        ? yield* OrchestrationMcp.resolveAccountChoice(input, modelSelection, {
-            explicitInstance,
-            person: actor === "user",
-            projectPools: projectSettings?.accountPools,
-          })
+        ? yield* OrchestrationMcp.resolveAccountChoice(
+            delegatedInstance ? {} : input,
+            modelSelection,
+            {
+              explicitInstance,
+              person: actor === "user",
+              projectPools: projectSettings?.accountPools,
+            },
+          )
         : {};
       const launchedFrom = McpInvocationContext.callerThread(scope);
       const result = yield* ThreadMessageIntake.launchThread({

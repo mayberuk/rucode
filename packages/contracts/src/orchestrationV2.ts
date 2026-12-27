@@ -66,7 +66,7 @@ import {
   ThreadCrossingAcceptance,
   ThreadPoolChoice,
 } from "./accountSwitching.ts";
-import { AccountPoolKey } from "./accounts.ts";
+import { AccountKey, AccountPoolKey } from "./accounts.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -231,6 +231,12 @@ export const ThreadHandoffAccount = Schema.Struct({
   acceptedCrossings: Schema.Array(Schema.toCodecJson(ThreadCrossingAcceptance)),
 });
 
+/** The account or pool an agent named when it asked for a move. A person's own choice outranks it. */
+export const ThreadHandoffRequestedAccount = Schema.Struct({
+  accountKey: Schema.optionalKey(AccountKey),
+  poolId: Schema.optionalKey(AccountPoolKey),
+});
+
 /** The git work a move sent with its import, so a retry confirms that import as sent. */
 const OrchestrationV2ThreadHandoffBundle = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -252,6 +258,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     label: Schema.String,
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
+    requestedAccount: Schema.optionalKey(ThreadHandoffRequestedAccount),
     /** When the user accepted, as ISO text; a message after it keeps the thread here. */
     acceptedAt: Schema.optional(Schema.String),
   }),
@@ -262,6 +269,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     label: Schema.String,
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
+    requestedAccount: Schema.optionalKey(ThreadHandoffRequestedAccount),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
     sentAccount: Schema.optionalKey(ThreadHandoffAccount),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
@@ -2369,6 +2377,7 @@ const OrchestrationV2HandoffRequestFields = {
   /** The project the agent named there, which holds only for the machine it suggested. */
   projectId: Schema.optional(ProjectId),
   continuationPrompt: Schema.optional(Schema.String),
+  requestedAccount: Schema.optionalKey(ThreadHandoffRequestedAccount),
   handoffStatus: OrchestrationV2HandoffRequestStatus,
   acceptedEnvironmentId: Schema.optional(EnvironmentId),
   acceptedLabel: Schema.optional(Schema.String),
@@ -4095,6 +4104,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     createdBy: Schema.optional(OrchestrationV2Actor),
     ...accountChoiceFields,
+    /** Applied with the choice, or neither is. */
+    modelSelection: Schema.optional(ModelSelection),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
@@ -4454,6 +4465,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
     accountChoice: Schema.optional(pickedChoice),
+    poolId: Schema.optional(AccountPoolKey),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,
@@ -4852,6 +4864,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     label: Schema.optional(Schema.String),
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
+    requestedAccount: Schema.optionalKey(ThreadHandoffRequestedAccount),
     handoffStatus: OrchestrationV2HandoffRequestStatus,
     acceptedEnvironmentId: Schema.optional(EnvironmentId),
     acceptedLabel: Schema.optional(Schema.String),

@@ -41,6 +41,7 @@ import * as ProviderAdapters from "../../../orchestration-v2/ProviderAdapterRegi
 import * as UsageLedgerStore from "../../../usage/ledger/UsageLedgerStore.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
+import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -225,32 +226,33 @@ const client = McpSchema.McpServerClient.of({
   getClient: Effect.die("unexpected server-to-client request"),
 });
 
+const snapshot = {
+  registry: {
+    environmentId,
+    machineScope: "any" as const,
+    accounts: [],
+    pools: [],
+    signIns: [],
+  },
+  book,
+  providers: [],
+  readings: [],
+  settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  readAt: DateTime.makeUnsafe(0),
+};
+const planner = {
+  waitSnapshot: Effect.succeed(snapshot),
+  planThreadCreate: () => Effect.die("agent configuration cannot spend kept allowance"),
+  planTurnStart: () => Effect.die("configuration cannot start a run"),
+  validateAccountMode: () => Effect.die("configuration must dispatch the choice"),
+};
+
 it.effect.each(configurationCases)("configures through MCP with $name", (entry) =>
   Effect.gen(function* () {
     const shell = {
       ...liveThreadShell(threadId),
       accountPool: { poolId, from: "machine" as const },
       ...("protectedChoice" in entry && { accountChoice: entry.protectedChoice }),
-    };
-    const snapshot = {
-      registry: {
-        environmentId,
-        machineScope: "any" as const,
-        accounts: [],
-        pools: [],
-        signIns: [],
-      },
-      book,
-      providers: [],
-      readings: [],
-      settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-      readAt: DateTime.makeUnsafe(0),
-    };
-    const planner = {
-      waitSnapshot: Effect.succeed(snapshot),
-      planThreadCreate: () => Effect.die("agent configuration cannot spend kept allowance"),
-      planTurnStart: () => Effect.die("configuration cannot start a run"),
-      validateAccountMode: () => Effect.die("configuration must dispatch the choice"),
     };
     const commands: Array<string> = [];
     const cli = "clientBrowser" in entry;
@@ -302,10 +304,11 @@ it.effect.each(configurationCases)("configures through MCP with $name", (entry) 
                 threadId,
                 createdBy: browser === "RuCode terminal CLI" ? "user" : "agent",
                 ...entry.command,
+                modelSelection:
+                  "modelSelection" in entry.args ? entry.args.modelSelection : undefined,
               });
             } else if (
-              (command.type === "provider.switch" ||
-                command.type === "thread.model-selection.set") &&
+              command.type === "thread.model-selection.set" &&
               "modelSelection" in entry.args
             ) {
               expect(command.threadId).toBe(threadId);
@@ -354,19 +357,86 @@ it.effect.each(configurationCases)("configures through MCP with $name", (entry) 
       });
       expect(commands).toEqual([]);
     } else {
-      const expected = [
-        ...("command" in entry ? ["thread.account-choice.set"] : []),
-        ...("modelSelection" in entry.args
-          ? [
-              entry.args.modelSelection.instanceId === primaryId
-                ? "thread.model-selection.set"
-                : "provider.switch",
-            ]
-          : []),
-      ];
-      expect(result.structuredContent).toEqual({ sequence: expected.length });
-      expect(commands).toEqual(expected);
+      expect(result.structuredContent).toEqual({ sequence: 1 });
+      expect(commands).toEqual([
+        "command" in entry ? "thread.account-choice.set" : "thread.model-selection.set",
+      ]);
     }
+  }),
+);
+
+it.effect.each([
+  {
+    name: "an account and pool by name",
+    args: { account: "Work", pool: "Focused" },
+    accountChoice: undefined,
+    requested: undefined,
+  },
+  {
+    name: "a pool by name and an account by id",
+    args: { account: accountKey, pool: "Focused" },
+    accountChoice: undefined,
+    requested: { accountKey, poolId: focusedPool },
+  },
+  {
+    name: "a pool over a person's pin",
+    args: { pool: "Focused" },
+    accountChoice: { _tag: "pinned", accountKey },
+    requested: undefined,
+  },
+] as const)("asks to move a thread with $name", ({ args, accountChoice, requested }) =>
+  Effect.gen(function* () {
+    const proposals: Array<unknown> = [];
+    const shell = {
+      ...liveThreadShell(threadId),
+      accountPool: { poolId, from: "machine" as const },
+      ...(accountChoice && { accountChoice }),
+    };
+    const base = makeMcpTestBaseLayer({ name: "account-handoff" });
+    const mocked = Layer.mergeAll(
+      Layer.effect(
+        ThreadManagement.ThreadManagementService,
+        Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+          ThreadManagement.ThreadManagementService.of({
+            ...real,
+            getThreadShell: () => Effect.succeed(shell),
+          }),
+        ),
+      ),
+      Layer.effect(
+        ThreadHandoff.ThreadHandoff,
+        Effect.succeed({
+          propose: (_scope: unknown, input: { readonly requestedAccount?: unknown }) => {
+            proposals.push(input.requestedAccount);
+            return Effect.succeed({});
+          },
+        } as unknown as ThreadHandoff.ThreadHandoff["Service"]),
+      ),
+    ).pipe(Layer.provideMerge(base));
+    const result = yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      return yield* server.callTool({ name: "t3_thread_handoff", arguments: args });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerOrchestratorToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(mocked),
+        ),
+      ),
+      Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId,
+        requestNamespace: "test-session",
+        thread: { threadId, providerSessionId: "test-session", providerInstanceId: primaryId },
+        client: undefined,
+        issuedAt: 0,
+        capabilities: new Set(["orchestration"] as const),
+      }),
+    );
+    expect(result.isError === true, JSON.stringify(result.content)).toBe(requested === undefined);
+    if (requested === undefined) expect(JSON.stringify(result.content)).toContain("personRequired");
+    expect(proposals).toEqual(requested === undefined ? [] : [requested]);
   }),
 );
 
@@ -386,6 +456,13 @@ it.effect.each([
   {
     name: "a new top-level thread following a named pool",
     pool: "Focused",
+    used: 50,
+    instance: primaryId,
+    choice: { _tag: "automatic" },
+  },
+  {
+    name: "a delegated task following a named pool",
+    delegatedPool: "Focused",
     used: 50,
     instance: primaryId,
     choice: { _tag: "automatic" },
@@ -568,7 +645,11 @@ it.effect.each([
         name: "delegate_task",
         arguments: {
           task: "Research",
-          target: { model, ...(entry.explicit && { providerInstanceId: primaryId }) },
+          target: {
+            model,
+            ...("explicit" in entry && entry.explicit && { providerInstanceId: primaryId }),
+            ...("delegatedPool" in entry && { pool: entry.delegatedPool }),
+          },
         },
       });
       expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
@@ -578,7 +659,11 @@ it.effect.each([
         return yield* Effect.die("Expected a local delegated child");
       const child = yield* threads.getThreadShell(delegated.childThreadId);
       expect(child?.accountChoice).toEqual(entry.choice);
-      expect(child?.accountPool).toEqual({ poolId, from: "parent" });
+      expect(child?.accountPool).toEqual(
+        "delegatedPool" in entry
+          ? { poolId: focusedPool, from: "thread" }
+          : { poolId, from: "parent" },
+      );
     }).pipe(
       Effect.provide(serverLayer),
       Effect.provideService(AccountTurnPlannerSlot, slot),

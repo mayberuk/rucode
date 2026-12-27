@@ -62,9 +62,12 @@ it("asks for a model on delegate_task and on every create_threads entry", () => 
 });
 
 const decodeDelegate = Schema.decodeSync(OrchestratorToolkit.tools.delegate_task.parametersSchema);
+const decodeHandoff = Schema.decodeSync(
+  OrchestratorToolkit.tools.t3_thread_handoff.parametersSchema,
+);
 const decodeLaunch = Schema.decodeSync(ProjectToolkit.tools.t3_thread_launch.parametersSchema);
 
-it("decodes an account name and pool id on delegation and launch targets", () => {
+it("decodes an account name and pool id on delegation, move and launch inputs", () => {
   const choice = { account: "Personal spare", pool: "pool-personal" };
   expect(
     decodeDelegate({
@@ -72,5 +75,6 @@ it("decodes an account name and pool id on delegation and launch targets", () =>
       target: JSON.stringify({ model: "gpt-5", ...choice }),
     }).target,
   ).toEqual({ model: "gpt-5", ...choice });
+  expect(decodeHandoff(choice)).toEqual(choice);
   expect(decodeLaunch({ title: "Report", ...choice })).toEqual({ title: "Report", ...choice });
 });

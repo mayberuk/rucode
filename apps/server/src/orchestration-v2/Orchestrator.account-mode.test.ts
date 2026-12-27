@@ -411,6 +411,60 @@ it.effect.each([
   }).pipe(Effect.provide(layerTest)),
 );
 
+const spareModel = { instanceId: spareInstanceId, model: "gpt-5.4" };
+
+it.effect("stores an account and the model named with it in one command", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    const { storedEvents } = yield* orchestrator.dispatch({
+      ...setChoice,
+      choice: picked,
+      modelSelection: spareModel,
+      createdBy: "agent",
+    });
+    assert.deepEqual(
+      storedEvents.map(({ event }) => event.type),
+      ["thread.account-mode-updated", "thread.provider-switched"],
+    );
+    const shell = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(shell?.accountChoice, picked);
+    assert.deepEqual(shell?.modelSelection, spareModel);
+    assert.strictEqual(shell?.providerInstanceId, spareInstanceId);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  {
+    name: "the account when the model switch fails",
+    before: automatic,
+    modelSelection: { ...spareModel, instanceId: ProviderInstanceId.make("not-installed") },
+    error: "OrchestratorProviderAdapterError",
+  },
+  {
+    name: "the model when the account is refused",
+    before: pinnedToSpare,
+    modelSelection: spareModel,
+    error: "OrchestratorDispatchError",
+  },
+] as const)("does not store $name", ({ before, modelSelection, error: expected }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({ ...create(), choice: before });
+    const previous = yield* orchestrator.getThreadShell(threadId);
+    const error = yield* Effect.flip(
+      orchestrator.dispatch({
+        ...setChoice,
+        choice: picked,
+        modelSelection,
+        createdBy: "agent",
+      }),
+    );
+    assert.strictEqual(error._tag, expected);
+    assert.deepEqual(yield* orchestrator.getThreadShell(threadId), previous);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("lets an agent choose a pool only where no person chose one", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -619,6 +673,35 @@ it.effect.each([
     );
     assert.include(error, { _tag: "OrchestratorDispatchError", cause: "personRequired" });
     assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).subagents, []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  { name: "follows the pool it was given", parent: automatic, refused: false },
+  { name: "cannot leave a pinned parent through a pool", parent: pinnedToSpare, refused: true },
+] as const)("a delegated child $name", ({ parent, refused }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const named = AccountPoolKey.make("pool:named");
+    yield* orchestrator.dispatch({ ...create(), choice: parent, poolId });
+    yield* orchestrator.dispatch(send);
+    const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const result = yield* Effect.result(
+      orchestrator.dispatch({
+        ...delegation(run!, create().modelSelection),
+        poolId: named,
+      }),
+    );
+    const { subagents } = yield* orchestrator.getThreadProjection(threadId);
+    if (refused) {
+      assert.strictEqual(result._tag, "Failure");
+      if (result._tag === "Failure") assert.include(result.failure, { cause: "personRequired" });
+      assert.deepEqual(subagents, []);
+      return;
+    }
+    const { thread } = yield* orchestrator.getThreadProjection(subagents[0]!.childThreadId!);
+    assert.deepEqual(thread.accountPool, { poolId: named, from: "thread" });
+    assert.deepEqual(thread.accountChoice, automatic);
   }).pipe(Effect.provide(layerTest)),
 );
 
