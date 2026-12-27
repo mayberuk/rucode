@@ -905,7 +905,7 @@ export function threadAccountChipData(input: {
   readonly environmentId: EnvironmentId;
   /** The thread's instance, or the draft's selected instance. */
   readonly instanceId: ProviderInstanceId | null;
-  /** A draft shows `newThreadAccount` as current while automatic. */
+  /** An automatic draft on an older machine shows that machine's starting account. */
   readonly isDraft: boolean;
   readonly mode: ThreadAccountMode | undefined;
   readonly lastRunEndedAt: DateTime.Utc | null;
@@ -929,13 +929,14 @@ export function threadAccountChipData(input: {
   const hasPools = fleet.machines.some(
     (machine) => machine.environmentId === environmentId && machine.hasPools === true,
   );
-  const draftKey = !input.isDraft
-    ? null
-    : mode._tag === "automatic"
-      ? newThreadAccount(pool, fleet, readings, settings, environmentId, now)
-      : mode._tag === "pinned"
-        ? mode.accountKey
-        : null;
+  const poolState = poolSwitchingState(pool, fleet, settings);
+  let draftKey: AccountKey | null = null;
+  if (input.isDraft && mode._tag === "pinned") draftKey = mode.accountKey;
+  if (input.isDraft && mode._tag === "automatic" && !hasPools && poolState === "automatic") {
+    draftKey =
+      pickPoolAccount(poolCandidates(pool, fleet, readings, environmentId), settings, now)
+        ?.accountKey ?? null;
+  }
   const current = members.find((account) => account.key === draftKey) ?? bound;
   const nowMs = millis(now);
   return {
@@ -945,7 +946,7 @@ export function threadAccountChipData(input: {
     color: current.color,
     poolKey: pool.key,
     poolName: pool.name,
-    poolState: poolSwitchingState(pool, fleet, settings),
+    poolState,
     mode,
     announcement:
       input.isDraft || hasPools

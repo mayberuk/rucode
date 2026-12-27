@@ -180,9 +180,11 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     } as const;
   };
 
-  const choice = threadAccountChoice(thread);
-  const explicit = choice._tag === "picked" || choice._tag === "pinned" ? choice : null;
   const plan = planPoolTurn(input);
+  const stored = threadAccountChoice(thread);
+  const pickEnded = stored._tag === "picked" && plan.endsChoice;
+  const choice = pickEnded ? ({ _tag: "automatic" } as const) : stored;
+  const explicit = choice._tag === "picked" || choice._tag === "pinned" ? choice : null;
   const nextAccountKey =
     plan._tag === "move" ? plan.to.accountKey : plan._tag === "stay" ? currentAccountKey : null;
   const selected = explicit?.accountKey ?? nextAccountKey ?? currentAccountKey;
@@ -215,6 +217,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     { _tag: "outside", rows: outside.map(rowOf) },
   ] as const;
   const rows = sections.flatMap((section) => section.rows);
+  const pinnedRow = rows.find((row) => row.mark === "pinned");
   const afterThat = followingAccount(
     members,
     selected,
@@ -224,8 +227,10 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     const line = preview ?? choice;
     switch (line._tag) {
       case "automatic": {
-        if (!preview) return afterThat;
-        const automatic = planPoolTurn({ ...input, thread: { ...thread, accountChoice: line } });
+        if (!preview && !pickEnded) return afterThat;
+        const automatic = preview
+          ? planPoolTurn({ ...input, thread: { ...thread, accountChoice: line } })
+          : plan;
         if (automatic._tag === "wait") return { _tag: "wait", wait: automatic.wait } as const;
         return {
           _tag: "runsNow",
@@ -245,7 +250,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
             accountKey,
             reason: row?.reason ?? "accountNotFound",
           } as const;
-        if (row.reason === "keepReached" || line.spendKept) {
+        if ((preview && row.reason === "keepReached") || line.spendKept) {
           return { _tag: "spendKept", accountKey, percent: row.percent } as const;
         }
         const keep = [row.keep, DEFAULT_KEEP].find((amount) => amount._tag === "percent");
@@ -259,7 +264,10 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     currentAccountKey,
     nextAccountKey,
     choice,
-    showChip: pools.length > 1 || rows.filter((row) => row.selectable).length !== 1,
+    showChip:
+      pools.length > 1 ||
+      pinnedRow?.selectable === false ||
+      rows.filter((row) => row.selectable).length !== 1,
     automaticChecked: explicit === null,
     sections: sections.filter((section) => section.rows.length > 0),
     pools: pools.map(({ id, settings }) => ({
@@ -274,6 +282,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
       choice: {
         _tag: explicit._tag === "pinned" ? "picked" : "pinned",
         accountKey: explicit.accountKey,
+        ...(pinnedRow?.reason === "keepReached" && { spendKept: true as const }),
       },
     },
     bottomLine: bottomLine(),

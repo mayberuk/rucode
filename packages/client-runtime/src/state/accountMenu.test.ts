@@ -140,9 +140,31 @@ describe("accountMenuModel", () => {
       const preview = menu({ preview: picked, readings });
       expect(preview.bottomLine).toEqual(expected);
       expect(preview.choice).toEqual({ _tag: "automatic" });
-      expect(menu({ thread: { accountChoice: picked }, readings }).bottomLine).toEqual(expected);
+      const accountChoice = tag === "spendKept" ? { ...picked, spendKept: true as const } : picked;
+      expect(menu({ thread: { accountChoice }, readings }).bottomLine).toEqual(expected);
     },
   );
+
+  it("returns to Automatic when a stored pick reaches its keep amount", () => {
+    const readings = [reading(spare, 90)];
+    const result = menu({ currentAccountKey: spare, thread: { accountChoice: picked }, readings });
+    expect(result).toMatchObject({
+      automaticChecked: true,
+      pin: null,
+      nextAccountKey: home,
+      details: { account: home },
+      bottomLine: { _tag: "runsNow", accountKey: home },
+    });
+    expect(result.sections.flatMap((s) => s.rows.map((r) => r.mark))).toEqual([
+      "nextTurn",
+      null,
+      null,
+    ]);
+    expect(menu({ thread: { accountChoice: pinned }, readings }).pin?.choice).toEqual({
+      ...picked,
+      spendKept: true,
+    });
+  });
 
   it("uses the default percentage for a plan with a dollar keep or outside this pool", () => {
     const pool = book.pools[0]!;
@@ -376,6 +398,13 @@ describe("accountMenuModel", () => {
     const pool = book.pools[0]!;
     const one = { signIns: [signIn(home)] };
     expect(menu(one).showChip).toBe(false);
+    expect(
+      menu({
+        signIns: [signIn(home), signIn(spare)],
+        readings: [reading(spare, 100)],
+        thread: { accountChoice: pinned },
+      }).showChip,
+    ).toBe(true);
     expect(
       menu({ ...one, book: { ...book, pools: [pool, { ...pool, id: office }] } }).showChip,
     ).toBe(true);

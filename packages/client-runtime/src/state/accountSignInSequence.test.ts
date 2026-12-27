@@ -108,6 +108,11 @@ describe("sign-in across machines", () => {
       step: { _tag: "mismatch", instanceId, observedAccountKey: other },
       finished: [first],
     });
+    expect(send(mismatch, desk, { _tag: "skip" })).toMatchObject({
+      mode: mode(third),
+      finished: [first],
+      skipped: [desk],
+    });
     expect(send(mismatch, desk, { _tag: "confirmed", entry })).toMatchObject({
       mode: mode(third),
       finished: [first, { environmentId: desk, accountKey: other }],

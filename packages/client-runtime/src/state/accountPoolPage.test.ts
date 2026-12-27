@@ -117,7 +117,18 @@ describe("account pool page", () => {
       [home, [b, a, c]],
       [spare, [b]],
     ]);
-    expect(page.totals).toEqual({ accounts: 3, activeSessions: 4, weeklyLeftPercent: 225 });
+    expect(page.totals).toEqual({
+      accounts: 3,
+      activeSessions: 4,
+      weeklyLeftPercent: 225,
+      unknownWeeklyAccounts: 0,
+    });
+    expect(
+      accountPoolPageModel({
+        ...input,
+        readings: { _tag: "ready", values: [reading(a, 5, 1), reading(c, 1, 0)] },
+      }).totals,
+    ).toMatchObject({ weeklyLeftPercent: 150, unknownWeeklyAccounts: 1 });
     expect(page.machines).toEqual(input.sync.machines);
     expect(page.lines).toEqual([
       { environmentId, poolId: home, accountKey: b, instanceId: instance(b) },
@@ -192,6 +203,7 @@ describe("account pool page", () => {
   });
 
   it("does not present an unavailable book as empty", () => {
+    let previous = accountPoolPageModel(input);
     for (const snapshot of ["offline", "loading", "failed"] as const) {
       const page = accountPoolPageModel({
         ...input,
@@ -203,6 +215,22 @@ describe("account pool page", () => {
           : { _tag: snapshot === "offline" ? "unknown" : "failed", action: "retry" },
       );
       expect(page.problems).toEqual([{ environmentId, reason: snapshot }]);
+      previous = accountPoolPageModel({
+        sync: syncPoolBooks([{ environmentId, snapshot }]),
+        now: DateTime.add(now, { days: 3 }),
+        readings: { _tag: "ready", values: [] },
+        signIns: [],
+        previous,
+      });
+      expect(previous.state).toEqual(page.state);
+      expect(order(previous)).toEqual([
+        [home, [b, a, c]],
+        [spare, [b]],
+      ]);
+      expect(previous.lines).toHaveLength(3);
     }
+    expect(
+      accountPoolPageModel({ ...input, previous, sync: sync(emptyPoolBook()) }).accounts,
+    ).toEqual([]);
   });
 });

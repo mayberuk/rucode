@@ -25,13 +25,19 @@ import {
 } from "./runtime.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
-interface Machine {
+export interface AccountPoolMachine {
   readonly environmentId: EnvironmentId;
-  readonly snapshot: AccountPoolSnapshot | "offline" | "olderVersion" | "loading" | "failed";
+  readonly snapshot:
+    | AccountPoolSnapshot
+    | "offline"
+    | "olderVersion"
+    | "incompatible"
+    | "loading"
+    | "failed";
   readonly failure?: AccountPoolError["reason"] | "failed";
 }
 type Reason =
-  | Exclude<Machine["snapshot"], AccountPoolSnapshot>
+  | Exclude<AccountPoolMachine["snapshot"], AccountPoolSnapshot>
   | Exclude<AccountPoolSnapshot["state"], "ready">
   | AccountPoolError["reason"]
   | "unknown";
@@ -40,7 +46,7 @@ interface NotUpdated {
   readonly reason: Reason;
 }
 
-export function syncPoolBooks(machines: ReadonlyArray<Machine>) {
+export function syncPoolBooks(machines: ReadonlyArray<AccountPoolMachine>) {
   const notUpdated: NotUpdated[] = [];
   const copies = new Map<EnvironmentId, AccountPoolBook>();
   let book: AccountPoolBook | null = null;
@@ -72,7 +78,28 @@ export function syncPoolBooks(machines: ReadonlyArray<Machine>) {
 
 interface Presentation {
   readonly entry: { readonly enabled: boolean };
-  readonly connection: { readonly phase: EnvironmentConnectionPhase };
+  readonly connection: {
+    readonly phase: EnvironmentConnectionPhase;
+    readonly awaitingApproval?: true;
+  };
+  readonly serverConfig?: {
+    readonly environment: { readonly alwaysOn?: boolean | undefined };
+  } | null;
+}
+
+function connectionStatus({ entry, connection }: Presentation) {
+  if (!entry.enabled) return "offline";
+  switch (connection.phase) {
+    case "connected":
+      return "connected";
+    case "connecting":
+    case "reconnecting":
+      return "loading";
+    case "unsupported":
+      return "incompatible";
+    default:
+      return "offline";
+  }
 }
 
 const isPoolError = Schema.is(AccountPoolError);
@@ -110,13 +137,28 @@ export function createAccountPoolAtoms<R, E>(
     new Map(),
   );
   const planAtom = Atom.make((get) => {
-    const machines: Machine[] = [];
-    for (const [environmentId, { entry, connection }] of get(presentations)) {
-      if (!entry.enabled || connection.phase !== "connected") {
-        machines.push({
-          environmentId,
-          snapshot: connection.phase === "unsupported" ? "olderVersion" : "offline",
-        });
+    const machines: AccountPoolMachine[] = [];
+    const environments = get(presentations);
+    const hasAlternative = [...environments.values()].some((value) => {
+      const status = connectionStatus(value);
+      return (
+        status === "connected" ||
+        (status === "loading" &&
+          value.serverConfig?.environment.alwaysOn !== false &&
+          !value.connection.awaitingApproval)
+      );
+    });
+    for (const [environmentId, value] of environments) {
+      const status = connectionStatus(value);
+      if (status !== "connected") {
+        if (
+          status === "loading" &&
+          hasAlternative &&
+          value.serverConfig?.environment.alwaysOn === false &&
+          !value.connection.awaitingApproval
+        )
+          continue;
+        machines.push({ environmentId, snapshot: status });
         continue;
       }
       const result = get(snapshot(environmentId));
@@ -178,12 +220,7 @@ export function createAccountPoolAtoms<R, E>(
         Effect.gen(function* () {
           for (const id of sent.keys()) {
             const value = machines.find((machine) => machine.environmentId === id)?.snapshot;
-            if (
-              !value ||
-              value === "offline" ||
-              (typeof value !== "string" && value.state !== "ready")
-            )
-              sent.delete(id);
+            if (!value || typeof value === "string" || value.state !== "ready") sent.delete(id);
           }
           if (book === null) return;
           for (const environmentId of targets) {

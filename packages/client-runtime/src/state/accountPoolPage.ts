@@ -47,31 +47,45 @@ function pageState(
   }
 }
 
+type PageFacts = Omit<PoolAccountFacts, "signIns"> & {
+  readonly signIns: ReadonlyArray<AccountSignIn & { readonly environmentId: EnvironmentId }>;
+};
+
 export function accountPoolPageModel(input: {
   readonly sync: ReturnType<typeof syncPoolBooks>;
   readonly readings: Readings;
-  readonly previous?: { readonly facts: PoolAccountFacts | null };
-  readonly signIns: ReadonlyArray<AccountSignIn & { readonly environmentId: EnvironmentId }>;
+  readonly previous?: { readonly facts: PageFacts | null };
+  readonly signIns: PageFacts["signIns"];
   readonly now: DateTime.Utc;
 }) {
-  const { sync, readings, signIns } = input;
-  const { book, machines } = sync;
+  const { sync, readings } = input;
+  const { machines } = sync;
   const previous = input.previous?.facts;
-  const values = readings._tag === "ready" ? readings.values : (previous?.readings ?? []);
-  const byKey = new Map(values.map((value) => [value.accountKey, value]));
+  let facts: PageFacts | null = null;
+  if (sync.book) {
+    facts = {
+      book: sync.book,
+      signIns: input.signIns,
+      readings: readings._tag === "ready" ? readings.values : (previous?.readings ?? []),
+      now: readings._tag === "ready" ? input.now : (previous?.now ?? input.now),
+      model: null,
+      turnedOff: new Set(),
+      withoutModel: new Set(),
+      withoutMemory: new Set(),
+    };
+  } else if (
+    machines.some(
+      ({ snapshot }) => snapshot === "offline" || snapshot === "loading" || snapshot === "failed",
+    )
+  ) {
+    facts = previous ?? null;
+  }
+  const book = facts?.book;
+  const signIns = facts?.signIns ?? [];
+  const byKey = new Map(facts?.readings.map((value) => [value.accountKey, value]));
   const accounts = book?.accounts.filter((account) => !account.existence.removed) ?? [];
   const accountsByKey = new Map(accounts.map((account) => [account.key, account]));
   const state = pageState(sync, readings, accounts.length);
-  const facts: PoolAccountFacts | null = book && {
-    book,
-    signIns,
-    readings: values,
-    now: readings._tag === "ready" ? input.now : (previous?.now ?? input.now),
-    model: null,
-    turnedOff: new Set(),
-    withoutModel: new Set(),
-    withoutMemory: new Set(),
-  };
   const pools = (book?.pools ?? [])
     .filter((pool) => !pool.existence.removed)
     .map((pool) => {
@@ -108,13 +122,15 @@ export function accountPoolPageModel(input: {
   const weekly = new Map(
     pools.flatMap(({ rows }) => rows.map((row) => [row.accountKey, row.leftPercent] as const)),
   );
+  const weeklyValues = [...weekly.values()];
   const totals = {
     accounts: accounts.length,
     activeSessions: accounts.reduce(
       (sum, { key }) => sum + (byKey.get(key)?.activeSessions ?? 0),
       0,
     ),
-    weeklyLeftPercent: [...weekly.values()].reduce<number>((sum, value) => sum + (value ?? 0), 0),
+    weeklyLeftPercent: weeklyValues.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+    unknownWeeklyAccounts: weeklyValues.filter((value) => value === null).length,
   };
   return { state, machines, accounts, pools, lines, problems, totals, facts };
 }

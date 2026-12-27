@@ -67,7 +67,9 @@ function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
       action: "queue",
       line: signIn
         ? "sendsAfterSignIn"
-        : wait.accountKey !== null && wait.until !== null
+        : (wait.reason === "limit" || wait.reason === "pinnedLimit") &&
+            wait.accountKey !== null &&
+            wait.until !== null
           ? "sendsWhenBack"
           : "reason",
       wait,
@@ -133,7 +135,8 @@ export function accountWaitRow(
   if (issue) return issue;
   const wait = input.thread.accountWait;
   if (!wait) return { _tag: "ready", row: null } as const;
-  const { accountKey, until } = wait;
+  const { accountKey, until } =
+    wait.reason === "backgroundWork" ? { accountKey: null, until: null } : wait;
   return {
     _tag: "ready",
     row: {
@@ -147,7 +150,7 @@ export function accountWaitRow(
 
 function markerLine(record: AccountSwitchRecord, owner: string | undefined) {
   if (record.cause === "limitedMidTurn") return "continued";
-  if (record.trigger === null) return "moved";
+  if (record.cause === "cacheExpired" || record.trigger === null) return "moved";
   if (record.crossedOwner && owner?.startsWith("org:")) return "companyAccount";
   if (record.method === "summaryHandoff") return "summary";
   return record.trigger.resetsAt === null ? "downTo" : "downToWithReset";

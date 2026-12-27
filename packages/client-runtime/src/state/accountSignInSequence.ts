@@ -60,7 +60,7 @@ export function nextSignInStep(
   if (sequence._tag === "done" || sequence.mode.environmentId !== environmentId) return sequence;
   const { finished, skipped, mode, remaining, step } = sequence;
   if (event._tag === "skip") {
-    return sequence._tag === "failed"
+    return step._tag === "failed" || step._tag === "mismatch"
       ? start(remaining, { finished, skipped: [...skipped, environmentId] })
       : sequence;
   }

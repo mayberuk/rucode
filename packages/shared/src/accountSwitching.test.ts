@@ -1502,6 +1502,9 @@ describe("threadAccountChipData", () => {
         machine.environmentId === machineWithPools ? { ...machine, hasPools: true } : machine,
       ),
     };
+    expect(chip({ fleet, isDraft: true })?.accountKey).toBe(
+      machineWithPools === devbox ? main : spare,
+    );
     expect(chip({ fleet, readings: [mainAt7, spareReading] })).toEqual({
       accountKey: main,
       label: "Main",

@@ -285,6 +285,26 @@ describe("threadAccountNotice", () => {
     });
   });
 
+  it("waits for background work even when the current account has a known reset", () => {
+    const wait = {
+      reason: "backgroundWork",
+      accountKey: home,
+      until,
+      canSpendKept: false,
+    } as const;
+    const limited = { ...reading, windows: [{ ...reading.windows[0]!, usedPercent: 100 }] };
+    expect(
+      threadAccountNotice({ ...long, readings: [limited], backgroundWork: true }),
+    ).toMatchObject({
+      banner: { _tag: "backgroundWork" },
+      waitingBox: { line: "reason", wait },
+    });
+    expect(accountWaitRow({ ...input, thread: { accountWait: wait } })).toEqual({
+      _tag: "ready",
+      row: { _tag: "waiting", accountKey: null, name: null, until: null },
+    });
+  });
+
   it("queues for sign-in without inventing a reset", () => {
     const wait = { reason: "signedOut", accountKey: null, until: null, canSpendKept: false };
     expect(threadAccountNotice({ ...long, signIns: [] })).toEqual({
@@ -299,7 +319,6 @@ describe("threadAccountNotice", () => {
     ["modelMissing", "modelMissing", ["chooseModel"], "reason"],
     ["emptyPool", "emptyPool", ["addAccount"], "reason"],
     ["memoryUnavailable", "memoryUnavailable", ["retry"], "reason"],
-    ["backgroundWork", "backgroundWork", [], "reason"],
     ["crossingNeedsYes", "crossingNeedsYes", ["chooseAccount"], "reason"],
     ["spending", "spending", [], "reason"],
   ] as const)("keeps the specific %s wait and recovery", (reason, tag, actions, line) => {
@@ -358,6 +377,7 @@ describe("accountMoveMarker", () => {
     ["summary", { cause: "keepReached", method: "summaryHandoff" }],
     ["downTo", { cause: "keepReached", trigger: { ...record.trigger!, resetsAt: null } }],
     ["moved", { cause: "picked", trigger: null }],
+    ["moved", { cause: "cacheExpired", trigger: { ...record.trigger!, leftPercent: 60 } }],
   ] as const)(
     "selects %s and uses the recorded cause even if the source is gone",
     (line, change) => {

@@ -26,6 +26,7 @@ import {
   type PreparedConnection,
 } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { layerRemoteHttpClient } from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
@@ -130,11 +131,15 @@ describe("pool sync", () => {
   });
 });
 
-const connected = { entry: { enabled: true }, connection: { phase: "connected" } } as const;
-const machines = (online: boolean) =>
+const presentation = (phase: EnvironmentConnectionPhase, alwaysOn?: boolean) => ({
+  entry: { enabled: true },
+  connection: { phase },
+  serverConfig: { environment: { alwaysOn } },
+});
+const machines = (phase: EnvironmentConnectionPhase, alwaysOn?: boolean) =>
   new Map([
-    [laptop, connected],
-    [desk, { ...connected, connection: { phase: online ? "connected" : "offline" } }],
+    [laptop, presentation("connected")],
+    [desk, presentation(phase, alwaysOn)],
   ] as const);
 const setup = Effect.fnUntraced(function* (
   options: {
@@ -147,7 +152,7 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const supervisors = new Map<EnvironmentId, EnvironmentSupervisor["Service"]>();
   const writes: unknown[] = [];
-  const presentations = Atom.make(machines(options.online ?? true));
+  const presentations = Atom.make(machines(options.online === false ? "offline" : "connected"));
   const source = yield* SubscriptionRef.make(ready(current));
   const target = yield* SubscriptionRef.make(ready(old));
   let resumed = false;
@@ -274,7 +279,20 @@ describe("live pool books", () => {
       const offline = yield* h.until((state) => state.book !== null);
       expect(offline.notUpdated).toEqual([{ environmentId: desk, reason: "offline" }]);
       expect(h.writes).toEqual([]);
-      h.registry.set(h.presentations, machines(true));
+      h.registry.set(h.presentations, machines("reconnecting", false));
+      expect(h.registry.get(h.atoms.fleetAtom)).toMatchObject({ state: "ready", notUpdated: [] });
+      for (const [phase, state, reason] of [
+        ["connecting", "loading", "loading"],
+        ["reconnecting", "loading", "loading"],
+        ["unsupported", "ready", "incompatible"],
+      ] as const) {
+        h.registry.set(h.presentations, machines(phase));
+        expect(h.registry.get(h.atoms.fleetAtom)).toMatchObject({
+          state,
+          notUpdated: [{ environmentId: desk, reason }],
+        });
+      }
+      h.registry.set(h.presentations, machines("connected"));
       yield* h.until((state) => state.notUpdated.length === 0 && state.targets.length === 0);
       expect(h.writes).toEqual([{ environmentId: desk, book: current }]);
       expect(yield* h.atoms.edit(h.registry, edit)).toEqual({
@@ -299,7 +317,7 @@ describe("live pool books", () => {
       const other = yield* h.connect();
       for (const app of [h, other]) {
         yield* app.until((s) => s.book !== null);
-        app.registry.set(h.presentations, machines(true));
+        app.registry.set(h.presentations, machines("connected"));
       }
       for (const app of [h, other]) {
         const settled = yield* app.until(
