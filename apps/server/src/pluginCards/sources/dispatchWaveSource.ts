@@ -1,4 +1,9 @@
-import type { DispatchVerifyCardData, PluginCard, ThreadId } from "@t3tools/contracts";
+import type {
+  DispatchRunProgressCardData,
+  DispatchVerifyCardData,
+  PluginCard,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -9,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
 import type {
   PluginCardRef,
@@ -18,15 +24,27 @@ import type {
 } from "../core/PluginCardSource.ts";
 import { procStatStartTime } from "../../cliSessions/registryEntry.ts";
 import { PluginThreadIndex } from "../core/PluginThreadIndex.ts";
+import { readFixLoopWidenFiles } from "../dispatch/decisionRecord.ts";
+import { fixFaultKind, readTaskReviews } from "../dispatch/fixFault.ts";
+import {
+  endedClean,
+  type FixLoopTrailRow,
+  fixLoopOf,
+  isFixLoopRow,
+  type LoopLiveness,
+} from "../dispatch/fixLoop.ts";
 import { type RunFeedCursor, readRunFeed, runFeedPath } from "../dispatch/runFeed.ts";
 import { type RunOpenedRow, mapRunToThread } from "../dispatch/threadMapping.ts";
 import {
+  type DispatchLivePart,
   DispatchLiveSnapshot,
   DispatchVerifyEvidence,
   GateAttemptRow,
+  executorFor,
   findPart,
   toRunProgressData,
   toVerifyChecks,
+  verifyCheckName,
 } from "./dispatchWaveSnapshot.ts";
 import {
   type CommandSegment,
@@ -53,6 +71,10 @@ const UNMAPPED_RETRY_MS = 30_000;
 const CLOCK_TICKS_PER_SECOND = 100;
 /** The row's time has whole-second resolution and is written after the process starts. */
 const PID_REUSE_SLACK_MS = 5_000;
+/** A process that dies writes no event, so a loop that says it works is looked at again this often. */
+const LOOP_CHECK = Duration.minutes(1);
+const RECENT_TRAILS_MAX = 128;
+const TRAIL_ROWS_MAX = 200;
 const MAX_GATE_LOG_BYTES = 256 * 1024;
 const WAVE_VERBS = new Set(["run", "gate", "wait", "settle", "status"]);
 const LAUNCH_LINE = /^dp: wave (\d+) (run|gate) launched \(pid \d+\)/gm;
@@ -97,6 +119,8 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 ]);
 
 const decodeAttempt = Schema.decodeUnknownOption(Schema.fromJsonString(GateAttemptRow));
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const unresolvable = (word: string) => word.startsWith("~") || /[$`]/.test(word);
 
@@ -165,10 +189,71 @@ const taskOf = (specPath: string, fallback: string) => {
   return name === "" ? fallback : name;
 };
 
-type RunIdentity = Pick<RunOpenedRow, "dir" | "part" | "wave" | "run">;
+type StepIdentity = Pick<RunOpenedRow, "dir" | "part" | "wave">;
+type RunIdentity = StepIdentity & Pick<RunOpenedRow, "run">;
 
-const openedKey = (row: RunIdentity) => `${row.dir}#${row.part}#${row.wave}`;
+const openedKey = (row: StepIdentity) => `${row.dir}#${row.part}#${row.wave}`;
 const runIdKey = (row: RunIdentity) => `${openedKey(row)}#${row.run}`;
+
+/** The loop, gate and decision rows of one step, for the run that opened it last. */
+interface StepTrail {
+  readonly step: StepIdentity;
+  readonly run: string;
+  rows: ReadonlyArray<FixLoopTrailRow>;
+  /** What the loop said when it was last worked out. */
+  working: boolean;
+}
+
+/** The first loop row gives the card its place, and only a task's first row names its fault. */
+const withinLimit = (rows: ReadonlyArray<FixLoopTrailRow>) => {
+  if (rows.length <= TRAIL_ROWS_MAX) return rows;
+  const asked = rows.findLast((row) => row.event === "fixloop-settled" && row.state === "stuck");
+  const id = asked && "decision" in asked ? asked.decision : undefined;
+  const required = new Set([
+    rows.find(isFixLoopRow),
+    rows.findLast(isFixLoopRow),
+    asked,
+    rows.findLast(
+      (row) =>
+        row.event === "gate-settled" && (row.outcome === "passed" || row.outcome === "failed"),
+    ),
+    rows.findLast((row) => row.event === "decision-raised" && row.id === id),
+    rows.findLast((row) => row.event === "decision-resolved" && row.id === id),
+    rows.findLast(
+      (row) => row.event === "decision-resolved" && row.id === id && Boolean(row.choice),
+    ),
+  ]);
+  const spare = rows.filter((row) => !required.has(row));
+  const withoutFault = spare.filter((row) => !("fault" in row));
+  const drop =
+    withoutFault.find(
+      (row) => row.event !== "decision-raised" && row.event !== "decision-resolved",
+    ) ??
+    withoutFault[0] ??
+    spare[0]!;
+  return rows.toSpliced(rows.indexOf(drop), 1);
+};
+
+const hasOpenTrailDecision = (rows: ReadonlyArray<FixLoopTrailRow>) => {
+  const lastLoopIndex = rows.findLastIndex(isFixLoopRow);
+  const last = rows[lastLoopIndex];
+  if (last?.event !== "fixloop-settled" || last.state !== "stuck" || !last.decision) return false;
+
+  const decision = rows.findLast(
+    (row) =>
+      (row.event === "decision-raised" || row.event === "decision-resolved") &&
+      row.id === last.decision,
+  );
+  if (decision?.event === "decision-resolved") return false;
+
+  const gate = rows
+    .slice(lastLoopIndex + 1)
+    .findLast(
+      (row) =>
+        row.event === "gate-settled" && (row.outcome === "passed" || row.outcome === "failed"),
+    );
+  return gate?.event !== "gate-settled" || gate.outcome !== "passed";
+};
 
 export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -293,13 +378,119 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return head === "" ? null : head;
   });
 
+  const trails = new Map<string, StepTrail>();
+  const recentTrails = new Set<string>();
+  const trailKey = (step: StepIdentity) => openedKey({ ...step, dir: path.resolve(step.dir) });
+
+  const livenessOf = Effect.fnUntraced(function* (
+    entry: DispatchLivePart | null,
+    row: Pick<RunOpenedRow, "pid" | "ts">,
+  ): Effect.fn.Return<LoopLiveness, never, FileSystem.FileSystem> {
+    // The gate sets `alive` too, and it runs only when no loop does.
+    const gateHoldsRun = entry?.gate?.state === "queued" || entry?.gate?.state === "running";
+    if (entry?.alive === true && !gateHoldsRun) return "running";
+    const process = yield* processOfRun(row);
+    return process === "reused" ? "gone" : process;
+  });
+
+  const loopOf = Effect.fnUntraced(function* (trail: StepTrail, entry: DispatchLivePart | null) {
+    const { rows } = trail;
+    const last = rows.findLast(isFixLoopRow);
+    const reviews =
+      last === undefined ? null : yield* readTaskReviews({ ...trail.step, run: trail.run });
+    const loop =
+      last === undefined
+        ? null
+        : fixLoopOf({
+            rows,
+            phases: entry?.phases ?? [],
+            step: trail.step.wave,
+            liveness: yield* livenessOf(entry, last),
+            nowMs: yield* Clock.currentTimeMillis,
+            faultKind: (taskId, fault) =>
+              fixFaultKind(
+                fault,
+                reviews?.get(taskId),
+                entry === null ? undefined : executorFor(entry, taskId)?.disposition,
+              ),
+          });
+    trail.working = loop?.state === "working";
+    return loop;
+  });
+
+  /** A record that is missing, or holds another part's run, is not broken. */
+  const recordIsBroken = Effect.fnUntraced(function* (dir: string, wave: number) {
+    const fs = yield* FileSystem.FileSystem;
+    const text = yield* fs
+      .readFileString(path.join(dir, ".claude", "work", `wave-run-${wave}.json`))
+      .pipe(Effect.option);
+    return Option.isSome(text) && Option.isNone(decodeJson(text.value));
+  });
+
+  /** Expects the run feed to have been read. */
   const resolveRun = Effect.fn("PluginCards.dispatchWave.resolveRun")(function* (key: string) {
     const target = parseKey(key, true);
     if (target === null || target.wave === null) return null;
-    const snapshot = yield* Cache.get(snapshots, target.dir);
-    if (snapshot === null) return null;
-    const data = toRunProgressData(snapshot, target.part, target.wave, target.dir);
-    if (data === null) return null;
+    const { dir, part, wave } = target;
+    const snapshot = yield* Cache.get(snapshots, dir);
+    const entry = snapshot === null ? null : findPart(snapshot, part, wave);
+    const trail = trails.get(trailKey({ dir, part, wave }));
+    const ownEntry = entry?.runId === trail?.run ? entry : null;
+    let fixLoop = trail === undefined ? null : yield* loopOf(trail, ownEntry);
+    const run = snapshot === null ? null : toRunProgressData(snapshot, part, wave, dir);
+    if (run === null) {
+      const opened = openedRuns.get(trailKey({ dir, part, wave }));
+      if (opened === undefined || !(yield* recordIsBroken(dir, wave))) return null;
+      const data: DispatchRunProgressCardData = {
+        runId: opened.run,
+        dir,
+        part,
+        wave,
+        initiative: opened.initiative ?? null,
+        spec: opened.spec,
+        outcome: "aborted",
+        reason: null,
+        phases: [],
+        phasesTotal: 0,
+        startedAt: opened.ts,
+        settledAt: null,
+        costUsd: null,
+        unreadable: true,
+      };
+      const updatedAt = yield* stamp(`${RUN_KIND}:${key}`, data);
+      return { kind: RUN_KIND, updatedAt, actions: [], data } as const;
+    }
+    const asked = fixLoop?.asked;
+    if (
+      fixLoop !== null &&
+      ownEntry !== null &&
+      asked?.decision != null &&
+      (asked.answer === null || (asked.answer.byPerson && asked.answer.choice === "widen"))
+    ) {
+      const widenFiles = yield* readFixLoopWidenFiles(asked.decision);
+      if (widenFiles.length > 0) fixLoop = { ...fixLoop, asked: { ...asked, widenFiles } };
+    }
+    const gateFailedAt = fixLoop?.gateFailedAt;
+    const gate =
+      gateFailedAt == null
+        ? undefined
+        : trail?.rows.findLast(
+            (row) =>
+              row.event === "gate-settled" && row.outcome === "failed" && row.ts === gateFailedAt,
+          );
+    const checks =
+      gate?.event === "gate-settled"
+        ? gate.failed
+            ?.split(",")
+            .map((name) => name.trim())
+            .filter(Boolean)
+            .map(verifyCheckName)
+            .join(", ")
+        : undefined;
+    const data: DispatchRunProgressCardData =
+      fixLoop === null || ownEntry === null
+        ? run
+        : { ...run, fixLoop, reason: gateFailedAt == null ? run.reason : checks || null };
     const updatedAt = yield* stamp(`${RUN_KIND}:${key}`, data);
     return { kind: RUN_KIND, updatedAt, actions: [], data } as const;
   });
@@ -367,20 +558,48 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
       const feed = yield* readRunFeed(feedPath, feedCursor);
       feedCursor = feed.cursor;
       for (const row of feed.rows) {
-        if (row.event === "run-settled") {
-          if (openedRuns.get(openedKey(row))?.run === row.run) {
-            unmappedRuns.set(runIdKey(row), Number.POSITIVE_INFINITY);
+        const key = trailKey(row);
+        const previous = openedRuns.get(key);
+        if (row.event !== "run-opened" && row.event !== "run-settled") {
+          if (previous === undefined || ("run" in row && previous.run !== row.run)) continue;
+          const trail = trails.get(key) ?? {
+            step: previous,
+            run: previous.run,
+            rows: [],
+            working: false,
+          };
+          if (row.event === "gate-settled" && !trail.rows.some(isFixLoopRow)) continue;
+          recentTrails.delete(key);
+          if (endedClean(row)) {
+            trails.delete(key);
+            continue;
+          }
+          trail.rows = withinLimit([...trail.rows, row]);
+          trails.set(key, trail);
+          if (!hasOpenTrailDecision(trail.rows)) recentTrails.add(key);
+          if (recentTrails.size > RECENT_TRAILS_MAX) {
+            const oldest = recentTrails.values().next().value!;
+            recentTrails.delete(oldest);
+            trails.delete(oldest);
           }
           continue;
         }
-        if (row.event !== "run-opened") continue;
-        const previous = openedRuns.get(openedKey(row));
+        if (row.event === "run-settled") {
+          if (previous?.run === row.run) {
+            unmappedRuns.set(runIdKey(previous), Number.POSITIVE_INFINITY);
+          }
+          continue;
+        }
+        if (previous?.run !== row.run) {
+          trails.delete(key);
+          recentTrails.delete(key);
+        }
         if (previous !== undefined && previous.run !== row.run) {
           rememberedThreads.delete(runIdKey(previous));
           unmappedRuns.delete(runIdKey(previous));
         }
         unmappedRuns.delete(runIdKey(row));
-        openedRuns.set(openedKey(row), row);
+        openedRuns.set(key, row);
       }
       return [...openedRuns.values()];
     }),
@@ -392,8 +611,8 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return entry !== null && (entry.runId !== row.run || !entry.alive);
   });
 
-  /** Unknown off Linux; a process that started after the run opened is a reused pid. */
-  const processOfRun = Effect.fnUntraced(function* (row: RunOpenedRow) {
+  /** Unknown off Linux; a process that started after the row was written is a reused pid. */
+  const processOfRun = Effect.fnUntraced(function* (row: Pick<RunOpenedRow, "pid" | "ts">) {
     const fs = yield* FileSystem.FileSystem;
     const system = yield* fs.readFileString("/proc/stat").pipe(Effect.option);
     if (Option.isNone(system)) return "unknown";
@@ -401,12 +620,12 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     if (Option.isNone(stat)) return "gone";
     const bootSeconds = /^btime (\d+)$/m.exec(system.value)?.[1];
     const startTicks = procStatStartTime(stat.value);
-    const openedMs = Date.parse(row.ts);
-    if (bootSeconds === undefined || startTicks === null || !Number.isFinite(openedMs)) {
+    const writtenMs = Date.parse(row.ts);
+    if (bootSeconds === undefined || startTicks === null || !Number.isFinite(writtenMs)) {
       return "unknown";
     }
     const startedMs = (Number(bootSeconds) + Number(startTicks) / CLOCK_TICKS_PER_SECOND) * 1000;
-    return startedMs > openedMs + PID_REUSE_SLACK_MS ? "reused" : "running";
+    return startedMs > writtenMs + PID_REUSE_SLACK_MS ? "reused" : "running";
   });
 
   const threadOfRun = Effect.fnUntraced(function* (
@@ -463,7 +682,7 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
         ...resolved,
         id: runId,
         threadId,
-        placement: { type: "time", at: row.ts },
+        placement: { type: "time", at: resolved.data.fixLoop?.startedAt ?? row.ts },
       });
 
       const snapshot = yield* Cache.get(snapshots, row.dir);
@@ -484,9 +703,19 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return [...cards.values()];
   });
 
+  /** Works the loops out again first, so the signals end with them even when no chat shows them. */
+  const loopChecks = Stream.tick(LOOP_CHECK).pipe(
+    Stream.map(() => [...trails.values()].filter((trail) => trail.working)),
+    Stream.filter((working) => working.length > 0),
+    Stream.tap(() => readOpenedRuns),
+    Stream.mapEffect((working) =>
+      Effect.forEach(working, ({ step }) => resolveRun(openedKey(step)), { discard: true }),
+    ),
+  );
+
   const resolve: PluginCardSource["resolve"] = (ref) =>
     ref.kind === RUN_KIND
-      ? resolveRun(ref.key)
+      ? readOpenedRuns.pipe(Effect.andThen(resolveRun(ref.key)))
       : ref.kind === VERIFY_KIND
         ? resolveVerify(ref.key)
         : Effect.succeed(null);
@@ -496,6 +725,6 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     recognize,
     resolve,
     cardsForThread,
-    changes: watcher.changes,
+    changes: Stream.merge(watcher.changes, loopChecks),
   } satisfies PluginCardSource;
 });

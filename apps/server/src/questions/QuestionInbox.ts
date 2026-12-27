@@ -114,6 +114,8 @@ const NOTHING_READ: QuestionInboxState = {
 
 type Titles = ReadonlyMap<string, string>;
 type Progress = ReadonlyMap<string, QuestionAnswerProgress>;
+type DecisionRef = NonNullable<QuestionInboxItem["decision"]>;
+type LocateDecision = (decision: DecisionRef) => DecisionRef;
 type Held = Effect.Success<QuestionInbox["Service"]["holds"]["read"]>;
 
 const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
@@ -169,6 +171,7 @@ const questionItem = (
   titles: Titles,
   progress: Progress,
   workNames: Titles,
+  locate: LocateDecision,
 ): QuestionInboxItem => {
   const { pending, open, fallback } = question;
   const plain = plainQuestion(question);
@@ -179,6 +182,7 @@ const questionItem = (
   return {
     id: question.id,
     source: "question",
+    ...(question.decision === null ? {} : { decision: locate(question.decision) }),
     question: truncate(plain.question, QUESTION_MAX_LENGTH),
     initiative: question.initiative
       ? label(workNames.get(question.initiative) ?? workName(question.initiative))
@@ -204,6 +208,7 @@ const questionItem = (
         return {
           key: option.key,
           label: label(option.label),
+          ...(option.shortLabel ? { shortLabel: label(option.shortLabel) } : {}),
           ...(option.effect ? { effect: fact(option.effect) } : {}),
           ...(command === null ? {} : { command }),
         };
@@ -217,7 +222,7 @@ const questionItem = (
     parkedAt: question.parkedAt,
     ...whereAsked(placesOf(question), titles),
     earlier: earlierOf(question),
-    changed: question.changed,
+    changed: plain.changed === undefined ? question.changed : plain.changed,
     wouldPick: question.wouldPick,
     pending: pending === null ? null : { label: labelOf(pending.choice), until: pending.until },
     progress: progressOf(question.id, progress),
@@ -229,11 +234,13 @@ const callItem = (
   askedBy: ThreadId | null,
   titles: Titles,
   progress: Progress,
+  locate: LocateDecision,
 ): QuestionInboxItem => {
   const id = `call:${call.id}`;
   return {
     id,
     source: "call",
+    ...(call.dispatchDecision === null ? {} : { decision: locate(call.dispatchDecision) }),
     question: call.question,
     initiative: null,
     // Its other reasons say why not, which would read as what the answer does.
@@ -390,8 +397,11 @@ const make = Effect.gen(function* () {
     const all = listed.filter((question) => question.for === "person");
     const later = all.filter(isLater);
     const forPerson = all.filter((question) => !isLater(question));
-    const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
-      `${path.resolve(dir)}\n${id}`;
+    const locate: LocateDecision = ({ dir, id }) => ({ dir: path.resolve(dir), id });
+    const decisionKey = (decision: DecisionRef) => {
+      const { dir, id } = locate(decision);
+      return `${dir}\n${id}`;
+    };
     const listedDecisions = new Set(
       forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
     );
@@ -440,12 +450,14 @@ const make = Effect.gen(function* () {
       chiefThreadId,
       questions: shownOpen.map((row) =>
         "call" in row
-          ? callItem(row.call, coordinator, titles, progress)
-          : questionItem(row, titles, progress, workNames),
+          ? callItem(row.call, coordinator, titles, progress, locate)
+          : questionItem(row, titles, progress, workNames, locate),
       ),
       questionTotal: open.length,
       parked: [],
-      later: shownLater.map((question) => questionItem(question, titles, progress, workNames)),
+      later: shownLater.map((question) =>
+        questionItem(question, titles, progress, workNames, locate),
+      ),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,

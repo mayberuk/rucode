@@ -5,7 +5,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { listDecisionRecords, toDecisionCardData } from "./decisionRecord.ts";
+import {
+  listDecisionRecords,
+  readFixLoopWidenFiles,
+  toDecisionCardData,
+} from "./decisionRecord.ts";
 
 const decodeManifest = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -152,6 +156,42 @@ it.layer(NodeServices.layer)("dispatch decision records", (it) => {
       assert.strictEqual(needsPerson.applyAfter, "0001-01-01T00:00:00Z");
       assert.deepEqual(needsPerson.quote, needsPersonRecord.quote);
       assert.notProperty(records[0]!, "futureKey");
+    }),
+  );
+
+  it.effect("shows the shortest distinct file names only when the whole widen choice matches", () =>
+    Effect.gen(function* () {
+      const id = "fix-loop-w1";
+      const first = "dp wave widen 1 --phase api --path api/src/index.ts --reason 'needed'";
+      const second = "dp wave widen 1 --phase api --path src/index.ts --reason 'needed'";
+      const third =
+        "dp wave widen 1 --phase api --path 'tests/a && b/amounts.ts' --reason 'needed'";
+      const other = "dp wave widen 1 --path web/src/index.ts --reason 'needed'";
+      const readFiles = (command: string) =>
+        Effect.gen(function* () {
+          const dir = yield* writeDecisions({
+            [id + ".json"]: JSON.stringify({
+              ...openRecord,
+              id,
+              kind: "fix-loop",
+              options: [{ key: "widen", label: "Try once more", command }],
+            }),
+          });
+          return yield* readFixLoopWidenFiles({ dir, id });
+        });
+
+      assert.deepEqual(yield* readFiles([first, second, third].join(" && ")), [
+        "api/src/index.ts",
+        "src/index.ts",
+        "amounts.ts",
+      ]);
+      for (const commands of [
+        [other, first],
+        [first, other, second],
+        [first, other],
+      ]) {
+        assert.deepEqual(yield* readFiles(commands.join(" && ")), []);
+      }
     }),
   );
 

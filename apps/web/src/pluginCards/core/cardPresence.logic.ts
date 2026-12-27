@@ -4,6 +4,7 @@ import {
   type PluginCard,
   type PluginCheckState,
 } from "@t3tools/contracts";
+import { fixLoopMinutes, fixLoopView } from "@t3tools/client-runtime/state/fix-loop";
 import { mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -22,7 +23,7 @@ import { isPageOpenedCard, pipelineLabel, pushSummary } from "../cards/iter8Gitt
 import { progressMeta, verdictPresentation } from "../cards/livecheckCards.logic";
 import { decisionLine } from "../decision/decisionPanel.logic";
 
-export type CardPresence = "needs-you" | "failed" | "background";
+export type CardPresence = "needs-you" | "failed" | "background" | "active";
 
 function startedMs(data: Pick<DispatchRunProgressCardData, "startedAt">): number {
   const ms = Date.parse(data.startedAt);
@@ -60,6 +61,12 @@ export function cardPresence(card: PluginCard, cards: ReadonlyArray<PluginCard>)
       if (card.data.status === "failed") return "failed";
       return card.data.rows.length > 0 ? "needs-you" : "background";
     case "dispatch.runProgress":
+      if (card.data.unreadable === true) return "active";
+      if (card.data.fixLoop !== undefined) {
+        const { state, gateFailedAt } = card.data.fixLoop;
+        if (state !== "fixed") return "active";
+        return gateFailedAt !== null && !passedLater(card.data, cards) ? "failed" : "background";
+      }
       return card.data.outcome !== "running" &&
         card.data.outcome !== "passed" &&
         !passedLater(card.data, cards)
@@ -97,6 +104,33 @@ interface CardOutcome {
 interface CardSummary {
   readonly label: string;
   readonly outcome: CardOutcome | null;
+}
+
+export function fixedOnTryLabel(tries: number, resolve: MessageResolver): string {
+  switch (tries) {
+    case 0:
+      return resolve(msg("Fixed"));
+    case 1:
+      return resolve(msg("Fixed on the first try"));
+    case 2:
+      return resolve(msg("Fixed on the second try"));
+    case 3:
+      return resolve(msg("Fixed on the third try"));
+    default:
+      return resolve(msg`Fixed on try ${{ tries }}`);
+  }
+}
+
+const HOURS_FROM_MINUTES = 90;
+
+export function fixMinutesLabel(total: number, resolve: MessageResolver): string {
+  if (total === 0) return resolve(msg("under a minute"));
+  if (total < HOURS_FROM_MINUTES) return resolve(msg`${{ minutes: total }} min`);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return minutes === 0
+    ? resolve(msg`${{ hours }} h`)
+    : resolve(msg`${{ hours }} h ${{ minutes }} min`);
 }
 
 function verifyOutcome(
@@ -160,6 +194,22 @@ export function cardSummary(
         outcome: null,
       };
     case "dispatch.runProgress":
+      if (card.data.fixLoop !== undefined) {
+        const { loop, triesUsed } = fixLoopView(card.data.fixLoop, card.threadId, null);
+        const elapsed = fixMinutesLabel(fixLoopMinutes(loop, Date.parse(card.updatedAt)), resolve);
+        const { step, stepsTotal: total } = loop;
+        return {
+          label: [
+            loop.title,
+            total > 1 ? resolve(msg`Step ${{ step }} of ${{ total }}`) : "",
+            fixedOnTryLabel(triesUsed, resolve),
+            elapsed,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          outcome: null,
+        };
+      }
       return {
         label: [
           resolve(msg({ context: "noun, one agent run of a plan part" })`Run`),

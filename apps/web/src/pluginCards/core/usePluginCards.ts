@@ -44,7 +44,7 @@ export function usePluginThreadCards(threadRef: ScopedThreadRef | null): PluginT
       ? null
       : pluginThreadCardsAtomFamily({
           environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId },
+          input: { threadId: threadRef.threadId, unreadableRuns: true },
         }),
   ).data;
 }

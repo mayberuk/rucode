@@ -1,5 +1,5 @@
 import { useAtom } from "@effect/atom-react";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useSearch } from "@tanstack/react-router";
 import { olderAfterRead, soonestFirst } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -28,12 +28,15 @@ import { AnsweredEarlier, QuestionRow } from "./QuestionRow";
 import { READY_HASH } from "./readyHash";
 import { ReadyRow } from "./ReadyRow";
 import type { AnswerListener } from "./useQuestionAnswer";
-import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
+import {
+  type InboxQuestion,
+  type InboxReadyItem,
+  useQuestionInbox,
+  questionKey,
+} from "./useQuestionInbox";
 import { useNeedsYouCount } from "./useNeedsYouCount";
 
 type Inbox = ReturnType<typeof useQuestionInbox>;
-
-const questionKey = (question: InboxQuestion) => `${question.environmentId}:${question.id}`;
 
 /** One thread can have several older entries. */
 const readyKey = (item: InboxReadyItem) =>
@@ -600,8 +603,60 @@ function QuestionsView() {
   );
 }
 
+/** One question by itself, as the link on a run's card opens it. */
+function OneQuestionView({ only }: { only: string }) {
+  const gt = useGT();
+  const inbox = useQuestionInbox();
+  const listed = [...inbox.view.questions, ...inbox.view.later].find(
+    (question) => questionKey(question) === only,
+  );
+  const [given, setGiven] = useState<Pick<Given, "question" | "optionKey"> | null>(null);
+  const [open, setOpen] = useState(true);
+  // A link can outlive its question, and then the list is what there is to show.
+  if (listed === undefined && given === null && readEverything(inbox)) return <QuestionsView />;
+
+  return (
+    <InboxPage inbox={inbox} view="needs-you" title={gt`Needs you`} count={null}>
+      <ul className="pt-2">
+        {listed ? (
+          <li data-question={listed.id} data-inbox-item={only} className="group/item">
+            <QuestionRow
+              question={listed}
+              environmentName={inbox.multiple ? inbox.name(listed.environmentId) : null}
+              {...(inbox.view.later.includes(listed) ? { laterIn: listed.initiative } : {})}
+              open={open}
+              digits={open}
+              openedByItself={false}
+              onOpenChange={setOpen}
+              onAnswer={(event) =>
+                setGiven(
+                  event.kind === "undone" ? null : { question: listed, optionKey: event.optionKey },
+                )
+              }
+            />
+          </li>
+        ) : given ? (
+          <li>
+            <AnsweredEarlier question={given.question} optionKey={given.optionKey} />
+          </li>
+        ) : null}
+      </ul>
+      <div className="pt-6">
+        <Button variant="outline" size="sm-touch" render={<Link to="/needs-you" />}>
+          {gt`See everything that needs you`}
+        </Button>
+      </div>
+    </InboxPage>
+  );
+}
+
 /** Two lists behind one route, so that each sidebar row opens a page of its own. */
 export function NeedsYouPage() {
   const ready = useLocation({ select: ({ hash }) => hash === READY_HASH });
-  return ready ? <ReadyView /> : <QuestionsView />;
+  const only = useSearch({
+    strict: false,
+    select: (search) => ("question" in search ? search.question : undefined),
+  });
+  if (ready) return <ReadyView />;
+  return only ? <OneQuestionView key={only} only={only} /> : <QuestionsView />;
 }

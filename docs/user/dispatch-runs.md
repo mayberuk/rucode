@@ -83,6 +83,27 @@ updates while dp works.
 Hover an agent row, or move to it with the keyboard, to see what it is doing now and how many turns
 it has taken. A row with neither shows nothing extra.
 
+## When a step has a fault
+
+A step with a bug shows one card in the chat. It is headed by the name of the work, with **Step 2 of 5** beside it when the plan has more than one step. Below that come the bug in the reviewer's words, the tries so far, and last what is happening now. When dispatch cut the reviewer's text short, the card shows the sentences that are whole, or else the bug's short title. A card holds up to six recent bugs, with up to eight recent tries each.
+
+A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer checking**. **Still there** means that try did not fix the bug. **Fixed** means it did.
+
+When the tries end without a fix, the last line says who acts next:
+
+- **Waiting for your answer: …**: the line ends with what is being asked. Select **Answer** to open that question in [Needs you](./needs-you.md). It is answered there, not on the card.
+- **You chose: …**: your answer, followed by who does what with it: the fixer (the agent making the tries) or the main agent (the one running the whole job).
+- **The fix is waiting for a decision**: the card can't tell who holds it. Check [Needs you](./needs-you.md) if the line stays.
+- **The fix is stuck**: no question was raised. The main agent has to decide what happens next.
+- **The fix stopped**: the main agent has to start it again.
+- **Fixed, but … failed**: the bug is fixed, but the step's checks failed. The card names them where they were recorded, and the main agent looks into it.
+
+If a run's record is damaged, one line says **This run's progress can't be read**. RuCode then can't tell whether the work goes on, so ask the main agent to check.
+
+Once a step is fixed and its checks have not failed, the card folds into one line, such as **Ticket page · Step 3 of 7 · Fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same part passes that step or a later one. Open the line to see the tries and any earlier check failure.
+
+This needs a dispatch version with the fix loop switched on. Without it, the ordinary run card stays.
+
 ## Send an instruction
 
 On web and desktop, you can tell a run's driver thread to stop, wait or carry on. Choose
@@ -96,4 +117,4 @@ instructions and whether the driver accepted them.
 
 ## On the phone
 
-The Board has no phone version yet, so triage and close initiatives on a computer.
+The web app on a phone shows the same card. Tap **Answer** to open the question, or the folded line to see the tries. The native apps do not show the card. The Board has no phone version yet, so triage and close initiatives on a computer.

@@ -8,6 +8,7 @@ import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcP
 import {
   PLUGIN_BOARD_DONE_DAYS,
   PLUGIN_BOARD_LANES,
+  DispatchRunProgressCard,
   PluginBoardMoveInput,
   PluginBoardState,
   PluginBranchPlan,
@@ -343,6 +344,142 @@ describe("PluginCard", () => {
       ["a missing transcript path", { ...runChild, transcriptPath: undefined }],
     ])("refuses a child with %s", (_label, bad) => {
       const card = { ...runProgress, data: { ...runProgress.data, children: [bad] } };
+      expect(Exit.isFailure(decodeExit(wire(card)))).toBe(true);
+    });
+  });
+
+  describe("run progress fix loop", () => {
+    const runProgress = cardOfEachKind.find((card) => card.kind === "dispatch.runProgress")!;
+    const startedAt = "2026-11-21T09:05:00Z";
+    const askedAt = "2026-11-21T09:12:00Z";
+    const endedAt = "2026-11-21T09:25:00Z";
+    const attempt = { number: 1, state: "waiting", startedAt, endedAt: null } as const;
+    const fault = { taskId: "search", task: "Search results", text: "Results disappear" };
+    const loop = {
+      state: "working",
+      step: 2,
+      stepsTotal: 4,
+      title: "Search page",
+      faults: [{ ...fault, tries: [attempt] }],
+      startedAt,
+      endedAt: null,
+      gateFailedAt: null,
+      asked: null,
+    } as const;
+    const decision = { dir: "/repo", id: "decision-1" };
+
+    it.each([
+      { name: "working", state: "working", tryState: "fixing" },
+      { name: "waiting to start a try", state: "working", tryState: "waiting" },
+      { name: "checking a try", state: "working", tryState: "checking" },
+      { name: "reviewing a try", state: "working", tryState: "reviewing" },
+      { name: "stopped", state: "stopped", tryState: "fixing" },
+      {
+        name: "asked with no decision",
+        state: "asked",
+        tryState: "failed",
+        asked: { at: askedAt, decision: null, answer: null },
+      },
+      {
+        name: "asked with an open decision",
+        state: "asked",
+        tryState: "failed",
+        asked: { at: askedAt, decision, answer: null },
+      },
+      {
+        name: "taken over",
+        state: "taken-over",
+        tryState: "failed",
+        endedAt,
+        asked: {
+          at: askedAt,
+          decision,
+          answer: { choice: "take-over", byPerson: true, at: endedAt },
+        },
+      },
+      { name: "fixed", state: "fixed", tryState: "fixed", endedAt },
+      {
+        name: "fixed with a failed gate",
+        state: "fixed",
+        tryState: "fixed",
+        endedAt,
+        gateFailedAt: "2026-11-21T09:30:00Z",
+        asked: {
+          at: askedAt,
+          decision,
+          answer: { choice: "try-again", byPerson: false, at: "2026-11-21T09:14:00Z" },
+        },
+      },
+    ] as const)("round-trips the loop when $name", ({ name: _name, tryState, ...fields }) => {
+      const tryEndedAt = tryState === "fixed" ? endedAt : tryState === "failed" ? askedAt : null;
+      const fixLoop = {
+        ...loop,
+        ...fields,
+        faults: [{ ...fault, tries: [{ ...attempt, state: tryState, endedAt: tryEndedAt }] }],
+      };
+      const card = { ...runProgress, data: { ...runProgress.data, fixLoop } };
+      const decoded = decode(wire(card));
+      expect(decoded).toStrictEqual(card);
+      expect(encode(decoded)).toStrictEqual(card);
+    });
+
+    it("decodes an older run card as supplied", () => {
+      expect(decode(wire(runProgress))).toStrictEqual(runProgress);
+    });
+
+    it("decodes the ordinary run card with the schema used before fix loops", () => {
+      const legacyData = DispatchRunProgressCard.fields.data.mapFields(
+        ({ fixLoop: _loop, ...fields }) => fields,
+      );
+      const legacyCard = DispatchRunProgressCard.mapFields((fields) => ({
+        ...fields,
+        data: legacyData,
+      }));
+      const card = { ...runProgress, data: { ...runProgress.data, fixLoop: loop } };
+      const decodeLegacy = Schema.decodeUnknownSync(Schema.toCodecJson(legacyCard));
+
+      const encoded = encode(decode(wire(card)));
+      expect(encoded).toStrictEqual(card);
+      expect(decodeLegacy(wire(encoded))).toStrictEqual(runProgress);
+    });
+
+    const fullFault = {
+      ...fault,
+      text: "a".repeat(200),
+      tries: Array.from({ length: 8 }, (_, index) => ({ ...attempt, number: index + 2 })),
+    };
+    const fullLoop = {
+      ...loop,
+      faults: Array.from({ length: 6 }, (_, index) => ({ ...fullFault, taskId: `task-${index}` })),
+    };
+
+    it("keeps six faults and eight tries per fault in wire order with 200-character fault text", () => {
+      const card = { ...runProgress, data: { ...runProgress.data, fixLoop: fullLoop } };
+      const decoded = decode(wire(card));
+      expect(decoded).toStrictEqual(card);
+      expect(encode(decoded)).toStrictEqual(card);
+    });
+
+    it.each([
+      ["an unknown loop state", { ...loop, state: "paused" }],
+      [
+        "an unknown try state",
+        { ...loop, faults: [{ ...fault, tries: [{ ...attempt, state: "paused" }] }] },
+      ],
+      [
+        "seven faults",
+        { ...fullLoop, faults: [...fullLoop.faults, { ...fullFault, taskId: "task-extra" }] },
+      ],
+      [
+        "nine tries",
+        {
+          ...loop,
+          faults: [{ ...fullFault, tries: [...fullFault.tries, { ...attempt, number: 10 }] }],
+        },
+      ],
+      ["201-character fault text", { ...loop, faults: [{ ...fullFault, text: "a".repeat(201) }] }],
+    ])("refuses a loop with %s", (_name, fixLoop) => {
+      const card = { ...runProgress, data: { ...runProgress.data, fixLoop } };
       expect(Exit.isFailure(decodeExit(wire(card)))).toBe(true);
     });
   });

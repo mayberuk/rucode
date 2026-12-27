@@ -32,14 +32,13 @@ import {
   installFakeEnvironment,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
-import { act, render } from "../../../test/render";
+import { act } from "../../../test/render";
 
 await installFakeDriver();
 const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { environmentCatalog } = await import("~/connection/catalog");
-const { QuestionInCard } = await import("./QuestionRow");
 const { useThreadFindStore } = await import("~/components/chat/threadFindStore");
 
 const WORK = ThreadId.make("thread-work");
@@ -737,15 +736,47 @@ describe("a question row", () => {
       .toMatchObject({ pathname: "/board", search: { slug: "kites-2026" } });
   });
 
-  it("stands in another card without its source or number keys", async () => {
-    await using _app = await openPage(inbox());
-    await using screen = await render(
-      <QuestionInCard question={{ ...question("q1"), environmentId: ENVIRONMENT_ID }} />,
-    );
-    await expect.element(screen.getByText("Should we merge q1?")).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Merge it" })).toBeEnabled();
-    expect(screen.container.textContent).not.toContain("Open chat");
-    expect(screen.container.querySelector("kbd")).toBeNull();
+  it("shows one question by itself when a link names it", async () => {
+    await using app = await openPage(inbox({ questions: [question("q1"), question("q2")] }), {
+      path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:q2`)}`,
+    });
+    await expect.element(text("Should we merge q2?")).toBeVisible();
+    await expect.element(text("Should we merge q1?")).not.toBeInTheDocument();
+    await userEvent.click(button("Merge it"));
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "q2", optionKey: "merge" }]);
+    await userEvent.click(page.getByRole("link", { name: "See everything that needs you" }));
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+  });
+
+  it("asks before answering a later step that a link names", async () => {
+    await using _app = await openPage(inbox({ later: [question("q9")] }), {
+      path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:q9`)}`,
+    });
+    await expect.element(text("Should we merge q9?")).toBeVisible();
+    await expect.element(button("Merge it")).not.toBeInTheDocument();
+    await userEvent.click(button("Answer it early"));
+    await expect.element(button("Merge it")).toHaveFocus();
+  });
+
+  it("shows an answer's short words and keeps its full label for the record", async () => {
+    const options = [
+      { key: "widen", label: "Also let it change a.ts, b.ts", shortLabel: "Let it change 2 files" },
+    ];
+    await using app = await openPage(inbox({ questions: [question("q1", { options })] }));
+    await userEvent.click(button("Let it change 2 files"));
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "widen" }]);
+    await app.push(inbox());
+    await expect.element(text("You answered “Let it change 2 files”")).toBeVisible();
+  });
+
+  it("shows the whole list when the linked question is gone", async () => {
+    await using _app = await openPage(inbox({ questions: [question("q1")] }), {
+      path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:gone`)}`,
+    });
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "See everything that needs you" }))
+      .not.toBeInTheDocument();
   });
 
   it("wraps a 600 character question at 390 pixels, keeping its line breaks", async () => {

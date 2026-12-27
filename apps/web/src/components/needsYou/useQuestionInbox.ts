@@ -14,6 +14,7 @@ import { questionInboxEnvironment } from "~/state/questionInbox";
 export type InboxView = CombinedQuestionInbox;
 export type InboxQuestion = InboxView["questions"][number];
 export type InboxReadyItem = InboxView["ready"][number];
+export const questionKey = (question: InboxQuestion) => `${question.environmentId}:${question.id}`;
 
 const stateAtom = (environmentId: EnvironmentId) =>
   questionInboxEnvironment.stateAtomFamily({ environmentId, input: {} });

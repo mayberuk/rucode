@@ -1,6 +1,9 @@
 import type { DpQuestion } from "./dpQuestions.ts";
 
-type Option = DpQuestion["options"][number];
+type Option = DpQuestion["options"][number] & {
+  /** For a button, where `label` is too long for one. */
+  readonly shortLabel?: string;
+};
 
 export interface PlainQuestion {
   readonly question: string;
@@ -10,6 +13,8 @@ export interface PlainQuestion {
   readonly later: boolean;
   /** `question` is a note between agents that no rewording makes plain. */
   readonly agentNotes?: true;
+  /** Set to null where dp's note on what is new says nothing to a person. */
+  readonly changed?: null;
 }
 
 const firstUpper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -20,6 +25,7 @@ const plain = (text: string) => text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`(
 /** The work's name: "study-plan-2026-12" is "Study plan". */
 export const workName = (slug: string) => {
   const words = slug
+    .replace(/^standalone:/, "")
     .replace(/[-_]\d{4}([-_]\d{2}){0,2}$/, "")
     .replace(/[-_]+/g, " ")
     .trim();
@@ -30,6 +36,40 @@ const STEP = /^Person-only step: (.+?)(?: \(((?:waits|done when):.*)\))?\. Can t
 const PROBE = /^Live probe \S+ needs a person: (.+) \(proves: (.*)\)\. What did it show\?$/s;
 const GRANT =
   /^(\S+?)(?:\.md)? names a (merge|publish) and no grant allows one\. May the run \2 it\?$/;
+
+// The sentence dp's fix loop writes when it stops and asks what to do.
+const FIX_LOOP =
+  /^The automatic repair stopped in step (\d+)(?: \((.+?)\))? of the (.+?) branch(?: while working on task \S+?)?\. (?:The review flagged "(.*)"\. )?(No repair was attempted|It tried to fix the problem once|It tried to fix the problem \d+ times)\. (.*?)What should happen next\?$/s;
+
+const FIX_LOOP_EFFECTS: Readonly<Record<string, string>> = {
+  "try-again": "The fixer gets one more go at it.",
+  "take-over": "The fixer stops, and the main agent fixes it.",
+  widen: "The fixer may edit that too, and gets one more go.",
+};
+
+const short = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+
+/** Two stuck runs must not read alike, so the question names the work and, where it has one, the part. */
+const stuckName = ({ initiative, decision }: DpQuestion, part: string) => {
+  // A run without its own checkout is called "wave-1" in every repository, so the folder names it.
+  const own = /^wave-\d+$/.test(part) ? (decision?.dir.split("/").findLast(Boolean) ?? part) : part;
+  if (initiative === null || initiative.startsWith("standalone:")) return workName(own);
+  return initiative === own ? workName(initiative) : `${workName(initiative)}, ${own} part`;
+};
+
+/** A button holds few file names, so a long list moves under it, where all of it can be read. */
+const widenOption = (option: Option): Option => {
+  const names = /^Also let it change (.+), then try again$/s.exec(option.label)?.[1];
+  const files = names?.split(", ") ?? [];
+  if (files.length <= 2 && option.label.length <= 100) return option;
+  const more = files.length === 1 ? "one more file" : `${files.length} more files`;
+  return {
+    ...option,
+    shortLabel: `Also let it change ${more}, then try again`,
+    effect: `The fixer may also edit ${names!}.`,
+  };
+};
 
 // As dispatch reads the same words in `holdsUpBuild`: the merge and what is ruled out come out first.
 const ASIDE_PHASE = /\((?:phase|wave)s?(?:[ ,–-]|and|\d[\w.]*)*\)/i;
@@ -99,6 +139,34 @@ function reword(question: DpQuestion): PlainQuestion {
       options,
       later: true,
       agentNotes: true,
+    };
+  }
+  const stuck = FIX_LOOP.exec(text);
+  if (stuck !== null) {
+    const [, step, title, part, fault, tries, reason] = stuck;
+    // Kept under the length at which a row would show only "What should happen next?".
+    const on = title ? `on “${short(title, 56)}”` : `at step ${step!}`;
+    return {
+      question: `${short(stuckName(question, part!), 40)} is stuck ${on}. What should happen next?`,
+      changed: null,
+      why:
+        why ??
+        [
+          // dp quotes the fault the way Go quotes a string.
+          fault ? `${fault.replace(/\\(["\\])/g, "$1")}.` : null,
+          tries!.replace(/^It tried to fix the problem/, "The fixer tried") + ".",
+          reason!.trim(),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      // dp offers to widen only where trying again as before would stop at the same place.
+      options: options
+        .toSorted((a, b) => Number(b.key === "widen") - Number(a.key === "widen"))
+        .map((option) => {
+          const worded = option.key === "widen" ? widenOption(option) : option;
+          return { ...worded, effect: worded.effect ?? FIX_LOOP_EFFECTS[option.key] };
+        }),
+      later,
     };
   }
   const grant = GRANT.exec(text);
