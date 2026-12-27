@@ -50,6 +50,18 @@ export function subagentThreadTitle(input: {
   return detail.length <= 72 ? detail : `${graphemePrefix(detail, 69)}...`;
 }
 
+/** What a new thread takes over from its source, which is still the one waiting for its answers. */
+export function withoutQuestions({
+  openQuestions: _openQuestions,
+  questionAlertId: _questionAlertId,
+  dismissedQuestionKeys: _dismissedQuestionKeys,
+  closedQuestions: _closedQuestions,
+  possibleQuestionAt: _possibleQuestionAt,
+  ...thread
+}: OrchestrationV2AppThread) {
+  return thread;
+}
+
 export function inheritedThreadAccount(
   parent: Pick<OrchestrationV2AppThread, "id" | "accountPool" | "accountChoice" | "accountMode">,
 ) {
@@ -67,16 +79,12 @@ export function inheritedThreadAccount(
 
 export function inheritedThreadFields(parent: OrchestrationV2AppThread, sameProvider = true) {
   const {
-    openQuestions: _openQuestions,
-    questionAlertId: _questionAlertId,
-    dismissedQuestionKeys: _dismissedQuestionKeys,
-    possibleQuestionAt: _possibleQuestionAt,
     accountMode: _accountMode,
     accountChoice: _accountChoice,
     accountPool: _accountPool,
     acceptedCrossings: _acceptedCrossings,
     ...thread
-  } = parent;
+  } = withoutQuestions(parent);
   return sameProvider ? { ...thread, ...inheritedThreadAccount(parent) } : thread;
 }
 

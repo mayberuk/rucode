@@ -118,6 +118,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   carryQuestions,
+  closedQuestions,
   detectRunAsks,
   dismissQuestion,
   nextQuestionAlertId,
@@ -15517,6 +15518,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     thread: OrchestrationV2AppThread,
     next: QuestionState,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    answeredHere = false,
   ) {
     yield* emit(
       events,
@@ -15528,6 +15530,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: {
         ...thread,
         ...next,
+        ...(answeredHere ? {} : { closedQuestions: closedQuestions(thread, next.openQuestions) }),
         questionAlertId: nextQuestionAlertId(thread, next.openQuestions),
       },
     });
@@ -15559,13 +15562,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const previous = threadQuestionState(thread);
       // A coordinator answers for the person on the threads it runs.
-      const answered = messages.some(
-        (message) =>
-          message.scheduledTaskId === undefined &&
-          (message.createdBy === "user" ||
-            (thread.overseenByThreadId != null &&
-              message.senderThreadId === thread.overseenByThreadId)),
-      );
+      const prompts = messages.filter((message) => message.scheduledTaskId === undefined);
+      const answeredHere = prompts.some((message) => message.createdBy === "user");
+      const answered =
+        answeredHere ||
+        (thread.overseenByThreadId != null &&
+          prompts.some((message) => message.senderThreadId === thread.overseenByThreadId));
       if (command.noReply === true && !answered) return;
       const next =
         command.noReply === true
@@ -15576,7 +15578,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               answered,
             });
       if (questionStatesEqual(previous, next)) return;
-      yield* emitQuestions(command, thread, next, events);
+      yield* emitQuestions(command, thread, next, events, answeredHere);
     },
   );
 
