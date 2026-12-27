@@ -47,11 +47,17 @@ Someone who didn't build it answers these from the pictures. One "no" and it isn
 
 ## What a pull request shows
 
-The required `Check` reads the **UI review** section of the PR text. It needs before, after and phone images, the data they show, the reader's five-second answer and the commit the reader saw. Changing what the UI draws after that commit makes the review stale. A change with nothing to see says `No visible change: <why>` there instead; new wording always needs the review. Editing the text makes `Check` read it again.
+When a pull request changes a UI file, the required `Check` reads the **UI review** section of its text. It needs before, after and phone images, the data they show, the reader's five-second answer, a pass, and the commit the reader saw.
+
+- **Nothing to see?** Write `No visible change: <why>` instead. Text added to a translation file always needs the review.
+- **UI files changed after the reader looked?** Ask a new reader. If none of it can be seen, add `Since then: <full id of the latest commit>, <why nothing visible changed>`.
+- **Upstream sync?** Commits already on upstream's main are exempt. RuCode's own commits in the sync are not.
+
+Editing the text makes `Check` read it again.
 
 The images are public. Keep the shape and length of the real records, and replace every name, prompt, path, address, credential and other private value.
 
-`Check` proves that a review was recorded, not that the screen is good, and it never sees a mock. It reads files and changed lines by their shape, so it can miss a screen changed from a plain `.ts` file, a condition spread over several lines or computed elsewhere, or words that come from the server or another program, and it can ask for a new look after an edit nobody can see. Those rest on the steps above: when what a person sees changed, ask a new reader even if `Check` is green.
+`Check` proves that something was said, not that it's true or that the screen is good. It never sees a mock, a screen drawn from a plain `.ts` file, how a merge conflict was resolved, or words that come from the server or another program. Those rest on the steps above.
 
 ## Who wins
 

@@ -1,16 +1,18 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { mkdtempSync, rmSync, writeFileSync, mkdirSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { dirname, join } = require("node:path");
 const test = require("node:test");
-const { changedLines, drawnLines, evaluate } = require("./ui-review.cjs");
+const { changedLines, checkCommits, evaluate } = require("./ui-review.cjs");
 
 const diff = (file, ...lines) =>
   `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n${lines.join("\n")}\n`;
 const screen = diff("apps/web/src/Page.tsx", '+      <Button size="sm">Merge</Button>');
-const wording = diff(
-  "apps/web/src/i18n/translations/en.json",
-  '-  "a": "Old"',
-  '+  "a": "Old",',
-  '+  "b": "Person-only step",',
-);
+const catalog = (...lines) => diff("apps/web/src/i18n/translations/en.json", ...lines);
+const wording = catalog('-  "a": "Old"', '+  "a": "Old",', '+  "b": "Person-only step",');
+const seen = "a".repeat(40);
+const latest = "b".repeat(40);
 const image = "![x](https://example.com/x.png)";
 const review = [
   "## UI review",
@@ -18,67 +20,67 @@ const review = [
   `- After: ${image}`,
   `- Phone: ${image}`,
   "- Data shown: the longest question the server writes, none, and a failed read",
-  "- Reader: a fresh agent, at abc1234",
+  `- Reader: a fresh agent, on 20261226, at ${seen}`,
   "- Five seconds: two merges wait for me, and pressing Merge on either one lands it",
   "- Verdict: pass",
 ].join("\n");
-const run = (text, body, options = {}) =>
+const nothing =
+  "## UI review\n**No visible change**: the button keeps its look, its handler moved.";
+const run = (now, body, then = now) =>
   evaluate({
-    files: changedLines(text),
-    upstreamSync: false,
+    files: changedLines(now),
     body,
-    isCurrent: () => true,
-    ...options,
+    filesAt: (commit) => ({ [seen]: changedLines(then), [latest]: changedLines(now) })[commit],
   });
 
-test("a visible change without a review fails, whatever else the PR text claims", () => {
-  const body = "## Verification\n- Web screens looked at in light and dark (not uploaded).";
-  assert.equal(run(screen, body).ok, false);
-  assert.equal(run(wording, body).ok, false);
-});
-
-test("a complete review passes until the UI changes after the commit it names", () => {
+test("a UI change needs a review or a stated reason, whatever else the PR text claims", () => {
+  const claim = "## Verification\n- Web screens looked at in light and dark (not uploaded).";
+  assert.equal(run(screen, claim).ok, false);
+  assert.equal(run(screen, `<!--\n${review}\n-->`).ok, false);
   assert.equal(run(screen, review).ok, true);
-  assert.match(run(screen, review, { isCurrent: () => false }).message, /changed after abc1234/);
-  assert.match(run(screen, review, { isCurrent: () => undefined }).message, /abc1234 is unknown/);
-  const dated = review.replace("at abc1234", "20261226, at abc1234");
-  const isCurrent = (commit) => (commit === "abc1234" ? true : undefined);
-  assert.equal(run(screen, dated, { isCurrent }).ok, true);
-});
-
-test("a logic fix keeps a review current, a restyle does not", () => {
-  const drawn = (...lines) =>
-    drawnLines(changedLines(diff("apps/web/src/Page.tsx", "+  <Button>Merge</Button>", ...lines)));
-  for (const line of [
-    "+  const count = rows.length;",
-    '+import { useRef } from "react";',
-    "+  // The server's row order is kept.",
-    '+  if (status === "open") return;',
-    "+    onClose,",
-    "+    enabled: true,",
-  ])
-    assert.equal(drawn(line), drawn(), line);
-  assert.notEqual(drawn("+      {count > 3 && ("), drawn());
-  assert.notEqual(drawn("+  if (!visible) return null;"), drawn());
-  assert.notEqual(drawn('+import mark from "./mark.svg";'), drawn());
-  assert.notEqual(drawn('+    "hidden text-9xl",'), drawn());
-  assert.notEqual(drawn("+      Nothing is waiting"), drawn());
+  assert.equal(run(screen, nothing).ok, true);
+  assert.equal(run("", claim).ok, true);
 });
 
 test("each part of the review is required", () => {
   for (const line of review.split("\n").slice(1)) {
     const name = line.slice(2, line.indexOf(":"));
-    const result = run(screen, review.replace(line, `- ${name}:`));
-    assert.match(result.message, new RegExp(`- ${name}: `), name);
+    assert.match(
+      run(screen, review.replace(line, `- ${name}:`)).message,
+      new RegExp(`- ${name}: `),
+    );
   }
-  assert.equal(
-    run(screen, review.replace(`Before: ${image}`, "Before: none (a new screen)")).ok,
-    true,
-  );
-  assert.equal(
-    run(screen, review.replace(`After: ${image}`, "After: none: not uploaded")).ok,
-    false,
-  );
+  const before = review.replace(`Before: ${image}`, "Before: none (a new screen)");
+  assert.equal(run(screen, before).ok, true);
+  assert.equal(run(screen, review.replace(`After: ${image}`, "After: none: later")).ok, false);
+});
+
+test("the way out needs a reason, no verdict beside it and no added text", () => {
+  assert.equal(run(wording, nothing).ok, false);
+  assert.equal(run(catalog('-  "a": "Old",', '+  "z": "Old"'), nothing).ok, true);
+  assert.equal(run(screen, "## UI review\nNo visible change: <why> and nothing else").ok, false);
+  assert.equal(run(screen, `${nothing}\n- Before:\n- Verdict:\n\nBuilt by an agent.`).ok, true);
+  assert.equal(run(screen, `${nothing}\n- Verdict: fail`).ok, false);
+});
+
+test("a verdict other than one pass fails", () => {
+  for (const verdict of [
+    "fail",
+    "pass or fail",
+    "fail. No visible change: so what",
+    "pass\n- Verdict: fail",
+  ])
+    assert.equal(run(screen, review.replace("Verdict: pass", `Verdict: ${verdict}`)).ok, false);
+});
+
+test("a UI change after the reader needs a new reader or a reason tied to the latest commit", () => {
+  const after = diff("apps/web/src/Page.tsx", "+  <Button>Merge</Button>", "+  const n = 1;");
+  const since = (commit) => `${review}\n- Since then: ${commit}, only a counter was added`;
+  assert.match(run(after, review, screen).message, /changed after a{40}/);
+  assert.equal(run(after, since(latest), screen).ok, true);
+  assert.equal(run(after, since(seen), screen).ok, false);
+  assert.match(run(wording, since(latest), screen).message, /text was added after/);
+  assert.match(run(screen, review.replace(seen, "deadbeef")).message, /Reader: who read it/);
 });
 
 test("Markdown variations of the same answers are read", () => {
@@ -90,54 +92,38 @@ test("Markdown variations of the same answers are read", () => {
   assert.equal(run(screen, written).message, run(screen, review).message);
 });
 
-test("a verdict other than pass fails", () => {
-  for (const verdict of [
-    "fail. No visible change: was claimed earlier",
-    "fail\n- No visible change: was claimed earlier",
-    "pass or fail",
-  ])
-    assert.equal(run(screen, review.replace("Verdict: pass", `Verdict: ${verdict}`)).ok, false);
-});
+test("in a repository: pictures count, and only commits from upstream's main are exempt", () => {
+  const cwd = process.cwd();
+  const repo = mkdtempSync(join(tmpdir(), "ui-review-"));
+  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+  const commit = (path, content) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    git("add", "-A", "-f");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", path);
+    return git("rev-parse", "HEAD");
+  };
+  try {
+    process.chdir(repo);
+    git("init", "-q");
+    const base = commit("README.md", "x");
+    const picture = commit("apps/web/public/a.png", Buffer.from([0, 1]));
+    const replaced = commit("apps/web/public/a.png", Buffer.from([0, 2]));
+    const check = (head, body = "", isUpstream = () => false) =>
+      checkCommits({ base, head, body, isUpstream }).ok;
+    const read = review.replace(seen, picture);
+    assert.equal(check(picture), false);
+    assert.equal(check(picture, read), true);
+    assert.equal(check(replaced, read), false);
 
-test("text inside the template's comment does not count", () => {
-  assert.equal(run(screen, `<!--\n${review}\n-->`).ok, false);
-});
-
-test("the way out covers an invisible change but never new wording", () => {
-  const body =
-    "## UI review\n**No visible change**: the button keeps its look, only its handler moved.";
-  assert.equal(run(screen, body).ok, true);
-  assert.equal(run(wording, body).ok, false);
-  const unfilled = "- Before:\n- After:\n- Verdict:\n\nBuilt by an agent.";
-  assert.equal(run(screen, `${body}\n\n${unfilled}`).ok, true);
-  assert.equal(run(screen, "## UI review\nNo visible change: <why> and nothing else").ok, false);
-});
-
-test("edits that hold no markup of their own still count as visible", () => {
-  for (const line of ['+    active ? "bg-red-500" : "hidden",', "+      Nothing waits", "+{null}"])
-    assert.equal(run(diff("apps/web/src/Page.tsx", line), "").ok, false, line);
-  assert.equal(run(diff("apps/marketing/src/i18n/en.ts", '+  hero: "New",'), "").ok, false);
-});
-
-test("a replaced picture counts, although git shows no lines for it", () => {
-  const picture = (hash) =>
-    changedLines(
-      `diff --git a/apps/web/public/a.png b/apps/web/public/a.png\nindex 111..${hash} 100644\nBinary files a/a.png and b/a.png differ\n`,
-    );
-  assert.equal(evaluate({ files: picture("222"), body: "" }).ok, false);
-  assert.notEqual(drawnLines(picture("222")), drawnLines(picture("333")));
-});
-
-test("imports, comments, catalog reordering and upstream syncs need no review", () => {
-  assert.equal(
-    run(diff("apps/web/src/Page.tsx", '+import { Row } from "./Row";', "+  // Sorted by date."), "")
-      .ok,
-    true,
-  );
-  assert.equal(
-    run(diff("apps/web/src/i18n/translations/en.json", '-  "a": "Old",', '+  "a": "Old"'), "").ok,
-    true,
-  );
-  assert.equal(run(diff("apps/marketing/src/i18n/en.ts", "+  // A note."), "").ok, true);
-  assert.equal(run(screen, "", { upstreamSync: true }).ok, true);
+    const ledger = ".agents/skills/upstream-sync/ledger/2026-12-30.md";
+    const sync = commit(ledger, `- Upstream: x main at ${replaced}\n`);
+    const isUpstream = (id) => id === replaced;
+    assert.equal(check(sync), false);
+    assert.equal(check(sync, "", isUpstream), true);
+    assert.equal(check(commit("apps/web/src/Own.tsx", "<b />"), "", isUpstream), false);
+  } finally {
+    process.chdir(cwd);
+    rmSync(repo, { recursive: true });
+  }
 });

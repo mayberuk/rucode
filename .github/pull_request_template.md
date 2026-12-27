@@ -47,10 +47,11 @@ Upload evidence to GitHub and embed or link it here. Never commit PR-only assets
 
 ## UI review
 
-<!-- Required when the PR changes something a person can see: docs/internals/19_ui-bar.md.
+<!-- Required when the PR changes a UI file: docs/internals/19_ui-bar.md.
 Nothing to see? Replace the list with "No visible change: <why>".
 Before and Phone may say "none: <why>" (a new screen, a desktop-only window).
 Reader: an agent or person who did not build it and saw only the pictures, and the full commit id they show.
+UI files changed later and none of it can be seen? Add "- Since then: <full latest commit id>, <why>".
 Five seconds: the reader's own words for what the screen is for and what it asks of them. -->
 
 - Before:
