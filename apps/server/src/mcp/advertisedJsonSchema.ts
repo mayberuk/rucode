@@ -66,7 +66,8 @@ const mergeObjects = (branches: ReadonlyArray<Json>): JsonObject | undefined => 
       : { [tag]: { type: "string", enum: objects.map((object) => tagOf(object, tag)) } };
   for (const object of objects) {
     for (const [name, property] of Object.entries(object.properties)) {
-      if (name === tag) continue;
+      // `{ not: {} }` is a property a branch forbids (`Schema.Never`); MCP refuses a schema with it.
+      if (name === tag || JSON.stringify(property) === '{"not":{}}') continue;
       const seen = properties[name];
       if (seen === undefined) properties[name] = property;
       else if (JSON.stringify(seen) !== JSON.stringify(property)) {

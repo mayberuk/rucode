@@ -243,6 +243,7 @@ import {
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
 import * as JarvisCli from "../../jarvis/JarvisCli.ts";
+import { CoordinatorRunThreadsSlot } from "../../coordinator/CoordinatorRunThreads.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
@@ -2822,6 +2823,7 @@ export function claudeQueryEnvironment(
   appThread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
   subagentPromptCacheTtl: "5m" | "1h" | undefined,
   resume = false,
+  coordinatorRun = false,
 ): NodeJS.ProcessEnv {
   const promptCacheTtl =
     appThread.lineage.relationshipToParent === "subagent" &&
@@ -2830,12 +2832,20 @@ export function claudeQueryEnvironment(
       ? subagentPromptCacheTtl
       : undefined;
   const blockingMcpConnect = resume && environment.MCP_CONNECTION_NONBLOCKING === undefined;
-  // The Artifact tools cost a child about 8k tokens per request, and its parent can publish for it.
+  const delegated = isDelegatedAppThread(appThread);
   // Windows reads names in any case, so any spelling is the user's choice.
-  const withoutArtifacts =
-    isDelegatedAppThread(appThread) &&
-    !Object.keys(environment).some((name) => name.toUpperCase() === "CLAUDE_CODE_ARTIFACT");
-  if (promptCacheTtl === undefined && !blockingMcpConnect && !withoutArtifacts) {
+  const unset = (variable: string) =>
+    !Object.keys(environment).some((name) => name.toUpperCase() === variable);
+  // The Artifact tools cost a child about 8k tokens per request, and its parent can publish for it.
+  const withoutArtifacts = delegated && unset("CLAUDE_CODE_ARTIFACT");
+  // Nobody chats in a thread an agent runs, and claude.ai connector tool lists cost it over 10k tokens.
+  const withoutConnectors = (delegated || coordinatorRun) && unset("ENABLE_CLAUDEAI_MCP_SERVERS");
+  if (
+    promptCacheTtl === undefined &&
+    !blockingMcpConnect &&
+    !withoutArtifacts &&
+    !withoutConnectors
+  ) {
     return environment;
   }
   return {
@@ -2843,6 +2853,7 @@ export function claudeQueryEnvironment(
     ...(promptCacheTtl === undefined ? {} : { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl }),
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
     ...(withoutArtifacts ? { CLAUDE_CODE_ARTIFACT: "0" } : {}),
+    ...(withoutConnectors ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
   };
 }
 
@@ -7291,6 +7302,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       encodeClaudeJson([program, options.cwd, name, options.mcpServers?.[name]]),
     );
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const coordinatorRunThreads = yield* CoordinatorRunThreadsSlot;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -17226,6 +17238,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
                 : undefined,
               shouldResume,
+              coordinatorRunThreads.current?.(turnInput.appThread) === true,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined

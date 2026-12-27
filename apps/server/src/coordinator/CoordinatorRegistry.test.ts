@@ -27,6 +27,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
+import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
@@ -1065,6 +1066,42 @@ describe("CoordinatorRegistry links", () => {
 
       yield* registry.setCoordinatorThread(null);
       assert.strictEqual(yield* registry.coordinatorSince, null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("says which threads an agent runs for the coordinator", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const slot = yield* CoordinatorRunThreadsSlot;
+      const runs = (
+        id: ThreadId,
+        createdBy: "user" | "agent" | "system",
+        launchedFrom?: ThreadId,
+      ) =>
+        slot.current?.({
+          id,
+          createdBy,
+          ...(launchedFrom === undefined ? {} : { launchedFrom: { threadId: launchedFrom } }),
+        });
+      const launched = ThreadId.make("thread:launched");
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events: [threadCreated(launched, null)] });
+
+      assert.strictEqual(runs(coordinator, "user"), true);
+      assert.strictEqual(runs(launched, "agent", coordinator), true);
+      assert.strictEqual(runs(launched, "agent", worker), false);
+      assert.strictEqual(runs(launched, "user"), false);
+      // The person's mark in `setup` leaves the thread theirs.
+      assert.strictEqual(runs(worker, "agent", coordinator), false);
+      yield* registry.oversee({
+        threadId: launched,
+        reason: "dispatch-driver",
+        createdBy: "coordinator",
+      });
+      assert.strictEqual(runs(launched, "agent"), true);
+      assert.strictEqual(runs(launched, "user"), false);
+      yield* registry.release(launched);
+      assert.strictEqual(runs(launched, "agent", coordinator), false);
     }).pipe(Effect.provide(testLayer)),
   );
 

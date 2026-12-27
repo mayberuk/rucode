@@ -22,6 +22,7 @@ import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts"
 import { requireRole } from "./callerRole.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
@@ -880,6 +881,17 @@ it.effect("returns the service's standing-order warning and left-out orders to t
         );
         expect(set.structuredContent).toStrictEqual({ order, warning: "order_1 is not shown" });
         expect(calls[0]).toMatchObject(["addStandingOrder", {}, { forPerson: true }]);
+        // A replacement is one call: neither half may be dropped while the parameters decode.
+        const replacements = [
+          { text: order.text, scope: order.scope, retire: "order_0" },
+          { text: order.text, retire: "order_0" },
+        ];
+        for (const replacement of replacements) {
+          yield* call("coordinator_standing_order", replacement, callers.coordinator);
+        }
+        expect(calls.slice(1).map(([method, , input]) => [method, input])).toStrictEqual(
+          replacements.map((replacement) => ["addStandingOrder", replacement]),
+        );
         const read = yield* call(
           "coordinator_report_status",
           { update: "Reading orders", needs: "nothing" },
@@ -888,6 +900,40 @@ it.effect("returns the service's standing-order warning and left-out orders to t
         expect(read.structuredContent).toStrictEqual(report);
       }),
   );
+});
+
+it.effect("refuses a standing order with a bad text or scope and changes nothing", () =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const scope = { kind: "all-overseen" };
+      const badScope = { kind: "everything" };
+      const tooLong = "x".repeat(501);
+      const refused = [
+        { text: tooLong, retire: "order_1" },
+        { text: tooLong, scope, retire: "order_1" },
+        { text: "Rule.", scope: badScope, retire: "order_1" },
+        { scope: badScope, retire: "order_1" },
+        { text: tooLong, scope },
+      ];
+      for (const [index, args] of refused.entries()) {
+        const result = yield* Effect.exit(
+          call("coordinator_standing_order", args, callers.coordinator),
+        );
+        const reachedService = result._tag === "Success" && result.value.isError !== true;
+        expect(reachedService, `case ${index}`).toBe(false);
+      }
+      expect(calls).toEqual([]);
+
+      yield* call("coordinator_standing_order", { text: "Rule.", scope }, callers.coordinator);
+      yield* call("coordinator_standing_order", { retire: "order_1" }, callers.coordinator);
+      expect(calls.map(([method]) => method)).toEqual(["addStandingOrder", "activeStandingOrder"]);
+    }),
+  ),
+);
+
+it("does not offer the fields a standing order shape forbids", () => {
+  const advertised = advertisedJsonSchema(CoordinatorToolkit.tools.coordinator_standing_order);
+  expect(JSON.stringify(advertised)).not.toContain('"not"');
 });
 
 it.effect("shapes the plain results the tools wrap around the service's answer", () =>
