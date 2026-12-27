@@ -20,6 +20,7 @@ const plain = (text: string) => text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`(
 /** The work's name: "study-plan-2026-12" is "Study plan". */
 export const workName = (slug: string) => {
   const words = slug
+    .replace(/^standalone:/, "")
     .replace(/[-_]\d{4}([-_]\d{2}){0,2}$/, "")
     .replace(/[-_]+/g, " ")
     .trim();
@@ -30,6 +31,22 @@ const STEP = /^Person-only step: (.+?)(?: \(((?:waits|done when):.*)\))?\. Can t
 const PROBE = /^Live probe \S+ needs a person: (.+) \(proves: (.*)\)\. What did it show\?$/s;
 const GRANT =
   /^(\S+?)(?:\.md)? names a (merge|publish) and no grant allows one\. May the run \2 it\?$/;
+
+// The sentence dp's fix loop writes when it stops and asks what to do.
+const FIX_LOOP =
+  /^The automatic repair stopped in step (\d+)(?: \(.*?\))? of the (.+?) branch(?: while working on task \S+?)?\. (?:The review flagged "(.*)"\. )?(No repair was attempted|It tried to fix the problem once|It tried to fix the problem \d+ times)\. (.*?)What should happen next\?$/s;
+
+const FIX_LOOP_EFFECTS: Readonly<Record<string, string>> = {
+  "try-again": "The fixer gets one more go at it.",
+  "take-over": "The fixer stops, and the agent running the whole job fixes it.",
+  widen: "The fixer may edit that too, and gets one more go.",
+};
+
+/** Two stuck runs must not read alike, so the question names the work and, where it has one, the part. */
+const stuckName = (initiative: string | null, part: string) => {
+  if (initiative === null || initiative.startsWith("standalone:")) return workName(part);
+  return initiative === part ? workName(initiative) : `${workName(initiative)}, ${part} part`;
+};
 
 // As dispatch reads the same words in `holdsUpBuild`: the merge and what is ruled out come out first.
 const ASIDE_PHASE = /\((?:phase|wave)s?(?:[ ,–-]|and|\d[\w.]*)*\)/i;
@@ -99,6 +116,28 @@ function reword(question: DpQuestion): PlainQuestion {
       options,
       later: true,
       agentNotes: true,
+    };
+  }
+  const stuck = FIX_LOOP.exec(text);
+  if (stuck !== null) {
+    const [, step, part, fault, tries, reason] = stuck;
+    return {
+      question: `${stuckName(question.initiative, part!)} is stuck at step ${step!}. What should happen next?`,
+      why:
+        why ??
+        [
+          // dp quotes the fault the way Go quotes a string.
+          fault ? `Still wrong: ${fault.replace(/\\(["\\])/g, "$1")}.` : null,
+          tries!.replace(/^It tried to fix the problem/, "The fixer tried") + ".",
+          reason!.trim(),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      options: options.map((option) => ({
+        ...option,
+        effect: option.effect ?? FIX_LOOP_EFFECTS[option.key],
+      })),
+      later,
     };
   }
   const grant = GRANT.exec(text);

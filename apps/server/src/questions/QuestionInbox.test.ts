@@ -617,6 +617,37 @@ it.effect.each([
     record: { question: "Is the kite right?", open: { url: "file:///etc/hosts" } },
     now: { question: "Is the kite right?" },
   },
+  // The sentence dp's fix loop writes, which quotes the fault as Go quotes a string.
+  {
+    name: "a stuck fix in work with no initiative",
+    record: {
+      question:
+        'The automatic repair stopped in step 2 (Gift card balances) of the gift-cards branch while working on task 3. The review flagged "Balance ignores \\"store credit\\"". It tried to fix the problem 2 times. The problem is still open after those attempts. What should happen next?',
+      initiative: "standalone:gift-cards",
+      part: "gift-cards",
+      options: [{ key: "try-again", label: "Try once more" }],
+    },
+    now: {
+      question: "Gift cards is stuck at step 2. What should happen next?",
+      why: 'Still wrong: Balance ignores "store credit". The fixer tried 2 times. The problem is still open after those attempts.',
+      options: [
+        { key: "try-again", label: "Try once more", effect: "The fixer gets one more go at it." },
+      ],
+    },
+  },
+  {
+    name: "a stuck fix in one part of an initiative",
+    record: {
+      question:
+        "The automatic repair stopped in step 2 of the refund-emails branch. It tried to fix the problem once. The automatic repair ran out of time. What should happen next?",
+      initiative: "shop-2026-12",
+      part: "refund-emails",
+    },
+    now: {
+      question: "Shop, refund-emails part is stuck at step 2. What should happen next?",
+      why: "The fixer tried once. The automatic repair ran out of time.",
+    },
+  },
 ])("words $name plainly and counts it only when it can be done now", ({ record, now, later }) =>
   Effect.gen(function* () {
     const h = yield* harness({ questions: [question(Q1, record)] });

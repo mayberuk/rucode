@@ -114,8 +114,8 @@ const question: QuestionInboxItem = {
   question: "Step 3, task 1: the fix loop stopped. Run `dp wave fixloop 3` to continue.",
   initiative: null,
   options: [
-    { key: "try-again", label: "one more try" },
-    { key: "take-over", label: "the driver goes on by hand" },
+    { key: "try-again", label: "Try once more" },
+    { key: "take-over", label: "Let the main agent fix it" },
   ],
   protected: true,
   estimateUsd: null,
@@ -138,7 +138,7 @@ const question: QuestionInboxItem = {
 
 const widenOption = {
   key: "widen",
-  label: `give the task the file and try once more; first run: dp wave widen 3 --phase ticket --path ${"long/directory/".repeat(12)}watcher.ts --reason 'the fix of a review finding needs it' --part ui`,
+  label: "Also let it change watcher.ts, then try again",
 } as const;
 
 const inbox = (questions: ReadonlyArray<QuestionInboxItem> = [question]): QuestionInboxState => ({
@@ -529,10 +529,10 @@ it.each([
     loop({ state: "stopped" }),
     "The automatic fix stopped. The agent running this step has to restart it.",
   ],
-  [loop({ state: "taken-over" }), "The driver is fixing it"],
+  [loop({ state: "taken-over" }), "The main agent is fixing it"],
   [
     { ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" },
-    "Fixed, but the step’s checks failed. The driver needs to look into it.",
+    "Fixed, but the step’s checks failed. The main agent needs to look into it.",
   ],
 ] as const)("fits the $state moment at phone width", async (value, label) => {
   await using _phone = await phone();
@@ -597,7 +597,7 @@ it("opens the coordinator by touch with no question to answer", async () => {
 });
 
 it.each(["light", "dark"])(
-  "summarizes the open fault and sends answers to Needs you in %s mode",
+  "summarizes the open fault and answers from the card in %s mode",
   async (theme) => {
     await using _phone = await phone();
     using view = setup();
@@ -623,48 +623,42 @@ it.each(["light", "dark"])(
     await view.push(inbox());
     await expect.element(screen.getByRole("heading", { name: "Needs your answer" })).toBeVisible();
     await expect
-      .element(
-        screen.getByText(
-          "2 tries didn’t fix this. You can choose “one more try” or “the driver goes on by hand”.",
-          { exact: true },
-        ),
-      )
+      .element(screen.getByText("2 tries didn’t fix this.", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("What should happen next?", { exact: true }))
       .toBeVisible();
     expect(screen.getByText(question.question, { exact: true }).elements()).toEqual([]);
     expect(
       screen.getByText("Closing a ticket leaves the list hidden", { exact: true }).elements(),
     ).toHaveLength(1);
-    expect(screen.getByRole("button").elements()).toEqual([]);
     expect(getComputedStyle(region).borderTopWidth).toBe("2px");
     checkFits(screen);
 
-    await view.push(
-      inbox([
-        {
-          ...question,
-          options: [...question.options, widenOption],
-        },
-      ]),
-    );
-    await expect
-      .element(
-        screen.getByText(
-          "You can choose “one more try”, “the driver goes on by hand”, or “give the task the files watcher.ts, owner's notes.ts, and rename.ts and try once more”.",
-          { exact: false },
-        ),
-      )
-      .toBeVisible();
-    expect(region.textContent).not.toContain("dp wave widen");
-    expect(region.textContent).not.toContain("long/directory/");
+    await view.push(inbox([{ ...question, options: [...question.options, widenOption] }]));
+    await expect.element(screen.getByRole("button", { name: widenOption.label })).toBeVisible();
     checkFits(screen);
 
     await view.push(inbox([]));
     await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try once more" }).elements()).toEqual([]);
     await view.push(inbox());
-    const answer = screen.getByRole("link", { name: "Answer in Needs you" });
-    await expect.element(answer).toHaveAttribute("href", "/needs-you");
-    await tap(answer.element());
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/needs-you"));
+
+    const answered: unknown[] = [];
+    using _answer = answerRpc(WS_METHODS.questionInboxAnswer, (input) => {
+      answered.push(input);
+      return Effect.void;
+    });
+    await screen.getByRole("button", { name: "Try once more" }).click();
+    await vi.waitFor(() => expect(answered).toEqual([{ id: "question", optionKey: "try-again" }]));
+
+    await tap(screen.getByRole("link", { name: "Open in Needs you" }).element());
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location).toMatchObject({
+        pathname: "/needs-you",
+        search: { question: `${environmentId}:question` },
+      }),
+    );
   },
 );
 
@@ -673,39 +667,11 @@ it("explains that the fixer stopped when there is no recorded try", async () => 
   const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "", tries: [] }] };
   await using screen = await render(card(value));
   await expect
-    .element(
-      screen.getByText(
-        "The fixer couldn’t finish. You can choose “one more try” or “the driver goes on by hand”.",
-        { exact: true },
-      ),
-    )
+    .element(screen.getByText("The fixer couldn’t finish.", { exact: true }))
     .toBeVisible();
 });
 
-it("shows the fault and answer link without a partial list of unfamiliar choices", async () => {
-  const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "The ticket list is hidden" }] };
-  using _view = setup(
-    inbox([
-      {
-        ...question,
-        options: [
-          ...question.options,
-          { key: "unknown", label: "Run the internal recovery command" },
-        ],
-      },
-    ]),
-  );
-  await using screen = await render(card(value));
-  await expect.element(screen.getByText("2 tries didn’t fix this.", { exact: true })).toBeVisible();
-  expect(screen.getByText("The ticket list is hidden", { exact: true }).elements()).toHaveLength(1);
-  expect(screen.container.textContent).not.toContain("You can choose");
-  expect(screen.container.textContent).not.toContain("Run the internal recovery command");
-  await expect
-    .element(screen.getByRole("link", { name: "Answer in Needs you" }))
-    .toHaveAttribute("href", "/needs-you");
-});
-
-it("uses the unsuccessful task’s try count and keeps dispatch’s choice labels in Spanish", async () => {
+it("uses the unsuccessful task’s try count and keeps dispatch’s choices as written in Spanish", async () => {
   using _view = setup(inbox([{ ...question, options: [...question.options, widenOption] }]));
   const value = {
     ...asked,
@@ -721,22 +687,18 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
     ],
   };
   await using screen = await render(card(value), { locale: "es" });
-  await expect
-    .element(
-      screen.getByText(
-        "Un intento no bastó. Puedes elegir «one more try», «the driver goes on by hand» o «dale a la tarea el archivo watcher.ts y vuelve a intentarlo».",
-        { exact: true },
-      ),
-    )
-    .toBeVisible();
+  await expect.element(screen.getByText("Un intento no bastó.", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("¿Qué debe pasar ahora?", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: widenOption.label })).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Abrir en Te necesitan" })).toBeVisible();
 });
 
 it.each([
-  ["try-again", "You picked “one more try”"],
-  ["take-over", "You picked “the driver goes on by hand”"],
+  ["try-again", "You picked “Try once more”"],
+  ["take-over", "You picked “Let the main agent fix it”"],
   [
     "widen",
-    "You picked “give the task the files api/src/index.ts and web/src/index.ts and try once more”",
+    "You picked “Also let it change api/src/index.ts and web/src/index.ts, then try again”",
   ],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
@@ -814,7 +776,7 @@ it("folds an old gate failure once a newer run of the same part passes", async (
   } as const;
   await using screen = await render(card(old, true));
   const gateFailure = screen
-    .getByText("Fixed, but the step’s checks failed. The driver needs to look into it.", {
+    .getByText("Fixed, but the step’s checks failed. The main agent needs to look into it.", {
       exact: true,
     })
     .last();
@@ -832,37 +794,37 @@ it.each([
   {
     locale: "en",
     reason: "evidence:test-run, Unit",
-    status: "Fixed, but the tests failed. The driver needs to look into it.",
+    status: "Fixed, but the tests failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
     reason:
       "private:check, Executor, Integration, evidence:design, Test review, Ownership, Contract, Review",
     status:
-      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the public interface check, the code review, and another check failed. The driver needs to look into it.",
+      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the public interface check, the code review, and another check failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
     reason: "Precheck, Commit identity, test-policy, evidence:e2e, planted-bug, planted-bug-branch",
     status:
-      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The driver needs to look into it.",
+      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
     reason: "private:check, another:internal-check",
-    status: "Fixed, but a check failed. The driver needs to look into it.",
+    status: "Fixed, but a check failed. The main agent needs to look into it.",
   },
   {
     locale: "es",
     reason: "evidence:test-run, Unit, Design",
     status:
-      "La corrección está hecha, pero hubo fallos en las pruebas y la revisión de diseño. El ejecutor debe revisar la causa.",
+      "La corrección está hecha, pero hubo fallos en las pruebas y la revisión de diseño. El agente principal debe revisar la causa.",
   },
   {
     locale: "pt-BR",
     reason: "Unit, Design",
     status:
-      "A correção foi feita, mas houve falhas nas verificações (os testes e a revisão do design). O executor precisa investigar a causa.",
+      "A correção foi feita, mas houve falhas nas verificações (os testes e a revisão do design). O agente principal precisa investigar a causa.",
   },
 ] as const)(
   "describes failed checks in plain language ($locale, $reason)",

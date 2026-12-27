@@ -737,6 +737,28 @@ describe("a question row", () => {
       .toMatchObject({ pathname: "/board", search: { slug: "kites-2026" } });
   });
 
+  it("shows one question by itself when a link names it", async () => {
+    await using app = await openPage(inbox({ questions: [question("q1"), question("q2")] }), {
+      path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:q2`)}`,
+    });
+    await expect.element(text("Should we merge q2?")).toBeVisible();
+    await expect.element(text("Should we merge q1?")).not.toBeInTheDocument();
+    await userEvent.click(button("Merge it"));
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "q2", optionKey: "merge" }]);
+    await userEvent.click(page.getByRole("link", { name: "See everything that needs you" }));
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+  });
+
+  it("shows the whole list when the linked question is gone", async () => {
+    await using _app = await openPage(inbox({ questions: [question("q1")] }), {
+      path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:gone`)}`,
+    });
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "See everything that needs you" }))
+      .not.toBeInTheDocument();
+  });
+
   it("stands in another card without its source or number keys", async () => {
     await using _app = await openPage(inbox());
     await using screen = await render(

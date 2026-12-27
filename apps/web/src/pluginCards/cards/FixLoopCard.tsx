@@ -5,6 +5,7 @@ import {
   fixTryMinutes,
   type FixLoopView,
 } from "@t3tools/client-runtime/state/fix-loop";
+import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { DispatchFixLoop, DispatchFixTry, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useLocale, useMessages, Var } from "gt-react";
@@ -21,6 +22,8 @@ import {
 import { Fragment } from "react";
 
 import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
+import { QuestionInCard } from "~/components/needsYou/QuestionRow";
+import { type InboxQuestion, questionKey } from "~/components/needsYou/useQuestionInbox";
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import type { MessageResolver } from "~/i18n/messages";
@@ -43,11 +46,10 @@ const TRY_PRESENTATION = {
   fixed: { icon: CheckIcon, label: (n: number) => msg`Try ${{ n }}, fixed` },
 } satisfies Record<DispatchFixTry["state"], unknown>;
 
-// Needs you displays dispatch’s labels verbatim. The widen label contains a command.
+// The answer buttons show dispatch’s labels, so a pick reads the same afterwards.
 const PICK_LABELS = new Map<string, string>([
-  ["try-again", "one more try"],
-  ["take-over", "the driver goes on by hand"],
-  ["widen", "give the task the file and try once more"],
+  ["try-again", "Try once more"],
+  ["take-over", "Let the main agent fix it"],
 ]);
 
 function pickLabel(
@@ -56,20 +58,19 @@ function pickLabel(
   locale: string,
   resolve: MessageResolver,
 ): string | undefined {
+  if (key !== "widen") return PICK_LABELS.get(key);
   const files = loop.asked?.widenFiles ?? [];
-  if (key !== "widen" || files.length === 0) return PICK_LABELS.get(key);
+  if (files.length === 0) return undefined;
   const names = new Intl.ListFormat(locale).format(files);
-  return files.length === 1
-    ? resolve(msg`give the task the file ${{ files: names }} and try once more`)
-    : resolve(msg`give the task the files ${{ files: names }} and try once more`);
+  return resolve(msg`Also let it change ${{ files: names }}, then try again`);
 }
 
 const MOMENT_LABELS = {
   asked: msg("Asked the coordinator"),
-  "taken-over": msg("The driver is fixing it"),
+  "taken-over": msg("The main agent is fixing it"),
   stopped: msg("The automatic fix stopped. The agent running this step has to restart it."),
   "needs-you": msg("Needs your answer"),
-  "gate-failed": msg("Fixed, but the step’s checks failed. The driver needs to look into it."),
+  "gate-failed": msg("Fixed, but the step’s checks failed. The main agent needs to look into it."),
 } as const;
 
 // The run reason can contain Verify’s display names alongside dispatch’s original names.
@@ -117,7 +118,7 @@ function momentLabel(
   if (view.moment === "gate-failed" && failedChecks !== null) {
     const checks = failedCheckSummary(failedChecks, locale, resolve);
     if (checks)
-      return resolve(msg`Fixed, but ${{ checks }} failed. The driver needs to look into it.`);
+      return resolve(msg`Fixed, but ${{ checks }} failed. The main agent needs to look into it.`);
   }
   if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
   const { faults } = view.loop;
@@ -355,14 +356,15 @@ function FixLoopTrail({
 
 function NeedsYou({
   view,
+  question,
   status,
   resolve,
 }: {
   view: FixLoopView;
+  question: InboxQuestion;
   status: string;
   resolve: MessageResolver;
 }) {
-  const locale = useLocale();
   const unfinished = view.loop.faults
     .map(({ tries }) => tries.at(-1))
     .filter((attempt) => attempt?.state !== "fixed");
@@ -381,26 +383,26 @@ function NeedsYou({
         )}`,
       )
     : resolve(msg("The fixer couldn’t finish."));
-  const options = view.question?.options ?? [];
-  const choices = options.flatMap(({ key }) => {
-    const choice = pickLabel(key, view.loop, locale, resolve);
-    return choice === undefined ? [] : [resolve(msg`“${{ text: choice }}”`)];
-  });
-  const next =
-    choices.length > 0 && choices.length === options.length
-      ? resolve(
-          msg`You can choose ${{ choices: new Intl.ListFormat(locale, { type: "disjunction" }).format(choices) }}.`,
-        )
-      : null;
+  // The card already says what is wrong, so only the question and its answers are added.
+  const { why: _why, ...asked } = question;
 
   return (
     <div className="min-w-0 space-y-1.5 border-t border-foreground/10 pt-2.5">
       <h3 className="font-medium text-foreground">{status}</h3>
-      <p className="wrap-anywhere">
-        {problem} {next}
-      </p>
-      <Button render={<Link to="/needs-you" />} size="sm-touch">
-        {resolve(msg("Answer in Needs you"))}
+      <p className="wrap-anywhere">{problem}</p>
+      <div className="-mx-3">
+        <QuestionInCard
+          key={asked.id}
+          question={{ ...asked, question: resolve(msg("What should happen next?")) }}
+        />
+      </div>
+      <Button
+        variant="ghost"
+        size="sm-touch"
+        className="-ms-2.5 text-muted-foreground"
+        render={<Link to="/needs-you" search={{ question: questionKey(asked) }} />}
+      >
+        {resolve(msg("Open in Needs you"))}
       </Button>
     </div>
   );
@@ -434,11 +436,13 @@ function AskedCoordinator({
 
 function FixLoopContent({
   view,
+  question,
   threadRef,
   status,
   resolve,
 }: {
   view: FixLoopView;
+  question: InboxQuestion | null;
   threadRef: ScopedThreadRef;
   status: string;
   resolve: MessageResolver;
@@ -459,8 +463,8 @@ function FixLoopContent({
         <FixLoopTrail view={view} now={now} resolve={resolve} />
         {view.moment === "asked" ? (
           <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
-        ) : view.moment === "needs-you" ? (
-          <NeedsYou view={view} status={status} resolve={resolve} />
+        ) : question !== null ? (
+          <NeedsYou view={view} question={question} status={status} resolve={resolve} />
         ) : view.moment === "gate-failed" ||
           view.moment === "stopped" ||
           view.moment === "taken-over" ? (
@@ -504,13 +508,26 @@ export function FixLoopCard({
   );
   const view = fixLoopView(loop, threadRef.threadId, inbox.isSuccess ? inbox.data : null);
   const status = momentLabel(view, failedChecks, locale, resolve);
+  // Combined as the Needs you page does it, which decides what may be closed.
+  const question =
+    view.question === null || !inbox.isSuccess
+      ? null
+      : (combineQuestionInboxes([
+          { environmentId: threadRef.environmentId, state: inbox.data },
+        ]).questions.find(({ id }) => id === view.question?.id) ?? null);
   return (
     <>
       <span role="status" className="sr-only">
         {status}
       </span>
       {collapsed ? null : (
-        <FixLoopContent view={view} threadRef={threadRef} status={status} resolve={resolve} />
+        <FixLoopContent
+          view={view}
+          question={question}
+          threadRef={threadRef}
+          status={status}
+          resolve={resolve}
+        />
       )}
     </>
   );
