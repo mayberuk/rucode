@@ -2,6 +2,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CircleCheckIcon, CircleHelpIcon, TriangleAlertIcon } from "lucide-react";
 
+import { READY_HASH } from "../needsYou/readyHash";
 import { useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { useWaitingChats } from "../needsYou/useWaitingChats";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
@@ -15,7 +16,7 @@ export function SidebarNeedsYou() {
   const label = [gt`Needs you`, count, failed ? gt`Couldn't read every question` : null];
   const place = useLocation({
     select: ({ pathname, hash }) =>
-      pathname !== "/needs-you" ? null : hash === "ready-to-try" ? "ready" : "needs-you",
+      pathname !== "/needs-you" ? null : hash === READY_HASH ? "ready" : "needs-you",
   });
   return (
     <SidebarMenu className="pointer-coarse:mt-2">
@@ -37,20 +38,22 @@ export function SidebarNeedsYou() {
           )}
         </SidebarMenuButton>
       </SidebarMenuItem>
-      {view.readyCount > 0 ? (
+      {view.readyCount + view.olderTotal > 0 ? (
         <SidebarMenuItem>
           <SidebarMenuButton
             isActive={place === "ready"}
-            aria-label={`${gt`Ready to try`} ${view.readyCount}`}
-            render={<Link to="/needs-you" hash="ready-to-try" />}
+            aria-label={[gt`Ready to try`, view.readyCount || null].filter(Boolean).join(" ")}
+            render={<Link to="/needs-you" hash={READY_HASH} />}
           >
             <CircleCheckIcon aria-hidden />
             <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
               {gt`Ready to try`}
             </span>
-            <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">
-              {view.readyCount}
-            </span>
+            {view.readyCount === 0 ? null : (
+              <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">
+                {view.readyCount}
+              </span>
+            )}
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : null}

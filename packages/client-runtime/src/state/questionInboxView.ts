@@ -16,6 +16,7 @@ type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 export interface LaterWork {
   readonly environmentId: EnvironmentId;
   readonly initiative: string | null;
+  readonly initiativeSlug?: string | undefined;
   readonly threads: QuestionInboxItem["threads"];
   readonly count: number;
 }
@@ -50,12 +51,13 @@ const byReached = <A extends QuestionInboxItem>(items: ReadonlyArray<A>): Array<
 
 function byWork(steps: ReadonlyArray<InEnvironment<QuestionInboxItem>>): ReadonlyArray<LaterWork> {
   const works = new Map<string, LaterWork>();
-  for (const { environmentId, initiative, threads } of steps) {
+  for (const { environmentId, initiative, initiativeSlug, threads } of steps) {
     const key = JSON.stringify([environmentId, initiative ?? threads[0]?.threadId]);
     const work = works.get(key);
     works.set(key, {
       environmentId,
       initiative,
+      ...(initiativeSlug === undefined ? {} : { initiativeSlug }),
       threads: work?.threads.length ? work.threads : threads,
       count: (work?.count ?? 0) + 1,
     });

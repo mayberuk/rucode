@@ -1,4 +1,4 @@
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { olderAfterRead, soonestFirst } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { plural, part, useGT } from "gt-react";
@@ -23,6 +23,7 @@ import { textDirection } from "~/textDirection";
 
 import { ChatRow, LaterWorkRow } from "./ChatRow";
 import { QuestionRow } from "./QuestionRow";
+import { READY_HASH } from "./readyHash";
 import { ReadyRow } from "./ReadyRow";
 import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
 import { useWaitingChats, type WaitingChat } from "./useWaitingChats";
@@ -39,7 +40,6 @@ const readyKey = (item: InboxReadyItem) =>
 interface Opener {
   readonly isOpen: (key: string) => boolean;
   readonly set: (key: string, open: boolean) => void;
-  readonly answered: (key: string) => void;
 }
 
 function Fold(props: { label: string; children: ReactNode; onOpen?: () => void }) {
@@ -128,7 +128,8 @@ function Older({
   );
 }
 
-function Problems({ inbox }: { inbox: Inbox }) {
+/** `dispatch` tells whether the list needs dispatch, which keeps the questions. */
+function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
   const gt = useGT();
   const now = Date.parse(`${useNowMinute()}Z`);
   const lastRead = (asOf: string) => {
@@ -152,7 +153,7 @@ function Problems({ inbox }: { inbox: Inbox }) {
       text: gt`Update RuCode on ${{ name: inbox.name(environmentId) }} to see its questions`,
       retry: false,
     })),
-    ...inbox.problems.map(({ environmentId, status, asOf }) => {
+    ...(dispatch ? inbox.problems : []).map(({ environmentId, status, asOf }) => {
       const name = inbox.name(environmentId);
       if (status === "dp-missing") {
         return { environmentId, text: gt`dispatch is not installed on ${{ name }}`, retry: false };
@@ -242,6 +243,7 @@ function groupByProject(
 function Questions(props: {
   inbox: Inbox;
   opener: Opener;
+  onAnswered: (key: string) => void;
   items: ReadonlyArray<InboxQuestion>;
   laterIn?: ProjectOf;
 }) {
@@ -260,86 +262,41 @@ function Questions(props: {
             : {})}
           open={opener.isOpen(key)}
           onOpenChange={(open) => opener.set(key, open)}
-          onAnswered={() => opener.answered(key)}
+          onAnswered={() => props.onAnswered(key)}
         />
       </li>
     );
   });
 }
 
-export function NeedsYouPage() {
+/** The page around either list: its name and count, what could not be read, and the loading rows. */
+function InboxPage(props: {
+  inbox: Inbox;
+  view: "needs-you" | "ready-to-try";
+  title: string;
+  count: string | null;
+  children: ReactNode;
+}) {
+  const { inbox } = props;
   const gt = useGT();
-  const inbox = useQuestionInbox();
-  const { view } = inbox;
-  const chats = useWaitingChats(view);
-  const projectOf = useProjectOf();
-  const now = Date.parse(`${useNowMinute()}:00Z`);
-  const cameForReady = useLocation({ select: ({ hash }) => hash === "ready-to-try" });
-  // Undefined until the user opens or closes something; null keeps everything closed.
-  const [chosen, setChosen] = useState<string | null>();
-
-  const ready = view.ready.filter((item) => item.doneAt === null);
-  const waiting = view.needsYou + chats.length;
-  const questions = soonestFirst(view.questions, now);
-  const unanswered = questions.filter(
-    ({ pending, progress }) => pending === null && progress?.status !== "recording",
-  );
-  const [firstQuestion] = unanswered;
-  const [firstReady] = ready;
-  const suggested =
-    firstQuestion !== undefined && !(cameForReady && firstReady !== undefined)
-      ? questionKey(firstQuestion)
-      : firstReady !== undefined && (cameForReady || chats.length === 0)
-        ? readyKey(firstReady)
-        : null;
-  const openKey = chosen === undefined ? suggested : chosen;
-  const opener: Opener = {
-    isOpen: (key) => key === openKey,
-    set: (key, open) => setChosen(open ? key : null),
-    answered: (key) => {
-      const column = document.querySelector('[data-page="needs-you"]');
-      const item = column?.querySelector(`[data-inbox-item="${CSS.escape(key)}"]`);
-      const focused = document.activeElement;
-      // The browser drops the focus of a pressed answer once its button is disabled.
-      const hadFocus = focused === document.body || (item?.contains(focused) ?? false);
-      const next = unanswered.find((question) => questionKey(question) !== key);
-      flushSync(() =>
-        setChosen((current) =>
-          current !== undefined && current !== key ? current : next && questionKey(next),
-        ),
-      );
-      if (hadFocus) column?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
-    },
-  };
-
-  const nothingWaiting =
-    waiting === 0 &&
-    view.questions.length === 0 &&
-    inbox.read &&
-    inbox.loading.length === 0 &&
-    !inbox.failed;
-  const showsReady = ready.length > 0 || view.olderTotal > 0;
-
   return (
     <SidebarInset
       {...workspaceAreaProps("needs-you", 1)}
-      data-page="needs-you"
+      data-page={props.view}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <WorkspacePageHeader electron={isElectron} reserveNativeControls={isElectron}>
         <div className="mx-auto flex w-full max-w-184 items-center gap-2 sm:px-6">
-          <h1 className="truncate font-medium text-sm">{gt`Needs you`}</h1>
-          {waiting > 0 && !inbox.skeleton ? (
-            <span className="text-muted-foreground text-sm tabular-nums">
-              {inbox.incomplete ? `${waiting}+` : waiting}
-            </span>
+          <h1 className="truncate font-medium text-sm">{props.title}</h1>
+          {props.count !== null && !inbox.skeleton ? (
+            <span className="text-muted-foreground text-sm tabular-nums">{props.count}</span>
           ) : null}
         </div>
       </WorkspacePageHeader>
       <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-184 px-4 pt-2 pb-16 sm:px-6">
           <div>
-            <Problems inbox={inbox} />
+            <Problems inbox={inbox} dispatch={props.view === "needs-you"} />
           </div>
           {inbox.noEnvironment ? (
             <PageEmptyState
@@ -350,7 +307,13 @@ export function NeedsYouPage() {
             />
           ) : null}
           {inbox.skeleton ? (
-            <div role="status" aria-label={gt`Loading questions`} className="py-4">
+            <div
+              role="status"
+              aria-label={
+                props.view === "needs-you" ? gt`Loading questions` : gt`Loading what is ready`
+              }
+              className="py-4"
+            >
               {[0, 1, 2].map((index) => (
                 <div key={index} className="flex h-9 items-center">
                   <Skeleton className={index === 1 ? "h-3.5 w-2/5" : "h-3.5 w-3/5"} />
@@ -358,98 +321,195 @@ export function NeedsYouPage() {
               ))}
             </div>
           ) : null}
-          {view.lastRefusal ? (
-            <div className="pt-3 text-sm wrap-anywhere">
-              <p>{gt`The “yes” you typed in chat was not used.`}</p>
-              <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
-            </div>
-          ) : null}
-          {groupByProject(questions, chats, projectOf).map((group) => (
-            <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
-              <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
-                {group.project ? (
-                  <span aria-hidden className="contents">
-                    <ProjectFavicon project={group.project} className="size-4 shrink-0" />
-                  </span>
-                ) : null}
-                <span className="truncate" dir={textDirection(group.title ?? "")}>
-                  {group.title ?? gt`Other`}
-                </span>
-              </h2>
-              <ul>
-                <Questions inbox={inbox} opener={opener} items={group.questions} />
-                {group.chats.map((chat) => (
-                  <li key={`${chat.thread.environmentId}:${chat.thread.id}`}>
-                    <ChatRow chat={chat} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {!nothingWaiting ? null : showsReady ? (
-            <p className="pt-8 text-sm">{gt`Nothing needs you right now`}</p>
-          ) : (
-            <PageEmptyState
-              className="py-24"
-              icon={<CircleCheckIcon />}
-              title={gt`Nothing needs you right now`}
-              description={gt`Questions from your agents show up here once you can answer them, and finished work shows up when you can try it.`}
-            />
-          )}
-          {showsReady ? (
-            <section id="ready-to-try" className="scroll-mt-4 pt-10">
-              <h2 className="flex h-9 items-center gap-2 font-medium text-sm">
-                {gt`Ready to try`}
-                {ready.length > 0 ? (
-                  <span className="font-normal text-muted-foreground tabular-nums">
-                    {ready.length}
-                  </span>
-                ) : null}
-              </h2>
-              <ul>
-                {ready.map((item) => {
-                  const key = readyKey(item);
-                  return (
-                    <li key={key}>
-                      <ReadyRow
-                        item={item}
-                        projectTitle={projectOf(item.environmentId, item.threadId)?.title ?? null}
-                        environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
-                        open={opener.isOpen(key)}
-                        onOpenChange={(open) => opener.set(key, open)}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-              {view.olderTotal > 0 ? (
-                <Older inbox={inbox} opener={opener} projectOf={projectOf} />
-              ) : null}
-            </section>
-          ) : null}
-          {view.later.length + view.laterWork.length > 0 ? (
-            <div className="pt-8">
-              <Fold label={gt`For later`}>
-                <ul>
-                  <Questions inbox={inbox} opener={opener} items={view.later} laterIn={projectOf} />
-                  {view.laterWork.map((work) => (
-                    <li
-                      key={`${work.environmentId}:${work.initiative ?? work.threads[0]?.threadId}`}
-                    >
-                      <LaterWorkRow
-                        work={work}
-                        projectTitle={
-                          projectOf(work.environmentId, work.threads[0]?.threadId)?.title ?? null
-                        }
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </Fold>
-            </div>
-          ) : null}
+          {props.children}
         </div>
       </div>
     </SidebarInset>
   );
+}
+
+const readEverything = (inbox: Inbox) => inbox.read && inbox.loading.length === 0 && !inbox.failed;
+
+function ReadyView() {
+  const gt = useGT();
+  const inbox = useQuestionInbox();
+  const { view } = inbox;
+  const projectOf = useProjectOf();
+  // Undefined until the user opens or closes something; null keeps everything closed.
+  const [chosen, setChosen] = useState<string | null>();
+
+  const ready = view.ready.filter((item) => item.doneAt === null);
+  const [first] = ready;
+  const openKey = chosen === undefined ? first && readyKey(first) : chosen;
+  const opener: Opener = {
+    isOpen: (key) => key === openKey,
+    set: (key, open) => setChosen(open ? key : null),
+  };
+
+  return (
+    <InboxPage
+      inbox={inbox}
+      view="ready-to-try"
+      title={gt`Ready to try`}
+      count={ready.length > 0 ? `${ready.length}` : null}
+    >
+      {ready.length > 0 ? (
+        <ul className="pt-2">
+          {ready.map((item) => {
+            const key = readyKey(item);
+            return (
+              <li key={key}>
+                <ReadyRow
+                  item={item}
+                  projectTitle={projectOf(item.environmentId, item.threadId)?.title ?? null}
+                  environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
+                  open={opener.isOpen(key)}
+                  onOpenChange={(open) => opener.set(key, open)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      ) : readEverything(inbox) ? (
+        <PageEmptyState
+          className="py-24"
+          icon={<CircleCheckIcon />}
+          title={gt`Nothing to try right now`}
+          description={gt`Finished work shows up here once you can try it, and says how.`}
+        />
+      ) : null}
+      {view.olderTotal > 0 ? (
+        <div className="pt-8">
+          <Older inbox={inbox} opener={opener} projectOf={projectOf} />
+        </div>
+      ) : null}
+    </InboxPage>
+  );
+}
+
+function QuestionsView() {
+  const gt = useGT();
+  const inbox = useQuestionInbox();
+  const { view } = inbox;
+  const chats = useWaitingChats(view);
+  const projectOf = useProjectOf();
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  // Undefined until the user opens or closes something; null keeps everything closed.
+  const [chosen, setChosen] = useState<string | null>();
+
+  const waiting = view.needsYou + chats.length;
+  const questions = soonestFirst(view.questions, now);
+  const unanswered = questions.filter(
+    ({ pending, progress }) => pending === null && progress?.status !== "recording",
+  );
+  const [first] = unanswered;
+  const openKey = chosen === undefined ? first && questionKey(first) : chosen;
+  const opener: Opener = {
+    isOpen: (key) => key === openKey,
+    set: (key, open) => setChosen(open ? key : null),
+  };
+  const answered = (key: string) => {
+    const column = document.querySelector('[data-page="needs-you"]');
+    const item = column?.querySelector(`[data-inbox-item="${CSS.escape(key)}"]`);
+    const focused = document.activeElement;
+    // The browser drops the focus of a pressed answer once its button is disabled.
+    const hadFocus = focused === document.body || (item?.contains(focused) ?? false);
+    const next = unanswered.find((question) => questionKey(question) !== key);
+    flushSync(() =>
+      setChosen((current) =>
+        current !== undefined && current !== key ? current : next && questionKey(next),
+      ),
+    );
+    if (hadFocus) column?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
+  };
+
+  const nothingWaiting = waiting === 0 && view.questions.length === 0 && readEverything(inbox);
+
+  return (
+    <InboxPage
+      inbox={inbox}
+      view="needs-you"
+      title={gt`Needs you`}
+      count={waiting === 0 ? null : inbox.incomplete ? `${waiting}+` : `${waiting}`}
+    >
+      {view.lastRefusal ? (
+        <div className="pt-3 text-sm wrap-anywhere">
+          <p>{gt`The “yes” you typed in chat was not used.`}</p>
+          <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
+        </div>
+      ) : null}
+      {groupByProject(questions, chats, projectOf).map((group) => (
+        <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
+          <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
+            {group.project ? (
+              <span aria-hidden className="contents">
+                <ProjectFavicon project={group.project} className="size-4 shrink-0" />
+              </span>
+            ) : null}
+            <span className="truncate" dir={textDirection(group.title ?? "")}>
+              {group.title ?? gt`Other`}
+            </span>
+          </h2>
+          <ul>
+            <Questions
+              inbox={inbox}
+              opener={opener}
+              onAnswered={answered}
+              items={group.questions}
+            />
+            {group.chats.map((chat) => (
+              <li key={`${chat.thread.environmentId}:${chat.thread.id}`}>
+                <ChatRow chat={chat} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {nothingWaiting ? (
+        <PageEmptyState
+          className="py-24"
+          icon={<CircleCheckIcon />}
+          title={gt`Nothing needs you right now`}
+          description={gt`Questions from your agents show up here once you can answer them.`}
+        >
+          {view.readyCount > 0 ? (
+            <Button variant="outline" render={<Link to="/needs-you" hash={READY_HASH} />}>
+              {gt`See what is ready to try`}
+            </Button>
+          ) : null}
+        </PageEmptyState>
+      ) : null}
+      {view.later.length + view.laterWork.length > 0 ? (
+        <div className="pt-8">
+          <Fold label={gt`For later`}>
+            <ul>
+              <Questions
+                inbox={inbox}
+                opener={opener}
+                onAnswered={answered}
+                items={view.later}
+                laterIn={projectOf}
+              />
+              {view.laterWork.map((work) => (
+                <li key={`${work.environmentId}:${work.initiative ?? work.threads[0]?.threadId}`}>
+                  <LaterWorkRow
+                    work={work}
+                    projectTitle={
+                      projectOf(work.environmentId, work.threads[0]?.threadId)?.title ?? null
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          </Fold>
+        </div>
+      ) : null}
+    </InboxPage>
+  );
+}
+
+/** Two lists behind one route, so that each sidebar row opens a page of its own. */
+export function NeedsYouPage() {
+  const ready = useLocation({ select: ({ hash }) => hash === READY_HASH });
+  return ready ? <ReadyView /> : <QuestionsView />;
 }

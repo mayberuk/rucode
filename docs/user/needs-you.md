@@ -14,8 +14,7 @@ take.
 ## Open it
 
 Choose **Needs you** at the top of the sidebar, or in the command palette. Its count is the one
-number for everything that waits for you. **Ready to try** has its own line below it while there is
-something to try.
+number for everything that waits for you. **Ready to try** below it opens a list of its own.
 
 ## What counts
 
@@ -33,12 +32,12 @@ your answer still does.
 A step moves up by itself when it becomes due. **Answer it early** shows its answers.
 
 Steps recorded by an older dispatch are not written for you to read, so the page shows only the work
-they belong to and leads to its chat. They can't tell when they are due, so look there when you
+they belong to and leads to its chat or board. They can't tell when they are due, so look there when you
 finish a piece of work.
 
 ## Answer
 
-Choose an answer, or press its number. If the question asks you to judge something, open that first
+Choose an answer, or press its number. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
 with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left.

@@ -66,6 +66,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  CircleCheckIcon,
   CircleHelpIcon,
   AppWindowIcon,
   ArrowLeftIcon,
@@ -136,6 +137,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
+import { READY_HASH } from "./needsYou/readyHash";
 import { useQuestionInbox } from "./needsYou/useQuestionInbox";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -1728,7 +1730,7 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:needs-you",
-    searchTerms: ["needs you", "questions", "ready to try", "decisions", "chief"],
+    searchTerms: ["needs you", "questions", "decisions", "chief"],
     title: gt`Needs you`,
     ...(needsYouCount > 0
       ? {
@@ -1742,6 +1744,17 @@ function OpenCommandPaletteDialog(props: {
     icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/needs-you" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:ready-to-try",
+    searchTerms: ["ready to try", "finished", "installed", "test"],
+    title: gt`Ready to try`,
+    icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/needs-you", hash: READY_HASH });
     },
   });
 

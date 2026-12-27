@@ -141,6 +141,7 @@ const inbox = vi.hoisted(() => {
   const empty = {
     needsYou: 0,
     readyCount: 0,
+    olderTotal: 0,
     questions: [],
     loading: [],
     problems: [],
@@ -3034,6 +3035,7 @@ describe("sidebar needs you", () => {
   it.each([
     { name: "with something ready to try", readyCount: 2, label: "Needs you 4" },
     { name: "with nothing ready to try", readyCount: 0, label: "Needs you 4" },
+    { name: "with only older work", readyCount: 0, olderTotal: 1, label: "Needs you 4" },
     {
       name: "with a list it could not read",
       readyCount: 0,
@@ -3046,7 +3048,12 @@ describe("sidebar needs you", () => {
     using stack = new DisposableStack();
     vi.mocked(useProjects).mockReturnValue([web]);
     vi.mocked(useQuietThreadShells).mockReturnValue([asking, threadShell(web.id, 1)]);
-    inbox.view = { ...inbox.empty, needsYou: 3, readyCount: view.readyCount };
+    inbox.view = {
+      ...inbox.empty,
+      needsYou: 3,
+      readyCount: view.readyCount,
+      olderTotal: view.olderTotal ?? 0,
+    };
     inbox.failed = inbox.incomplete = view.failed === true;
     stack.defer(() => {
       inbox.view = inbox.empty;
@@ -3068,8 +3075,9 @@ describe("sidebar needs you", () => {
     expect(needsYou.element().compareDocumentPosition(first)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(screen.getByRole("link", { name: /^Ready to try/ }).elements()).toHaveLength(
-      view.readyCount > 0 ? 1 : 0,
+    const readyRow = screen.getByRole("link", { name: /^Ready to try/ }).elements();
+    expect(readyRow.map((link) => link.ariaLabel)).toEqual(
+      view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
     );
   });
 });

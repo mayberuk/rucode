@@ -190,9 +190,7 @@ export function ReadyRow(props: {
           {isNight ? null : (
             <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>
               <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
-              <span className="truncate" dir={textDirection(item.threadTitle)}>
-                {item.threadTitle}
-              </span>
+              <span className="truncate">{gt`Open chat: ${{ name: item.threadTitle }}`}</span>
             </InlineButton>
           )}
           {props.environmentName ? <span>{props.environmentName}</span> : null}

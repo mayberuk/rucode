@@ -117,6 +117,7 @@ async function openPage(
   first: QuestionInboxState | null,
   options: {
     readonly width?: number;
+    readonly path?: string;
     readonly answer?: () => Effect.Effect<void, QuestionInboxError>;
     readonly undo?: () => Effect.Effect<void, QuestionInboxError>;
     readonly done?: () => Effect.Effect<void, QuestionInboxError>;
@@ -189,7 +190,7 @@ async function openPage(
   for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));
   if (options.beforeOpen) stack.use(await options.beforeOpen());
 
-  const screen = stack.use(await openApp("/needs-you"));
+  const screen = stack.use(await openApp(options.path ?? "/needs-you"));
   const owned = stack.move();
   return {
     router: screen.router,
@@ -218,6 +219,10 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 const row = (title: string) => page.getByRole("button", { name: title, exact: false }).first();
 const text = (value: string) => page.getByText(value, { exact: true });
 const pageRoot = () => document.querySelector<HTMLElement>('[data-page="needs-you"]')!;
+const READY_PATH = "/needs-you#ready-to-try";
+/** Opens the list of finished work. */
+const openReady = (first: QuestionInboxState, options: Parameters<typeof openPage>[1] = {}) =>
+  openPage(first, { ...options, path: READY_PATH });
 
 describe("answering", () => {
   it("sends the pressed option, says it is being saved and drops the row once recorded", async () => {
@@ -475,7 +480,7 @@ describe("a question row", () => {
       .element(page.getByText(/^If you don't answer, “Wait” is picked at /))
       .toBeVisible();
 
-    await userEvent.click(button("Asked in 2 threads"));
+    await userEvent.click(button("Open one of 2 chats"));
     await userEvent.click(page.getByRole("menuitem", { name: "Review retries" }));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER}`);
   });
@@ -584,14 +589,25 @@ describe("a question row", () => {
 
   it("names the work of steps written for agents, never the notes themselves", async () => {
     const note = (id: string) =>
-      question(id, { question: "purge-old waits: merge", agentNotes: true, initiative: "Kites" });
-    await using _app = await openPage(
+      question(id, {
+        question: "purge-old waits: merge",
+        agentNotes: true,
+        initiative: "Kites",
+        initiativeSlug: "kites-2026",
+        threads: [],
+        threadCount: 0,
+      });
+    await using app = await openPage(
       inbox({ questions: [question("q1")], later: [note("q8"), note("q9")] }),
     );
     await userEvent.click(button("For later"));
-    await expect.element(text("2 steps, nothing to do yet")).toBeVisible();
-    await expect.element(text("Kites")).toBeVisible();
     expect(pageRoot().textContent).not.toContain("purge-old");
+    await userEvent.click(
+      page.getByRole("link", { name: "Kites 2 steps will need you later", exact: true }),
+    );
+    await expect
+      .poll(() => app.router.state.location)
+      .toMatchObject({ pathname: "/board", search: { slug: "kites-2026" } });
   });
 
   it("stands in another card without its source or number keys", async () => {
@@ -601,7 +617,7 @@ describe("a question row", () => {
     );
     await expect.element(screen.getByText("Should we merge q1?")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Merge it" })).toBeEnabled();
-    expect(screen.container.textContent).not.toContain("Asked in");
+    expect(screen.container.textContent).not.toContain("Open chat");
     expect(screen.container.querySelector("kbd")).toBeNull();
   });
 
@@ -645,7 +661,7 @@ describe("ready to try", () => {
     using _add = vi
       .spyOn(toastManager, "add")
       .mockImplementation((toast) => add({ ...toast, timeout: 0 }));
-    await using app = await openPage(inbox({ ready: [ready("thread-work")] }));
+    await using app = await openReady(inbox({ ready: [ready("thread-work")] }));
     await userEvent.click(button("It works"));
     await expect.poll(() => app.calls.done).toEqual([{ threadId: WORK }]);
     await app.push(inbox({ ready: [ready("thread-work", { doneAt: fromNow(0) })] }));
@@ -658,7 +674,7 @@ describe("ready to try", () => {
   });
 
   it("keeps the row and says so when It works fails", async () => {
-    await using _app = await openPage(inbox({ ready: [ready("thread-work")] }), {
+    await using _app = await openReady(inbox({ ready: [ready("thread-work")] }), {
       done: () => Effect.fail(new QuestionInboxError({ reason: "failed", detail: "Disk full." })),
     });
     await userEvent.click(button("It works"));
@@ -668,7 +684,7 @@ describe("ready to try", () => {
   });
 
   it("opens the thread with a draft on It doesn't work", async () => {
-    await using app = await openPage(inbox({ ready: [ready("thread-work")] }));
+    await using app = await openReady(inbox({ ready: [ready("thread-work")] }));
     await userEvent.click(button("It doesn't work"));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
     const draft = page.getByText("I tried “Change from thread-work” and it doesn't work:");
@@ -677,7 +693,7 @@ describe("ready to try", () => {
   });
 
   it("links only web addresses", async () => {
-    await using _app = await openPage(
+    await using _app = await openReady(
       inbox({
         ready: [
           ready("thread-work", { link: "https://example.test/preview" }),
@@ -692,7 +708,7 @@ describe("ready to try", () => {
   });
 
   it("unsettles a settled thread, which still opens", async () => {
-    await using app = await openPage(inbox({ ready: [ready("thread-work", { settled: true })] }), {
+    await using app = await openReady(inbox({ ready: [ready("thread-work", { settled: true })] }), {
       settledThread: WORK,
     });
     await expect.element(page.getByText(/^This thread is settled\./)).toBeVisible();
@@ -701,12 +717,12 @@ describe("ready to try", () => {
       .poll(() => dispatchedCommands().filter((command) => command.type === "thread.unsettle"))
       .toMatchObject([{ threadId: WORK, reason: "user" }]);
 
-    await userEvent.click(button("Title of thread-work"));
+    await userEvent.click(button("Open chat: Title of thread-work"));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
   });
 
   it("says Installed only for a checked copy", async () => {
-    await using _app = await openPage(
+    await using _app = await openReady(
       inbox({
         ready: [
           ready("thread-work", {
@@ -724,8 +740,8 @@ describe("ready to try", () => {
     await expect.element(text("Not confirmed on laptop: gitty")).toBeVisible();
   });
 
-  it("lists night entries and unread pull requests under Nothing needs you", async () => {
-    await using _app = await openPage(
+  it("lists night entries and unread pull requests", async () => {
+    await using _app = await openReady(
       inbox({
         ready: [
           ready("thread-work", { source: "night", what: null, how: null }),
@@ -742,7 +758,6 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(text("Nothing needs you right now")).toBeVisible();
     await expect.element(text("Title of thread-work")).toBeVisible();
     await expect
       .element(text("This finished overnight. Its thread says what changed."))
@@ -756,8 +771,30 @@ describe("ready to try", () => {
     }
   });
 
+  it("stands apart from the questions, and the empty question list leads to it", async () => {
+    const finished = [ready("thread-work")];
+    await using app = await openPage(inbox({ questions: [question("q1")], ready: finished }));
+    const heading = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+    const sidebarRow = (name: string) => page.getByRole("link", { name, exact: true });
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+    await expect.element(text("Change from thread-work")).not.toBeInTheDocument();
+
+    await userEvent.click(sidebarRow("Ready to try 1"));
+    await expect.element(heading("Ready to try")).toBeVisible();
+    await expect.element(button("It works")).toBeVisible();
+    await expect.element(text("Should we merge q1?")).not.toBeInTheDocument();
+    await expect.element(sidebarRow("Ready to try 1")).toHaveAttribute("data-active", "true");
+    await expect.element(sidebarRow("Needs you 1")).not.toHaveAttribute("data-active", "true");
+
+    await userEvent.click(sidebarRow("Needs you 1"));
+    await expect.element(heading("Needs you")).toBeVisible();
+    await app.push(inbox({ ready: finished }));
+    await userEvent.click(sidebarRow("See what is ready to try"));
+    await expect.element(heading("Ready to try")).toBeVisible();
+  });
+
   it("asks for the older entries when Older is opened", async () => {
-    await using app = await openPage(inbox({ olderTotal: 1 }), {
+    await using app = await openReady(inbox({ olderTotal: 1 }), {
       older: [ready("thread-old", { agedOutAt: fromNow(-HOUR) })],
     });
     await expect.element(page.getByRole("button", { name: "Older 1" })).toBeVisible();
@@ -766,7 +803,7 @@ describe("ready to try", () => {
     await userEvent.click(page.getByRole("button", { name: "Older 1" }));
 
     await userEvent.click(row("Change from thread-old"));
-    await expect.element(button("Title of thread-old")).toBeVisible();
+    await expect.element(button("Open chat: Title of thread-old")).toBeVisible();
     await expect.element(button("It works")).not.toBeInTheDocument();
     expect(app.calls.older).toBe(1);
   });
@@ -775,7 +812,7 @@ describe("ready to try", () => {
     const old = (what: string, days: number, thread = "thread-old") =>
       ready(thread, { what, reportedAt: fromNow(-days * 24 * HOUR), agedOutAt: fromNow(-HOUR) });
     const older = [old("Second try", 8), old("First try", 9)];
-    await using app = await openPage(inbox({ olderTotal: 2 }), { older });
+    await using app = await openReady(inbox({ olderTotal: 2 }), { older });
     const fold = page.getByRole("button", { name: /^Older/ });
     await userEvent.click(fold);
     await expect.element(text("First try")).toBeVisible();
@@ -862,7 +899,7 @@ describe("states", () => {
   });
 
   it("says the older entries could not be read and reads them again", async () => {
-    await using app = await openPage(inbox({ olderTotal: 1 }), {
+    await using app = await openReady(inbox({ olderTotal: 1 }), {
       older: [ready("thread-old", { agedOutAt: fromNow(-HOUR) })],
       olderFailsOnce: true,
     });

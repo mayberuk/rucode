@@ -160,15 +160,13 @@ export function QuestionDetail(props: {
         onClick={() => void navigate({ to: "/board", search: { environmentId, slug } })}
       >
         <SquareKanbanIcon aria-hidden className="me-1 size-3.5" />
-        {question.initiative ?? slug}
+        <span className="truncate">{gt`Open board: ${{ name: question.initiative ?? slug }}`}</span>
       </InlineButton>
     ) : null
   ) : count === 1 ? (
     <InlineButton tone="muted" touchTarget="padded" onClick={() => openThread(thread.threadId)}>
       <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
-      <span className="truncate" dir={textDirection(thread.title)}>
-        {thread.title}
-      </span>
+      <span className="truncate">{gt`Open chat: ${{ name: thread.title }}`}</span>
     </InlineButton>
   ) : (
     <Menu>
@@ -176,7 +174,7 @@ export function QuestionDetail(props: {
         <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
         {gt`${plural(
           { count },
-          { one: part`Asked in ${{ count }} thread`, other: part`Asked in ${{ count }} threads` },
+          { one: part`Open ${{ count }} chat`, other: part`Open one of ${{ count }} chats` },
         )}`}
       </MenuTrigger>
       <MenuPopup align="start">
@@ -263,7 +261,7 @@ export function QuestionDetail(props: {
         <div className="px-3">
           <Button
             size="multiline"
-            className="max-w-full wrap-anywhere"
+            className="max-w-full wrap-anywhere max-sm:w-full max-sm:justify-center"
             onClick={() =>
               void openLink(open.url).catch(() =>
                 toastManager.add({ type: "error", title: gt`Could not open the link` }),

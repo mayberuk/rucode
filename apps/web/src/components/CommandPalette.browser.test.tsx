@@ -235,6 +235,10 @@ describe("CommandPalette open intents", () => {
     expect(option.element().textContent).toBe(name.replace(" 4", "4"));
     await option.click();
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/needs-you"));
+
+    openCommandPalette({ query: "ready to try" });
+    await page.getByRole("option", { name: "Ready to try" }).click();
+    await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("ready-to-try"));
   });
 
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {

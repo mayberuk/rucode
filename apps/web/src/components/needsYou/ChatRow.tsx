@@ -29,6 +29,18 @@ function TwoLines({ first, second }: { first: string; second: string }) {
   );
 }
 
+function LinkLines(props: { first: string; second: string }) {
+  return (
+    <>
+      <TwoLines first={props.first} second={props.second} />
+      <ArrowRightIcon
+        aria-hidden
+        className="mt-0.5 size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+      />
+    </>
+  );
+}
+
 function ThreadLink(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -41,11 +53,7 @@ function ThreadLink(props: {
       params={buildThreadRouteParams(scopeThreadRef(props.environmentId, props.threadId))}
       className={cn(ROW_CLASS, "hover:bg-accent/50")}
     >
-      <TwoLines first={props.first} second={props.second} />
-      <ArrowRightIcon
-        aria-hidden
-        className="mt-0.5 size-4 shrink-0 text-muted-foreground rtl:rotate-180"
-      />
+      <LinkLines first={props.first} second={props.second} />
     </Link>
   );
 }
@@ -67,25 +75,37 @@ export function ChatRow({ chat }: { chat: WaitingChat }) {
   );
 }
 
+/** The work first: what its steps are is for its chat, or its board, to say. */
 export function LaterWorkRow(props: { work: LaterWork; projectTitle: string | null }) {
   const gt = useGT();
-  const { count, environmentId, initiative, threads } = props.work;
-  const second = initiative ?? props.projectTitle ?? gt`Other`;
-  const first = gt`${plural(
+  const { count, environmentId, initiative, initiativeSlug, threads } = props.work;
+  const [thread] = threads;
+  const first = initiative || thread?.title || props.projectTitle || gt`Other`;
+  const second = gt`${plural(
     { count },
     {
-      one: part`${{ count }} step, nothing to do yet`,
-      other: part`${{ count }} steps, nothing to do yet`,
+      one: part`${{ count }} step will need you later`,
+      other: part`${{ count }} steps will need you later`,
     },
   )}`;
-  const [thread] = threads;
-  return thread ? (
-    <ThreadLink
-      environmentId={environmentId}
-      threadId={thread.threadId}
-      first={first}
-      second={second}
-    />
+  if (thread) {
+    return (
+      <ThreadLink
+        environmentId={environmentId}
+        threadId={thread.threadId}
+        first={first}
+        second={second}
+      />
+    );
+  }
+  return initiativeSlug ? (
+    <Link
+      to="/board"
+      search={{ environmentId, slug: initiativeSlug }}
+      className={cn(ROW_CLASS, "hover:bg-accent/50")}
+    >
+      <LinkLines first={first} second={second} />
+    </Link>
   ) : (
     <div className={ROW_CLASS}>
       <TwoLines first={first} second={second} />
