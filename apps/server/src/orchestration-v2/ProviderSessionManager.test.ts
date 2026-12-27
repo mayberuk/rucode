@@ -58,6 +58,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { applyPoolEdit } from "@t3tools/shared/accountPoolBook";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1632,7 +1633,7 @@ it.effect.each<{
 );
 
 it.effect(
-  "opens with the thread pool on a company login and reopens only when the pool changes",
+  "opens with the thread pool on a company login and reopens when the pool changes or is replaced",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1793,6 +1794,28 @@ it.effect(
         yield* fs.writeFileString(path.join(cwd, "carried.json"), "{}");
         yield* manager.open(input);
         assert.deepEqual(opened[2], opened[0]);
+
+        yield* change(company);
+        const companySession = yield* manager.open(input);
+        const afterDeletion = applyPoolEdit(
+          book,
+          {
+            _tag: "deletePool",
+            poolId: company,
+            replacementPoolId: personal,
+            crossingAccepted: true,
+          },
+          { environmentId, now: 1, person: true },
+        );
+        if ("_tag" in afterDeletion) return yield* afterDeletion;
+        slot.current = { environmentId, book: Effect.succeed(afterDeletion), memory };
+        const reopened = yield* manager.open(input);
+        assert.notStrictEqual(reopened, companySession);
+        assert.strictEqual(yield* manager.open(input), reopened);
+        assert.deepEqual(opened.slice(3), [
+          { accountKey, poolMemory: undefined },
+          { accountKey, poolMemory: { projectMemoryDirectory, agentMemoryRoot: home } },
+        ]);
       }).pipe(
         Effect.provide(
           layerTest({
