@@ -444,6 +444,7 @@ export const GrantVerdict = Schema.Union([
     ]),
     entryId: Schema.NullOr(GrantEntryId),
     needsCallCard: Schema.Boolean,
+    repositories: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
 ]);
 export type GrantVerdict = typeof GrantVerdict.Type;
