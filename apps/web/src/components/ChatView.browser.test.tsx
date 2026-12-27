@@ -88,7 +88,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { openApp } from "../../test/openApp";
+import { finishTestAfter, openApp } from "../../test/openApp";
 import { act, render, stubGlobal } from "../../test/render";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -1976,21 +1976,13 @@ async function shellLists(threadId: ThreadId) {
 }
 
 it("a device awaiting approval says so in the composer", async () => {
+  await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
+  stack.defer(() => appAtomRegistry.reset());
   const { ConnectionTransientError } = await import("@t3tools/client-runtime/connection");
   const thread = threadWithHistory("approval-pending", 1);
-  using _environment = installFakeEnvironment([thread]);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
+  stack.use(installFakeEnvironment([thread]));
+  stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   await shellLists(thread.id);
 

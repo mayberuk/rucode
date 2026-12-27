@@ -125,6 +125,12 @@ const DOC_RULES = [
       "Hold client and contract changes to docs/internals/18_client-parity.md: a new feature or user-visible change ships on web, desktop and the web app on a phone in the same PR and meets that page's phone list, unless the PR's Surfaces section names a reason that page lists (never a follow-up, 'deferred', 'later' or 'separate PR'); shared non-rendering logic lives in packages/client-runtime; user-triggered capabilities reach an MCP tool. apps/mobile and apps/mobile-nitro need no new features; flag only a change that breaks them.",
   },
   {
+    files: "docs/internals/19_ui-bar.md",
+    applyTo: "{apps,packages}/**/*.{tsx,css,astro,html}",
+    instructions:
+      "Hold visible wording, item choice, hierarchy and placement to the questions in docs/internals/19_ui-bar.md that code can answer.",
+  },
+  {
     files: "AGENTS.md",
     applyTo: "docs/internals/**/*.md",
     instructions:

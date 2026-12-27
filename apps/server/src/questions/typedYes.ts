@@ -27,6 +27,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { answerLatest, type DpQuestion, listQuestions, showQuestion } from "./dpQuestions.ts";
 import { answerText, makeAnswerMessages, optionLine } from "./passAnswerOn.ts";
+import { plainQuestion } from "./plainQuestion.ts";
 
 const REFUSAL_SHOWN_MS = Duration.toMillis(Duration.minutes(10));
 /** The quoted line is written after the message is sent, so only the transcript's end is read. */
@@ -42,6 +43,9 @@ const LATEST_CHANGED =
   "The latest question changed before your yes was read. Press the button instead.";
 const LATEST_UNREADABLE =
   "The latest question could not be read, so your yes answered nothing. Press the button instead.";
+
+const LATEST_IS_LATER =
+  "Your yes answered nothing: dispatch would have given it to a step for later. Choose the answer on the question instead.";
 
 const isBareYes = (text: string) => text.trim().toLowerCase().replace(/[.!]$/, "") === "yes";
 
@@ -63,7 +67,10 @@ const asksItself = (shell: OrchestrationV2ThreadShell) =>
   shell.pendingRuntimeRequest !== null;
 
 const isWaiting = (question: DpQuestion) =>
-  question.for === "person" && question.parkedAt === null && question.pending === null;
+  question.for === "person" &&
+  question.parkedAt === null &&
+  question.pending === null &&
+  !question.later;
 
 /**
  * The question `dp question answer --latest` would answer, or null when none waits. dp lists the
@@ -314,6 +321,8 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
         const asked = latestWaiting(read);
         if (asked === "unreadable") return yield* refuse(LATEST_UNREADABLE);
         if (asked === null) return;
+        // An older dp does not mark these, and would give the yes to a step the person cannot see.
+        if (plainQuestion(asked).later) return yield* refuse(LATEST_IS_LATER);
         if (yield* hasCoordinatorText(message.threadId)) return yield* refuse(CANNOT_QUOTE);
         const transcript = yield* index.claudeTranscript(message.threadId);
         if (transcript === null) return yield* refuse(UNREADABLE);

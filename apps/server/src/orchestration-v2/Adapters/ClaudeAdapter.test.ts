@@ -85,6 +85,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
+import { CoordinatorRunThreadsSlot } from "../../coordinator/CoordinatorRunThreads.ts";
 import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
@@ -1102,6 +1103,37 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.equal(nonblocking({ MCP_CONNECTION_NONBLOCKING: "1" }, true), "1");
   });
 
+  it("keeps claude.ai connectors out of threads an agent runs, unless the environment sets them", () => {
+    const rootThreadId = ThreadId.make("parent");
+    const main = {
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId },
+    };
+    const child = {
+      lineage: {
+        parentThreadId: rootThreadId,
+        relationshipToParent: "subagent" as const,
+        rootThreadId,
+      },
+    };
+    const environmentFor = (
+      environment: NodeJS.ProcessEnv,
+      appThread: Parameters<typeof ClaudeAdapter.claudeQueryEnvironment>[1],
+      coordinatorRun: boolean,
+    ) =>
+      ClaudeAdapter.claudeQueryEnvironment(
+        environment,
+        appThread,
+        undefined,
+        false,
+        coordinatorRun,
+      );
+    assert.deepEqual(environmentFor({}, main, false), {});
+    assert.equal(environmentFor({}, main, true).ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+    assert.equal(environmentFor({}, child, false).ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+    const chosen = { ENABLE_CLAUDEAI_MCP_SERVERS: "true" };
+    assert.deepEqual(environmentFor(chosen, main, true), chosen);
+  });
+
   it("starts only delegated Claude threads without Artifact tools, unless the environment sets them", () => {
     const rootThreadId = ThreadId.make("parent");
     const main = {
@@ -1119,10 +1151,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       appThread: Parameters<typeof ClaudeAdapter.claudeQueryEnvironment>[1],
     ) => ClaudeAdapter.claudeQueryEnvironment(environment, appThread, undefined);
     assert.deepEqual(environmentFor({}, main), {});
-    assert.deepEqual(environmentFor({}, child), { CLAUDE_CODE_ARTIFACT: "0" });
-    assert.deepEqual(environmentFor({ CLAUDE_CODE_ARTIFACT: "1" }, child), {
-      CLAUDE_CODE_ARTIFACT: "1",
-    });
+    assert.equal(environmentFor({}, child).CLAUDE_CODE_ARTIFACT, "0");
+    assert.equal(environmentFor({ CLAUDE_CODE_ARTIFACT: "1" }, child).CLAUDE_CODE_ARTIFACT, "1");
   });
 
   it.each([
@@ -1997,6 +2027,25 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         });
         assert.notEqual(h.claude.latestOptions()?.resume, "native-thread-not-in-this-home");
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("starts a thread the coordinator runs without claude.ai connectors", () =>
+    Effect.gen(function* () {
+      const slot = yield* CoordinatorRunThreadsSlot;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          slot.current = () => true;
+        }),
+        () =>
+          Effect.sync(() => {
+            slot.current = null;
+          }),
+      );
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Check");
+      assert.equal(h.claude.latestOptions()?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+      yield* h.finishTurn();
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("syncs session title only when changed and retries a timed-out rename next turn", () =>

@@ -7,8 +7,11 @@ function Kbd({
   variant = "default",
   ...props
 }: React.ComponentProps<"kbd"> & {
-  /** `outline` draws a physical key, so the hint stays distinct inside surrounding text. */
-  variant?: "default" | "outline";
+  /**
+   * `outline` draws a physical key, so the hint stays distinct inside surrounding text. `inherit`
+   * keeps the text colour of a filled control, on which the muted one is too faint.
+   */
+  variant?: "default" | "outline" | "inherit";
 }) {
   return (
     <kbd
@@ -17,6 +20,7 @@ function Kbd({
         variant === "outline"
           ? "border border-b-2 border-foreground/15 px-1.5"
           : "bg-foreground/[0.07]",
+        variant === "inherit" && "text-inherit",
         className,
       )}
       data-slot="kbd"

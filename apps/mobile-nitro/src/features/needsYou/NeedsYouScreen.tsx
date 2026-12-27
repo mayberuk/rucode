@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { olderAfterRead, undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
+import {
+  type ListedQuestion,
+  olderAfterRead,
+  undoSecondsLeft,
+} from "@t3tools/client-runtime/state/question-inbox-view";
 import {
   runAtomCommand,
   squashAtomCommandFailure,
@@ -11,7 +15,6 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  type QuestionInboxItem,
   type ReadyToTryItem,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -56,7 +59,6 @@ import {
   listShowsLabels,
   liveRequest,
   needsYouLabel,
-  nightWord,
   notCountedLine,
   openReady,
   pageSections,
@@ -197,7 +199,7 @@ interface RowPlace {
   readonly connected: boolean;
 }
 
-function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; readonly now: number }) {
+function QuestionRow(props: RowPlace & { readonly item: ListedQuestion; readonly now: number }) {
   const { item, environmentId } = props;
   const theme = useTheme();
   const m = useMessages();
@@ -334,22 +336,24 @@ function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; reado
                 </View>
               ))}
             </View>
-            <Button
-              compact
-              tone="text"
-              label={m(msg("Not needed"))}
-              disabled={disabled}
-              onPress={() =>
-                void send(() =>
-                  runAtomCommand(
-                    appAtomRegistry,
-                    questionInboxEnvironment.notNeeded,
-                    target,
-                    quiet,
-                  ),
-                )
-              }
-            />
+            {item.cannotClose ? null : (
+              <Button
+                compact
+                tone="text"
+                label={m(msg("Not needed"))}
+                disabled={disabled}
+                onPress={() =>
+                  void send(() =>
+                    runAtomCommand(
+                      appAtomRegistry,
+                      questionInboxEnvironment.notNeeded,
+                      target,
+                      quiet,
+                    ),
+                  )
+                }
+              />
+            )}
           </>
         ) : null}
         {recording ? <Body>{m(msg("Recording"))}</Body> : null}
@@ -433,16 +437,12 @@ function ReadyRow(props: RowPlace & { readonly item: ReadyToTryItem; readonly ol
     report(result, m(msg("Couldn't unsettle the thread")));
   };
   const link = webLink(item.link);
-  const night = nightWord(item);
   return (
     <View>
       <View layout={{ ...ROW, gap: 6 }}>
         <Body size={15} medium color={theme.foreground}>
           {item.what ?? item.threadTitle}
         </Body>
-        {night === null ? null : (
-          <Body color={item.failed ? theme.danger : theme.muted}>{m(night)}</Body>
-        )}
         {item.how ? (
           <Body size={14} color={theme.foreground}>
             {item.how}

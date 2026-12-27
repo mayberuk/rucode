@@ -1,5 +1,12 @@
 /** Has a helper agent look, cheaply and without changing anything, whether a fault can be seen. */
-import { CommandId, MessageId, type ProjectId, type RunId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  NoteError,
+  type ProjectId,
+  type RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { delimiterAbsentFrom } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { limitSection } from "@t3tools/provider-core/server/textGenerationUtils";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -27,13 +34,17 @@ export type NoteRepeatFinding = typeof Finding.Type;
 export class NoteRepeatTry extends Context.Service<
   NoteRepeatTry,
   {
-    /** `key` names the report. The same key finds the same helper again after a restart. */
+    /**
+     * `key` names the report. The same key finds the same helper again after a restart, and its
+     * answer counts even when there is no `tryIt` or project to launch one with now. Fails when
+     * that answer cannot be read, since "could-not-try" would let work start by itself.
+     */
     readonly run: (input: {
       readonly key: string;
-      readonly projectId: ProjectId;
-      readonly tryIt: string;
+      readonly projectId: ProjectId | null;
+      readonly tryIt: string | null;
       readonly report: string;
-    }) => Effect.Effect<NoteRepeatFinding>;
+    }) => Effect.Effect<NoteRepeatFinding, NoteError>;
     /** Ends the helper of the report `key` if one is left, such as from before a restart. */
     readonly stop: (key: string) => Effect.Effect<void>;
     /** Ends every helper left whose report is not among `keys`. */
@@ -83,42 +94,59 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
 
+  const helperLeft = Effect.fnUntraced(function* (id: string, threadId: ThreadId) {
+    const thread = yield* threads.getThreadShell(threadId);
+    if (thread === null) return { projectId: null, run: undefined };
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    return {
+      projectId: thread.projectId,
+      run: runs.find(({ userMessageId }) => userMessageId === MessageId.make(id)),
+    };
+  });
+
   /** Null when there is no answer: none was given, or no helper could be asked. */
   const ask = Effect.fn("NoteRepeatTry.ask")(function* (
     helper: { readonly id: string; readonly threadId: ThreadId },
-    { projectId, tryIt, report }: Parameters<NoteRepeatTry["Service"]["run"]>[0],
+    left: Effect.Success<ReturnType<typeof helperLeft>>,
+    { projectId: launchIn, tryIt, report }: Parameters<NoteRepeatTry["Service"]["run"]>[0],
   ) {
     const { id, threadId } = helper;
-    const { settings } = resolveProjectSettings(yield* serverSettings.getSettings, projectId);
     const messageId = MessageId.make(id);
-    const registered = yield* providers.getProviders;
-    const modelSelection = resolveThreadRecapModelSelection(settings, registered);
-    // Codex asks approval just to read a file here, which would end the try at once.
-    const isCodex = registered.some(
-      ({ instanceId, driver }) => instanceId === modelSelection.instanceId && driver === "codex",
-    );
-    if (isCodex) return null;
-    const { projection } = yield* launches.launch({
-      commandId: CommandId.make(id),
-      threadId,
-      projectId,
-      title: "Looking for a fault reported again",
-      titleRenamed: true,
-      modelSelection,
-      // Plan mode alone does not hold a Full access agent back from every write.
-      runtimeMode: "approval-required",
-      interactionMode: "plan",
-      workspaceStrategy: { type: "root" },
-      initialMessage: {
-        messageId,
-        text: helperMessage(tryIt, report),
-        attachments: [],
-        outputSchema,
-      },
-      createdBy: "system",
-      creationSource: "server",
-    });
-    const run = projection.runs.find((candidate) => candidate.userMessageId === messageId);
+    let run = left.run;
+    const projectId = left.projectId ?? launchIn;
+    if (projectId === null) return null;
+    if (run === undefined) {
+      if (tryIt === null) return null;
+      const { settings } = resolveProjectSettings(yield* serverSettings.getSettings, projectId);
+      const registered = yield* providers.getProviders;
+      const modelSelection = resolveThreadRecapModelSelection(settings, registered);
+      // Codex asks approval just to read a file here, which would end the try at once.
+      const isCodex = registered.some(
+        ({ instanceId, driver }) => instanceId === modelSelection.instanceId && driver === "codex",
+      );
+      if (isCodex) return null;
+      const { projection } = yield* launches.launch({
+        commandId: CommandId.make(id),
+        threadId,
+        projectId,
+        title: "Looking for a fault reported again",
+        titleRenamed: true,
+        modelSelection,
+        // Plan mode alone does not hold a Full access agent back from every write.
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        workspaceStrategy: { type: "root" },
+        initialMessage: {
+          messageId,
+          text: helperMessage(tryIt, report),
+          attachments: [],
+          outputSchema,
+        },
+        createdBy: "system",
+        creationSource: "server",
+      });
+      run = projection.runs.find((candidate) => candidate.userMessageId === messageId);
+    }
     if (run === undefined) return null;
 
     const answered = threads
@@ -223,21 +251,36 @@ const make = Effect.gen(function* () {
   );
 
   const run: NoteRepeatTry["Service"]["run"] = Effect.fn("NoteRepeatTry.run")(function* (input) {
-    const { key, projectId } = input;
+    const { key } = input;
     const logged = logging({ key });
     const id = yield* helperId(key);
     const threadId = ThreadId.make(id);
+    const orUnreadable = <A, E>(reading: Effect.Effect<A, E>) =>
+      reading.pipe(
+        Effect.tapError((error) =>
+          logged("Could not read the answer of the helper that tries a fault")(Cause.fail(error)),
+        ),
+        Effect.mapError(
+          () => new NoteError({ reason: "failed", detail: "The helper's answer cannot be read." }),
+        ),
+      );
+    const left = yield* orUnreadable(helperLeft(id, threadId));
+    const asked = ask({ id, threadId }, left, input);
     // An interrupt here is the server stopping. The helper is left as it is, because its turn goes
     // on after the restart and the next run of this key then finds its answer.
-    const found = yield* ask({ id, threadId }, input).pipe(
-      Effect.timeout(TRY_LIMIT),
-      Effect.catchCause(logged("Could not try whether a reported fault shows")),
-    );
+    const found = yield* left.run === undefined
+      ? asked.pipe(
+          Effect.timeout(TRY_LIMIT),
+          Effect.catchCause(logged("Could not try whether a reported fault shows")),
+        )
+      : // Longer than the wait itself, which reads the answer once more when its own time is up.
+        orUnreadable(asked.pipe(Effect.timeout(Duration.times(TRY_LIMIT, 2))));
 
     yield* Effect.gen(function* () {
-      if ((yield* threads.getThreadShell(threadId)) === null) return;
+      const helper = yield* threads.getThreadShell(threadId);
+      if (helper === null) return;
       if (found === null) {
-        yield* interrupt(threadId, projectId).pipe(
+        yield* interrupt(threadId, helper.projectId).pipe(
           Effect.catchCause(logged("Could not stop the helper that tries a reported fault")),
         );
       }

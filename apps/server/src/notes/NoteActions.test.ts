@@ -8,6 +8,7 @@ import {
   RunId,
   ThreadId,
   type Note,
+  type NoteError,
   type NoteSource,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
@@ -95,6 +96,10 @@ const setup = Effect.fn("setup")(function* (
     readonly interruptFails?: boolean;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly folder?: (scratch: string) => string;
+    readonly beforeJoin?: (
+      notes: NotesDriver.NotesStore,
+      key: string,
+    ) => Effect.Effect<unknown, NoteError>;
   } = {},
 ) {
   yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(START)));
@@ -184,7 +189,13 @@ const setup = Effect.fn("setup")(function* (
   const deps = Layer.mergeAll(
     Layer.succeed(
       IssueTrackerRegistry.IssueTrackerRegistry,
-      IssueTrackerRegistry.fromTrackers([tracker], notes),
+      IssueTrackerRegistry.fromTrackers([tracker], {
+        ...notes,
+        join: (...args) =>
+          Effect.suspend(() => options.beforeJoin?.(notes, args[0]) ?? Effect.void).pipe(
+            Effect.andThen(notes.join(...args)),
+          ),
+      }),
     ),
     Layer.succeed(IssueService.IssueService, {
       linkMetadata: ({ key }: { readonly key: string }) =>
@@ -776,6 +787,26 @@ it.layer(layer)("NoteActions", (it) => {
         expect(note.also.map(({ key }) => key)).toEqual([again.key]);
         expect(app.launches).toEqual([]);
       }),
+    );
+
+    it.effect.each([
+      { older: "open", closeOlder: false },
+      { older: "fixed", closeOlder: true },
+    ])(
+      "keeps a report he closed meanwhile visible when the older note is $older",
+      ({ closeOlder }) =>
+        Effect.gen(function* () {
+          const app = yield* setup({
+            beforeJoin: (notes, key) => notes.update(key, () => ({ status: "closed" })),
+          });
+          const added = yield* app.add("Fix the widget");
+          const older = closeOlder ? yield* app.close(added) : added;
+          const again = yield* app.report("Broken again", older);
+
+          yield* app.actions.startRepeat(again.key);
+
+          expect(yield* app.notes.get(again.key)).toMatchObject({ status: "closed", joined: null });
+        }),
     );
 
     it.effect("limits a note to one start by itself in 24 hours, and all notes to 3", () =>

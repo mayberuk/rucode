@@ -460,10 +460,8 @@ const make = Effect.gen(function* () {
             Effect.orElseSucceed(() => null),
           );
     const note = yield* notes.get(key);
-    // One he already started or closed is his decision, and joining would hide it.
     if (older !== null && note.filling && note.status === "open" && note.joined === null) {
       const repeat = { key, text: note.said, source: note.source, at: created };
-      // `join` never looks at the status, so the write that adds the words has to check it.
       older = yield* notes
         .update(older.key, ({ status, joined, also }) =>
           status === "closed" || joined !== null || also.some((entry) => entry.key === key)
@@ -477,7 +475,7 @@ const make = Effect.gen(function* () {
       if (older?.also.some((entry) => entry.key === key)) {
         // Joined while still filling, so that a stop in between is finished after the next start.
         yield* notes
-          .join(key, older.key)
+          .join(key, older.key, { requireOpen: true })
           .pipe(Effect.catchCause(logFailure("Could not join a repeat to its note", key)));
       }
     }
@@ -530,7 +528,7 @@ const make = Effect.gen(function* () {
       if (answer.joinedTo !== undefined) {
         // A stop came between the two writes of a join, so the words are already over there.
         yield* notes
-          .join(key, answer.joinedTo)
+          .join(key, answer.joinedTo, { requireOpen: true })
           .pipe(Effect.andThen(stopFilling(key)), Effect.uninterruptible);
       } else {
         yield* store({ key, created }, answer.result, answer.repeatOf);

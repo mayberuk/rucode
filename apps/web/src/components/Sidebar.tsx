@@ -247,15 +247,11 @@ import {
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
   resolveSidebarDecisionRowKeys,
-  resolveSidebarRowStatus,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
-  filterSidebarSectionsToWaiting,
-  resolveThreadLastVisitedAt,
   shouldCreateNewThreadInCurrentProject,
-  sidebarStatusCountsAsWaiting,
   resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
@@ -340,7 +336,7 @@ import {
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
-import { ChiefLabels, useChiefLabels } from "./sidebar/ChiefLabels";
+import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -624,7 +620,6 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   readonly decisionThreadKeys: ReadonlySet<string>;
   readonly decisionCounts: ReadonlyMap<string, number>;
-  readonly waitingFilterOn: boolean;
 }) {
   const {
     projectScopeKey,
@@ -640,10 +635,7 @@ function useSidebarThreads(input: {
     keepEmptyFolders,
     decisionThreadKeys,
     decisionCounts,
-    waitingFilterOn,
   } = input;
-  const keepEmpty = waitingFilterOn ? () => false : keepEmptyFolders;
-  const threadLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   const [expandedCoordinatorIds, toggleCoordinatedThreads] = useExpandedCoordinators();
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -739,40 +731,8 @@ function useSidebarThreads(input: {
     decisionCounts,
     isListed,
   });
-  // The same inputs each row resolves its status word from, so the count matches the words.
-  const waitingThreadKeys = new Set(
-    [...partition.visibleThreads, ...coordinatedRows.map(({ thread }) => thread)].flatMap(
-      (thread) => {
-        const key = threadShellKey(thread);
-        const status = resolveSidebarRowStatus({
-          ...thread,
-          lastVisitedAt: resolveThreadLastVisitedAt(
-            thread.lastVisitedAt,
-            threadLastVisitedAtById[key],
-          ),
-          hasDispatchDecision: decisionRowKeys.has(key),
-        });
-        return sidebarStatusCountsAsWaiting(status) ? [key] : [];
-      },
-    ),
-  );
-  const waitingSections = waitingFilterOn
-    ? filterSidebarSectionsToWaiting(
-        {
-          pinned: partition.pinnedThreads,
-          active: [...partition.activeThreads, ...coordinatedIn("active")],
-          working: partition.workingThreads,
-          snoozed: [...partition.snoozedThreads, ...coordinatedIn("snoozed")],
-          settled: [...partition.settledThreads, ...coordinatedIn("settled")],
-        },
-        (thread) => waitingThreadKeys.has(threadShellKey(thread)),
-      )
-    : null;
-  const pinnedThreads = waitingSections?.pinned ?? partition.pinnedThreads;
-  const activeThreads = waitingSections?.active ?? partition.activeThreads;
-  const workingThreads = waitingSections?.working ?? partition.workingThreads;
-  const snoozedThreads = waitingSections?.snoozed ?? partition.snoozedThreads;
-  const settledThreads = waitingSections?.settled ?? partition.settledThreads;
+  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
+    partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledScopes = resolveOlderSettledScopes({
     environmentIds: [...serverConfigs.keys()].filter(input.showsLogin),
@@ -783,23 +743,21 @@ function useSidebarThreads(input: {
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
-  const missingCoordinatorRefs = waitingFilterOn
-    ? []
-    : olderSettledScopes.flatMap(({ environmentId, projectIds }) => {
-        const threadId = input.coordinatorThreadIds.get(environmentId);
-        const older = olderSettledShelf.environments.get(environmentId)?.older;
-        if (
-          threadId === undefined ||
-          older == null ||
-          (projectIds === null
-            ? older.counts.size === 0
-            : !projectIds.some((id) => (older.counts.get(id) ?? 0) > 0)) ||
-          input.coordinatorThreads.some((thread) => thread.environmentId === environmentId)
-        ) {
-          return [];
-        }
-        return [[environmentId, threadId] as const];
-      });
+  const missingCoordinatorRefs = olderSettledScopes.flatMap(({ environmentId, projectIds }) => {
+    const threadId = input.coordinatorThreadIds.get(environmentId);
+    const older = olderSettledShelf.environments.get(environmentId)?.older;
+    if (
+      threadId === undefined ||
+      older == null ||
+      (projectIds === null
+        ? older.counts.size === 0
+        : !projectIds.some((id) => (older.counts.get(id) ?? 0) > 0)) ||
+      input.coordinatorThreads.some((thread) => thread.environmentId === environmentId)
+    ) {
+      return [];
+    }
+    return [[environmentId, threadId] as const];
+  });
   const missingCoordinatorThreads = useAtomValue(
     coordinatorCountRowsAtom(JSON.stringify(missingCoordinatorRefs)),
   );
@@ -807,28 +765,26 @@ function useSidebarThreads(input: {
     workingThreads,
     snoozedThreads,
     settledThreads,
-    workingShelfExpanded: workingShelfExpanded || waitingFilterOn,
-    snoozedShelfExpanded: snoozedShelfExpanded || waitingFilterOn,
-    settledShelfExpanded: settledShelfExpanded || waitingFilterOn,
+    workingShelfExpanded,
+    snoozedShelfExpanded,
+    settledShelfExpanded,
     workingRouteThreadKey: routeRowThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
-    settledLimit: waitingFilterOn ? settledThreads.length : settledVisibleCount,
-    isListedSettled: waitingFilterOn ? undefined : olderSettledShelf.isListed,
-    unloadedSettledCount: waitingFilterOn
-      ? 0
-      : unloadedOlderSettledCount({
-          olderSettled: (id) => olderSettledShelf.environments.get(id)?.older ?? null,
-          scopes: olderSettledScopes.filter(({ environmentId }) =>
-            input.countsOlderSettled(environmentId),
-          ),
-          threads: [
-            ...partition.visibleThreads,
-            ...partition.coordinatedThreads,
-            ...input.coordinatorThreads,
-            ...input.otherWorkspaceThreads,
-            ...missingCoordinatorThreads,
-          ],
-        }),
+    settledLimit: settledVisibleCount,
+    isListedSettled: olderSettledShelf.isListed,
+    unloadedSettledCount: unloadedOlderSettledCount({
+      olderSettled: (id) => olderSettledShelf.environments.get(id)?.older ?? null,
+      scopes: olderSettledScopes.filter(({ environmentId }) =>
+        input.countsOlderSettled(environmentId),
+      ),
+      threads: [
+        ...partition.visibleThreads,
+        ...partition.coordinatedThreads,
+        ...input.coordinatorThreads,
+        ...input.otherWorkspaceThreads,
+        ...missingCoordinatorThreads,
+      ],
+    }),
   });
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,
@@ -849,34 +805,34 @@ function useSidebarThreads(input: {
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, folderThreads, keepEmpty).map((folder) => {
-          const collapsed =
-            !waitingFilterOn &&
-            !resolveProjectExpanded(projectExpandedById, sidebarFolderExpansionKeys(folder.group));
-          const showAll =
-            waitingFilterOn || (!collapsed && showAllFolderKeys.has(folder.group.projectKey));
-          // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
-          const listsAll = showAll || hidden.length === 0;
-          return {
-            group: folder.group,
-            collapsed,
-            threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
-            hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
-            canShowLess: !waitingFilterOn && showAll && hidden.length > 0,
-          };
-        });
-  // The waiting filter lists them in the sections above.
-  const rowsUnderCoordinators = waitingFilterOn ? [] : coordinatedRows;
+      : groupSidebarThreadsByProject(folderGroups, folderThreads, keepEmptyFolders).map(
+          (folder) => {
+            const collapsed = !resolveProjectExpanded(
+              projectExpandedById,
+              sidebarFolderExpansionKeys(folder.group),
+            );
+            const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
+            // A closed folder previews nothing; either way the open thread stays listed.
+            const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
+            const tail = folder.threads.slice(previewCount);
+            const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
+            const listsAll = showAll || hidden.length === 0;
+            return {
+              group: folder.group,
+              collapsed,
+              threads: listsAll
+                ? folder.threads
+                : [
+                    ...folder.threads.slice(0, previewCount),
+                    ...routeThreadOnly(tail, routeRowThreadKey),
+                  ],
+              hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
+              canShowLess: showAll && hidden.length > 0,
+            };
+          },
+        );
   const orderedThreads = [
-    ...rowsUnderCoordinators.map(({ thread }) => thread),
+    ...coordinatedRows.map(({ thread }) => thread),
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -895,13 +851,11 @@ function useSidebarThreads(input: {
   ] as const) {
     for (const thread of list) sectionByThreadKey.set(threadShellKey(thread), section);
   }
-  for (const { thread, section } of rowsUnderCoordinators) {
+  for (const { thread, section } of coordinatedRows) {
     sectionByThreadKey.set(threadShellKey(thread), section);
   }
   const threadKeysIn = (list: readonly EnvironmentThreadShell[], section: SidebarSection) =>
-    new Set(
-      [...list, ...(waitingFilterOn ? EMPTY_THREADS : coordinatedIn(section))].map(threadShellKey),
-    );
+    new Set([...list, ...coordinatedIn(section)].map(threadShellKey));
   return {
     ...partition,
     pinnedThreads,
@@ -909,16 +863,15 @@ function useSidebarThreads(input: {
     workingThreads,
     snoozedThreads,
     settledThreads,
-    coordinatedLists: waitingFilterOn ? [] : coordinatedLists,
-    coordinatedRowKeys: new Set(rowsUnderCoordinators.map(({ thread }) => threadShellKey(thread))),
+    coordinatedLists,
+    coordinatedRowKeys: new Set(coordinatedRows.map(({ thread }) => threadShellKey(thread))),
     toggleCoordinatedThreads,
     decisionRowKeys,
     uncarriedDecisionCount,
-    waitingThreadKeys,
     workingShelfEnabled,
     threads,
     searchableThreads:
-      optimisticDrop === null && !waitingFilterOn
+      optimisticDrop === null
         ? partition.searchableThreads
         : [
             ...pinnedThreads,
@@ -926,7 +879,7 @@ function useSidebarThreads(input: {
             ...workingThreads,
             ...snoozedThreads,
             ...settledThreads,
-            ...(waitingFilterOn ? EMPTY_THREADS : partition.coordinatedThreads),
+            ...partition.coordinatedThreads,
           ],
     settledVisibleCount,
     settledCount,
@@ -1461,7 +1414,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   ];
   const decisionThreadKeys = useDispatchDecisionThreadKeys(dispatchEnvironmentIds);
   const decisionCounts = useDispatchDecisionCounts(dispatchEnvironmentIds);
-  const [waitingFilterPressed, setWaitingFilterOn] = useState(false);
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
@@ -1558,7 +1510,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const coordinatorThreadIds = useCoordinatorThreadIds();
   const coordinatorRowIds = useCoordinatorRowEnvironmentIds();
   const chiefMenu = useChiefMenu();
-  const chief = useChiefLabels();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const withLaunchingThreads = (list: readonly EnvironmentThreadShell[]) =>
     promotingDraftThreadKeys.length === 0
@@ -1577,7 +1528,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     contentRef: sidebarContentRef,
     routeReveal,
   });
-  const waitingFilterOn = waitingFilterPressed && workspace.active === null;
   const coordinatorThreads =
     coordinatorThreadIds.size === 0
       ? EMPTY_THREADS
@@ -1828,7 +1778,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     decisionThreadKeys,
     decisionCounts: workspace.withoutElsewhere(decisionCounts),
-    waitingFilterOn,
   });
   const {
     pinnedThreads,
@@ -1872,7 +1821,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeKeys,
     decisionRowKeys,
     uncarriedDecisionCount,
-    waitingThreadKeys,
     earlierJarvisThreadKeys: earlierJarvisSettledKeys,
     waitingRows,
     settledGroups,
@@ -1983,9 +1931,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       titleLimit: 50,
     },
   );
-  const waitingCount = isSearchingThreads
-    ? threadSearchResults.filter((thread) => waitingThreadKeys.has(threadShellKey(thread))).length
-    : waitingThreadKeys.size;
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -2039,8 +1984,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds,
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
-  // Search and the waiting filter hide them, so they drop out while either is on.
-  const listedDraftIds = showThreadList && !waitingFilterOn ? draftIds : EMPTY_DRAFT_IDS;
+  // Search hides them, so they drop out while it is on.
+  const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
   // A workspace's waiting threads and a coordinator's own threads come before its drafts.
   const rowsAboveDrafts =
@@ -2901,7 +2846,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const canShowEmptyState =
     showThreadList &&
     !listsCoordinatedThreads &&
-    !waitingFilterOn &&
     !hasProjectFolders &&
     waitingRows.length + (workspace.arrangement?.drivers.length ?? 0) === 0 &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
@@ -3003,7 +2947,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
     }
-    if (waitingFilterOn && settledThreads.length === 0) return items;
     items.push({ kind: "marker", marker: "settled-header" });
     const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
@@ -3034,35 +2977,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Update the local list too; threadByKey already omits rows moved into collapsed shelves.
     sidebarListItems = sidebarListItemsFresh;
   }
-  const showsChiefLabels = chief.needsYou !== null || chief.readyCount > 0;
-  const coordinatorIsChief = (environmentId: EnvironmentId) => {
-    const threadId = coordinatorThreadIds.get(environmentId);
-    return (
-      threadId !== undefined &&
-      chief.chiefKeys.has(scopedThreadKey(scopeThreadRef(environmentId, threadId)))
-    );
-  };
-  // The counts move above the list whenever no drawn row is Chief's.
-  const chiefRowDrawn =
-    showThreadList &&
-    (sidebarListItems.some(
-      (item) =>
-        item.kind === "thread" &&
-        !item.hidden &&
-        chief.chiefKeys.has(item.key) &&
-        !(projectFolders !== null && item.section === "active"),
-    ) ||
-      // The workspace draws these itself, with project folders on too.
-      waitingRows.some(({ thread }) => chief.chiefKeys.has(threadShellKey(thread))) ||
-      (projectFolders ?? []).some((folder) =>
-        folder.threads.some((thread) => chief.chiefKeys.has(threadShellKey(thread))),
-      ) ||
-      (listsCoordinatedThreads &&
-        coordinatedLists.some(
-          (list) =>
-            coordinatorIsChief(list.environmentId) ||
-            list.shown.some((thread) => chief.chiefKeys.has(threadShellKey(thread))),
-        )));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
     if (
@@ -4222,11 +4136,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         navigateToRowKey(
           resolveAdjacentThreadId({
             threadIds: orderedRowKeys,
-            // The filter can hide the open thread; traversal then starts from the list's end.
-            currentThreadId:
-              waitingFilterOn && routeRowKey !== null && !orderedRowKeys.includes(routeRowKey)
-                ? null
-                : routeRowKey,
+            currentThreadId: routeRowKey,
             direction: traversalDirection,
           }),
         );
@@ -4252,7 +4162,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeRowKey,
     routeThreadRef,
     threadByKey,
-    waitingFilterOn,
   ]);
 
   const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
@@ -4392,10 +4301,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
-              waitingCount={waitingCount}
-              waitingFilterOn={waitingFilterOn}
-              onWaitingFilterChange={setWaitingFilterOn}
-              hideWaitingFilter={workspace.active !== null}
             />
             {workspace.active === null ? null : (
               <SidebarWorkspaceSwitcher
@@ -4404,16 +4309,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 switchTo={workspace.switchTo}
               />
             )}
+            <div className="pt-1">
+              <SidebarNeedsYou />
+            </div>
           </SidebarGroup>
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
           {workspace.active === null && !listsCoordinatedThreads ? <SidebarCoordinatorRow /> : null}
-          {!chiefRowDrawn && showsChiefLabels ? (
-            <div className="px-2.5 pb-1">
-              <ChiefLabels needsYou={chief.needsYou} readyCount={chief.readyCount} />
-            </div>
-          ) : null}
           {showRecentSearches ? (
             <>
               <SidebarRecentSearches
@@ -4492,14 +4395,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             )
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
-          {!isSearchingThreads && waitingFilterOn && sidebarListItems.length === 0 ? (
-            <p
-              role="status"
-              className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
-            >
-              {gt`Nothing needs you`}
-            </p>
-          ) : null}
           {showEmptyState ? (
             <div
               className={cn(
@@ -4710,10 +4605,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           hasDispatchDecision={decisionRowKeys.has(threadKey)}
-                          chiefNeedsYou={
-                            chief.chiefKeys.has(threadKey) ? chief.needsYou : undefined
-                          }
-                          chiefReady={chief.chiefKeys.has(threadKey) ? chief.readyCount : undefined}
                           isActive={routeRowThreadKey === threadKey}
                           revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
@@ -4787,19 +4678,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onToggle: () => toggleCoordinatedThreads(environmentId),
                             }}
                           />,
-                          ...(showsChiefLabels && coordinatorIsChief(environmentId)
-                            ? [
-                                <li
-                                  key={`coordinator-labels:${environmentId}`}
-                                  className="px-2.5 pb-1"
-                                >
-                                  <ChiefLabels
-                                    needsYou={chief.needsYou}
-                                    readyCount={chief.readyCount}
-                                  />
-                                </li>,
-                              ]
-                            : []),
                           ...shown.map((thread) =>
                             renderThreadRow(
                               thread,

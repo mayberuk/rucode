@@ -18,7 +18,6 @@ import { threadFamilies } from "../state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_SERVER_SETTINGS,
   type ServerSettings,
   type CoordinatorProfile,
   type CoordinatorSnapshot,
@@ -58,7 +57,6 @@ import {
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
-  useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import {
@@ -143,10 +141,12 @@ const inbox = vi.hoisted(() => {
   const empty = {
     needsYou: 0,
     readyCount: 0,
-    questions: [] as ReadonlyArray<{ readonly pending: object | null }>,
-    parked: [] as ReadonlyArray<{ readonly pending: object | null }>,
+    olderTotal: 0,
+    questions: [],
+    loading: [],
+    problems: [],
   };
-  return { empty, view: empty };
+  return { empty, view: empty, failed: false, incomplete: false, skeleton: false };
 });
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
@@ -1864,7 +1864,7 @@ describe("sidebar thread card layout", () => {
   });
 });
 
-describe("sidebar waiting filter", () => {
+describe("sidebar decisions", () => {
   const listProject = project("active");
   const shell = (id: string, overrides: Parameters<typeof makeThreadFixture>[0] = {}) =>
     makeThreadFixture({
@@ -1876,21 +1876,9 @@ describe("sidebar waiting filter", () => {
     });
   const keyOf = (thread: EnvironmentThreadShell) =>
     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-  const approval = shell("approval", { hasPendingApprovals: true });
   const decided = shell("decided", {
     settledOverride: "settled",
     settledAt: "2026-01-01T00:00:00.000Z",
-  });
-  const limited = shell("limited", {
-    runtime: {
-      status: "failed",
-      activeRunId: null,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      providerName: "Codex",
-      lastError: "Plan limit reached",
-      lastErrorClass: "usage_limit",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    },
   });
   const ready = shell("ready");
 
@@ -1930,53 +1918,6 @@ describe("sidebar waiting filter", () => {
       <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
     </SidebarProvider>
   );
-  const rowKeys = (container: HTMLElement) =>
-    [...container.querySelectorAll<HTMLElement>("[data-thread-item]")]
-      .map((row) => row.dataset.threadItem)
-      .toSorted();
-  const settledShelf = (container: HTMLElement) =>
-    container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]')!;
-  async function setSettledShelf(container: HTMLElement, expanded: boolean) {
-    const shelf = settledShelf(container);
-    if ((shelf.getAttribute("aria-expanded") === "true") !== expanded) {
-      await act(() => shelf.click());
-    }
-  }
-
-  it("counts approval and decision rows, not limited ones, and filters the list to them in place", async () => {
-    using _stack = setup([approval, decided, limited, ready], new Set([keyOf(decided)]));
-    await using screen = await render(ui());
-    await setSettledShelf(screen.container, true);
-    const allKeys = [approval, decided, limited, ready].map(keyOf).toSorted();
-    await vi.waitFor(() => expect(rowKeys(screen.container)).toEqual(allKeys));
-
-    const waiting = screen.getByRole("button", { name: "2 waiting", exact: true });
-    await expect.element(waiting).toHaveAttribute("aria-pressed", "false");
-    await userEvent.click(waiting);
-
-    await expect.element(waiting).toHaveAttribute("aria-pressed", "true");
-    expect(rowKeys(screen.container)).toEqual([approval, decided].map(keyOf).toSorted());
-    const decidedRow = screen.container.querySelector<HTMLElement>(
-      `[data-thread-item="${keyOf(decided)}"]`,
-    )!;
-    expect(decidedRow.textContent).toContain("Decision");
-    expect(
-      settledShelf(screen.container).compareDocumentPosition(decidedRow) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    await userEvent.click(waiting);
-    expect(rowKeys(screen.container)).toEqual(allKeys);
-
-    // A collapsed Settled shelf still shows its waiting rows while the filter is on.
-    await setSettledShelf(screen.container, false);
-    expect(rowKeys(screen.container)).toEqual([approval, limited, ready].map(keyOf).toSorted());
-    await userEvent.click(waiting);
-    expect(rowKeys(screen.container)).toEqual([approval, decided].map(keyOf).toSorted());
-    await userEvent.click(waiting);
-    expect(rowKeys(screen.container)).toEqual([approval, limited, ready].map(keyOf).toSorted());
-  });
-
   it("says a decision is waiting on an active thread's card", async () => {
     const asking = shell("asking");
     using _stack = setup([asking, ready], new Set([keyOf(asking)]));
@@ -1998,27 +1939,6 @@ describe("sidebar waiting filter", () => {
     await using screen = await render(ui());
 
     await expect.element(screen.getByTestId("hidden-decision-count")).toHaveTextContent("2");
-  });
-
-  it("keeps the control while the filter is on and nothing waits, and hides it once off", async () => {
-    using _stack = setup([approval, ready], new Set());
-    await using screen = await render(ui());
-    const waiting = screen.getByRole("button", { name: "1 waiting", exact: true });
-    await userEvent.click(waiting);
-    expect(rowKeys(screen.container)).toEqual([keyOf(approval)]);
-
-    vi.mocked(useQuietThreadShells).mockReturnValue([shell("approval"), ready]);
-    await screen.rerender(ui());
-
-    expect(rowKeys(screen.container)).toEqual([]);
-    await expect.element(screen.getByText("Nothing needs you")).toBeVisible();
-    const empty = screen.getByRole("button", { name: "0 waiting", exact: true });
-    await expect.element(empty).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(empty);
-
-    expect(screen.getByRole("button", { name: /^\d+ waiting$/ }).elements()).toHaveLength(0);
-    expect(screen.container.textContent).not.toContain("Nothing needs you");
-    expect(rowKeys(screen.container)).toEqual([keyOf(approval), keyOf(ready)].toSorted());
   });
 });
 
@@ -2605,87 +2525,6 @@ describe("sidebar coordinator", () => {
     expect(row(screen.container, driver)).not.toBeNull();
   });
 
-  it.each([
-    { name: "a thread the coordinator runs", chief: audit.id, folded: "above", open: "in its row" },
-    {
-      name: "the coordinator itself",
-      chief: COORDINATOR,
-      folded: "under the coordinator",
-      open: "under the coordinator",
-    },
-  ])("shows Chief's counts once when Chief is $name", async ({ chief, folded, open }) => {
-    const driver = { ...audit, source: { ...audit.source, overseenByThreadId: COORDINATOR } };
-    const { stack } = setup([driver, plain]);
-    using _stack = stack;
-    stack.defer(() => localStorage.removeItem("t3code:sidebar:coordinated-threads-expanded"));
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([[environmentId, { settings: { chiefThreadId: chief } }]]) as never,
-    );
-    stack.defer(() => void vi.mocked(useServerConfigs).mockRestore());
-    inbox.view = { ...inbox.empty, needsYou: 3 };
-    stack.defer(() => {
-      inbox.view = inbox.empty;
-    });
-    await using screen = await render(ui());
-    const label = screen.getByRole("button", { name: "Needs you 3", exact: true });
-    const isBefore = (first: Element, second: Element) =>
-      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    const place = () => {
-      const node = label.element();
-      const driverRow = row(screen.container, driver);
-      if (driverRow?.contains(node)) return "in its row";
-      if (isBefore(node, coordinatorRow(screen.container)!)) return "above";
-      return isBefore(node, driverRow ?? row(screen.container, plain)!)
-        ? "under the coordinator"
-        : "elsewhere";
-    };
-
-    await expect.element(label).toBeVisible();
-    expect(label.elements()).toHaveLength(1);
-    expect(place()).toBe(folded);
-
-    await userEvent.click(screen.getByRole("button", { name: /^Threads run by .*: 1$/ }));
-    await vi.waitFor(() => expect(row(screen.container, driver)).not.toBeNull());
-    await expect.element(label).toBeVisible();
-    expect(label.elements()).toHaveLength(1);
-    expect(place()).toBe(open);
-  });
-
-  it("shows Chief's counts once on its waiting row in a workspace with project folders", async () => {
-    const asking = { ...plain, hasPendingUserInput: true };
-    const { stack } = setup([coordinatorShell, asking], { folders: true });
-    using _stack = stack;
-    appAtomRegistry.set(coordinatorTest.serverSettings, {
-      ...DEFAULT_SERVER_SETTINGS,
-      sidebarProfiles: [
-        {
-          id: "personal",
-          name: "Personal",
-          icon: "house",
-          iconColor: "violet",
-          theme: null,
-          environmentIds: [environmentId],
-          coordinatorEnvironmentId: environmentId,
-        },
-      ],
-    });
-    stack.defer(() => appAtomRegistry.set(coordinatorTest.serverSettings, null));
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([[environmentId, { settings: { chiefThreadId: asking.id } }]]) as never,
-    );
-    stack.defer(() => void vi.mocked(useServerConfigs).mockRestore());
-    inbox.view = { ...inbox.empty, needsYou: 3 };
-    stack.defer(() => {
-      inbox.view = inbox.empty;
-    });
-    await using screen = await render(ui());
-    await vi.waitFor(() => expect(row(screen.container, asking)).not.toBeNull());
-    const label = screen.getByRole("button", { name: "Needs you 3", exact: true });
-    await expect.element(label).toBeVisible();
-    expect(label.elements()).toHaveLength(1);
-    expect(row(screen.container, asking)!.contains(label.element())).toBe(true);
-  });
-
   it("starts a new thread, not one a coordinator runs, when the last own thread is settled", async () => {
     const driver = { ...audit, source: { ...audit.source, overseenByThreadId: COORDINATOR } };
     const { stack } = setup([driver, plain]);
@@ -2776,8 +2615,8 @@ describe("sidebar coordinator", () => {
       .toBeInTheDocument();
     const pinned = [...screen.container.querySelectorAll('[data-sidebar-row="coordinator"]')];
     expect(pinned.map((entry) => entry.getAttribute("aria-label"))).toEqual([
-      "Personal, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
-      "Work, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
+      "Personal, pinned, 2 runs, 0 need you, 1 stale",
+      "Work, pinned, 2 runs, 0 need you, 1 stale",
     ]);
     expect(row(screen.container, coordinatorShell)).toBeNull();
     expect(row(screen.container, remoteCoordinator)).toBeNull();
@@ -2820,8 +2659,8 @@ describe("sidebar coordinator", () => {
         entry.getAttribute("aria-label"),
       );
     expect(coordinatorLabels()).toEqual([
-      "Personal, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
-      "Work, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
+      "Personal, pinned, 2 runs, 0 need you, 1 stale",
+      "Work, pinned, 2 runs, 0 need you, 1 stale",
     ]);
 
     await act(() => {
@@ -2907,7 +2746,7 @@ describe("sidebar coordinator", () => {
 
     const pinned = coordinatorRow(screen.container)!;
     expect(pinned.getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
+      "Coordinator, pinned, 2 runs, 0 need you, 1 stale",
     );
     expect(
       Array.from(
@@ -3192,50 +3031,35 @@ describe("sidebar thread project name", () => {
   });
 });
 
-describe("sidebar Chief counts", () => {
-  const web = project("web");
-  const threads = [threadShell(web.id, 0), threadShell(web.id, 1)];
-  const chiefKey = scopedThreadKey(scopeThreadRef(threads[1]!.environmentId, threads[1]!.id));
-
-  const waiting = { needsYou: 3, readyCount: 2 };
-  const held = { questions: [{ pending: {} }] };
+describe("sidebar needs you", () => {
   it.each([
-    { name: "on Chief's row", chief: threads[1]!.id, onRow: true, view: waiting },
-    { name: "above the list when no Chief is set", chief: null, onRow: false, view: waiting },
+    { name: "with something ready to try", readyCount: 2, label: "Needs you 4" },
+    { name: "with nothing ready to try", readyCount: 0, label: "Needs you 4" },
+    { name: "with only older work", readyCount: 0, olderTotal: 1, label: "Needs you 4" },
     {
-      name: "above the list when Chief was deleted",
-      chief: ThreadId.make("deleted"),
-      onRow: false,
-      view: waiting,
+      name: "with a list it could not read",
+      readyCount: 0,
+      failed: true,
+      label: "Needs you 4+ Couldn't read every question",
     },
-    {
-      name: "on Chief's row while its answer can be undone",
-      chief: threads[1]!.id,
-      onRow: true,
-      view: held,
-    },
-    {
-      name: "above the list while an answer can be undone",
-      chief: null,
-      onRow: false,
-      view: held,
-    },
-  ])("shows what waits $name", async ({ chief, onRow, view }) => {
+  ])("counts questions and waiting chats in one row above the list, $name", async (view) => {
+    const web = project("web");
+    const asking = { ...threadShell(web.id, 0), hasPendingApprovals: true };
     using stack = new DisposableStack();
-    const ui = useUiStateStore.getState();
-    stack.defer(() => useUiStateStore.setState(ui, true));
-    useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
     vi.mocked(useProjects).mockReturnValue([web]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([[threads[0]!.environmentId, { settings: { chiefThreadId: chief } }]]) as never,
-    );
-    inbox.view = { ...inbox.empty, ...view };
+    vi.mocked(useQuietThreadShells).mockReturnValue([asking, threadShell(web.id, 1)]);
+    inbox.view = {
+      ...inbox.empty,
+      needsYou: 3,
+      readyCount: view.readyCount,
+      olderTotal: view.olderTotal ?? 0,
+    };
+    inbox.failed = inbox.incomplete = view.failed === true;
     stack.defer(() => {
       inbox.view = inbox.empty;
+      inbox.failed = inbox.incomplete = false;
       vi.mocked(useProjects).mockRestore();
       vi.mocked(useQuietThreadShells).mockRestore();
-      vi.mocked(useServerConfigs).mockRestore();
     });
 
     await using screen = await render(
@@ -3244,29 +3068,16 @@ describe("sidebar Chief counts", () => {
       </SidebarProvider>,
     );
 
-    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
-    const needsYou = screen.getByRole("button", {
-      name: view === held ? "Needs you, nothing waiting" : "Needs you 3",
-      exact: true,
-    });
-    const ready = screen.getByRole("button", { name: "Ready to try 2", exact: true });
+    const needsYou = screen.getByRole("link", { name: view.label, exact: true });
     await expect.element(needsYou).toBeVisible();
-    expect(needsYou.elements()).toHaveLength(1);
-    const row = screen.container.querySelector(`[data-thread-item="${chiefKey}"]`)!;
-    expect(row.contains(needsYou.element())).toBe(onRow);
-    if (view === held) {
-      expect(ready.elements()).toHaveLength(0);
-    } else {
-      await expect.element(ready).toBeVisible();
-      expect(ready.elements()).toHaveLength(1);
-      expect(row.contains(ready.element())).toBe(onRow);
-    }
-    // The line above the list comes before the first row.
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
     const first = screen.container.querySelector("[data-thread-item]")!;
-    if (!onRow) {
-      expect(needsYou.element().compareDocumentPosition(first)).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-    }
+    expect(needsYou.element().compareDocumentPosition(first)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    const readyRow = screen.getByRole("link", { name: /^Ready to try/ }).elements();
+    expect(readyRow.map((link) => link.ariaLabel)).toEqual(
+      view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
+    );
   });
 });

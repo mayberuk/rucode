@@ -55,6 +55,7 @@ const after = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(startMs + m
 const MINUTE = 60_000;
 
 const KITE = ThreadId.make("thread-kite");
+const COORDINATOR = ThreadId.make("thread-coordinator");
 const STRING = ThreadId.make("thread-string");
 const BOAT = ThreadId.make("thread-boat");
 
@@ -117,7 +118,6 @@ const ready = (
   agedOutAt: null,
   ...overrides,
 });
-const night = { source: "night", what: null, how: null } as const;
 
 const instanceId = ProviderInstanceId.make("codex");
 const createdAt = DateTime.makeUnsafe("2026-03-01T00:00:00Z");
@@ -317,11 +317,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
               : Effect.die(`unexpected records ${kind} ${status}`),
         } as unknown as CoordinatorStore["Service"]),
         Layer.succeed(CoordinatorRegistry, {
+          coordinatorThreadId: Effect.succeed(COORDINATOR),
           overseenThreadIds: Effect.sync(() => world.overseen),
           changes: Stream.fromPubSub(registryChanges),
         } satisfies Pick<
           CoordinatorRegistry["Service"],
-          "overseenThreadIds" | "changes"
+          "coordinatorThreadId" | "overseenThreadIds" | "changes"
         > as unknown as CoordinatorRegistry["Service"]),
         Layer.succeed(QuestionAnswers, {
           progress: Effect.sync(() => new Map(world.progress)),
@@ -407,107 +408,228 @@ const heldBy = (h: Harness) =>
     awaitingReady: [...awaitingReady].toSorted(),
   }));
 
-it.effect("sorts dp's record into the person's open questions, parked ones and counts", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const h = yield* harness({
-      out: yield* fs.readFileString(SAMPLE_LIST),
-      settings: { chiefThreadId: BOAT },
-    });
-    const bare = {
-      source: "question",
-      initiative: null,
-      options: [],
-      protected: false,
-      estimateUsd: null,
-      endsAt: null,
-      parkedAt: null,
-      threads: [],
-      threadCount: 1,
-      earlier: null,
-      changed: null,
-      wouldPick: null,
-      pending: null,
-      progress: null,
-    };
-    expect(yield* h.inbox.state).toEqual({
-      status: "ok",
-      asOf: START,
-      chiefThreadId: BOAT,
-      questions: [
-        {
-          ...bare,
-          id: "a1a1a1a1a1a1-1",
-          question: "Which colour should the sample kite be?",
-          options: [
-            { key: "red", label: "Red" },
-            { key: "blue", label: "Blue" },
-          ],
-          threads: [{ threadId: KITE, title: "Title of thread-kite" }],
-          threadCount: 2,
-          wouldPick: "blue",
-          raisedAt: "2026-03-09T12:00:00.123456789Z",
-          endsAt: "2026-03-10T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "b2b2b2b2b2b2-2",
-          question: "Buy the larger box of paper seeds?",
-          decision: { dir: "/srv/sample/paper-garden", id: "seed-budget" },
-          initiative: "paper-garden",
-          options: [
-            { key: "yes", label: "Buy it" },
-            { key: "no", label: "Do not buy" },
-          ],
-          protected: true,
-          estimateUsd: 12.5,
-          raisedAt: "2026-03-08T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "c3c3c3c3c3c3-3",
-          question: "Keep the lighthouse on the map?",
-          earlier: {
-            quote: "I like the lighthouse.",
-            threadId: "thread-map",
-            messageId: "message-7",
-            at: "2026-03-01T09:00:00Z",
+it.effect(
+  "lists the person's questions, those whose time ran out last, and counts the others",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const h = yield* harness({
+        out: yield* fs.readFileString(SAMPLE_LIST),
+        settings: { chiefThreadId: BOAT },
+      });
+      const bare = {
+        source: "question",
+        initiative: null,
+        options: [],
+        protected: false,
+        estimateUsd: null,
+        endsAt: null,
+        parkedAt: null,
+        threads: [],
+        threadCount: 1,
+        earlier: null,
+        changed: null,
+        wouldPick: null,
+        pending: null,
+        progress: null,
+      };
+      expect(yield* h.inbox.state).toEqual({
+        status: "ok",
+        asOf: START,
+        chiefThreadId: BOAT,
+        questions: [
+          {
+            ...bare,
+            id: "a1a1a1a1a1a1-1",
+            question: "Which colour should the sample kite be?",
+            options: [
+              { key: "red", label: "Red" },
+              { key: "blue", label: "Blue" },
+            ],
+            threads: [{ threadId: KITE, title: "Title of thread-kite" }],
+            threadCount: 2,
+            wouldPick: "blue",
+            raisedAt: "2026-03-09T12:00:00.123456789Z",
+            endsAt: "2026-03-10T12:00:00Z",
           },
-          changed: "The map now has a second page.",
-          raisedAt: "2026-03-07T12:00:00Z",
-        },
+          {
+            ...bare,
+            id: "b2b2b2b2b2b2-2",
+            decision: { dir: "/srv/sample/paper-garden", id: "seed-budget" },
+            question: "Buy the larger box of paper seeds?",
+            initiative: "Paper garden",
+            initiativeSlug: "paper-garden",
+            options: [
+              { key: "yes", label: "Buy it" },
+              { key: "no", label: "Do not buy" },
+            ],
+            final: true,
+            protected: true,
+            estimateUsd: 12.5,
+            raisedAt: "2026-03-08T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "c3c3c3c3c3c3-3",
+            question: "Keep the lighthouse on the map?",
+            earlier: {
+              quote: "I like the lighthouse.",
+              threadId: "thread-map",
+              messageId: "message-7",
+              at: "2026-03-01T09:00:00Z",
+            },
+            changed: "The map now has a second page.",
+            raisedAt: "2026-03-07T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "d4d4d4d4d4d4-4",
+            question: "Name the sample boat Pebble?",
+            pending: { label: "yes", until: "2026-03-06T12:01:00Z" },
+            raisedAt: "2026-03-06T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "080808080808-8",
+            question: "Does the toy train need a bell?",
+            threadCount: 0,
+            raisedAt: "2026-03-03T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "e5e5e5e5e5e5-5",
+            question: "Plant the imaginary hedge this week?",
+            raisedAt: "2026-03-02T12:00:00Z",
+            endsAt: "2026-03-03T12:00:00Z",
+            parkedAt: "2026-03-03T12:00:00Z",
+          },
+        ],
+        questionTotal: 6,
+        parked: [],
+        later: [],
+        notCounted: { coordinator: 1, agents: 1 },
+        ready: [],
+        olderTotal: 0,
+        lastRefusal: null,
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const stepText = (waits: string) =>
+  `Person-only step: judge the paper kite on a phone (waits: ${waits}; done when: he has said what is wrong). Can this be done?`;
+const stepAnswers = [
+  { key: "done", label: "It is done" },
+  { key: "later", label: "I will do it when the run gets there" },
+  { key: "no", label: "It will not be done" },
+];
+const plainAnswers = [
+  { key: "done", label: "I've done it", effect: "The agents carry on." },
+  { key: "no", label: "It won't be done", effect: "The agents plan without it." },
+];
+const yesNo = [{ key: "yes", label: "Yes, merge it" }];
+
+it.effect.each([
+  {
+    name: "a step that holds up a phase",
+    record: { question: stepText("phase 2"), options: stepAnswers },
+    now: { question: "Judge the paper kite on a phone", options: plainAnswers },
+  },
+  {
+    name: "a step that holds up the whole build",
+    record: { question: stepText("every phase"), options: stepAnswers },
+    now: { question: "Judge the paper kite on a phone" },
+  },
+  {
+    name: "a step after another part's merge",
+    record: { question: stepText("the merge of part two"), options: stepAnswers },
+    later: { question: "Judge the paper kite on a phone", agentNotes: true },
+  },
+  {
+    name: "a step for the end of the work",
+    record: { question: stepText("the merge, not this part"), options: stepAnswers },
+    later: {
+      question: "Judge the paper kite on a phone",
+      options: plainAnswers,
+      agentNotes: true,
+    },
+  },
+  {
+    name: "a step nothing waits for, whose time ran out",
+    record: {
+      question: stepText("nothing in this part"),
+      options: stepAnswers,
+      parkedAt: after(MINUTE),
+    },
+    later: { question: "Judge the paper kite on a phone", agentNotes: true },
+  },
+  {
+    name: "a question with Markdown in it",
+    record: { question: "Keep **both** `kite` files?", options: [{ key: "a", label: "`Both`" }] },
+    now: { question: "Keep both kite files?", options: [{ key: "a", label: "Both" }] },
+  },
+  {
+    name: "a check of work that is not built yet",
+    record: {
+      question:
+        "Live probe L2 needs a person: open the kite page (proves: it loads). What did it show?",
+    },
+    later: {
+      question: "Try it by hand: open the kite page",
+      why: "This shows whether it works: it loads.",
+      agentNotes: true,
+    },
+  },
+  {
+    name: "a permission to merge",
+    record: {
+      question: "plan.md names a merge and no grant allows one. May the run merge it?",
+      part: "tail-and-string",
+      options: yesNo,
+      initiative: "paper-kite-2026-03",
+      protected: "release-merge",
+    },
+    now: {
+      question:
+        "May the agents merge the tail-and-string part of Paper kite themselves once it is finished?",
+      why: "The plan ends with a merge, and that needs your yes.",
+      initiative: "Paper kite",
+      options: [
         {
-          ...bare,
-          id: "d4d4d4d4d4d4-4",
-          question: "Name the sample boat Pebble?",
-          pending: { label: "yes", until: "2026-03-06T12:01:00Z" },
-          raisedAt: "2026-03-06T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "080808080808-8",
-          question: "Does the toy train need a bell?",
-          threadCount: 0,
-          raisedAt: "2026-03-03T12:00:00Z",
+          ...yesNo[0],
+          effect: "They merge it as soon as it is finished.",
+          command: `dp question answer ${Q1} yes`,
         },
       ],
-      questionTotal: 5,
-      parked: [
-        {
-          ...bare,
-          id: "e5e5e5e5e5e5-5",
-          question: "Plant the imaginary hedge this week?",
-          raisedAt: "2026-03-02T12:00:00Z",
-          endsAt: "2026-03-03T12:00:00Z",
-          parkedAt: "2026-03-03T12:00:00Z",
-        },
-      ],
-      notCounted: { coordinator: 1, agents: 1 },
-      ready: [],
-      olderTotal: 0,
-      lastRefusal: null,
-    });
-  }).pipe(Effect.provide(NodeServices.layer)),
+    },
+  },
+  {
+    name: "a step that a newer dp says is not due",
+    record: { question: "Judge the kite", later: true, waitsFor: "The first build" },
+    later: { question: "Judge the kite", waitsFor: "The first build" },
+  },
+  {
+    name: "a page to look at first",
+    record: { question: "Is the kite right?", open: { url: "https://kite.test", label: "Kite" } },
+    now: { open: { url: "https://kite.test", label: "Kite" } },
+  },
+  {
+    name: "a link that is no web page",
+    record: { question: "Is the kite right?", open: { url: "file:///etc/hosts" } },
+    now: { question: "Is the kite right?" },
+  },
+])("words $name plainly and counts it only when it can be done now", ({ record, now, later }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1, record)] });
+    const state = yield* h.inbox.state;
+    yield* encodeState(state);
+    expect(state.questionTotal).toBe(now === undefined ? 0 : 1);
+    expect(state.questions).toHaveLength(now === undefined ? 0 : 1);
+    expect(state.later).toHaveLength(later === undefined ? 0 : 1);
+    const [item] = [...state.questions, ...(state.later ?? [])];
+    expect(item).toMatchObject(now ?? later);
+    expect(item?.open).toEqual(now?.open);
+    expect(item?.agentNotes).toBe(later?.agentNotes);
+  }),
 );
 
 it.effect("sends 200 of 700 open questions, the newest, and the true number", () =>
@@ -589,7 +711,14 @@ it.effect("shows a card and a question about the same decision once", () =>
       ],
       cards: [
         card("call_same", { dispatchDecision: { dir: "/srv/sample/garden/", id: "seed-budget" } }),
-        card("call_other_folder", { dispatchDecision: { dir: "/srv/other/", id: "seed-budget" } }),
+        card("call_other_folder", {
+          dispatchDecision: { dir: "/srv/other/", id: "seed-budget" },
+          why: [
+            { text: "Rain is due on Friday.", source: { kind: "repo", ref: "a", label: "a" } },
+            { text: "The tin is open.", source: { kind: "repo", ref: "b", label: "b" } },
+          ],
+          rejected: [{ option: "no", text: "Nothing speaks against painting it." }],
+        }),
         card("call_other_id", {
           dispatchDecision: { dir: decision.dir, id: "for-others" },
           createdAt: "2026-03-09T09:00:00.000Z",
@@ -627,14 +756,16 @@ it.effect("shows a card and a question about the same decision once", () =>
       question: "Paint the sample fence?",
       initiative: null,
       options: [
-        { key: "yes", label: "Paint it" },
+        { key: "yes", label: "Paint it", effect: "Rain is due on Friday." },
         { key: "no", label: "Leave it" },
       ],
+      final: true,
       protected: false,
       estimateUsd: null,
       raisedAt: "2026-03-09T10:00:00.000Z",
       endsAt: null,
       parkedAt: null,
+      askedBy: COORDINATOR,
       threads: [{ threadId: KITE, title: "Title of thread-kite" }],
       threadCount: 1,
       earlier: null,
@@ -1101,11 +1232,7 @@ it.effect("holds threads with a question for the person, and overseen ones witho
     ];
     const h = yield* harness({
       questions,
-      ready: [
-        ready(reported, START),
-        ready(aged, START, { agedOutAt: START, doneAt: START }),
-        ready(finished, START, night),
-      ],
+      ready: [ready(reported, START), ready(aged, START, { agedOutAt: START, doneAt: START })],
       overseen: [reported, aged, finished, quiet],
     });
     expect(yield* heldBy(h)).toEqual({
@@ -1189,6 +1316,23 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
       { ...ready(STRING, after(-3 * MINUTE), { agedOutAt: START }), ...older },
     ]);
   }),
+);
+
+it.effect("calls work by its initiative's title, and by its folder until there is one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const h = yield* harness({ questions: [question(Q1, { initiative: "kite-oss" })] });
+    const name = Effect.map(h.reread, (state) => state.questions[0]?.initiative);
+    expect(yield* name).toBe("Kite oss");
+
+    const folder = `${h.openFolder}/../../kite-oss`;
+    yield* fs.makeDirectory(folder);
+    yield* fs.writeFileString(
+      `${folder}/ledger.jsonl`,
+      '{"type":"initiative-created","at":"2026-03-09T11:00:00Z","slug":"kite-oss","title":"Kite as an open-source project"}\n',
+    );
+    expect(yield* name).toBe("Kite as an open-source project");
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("names a linked pull request that was never read until its state is known", () =>

@@ -93,7 +93,7 @@ and treated as no entries so it can never stop a turn from starting.
   provider's auto-compaction was rejected: on the first day the coordinator ran at a median of 246k
   context tokens and was compacted at about 367k, five times.
 - At 150k used tokens, or 60% of the model's limit, the swap is armed for the cache lapse. At
-  250k, or 85%, it is sent at once
+  180k, or 85%, it is sent at once
   ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
 - Waiting for the lapse matters because a swap sent on the next wake would first pay for a cold
   turn on the full old context, which is the cost the swap exists to avoid. A model call after

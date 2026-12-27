@@ -373,13 +373,6 @@ export const showsSettled = (
   thread: { readonly settledOverride?: string | null } | null,
 ) => item.settled && thread?.settledOverride !== "active";
 
-export const nightWord = (item: ReadyToTryItem) =>
-  item.source !== "night"
-    ? null
-    : item.failed
-      ? msg("Failed overnight")
-      : msg("Finished overnight");
-
 /** Whose clock quiet hours follow; undefined while the only server has not said its zone. */
 export const quietHoursClock = (
   serverCount: number,

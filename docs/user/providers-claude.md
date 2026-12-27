@@ -44,6 +44,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 - **Steering**: When you steer, RuCode immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, RuCode queues it for the next turn.
 - **Usage limits**: Mid-turn limit hits display the window and reset time; the thread then continues on another account in the pool that has room. With no such account, it waits: resume it yourself, or turn on **Resume after usage limits** to continue at the reset. See [Accounts](./accounts.md#when-a-thread-hits-a-usage-limit).
 - **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
+- **Threads an agent runs**: The coordinator, the threads it runs and delegated tasks start without your `claude.ai` connectors, so they use less context. Your own chats keep them. To keep connectors in those threads for one instance, add `ENABLE_CLAUDEAI_MCP_SERVERS=true` in its **Environment → Variables**.
 - **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
 
 ## Skills and MCP sign-in

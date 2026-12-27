@@ -27,7 +27,6 @@ import {
   listShowsLabels,
   liveRequest,
   needsYouLabel,
-  nightWord,
   notCountedLine,
   openReady,
   pageSections,
@@ -597,17 +596,6 @@ describe("a ready entry", () => {
     ).toBe("dp: locked");
     expect(failureDetail(new QuestionInboxError({ reason: "failed" }), words)).toBeUndefined();
     expect(failureDetail(new Error("socket closed"), words)).toBe("socket closed");
-  });
-
-  it.each([
-    [false, "Finished overnight"],
-    [true, "Failed overnight"],
-  ])("says how a night entry with failed=%s ended", (failed, word) => {
-    expect(words(nightWord(ready({ source: "night", failed }))!)).toBe(word);
-  });
-
-  it("says nothing about the night for a report", () => {
-    expect(nightWord(ready({ failed: true }))).toBeNull();
   });
 
   it.each([

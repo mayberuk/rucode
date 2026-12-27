@@ -92,14 +92,6 @@ const staleText = (count: number, resolve: MessageResolver) =>
 const pausedText = (count: number, resolve: MessageResolver) =>
   resolve(msg({ context: "coordinated runs on hold" })`${{ count }} paused`);
 
-const callsNeedYouText = (count: number, resolve: MessageResolver) =>
-  resolve(
-    msg`${plural(
-      { count },
-      { one: part`${{ count }} call needs you`, other: part`${{ count }} calls need you` },
-    )}`,
-  );
-
 export const callsNeedingYou = (feed: SettledFeed): number =>
   feed.snapshot.calls.counts.waitsForYou;
 
@@ -133,8 +125,8 @@ export function callsBadgeTooltip(count: number, resolve: MessageResolver = mSou
 export type CoordinatorRowState =
   | { readonly kind: "loading" }
   | { readonly kind: "lost"; readonly since: string }
-  | { readonly kind: "empty"; readonly calls: number | null }
-  | { readonly kind: "runs"; readonly summary: RunMarkSummary; readonly calls: number | null };
+  | { readonly kind: "empty" }
+  | { readonly kind: "runs"; readonly summary: RunMarkSummary };
 
 export function coordinatorRowLabel(
   profileName: string,
@@ -148,23 +140,15 @@ export function coordinatorRowLabel(
     case "lost":
       return resolve(msg`${{ name }}, unknown since ${{ time: state.since }}`);
     case "empty":
-      return [
-        name,
-        resolve(msg("nothing to oversee")),
-        ...((state.calls ?? 0) > 0 ? [callsNeedYouText(state.calls ?? 0, resolve)] : []),
-      ].join(", ");
+      return [name, resolve(msg("nothing to oversee"))].join(", ");
     case "runs": {
-      const { summary, calls } = state;
-      const parts = [
+      const { summary } = state;
+      return [
         name,
         runsText(summary.runs, resolve),
         needsYouText(summary.needsYou, resolve),
         staleText(summary.stale, resolve),
-      ];
-      if (calls !== null) {
-        parts.push(callsNeedYouText(calls, resolve));
-      }
-      return parts.join(", ");
+      ].join(", ");
     }
   }
 }

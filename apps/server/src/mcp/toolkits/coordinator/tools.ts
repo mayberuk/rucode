@@ -227,7 +227,12 @@ const CheckGrantTool = visibleTo(
   Tool.make("coordinator_check_grant", {
     ...shared,
     description:
-      "Ask whether an act is inside the grant the person gave you before you take it, such as a merge, a deletion or a process stop. Pass record: true when you then go ahead, so the act is on the record.",
+      "Check the person's grant before taking an action. Pass record: false to check, then true when you go ahead. " +
+      "In request, give action and its keys: merge (repository, pullRequest), open-pull-request (repository, draft), " +
+      "publish or make-public (target), answer-dispatch-decision (dir, decisionId, personOnly), " +
+      "restart-rucode (optional environmentId), start-driver (briefPath, briefApproved), stop-process (pid, kind), " +
+      "raise-spend-ceiling (currentUsd, newUsd), delete (target with kind and path), edit-files (path). " +
+      "Set personOnly to null unless Dispatch marks the decision person-only. Use the marked value when it does.",
     parameters: CheckGrantParameters,
     success: CheckGrantResult,
   }),
@@ -278,7 +283,7 @@ const StandingOrderTool = visibleTo(
   Tool.make("coordinator_standing_order", {
     ...shared,
     description:
-      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the person gave the rule, set forPerson: their orders are shown first when room runs out. To mark a rule of theirs already recorded without it, retire it and add it again. A warning in the result names any order that no longer fits. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
+      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. To replace an order, pass the new text with retire set to the old id: one call does both, and without scope the new order keeps the old one's. Use it for a rule that should hold across turns. When the person gave the rule, set forPerson: their orders are shown first when room runs out. To mark a rule of theirs already recorded without it, replace it with forPerson set. A warning in the result names any order that no longer fits. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
     parameters: StandingOrderParameters,
     success: StandingOrderResult,
   }),

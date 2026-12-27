@@ -8,7 +8,14 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { combineQuestionInboxes, olderAfterRead, undoSecondsLeft } from "./questionInboxView.ts";
+import {
+  hasListedQuestion,
+  combineQuestionInboxes,
+  olderAfterRead,
+  soonestFirst,
+  splitQuestion,
+  undoSecondsLeft,
+} from "./questionInboxView.ts";
 
 const home = EnvironmentId.make("home");
 const work = EnvironmentId.make("work");
@@ -77,7 +84,7 @@ const state = (extra: Partial<QuestionInboxState> = {}): QuestionInboxState => (
 });
 
 describe("combineQuestionInboxes", () => {
-  it("sorts a passed-on question by when it reached the user", () => {
+  it("sorts by when a question reached the user, and those out of time last", () => {
     const passedOn = question("a-1", "2026-12-26T08:00:00.000Z", {
       passedAt: "2026-12-26T11:00:00.000Z",
     });
@@ -85,14 +92,17 @@ describe("combineQuestionInboxes", () => {
       passedAt: "2026-12-26T09:00:00.000Z",
     });
     const plain = question("c-1", "2026-12-26T10:30:00.000Z");
+    const outOfTime = question("d-1", "2026-12-26T11:30:00.000Z", {
+      parkedAt: "2026-12-26T11:40:00.000Z",
+    });
     const combined = combineQuestionInboxes([
       {
         environmentId: home,
         state: state({ questions: [passedOn, raisedLater], parked: [passedOn] }),
       },
-      { environmentId: work, state: state({ questions: [plain], parked: [plain] }) },
+      { environmentId: work, state: state({ questions: [plain, outOfTime], parked: [plain] }) },
     ]);
-    expect(combined.questions.map(({ id }) => id)).toEqual(["a-1", "c-1", "b-1"]);
+    expect(combined.questions.map(({ id }) => id)).toEqual(["a-1", "c-1", "b-1", "d-1"]);
     expect(combined.parked.map(({ id }) => id)).toEqual(["a-1", "c-1"]);
   });
 
@@ -142,6 +152,8 @@ describe("combineQuestionInboxes", () => {
         { ...parkedNew, environmentId: work },
         { ...parkedOld, environmentId: home },
       ],
+      later: [],
+      laterWork: [],
       ready: [
         { ...readyNew, environmentId: work },
         { ...readyOld, environmentId: home },
@@ -192,6 +204,20 @@ describe("combineQuestionInboxes", () => {
     expect(combined.problems).toStrictEqual([]);
   });
 
+  it("lists an environment whose subscription failed as a problem, whatever it sent before", () => {
+    const asOf = "2026-12-26T08:30:00.000Z";
+    const combined = combineQuestionInboxes([
+      { environmentId: home, state: state({ asOf }), failed: true },
+      { environmentId: work, state: null, failed: true },
+    ]);
+
+    expect(combined.problems).toStrictEqual([
+      { environmentId: home, status: "failed", asOf },
+      { environmentId: work, status: "failed", asOf: null },
+    ]);
+    expect(combined.loading).toStrictEqual([]);
+  });
+
   it("counts questions past the listed ones but not those with a pending answer", () => {
     const waiting = question("a-1", "2026-12-26T08:00:00.000Z");
     const answered = question("b-1", "2026-12-26T09:00:00.000Z", {
@@ -209,7 +235,7 @@ describe("combineQuestionInboxes", () => {
     expect(combined.questions).toHaveLength(2);
   });
 
-  it("leaves done entries out of the ready count", () => {
+  it("counts no done entry, and leaves out what an older server lists as finished overnight", () => {
     const combined = combineQuestionInboxes([
       {
         environmentId: home,
@@ -217,14 +243,101 @@ describe("combineQuestionInboxes", () => {
           ready: [
             ready("open", "2026-12-26T01:00:00.000Z"),
             ready("done", "2026-12-26T02:00:00.000Z", "2026-12-26T03:00:00.000Z"),
+            { ...ready("night", "2026-12-26T04:00:00.000Z"), source: "night" },
           ],
         }),
       },
     ]);
 
-    expect(combined.readyCount).toBe(1);
-    expect(combined.ready).toHaveLength(2);
+    expect(combined).toMatchObject({ readyCount: 1 });
+    expect(combined.ready.map(({ threadId }) => threadId)).toEqual(["done", "open"]);
   });
+});
+
+it("puts first what is decided without the user within two hours, the nearest end on top", () => {
+  const at = (id: string, time: string | null) => ({
+    id,
+    ...(time === null ? {} : { fallback: { label: "Wait", at: `2026-12-26T${time}:00.000Z` } }),
+  });
+  const ordered = soonestFirst(
+    [
+      at("no end", null),
+      at("already passed", "11:00"),
+      at("in five hours", "17:00"),
+      at("in ninety minutes", "13:30"),
+      at("in ten minutes", "12:10"),
+    ],
+    Date.parse("2026-12-26T12:00:00.000Z"),
+  );
+  expect(ordered.map(({ id }) => id)).toEqual([
+    "in ten minutes",
+    "in ninety minutes",
+    "no end",
+    "already passed",
+    "in five hours",
+  ]);
+});
+
+describe("splitQuestion", () => {
+  const background = `The nightly import reads every supplier file twice. ${"It takes a while. ".repeat(8)}`;
+
+  it("reads the sentence that asks on its own and keeps every other word", () => {
+    expect(splitQuestion(`${background}Should it stop at 6? Nothing is lost.`)).toEqual({
+      headline: "Should it stop at 6?",
+      rest: `${background.trim()}\n\nNothing is lost.`,
+    });
+  });
+
+  it("takes the first line when nothing asks", () => {
+    expect(splitQuestion("Enter the store key.\nIt is in the vault.")).toEqual({
+      headline: "Enter the store key",
+      rest: "It is in the vault.",
+    });
+  });
+
+  it("keeps what follows a short question out of its headline", () => {
+    expect(splitQuestion("Clear the cache? If you do nothing, builds stop.")).toEqual({
+      headline: "Clear the cache?",
+      rest: "If you do nothing, builds stop.",
+    });
+  });
+
+  it("leaves a short question whole", () => {
+    expect(splitQuestion(" It failed twice. Try again? ")).toEqual({
+      headline: "It failed twice. Try again?",
+      rest: "",
+    });
+  });
+});
+
+it("finds a chat's listed question by its machine and thread, but not among steps for later", () => {
+  const at = "2026-12-26T10:00:00.000Z";
+  const thread = (environmentId: EnvironmentId, id: string) => ({
+    environmentId,
+    id: ThreadId.make(id),
+  });
+  const view = combineQuestionInboxes([
+    {
+      environmentId: home,
+      state: state({
+        questions: [
+          question("now", at),
+          question("card", at, {
+            source: "call",
+            askedBy: ThreadId.make("coordinator"),
+            threads: [{ threadId: ThreadId.make("driver"), title: "Driver" }],
+          }),
+        ],
+        later: [question("later", at, { threads: [{ threadId: ThreadId.make("b"), title: "B" }] })],
+      }),
+    },
+  ]);
+  expect(hasListedQuestion(view, thread(home, "thread-1"))).toBe(true);
+  expect(hasListedQuestion(view, thread(work, "thread-1"))).toBe(false);
+  expect(hasListedQuestion(view, thread(home, "b"))).toBe(false);
+  // A card is asked by the coordinator, not by the chat it is about.
+  expect(hasListedQuestion(view, thread(home, "coordinator"))).toBe(true);
+  expect(hasListedQuestion(view, thread(home, "driver"))).toBe(false);
 });
 
 it("keeps the older entries of an environment whose read failed, and replaces the others", () => {

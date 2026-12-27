@@ -6277,8 +6277,6 @@
   "ed9297004f75496f": ["Impossible de lire l’état de ", ["url"]],
   "51cdedee920b7620": ["Non comptées : ", ["coordinator"], " chez le coordinateur, ", ["agents"], " entre agents."],
   "511dafcc2fd4b29f": "Pas nécessaire",
-  "583e876dadac0e4c": "Échec pendant la nuit",
-  "8e5783b5442b31e0": "Terminé pendant la nuit",
   "f5e7433b460e2114": "Projet non ajouté",
   "3b89afbe41e33667": "Chemin du dossier",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
