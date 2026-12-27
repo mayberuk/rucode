@@ -26,6 +26,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
+  AccountKey,
+  type ConfirmedLimit,
   ChatAttachmentId,
   type ChatAttachment,
   ChatFileAttachment,
@@ -84,6 +86,9 @@ import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as TestClock from "effect/testing/TestClock";
 
+import type { ClaudeScopedLimitNames } from "../../provider/claudeUsageLimits.ts";
+import { UsageLedgerUnavailableError } from "../../usage/ledger/UsageLedgerStore.ts";
+import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
@@ -203,6 +208,10 @@ const wakeTurnInit = F.init();
 const wakeResult = F.result({ result: WAKE_ASSISTANT_TEXT, origin: { kind: "task-notification" } });
 
 interface ClaudeHarnessOptions {
+  readonly accountKey?: AccountKey;
+  readonly poolMemory?: ProviderAdapter.ProviderAdapterOpenSessionInput["poolMemory"];
+  readonly onUsageLimits?: ClaudeAdapter.ClaudeAdapterOptions["onUsageLimits"];
+  readonly scopedLimitNames?: ClaudeAdapter.ClaudeAdapterOptions["scopedLimitNames"];
   readonly settings?: ClaudeSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
@@ -298,6 +307,8 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     random,
     idAllocator,
     queryRunner,
+    ...(options.onUsageLimits && { onUsageLimits: options.onUsageLimits }),
+    ...(options.scopedLimitNames && { scopedLimitNames: options.scopedLimitNames }),
     ...(options.taskProcesses === undefined ? {} : { taskProcesses: options.taskProcesses }),
     resolveSettings: options.resolveSettings ?? NOOP_RESOLVE_SETTINGS,
     ...(options.modelCatalog === undefined ? {} : { modelCatalog: options.modelCatalog }),
@@ -323,14 +334,25 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     ...options.runtimePolicy,
   });
 
-  const harness = yield* AdapterHarness.open(adapter, {
-    threadId,
-    providerSessionId: ProviderSessionId.make("provider-session-claude-test"),
-    modelSelection: baseModelSelection,
-    runtimePolicy: baseRuntimePolicy,
-    promptSuggestions: options.promptSuggestions ?? Effect.succeed(false),
-    backgroundCompaction: Effect.succeed(options.backgroundCompaction === true),
-  });
+  const harness = yield* AdapterHarness.open(
+    {
+      ...adapter,
+      openSession: (input) =>
+        adapter.openSession({
+          ...input,
+          ...(options.accountKey && { accountKey: options.accountKey }),
+          ...(options.poolMemory && { poolMemory: options.poolMemory }),
+        }),
+    },
+    {
+      threadId,
+      providerSessionId: ProviderSessionId.make("provider-session-claude-test"),
+      modelSelection: baseModelSelection,
+      runtimePolicy: baseRuntimePolicy,
+      promptSuggestions: options.promptSuggestions ?? Effect.succeed(false),
+      backgroundCompaction: Effect.succeed(options.backgroundCompaction === true),
+    },
+  );
   const thread = yield* harness.ensureThread({
     threadId,
     title: options.title ?? "Claude test thread",
@@ -1614,6 +1636,52 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           Effect.provideService(HostProcess.HomeDirectory, home),
         );
         assert.deepInclude(fromHome.settings, { skillOverrides: { lint: "off" } });
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["file", "inline", "own"] as const)(
+    "uses the pool's project and subagent folders with %s settings",
+    (source) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped();
+        const root = NodePath.join(cwd, "personal");
+        const project = NodePath.join(root, "projects", "repo", "memory");
+        const settings = {
+          env: { KEEP: "kept", CLAUDE_CODE_REMOTE_MEMORY_DIR: "from-settings" },
+          autoMemoryDirectory: "from-settings",
+          skillOverrides: { lint: "off" as const },
+        };
+        const json = JSON.stringify(settings);
+        if (source === "file") yield* fs.writeFileString(NodePath.join(cwd, "launch.json"), json);
+        const h = yield* makeClaudeHarness({
+          settings: {
+            ...DEFAULT_CLAUDE_SETTINGS,
+            launchArgs: source === "file" ? "--settings launch.json" : `--settings '${json}'`,
+          },
+          environment: { CLAUDE_CONFIG_DIR: cwd, CLAUDE_CODE_REMOTE_MEMORY_DIR: "from-login" },
+          runtimePolicy: { cwd },
+          ...(source !== "own" && {
+            poolMemory: { projectMemoryDirectory: project, agentMemoryRoot: root },
+          }),
+        });
+        yield* h.startTurn("Continue.");
+        const options = h.claude.latestOptions()!;
+        assert.equal(
+          options.env?.CLAUDE_CODE_REMOTE_MEMORY_DIR,
+          source === "own" ? "from-login" : root,
+        );
+        assert.deepInclude(
+          options.settings,
+          source === "own"
+            ? settings
+            : {
+                autoMemoryDirectory: project,
+                env: { KEEP: "kept", CLAUDE_CODE_REMOTE_MEMORY_DIR: root },
+                skillOverrides: { lint: "off" },
+              },
+        );
+        assert.isUndefined(options.extraArgs?.settings);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -7577,6 +7645,211 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const accountKey = AccountKey.make("company");
+  const recordingLimits = (
+    records: ConfirmedLimit[],
+    unavailable = false,
+  ): ConfirmedLimits.ConfirmedLimits["Service"] => ({
+    record: (limit) =>
+      Effect.suspend(() => {
+        records.push(limit);
+        return unavailable
+          ? Effect.fail(new UsageLedgerUnavailableError({ reason: "openFailed" }))
+          : Effect.void;
+      }),
+    list: () => Effect.die("unexpected list"),
+    clear: () => Effect.die("unexpected clear"),
+  });
+
+  it.effect.each([
+    {
+      name: "paid after rejection",
+      info: { status: "rejected", overageStatus: "allowed" },
+      windowId: "five_hour",
+      modelIds: null,
+    },
+    {
+      name: "paid with a warning",
+      info: { status: "rejected", overageStatus: "allowed_warning" },
+      windowId: "five_hour",
+      modelIds: null,
+    },
+    {
+      name: "paid on Opus",
+      info: { status: "allowed", isUsingOverage: true, rateLimitType: "seven_day_opus" },
+      windowId: "seven_day_opus",
+      modelIds: ["opus"],
+    },
+    {
+      name: "paid on a named allowance",
+      info: {
+        status: "allowed_warning",
+        overageInUse: true,
+        rateLimitType: "seven_day_overage_included",
+      },
+      windowId: "seven_day_fable",
+      modelIds: ["fable"],
+    },
+    {
+      name: "rejected on Sonnet",
+      info: { status: "rejected", rateLimitType: "seven_day_sonnet" },
+      windowId: "seven_day_sonnet",
+      modelIds: ["sonnet"],
+      rejected: true,
+    },
+    {
+      name: "unnamed assistant echo after an Opus rejection",
+      info: { status: "rejected", rateLimitType: "seven_day_opus" },
+      windowId: "seven_day_opus",
+      modelIds: ["opus"],
+      rejected: true,
+      unnamedEcho: true,
+    },
+    {
+      name: "only the assistant reports rejection",
+      info: { status: "rejected", rateLimitType: "seven_day" },
+      windowId: "seven_day",
+      modelIds: null,
+      rejected: true,
+      assistantOnly: true,
+    },
+    {
+      name: "unknown scoped allowance",
+      info: { status: "allowed", overageInUse: true, rateLimitType: "seven_day_overage_included" },
+      windowId: "seven_day_overage_included",
+      modelIds: ["claude-sonnet-4-6"],
+      unprobed: true,
+    },
+    {
+      name: "unnamed rejection",
+      info: { status: "rejected", rateLimitType: undefined },
+      windowId: null,
+      modelIds: null,
+      rejected: true,
+    },
+    {
+      name: "extra usage available but unused",
+      info: { status: "allowed_warning", overageStatus: "allowed" },
+      windowId: undefined,
+    },
+    {
+      name: "ledger unavailable during a paid turn",
+      info: { status: "allowed", isUsingOverage: true, rateLimitType: "seven_day" },
+      windowId: "seven_day",
+      modelIds: null,
+      ledgerUnavailable: true,
+    },
+    {
+      name: "reset is already due",
+      info: { status: "rejected", resetsAt: 1796083200 },
+      windowId: undefined,
+      rejected: true,
+    },
+    {
+      name: "no reset reported",
+      info: { status: "rejected", resetsAt: undefined },
+      windowId: undefined,
+      rejected: true,
+    },
+  ])("confirms only the exhausted allowance before settlement: $name", (row) =>
+    Effect.gen(function* () {
+      const records: ConfirmedLimit[] = [];
+      const updates: unknown[] = [];
+      const confirmedAt = DateTime.makeUnsafe("2026-12-01T00:00:00Z");
+      yield* TestClock.setTime(confirmedAt.epochMilliseconds);
+      const slot = yield* ConfirmedLimits.ConfirmedLimitsSlot;
+      const h = yield* makeClaudeHarness({
+        accountKey,
+        ...(row.unprobed
+          ? {}
+          : {
+              scopedLimitNames: yield* Ref.make<ClaudeScopedLimitNames>({
+                overageIncluded: "Fable",
+              }),
+            }),
+        onUsageLimits: (update) =>
+          Effect.sync(() => {
+            updates.push(update);
+          }),
+      });
+      slot.current = recordingLimits(records, row.ledgerUnavailable);
+      yield* h.startTurn("Continue.");
+      const info = {
+        rateLimitType: "five_hour",
+        resetsAt: 1796169600,
+        utilization: 1,
+        ...row.info,
+      };
+      if (!row.assistantOnly) yield* h.claude.emitAndWait(F.rateLimit(info));
+      if (row.rejected) {
+        const echo = row.unnamedEcho ? { status: "rejected", resetsAt: 1796169600 } : info;
+        yield* h.claude.emitAndWait(
+          F.assistantError("rate_limit", { apiErrorParams: { rate_limit_info: echo } }),
+        );
+      }
+      assert.deepEqual(h.harness.terminals(), []);
+      if (!row.rejected) {
+        assert.deepEqual(
+          h.harness
+            .eventsOf("turn_item.updated")
+            .filter(
+              ({ turnItem }) =>
+                turnItem.type === "system_notice" &&
+                turnItem.message.includes("This turn is paused"),
+            ),
+          [],
+        );
+      }
+      const expected =
+        row.windowId === undefined
+          ? []
+          : [
+              {
+                accountKey,
+                windowId: row.windowId,
+                modelIds: row.modelIds,
+                until: DateTime.makeUnsafe("2026-12-02T00:00:00Z"),
+                confirmedAt,
+              },
+            ];
+      assert.deepStrictEqual(records, expected);
+      if (row.windowId === "five_hour") {
+        assert.deepStrictEqual(updates, [
+          {
+            checkedAt: "2026-12-01T00:00:00.000Z",
+            windows: [
+              {
+                id: "five_hour",
+                label: "Session",
+                kind: "session",
+                windowDurationMins: 300,
+                usedPercent: 100,
+                resetsAt: "2026-12-02T00:00:00.000Z",
+              },
+            ],
+          },
+        ]);
+      }
+      yield* h.claude.emitAndWait(
+        row.rejected
+          ? F.result({
+              result: "Limit reached",
+              isError: true,
+              apiErrorStatus: 429,
+              terminalReason: "api_error",
+            })
+          : F.result({ result: "Finished." }),
+      );
+      const terminal = yield* h.awaitTerminal(1);
+      assert.equal(terminal.status, row.rejected ? "failed" : "completed");
+      if (terminal.status === "failed") assert.equal(terminal.failure.class, "usage_limit");
+      assert.deepStrictEqual(records, expected);
+    }).pipe(
+      Effect.provide(layerAdapterTest),
+      Effect.provideService(ConfirmedLimits.ConfirmedLimitsSlot, { current: null }),
+    ),
+  );
+
   it.effect.each([
     {
       name: "fails a /compact the usage limit stopped",
@@ -7811,7 +8084,10 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     },
   ])("recovers wrapped & direct gateway limits: $name", (row) =>
     Effect.gen(function* () {
-      const h = yield* makeClaudeHarness();
+      const records: ConfirmedLimit[] = [];
+      const slot = yield* ConfirmedLimits.ConfirmedLimitsSlot;
+      slot.current = recordingLimits(records);
+      const h = yield* makeClaudeHarness({ accountKey });
       const now = yield* DateTime.now;
       yield* h.startTurn("Continue.");
       const resultText =
@@ -7849,6 +8125,30 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         terminal.failure.class,
         row.seconds > 0 || row.proxy ? "usage_limit" : "provider_error",
       );
+      assert.deepStrictEqual(records, [
+        ...(row.sdkResetSeconds === 60
+          ? [
+              {
+                accountKey,
+                windowId: "five_hour",
+                modelIds: null,
+                confirmedAt: now,
+                until: DateTime.add(now, { seconds: 60 }),
+              },
+            ]
+          : []),
+        ...(row.seconds > 0
+          ? [
+              {
+                accountKey,
+                windowId: null,
+                modelIds: row.proxy && row.modelScoped !== false ? ["claude-opus-5-5"] : null,
+                confirmedAt: now,
+                until: DateTime.add(now, { seconds: row.seconds }),
+              },
+            ]
+          : []),
+      ]);
       if (row.seconds > 0) {
         const modelReset = DateTime.formatIso(
           DateTime.makeUnsafe(DateTime.toEpochMillis(now) + row.seconds * 1_000),
@@ -7870,7 +8170,10 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       } else {
         assert.equal(terminal.failure.resetAt, row.proxy ? null : undefined);
       }
-    }).pipe(Effect.provide(layerAdapterTest)),
+    }).pipe(
+      Effect.provide(layerAdapterTest),
+      Effect.provideService(ConfirmedLimits.ConfirmedLimitsSlot, { current: null }),
+    ),
   );
 
   it.effect.each(["reopened", "new runtime", "no anchor", "fresh", "per-process"] as const)(
@@ -8775,15 +9078,20 @@ describe("ClaudeAdapter rollback", () => {
   it.effect.each([
     { kind: "fork with inherited head", fork: true, headMessageId: "remapped-inherited-head" },
     { kind: "ordinary thread", fork: false, headMessageId: undefined },
+    { kind: "thread using another pool", fork: false, headMessageId: undefined, pooled: true },
   ])(
     "rolls back the first run of a $kind and cleans removed auto-memory notes",
-    ({ fork, headMessageId }) =>
+    ({ fork, headMessageId, pooled }) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-rb-" });
+        const projectDir = path.join(configDir, "projects", "-repo");
+        const agentMemoryRoot = pooled ? yield* fileSystem.makeTempDirectoryScoped() : configDir;
+        const memoryDir = path.join(agentMemoryRoot, "projects", "-repo", "memory");
         let allocations = 0;
         const h = yield* makeClaudeHarness({
+          ...(pooled && { poolMemory: { agentMemoryRoot, projectMemoryDirectory: memoryDir } }),
           environment: { CLAUDE_CONFIG_DIR: configDir },
           query: {
             allocateSessionId: Effect.sync(() =>
@@ -8822,11 +9130,13 @@ describe("ClaudeAdapter rollback", () => {
         assert.equal(completed.firstRunOrdinal, 1);
 
         // Verify rollbackThread wires auto-memory undo for removed turns (core logic covered by claudeAutoMemoryRollback.test.ts).
-        const projectDir = path.join(configDir, "projects", "-repo");
-        const memoryDir = path.join(projectDir, "memory");
+        yield* fileSystem.makeDirectory(projectDir, { recursive: true });
         yield* fileSystem.makeDirectory(memoryDir, { recursive: true });
         const note = path.join(memoryDir, "secret-word.md");
         yield* fileSystem.writeFileString(note, "pineapple");
+        const other = path.join(projectDir, "memory", "other.md");
+        yield* fileSystem.makeDirectory(path.dirname(other), { recursive: true });
+        yield* fileSystem.writeFileString(other, "other");
         yield* fileSystem.writeFileString(
           path.join(projectDir, `${NATIVE_SESSION}.jsonl`),
           [
@@ -8835,8 +9145,20 @@ describe("ClaudeAdapter rollback", () => {
               : [encodeJsonString({ type: "assistant", uuid: headMessageId, parentUuid: null })]),
             encodeJsonString({
               type: "user",
-              uuid: "removed-note",
+              uuid: "other-note",
               parentUuid: headMessageId ?? null,
+              isSidechain: false,
+              toolUseResult: {
+                type: "create",
+                filePath: other,
+                content: "other",
+                originalFile: null,
+              },
+            }),
+            encodeJsonString({
+              type: "user",
+              uuid: "removed-note",
+              parentUuid: "other-note",
               isSidechain: false,
               toolUseResult: {
                 type: "create",
@@ -8858,6 +9180,7 @@ describe("ClaudeAdapter rollback", () => {
           providerThreadTurns: [h.lastProviderTurn()],
         });
         assert.isFalse(yield* fileSystem.exists(note));
+        if (pooled) assert.equal(yield* fileSystem.readFileString(other), "other");
         assert.equal(
           rolledBack.providerThread.forkedFrom?.providerThreadId,
           providerThread.forkedFrom?.providerThreadId,

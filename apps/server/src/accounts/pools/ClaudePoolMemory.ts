@@ -14,6 +14,10 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  runtimePolicyEnvironment,
+  type ProviderAdapterRuntimePolicy,
+} from "@t3tools/provider-core/server/ProviderAdapter";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -54,6 +58,8 @@ interface PrepareInput {
   readonly cwd: string;
   readonly settingsPath?: string | null | undefined;
   readonly executable: string;
+  readonly launchSettings?: ClaudeSettings;
+  readonly remoteMemoryDirectory?: string | undefined;
 }
 
 const messages = {
@@ -85,6 +91,60 @@ export class ClaudePoolMemory extends Context.Service<
     ) => Effect.Effect<PoolMemoryLaunch | null, PoolMemoryUnavailable>;
   }
 >()("t3/accounts/pools/ClaudePoolMemory") {}
+
+// Session management starts below the registry. The transcript overlay publishes its live book here.
+export class SessionPools extends Context.Reference<{
+  current: {
+    readonly environmentId: EnvironmentId;
+    readonly book: Effect.Effect<AccountPoolBook>;
+    readonly memory: ClaudePoolMemory["Service"];
+  } | null;
+}>("t3/accounts/pools/ClaudePoolMemory/SessionPools", {
+  defaultValue: () => ({ current: null }),
+}) {}
+
+export const prepareSession = Effect.fn("ClaudePoolMemory.prepareSession")(function* ({
+  instanceId,
+  poolId,
+  runtimePolicy,
+  settings,
+  remoteMemoryDirectory,
+}: {
+  readonly instanceId: ProviderInstanceId;
+  readonly poolId: AccountPoolKey | undefined;
+  readonly runtimePolicy: ProviderAdapterRuntimePolicy;
+  readonly settings: ClaudeSettings;
+  readonly remoteMemoryDirectory?: string | undefined;
+}) {
+  const pools = (yield* SessionPools).current;
+  if (!pools) {
+    if (poolId !== undefined) return yield* new PoolMemoryUnavailable({ reason: "record" });
+    return {};
+  }
+  const { environmentId, memory } = pools;
+  const book = yield* pools.book;
+  const binding = (id: ProviderInstanceId) =>
+    book.instances.find((row) => row.environmentId === environmentId && row.instanceId === id);
+  const instance = binding(instanceId);
+  const accountKey = instance?.sharesLoginOf
+    ? binding(instance.sharesLoginOf)?.accountKey
+    : instance?.accountKey;
+  const poolMemory =
+    poolId === undefined
+      ? null
+      : yield* memory.prepare({
+          book,
+          environmentId,
+          poolId,
+          instanceId,
+          cwd: runtimePolicy.cwd ?? (yield* HostProcess.WorkingDirectory),
+          executable: settings.binaryPath,
+          launchSettings: settings,
+          remoteMemoryDirectory:
+            runtimePolicyEnvironment(runtimePolicy)[remoteMemory] ?? remoteMemoryDirectory,
+        });
+  return { ...(accountKey && { accountKey }), ...(poolMemory && { poolMemory }) };
+});
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const defaultId = defaultInstanceIdForDriver(driver);
@@ -524,20 +584,22 @@ const make = Effect.gen(function* () {
           path.resolve(cwd, expandHomePath(settings.autoMemoryDirectory, user)) !==
             launch.projectMemoryDirectory) ||
         redirectsAgents(settings.env?.[remoteMemory]);
+      const launchSettings = input.launchSettings ?? running?.config;
       if (input.settingsPath) {
         const file = path.resolve(cwd, expandHomePath(input.settingsPath, user));
         if (redirects(yield* fs.readFileString(file).pipe(Effect.flatMap(decodeSettings))))
           return true;
-      } else if (running?.config.launchArgs) {
+      } else if (launchSettings?.launchArgs) {
         const settings = yield* readClaudeLaunchArgSettings({
-          settings: running.config,
+          settings: launchSettings,
           fileSystem: fs,
           path,
           cwd,
         });
         if (settings && redirects(yield* decodeLaunchSettings(settings))) return true;
       }
-      if (!running || redirectsAgents(running.env[remoteMemory])) return true;
+      if (!running || redirectsAgents(input.remoteMemoryDirectory ?? running.env[remoteMemory]))
+        return true;
       const own = yield* fs.realPath(running.home).pipe(Effect.option);
       if (!Option.contains(own, launch.agentMemoryRoot)) return true;
       const platform = yield* HostProcess.Platform;

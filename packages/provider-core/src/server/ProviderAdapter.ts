@@ -3,6 +3,8 @@ import * as NodeCrypto from "node:crypto";
 
 import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
 import {
+  type AccountKey,
+  type AccountPoolKey,
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
@@ -640,6 +642,11 @@ export const ProviderAdapterError = Schema.Union([
 export type ProviderAdapterError = typeof ProviderAdapterError.Type;
 
 export interface ProviderAdapterOpenSessionInput {
+  readonly accountKey?: AccountKey;
+  readonly poolMemory?: {
+    readonly projectMemoryDirectory: string;
+    readonly agentMemoryRoot: string;
+  };
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
@@ -1119,6 +1126,10 @@ export class ProviderAdapter extends Context.Service<
      * skips its own check, which only knows the version from the last status probe.
      */
     readonly checksVersionAtHandshake?: boolean;
+    readonly preparePoolSession?: (input: {
+      readonly poolId: AccountPoolKey | undefined;
+      readonly runtimePolicy: ProviderAdapterRuntimePolicy;
+    }) => Effect.Effect<Pick<ProviderAdapterOpenSessionInput, "accountKey" | "poolMemory">, Error>;
     /**
      * Completes once the provider instance behind this adapter is torn down (settings change,
      * disable, removal). Sessions it opened are dead from then on and must not be reused.

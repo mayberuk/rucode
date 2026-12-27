@@ -2,6 +2,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
+  type AccountPoolKey,
   CommandId,
   isOrchestrationV2WorkActive,
   ModelSelection,
@@ -379,6 +380,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
+  readonly poolId?: AccountPoolKey | undefined;
   readonly launchInstanceId: ProviderInstanceId;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
@@ -3860,10 +3862,14 @@ export const layerWithOptions = (
       const sessionLaunch = Effect.fn("ProviderSessionManager.sessionLaunch")(
         function* (input: Parameters<ProviderSessionManagerV2Shape["open"]>[0]) {
           const { instanceId } = input.modelSelection;
-          const own = { instanceId, remembered: undefined, skipped: undefined };
-          if (Option.isNone(serverSettings)) return own;
           const thread = yield* projectionStore.findThread(input.threadId);
-          if (thread?.launchInstanceId === undefined) return own;
+          const own = {
+            instanceId,
+            poolId: thread?.accountPool?.poolId,
+            remembered: undefined,
+            skipped: undefined,
+          };
+          if (thread?.launchInstanceId === undefined || Option.isNone(serverSettings)) return own;
           const settings = yield* serverSettings.value.getSettings;
           return {
             ...own,
@@ -3937,8 +3943,11 @@ export const layerWithOptions = (
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
                 existing.openedCwd !== cwd;
+              const poolChanged =
+                existing !== undefined && "poolId" in existing && existing.poolId !== launch.poolId;
               const launchChanged =
-                existing !== undefined && existing.launchInstanceId !== launch.instanceId;
+                existing !== undefined &&
+                (existing.launchInstanceId !== launch.instanceId || poolChanged);
               if (
                 existing &&
                 (workspaceChanged ||
@@ -3957,12 +3966,13 @@ export const layerWithOptions = (
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
-                if (workspaceChanged && existing !== undefined) {
+                if ((workspaceChanged || poolChanged) && existing !== undefined) {
                   return yield* new ProviderSessionOpenError({
                     instanceId: target.instanceId,
                     providerSessionId: target.providerSessionId,
-                    cause:
-                      "The session is still busy in the previous working directory. Retry when the turn finishes.",
+                    cause: poolChanged
+                      ? "The session is still busy in the previous pool. Retry when the turn finishes."
+                      : "The session is still busy in the previous working directory. Retry when the turn finishes.",
                   });
                 }
               }
@@ -4043,27 +4053,36 @@ export const layerWithOptions = (
               const runtime = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
-                  adapter.openSession({
-                    threadId: input.threadId,
-                    providerSessionId: input.providerSessionId,
-                    modelSelection: input.modelSelection,
-                    runtimePolicy: input.runtimePolicy,
-                    initialTurnAllowsPromptSuggestions:
-                      input.initialTurnAllowsPromptSuggestions === true,
-                    promptSuggestions: promptSuggestionsEnabled,
-                    backgroundCompaction: backgroundCompactionEnabled,
-                    ...(input.resumeFromSession === undefined
-                      ? {}
-                      : { resumeFromSession: input.resumeFromSession }),
-                    ...(input.initialNativeThreadId === undefined
-                      ? {}
-                      : { initialNativeThreadId: input.initialNativeThreadId }),
-                    ...(input.initialProviderItemIdentityVersion === undefined
-                      ? {}
-                      : {
-                          initialProviderItemIdentityVersion:
-                            input.initialProviderItemIdentityVersion,
-                        }),
+                  Effect.gen(function* () {
+                    const pool = yield* (
+                      adapter.preparePoolSession?.({
+                        poolId: launch.poolId,
+                        runtimePolicy: input.runtimePolicy,
+                      }) ?? Effect.undefined
+                    );
+                    return yield* adapter.openSession({
+                      ...pool,
+                      threadId: input.threadId,
+                      providerSessionId: input.providerSessionId,
+                      modelSelection: input.modelSelection,
+                      runtimePolicy: input.runtimePolicy,
+                      initialTurnAllowsPromptSuggestions:
+                        input.initialTurnAllowsPromptSuggestions === true,
+                      promptSuggestions: promptSuggestionsEnabled,
+                      backgroundCompaction: backgroundCompactionEnabled,
+                      ...(input.resumeFromSession === undefined
+                        ? {}
+                        : { resumeFromSession: input.resumeFromSession }),
+                      ...(input.initialNativeThreadId === undefined
+                        ? {}
+                        : { initialNativeThreadId: input.initialNativeThreadId }),
+                      ...(input.initialProviderItemIdentityVersion === undefined
+                        ? {}
+                        : {
+                            initialProviderItemIdentityVersion:
+                              input.initialProviderItemIdentityVersion,
+                          }),
+                    });
                   }),
                   requestIdleRelease && adapter.requiresInstallationWhileRunning
                     ? { scope: sessionScope, requestIdleRelease, closed: sessionClosed }
@@ -4118,6 +4137,7 @@ export const layerWithOptions = (
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
                 openedCwd: cwd,
+                ...(adapter.preparePoolSession && { poolId: launch.poolId }),
                 launchInstanceId: launch.instanceId,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),

@@ -28,6 +28,8 @@ import { symlinkOrJunction } from "../../provider/Drivers/CodexHomeLayout.ts";
 import { loginSettingInText } from "../../provider/launchSettings.ts";
 import * as Settings from "../../serverSettings.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
+import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
+import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
 
 export interface ClaudeTranscriptPoolOverlay {
   readonly poolKey: AccountPoolKey;
@@ -126,6 +128,26 @@ const byInstanceId = (left: Member, right: Member) =>
 
 const make = Effect.gen(function* () {
   const registry = yield* AccountRegistry.AccountRegistry;
+  const pools = yield* Effect.serviceOption(AccountPoolStore.AccountPoolStore);
+  if (Option.isSome(pools)) {
+    const snapshot = yield* Stream.runHead(registry.subscribe());
+    if (Option.isSome(snapshot)) {
+      const slot = yield* ClaudePoolMemory.SessionPools;
+      const previous = slot.current;
+      const environmentId = snapshot.value.environmentId;
+      const book = pools.value.read.pipe(Effect.map((current) => current.book));
+      const memory = yield* ClaudePoolMemory.ClaudePoolMemory;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          slot.current = { environmentId, book, memory };
+        }),
+        () =>
+          Effect.sync(() => {
+            slot.current = previous;
+          }),
+      );
+    }
+  }
   const settings = yield* Settings.ServerSettingsService;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -783,4 +805,6 @@ const make = Effect.gen(function* () {
   return ClaudeTranscriptOverlay.of({ ensure });
 });
 
-export const layer = Layer.effect(ClaudeTranscriptOverlay, make);
+export const layer = Layer.effect(ClaudeTranscriptOverlay, make).pipe(
+  Layer.provide(ClaudePoolMemory.layer),
+);

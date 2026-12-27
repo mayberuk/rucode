@@ -3,6 +3,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AccountKey,
+  type AccountPoolBook,
+  AccountPoolKey,
+  ClaudeSettings,
+  DEFAULT_KEEP,
   EnvironmentId,
   EventId,
   type ModelSelection,
@@ -32,7 +37,9 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
@@ -40,6 +47,8 @@ import { HttpServer } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { applyOrchestrationV2ProjectionEvent } from "../../../../packages/client-runtime/src/state/orchestrationV2Projection.ts";
+import * as ClaudePoolMemory from "../accounts/pools/ClaudePoolMemory.ts";
+import * as ServerConfig from "../config.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -453,10 +462,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly mcpConfigs?: Ref.Ref<
       ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
     >;
-    readonly beforeOpen?: (input: {
-      readonly providerSessionId: ProviderSessionId;
-      readonly initialProviderItemIdentityVersion?: 2;
-    }) => Effect.Effect<void>;
+    readonly beforeOpen?: (
+      input: ProviderAdapter.ProviderAdapterOpenSessionInput,
+    ) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
@@ -708,10 +716,9 @@ function layerTest(input: {
   readonly mcpConfigs?: Ref.Ref<
     ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
   >;
-  readonly beforeOpen?: (input: {
-    readonly providerSessionId: ProviderSessionId;
-    readonly initialProviderItemIdentityVersion?: 2;
-  }) => Effect.Effect<void>;
+  readonly beforeOpen?: (
+    input: ProviderAdapter.ProviderAdapterOpenSessionInput,
+  ) => Effect.Effect<void>;
   readonly failReleaseEventWrites?: boolean;
   readonly flakyReleaseWrites?: FlakyReleaseWrites;
   readonly pauseAttachWrite?: Parameters<typeof layerPausingAttachEventSink>[0];
@@ -742,6 +749,7 @@ function layerTest(input: {
   readonly retired?: Deferred.Deferred<void>;
   readonly superseded?: Deferred.Deferred<void>;
   readonly launches?: Array<readonly [ProviderInstanceId, ProviderInstanceId]>;
+  readonly preparePoolSession?: ProviderAdapter.ProviderAdapter["Service"]["preparePoolSession"];
   readonly releaseRecorded?: Deferred.Deferred<void>;
   readonly pauseReleaseStatusWrite?: {
     readonly paused: Deferred.Deferred<void>;
@@ -834,6 +842,10 @@ function layerTest(input: {
           Layer.provide(
             ProviderAdapterRegistry.layerSingle({
               ...adapter,
+              ...(input.preparePoolSession && {
+                preparePoolSession: input.preparePoolSession,
+                driver: ProviderDriverKind.make("claudeAgent"),
+              }),
               ...(input.retired && { retired: Deferred.await(input.retired) }),
               ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
             }),
@@ -1531,6 +1543,7 @@ it.effect.each([false, true])(
     }),
 );
 
+const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
 const presetInstanceId = ProviderInstanceId.make("driver");
 const presetSettings = {
   driver: ProviderDriverKind.make("claudeAgent"),
@@ -1616,6 +1629,186 @@ it.effect.each<{
       ),
     );
   }),
+);
+
+it.effect(
+  "opens with the thread pool on a company login and reopens only when the pool changes",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const binaryPath = path.join(cwd, "claude");
+      yield* fs.writeFileString(binaryPath, "CLAUDE_CODE_REMOTE_MEMORY_DIR");
+      const state = yield* Ref.make(emptyState);
+      const environmentId = EnvironmentId.make("local");
+      const stamp = { at: 0, by: environmentId };
+      const existence = { stamp, removed: false };
+      const provider = "claudeAgent";
+      const driver = ProviderDriverKind.make(provider);
+      const personal = AccountPoolKey.make("one");
+      const company = AccountPoolKey.make("two");
+      const accountKey = AccountKey.make("work");
+      const instanceId = modelSelection.instanceId;
+      const home = path.join(cwd, "personal");
+      const work = path.join(cwd, "work");
+      const members = [
+        {
+          poolId: personal,
+          owner: "personal",
+          accountKey: AccountKey.make("mine"),
+          instanceId: presetInstanceId,
+        },
+        { poolId: company, owner: "org:1", accountKey, instanceId },
+      ];
+      const book: AccountPoolBook = {
+        version: 1,
+        machineDefaults: [],
+        pools: members.map(({ poolId, owner }) => ({
+          provider,
+          id: poolId,
+          existence: { ...existence, replacedBy: null },
+          settings: { owner, stamp, keep: DEFAULT_KEEP, name: null, switchAutomatically: true },
+        })),
+        accounts: members.map(({ accountKey, owner }) => ({
+          provider,
+          key: accountKey,
+          owner,
+          existence,
+          kind: "plan" as const,
+          settings: { stamp, name: null, color: "#9a5bd8", icon: "house" as const },
+        })),
+        instances: members.map(({ instanceId, accountKey, poolId }) => ({
+          instanceId,
+          accountKey,
+          poolId,
+          environmentId,
+          sharesLoginOf: null,
+          stamp,
+        })),
+        memberships: members.map(({ accountKey, poolId }) => ({
+          poolId,
+          accountKey,
+          existence: { ...existence, crossingAcceptedAt: null },
+          settings: { backup: false, order: 0, keep: null, stamp },
+        })),
+      };
+      const settings = yield* decodeClaudeSettings({ homePath: work, binaryPath });
+      const launchSettings = { ...settings, launchArgs: "--settings carried.json" };
+      yield* fs.writeFileString(path.join(cwd, "carried.json"), "{}");
+      const serverSettingsLayer = ServerSettings.layerTest({
+        providerInstances: {
+          [instanceId]: { driver, config: settings },
+          [presetInstanceId]: {
+            driver,
+            config: { homePath: home },
+            environment: [
+              { name: "CLAUDE_CODE_PROJECT_DIR_NAME", value: "repo", sensitive: false },
+            ],
+          },
+        },
+      });
+      const memory = yield* ClaudePoolMemory.ClaudePoolMemory.pipe(
+        Effect.provide(
+          ClaudePoolMemory.layer.pipe(
+            Layer.provide(Layer.merge(serverSettingsLayer, ServerConfig.layerTest(cwd, cwd))),
+          ),
+        ),
+      );
+      const opened: unknown[] = [];
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const threadId = ThreadId.make("thread-pool");
+        const created = yield* makeThreadCreatedEvent({
+          idAllocator,
+          threadId,
+          now: yield* DateTime.now,
+        });
+        const change = Effect.fn("test.changePool")(function* (poolId: AccountPoolKey) {
+          yield* sink.write({
+            events: [
+              {
+                ...created,
+                id: yield* idAllocator.allocate.event({ threadId }),
+                type: "thread.account-mode-updated",
+                payload: { ...created.payload, accountPool: { poolId, from: "thread" } },
+              },
+            ],
+          });
+        });
+        yield* sink.write({ events: [created] });
+        yield* change(personal);
+        const input = {
+          threadId,
+          providerSessionId: idAllocator.derive.providerSession({ providerInstanceId: instanceId }),
+          modelSelection,
+          runtimePolicy: { ...runtimePolicy, cwd },
+        };
+        const slot = yield* ClaudePoolMemory.SessionPools;
+        const unavailable = yield* Effect.flip(manager.open(input));
+        assert.instanceOf(unavailable, ProviderSessionManager.ProviderSessionOpenError);
+        assert.instanceOf(unavailable.cause, ClaudePoolMemory.PoolMemoryUnavailable);
+        assert.equal(unavailable.cause.reason, "record");
+        slot.current = { environmentId, book: Effect.succeed(book), memory };
+        const first = yield* manager.open(input);
+        assert.strictEqual(yield* manager.open(input), first);
+        yield* change(company);
+        const busy = yield* manager.holdForTurnStart(
+          {
+            providerSessionId: input.providerSessionId,
+            providerThreadId: created.payload.activeProviderThreadId!,
+            runOrdinal: 1,
+          },
+          Effect.flip(manager.open(input)),
+        );
+        assert.instanceOf(busy, ProviderSessionManager.ProviderSessionOpenError);
+        assert.equal(
+          busy.cause,
+          "The session is still busy in the previous pool. Retry when the turn finishes.",
+        );
+        assert.notStrictEqual(yield* manager.open(input), first);
+        const projectMemoryDirectory = path.join(home, "projects", "repo", "memory");
+        assert.deepEqual(opened, [
+          { accountKey, poolMemory: { projectMemoryDirectory, agentMemoryRoot: home } },
+          { accountKey, poolMemory: undefined },
+        ]);
+        yield* change(personal);
+        yield* fs.rename(projectMemoryDirectory, path.join(home, "saved"));
+        yield* fs.writeFileString(projectMemoryDirectory, "occupied");
+        const error = yield* Effect.flip(manager.open(input));
+        assert.instanceOf(error, ProviderSessionManager.ProviderSessionOpenError);
+        assert.instanceOf(error.cause, ClaudePoolMemory.PoolMemoryUnavailable);
+        assert.equal(error.cause.message, "The Claude memory folder cannot be created or written.");
+        assert.lengthOf(opened, 2);
+        yield* fs.rename(projectMemoryDirectory, path.join(home, "occupied"));
+        yield* fs.rename(path.join(home, "saved"), projectMemoryDirectory);
+        yield* fs.writeFileString(path.join(cwd, "carried.json"), "invalid");
+        const malformed = yield* Effect.flip(manager.open(input));
+        assert.instanceOf(malformed, ProviderSessionManager.ProviderSessionOpenError);
+        assert.instanceOf(malformed.cause, ClaudePoolMemory.PoolMemoryUnavailable);
+        assert.equal(malformed.cause.reason, "settingsFile");
+        assert.lengthOf(opened, 2);
+        yield* fs.writeFileString(path.join(cwd, "carried.json"), "{}");
+        yield* manager.open(input);
+        assert.deepEqual(opened[2], opened[0]);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            serverSettingsLayer,
+            preparePoolSession: (input) =>
+              ClaudePoolMemory.prepareSession({ ...input, instanceId, settings: launchSettings }),
+            beforeOpen: ({ accountKey, poolMemory }) =>
+              Effect.sync(() => {
+                opened.push({ accountKey, poolMemory });
+              }),
+          }),
+        ),
+        Effect.provideService(ClaudePoolMemory.SessionPools, { current: null }),
+      );
+    }).pipe(Effect.provideService(HostProcess.Environment, {}), Effect.provide(NodeServices.layer)),
 );
 
 const NO_MAC = "00:00:00:00:00:00";

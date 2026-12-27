@@ -105,6 +105,8 @@ import type {
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
+import { claudeScopedWindowId } from "@t3tools/shared/usageLimits";
+import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
@@ -7606,6 +7608,40 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     }),
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
+        const { poolMemory, accountKey } = input;
+        const limitsSlot = yield* ConfirmedLimits.ConfirmedLimitsSlot;
+        const recordLimit = Effect.fn("ClaudeAdapter.recordLimit")(function* (
+          windowId: string | null,
+          modelIds: string[] | null,
+          reset: string | null,
+        ) {
+          const limits = limitsSlot.current;
+          if (!limits || !accountKey || !reset) return;
+          const confirmedAt = yield* DateTime.now;
+          const until = DateTime.makeUnsafe(reset);
+          if (!DateTime.isGreaterThan(until, confirmedAt)) return;
+          yield* limits
+            .record({ accountKey, windowId, modelIds, until, confirmedAt })
+            .pipe(Effect.catch(() => Effect.logWarning("Could not save Claude's usage limit.")));
+        });
+        const confirmLimit = Effect.fn("ClaudeAdapter.confirmLimit")(function* (
+          type: unknown,
+          resetAt: string | null,
+          model: string,
+        ) {
+          let windowId = typeof type === "string" ? type : null;
+          let modelIds: string[] | null = null;
+          if (windowId === "seven_day_overage_included") {
+            const name = adapterOptions.scopedLimitNames
+              ? (yield* Ref.get(adapterOptions.scopedLimitNames)).overageIncluded
+              : undefined;
+            if (name) windowId = claudeScopedWindowId(name);
+            modelIds = [name?.toLowerCase() ?? model];
+          } else if (windowId?.startsWith("seven_day_")) {
+            modelIds = [windowId.slice("seven_day_".length)];
+          }
+          yield* recordLimit(windowId, modelIds, resetAt);
+        });
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
@@ -14332,11 +14368,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   info.overageStatus === "allowed_warning" ||
                   info.isUsingOverage === true ||
                   info.overageInUse === true;
-                if (!overageAllowed) {
-                  context.latestAssistantRateLimit = {
-                    type: typeof info.rateLimitType === "string" ? info.rateLimitType : "unknown",
-                    resetAt: claudeUsageLimitResetAt(info.resetsAt),
-                  };
+                const type =
+                  typeof info.rateLimitType === "string" ? info.rateLimitType : "unknown";
+                const resetAt = claudeUsageLimitResetAt(info.resetsAt);
+                const unnamedEcho =
+                  type === "unknown" &&
+                  Array.from(context.rateLimitResetTimes.values()).includes(resetAt);
+                if (!unnamedEcho && !context.rateLimitResetTimes.get(type)) {
+                  yield* confirmLimit(
+                    info.rateLimitType,
+                    resetAt,
+                    context.input.modelSelection.model,
+                  );
+                }
+                if (!overageAllowed && !unnamedEcho) {
+                  context.latestAssistantRateLimit = { type, resetAt };
                 }
               }
               if (message.error === "authentication_failed") {
@@ -15533,12 +15579,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               limits.push([assistantLimit.type, assistantLimit.resetAt]);
             }
             if (resultResetAt != null) {
-              const scoped =
-                message.subtype === "success" &&
-                message.result.startsWith(
-                  "API Error: Request rejected (429) · All credentials for model ",
-                );
-              limits.push([scoped ? "model" : "unknown", resultResetAt]);
+              const model =
+                message.subtype === "success"
+                  ? /^API Error: Request rejected \(429\) · All credentials for model ([^\s()]+) are cooling down/.exec(
+                      message.result,
+                    )?.[1]
+                  : undefined;
+              if (model || limits.length === 0) {
+                yield* recordLimit(null, model ? [model] : null, resultResetAt);
+              }
+              limits.push([model ? "model" : "unknown", resultResetAt]);
             }
             // Keep the turn's latest reset for resumption, but don't park other
             // models behind a gateway or model-specific weekly cooldown.
@@ -16590,6 +16640,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (transcriptPath === undefined) return;
             const projectsDir = yield* claudeProjectsDir;
             const collector = createClaudeAutoMemoryRestoreCollector((filePath) => {
+              if (poolMemory) {
+                const relative = path.relative(
+                  poolMemory.projectMemoryDirectory,
+                  path.resolve(filePath),
+                );
+                return (
+                  relative !== "" &&
+                  !path.isAbsolute(relative) &&
+                  relative.split(path.sep)[0] !== ".."
+                );
+              }
               const relative = path.relative(projectsDir, path.resolve(filePath));
               const [project, folder, ...rest] = relative.split(path.sep);
               return (
@@ -17101,12 +17162,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
-          const sdkSettings = withThreadSkillSettings(
+          const threadSettings = withThreadSkillSettings(
             launchArgSettings === undefined
               ? undefined
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const memoryEnv = poolMemory && {
+            CLAUDE_CODE_REMOTE_MEMORY_DIR: poolMemory.agentMemoryRoot,
+          };
+          // Claude applies settings.env over the process environment.
+          const sdkSettings = poolMemory
+            ? {
+                ...threadSettings,
+                autoMemoryDirectory: poolMemory.projectMemoryDirectory,
+                env: { ...threadSettings?.env, ...memoryEnv },
+              }
+            : threadSettings;
           const compactDelivery = makeThreadFactsCompactDelivery();
           const sessionStart: HookCallbackMatcher = {
             matcher: "compact",
@@ -17146,6 +17218,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               {
                 ...adapterOptions.environment,
                 ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+                ...memoryEnv,
               },
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"
@@ -17453,6 +17526,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       if (reportedCwd !== null && adapterOptions.onSessionInit) {
                         yield* adapterOptions.onSessionInit(reportedCwd);
                       }
+                    }
+                  }
+                  // A wake can replay this frame after a reset credit. Only its first arrival counts.
+                  if (message.type === "rate_limit_event") {
+                    const info = message.rate_limit_info;
+                    if (info?.status === "rejected" || info?.isUsingOverage || info?.overageInUse) {
+                      const turn = yield* Ref.get(activeTurn);
+                      yield* confirmLimit(
+                        info.rateLimitType,
+                        claudeUsageLimitResetAt(info.resetsAt),
+                        (turn ?? context.lastTurn)?.input.modelSelection.model ??
+                          turnInput.modelSelection.model,
+                      );
                     }
                   }
                   yield* handleSdkMessage({ query: querySession, message });

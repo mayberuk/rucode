@@ -8,6 +8,14 @@ function fail(message, code) {
   process.exit(code);
 }
 
+const expectedMemory = process.env.T3_FAKE_CLAUDE_EXPECT_DISABLE_MEMORY;
+if (
+  expectedMemory !== undefined &&
+  process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY !== expectedMemory
+) {
+  fail("unexpected automatic memory setting", 17);
+}
+
 const permissionIndex = argv.indexOf("--permission-mode");
 if (permissionIndex === -1 || argv[permissionIndex + 1] !== "dontAsk") {
   fail("text generation must deny permission prompts", 12);
