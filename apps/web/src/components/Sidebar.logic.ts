@@ -1238,28 +1238,6 @@ export function resolveSidebarFolderDot(
   return failed ? "failed" : unread ? "unread" : working ? "working" : null;
 }
 
-export interface SidebarSectionLists<T> {
-  readonly pinned: ReadonlyArray<T>;
-  readonly active: ReadonlyArray<T>;
-  readonly working: ReadonlyArray<T>;
-  readonly snoozed: ReadonlyArray<T>;
-  readonly settled: ReadonlyArray<T>;
-}
-
-/** Narrows every section to its waiting threads in place; a thread never changes section. */
-export function filterSidebarSectionsToWaiting<T>(
-  sections: SidebarSectionLists<T>,
-  isWaiting: (thread: T) => boolean,
-): SidebarSectionLists<T> {
-  return {
-    pinned: sections.pinned.filter(isWaiting),
-    active: sections.active.filter(isWaiting),
-    working: sections.working.filter(isWaiting),
-    snoozed: sections.snoozed.filter(isWaiting),
-    settled: sections.settled.filter(isWaiting),
-  };
-}
-
 function decisionRowKey(
   parentByKey: ReadonlyMap<string, string | null>,
   decisionKey: string,

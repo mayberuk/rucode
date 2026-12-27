@@ -286,24 +286,17 @@ describe("run summaries", () => {
   });
 
   it("names every count in the row's label", () => {
-    expect(
-      coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1), calls: 2 }),
-    ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale, 2 calls need you");
-    expect(
-      coordinatorRowLabel("Personal", { kind: "runs", summary: summary(1, 0, 0, 0), calls: 1 }),
-    ).toBe("Personal, pinned, 1 run, 0 need you, 0 stale, 1 call needs you");
-  });
-
-  it("leaves the call count out of the label when no count can be vouched for", () => {
-    expect(
-      coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1), calls: null }),
-    ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale");
+    expect(coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1) })).toBe(
+      "Personal, pinned, 9 runs, 1 needs you, 1 stale",
+    );
+    expect(coordinatorRowLabel("Personal", { kind: "runs", summary: summary(1, 0, 0, 0) })).toBe(
+      "Personal, pinned, 1 run, 0 need you, 0 stale",
+    );
   });
 
   it.each([
     [{ kind: "loading" }, "Personal, pinned"],
-    [{ kind: "empty", calls: 0 }, "Personal, pinned, nothing to oversee"],
-    [{ kind: "empty", calls: 1 }, "Personal, pinned, nothing to oversee, 1 call needs you"],
+    [{ kind: "empty" }, "Personal, pinned, nothing to oversee"],
   ] as const)("labels the row for %o", (state, label) => {
     expect(coordinatorRowLabel("Personal", state)).toBe(label);
   });

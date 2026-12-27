@@ -10,6 +10,7 @@ import {
 
 const QuestionText = Schema.String.check(Schema.isMaxLength(2000));
 const AnswerLabel = Schema.String.check(Schema.isMaxLength(120));
+const Fact = Schema.String.check(Schema.isMaxLength(500));
 const CopyName = Schema.String.check(Schema.isMaxLength(60));
 const QuestionId = TrimmedNonEmptyString;
 
@@ -19,9 +20,31 @@ export const QuestionInboxItem = Schema.Struct({
   source: Schema.Literals(["question", "call"]),
   question: QuestionText,
   initiative: Schema.NullOr(Schema.String),
-  options: Schema.Array(Schema.Struct({ key: TrimmedNonEmptyString, label: AnswerLabel })).check(
-    Schema.isMaxLength(8),
+  options: Schema.Array(
+    Schema.Struct({
+      key: TrimmedNonEmptyString,
+      label: AnswerLabel,
+      /** What happens after this answer. */
+      effect: Schema.optionalKey(Fact),
+      /** Set when only the user's own terminal can record this answer. */
+      command: Schema.optionalKey(Schema.String),
+    }),
+  ).check(Schema.isMaxLength(8)),
+  why: Schema.optionalKey(Fact),
+  /** The page to look at before answering. */
+  open: Schema.optionalKey(
+    Schema.Struct({ url: Schema.String, label: Schema.optionalKey(AnswerLabel) }),
   ),
+  /** `initiative` is its name for the user; the board finds it by this. */
+  initiativeSlug: Schema.optionalKey(Schema.String),
+  /** The answer that is picked at `at`. Without one, only the user's answer closes the question. */
+  fallback: Schema.optionalKey(Schema.Struct({ label: AnswerLabel, at: IsoDateTime })),
+  /** What has to happen before a step for later can be done. */
+  waitsFor: Schema.optionalKey(Fact),
+  /** An older dispatch wrote this step for agents, so show only which work it belongs to. */
+  agentNotes: Schema.optionalKey(Schema.Boolean),
+  /** An answer is recorded at once, so it cannot be undone. */
+  final: Schema.optionalKey(Schema.Boolean),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,
@@ -32,6 +55,8 @@ export const QuestionInboxItem = Schema.Struct({
   threads: Schema.Array(Schema.Struct({ threadId: ThreadId, title: Schema.String })).check(
     Schema.isMaxLength(20),
   ),
+  /** The coordinator that put up this card; `threads` names the one the card is about. */
+  askedBy: Schema.optionalKey(ThreadId),
   /** Every thread that waits, including those past the listed ones. */
   threadCount: NonNegativeInt,
   earlier: Schema.NullOr(
@@ -81,7 +106,7 @@ export type InstalledCopy = typeof InstalledCopy.Type;
 export const ReadyToTryItem = Schema.Struct({
   threadId: ThreadId,
   threadTitle: Schema.String,
-  /** `night` is added by the server for a thread that finished in quiet hours. */
+  /** Only an older server sends `night`, for a chat that finished in quiet hours. Never shown. */
   source: Schema.Literals(["report", "night"]),
   failed: Schema.Boolean,
   what: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),
@@ -108,7 +133,10 @@ export const QuestionInboxState = Schema.Struct({
   questions: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(200)),
   /** Every open question for the user, including those past the listed ones. */
   questionTotal: NonNegativeInt,
+  /** Empty now: a question whose time ran out still takes an answer, so it stays in `questions`. */
   parked: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(50)),
+  /** Steps raised ahead of time. Nobody can do them yet, so they are never counted. */
+  later: Schema.optionalKey(Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(100))),
   notCounted: Schema.Struct({ coordinator: NonNegativeInt, agents: NonNegativeInt }),
   ready: Schema.Array(ReadyToTryItem).check(Schema.isMaxLength(100)),
   /** Ready entries that `ready` leaves out. */

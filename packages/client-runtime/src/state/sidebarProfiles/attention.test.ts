@@ -14,7 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { presentThreadShell, type PendingSubagentRequest } from "../models.ts";
 import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
 import { resolveThreadListRowStatus } from "../threadStatus.ts";
-import { resolveThreadAsk, type ThreadAsk } from "./attention.ts";
+import { resolveThreadAsk, resolveWaitingAsk, type ThreadAsk } from "./attention.ts";
 import type { SidebarThreadStatus } from "./status.ts";
 
 const environmentId = EnvironmentId.make("environment-a");
@@ -46,6 +46,13 @@ const recorded = {
   openQuestions: [question("a", "Ship it today?", "09:00"), question("b", "Which name?", "09:30")],
   openQuestionCount: 2,
 } satisfies Partial<OrchestrationV2ThreadShell>;
+
+const oldestOf = (more: number): ThreadAsk => ({
+  kind: "question",
+  text: "Ship it today?",
+  more,
+  askedAt: "2026-06-20T09:00:00.000Z",
+});
 
 const possible = {
   latestRunId: RunId.make("run-1"),
@@ -85,30 +92,42 @@ function askOf(
 describe("resolveThreadAsk", () => {
   it.each<[string, Partial<OrchestrationV2ThreadShell>, ThreadAsk | null]>([
     ["nothing on an idle thread", {}, null],
-    [
-      "the oldest recorded question and the number of others",
-      recorded,
-      { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
-    ],
+    ["the oldest recorded question and the number of others", recorded, oldestOf(1)],
     [
       "the oldest recorded question when the list is not in order",
       { ...recorded, openQuestions: recorded.openQuestions.toReversed() },
-      { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
+      oldestOf(1),
     ],
     [
       "the others the shell counts but does not list",
       { ...recorded, openQuestionCount: 6 },
-      { kind: "question", text: "Ship it today?", more: 5, askedAt: "2026-06-20T09:00:00.000Z" },
+      oldestOf(5),
     ],
     [
       "the listed others when an older server sends no count",
       { ...recorded, openQuestionCount: undefined },
-      { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
+      oldestOf(1),
     ],
     [
       "a live question card by its own time, not the words of an earlier recorded question",
       { ...recorded, pendingRuntimeRequest: request("request-1", "user_input", "10:00") },
       { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" },
+    ],
+    [
+      "a live question card in its own words",
+      {
+        ...recorded,
+        pendingRuntimeRequest: {
+          ...request("request-1", "user_input", "10:00"),
+          question: "Which scope?",
+        },
+      },
+      {
+        kind: "question",
+        text: "Which scope?",
+        more: 0,
+        askedAt: "2026-06-20T10:00:00.000Z",
+      },
     ],
     [
       "an approval by its request's time",
@@ -291,13 +310,15 @@ describe("resolveThreadAsk", () => {
       expect(askOf({ ...possible, overseenByThreadId: coordinatorId })).toBeNull();
     });
 
+    it("still gives what its own status waits for, but no guess at a question", () => {
+      const thread = (source: Partial<OrchestrationV2ThreadShell>) =>
+        presentThreadShell(environmentId, { ...v2ThreadShell, ...source }, null);
+      expect(resolveWaitingAsk(thread(overseen), "input")).toEqual(oldestOf(1));
+      expect(resolveWaitingAsk(thread(possible), "ready")).toBeNull();
+    });
+
     it("asks when the coordinator's record waits on the person", () => {
-      expect(askOf(overseen, { record: waitingOn("person") })).toEqual({
-        kind: "question",
-        text: "Ship it today?",
-        more: 1,
-        askedAt: "2026-06-20T09:00:00.000Z",
-      });
+      expect(askOf(overseen, { record: waitingOn("person") })).toEqual(oldestOf(1));
     });
 
     it("asks when the thread itself needs the person, without a record", () => {

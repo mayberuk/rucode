@@ -5,7 +5,7 @@ import * as DateTime from "effect/DateTime";
 import type { EnvironmentThreadShell } from "../models.ts";
 import { isLeftToCoordinator, isRecordedQuestion } from "../threadShell.ts";
 import { toSortableTimestamp } from "../threadSort.ts";
-import { type SidebarThreadStatus, sidebarStatusCountsAsWaiting } from "./status.ts";
+import type { SidebarThreadStatus } from "./status.ts";
 
 export interface ThreadAsk {
   readonly kind:
@@ -36,7 +36,14 @@ export interface ThreadAskInput {
 export function resolveThreadAsk(input: ThreadAskInput): ThreadAsk | null {
   const { thread, status, record } = input;
   if (isLeftToCoordinator(thread) && record?.waitingOn.value?.kind !== "person") return null;
-  if (!sidebarStatusCountsAsWaiting(status)) return possibleQuestionAsk(thread.source);
+  return resolveWaitingAsk(thread, status) ?? possibleQuestionAsk(thread.source);
+}
+
+/** What a waiting row status waits for, also on a thread left to its coordinator. */
+export function resolveWaitingAsk(
+  thread: EnvironmentThreadShell,
+  status: SidebarThreadStatus,
+): ThreadAsk | null {
   switch (status) {
     case "approval":
       return approvalAsk(thread.source);
@@ -67,7 +74,7 @@ function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell)
   if (first === undefined) {
     return {
       kind: "question",
-      text: null,
+      text: request?.question ?? null,
       more: 0,
       askedAt: request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null,
     };
@@ -81,7 +88,7 @@ function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell)
   );
   return {
     kind: "question",
-    text: oldest.summary,
+    text: oldest.text ?? oldest.summary,
     more: Math.max(questions.length, source.openQuestionCount ?? 0) - 1,
     askedAt: DateTime.formatIso(oldest.firstAskedAt),
   };

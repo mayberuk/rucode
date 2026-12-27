@@ -69,37 +69,67 @@ function reviewSection(body) {
 }
 
 const LABEL =
-  /^(?:[-*+>#\s]|\d+\.\s|\[[ x]\])*(Before|After|Phone|Data shown|Reader|Since then|Five seconds|Verdict|No visible change)\**\s*:\**(.*)$/i;
+  /^((?:[-*+>#\s]|\d+\.\s|\[[ x]\])*)(Before|After|Phone|Data shown|Reader|Serious faults|Small faults left|Since then|Five seconds|Verdict|No visible change)(?:\s*\(\d+\))?\**\s*:\**(.*)$/i;
 
-/** The first line with a label starts its answer; a repeated label is part of the answer above it. */
+/**
+ * The first line with a label starts its answer; a repeated label is part of the answer above it.
+ * A fault can open with a label's words ("2. Five seconds: ..."), so the list of faults ends only at
+ * a label written with the same marker as its own.
+ */
 function readFields(section) {
   const fields = new Map();
+  const marker = (prefix) =>
+    prefix
+      .replace(/\*\*|\[[ x]\]/gi, "")
+      .replace(/\d+/g, "1")
+      .trimEnd();
   let current;
+  let faultsMarker;
   for (const line of section.split("\n")) {
-    const match = line.match(LABEL);
-    if (match && !fields.has(match[1].toLowerCase()))
-      fields.set((current = match[1].toLowerCase()), [match[2]]);
-    else if (current) fields.get(current).push(line);
+    const [, prefix, label, answer] = line.match(LABEL) ?? [];
+    const name = label?.toLowerCase();
+    const isFault = current === "serious faults" && name && marker(prefix) !== faultsMarker;
+    if (name && !isFault && !fields.has(name)) {
+      if (name === "serious faults") faultsMarker = marker(prefix);
+      fields.set((current = name), [answer]);
+    } else if (current) fields.get(current).push(line);
   }
-  return (name, lines) => (fields.get(name.toLowerCase()) ?? []).slice(0, lines).join("\n").trim();
+  return {
+    has: (name) => fields.has(name.toLowerCase()),
+    field: (name, lines) =>
+      (fields.get(name.toLowerCase()) ?? []).slice(0, lines).join("\n").trim(),
+  };
 }
 
-/** `filesAt(commit)`: the PR's UI changes as they were at that commit, undefined if it is unknown. */
-function evaluate({ files, body, filesAt }) {
+// Nothing may follow the picture: a second fault on the same line would pass with the first one's check.
+const CHECKED_FIX =
+  /(?<!\bnot )\bfixed in\W+(?:commits?\W+)?((?:[0-9a-f]{7,40}\W+(?:and\W+)?)+)checked by\W+\w(?:(?![.;]\s).)*?\sagainst\W+\w(?:(?![.;]\s+\S).)*$/i;
+const NO_FAULT = /^\W*(none|no serious faults?)( found)?\W*$/i;
+
+/**
+ * `filesAt(commit)`: the PR's UI changes as they were at that commit, undefined if it is unknown.
+ * `contains(tip, commit)`: whether `commit` is `tip` or one of its ancestors.
+ */
+function evaluate({ files, body, head, filesAt, contains }) {
   if (files.size === 0) return { ok: true, message: "No UI file changed." };
   const wording = addedWording(files);
-  const field = readFields(reviewSection(body));
+  const { field, has } = readFields(reviewSection(body));
   const verdict = field("Verdict", 1).replace(/[*_`]/g, "");
   const wayOut = field("No visible change", 1)
     .replace(/^<why>/, "")
     .match(/\w.*/)?.[0];
-  if (wayOut && wording.length === 0 && !verdict)
+  const faults = field("Serious faults")
+    .split("\n")
+    .filter((line) => line.trim());
+  const passed = /^pass(ed)?[.!]?\s*$/i.test(verdict);
+  const reviewed = verdict || faults.length > 0;
+  if (wayOut && wording.length === 0 && !reviewed)
     return { ok: true, message: `Author says there is nothing to see: ${wayOut}` };
 
   const problems = [];
   if (wayOut)
     problems.push(
-      `"No visible change" cannot ${verdict ? "sit beside a verdict" : "cover text added to a translation file"}.`,
+      `"No visible change" cannot ${reviewed ? "sit beside a review" : "cover text added to a translation file"}.`,
     );
   for (const name of ["Before", "After", "Phone"]) {
     const value = field(name);
@@ -109,29 +139,55 @@ function evaluate({ files, body, filesAt }) {
   if (!field("Data shown")) problems.push("Data shown: which records and states the images show.");
   if (!field("Five seconds"))
     problems.push("Five seconds: the reader's own words for what the screen asks of them.");
-  if (!/^pass(ed)?[.!]?\s*$/i.test(verdict)) problems.push('Verdict: "pass" and nothing else.');
+  if (verdict && !passed) problems.push('Verdict: "pass" and nothing else, or leave it out.');
   if (/^\W*verdict\W*:/im.test(field("Verdict"))) problems.push("Verdict: give one, not several.");
 
-  const known = (name) =>
-    (field(name).match(/\b[0-9a-f]{7,40}\b/g) ?? [])
+  const known = (text) =>
+    (text.match(/\b[0-9a-f]{7,40}\b/g) ?? [])
       .map((commit) => ({ commit, files: filesAt(commit) }))
       .filter((seen) => seen.files);
   const isCurrent = (seen) => JSON.stringify([...seen.files]) === JSON.stringify([...files]);
-  const seen = known("Reader");
-  if (seen.length === 0)
+  const readings = known(field("Reader"));
+  if (readings.length === 0)
     problems.push(
       "Reader: who read it without having built it, and the full id of the pushed commit they saw.",
     );
-  else if (!seen.some(isCurrent)) {
+
+  const fixes = [];
+  // A pull request written before the faults were listed carries only a passing verdict.
+  if (has("Serious faults") || !passed) {
+    if (faults.length === 0)
+      problems.push(
+        'Serious faults: "none", or one line for each that ends with its fix and check.',
+      );
+    const isLaterFix = ({ commit }) =>
+      contains(head, commit) &&
+      (readings.length === 0 || readings.some((reading) => !contains(reading.commit, commit)));
+    for (const fault of faults.length === 1 && NO_FAULT.test(faults[0]) ? [] : faults) {
+      const withoutUrlPaths = fault.replace(/https?:\/\/\S*\//g, "");
+      const fixed = known(withoutUrlPaths.match(CHECKED_FIX)?.[1] ?? "").filter(isLaterFix);
+      fixes.push(...fixed);
+      if (fixed.length === 0)
+        problems.push(
+          `Serious faults: "${fault.trim().slice(0, 80)}" is open until its line ends "Fixed in <full id of a commit in this PR, after the reading>, checked by <who did not build it> against <picture>".`,
+        );
+    }
+  }
+
+  const seen = [...readings, ...fixes];
+  if (readings.length > 0 && !seen.some(isCurrent)) {
+    const last = seen.at(-1).commit;
     const read = new Set(seen.flatMap((review) => addedWording(review.files)));
     if (wording.some((text) => !read.has(text)))
-      problems.push(`Reader: text was added after ${seen[0].commit}. Ask a new reader.`);
+      problems.push(
+        `Reader: text was added after ${last}. List the fault it fixes with its check, or ask a new reader.`,
+      );
     else if (
       !/[a-z]{2}/i.test(field("Since then").replace(/\b[0-9a-f]{7,40}\b/g, "")) ||
-      !known("Since then").some(isCurrent)
+      !known(field("Since then")).some(isCurrent)
     )
       problems.push(
-        `Reader: UI files changed after ${seen[0].commit}. Ask a new reader, or if none of it can be seen add "Since then: <full id of the latest commit>, <why nothing visible changed>".`,
+        `Reader: UI files changed after ${last}. If that fixed a fault, list it with its check. If the layout changed, ask a new reader. If none of it can be seen, add "Since then: <full id of the latest commit>, <why nothing visible changed>".`,
       );
   }
 
@@ -241,7 +297,9 @@ function checkCommits({ body, base, head, isUpstream = isOnUpstreamMain }) {
   return evaluate({
     files: uiChanges(head),
     body,
+    head,
     filesAt: (commit) => (isKnown(commit) ? uiChanges(commit) : undefined),
+    contains: (tip, commit) => succeeds("git", "merge-base", "--is-ancestor", commit, tip),
   });
 }
 

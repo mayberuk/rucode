@@ -245,6 +245,7 @@ it.effect("keeps the person's questions through an agent's run, until the overse
       threadId,
       overseenByThreadId: coordinator,
       waitingCalls: [],
+      closedOnCards: [],
     });
     const overseen = yield* completeRun(3, "Done.", fromAgent);
     expect(overseen.overseenByThreadId).toBe(coordinator);

@@ -368,13 +368,6 @@ export const showsSettled = (
   thread: { readonly settledOverride?: string | null } | null,
 ) => item.settled && thread?.settledOverride !== "active";
 
-export const nightWord = (item: ReadyToTryItem) =>
-  item.source !== "night"
-    ? null
-    : item.failed
-      ? msg("Failed overnight")
-      : msg("Finished overnight");
-
 /** The link to offer: agents wrote it, so only a web address opens. */
 export const webLink = (link: string | null) =>
   link !== null && /^https?:\/\//i.test(link) ? link : null;

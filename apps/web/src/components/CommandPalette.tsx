@@ -66,6 +66,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  CircleCheckIcon,
   CircleHelpIcon,
   AppWindowIcon,
   ArrowLeftIcon,
@@ -136,7 +137,8 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { useQuestionInbox } from "./needsYou/useQuestionInbox";
+import { READY_HASH } from "./needsYou/readyHash";
+import { useNeedsYouCount } from "./needsYou/useNeedsYouCount";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -495,6 +497,10 @@ function CommandPaletteDialog(props: {
   );
 }
 
+function PaletteCount({ children }: { children: ReactNode }) {
+  return <span className="shrink-0 text-muted-foreground text-xs tabular-nums"> {children}</span>;
+}
+
 function OpenCommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
@@ -509,7 +515,7 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
-  const needsYouCount = useQuestionInbox().view.needsYou;
+  const { count: needsYouCount, inbox: needsYou } = useNeedsYouCount();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
@@ -1728,20 +1734,28 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:needs-you",
-    searchTerms: ["needs you", "questions", "ready to try", "decisions", "chief"],
+    searchTerms: ["needs you", "questions", "decisions", "chief"],
     title: gt`Needs you`,
-    ...(needsYouCount > 0
-      ? {
-          titleTrailingContent: (
-            <span className="shrink-0 text-warning-foreground text-xs tabular-nums">
-              {needsYouCount}
-            </span>
-          ),
-        }
-      : {}),
+    ...(needsYouCount === null
+      ? {}
+      : { titleTrailingContent: <PaletteCount>{needsYouCount}</PaletteCount> }),
     icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/needs-you" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:ready-to-try",
+    searchTerms: ["ready to try", "finished", "installed", "test"],
+    title: gt`Ready to try`,
+    ...(needsYou.view.readyCount === 0
+      ? {}
+      : { titleTrailingContent: <PaletteCount>{needsYou.view.readyCount}</PaletteCount> }),
+    icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/needs-you", hash: READY_HASH });
     },
   });
 

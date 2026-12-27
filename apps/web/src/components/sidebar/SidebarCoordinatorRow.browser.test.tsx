@@ -331,21 +331,13 @@ describe("SidebarCoordinatorRow", () => {
     expect(marks(screen)).toEqual([]);
   });
 
-  it("keeps the calls badge beside a failed turn, which an open card does not hide", async () => {
-    arrange(live(snapshot(NINE)), withOpenCard(workingShell, "failed"));
-    await using screen = await render(<SidebarCoordinatorRow />);
-
-    expect(screen.container.querySelector("[data-coordinator-status]")?.textContent).toBe("Failed");
-    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
-  });
-
-  it("pins the coordinator with a mark per run, the run count and the calls that need the person", async () => {
+  it("pins the coordinator with a mark per run and the run count", async () => {
     arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     const row = coordinatorRow(screen);
 
     expect(row.getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 1 call needs you",
+      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale",
     );
     expect(row.tabIndex).toBe(0);
     expect(row.textContent).toContain("Coordinator");
@@ -362,7 +354,6 @@ describe("SidebarCoordinatorRow", () => {
     ]);
     expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("9");
     expect(screen.container.querySelector("[data-run-overflow]")).toBeNull();
-    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
     expect(getComputedStyle(document.querySelector("ul[data-coordinator-pinned]")!).position).toBe(
       "sticky",
     );
@@ -394,27 +385,6 @@ describe("SidebarCoordinatorRow", () => {
       .toBeVisible();
   });
 
-  it("says the badge's calls need the person, and shows no badge for calls to review", async () => {
-    arrange(live(snapshot(NINE, { waitsForYou: 2, toReview: 3 })));
-    await using screen = await render(<SidebarCoordinatorRow />);
-    const badge = screen.container.querySelector<HTMLElement>("[data-calls-badge]");
-    expect(badge?.textContent).toBe("2");
-    await userEvent.hover(badge!);
-    await expect
-      .element(page.getByText("2 of the coordinator's calls need you", { exact: true }))
-      .toBeVisible();
-
-    await act(() =>
-      publish(() => {
-        state.home = homeOf(live(snapshot(NINE, { waitsForYou: 0, toReview: 3 })));
-      }),
-    );
-    expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
-    expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 0 calls need you",
-    );
-  });
-
   it("draws 16 bars and +N past 16 runs", async () => {
     const threads = Array.from({ length: 18 }, (_, index) => thread(`run-${index}`));
     arrange(live(snapshot(threads)));
@@ -424,16 +394,13 @@ describe("SidebarCoordinatorRow", () => {
     expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("18");
   });
 
-  it("reads Nothing to oversee with no marks, still counts its calls, and says so in the card", async () => {
+  it("reads Nothing to oversee with no marks and says so in the card", async () => {
     arrange(live(snapshot([], { waitsForYou: 1, toReview: 0 })));
     await using screen = await render(<SidebarCoordinatorRow />);
     const row = coordinatorRow(screen);
-    expect(row.textContent).toBe("Coordinator1");
-    expect(row.getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, nothing to oversee, 1 call needs you",
-    );
+    expect(row.textContent).toBe("Coordinator");
+    expect(row.getAttribute("aria-label")).toBe("Coordinator, pinned, nothing to oversee");
     expect(marks(screen)).toEqual([]);
-    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
 
     await openCard(screen);
     expect(card()?.textContent).toContain(
@@ -514,7 +481,7 @@ describe("SidebarCoordinatorRow", () => {
     arrange(live({ ...snapshot(NINE), profile }));
     await using screen = await render(<SidebarCoordinatorRow />);
     expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
-      "Work, pinned, 9 runs, 1 needs you, 1 stale, 1 call needs you",
+      "Work, pinned, 9 runs, 1 needs you, 1 stale",
     );
     await userEvent.click(coordinatorRow(screen));
     await vi.waitFor(() =>

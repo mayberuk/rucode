@@ -5871,8 +5871,6 @@
   "ed9297004f75496f": ["Couldn't read the state of ", ["url"]],
   "51cdedee920b7620": ["Not counted: ", ["coordinator"], " with the coordinator, ", ["agents"], " between agents."],
   "511dafcc2fd4b29f": "Not needed",
-  "583e876dadac0e4c": "Failed overnight",
-  "8e5783b5442b31e0": "Finished overnight",
   "f5e7433b460e2114": "Project not added",
   "3b89afbe41e33667": "Folder path",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

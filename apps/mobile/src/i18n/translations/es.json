@@ -6343,8 +6343,6 @@
   "ed9297004f75496f": ["No se pudo leer el estado de ", ["url"]],
   "51cdedee920b7620": ["No contadas: ", ["coordinator"], " con el coordinador, ", ["agents"], " entre agentes."],
   "511dafcc2fd4b29f": "No hace falta",
-  "583e876dadac0e4c": "Falló durante la noche",
-  "8e5783b5442b31e0": "Terminado durante la noche",
   "f5e7433b460e2114": "No se añadió el proyecto",
   "3b89afbe41e33667": "Ruta de la carpeta",
   "d9d9a3d7a0cf8739": ["Solicitud de pull #", ["number"]],

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import {
   EventId,
   type OrchestrationV2AppThread,
@@ -26,6 +26,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import type { layerRuntimeCoreDependenciesBase } from "../server.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ReadyToTry from "./ReadyToTry.ts";
 
@@ -131,7 +132,6 @@ const setup = Effect.gen(function* () {
 });
 
 const goTo = (time: string) => TestClock.setTime(Date.parse(time));
-const finish = DateTime.makeUnsafe;
 
 const report = (what: string): ReadyToTryReport => ({
   what,
@@ -148,20 +148,6 @@ const reported = (what: string, reportedAt: string, fields: object = {}) => ({
   how: "Open Settings and press Export.",
   link: "https://acme.test/export",
   installedOn: [{ place: "Build server", item: "acme", version: "1.4.0", checked: true }],
-  reportedAt,
-  doneAt: null,
-  agedOutAt: null,
-  ...fields,
-});
-
-const night = (reportedAt: string, fields: object = {}) => ({
-  threadId,
-  source: "night",
-  failed: false,
-  what: null,
-  how: null,
-  link: null,
-  installedOn: [],
   reportedAt,
   doneAt: null,
   agedOutAt: null,
@@ -291,84 +277,10 @@ it.layer(layerTest)("ReadyToTry", (it) => {
           Effect.forkChild({ startImmediately: true }),
         );
         yield* store.report(threadId, report("CSV export"));
-        yield* store.noteFinished(otherThread, finish(EVENING));
+        yield* store.report(otherThread, report("CSV import"));
         yield* store.markDone(threadId);
         yield* store.undoDone(threadId);
         expect(yield* Fiber.join(changed)).toEqual([threadId, otherThread, threadId, threadId]);
-      }),
-    );
-  });
-
-  describe("finishes in quiet hours", () => {
-    it.effect("lists a finish once, also after a restart reads it again", () =>
-      Effect.gen(function* () {
-        const { start, store } = yield* setup;
-        yield* goTo(NIGHT);
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        const restarted = yield* start;
-        yield* restarted.noteFinished(threadId, finish(NIGHT));
-        expect(yield* restarted.list).toEqual([night(NIGHT)]);
-      }),
-    );
-
-    it.effect("keeps the latest finish of a thread when an older one is read again", () =>
-      Effect.gen(function* () {
-        const { store } = yield* setup;
-        yield* goTo(MORNING);
-        yield* store.noteFinished(threadId, finish(EVENING), { failed: true });
-        expect(yield* store.list).toEqual([night(EVENING, { failed: true })]);
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        yield* store.noteFinished(threadId, finish(EVENING), { failed: true });
-        expect(yield* store.list).toEqual([night(NIGHT)]);
-      }),
-    );
-
-    it.effect("keeps a report that is not done, and a report replaces a finish", () =>
-      Effect.gen(function* () {
-        const { store } = yield* setup;
-        yield* store.report(threadId, report("CSV export"));
-        yield* goTo(NIGHT);
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        expect(yield* store.list).toEqual([reported("CSV export", EVENING)]);
-
-        yield* store.noteFinished(otherThread, finish(NIGHT));
-        yield* goTo(MORNING);
-        yield* store.report(otherThread, report("CSV import"));
-        expect(yield* store.list).toEqual([
-          reported("CSV export", EVENING),
-          reported("CSV import", MORNING, { threadId: otherThread }),
-        ]);
-      }),
-    );
-
-    it.effect("puts a finish beside a report that was done before it", () =>
-      Effect.gen(function* () {
-        const { store } = yield* setup;
-        yield* store.report(threadId, report("CSV export"));
-        yield* store.markDone(threadId);
-        yield* goTo(NIGHT);
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        expect(yield* store.list).toEqual([
-          reported("CSV export", EVENING, { doneAt: EVENING, agedOutAt: NIGHT }),
-          night(NIGHT),
-        ]);
-      }),
-    );
-
-    it.effect("does not bring back a finish whose report was marked done after it", () =>
-      Effect.gen(function* () {
-        const { start, store } = yield* setup;
-        yield* store.report(threadId, report("CSV export"));
-        yield* goTo(NIGHT);
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        yield* goTo(MORNING);
-        yield* store.markDone(threadId);
-        const restarted = yield* start;
-        yield* restarted.noteFinished(threadId, finish(NIGHT));
-        expect(yield* restarted.list).toEqual([
-          reported("CSV export", EVENING, { doneAt: MORNING }),
-        ]);
       }),
     );
   });
@@ -407,21 +319,6 @@ it.layer(layerTest)("ReadyToTry", (it) => {
           yield* store.undoDone(threadId);
           expect(yield* store.list).toEqual([reported("CSV export", EVENING)]);
         }),
-    );
-
-    it.effect("undoes a done report beside a newer finish without making both current", () =>
-      Effect.gen(function* () {
-        const { store } = yield* setup;
-        yield* store.report(threadId, report("CSV export"));
-        yield* store.markDone(threadId);
-        yield* goTo(NIGHT);
-        yield* store.noteFinished(threadId, finish(NIGHT));
-        yield* store.undoDone(threadId);
-        expect(yield* store.list).toEqual([
-          reported("CSV export", EVENING, { agedOutAt: NIGHT }),
-          night(NIGHT),
-        ]);
-      }),
     );
 
     it.effect("answers not-found for a thread without an entry", () =>
@@ -471,6 +368,23 @@ it.layer(layerTest)("ReadyToTry", (it) => {
     }),
   );
 
+  it.effect("reads a file from when chats that finished overnight were listed too", () =>
+    Effect.gen(function* () {
+      const { filePath, fs, start } = yield* setup;
+      const overnight = {
+        ...reported("", NIGHT),
+        source: "night",
+        what: null,
+        how: null,
+        link: null,
+        installedOn: [],
+      };
+      const entries = [reported("CSV export", EVENING), { ...overnight, threadId: otherThread }];
+      yield* fs.writeFileString(filePath, JSON.stringify({ version: 1, entries }));
+      expect(yield* (yield* start).list).toEqual([reported("CSV export", EVENING)]);
+    }),
+  );
+
   it.effect.each<readonly [string, string]>([
     ["is not JSON", "{ broken"],
     ["has another shape", '{"version":1,"entries":[{"threadId":"thread:export"}]}'],
@@ -513,4 +427,11 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       expect(yield* unavailable.list).toEqual([]);
     }),
   );
+});
+
+// Checked by the type check, not at run time. Without the store the reference refuses every report.
+it("is wired into the composed server", () => {
+  expectTypeOf<
+    Extract<Layer.Success<typeof layerRuntimeCoreDependenciesBase>, ReadyToTry.ReadyToTryStore>
+  >().not.toBeNever();
 });

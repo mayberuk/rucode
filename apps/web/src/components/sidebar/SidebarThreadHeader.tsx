@@ -1,4 +1,4 @@
-import { useGT, plural, part } from "gt-react";
+import { useGT } from "gt-react";
 import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
@@ -15,7 +15,6 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Toggle } from "../ui/toggle";
 import { ProfileSwitcher } from "./profiles/ProfileSwitcher";
 import type { WorkspaceArrangementState } from "./profiles/useWorkspaceArrangement";
 import { SidebarProjectGroupingMenu } from "./SidebarProjectGroupingMenu";
@@ -43,11 +42,6 @@ export interface SidebarThreadHeaderProps {
   searchResultKeys: ReadonlyArray<string>;
   searchHighlight: SearchHighlight;
   onClearSearch: () => void;
-  waitingCount: number;
-  waitingFilterOn: boolean;
-  onWaitingFilterChange: (on: boolean) => void;
-  /** The workspace switcher shows the counts instead. */
-  hideWaitingFilter?: boolean;
 }
 
 export function SidebarThreadHeader({
@@ -67,10 +61,6 @@ export function SidebarThreadHeader({
   searchResultKeys,
   searchHighlight,
   onClearSearch,
-  waitingCount,
-  waitingFilterOn,
-  onWaitingFilterChange,
-  hideWaitingFilter = false,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const newThreadLabel = newThreadShortcutLabel
@@ -108,12 +98,6 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {/* Stays while the filter is on, even at zero, so it can always be turned off. */}
-        {!hideWaitingFilter && (waitingCount > 0 || waitingFilterOn) ? (
-          <Toggle size="compact" pressed={waitingFilterOn} onPressedChange={onWaitingFilterChange}>
-            {gt`${plural({ count: waitingCount }, { one: part`${{ count: waitingCount }} waiting`, other: part`${{ count: waitingCount }} waiting` })}`}
-          </Toggle>
-        ) : null}
         {hasProjects ? projectScope : null}
         <SidebarProjectGroupingMenu />
         <SidebarHeaderIconButton

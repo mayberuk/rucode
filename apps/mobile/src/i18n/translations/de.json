@@ -6485,8 +6485,6 @@
   "ed9297004f75496f": ["Status von ", ["url"], " konnte nicht gelesen werden"],
   "51cdedee920b7620": ["Nicht mitgezählt: ", ["coordinator"], " beim Koordinator, ", ["agents"], " zwischen Agenten."],
   "511dafcc2fd4b29f": "Nicht nötig",
-  "583e876dadac0e4c": "Über Nacht fehlgeschlagen",
-  "8e5783b5442b31e0": "Über Nacht abgeschlossen",
   "f5e7433b460e2114": "Projekt nicht hinzugefügt",
   "3b89afbe41e33667": "Ordnerpfad",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

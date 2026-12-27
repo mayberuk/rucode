@@ -85,7 +85,6 @@ import {
 } from "react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, n } from "gt-react";
 import { formatJarvisDay, jarvisRowDay } from "./jarvisSidebar.logic";
-import { ChiefLabels } from "./ChiefLabels";
 import { SidebarCoordinatedMark, SidebarCoordinatedStatus } from "./SidebarCoordinatorRow";
 import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount";
 import { AsOfStamp } from "./profiles/AsOfStamp";
@@ -876,9 +875,6 @@ function ThreadAccountWaitLabel({
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
-  /** Set on Chief's row only: what its labels show, as `ChiefLabels` takes it. */
-  chiefNeedsYou?: number | null | undefined;
-  chiefReady?: number | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1186,16 +1182,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     isSelected,
   });
   const isWokeStatus = topStatus?.icon === "woke";
-  const chiefNeedsYou = props.chiefNeedsYou ?? null;
-  const chiefReady = props.chiefReady ?? 0;
-  const chiefLabels =
-    chiefNeedsYou !== null || chiefReady > 0 ? (
-      <ChiefLabels needsYou={chiefNeedsYou} readyCount={chiefReady} />
-    ) : null;
-  // Chief's counted label already says Needs you, so the row's own status gives way to it.
-  const shownTopStatus =
-    status === "action" && chiefNeedsYou !== null && chiefNeedsYou > 0 ? null : topStatus;
-
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
     activeWorktreePath: thread.worktreePath,
@@ -1818,8 +1804,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     </span>
   ) : (
     (accountWaitStatus ??
-    (shownTopStatus ? (
-      <ThreadTopStatusLabel topStatus={shownTopStatus} status={status} thread={thread} />
+    (topStatus ? (
+      <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
     ) : null))
   );
   const roleTag = props.roleLabel ? (
@@ -2078,7 +2064,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
-    const stacked = multiline || chiefLabels !== null;
     // Only a folder row shows the waiting word in this slot; an outline row shows its icon alone.
     const folderCarriesWatcher =
       watcherReplacesWaiting &&
@@ -2114,8 +2099,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          // The size hints leave no room for Chief's labels, so that one row always renders.
-          !outline && chiefLabels === null && skipOffscreenClassName,
+          !outline && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -2173,8 +2157,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
               aria-busy={isRegeneratingTitle || undefined}
               className={cn(
                 rowSurfaceClassName,
-                outline && chiefLabels === null && skipOffscreenClassName,
-                stacked
+                outline && skipOffscreenClassName,
+                multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
@@ -2191,7 +2175,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={stacked ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2272,7 +2256,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                     </span>
                   ) : (
                     (accountWaitStatus ??
-                    (shownTopStatus &&
+                    (topStatus &&
                     (inFolder || isWokeStatus || sidebarStatusCountsAsWaiting(status)) ? (
                       // Folder rows have no status line, so the status takes the time slot.
                       // Outline rows keep the room for the title and show the icon alone unless
@@ -2280,17 +2264,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                       <span
                         className={cn(
                           "inline-flex items-center gap-1 text-xs font-medium",
-                          shownTopStatus.className,
+                          topStatus.className,
                         )}
                       >
-                        <TopStatusIcon icon={shownTopStatus.icon} />
+                        <TopStatusIcon icon={topStatus.icon} />
                         {folderCarriesWatcher ? (
                           <>
-                            <span className="sr-only">{shownTopStatus.label}</span>
+                            <span className="sr-only">{topStatus.label}</span>
                             {watcherTag}
                           </>
                         ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
-                          shownTopStatus.label
+                          topStatus.label
                         ) : null}
                       </span>
                     ) : (
@@ -2395,7 +2379,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? metaLine : null}
-          {chiefLabels}
         </ThreadHoverCardTrigger>
       </li>
     );
@@ -2410,8 +2393,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5",
-        chiefLabels === null && "[content-visibility:auto]",
+        "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
@@ -2598,11 +2580,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           )}
           {metaLine}
         </div>
-        {chiefLabels === null ? null : (
-          <div className="relative z-10 px-(--sidebar-row-content-inset) pb-(--sidebar-content-inset)">
-            {chiefLabels}
-          </div>
-        )}
       </ThreadHoverCardTrigger>
     </li>
   );

@@ -1,4 +1,4 @@
-import { CommandId, type ThreadId } from "@t3tools/contracts";
+import { CommandId, type OrchestrationV2AppThread, type ThreadId } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
-import { callQuestion } from "../orchestration-v2/needsYouQuestions.ts";
+import { callQuestion, detectRunAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Calls from "./CoordinatorCalls.ts";
@@ -28,6 +28,42 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const scope = yield* Effect.scope;
   const pending = yield* Queue.unbounded<ThreadId>();
+
+  /**
+   * A card words its question anew, so the run that asked both is all that ties them together. A
+   * run that asked more than one question leaves open which of them its card was about.
+   */
+  const closedOnCards = Effect.fn("ThreadCoordination.closedOnCards")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, writtenInRunId }) =>
+      runId === undefined ? [] : [{ key, runId, writtenIn: writtenInRunId ?? runId }],
+    );
+    return yield* Effect.filter(
+      asked,
+      Effect.fnUntraced(function* ({ key, writtenIn }) {
+        const { runs, turnItems } = yield* projections.getThreadRecords(
+          thread.id,
+          ["runs", "turnItems"],
+          { runIds: [writtenIn], turnItemRunId: writtenIn, turnItemTypes: ["assistant_message"] },
+        );
+        const { questions } = detectRunAsks(turnItems);
+        const run = runs[0];
+        if (!run?.startedAt || !run.completedAt) return false;
+        if (questions.length !== 1 || questions[0]?.key !== key) return false;
+        const startedAt = run.startedAt.epochMilliseconds;
+        const cards = (yield* calls.list({
+          before: DateTime.formatIso(run.completedAt),
+          limit: WAITING_CALLS_MAX,
+        })).filter(
+          (call) =>
+            Date.parse(call.createdAt) >= startedAt &&
+            [call.status, call.previousStatus].includes("waits-for-you"),
+        );
+        return cards.length > 0 && cards.every(({ status }) => status !== "waits-for-you");
+      }),
+    );
+  });
 
   const sync = Effect.fn("ThreadCoordination.sync")(function* (threadId: ThreadId) {
     const thread = yield* projections.findThread(threadId);
@@ -60,6 +96,7 @@ const make = Effect.gen(function* () {
       waitingCalls: waiting.map((call) =>
         callQuestion({ ...call, createdAt: DateTime.makeUnsafe(call.createdAt) }),
       ),
+      closedOnCards: isCoordinator ? yield* closedOnCards(thread) : [],
     });
   });
 
