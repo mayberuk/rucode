@@ -16,7 +16,6 @@ import { Kbd } from "~/components/ui/kbd";
 import { toastManager } from "~/components/ui/toast";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
@@ -236,9 +235,9 @@ export function QuestionDetail(props: {
     question.waitsFor !== undefined
       ? gt`Nothing to do yet. This comes after ${{ step: question.waitsFor }}.`
       : fallback && Date.parse(fallback.at) > now
-        ? gt`If you don't answer, “${{ answer: fallback.label }}” is picked at ${{
+        ? gt`If you don't answer, “${{ answer: fallback.label }}” is picked (${{
             time: formatUpcomingTimestamp(fallback.at, timestampFormat, now, undefined, m),
-          }}.`
+          }}).`
         : later
           ? gt`Nothing to do yet. This comes after the build.`
           : gt`Nothing is decided until you answer.`;
@@ -342,18 +341,15 @@ export function QuestionDetail(props: {
       {closing.length > 0 ? (
         <p className="px-3 text-muted-foreground text-xs wrap-anywhere">{closing.join(" ")}</p>
       ) : null}
-      <div
-        className={cn(
-          "flex items-center gap-x-4 px-3 text-muted-foreground text-xs pointer-coarse:-mt-2 pointer-coarse:gap-x-1 pointer-coarse:px-1.5",
-          answers === "folded" && "max-sm:flex-wrap",
-        )}
-      >
-        {source}
-        {props.environmentName ? (
-          <span className="min-w-0 truncate">{props.environmentName}</span>
-        ) : null}
+      <div className="flex items-center justify-between gap-x-4 px-3 text-muted-foreground text-xs max-sm:flex-wrap pointer-coarse:-mt-2 pointer-coarse:gap-x-1 pointer-coarse:px-1.5">
+        <span className="flex min-w-0 max-w-full items-center gap-x-4 pointer-coarse:gap-x-1">
+          {source}
+          {props.environmentName ? (
+            <span className="min-w-0 truncate">{props.environmentName}</span>
+          ) : null}
+        </span>
         {answer.readOnly ? null : (
-          <span className="ms-auto flex shrink-0 items-center gap-x-4 pointer-coarse:gap-x-1">
+          <span className="flex shrink-0 items-center gap-x-4 pointer-coarse:gap-x-1">
             {answers === "folded" ? (
               <InlineButton tone="muted" touchTarget="padded" onClick={answerEarly}>
                 {gt`Answer it early`}

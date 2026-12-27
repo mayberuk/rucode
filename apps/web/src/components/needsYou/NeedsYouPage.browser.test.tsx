@@ -538,9 +538,7 @@ describe("a question row", () => {
     );
     await expect.element(text("34 min left")).toBeVisible();
     await expect.element(text("Costs up to $12.00.")).toBeVisible();
-    await expect
-      .element(page.getByText(/^If you don't answer, “Wait” is picked at /))
-      .toBeVisible();
+    await expect.element(page.getByText(/^If you don't answer, “Wait” is picked \(/)).toBeVisible();
 
     await userEvent.click(button("Open one of 2 chats"));
     await userEvent.click(page.getByRole("menuitem", { name: "Review retries" }));

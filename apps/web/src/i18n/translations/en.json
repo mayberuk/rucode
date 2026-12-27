@@ -14374,7 +14374,7 @@
   "84f86ecbf4713998": ["Open chat “", ["name"], "”"],
   "722952fa6369ec4a": [["count", "plural", { "one": ["Open ", ["count"], " chat"], "other": ["Open one of ", ["count"], " chats"] }]],
   "8ebdda3fb091a670": ["Nothing to do yet. This comes after ", ["step"], "."],
-  "8f197f48b0dc4b66": ["If you don't answer, “", ["answer"], "” is picked at ", ["time"], "."],
+  "4ae56bbbcf96573b": ["If you don't answer, “", ["answer"], "” is picked (", ["time"], ")."],
   "528b7a1722cb00b0": "Nothing to do yet. This comes after the build.",
   "2948fdb44fb58127": "Nothing is decided until you answer.",
   "4361fa895cd9c614": ["What is new: ", ["change"]],

@@ -15730,7 +15730,7 @@
   "84f86ecbf4713998": ["Otwórz czat „", ["name"], "”"],
   "722952fa6369ec4a": [["count", "plural", { "one": ["Otwórz ", ["count"], " czat"], "few": ["Otwórz jeden z ", ["count"], " czatów"], "many": ["Otwórz jeden z ", ["count"], " czatów"], "other": ["Otwórz jeden z ", ["count"], " czatu"] }]],
   "8ebdda3fb091a670": ["Na razie nie ma nic do zrobienia. Następuje po: ", ["step"], "."],
-  "8f197f48b0dc4b66": ["Jeśli nie odpowiesz, zostanie wybrane „", ["answer"], "” (", ["time"], ")."],
+  "4ae56bbbcf96573b": ["Jeśli nie odpowiesz, zostanie wybrane „", ["answer"], "” (", ["time"], ")."],
   "528b7a1722cb00b0": "Na razie nie ma nic do zrobienia. To przyjdzie, gdy agenci skończą pracę.",
   "2948fdb44fb58127": "Nic nie zostanie postanowione, dopóki nie odpowiesz.",
   "4361fa895cd9c614": ["Co nowego: ", ["change"]],

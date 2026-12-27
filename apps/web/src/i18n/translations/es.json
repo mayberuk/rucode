@@ -14915,7 +14915,7 @@
   "84f86ecbf4713998": ["Abrir el chat «", ["name"], "»"],
   "722952fa6369ec4a": [["count", "plural", { "one": ["Abrir ", ["count"], " chat"], "many": ["Abrir uno de ", ["count"], " de chats"], "other": ["Abrir uno de ", ["count"], " chats"] }]],
   "8ebdda3fb091a670": ["Aún no hay nada que hacer. Viene después de: ", ["step"], "."],
-  "8f197f48b0dc4b66": ["Si no respondes, se elegirá «", ["answer"], "» (", ["time"], ")."],
+  "4ae56bbbcf96573b": ["Si no respondes, se elegirá «", ["answer"], "» (", ["time"], ")."],
   "528b7a1722cb00b0": "Aún no hay nada que hacer. Viene cuando los agentes terminen el trabajo.",
   "2948fdb44fb58127": "No se decide nada hasta que respondas.",
   "4361fa895cd9c614": ["Lo nuevo: ", ["change"]],

@@ -14640,7 +14640,7 @@
   "84f86ecbf4713998": ["Öppna chatten ”", ["name"], "”"],
   "722952fa6369ec4a": [["count", "plural", { "one": ["Öppna ", ["count"], " chatt"], "other": ["Öppna en av ", ["count"], " chattar"] }]],
   "8ebdda3fb091a670": ["Inget att göra än. Kommer efter: ", ["step"], "."],
-  "8f197f48b0dc4b66": ["Om du inte svarar väljs ”", ["answer"], "” (", ["time"], ")."],
+  "4ae56bbbcf96573b": ["Om du inte svarar väljs ”", ["answer"], "” (", ["time"], ")."],
   "528b7a1722cb00b0": "Inget att göra än. Det kommer när agenterna är klara med arbetet.",
   "2948fdb44fb58127": "Inget är bestämt förrän du svarar.",
   "4361fa895cd9c614": ["Det nya: ", ["change"]],

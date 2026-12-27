@@ -15154,7 +15154,7 @@
   "84f86ecbf4713998": ["Chat „", ["name"], "“ öffnen"],
   "722952fa6369ec4a": [["count", "plural", { "one": [["count"], " Chat öffnen"], "other": ["Einen von ", ["count"], " Chats öffnen"] }]],
   "8ebdda3fb091a670": ["Noch nichts zu tun. Das kommt nach: ", ["step"], "."],
-  "8f197f48b0dc4b66": ["Wenn du nicht antwortest, wird um ", ["time"], " „", ["answer"], "“ gewählt."],
+  "4ae56bbbcf96573b": ["Wenn du nicht antwortest, wird „", ["answer"], "“ gewählt (", ["time"], ")."],
   "528b7a1722cb00b0": "Noch nichts zu tun. Das kommt nach dem Bau.",
   "2948fdb44fb58127": "Bis du antwortest, wird nichts entschieden.",
   "4361fa895cd9c614": ["Neu ist: ", ["change"]],
