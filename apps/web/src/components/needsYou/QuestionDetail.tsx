@@ -16,6 +16,7 @@ import { Kbd } from "~/components/ui/kbd";
 import { toastManager } from "~/components/ui/toast";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
@@ -309,13 +310,7 @@ export function QuestionDetail(props: {
           role="alert"
           className="px-3 text-destructive-foreground text-sm whitespace-pre-wrap wrap-anywhere"
         >
-          {answer.mustOpenThread && thread ? (
-            <InlineButton touchTarget="padded" onClick={() => openThread(thread.threadId)}>
-              {answer.problem}
-            </InlineButton>
-          ) : (
-            answer.problem
-          )}
+          {answer.problem}
         </p>
       ) : null}
       {later ? null : (
@@ -325,7 +320,12 @@ export function QuestionDetail(props: {
             : silence}
         </p>
       )}
-      <div className="flex items-center gap-x-4 px-3 text-muted-foreground text-xs pointer-coarse:-mt-2 pointer-coarse:gap-x-1 pointer-coarse:px-1.5">
+      <div
+        className={cn(
+          "flex items-center gap-x-4 px-3 text-muted-foreground text-xs pointer-coarse:-mt-2 pointer-coarse:gap-x-1 pointer-coarse:px-1.5",
+          answers === "folded" && "max-sm:flex-wrap",
+        )}
+      >
         {source}
         {props.environmentName ? (
           <span className="min-w-0 truncate">{props.environmentName}</span>

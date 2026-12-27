@@ -467,6 +467,13 @@ function QuestionsView() {
       setChosen(open ? key : null);
     },
   };
+
+  const withGone = (list: ReadonlyArray<InboxQuestion>, inLater: boolean) =>
+    gone === null || gone.later !== inLater
+      ? list
+      : list.toSpliced(Math.max(0, gone.index), 0, gone.question);
+  const groups = groupByProject(withGone(questions, false), chats, projectOf);
+
   const answered = (
     question: InboxQuestion,
     event: Parameters<AnswerListener>[0],
@@ -480,7 +487,12 @@ function QuestionsView() {
     const focused = document.activeElement;
     // The browser drops the focus of a pressed answer once its button is disabled.
     const hadFocus = focused === document.body || (item?.contains(focused) ?? false);
-    const next = unanswered.find((question) => questionKey(question) !== key);
+    // The next one down the page, and from the top again after the last.
+    const listed = groups.flatMap((group) => group.questions);
+    const from = listed.findIndex((item) => questionKey(item) === key) + 1;
+    const next = [...listed.slice(from), ...listed.slice(0, from)].find(
+      (item) => unanswered.includes(item) && questionKey(item) !== key,
+    );
     flushSync(() => {
       setGiven({ question, optionKey: event.optionKey, index, later });
       const nextKey = questionKey(next ?? question);
@@ -490,11 +502,6 @@ function QuestionsView() {
     if (hadFocus) column?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
   };
 
-  const withGone = (list: ReadonlyArray<InboxQuestion>, inLater: boolean) =>
-    gone === null || gone.later !== inLater
-      ? list
-      : list.toSpliced(Math.max(0, gone.index), 0, gone.question);
-  const shown = withGone(questions, false);
   const later = withGone(view.later, true);
   const nothingWaiting = waiting === 0 && view.questions.length === 0 && readEverything(inbox);
 
@@ -506,7 +513,7 @@ function QuestionsView() {
           <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
         </div>
       ) : null}
-      {groupByProject(shown, chats, projectOf).map((group) => (
+      {groups.map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
           <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
             {group.project ? (

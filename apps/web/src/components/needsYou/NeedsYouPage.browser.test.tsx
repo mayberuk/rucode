@@ -256,15 +256,15 @@ describe("answering", () => {
     );
     expect(lines.map((line) => /q\d/.exec(line)?.[0])).toEqual(["q1", "q2", "q3"]);
 
-    await expect.element(row("Should we merge q1?")).toHaveAttribute("aria-expanded", "true");
+    await expect.element(row("Should we merge q3?")).toHaveAttribute("aria-expanded", "true");
     await expect.poll(() => button("Wait").elements().length).toBe(1);
     (button("Wait").element() as HTMLElement).dispatchEvent(
       new MouseEvent("click", { bubbles: true, detail: 2 }),
     );
     await userEvent.click(button("Close without answering"));
-    await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q1" }]);
+    await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q3" }]);
     expect(app.calls.answer).toHaveLength(1);
-    await app.push(inbox({ questions: [q3] }));
+    await app.push(inbox({ questions: [q1] }));
     await expect.element(text("Closed. Nothing is picked.")).toBeVisible();
   });
 
@@ -469,7 +469,9 @@ describe("answering", () => {
       answer: () => Effect.fail(new QuestionInboxError({ reason: "nowhere-to-answer" })),
     });
     await userEvent.click(button("Merge it"));
-    await userEvent.click(button("This can't be saved from here. Answer in its chat."));
+    await expect.element(text("This can't be saved from here. Answer in its chat.")).toBeVisible();
+    await userEvent.click(button("Open one of 2 chats"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Fix retries" }));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
   });
 });
@@ -539,12 +541,18 @@ describe("a question row", () => {
             raisedAt: fromNow(-5 * HOUR),
             fallback: { label: "Wait", at: fromNow(HOUR) },
           }),
+          question("elsewhere", {
+            initiative: "Other work",
+            threads: [],
+            threadCount: 0,
+            fallback: { label: "Wait", at: fromNow(HOUR + MINUTE) },
+          }),
         ],
       }),
     );
     await expect.element(row("Should we merge soon?")).toHaveAttribute("aria-expanded", "true");
     const order = [...pageRoot().querySelectorAll<HTMLElement>("[data-question]")];
-    expect(order.map((item) => item.dataset.question)).toEqual(["soon", "q1", "q2"]);
+    expect(order.map((item) => item.dataset.question)).toEqual(["soon", "q1", "q2", "elsewhere"]);
 
     // A key pressed outside the question answers nothing.
     await act(() => (row("Should we merge q1?").element() as HTMLElement).focus());
@@ -819,7 +827,9 @@ describe("ready to try", () => {
     );
     await expect.element(page.getByRole("link", { name: "Ready to try 1" })).toBeVisible();
     await expect.element(button("It works")).toBeVisible();
-    await expect.element(page.getByRole("heading", { name: "Finished overnight" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Chats that finished overnight" }))
+      .toBeVisible();
     await expect.element(text("Stopped with an error")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: /Title of thread-b/ }))

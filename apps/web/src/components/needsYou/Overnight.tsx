@@ -106,7 +106,7 @@ export function Overnight(props: {
   };
 
   if (items.length + cleared.length === 0) return null;
-  const heading = gt`Finished overnight`;
+  const heading = gt`Chats that finished overnight`;
   return (
     <section className="pt-6 first-of-type:pt-2">
       <div className="flex h-8 items-center justify-between gap-2 text-muted-foreground text-xs pointer-coarse:-me-1.5">

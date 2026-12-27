@@ -119,7 +119,7 @@ export function QuestionRow(props: {
       onOpenChange={props.onOpenChange}
       meta={
         answer.problem !== null && !props.open ? (
-          <RowMeta urgent>{gt`Not saved`}</RowMeta>
+          <RowMeta urgent>{answer.closing ? gt`Not closed` : gt`Not saved`}</RowMeta>
         ) : minutes > 0 ? (
           <RowMeta urgent={minutes * 60_000 < URGENT_MS}>
             {minutes >= 60

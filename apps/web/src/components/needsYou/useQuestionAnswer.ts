@@ -88,7 +88,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
     }
     if (refused?.reason === "nowhere-to-answer") {
       if (question.threads.length === 0) {
-        return gt`No chat can take this answer yet. Make one chat Chief, then answer again.`;
+        return gt`No chat can take this yet. Choose “Make this Chief” in a chat's menu, then try again.`;
       }
       return closing
         ? gt`This can't be closed from here. Tell the agent in its chat.`
@@ -112,7 +112,6 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
     closing,
     undoing: request.kind === "sending" || request.kind === "sent",
     problem: problem(),
-    mustOpenThread: !busy && refused?.reason === "nowhere-to-answer",
     answer: (optionKey: string) => {
       setClosing(false);
       void send(() => answer({ environmentId, input: { id, optionKey } }), {

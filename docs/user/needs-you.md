@@ -75,7 +75,7 @@ refused while a linked pull request is still open.
 Choose **It works** when you have tried it, and **Undo** to bring it back. Choose
 **It doesn't work** to open the thread with a message started for you.
 
-**Finished overnight** lists the chats that finished or stopped during quiet hours. They are not counted,
+**Chats that finished overnight** lists what finished or stopped during quiet hours. They are not counted,
 because there may be nothing to try: open one to read it, or choose **Clear** when you are done with them.
 
 An entry you took off the list moves to **Older** after one day, and any other after 14 days. Nothing
