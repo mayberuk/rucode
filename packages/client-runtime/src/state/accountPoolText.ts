@@ -1,5 +1,5 @@
 import type { AccountRunWait } from "@t3tools/contracts";
-import type { AccountBlock, PoolCandidate } from "@t3tools/shared/accountPools";
+import { compareKeys, type AccountBlock, type PoolCandidate } from "@t3tools/shared/accountPools";
 import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, type M } from "gt-i18n";
@@ -470,7 +470,11 @@ export function poolStateText(
   }
   const first = rows
     .filter((row) => row.backAt !== null)
-    .sort((a, b) => DateTime.toEpochMillis(a.backAt!) - DateTime.toEpochMillis(b.backAt!))[0];
+    .sort(
+      (a, b) =>
+        DateTime.toEpochMillis(a.backAt!) - DateTime.toEpochMillis(b.backAt!) ||
+        compareKeys(a.accountKey, b.accountKey),
+    )[0];
   const back =
     first?.backAt &&
     resolve(

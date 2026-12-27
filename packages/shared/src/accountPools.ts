@@ -39,7 +39,8 @@ const NO_KEEP: AccountKeepAmount = { _tag: "percent", left: 0 };
 
 const millis = (at: DateTime.Utc) => DateTime.toEpochMillis(at);
 const utc = (ms: number): DateTime.Utc => DateTime.makeUnsafe(ms);
-const compareKeys = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+export const compareKeys = (left: string, right: string) =>
+  left < right ? -1 : left > right ? 1 : 0;
 const leftOf = (window: UsageWindowForecast) =>
   Math.max(0, Math.min(100, 100 - window.usedPercent));
 // A dollar amount says nothing about a plan's percentages.

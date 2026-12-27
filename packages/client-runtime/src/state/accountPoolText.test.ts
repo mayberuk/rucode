@@ -256,6 +256,13 @@ describe("a pool", () => {
     expect(poolStateText(rows, names, words)).toEqual({ short, long, next });
   });
 
+  it("names the account a waiting thread waits for when two are back at once", () => {
+    const rows = [kept, { ...reached, backAt: at }];
+    expect(poolStateText(rows, names, words).long).toBe(
+      "Every account in Personal is paused or at its limit. Acme is back Wed 9:44 AM.",
+    );
+  });
+
   it("loads, and says when nothing runs for two days", () => {
     expect(poolStateText([unread], { ...names, loading: true }, words)).toEqual({
       short: "Loading usage…",
