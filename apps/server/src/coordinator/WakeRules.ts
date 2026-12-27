@@ -764,11 +764,25 @@ const make = Effect.gen(function* () {
         readonly open: boolean;
       }
     >();
+    const isHistory = (at: IsoDateTime) => nowMs - Date.parse(at) > PACE_WINDOW_MS;
+    const checkedOld = new Set<string>();
     for (const [newest, ...older] of Map.groupBy(runs, workOf).values()) {
-      if (newest === undefined || nowMs - Date.parse(newest.lastRowAt) > PACE_WINDOW_MS) continue;
+      if (newest === undefined) continue;
       const group = [newest, ...older];
       const running = group.filter((run) => run.state === "open");
       const open = running.length > 0;
+      if (isHistory(newest.lastRowAt)) {
+        // Work is newest first, so one lookup answers for everything older from the same place.
+        const place = newest.threadId ?? newest.dir;
+        if (open || checkedOld.has(place)) continue;
+        checkedOld.add(place);
+        const driver = yield* driverOf(newest);
+        if (driver === null || latest.has(driver.threadId)) continue;
+        const endedAt = (yield* inputs.threadState(driver.threadId))?.lastRunEndedAt;
+        if (endedAt == null || isHistory(endedAt)) continue;
+        latest.set(driver.threadId, { driver, runs: group, open });
+        continue;
+      }
       for (const run of open ? running : [newest]) {
         const driver = yield* driverOf(run);
         if (driver !== null && (open || !latest.has(driver.threadId))) {

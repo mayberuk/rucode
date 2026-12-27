@@ -1650,6 +1650,19 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a standstill is due for work a day old whose driver's turn just ended", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* put(gate(-85_200, "passed"));
+      yield* setState(worker, { lastRunEndedAt: at(0) });
+      yield* ticks(59);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      yield* sentinel;
+      assert.include((yield* nextLines)[0], "Fix the sidebar: no run or gate for 30 min;");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   const stageOf = (
     stage: "paused" | "building",
     stageSource: "coordinator" | "status-tool",
