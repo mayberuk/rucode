@@ -7367,6 +7367,7 @@
   "e4a430b267da6fc6": "Gerade gibt es nichts auszuprobieren",
   "30345cfd44e9192d": "Fertige Arbeit erscheint hier, sobald du sie ausprobieren kannst.",
   "a2182ae2792590da": "Das „Ja“ aus deinem Chat wurde nicht verwendet.",
+  "5d2a56b50aa11839": [["count", "plural", { "one": [["count"], " offene Frage wird hier nicht angezeigt"], "other": [["count"], " offene Fragen werden hier nicht angezeigt"] }]],
   "98ccbc857e972630": "Chats, die auf dich warten",
   "290da5e05f921716": "Gerade braucht dich nichts",
   "fdbf325d54e42547": "Fragen deiner Agenten erscheinen hier, sobald du sie beantworten kannst.",

@@ -507,7 +507,11 @@ function QuestionsView() {
   };
 
   const later = withGone(view.later, true);
-  const nothingWaiting = chats.length === 0 && view.questions.length === 0 && readEverything(inbox);
+  const nothingWaiting =
+    chats.length === 0 &&
+    view.questions.length === 0 &&
+    view.leftOut === 0 &&
+    readEverything(inbox);
 
   return (
     <InboxPage inbox={inbox} view="needs-you" title={gt`Needs you`} count={count}>
@@ -516,6 +520,17 @@ function QuestionsView() {
           <p>{gt`The “yes” you typed in chat was not used.`}</p>
           <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
         </div>
+      ) : null}
+      {view.leftOut > 0 ? (
+        <p role="status" className="pt-3 text-sm text-warning-foreground">
+          {gt`${plural(
+            { count: view.leftOut },
+            {
+              one: part`${{ count: view.leftOut }} open question isn't shown here`,
+              other: part`${{ count: view.leftOut }} open questions aren't shown here`,
+            },
+          )}`}
+        </p>
       ) : null}
       {groups.map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">

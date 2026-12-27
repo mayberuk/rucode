@@ -6930,6 +6930,7 @@
   "e4a430b267da6fc6": "Inget att prova just nu",
   "30345cfd44e9192d": "Färdigt arbete visas här när du kan prova det.",
   "a2182ae2792590da": "Det ”ja” du skrev i chatten användes inte.",
+  "5d2a56b50aa11839": [["count", "plural", { "one": [["count"], " öppen fråga visas inte här"], "other": [["count"], " öppna frågor visas inte här"] }]],
   "98ccbc857e972630": "Chattar som väntar på dig",
   "290da5e05f921716": "Inget behöver dig just nu",
   "fdbf325d54e42547": "Frågor från dina agenter visas här när du kan svara på dem.",

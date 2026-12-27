@@ -7744,6 +7744,7 @@
   "e4a430b267da6fc6": "Teraz nie ma nic do wypróbowania",
   "30345cfd44e9192d": "Ukończona praca pojawia się tutaj, gdy możesz ją wypróbować.",
   "a2182ae2792590da": "„Tak” wpisane na czacie nie zostało użyte.",
+  "5d2a56b50aa11839": [["count", "plural", { "few": [["count"], " otwarte pytania nie są tu pokazane"], "many": [["count"], " otwartych pytań nie jest tu pokazanych"], "one": [["count"], " otwarte pytanie nie jest tu pokazane"], "other": [["count"], " otwartego pytania nie jest tu pokazane"] }]],
   "98ccbc857e972630": "Czaty czekające na Ciebie",
   "290da5e05f921716": "Teraz nic na ciebie nie czeka",
   "fdbf325d54e42547": "Pytania od agentów pojawiają się tutaj, gdy możesz na nie odpowiedzieć.",

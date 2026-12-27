@@ -136,6 +136,8 @@ export const QuestionInboxState = Schema.Struct({
   questions: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(200)),
   /** Every open question for the user, including those past the listed ones. */
   questionTotal: NonNegativeInt,
+  /** Open questions for the user that `questions` lacks. Absent when none, and from older servers. */
+  leftOut: Schema.optionalKey(NonNegativeInt),
   /** Empty now: a question whose time ran out still takes an answer, so it stays in `questions`. */
   parked: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(50)),
   /** Steps raised ahead of time. Nobody can do them yet, so they are never counted. */

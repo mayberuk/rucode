@@ -6677,6 +6677,7 @@
   "e4a430b267da6fc6": "Nothing to try right now",
   "30345cfd44e9192d": "Finished work shows up here once you can try it.",
   "a2182ae2792590da": "The “yes” you typed in chat was not used.",
+  "5d2a56b50aa11839": [["count", "plural", { "one": [["count"], " open question isn't shown here"], "other": [["count"], " open questions aren't shown here"] }]],
   "98ccbc857e972630": "Chats waiting for you",
   "290da5e05f921716": "Nothing needs you right now",
   "fdbf325d54e42547": "Questions from your agents show up here once you can answer them.",

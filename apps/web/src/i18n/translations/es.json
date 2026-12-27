@@ -7187,6 +7187,7 @@
   "e4a430b267da6fc6": "No hay nada que probar ahora mismo",
   "30345cfd44e9192d": "El trabajo terminado aparece aquí cuando ya puedes probarlo.",
   "a2182ae2792590da": "El «sí» que escribiste en el chat no se usó.",
+  "5d2a56b50aa11839": [["count", "plural", { "one": [["count"], " pregunta abierta no se muestra aquí"], "other": [["count"], " preguntas abiertas no se muestran aquí"] }]],
   "98ccbc857e972630": "Chats que te esperan",
   "290da5e05f921716": "Nada te necesita ahora mismo",
   "fdbf325d54e42547": "Las preguntas de tus agentes aparecen aquí cuando ya puedes responderlas.",

@@ -1075,6 +1075,23 @@ describe("states", () => {
     await expect.element(skeleton).not.toBeInTheDocument();
   });
 
+  it("says how many open questions the list leaves out, and nothing once it is whole", async () => {
+    const q1 = question("q1");
+    await using app = await openPage(inbox({ questions: [q1], questionTotal: 3, leftOut: 2 }));
+    const line = text("2 open questions aren't shown here");
+    await expect.element(line).toBeVisible();
+
+    await app.push(inbox({ questions: [q1] }));
+
+    await expect.element(line).not.toBeInTheDocument();
+  });
+
+  it("does not say nothing needs the person while a question is left out", async () => {
+    await using _app = await openPage(inbox({ leftOut: 1 }));
+    await expect.element(text("1 open question isn't shown here")).toBeVisible();
+    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
+  });
+
   it("asks for an update instead of loading forever on a server without the list", async () => {
     await using _app = await openPage(null, {
       subscribe: () => Stream.die("Unknown request tag: questionInbox.subscribe"),

@@ -7224,6 +7224,7 @@
   "e4a430b267da6fc6": "Rien à essayer pour le moment",
   "30345cfd44e9192d": "Le travail terminé apparaît ici dès que tu peux l'essayer.",
   "a2182ae2792590da": "Le « oui » que tu as écrit dans le chat n'a pas été utilisé.",
+  "5d2a56b50aa11839": [["count", "plural", { "one": [["count"], " question ouverte n'est pas affichée ici"], "other": [["count"], " questions ouvertes ne sont pas affichées ici"] }]],
   "98ccbc857e972630": "Discussions qui vous attendent",
   "290da5e05f921716": "Rien n'attend ton action pour le moment",
   "fdbf325d54e42547": "Les questions de tes agents apparaissent ici dès que tu peux y répondre.",
