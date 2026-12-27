@@ -84,7 +84,7 @@ test("Markdown variations of the same answers are read", () => {
     .replace("## UI review", "### UI review:")
     .replaceAll("\n- ", "\n- [x] ")
     .replace("Verdict: pass", "**Verdict:** **pass**")
-    .replace("a failed read", "a failed read\n  After a refresh it is the same");
+    .replace("a failed read", "a failed read\n  After: a refresh, it is the same");
   assert.equal(run(screen, written).message, run(screen, review).message);
 });
 
@@ -106,6 +106,8 @@ test("the way out covers an invisible change but never new wording", () => {
     "## UI review\n**No visible change**: the button keeps its look, only its handler moved.";
   assert.equal(run(screen, body).ok, true);
   assert.equal(run(wording, body).ok, false);
+  const unfilled = "- Before:\n- After:\n- Verdict:\n\nBuilt by an agent.";
+  assert.equal(run(screen, `${body}\n\n${unfilled}`).ok, true);
   assert.equal(run(screen, "## UI review\nNo visible change: <why> and nothing else").ok, false);
 });
 

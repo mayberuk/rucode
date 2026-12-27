@@ -104,10 +104,11 @@ function readFields(section) {
   let current;
   for (const line of section.split("\n")) {
     const match = line.match(LABEL);
-    if (match) fields.set((current = match[1].toLowerCase()), [match[2]]);
+    if (match && !fields.has(match[1].toLowerCase()))
+      fields.set((current = match[1].toLowerCase()), [match[2]]);
     else if (current) fields.get(current).push(line);
   }
-  return (name) => (fields.get(name.toLowerCase()) ?? []).join("\n").trim();
+  return (name, lines) => (fields.get(name.toLowerCase()) ?? []).slice(0, lines).join("\n").trim();
 }
 
 /** `isCurrent(commit)`: is the PR's UI still what it was at that commit? Undefined if unknown. */
@@ -118,8 +119,9 @@ function evaluate({ files, upstreamSync, body, isCurrent }) {
   if (visible.length === 0) return { ok: true, message: "No visible UI change." };
 
   const field = readFields(reviewSection(body));
+  const verdict = field("Verdict", 1).replace(/[*_`]/g, "");
   const wayOut = field("No visible change").match(/^[^\s<].{9,}/)?.[0];
-  if (wayOut && !newWording && !field("Verdict"))
+  if (wayOut && !newWording && !verdict)
     return { ok: true, message: `Author says there is nothing to see: ${wayOut}` };
 
   const problems = [];
@@ -150,7 +152,6 @@ function evaluate({ files, upstreamSync, body, isCurrent }) {
     problems.push(
       `Reader: commit ${commits.join(", ")} is unknown. Give the full 40-character id of a pushed commit.`,
     );
-  const verdict = field("Verdict").split("\n")[0].replace(/[*_`]/g, "");
   if (!/^pass(ed)?[.!]?\s*$/i.test(verdict)) problems.push('Verdict: "pass" and nothing else.');
 
   return {
