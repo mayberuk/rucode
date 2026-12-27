@@ -6,6 +6,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2OpenQuestion,
   type OrchestrationV2TurnItem,
+  QUESTION_TEXT_MAX_CHARS,
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
@@ -32,9 +33,11 @@ export interface QuestionState {
 
 const QUESTION_START = /^ {0,3}\*\*(Just confirm|Needs your call)[ \t]+[—–-][ \t]*/;
 const QUESTION_NUMBER = /^\d+\.[ \t]+/;
+/** The question can hold bold words of its own, so only the last marker on the line ends it. */
+const QUESTION_END = /^(.*)\*\*[ \t]*$/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
-const QUESTION_TEXT_LENGTH = 500;
+const CLOSED_QUESTIONS_MAX = 20;
 export const CALL_KEY = "call-";
 const REQUEST_PREFIX = "question:";
 /** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
@@ -77,7 +80,9 @@ export function detectAsks(finalMessage: string): DetectedAsks {
     startsParagraph = false;
     const start = QUESTION_START.exec(line);
     if (start === null) continue;
-    const text = line.slice(start[0].length).replace(QUESTION_NUMBER, "").split("**", 1)[0]?.trim();
+    const rest = line.slice(start[0].length).replace(QUESTION_NUMBER, "");
+    const asked = QUESTION_END.exec(rest)?.[1] ?? rest.split("**", 1)[0]!;
+    const text = asked.replaceAll("**", "").trim();
     if (!text) continue;
 
     const key = NodeCrypto.createHash("sha256")
@@ -133,7 +138,7 @@ export function recordAsks(
     .filter((question) => !dismissedKeys.has(question.key))
     .map((question) => ({
       ...question,
-      text: question.text.slice(0, QUESTION_TEXT_LENGTH),
+      text: question.text.slice(0, QUESTION_TEXT_MAX_CHARS),
       firstAskedAt: firstAskedAtByKey.get(question.key) ?? completedAt,
       runId,
     }));
@@ -175,7 +180,7 @@ export function callQuestion(call: {
   const digest = NodeCrypto.createHash("sha256").update(call.id).digest("hex");
   return {
     key: `${CALL_KEY}${digest}`.slice(0, 16),
-    text: call.question.slice(0, QUESTION_TEXT_LENGTH),
+    text: call.question.slice(0, QUESTION_TEXT_MAX_CHARS),
     summary: summarizeQuestion(call.question),
     kind: "needs-your-call",
     firstAskedAt: call.createdAt,
@@ -262,6 +267,18 @@ export function dismissQuestion(previous: QuestionState, key: string): QuestionS
     openQuestions,
     dismissedQuestionKeys: [...previous.dismissedQuestionKeys, key],
   };
+}
+
+/** What a client may take as proof that a question ended: it was open, and now it is not. */
+export function closedQuestions(
+  previous: Pick<OrchestrationV2AppThread, "openQuestions" | "closedQuestions">,
+  openQuestions: ReadonlyArray<OrchestrationV2OpenQuestion>,
+) {
+  const open = new Set(openQuestions.map(({ key }) => key));
+  const closed = (previous.openQuestions ?? []).flatMap(({ key, text, runId, writtenInRunId }) =>
+    runId === undefined || open.has(key) ? [] : [{ text, runId: writtenInRunId ?? runId }],
+  );
+  return [...(previous.closedQuestions ?? []), ...closed].slice(-CLOSED_QUESTIONS_MAX);
 }
 
 export function shellQuestions(state: QuestionState) {

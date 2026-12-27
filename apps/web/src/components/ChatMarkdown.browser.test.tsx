@@ -2,12 +2,14 @@ import {
   DEFAULT_READ_ALOUD_SETTINGS,
   EnvironmentId,
   MessageId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
 import { type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -34,11 +36,13 @@ import {
   readAloudHighlightRoot,
   readAloudSourceAt,
 } from "../speech/readAloudHighlight";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails } from "../state/threads";
 import { useConfirmBlockMode } from "./chat/confirmBlock/useConfirmBlockMode";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { buildAnswersBlock, type HeldAnswers } from "./chat/confirmBlock/confirmBlock.logic";
+import { useComposerAnswers } from "./chat/confirmBlock/AnswersPill";
 import { useHeldAnswersStore } from "./chat/confirmBlock/heldAnswersStore";
 import { assistantCitationFromLocation } from "../lib/assistantCitationNavigation";
 import { UserMessageRow } from "./chat/TimelineUserMessageRow";
@@ -2587,6 +2591,78 @@ describe("confirm block", () => {
       screen.container.querySelector('[data-message="old"] [data-confirm-row="1"]')?.textContent,
     ).toBe("1Push the branch and open a draft PR?");
     expect(controlsIn(screen, "old")).toHaveLength(0);
+  });
+
+  it("ends the buttons and a picked answer only when the server says it closed the questions", async () => {
+    setupConfirm();
+    const thread = { ...confirmThread, threadId: ThreadId.make("confirm-thread-closed") };
+    const runId = RunId.make("run-asks");
+    const text =
+      "**Just confirm — 1. **Deploy** now?**\n**Needs your call — 2. Pick any: Which?**\n- A";
+    const detail = (closedQuestions?: ReadonlyArray<{ text: string; runId: RunId }>) => ({
+      projection: {
+        thread: { openQuestions: [], closedQuestions },
+        runs: [
+          {
+            id: runId,
+            status: "completed",
+            completedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+          },
+        ],
+      },
+    });
+    const state = Atom.make(detail());
+    using _items = vi
+      .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+      .mockReturnValue(
+        Atom.make([
+          {
+            item: {
+              type: "assistant_message",
+              messageId: MESSAGE_ID,
+              runId,
+              text,
+              streaming: false,
+            },
+          },
+        ]) as never,
+      );
+    using _status = vi
+      .spyOn(environmentThreadDetails, "statusAtom")
+      .mockReturnValue(Atom.make("live") as never);
+    using _thread = vi
+      .spyOn(environmentThreadDetails, "quietThreadAtom")
+      .mockReturnValue(state as never);
+    function Composer() {
+      return <output>{useComposerAnswers(thread, false, [])?.answersBlock}</output>;
+    }
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ChatMarkdown
+          cwd={undefined}
+          text={text}
+          threadRef={thread}
+          streamingId={MESSAGE_ID}
+          confirmBlock="answerable"
+        />
+        <Composer />
+      </AppAtomRegistryProvider>,
+    );
+    const composed = () => screen.container.querySelector("output")!.textContent;
+
+    await userEvent.click(optionsIn(screen, 1)[0]!);
+    expect(composed()).toBe("1. yes\n2. (no answer)");
+
+    const first = { text: "Deploy now?", runId };
+    const second = { text: "Pick any: Which?", runId };
+    for (const closed of [[first], [first, { ...second, runId: RunId.make("run-before") }]]) {
+      await act(() => appAtomRegistry.set(state, detail(closed)));
+      expect(composed()).toBe("1. yes\n2. (no answer)");
+    }
+    await act(() => appAtomRegistry.set(state, detail([first, second])));
+    await expect.element(screen.getByText("No answer needed any more")).toBeVisible();
+    expect(optionsIn(screen, 1)).toHaveLength(0);
+    expect(composed()).toBe("");
   });
 
   it.each([

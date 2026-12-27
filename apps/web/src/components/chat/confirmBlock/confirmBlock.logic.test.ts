@@ -1142,49 +1142,17 @@ describe("questionsStillWait", () => {
 });
 
 describe("questionsEndedElsewhere", () => {
-  const NOW = Date.parse("2026-01-01T01:00:00.000Z");
-  const ask = RunId.make("ask");
-  const reply = {
-    type: "assistant_message",
-    messageId: "reply",
-    runId: ask,
-    text: "**Just confirm — 1. Ship it?**",
-  } as OrchestrationV2TurnItem;
-  const message = (createdBy: "user" | "agent") =>
-    ({ type: "user_message", createdBy, text: "On to the next." }) as OrchestrationV2TurnItem;
-  const open = {
-    key: "ship",
-    text: "Ship it?",
-    summary: "Ship it?",
-    kind: "just-confirm" as const,
-    firstAskedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
-    runId: ask,
-  };
-  const ended = (
-    openQuestions: Parameters<typeof questionsEndedElsewhere>[2]["thread"]["openQuestions"],
-    later: ReadonlyArray<OrchestrationV2TurnItem> = [],
-    completedAt = "2026-01-01T00:00:00.000Z",
-  ) =>
-    questionsEndedElsewhere(
-      [reply, ...later],
-      "reply",
-      {
-        thread: { openQuestions },
-        runs: [{ id: ask, status: "completed", completedAt: DateTime.makeUnsafe(completedAt) }],
-      },
-      NOW,
-    );
+  const run = RunId.make("ask");
+  const { questions } = parseConfirmSection("**Just confirm — 1. Ship it?**")!;
+  const long = "Move the old records first. ".repeat(30);
+  const { questions: longQuestion } = parseConfirmSection(`**Just confirm — 1. ${long}**`)!;
 
-  it("ends the buttons once the recorded question is gone, before and after the agent hears of it", () => {
-    expect(ended([open])).toBe(false);
-    expect(ended([])).toBe(true);
-    expect(ended([], [message("agent")])).toBe(true);
-    expect(ended([], [message("agent"), message("user")])).toBe(true);
-  });
-
-  it("keeps the buttons after a typed message, before the record, and on a server without one", () => {
-    expect(ended([], [message("user")])).toBe(false);
-    expect(ended([], [], "2026-01-01T00:59:59.000Z")).toBe(false);
-    expect(ended(undefined)).toBe(false);
+  it("needs proof that this run's question was recorded and closed", () => {
+    expect(questionsEndedElsewhere(questions, run)).toBe(false);
+    expect(questionsEndedElsewhere(questions, run, [])).toBe(false);
+    expect(questionsEndedElsewhere(questions, run, [{ text: "Ship", runId: run }])).toBe(false);
+    expect(questionsEndedElsewhere(questions, run, [{ text: "Ship it?", runId: run }])).toBe(true);
+    const cut = [{ text: long.slice(0, 500), runId: run }];
+    expect(questionsEndedElsewhere(longQuestion, run, cut)).toBe(true);
   });
 });

@@ -97,6 +97,7 @@ import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/sh
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
+import { replyAsks } from "./confirmBlock/confirmBlock.logic";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import {
@@ -3296,7 +3297,7 @@ function askingMessageIds(
   );
   return new Set(
     questions.flatMap(({ runId, text }) => {
-      const asking = replies.filter((reply) => reply.text.includes(text));
+      const asking = replies.filter((reply) => replyAsks(reply.text, text));
       const reply = asking.findLast((candidate) => candidate.runId === runId) ?? asking.at(-1);
       return reply === undefined ? [] : [reply.id];
     }),

@@ -6,6 +6,7 @@ import { plural, part, useGT } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { withoutCodeMarks } from "~/components/chat/confirmBlock/confirmBlock.logic";
 import { useAskWords } from "~/components/sidebar/profiles/AskLine";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -53,6 +54,7 @@ function useWaitingWords({ thread, ask, unlistedAsk, listedCount: count }: Waiti
   const gt = useGT();
   // A failure's own text is the program's error, which its chat explains better.
   const words = useAskWords(ask.kind === "failed" ? { ...ask, text: null } : (unlistedAsk ?? ask));
+  const plainWords = ask.kind === "question" ? withoutCodeMarks(words) : words;
   if (unlistedAsk === null) {
     return gt`${plural(
       { count },
@@ -61,7 +63,7 @@ function useWaitingWords({ thread, ask, unlistedAsk, listedCount: count }: Waiti
   }
   // The chat can ask a listed question again in other words, which nothing here can tell apart.
   if (count > 0 && ask.kind === "question" && unlistedAsk.text !== null) {
-    return gt`Its question is in the list above. In the chat it asks: “${{ question: unlistedAsk.text }}”`;
+    return gt`Its question is in the list above. In the chat it asks: “${{ question: plainWords }}”`;
   }
   if (ask.kind === "request") {
     return gt`${plural(
@@ -73,7 +75,7 @@ function useWaitingWords({ thread, ask, unlistedAsk, listedCount: count }: Waiti
     )}`;
   }
   if (ask.kind === "action" && ask.text === null) return gt`A step only you can do`;
-  return words;
+  return plainWords;
 }
 
 /** A chat that waits for the person, who answers it there. */

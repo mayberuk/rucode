@@ -1,7 +1,9 @@
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+import {
+  QUESTION_TEXT_MAX_CHARS,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
+  type RunId,
 } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 
@@ -484,6 +486,11 @@ export interface InlineSegment {
   readonly code: boolean;
 }
 
+export const withoutCodeMarks = (text: string) =>
+  splitInlineCode(text)
+    .map((segment) => segment.text)
+    .join("");
+
 /** Splits agent text on backtick spans; an unpaired backtick stays plain text. */
 export function splitInlineCode(text: string): ReadonlyArray<InlineSegment> {
   return text
@@ -551,7 +558,7 @@ export function questionsStillWait(
     readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>;
   },
 ): boolean {
-  const waiting = (thread.openQuestions ?? []).filter(({ text }) => replyText.includes(text));
+  const waiting = (thread.openQuestions ?? []).filter(({ text }) => replyAsks(replyText, text));
   const answer = laterItems.findLast((item) => {
     if (item.type !== "user_message") return false;
     if (item.createdBy !== "user" || item.scheduledTaskId !== undefined) return false;
@@ -564,39 +571,29 @@ export function questionsStillWait(
   return waiting.length > 0 || !thread.dismissedQuestionKeys?.length;
 }
 
-/** A run's questions are recorded just after it ends, and until then none of them is open. */
-const RECORDING_MS = 10_000;
+/** The server records a question without its bold markers. */
+export const replyAsks = (replyText: string, recorded: string) =>
+  replyText.replaceAll("**", "").includes(recorded);
+
+const askedText = (text: string) =>
+  text.replaceAll("**", "").trim().replace(PICK_ANY_PREFIX, "").trim();
 
 /**
- * Whether the reply's questions ended without the person writing here, such as on a coordinator's
- * card. When the next message is theirs the buttons stay, since it can be about something else.
+ * Whether the server recorded every one of the reply's questions and then closed it, such as on a
+ * coordinator's card. A question that is only missing from the open ones may not be recorded yet.
  */
 export function questionsEndedElsewhere(
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
-  messageId: string,
-  {
-    thread,
-    runs,
-  }: {
-    readonly thread: Pick<OrchestrationV2AppThread, "openQuestions">;
-    readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "completedAt">>;
-  },
-  nowMs: number,
+  questions: ReadonlyArray<ConfirmQuestion>,
+  runId: RunId | null,
+  closedQuestions: OrchestrationV2AppThread["closedQuestions"] = [],
 ): boolean {
-  const index = items.findLastIndex(
-    (item) => item.type === "assistant_message" && item.messageId === messageId,
-  );
-  const reply = items[index];
-  // A server that records no questions never sends the list, not even an empty one.
-  if (reply?.type !== "assistant_message" || thread.openQuestions === undefined) return false;
-  const run = runs.find(({ id }) => id === reply.runId);
-  if (run?.status !== "completed" || run.completedAt === null) return false;
-  if (nowMs - run.completedAt.epochMilliseconds < RECORDING_MS) return false;
-  if (thread.openQuestions.some(({ text }) => reply.text.includes(text))) return false;
-  const later = items.slice(index + 1);
-  // Only a run's last reply is read for questions.
-  if (later.some((item) => item.type === "assistant_message" && item.runId === reply.runId))
-    return false;
-  const next = later.find((item) => item.type === "user_message");
-  return next?.createdBy !== "user" || next.scheduledTaskId !== undefined;
+  const closed = closedQuestions.filter((question) => question.runId === runId);
+  return questions.every((question) => {
+    const asked = askedText(question.text);
+    return closed.some(({ text }) =>
+      text.length < QUESTION_TEXT_MAX_CHARS
+        ? askedText(text) === asked
+        : asked.startsWith(askedText(text)),
+    );
+  });
 }

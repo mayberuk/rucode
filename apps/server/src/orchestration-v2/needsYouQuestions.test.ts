@@ -46,6 +46,8 @@ describe("detectAsks", () => {
     ["unnumbered en dash", "   **Needs your call – Use the preview?** Pick one.", preview],
     ["numbered hyphen with no closer", "**Needs your call - 12. Use the preview?", preview],
     ["unnumbered em dash", "**Just confirm — Deploy now?**", deploy],
+    ["bold-led", "**Just confirm — 1. **Deploy** now?**", deploy],
+    ["partly bold", "**Needs your call — 1. Use the **preview**?**", preview],
   ])("detects a %s question", (_name, message, expected) => {
     expect(detectAsks(message)).toStrictEqual({ questions: [expected], possibleQuestion: false });
   });

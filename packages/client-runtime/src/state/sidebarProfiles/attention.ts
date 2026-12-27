@@ -61,14 +61,17 @@ export function resolveWaitingAsk(
   }
 }
 
+type ListedQuestion = Pick<QuestionInboxItem, "source" | "question" | "decision">;
+
 /** What a waiting thread asks besides its questions in `listed`, or null when they are all there. */
 export function askBesidesListed(
   thread: EnvironmentThreadShell,
   ask: ThreadAsk,
-  listed: ReadonlyArray<Pick<QuestionInboxItem, "source" | "question">>,
+  listed: ReadonlyArray<ListedQuestion>,
 ): ThreadAsk | null {
   if (listed.length === 0) return ask;
-  if (ask.kind === "decision") return null;
+  if (ask.kind === "decision")
+    return listed.some(({ decision }) => decision !== undefined) ? null : ask;
   const questions = ask.kind === "question" ? recordedQuestions(thread) : [];
   if (questions.length === 0) return ask;
   const unlisted = questions.filter((question) => !isOnList(question, listed));
@@ -90,12 +93,13 @@ const bareText = (text: string) => text.replace(/[*`]/g, "").replace(/\s+/g, " "
 
 function isOnList(
   { key, summary, text }: OpenQuestion,
-  listed: ReadonlyArray<Pick<QuestionInboxItem, "source" | "question">>,
+  listed: ReadonlyArray<ListedQuestion>,
 ): boolean {
-  if (key.startsWith(CARD_KEY)) return listed.some(({ source }) => source === "call");
   const asked = bareText(text ?? summary);
   const start = asked.replace(/(?:\.\.\.|…)$/, "");
-  return listed.some(({ question }) => {
+  const isCard = key.startsWith(CARD_KEY);
+  return listed.some(({ question, source }) => {
+    if (isCard && source !== "call") return false;
     const shown = bareText(question);
     return start === asked ? shown === asked : shown.startsWith(start);
   });
