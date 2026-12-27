@@ -10,6 +10,8 @@ export interface PlainQuestion {
   readonly later: boolean;
   /** `question` is a note between agents that no rewording makes plain. */
   readonly agentNotes?: true;
+  /** Set to null where dp's note on what is new says nothing to a person. */
+  readonly changed?: null;
 }
 
 const firstUpper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -34,7 +36,7 @@ const GRANT =
 
 // The sentence dp's fix loop writes when it stops and asks what to do.
 const FIX_LOOP =
-  /^The automatic repair stopped in step (\d+)(?: \(.*?\))? of the (.+?) branch(?: while working on task \S+?)?\. (?:The review flagged "(.*)"\. )?(No repair was attempted|It tried to fix the problem once|It tried to fix the problem \d+ times)\. (.*?)What should happen next\?$/s;
+  /^The automatic repair stopped in step (\d+)(?: \((.+?)\))? of the (.+?) branch(?: while working on task \S+?)?\. (?:The review flagged "(.*)"\. )?(No repair was attempted|It tried to fix the problem once|It tried to fix the problem \d+ times)\. (.*?)What should happen next\?$/s;
 
 const FIX_LOOP_EFFECTS: Readonly<Record<string, string>> = {
   "try-again": "The fixer gets one more go at it.",
@@ -42,10 +44,28 @@ const FIX_LOOP_EFFECTS: Readonly<Record<string, string>> = {
   widen: "The fixer may edit that too, and gets one more go.",
 };
 
+const short = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+
 /** Two stuck runs must not read alike, so the question names the work and, where it has one, the part. */
-const stuckName = (initiative: string | null, part: string) => {
-  if (initiative === null || initiative.startsWith("standalone:")) return workName(part);
-  return initiative === part ? workName(initiative) : `${workName(initiative)}, ${part} part`;
+const stuckName = ({ initiative, decision }: DpQuestion, part: string) => {
+  // A run without its own checkout is called "wave-1" in every repository, so the folder names it.
+  const own = /^wave-\d+$/.test(part) ? (decision?.dir.split("/").findLast(Boolean) ?? part) : part;
+  if (initiative === null || initiative.startsWith("standalone:")) return workName(own);
+  return initiative === own ? workName(initiative) : `${workName(initiative)}, ${own} part`;
+};
+
+/** A button holds few file names, so a long list moves under it, where all of it can be read. */
+const widenOption = (option: Option): Option => {
+  const names = /^Also let it change (.+), then try again$/s.exec(option.label)?.[1];
+  const files = names?.split(", ") ?? [];
+  if (files.length <= 2 && option.label.length <= 100) return option;
+  const more = files.length === 1 ? "one more file" : `${files.length} more files`;
+  return {
+    ...option,
+    label: `Also let it change ${more}, then try again`,
+    effect: `The fixer may also edit ${names!}.`,
+  };
 };
 
 // As dispatch reads the same words in `holdsUpBuild`: the merge and what is ruled out come out first.
@@ -120,9 +140,12 @@ function reword(question: DpQuestion): PlainQuestion {
   }
   const stuck = FIX_LOOP.exec(text);
   if (stuck !== null) {
-    const [, step, part, fault, tries, reason] = stuck;
+    const [, step, title, part, fault, tries, reason] = stuck;
+    // Kept under the length at which a row would show only "What should happen next?".
+    const on = title ? `on “${short(title, 56)}”` : `at step ${step!}`;
     return {
-      question: `${stuckName(question.initiative, part!)} is stuck at step ${step!}. What should happen next?`,
+      question: `${short(stuckName(question, part!), 40)} is stuck ${on}. What should happen next?`,
+      changed: null,
       why:
         why ??
         [
@@ -133,10 +156,10 @@ function reword(question: DpQuestion): PlainQuestion {
         ]
           .filter(Boolean)
           .join(" "),
-      options: options.map((option) => ({
-        ...option,
-        effect: option.effect ?? FIX_LOOP_EFFECTS[option.key],
-      })),
+      options: options.map((option) => {
+        const worded = option.key === "widen" ? widenOption(option) : option;
+        return { ...worded, effect: worded.effect ?? FIX_LOOP_EFFECTS[option.key] };
+      }),
       later,
     };
   }

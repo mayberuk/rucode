@@ -628,10 +628,33 @@ it.effect.each([
       options: [{ key: "try-again", label: "Try once more" }],
     },
     now: {
-      question: "Gift cards is stuck at step 2. What should happen next?",
+      question: "Gift cards is stuck on “Gift card balances”. What should happen next?",
       why: 'Still wrong: Balance ignores "store credit". The fixer tried 2 times. The problem is still open after those attempts.',
       options: [
         { key: "try-again", label: "Try once more", effect: "The fixer gets one more go at it." },
+      ],
+    },
+  },
+  {
+    name: "a stuck fix in a run without its own checkout",
+    record: {
+      question:
+        "The automatic repair stopped in step 1 (Print the order total) of the wave-1 branch. It tried to fix the problem once. The automatic repair ran out of time. What should happen next?",
+      initiative: "standalone:wave-1",
+      part: "wave-1",
+      decision: { dir: "/srv/sample/order-printer", id: "d-1" },
+      changed: "the automatic repair stopped again",
+      options: [{ key: "widen", label: "Also let it change a.ts, b.ts, c.ts, then try again" }],
+    },
+    now: {
+      question: "Order printer is stuck on “Print the order total”. What should happen next?",
+      changed: null,
+      options: [
+        {
+          key: "widen",
+          label: "Also let it change 3 more files, then try again",
+          effect: "The fixer may also edit a.ts, b.ts, c.ts.",
+        },
       ],
     },
   },

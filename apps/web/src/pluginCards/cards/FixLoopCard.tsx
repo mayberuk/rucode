@@ -61,8 +61,22 @@ function pickLabel(
   if (key !== "widen") return PICK_LABELS.get(key);
   const files = loop.asked?.widenFiles ?? [];
   if (files.length === 0) return undefined;
-  const names = new Intl.ListFormat(locale).format(files);
-  return resolve(msg`Also let it change ${{ files: names }}, then try again`);
+  const names = files.join(", ");
+  // As the answer button does, which counts a list too long to fit on it.
+  if (files.length <= 2 && names.length <= 65)
+    return resolve(
+      msg`Also let it change ${{ files: new Intl.ListFormat(locale).format(files) }}, then try again`,
+    );
+  const count = files.length;
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: "Also let it change one more file, then try again",
+        other: part`Also let it change ${{ count }} more files, then try again`,
+      },
+    )}`,
+  );
 }
 
 const MOMENT_LABELS = {
@@ -120,7 +134,9 @@ function momentLabel(
     if (checks)
       return resolve(msg`Fixed, but ${{ checks }} failed. The main agent needs to look into it.`);
   }
-  if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
+  // The loop still reads as asking until the run takes up the person's answer.
+  const answered = view.moment === "asked" && view.personPicked !== null;
+  if (view.moment !== "working" && !answered) return resolve(MOMENT_LABELS[view.moment]);
   const { faults } = view.loop;
   const current = faults.flatMap(({ task, tries }) =>
     tries.slice(-1).map((attempt) => ({ task, attempt })),
@@ -461,7 +477,7 @@ function FixLoopContent({
       <div className={cn("min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed", fixed && "pt-3")}>
         {total > 1 ? <StepProgress view={view} label={stepLabel} /> : null}
         <FixLoopTrail view={view} now={now} resolve={resolve} />
-        {view.moment === "asked" ? (
+        {view.moment === "asked" && view.personPicked === null ? (
           <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
         ) : question !== null ? (
           <NeedsYou view={view} question={question} status={status} resolve={resolve} />

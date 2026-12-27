@@ -13955,6 +13955,7 @@
   "da461c6c77685b57": ["Tentativa ", ["n"], ", o problema continua"],
   "e977b8e6a75f351c": ["Tentativa ", ["n"], ", corrigido"],
   "777b36a3997c9b96": ["Permitir alterar também ", ["files"], ", e tentar de novo"],
+  "0e98ac70cd9c0dfe": [["count", "plural", { "one": "Permitir alterar mais um arquivo e tentar de novo", "other": ["Permitir alterar mais ", ["count"], " arquivos e tentar de novo"] }]],
   "5469e7f2fd433369": "Coordenador consultado",
   "c17917cb7740343d": "O agente principal está corrigindo o problema",
   "749ddb0e028153f9": "A correção automática parou. O agente que executa esta etapa precisa reiniciá-la.",

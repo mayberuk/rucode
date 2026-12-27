@@ -221,7 +221,7 @@ const questionItem = (
     parkedAt: question.parkedAt,
     ...whereAsked(placesOf(question), titles),
     earlier: earlierOf(question),
-    changed: question.changed,
+    changed: plain.changed === undefined ? question.changed : plain.changed,
     wouldPick: question.wouldPick,
     pending: pending === null ? null : { label: labelOf(pending.choice), until: pending.until },
     progress: progressOf(question.id, progress),

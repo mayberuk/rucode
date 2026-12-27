@@ -13729,6 +13729,7 @@
   "da461c6c77685b57": ["Försök ", ["n"], ", felet kvarstår"],
   "e977b8e6a75f351c": ["Försök ", ["n"], ", felet är åtgärdat"],
   "777b36a3997c9b96": ["Låt den även ändra ", ["files"], ", och försök igen"],
+  "0e98ac70cd9c0dfe": [["count", "plural", { "one": "Låt den ändra en fil till och försök igen", "other": ["Låt den ändra ", ["count"], " filer till och försök igen"] }]],
   "5469e7f2fd433369": "Frågade samordnaren",
   "c17917cb7740343d": "Huvudagenten åtgärdar felet",
   "749ddb0e028153f9": "Den automatiska rättningen avbröts. Agenten som kör det här steget måste starta om den.",

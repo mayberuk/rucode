@@ -694,6 +694,28 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choices as w
 });
 
 it.each([
+  [["a.ts", "b.ts", "c.ts"], "You picked “Also let it change 3 more files, then try again”"],
+  [
+    [`${"long-".repeat(14)}name.ts`],
+    "You picked “Also let it change one more file, then try again”",
+  ],
+])("counts the files of a pick too long to name", async (widenFiles, label) => {
+  using _view = setup();
+  const value = {
+    ...asked,
+    asked: {
+      ...asked.asked!,
+      widenFiles,
+      answer: { at: "2026-12-05T09:59:30Z", choice: "widen", byPerson: true },
+    },
+  };
+  await using screen = await render(card(value));
+  await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+  // The loop still reads as asking until the run takes the answer up.
+  expect(screen.container.textContent).not.toContain("Asked the coordinator");
+});
+
+it.each([
   ["try-again", "You picked “Try once more”"],
   ["take-over", "You picked “Let the main agent fix it”"],
   [
