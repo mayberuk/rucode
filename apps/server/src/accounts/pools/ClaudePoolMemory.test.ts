@@ -205,6 +205,53 @@ it.layer(NodeServices.layer)("Claude pool memory", (it) => {
     }).pipe(fixture),
   );
 
+  it.effect("still launches when a saved home shares projects with its pool", () =>
+    Effect.gen(function* () {
+      const { fs, path, second, third, prepare, launch } = yield* setup();
+      expect(yield* prepare()).toEqual(launch(second));
+      const shared = path.join(third, "projects");
+      yield* fs.rename(path.join(second, "projects"), shared);
+      yield* fs.symlink(shared, path.join(second, "projects"));
+      const joined = { ...book, memberships: [...book.memberships, member(personal, first)] };
+      expect(yield* prepare({ book: joined })).toEqual(launch(second));
+    }).pipe(fixture),
+  );
+
+  it.effect("resolves an instance that only sets HOME under that HOME", () =>
+    Effect.gen(function* () {
+      const { fs, path, second, prepare, launch } = yield* setup();
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.writeFileString(
+        settingsPath,
+        JSON.stringify({
+          providerInstances: {
+            [other]: { driver: provider, environment: [{ name: "HOME", value: second }] },
+          },
+        }),
+      );
+      expect(yield* prepare()).toEqual(launch(path.join(second, ".claude")));
+    }).pipe(fixture),
+  );
+
+  it.effect("considers members that arrived through a deleted pool's replacement", () =>
+    Effect.gen(function* () {
+      const { second, prepare, launch } = yield* setup();
+      const deleted = AccountPoolKey.make("deleted");
+      const replaced = {
+        ...book,
+        pools: [
+          ...book.pools,
+          {
+            ...pool(deleted, "personal"),
+            existence: { ...existence, removed: true, replacedBy: personal },
+          },
+        ],
+        memberships: [member(deleted, mine)],
+      };
+      expect(yield* prepare({ book: replaced })).toEqual(launch(second));
+    }).pipe(fixture),
+  );
+
   it.effect("leaves no new memory folder behind a refused launch", () =>
     Effect.gen(function* () {
       const { fs, accounts, prepare } = yield* setup();

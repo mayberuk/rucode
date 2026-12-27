@@ -251,7 +251,7 @@ it("gives a company pool holding only moved accounts to its organization", () =>
   expect(book.pools.find((pool) => pool.id === company)?.settings.owner).toBe("org:studio");
 });
 
-it("sends an unidentified main login to Personal even when only company accounts exist", () => {
+it("sends an unidentified main login to the saved Personal pool beside company accounts", () => {
   const input = machine("Desk");
   const { book } = convertToPools({
     ...input,
@@ -263,6 +263,45 @@ it("sends an unidentified main login to Personal even when only company accounts
   });
   expect(book.machineDefaults.find((row) => row.provider === "claudeAgent")?.poolId).toBe(personal);
   expect(book.instances.find((row) => row.instanceId === "claudeAgent")?.poolId).toBe(personal);
+  expect(book.pools.find((pool) => pool.id === personal)?.settings.name).toBe("Mine");
+});
+
+it("does not identify the main login from a binding whose copy left settings", () => {
+  const input = machine("Desk");
+  const { book } = convertToPools({
+    ...input,
+    registry: {
+      ...input.registry,
+      accounts: { [work.key]: work },
+      bindings: { [ProviderInstanceId.make("gone")]: binding(work) },
+    },
+  });
+  expect(book.instances.find((row) => row.instanceId === "claudeAgent")?.accountKey).toBeNull();
+  expect(book.machineDefaults.find((row) => row.provider === "claudeAgent")?.poolId).toBe(personal);
+});
+
+it("treats an adopted home under RuCode's account homes as one it created", () => {
+  const input = machine("Desk");
+  const studio = ProviderInstanceId.make("studio");
+  const { setupHomes, report } = convertToPools({
+    ...input,
+    registry: {
+      ...input.registry,
+      bindings: { ...input.registry.bindings, [studio]: binding(work) },
+    },
+    settings: {
+      ...input.settings,
+      providerInstances: {
+        ...input.settings.providerInstances,
+        [studio]: {
+          ...input.settings.providerInstances[studio]!,
+          config: { homePath: "/state/accounts/homes/studio" },
+        },
+      },
+    },
+  });
+  expect(setupHomes).toEqual(["studio"]);
+  expect(report.notes).toEqual(["Studio on Desk will use your plugins, rules and settings"]);
 });
 
 it("identifies the main login from a bound launch-only copy sharing its home", () => {

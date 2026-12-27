@@ -261,6 +261,42 @@ it.effect("keeps a Backup membership when its pool is sent again with a new labe
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("leaves an account in its own pool when asked to move it to another owner's", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    const registry = yield* seedRegistry(false);
+    const second = AccountPoolKey.make("second");
+    const company = AccountPoolKey.make("codex:org:acme");
+    const owned = (id: AccountPoolKey, owner: string) => ({
+      ...pool,
+      id,
+      settings: { ...pool.settings, owner },
+    });
+    const member = {
+      poolId: second,
+      accountKey,
+      existence: { removed: false, crossingAcceptedAt: null, stamp },
+      settings: { backup: false, order: 0, keep: null, stamp },
+    };
+    yield* fs.writeFileString(
+      file,
+      JSON.stringify({
+        ...empty,
+        accounts: [account],
+        pools: [owned(poolId, "personal"), owned(second, "personal"), owned(company, "org:acme")],
+        memberships: [member],
+      }),
+    );
+    const store = yield* open();
+    const move = yield* store.prepare(
+      { ...registry, accounts: { [accountKey]: { ...entry, poolOverride: company } } },
+      { kind: "update", accountKey, poolKey: company },
+    );
+    yield* move;
+    expect((yield* store.read).book.memberships).toEqual([member]);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("does not rewrite locally appended pools just to sort them on merge", () =>
   Effect.gen(function* () {
     const { fs, file } = yield* files;
