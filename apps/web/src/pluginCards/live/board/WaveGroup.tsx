@@ -45,6 +45,7 @@ export function WaveGroup({
             expanded={open}
             tone="emphasized"
             variant="panel"
+            wrap
             accessory={
               <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
                 {gt`${{ settled: wave.partsSettled }} of ${{ total: wave.partsTotal }} settled`}

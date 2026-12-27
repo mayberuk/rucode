@@ -13,16 +13,19 @@ export function CollapsibleSectionHeader({
   expanded,
   tone = "muted",
   variant = "default",
+  wrap = false,
   accessory,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
   expanded?: boolean | undefined;
   tone?: keyof typeof tones;
   variant?: "default" | "panel";
+  wrap?: boolean;
   accessory?: ReactNode;
 }) {
   const className = cn(
-    "flex h-8 w-full items-center gap-2 rounded-md text-left text-xs font-medium",
+    "flex w-full items-center gap-2 rounded-md text-left text-xs font-medium",
+    wrap ? "min-h-8 py-2" : "h-8",
     expanded !== undefined
       ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       : "select-none",
@@ -31,7 +34,7 @@ export function CollapsibleSectionHeader({
   );
   const content = (
     <>
-      <span className="min-w-0 truncate">{children}</span>
+      <span className={cn("min-w-0", wrap ? "wrap-break-word" : "truncate")}>{children}</span>
       <span
         aria-hidden
         // A header with a trailing count drops its rule so it doesn't read as a leader.
