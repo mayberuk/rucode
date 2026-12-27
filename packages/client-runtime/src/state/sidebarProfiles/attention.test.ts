@@ -425,7 +425,21 @@ describe("askBesidesListed", () => {
       [listedQuestion("Ship it today?")],
       null,
     ],
-    ["a dispatch decision", {}, "decision", [listedQuestion("Ship it today?")], "all listed"],
+    [
+      "a card whose own card is not listed",
+      cards,
+      "input",
+      [{ ...card, question: "Merge it?" }],
+      "Publish the release?",
+    ],
+    [
+      "a listed dispatch decision",
+      {},
+      "decision",
+      [{ ...listedQuestion("Ship it today?"), decision: { dir: "/plan", id: "ship" } }],
+      "all listed",
+    ],
+    ["an unlisted dispatch decision", {}, "decision", [listedQuestion("Ship it today?")], null],
   ])("with %s", (_name, source, status, listed, expected) => {
     const thread = presentThreadShell(environmentId, { ...v2ThreadShell, ...source });
     const ask = resolveWaitingAsk(thread, status)!;

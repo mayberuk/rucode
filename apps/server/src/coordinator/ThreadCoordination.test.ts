@@ -434,8 +434,11 @@ it.effect(
       assert.deepStrictEqual(yield* askedAfter(approve(several)), all);
       assert.deepStrictEqual(yield* askedAfter(approve(first)), all);
       assert.deepStrictEqual(yield* askedAfter(approve(last)), ["Merge it?", "Keep it?"]);
-      const { dismissedQuestionKeys } = yield* projections.getThread(coordinator);
+      const { closedQuestions, dismissedQuestionKeys } = yield* projections.getThread(coordinator);
       assert.deepStrictEqual(dismissedQuestionKeys ?? [], []);
+      assert.deepStrictEqual(closedQuestions, [
+        { text: "Read those fields?", runId: RunId.make("run:one") },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(orchestratedLayer), (test) =>
       Effect.andThen(TestClock.setTime(Date.parse(START)), test),
     ),

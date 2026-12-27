@@ -51,6 +51,7 @@ export function withoutQuestions({
   openQuestions: _openQuestions,
   questionAlertId: _questionAlertId,
   dismissedQuestionKeys: _dismissedQuestionKeys,
+  closedQuestions: _closedQuestions,
   possibleQuestionAt: _possibleQuestionAt,
   ...thread
 }: OrchestrationV2AppThread) {
