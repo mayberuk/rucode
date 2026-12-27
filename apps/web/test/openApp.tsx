@@ -37,11 +37,9 @@ export function finishTestAfter(stack: AsyncDisposableStack) {
 }
 
 /**
- * Boots the whole app at `path`, with onboarding done. Install the fake environment first.
- * `beforeRender` gets the loaded router, for a test that watches where the first render goes.
- * Returns once the environment has a thread list or refuses to connect: a file's first connection
- * can outlast the one second that vi.waitFor allows. The test does not end until the result is
- * disposed; `unmount` alone is not enough.
+ * Boots the whole app at `path`; install the fake environment first. Waits for its thread list, as a
+ * file's first connection can outlast vi.waitFor's one second. `beforeRender` gets the loaded router.
+ * Dispose the result to end the test; `unmount` alone is not enough.
  */
 export async function openApp(path: string, beforeRender?: (router: AppRouter) => void) {
   await using stack = new AsyncDisposableStack();
