@@ -68,7 +68,7 @@ export function PluginCardTimelineRow({
   const foldableLoop = asLine && loop?.state === "fixed";
   const Icon = fixedLoop ? CheckIcon : KIND_ICONS[row.card.kind];
   return (
-    <div className={cn("min-w-0", !asLine && "mt-4")}>
+    <div className={cn("min-w-0", !asLine && "mt-3")}>
       {summary === null ? null : (
         <WorkLogButton
           aria-expanded={!row.collapsed}

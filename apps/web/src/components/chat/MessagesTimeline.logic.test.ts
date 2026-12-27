@@ -5109,6 +5109,41 @@ describe("plugin card rows", () => {
     expect(rowById(fixed.rows, id)).toMatchObject({ createdAt: time(3), collapsed: true });
   });
 
+  it("places a fix-loop card directly after the reply, above its controls", () => {
+    const card = {
+      ...runCard("first", "running", 1),
+      placement: { type: "time", at: time(7) } as const,
+    };
+    const baseRows = deriveMessagesTimelineRowsWithState(rowsInput([card]));
+    const id = "plugin-card:dispatch.runProgress:first";
+    expect(neighbours(baseRows.rows, id)[0]).toBe("final");
+    expect(rowById(baseRows.rows, "final")).toMatchObject({ showAssistantMeta: true });
+
+    const withLoop = {
+      ...card,
+      data: {
+        ...card.data,
+        fixLoop: {
+          state: "working" as const,
+          step: 3,
+          stepsTotal: 7,
+          title: "Ticket page",
+          faults: [],
+          startedAt: time(7),
+          endedAt: null,
+          gateFailedAt: null,
+          asked: null,
+        },
+      },
+    };
+    const started = deriveMessagesTimelineRowsWithState(rowsInput([withLoop]), baseRows);
+    expect(rowById(started.rows, "final")).toMatchObject({
+      showAssistantMeta: false,
+      assistantMetaBelow: true,
+    });
+    expect(neighbours(started.rows, id)).toEqual(["final", "assistant-meta:final"]);
+  });
+
   it("moves a card whose placement changes", () => {
     const previous = deriveMessagesTimelineRowsWithState(
       rowsInput([decisionCard("d1", onItem("raise"))]),

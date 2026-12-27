@@ -434,6 +434,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+@utility fix-loop-live-label {
+  color: color-mix(in srgb, var(--info-foreground) 80%, var(--foreground));
+}
+
+@utility plugin-card-edge {
+  outline: 1px solid color-mix(in srgb, var(--border), var(--foreground) 14%);
+  outline-offset: -1px;
+}
+
 /* Cut-off text runs in the direction of its first letter, so a right-to-left title keeps its
    opening words. A `dir` on the element or above it decides instead. Code and monospace text, such
    as paths and commands, stay left to right. Firefox needs an ellipsis for each side; the other

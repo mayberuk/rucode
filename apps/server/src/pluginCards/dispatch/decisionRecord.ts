@@ -81,7 +81,7 @@ export const listDecisionRecords = Effect.fn("DispatchReader.listDecisionRecords
 const WIDEN_WORD = `(?:[A-Za-z0-9/._-]+|'[^']*'(?:"'"'[^']*')*)`;
 const WIDEN_COMMAND = new RegExp(
   `(?:^| && )dp wave widen \\d+ --phase ${WIDEN_WORD} --path (${WIDEN_WORD}) --reason ${WIDEN_WORD}(?: --part ${WIDEN_WORD})?(?: --dir ${WIDEN_WORD})?(?: --spec ${WIDEN_WORD})?(?= && |$)`,
-  "g",
+  "gy",
 );
 
 export const readFixLoopWidenFiles = Effect.fn("DispatchReader.readFixLoopWidenFiles")(function* ({
@@ -106,10 +106,29 @@ export const readFixLoopWidenFiles = Effect.fn("DispatchReader.readFixLoopWidenF
   const marker = "; first run: ";
   const start = option.label.indexOf(marker);
   const command = option.command || (start === -1 ? "" : option.label.slice(start + marker.length));
-  return [...command.matchAll(WIDEN_COMMAND)].flatMap(([, word]) => {
+  const paths = new Set<string>();
+  let matchedLength = 0;
+  for (const [matched, word] of command.matchAll(WIDEN_COMMAND)) {
     if (!word) return [];
     const file = word.startsWith("'") ? word.slice(1, -1).replaceAll(`'"'"'`, "'") : word;
-    return file ? [path.basename(file)] : [];
+    if (!file) return [];
+    paths.add(file);
+    matchedLength += matched.length;
+  }
+  if (matchedLength !== command.length) return [];
+  const files = [...paths];
+  return files.map((file) => {
+    const segments = file.split("/");
+    let depth = 1;
+    let suffix = segments.slice(-depth).join("/");
+    while (
+      depth < segments.length &&
+      files.some((other) => other !== file && (other === suffix || other.endsWith("/" + suffix)))
+    ) {
+      depth += 1;
+      suffix = segments.slice(-depth).join("/");
+    }
+    return suffix;
   });
 });
 

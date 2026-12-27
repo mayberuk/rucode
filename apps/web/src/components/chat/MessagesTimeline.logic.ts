@@ -1707,7 +1707,11 @@ function deriveTurnFolds(input: {
   return foldsByAnchorEntryId;
 }
 
-function attachTrailingToolGroupsToAssistant(
+function isFixLoopCard(card: PluginCard): boolean {
+  return card.kind === "dispatch.runProgress" && card.data.fixLoop !== undefined;
+}
+
+function attachTrailingRowsToAssistant(
   rows: ReadonlyArray<MessagesTimelineRow>,
 ): ReadonlyArray<MessagesTimelineRow> {
   const messageRowsWithoutMeta = new Set<string>();
@@ -1718,16 +1722,11 @@ function attachTrailingToolGroupsToAssistant(
 
   for (const [messageIndex, row] of rows.entries()) {
     const runId = row.kind === "message" ? (row.message.runId ?? null) : null;
-    if (
-      row.kind !== "message" ||
-      row.message.role !== "assistant" ||
-      !row.showAssistantMeta ||
-      runId === null
-    ) {
+    if (row.kind !== "message" || row.message.role !== "assistant" || !row.showAssistantMeta) {
       continue;
     }
 
-    let lastTrailingWorkIndex = -1;
+    let lastTrailingIndex = messageIndex;
     let hasTrailingToolGroup = false;
     for (let index = messageIndex + 1; index < rows.length; index += 1) {
       const candidate = rows[index];
@@ -1735,11 +1734,20 @@ function attachTrailingToolGroupsToAssistant(
         break;
       }
       if (
+        candidate.kind === "plugin-card" &&
+        index === lastTrailingIndex + 1 &&
+        isFixLoopCard(candidate.card)
+      ) {
+        lastTrailingIndex = index;
+        continue;
+      }
+      if (runId === null) break;
+      if (
         (candidate.kind === "work-toggle" || candidate.kind === "command-run") &&
         candidate.runId === runId
       ) {
         hasTrailingToolGroup = true;
-        lastTrailingWorkIndex = index;
+        lastTrailingIndex = index;
         continue;
       }
       if (
@@ -1749,7 +1757,7 @@ function attachTrailingToolGroupsToAssistant(
         candidate.projectedItem.item.runId === runId
       ) {
         hasTrailingToolGroup = true;
-        lastTrailingWorkIndex = index;
+        lastTrailingIndex = index;
         continue;
       }
       if (
@@ -1768,21 +1776,21 @@ function attachTrailingToolGroupsToAssistant(
           hasTrailingToolGroup = true;
         }
         if (hasTrailingToolGroup) {
-          lastTrailingWorkIndex = index;
+          lastTrailingIndex = index;
         }
       }
     }
 
-    if (lastTrailingWorkIndex < 0) {
+    if (lastTrailingIndex === messageIndex) {
       continue;
     }
 
     messageRowsWithoutMeta.add(row.id);
-    metaRowsAfterIndex.set(lastTrailingWorkIndex, {
+    metaRowsAfterIndex.set(lastTrailingIndex, {
       kind: "assistant-meta",
       id: `assistant-meta:${row.message.id}`,
       ...(row.projectedItem === undefined ? {} : { projectedItem: row.projectedItem }),
-      createdAt: rows[lastTrailingWorkIndex]?.createdAt ?? row.message.updatedAt,
+      createdAt: rows[lastTrailingIndex]?.createdAt ?? row.message.updatedAt,
       message: row.message,
       showAssistantCopyButton: row.showAssistantCopyButton,
       assistantCopyStreaming: row.assistantCopyStreaming,
@@ -3204,11 +3212,11 @@ export function deriveMessagesTimelineRows(
     });
   }
   const result = foldCoordinatorWakes(
-    insertTimePlacedCards(
-      attachTrailingToolGroupsToAssistant(
+    attachTrailingRowsToAssistant(
+      insertTimePlacedCards(
         attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+        timeCards,
       ),
-      timeCards,
     ),
     input.timelineEntries,
     (entry) =>
@@ -3864,7 +3872,12 @@ function isStreamingThoughtUpdate(previous: WorkLogEntry, next: WorkLogEntry): b
 }
 
 function samePluginCardPlacement(left: PluginCard, right: PluginCard): boolean {
-  if (left.id !== right.id || left.placement.type !== right.placement.type) return false;
+  if (
+    left.id !== right.id ||
+    left.placement.type !== right.placement.type ||
+    isFixLoopCard(left) !== isFixLoopCard(right)
+  )
+    return false;
   return left.placement.type === "time"
     ? right.placement.type === "time" && left.placement.at === right.placement.at
     : right.placement.type === "turnItem" &&

@@ -67,7 +67,7 @@ function pickLabel(
 const MOMENT_LABELS = {
   asked: msg("Asked the coordinator"),
   "taken-over": msg("The driver is fixing it"),
-  stopped: msg("The fixer stopped. It goes on when the driver restarts it."),
+  stopped: msg("The automatic fix stopped. The agent running this step has to restart it."),
   "needs-you": msg("Needs your answer"),
   "gate-failed": msg("Fixed, but the step’s checks failed. The driver needs to look into it."),
 } as const;
@@ -219,13 +219,18 @@ function CoordinatorChip({ threadRef }: { threadRef: ScopedThreadRef }) {
   );
 }
 
+const TRY_CONNECTOR =
+  "after:absolute after:-bottom-2 after:start-2.75 after:w-px after:bg-foreground/14";
+
 function TryRow({
   attempt,
+  hasNextTry,
   moment,
   now,
   resolve,
 }: {
   attempt: DispatchFixTry;
+  hasNextTry: boolean;
   moment: FixLoopView["moment"];
   now: number;
   resolve: MessageResolver;
@@ -245,7 +250,13 @@ function TryRow({
       ? resolve(endedAt === null ? msg("just started") : msg("under a minute"))
       : fixMinutesLabel(minutes, resolve);
   return (
-    <li className="relative flex min-w-0 items-start gap-2.5 not-last:after:absolute not-last:after:-bottom-1.5 not-last:after:start-2.75 not-last:after:top-6.5 not-last:after:w-px not-last:after:bg-foreground/14">
+    <li
+      className={cn(
+        "relative flex min-w-0 items-start gap-2.5",
+        hasNextTry && "after:top-6",
+        hasNextTry && TRY_CONNECTOR,
+      )}
+    >
       <span
         data-live={live || undefined}
         className={cn(
@@ -260,7 +271,7 @@ function TryRow({
           label
         ) : live ? (
           <T>
-            <strong className="font-semibold text-info-foreground">
+            <strong className="fix-loop-live-label font-semibold">
               <Var>{label}</Var>
             </strong>
             {" · "}
@@ -297,9 +308,17 @@ function FixLoopTrail({
   const afterAnswer = (entry: DispatchFixTry) => Date.parse(entry.startedAt) >= answerTime;
   const nextFault =
     picked === null ? -1 : loop.faults.findIndex(({ tries }) => tries.some(afterAnswer));
-  const pickedRow =
+  const pickedRow = (connect: boolean) =>
     picked === null ? null : (
-      <li className="ps-8.5 text-muted-foreground wrap-anywhere">{picked}</li>
+      <li
+        className={cn(
+          "relative ps-8.5 text-muted-foreground wrap-anywhere",
+          connect && "after:top-0",
+          connect && TRY_CONNECTOR,
+        )}
+      >
+        {picked}
+      </li>
     );
   return (
     <>
@@ -313,13 +332,19 @@ function FixLoopTrail({
               <p className="font-medium wrap-anywhere">{fault.text}</p>
             </div>
             <ol aria-label={task || undefined} className="space-y-2">
-              {fault.tries.map((attempt) => (
+              {fault.tries.map((attempt, tryIndex) => (
                 <Fragment key={attempt.number}>
-                  {attempt === nextTry ? pickedRow : null}
-                  <TryRow attempt={attempt} moment={view.moment} now={now} resolve={resolve} />
+                  {attempt === nextTry ? pickedRow(tryIndex > 0) : null}
+                  <TryRow
+                    attempt={attempt}
+                    hasNextTry={tryIndex + 1 < fault.tries.length}
+                    moment={view.moment}
+                    now={now}
+                    resolve={resolve}
+                  />
                 </Fragment>
               ))}
-              {nextFault === -1 && index === loop.faults.length - 1 ? pickedRow : null}
+              {nextFault === -1 && index === loop.faults.length - 1 ? pickedRow(false) : null}
             </ol>
           </div>
         );

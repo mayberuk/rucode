@@ -12,6 +12,7 @@ import {
   type QuestionInboxItem,
   type QuestionInboxState,
 } from "@t3tools/contracts";
+import { BUILT_IN_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -28,6 +29,8 @@ import {
 } from "../../../test/fakeEnvironment";
 import { act, render, type Screen } from "../../../test/render";
 import { cardPresence } from "../core/cardPresence.logic";
+
+import { applyThemePalette } from "~/themePalette";
 
 await installFakeDriver();
 const { AppAtomRegistryProvider, appAtomRegistry } = await import("~/rpc/atomRegistry");
@@ -351,6 +354,33 @@ it.each([
   },
 );
 
+it.each([
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+])("keeps a working card close to the reply at $width pixels", async ({ width, height }) => {
+  await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, height);
+  stack.defer(() => page.viewport(previous.width, previous.height));
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
+  stack.use(setup(null, "known", true));
+  stack.use(
+    answerRpc(WS_METHODS.pluginCardsSubscribeThread, () =>
+      Stream.concat(Stream.succeed({ threadId, cards: [runCard(working)] }), Stream.never),
+    ),
+  );
+  const app = stack.use(await openApp(path(threadId)));
+  const region = app.getByRole("region", { name: "Step 3 of 7" });
+  await expect.element(region).toBeVisible();
+  const reply = app.getByText("so the layout no longer jumps.", { exact: false });
+  await expect.element(reply).toBeVisible();
+  const gap =
+    region.element().getBoundingClientRect().top - reply.element().getBoundingClientRect().bottom;
+  expect(gap).toBeGreaterThanOrEqual(16);
+  expect(gap).toBeLessThanOrEqual(36);
+});
+
 function checkFits(screen: Screen) {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   const nodes = [...screen.container.querySelectorAll<HTMLElement>("*")].filter(
@@ -436,9 +466,69 @@ it.each([
   checkFits(screen);
 });
 
+it("keeps live status text readable in every built-in appearance", async () => {
+  using _view = setup();
+  const container = document.createElement("div");
+  container.className = "bg-background";
+  await using screen = await render(card(working), { container });
+  const region = screen.getByRole("region", { name: "Step 3 of 7" }).element();
+  const current = region.querySelector("strong")!;
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const luminance = (...layers: string[]) => {
+    canvas.clearRect(0, 0, 1, 1);
+    for (const color of layers) {
+      canvas.fillStyle = color;
+      canvas.fillRect(0, 0, 1, 1);
+    }
+    const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((channel) => {
+      const unit = channel / 255;
+      return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const root = document.documentElement;
+  const previousTheme = root.dataset.themeId ?? "system";
+  const wasDark = root.classList.contains("dark");
+  using _theme = {
+    [Symbol.dispose]: () => {
+      root.classList.toggle("dark", wasDark);
+      applyThemePalette(previousTheme, wasDark ? "dark" : "light");
+    },
+  };
+  for (const theme of ["system", ...BUILT_IN_THEME_IDS] as const) {
+    for (const mode of ["light", "dark"] as const) {
+      root.classList.toggle("dark", mode === "dark");
+      applyThemePalette(theme, mode);
+      const style = getComputedStyle(region);
+      const background = getComputedStyle(container).backgroundColor;
+
+      const cardLight = luminance(background, style.backgroundColor);
+      const textLight = luminance(
+        background,
+        style.backgroundColor,
+        getComputedStyle(current).color,
+      );
+      const ratio =
+        (Math.max(cardLight, textLight) + 0.05) / (Math.min(cardLight, textLight) + 0.05);
+      expect(ratio, theme + " " + mode).toBeGreaterThanOrEqual(4.5);
+      const hasEdge = theme === "t3-chat" && mode === "dark";
+      expect(style.outlineStyle, theme + " " + mode).toBe(hasEdge ? "solid" : "none");
+      if (hasEdge) {
+        expect(style.outlineWidth).toBe("1px");
+        expect(
+          (luminance(background, style.outlineColor) + 0.05) / (cardLight + 0.05),
+        ).toBeGreaterThanOrEqual(1.4);
+      }
+    }
+  }
+});
+
 it.each([
   [asked, "Asked the coordinator · 2 min"],
-  [loop({ state: "stopped" }), "The fixer stopped. It goes on when the driver restarts it."],
+  [
+    loop({ state: "stopped" }),
+    "The automatic fix stopped. The agent running this step has to restart it.",
+  ],
   [loop({ state: "taken-over" }), "The driver is fixing it"],
   [
     { ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" },
@@ -644,15 +734,19 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
 it.each([
   ["try-again", "You picked “one more try”"],
   ["take-over", "You picked “the driver goes on by hand”"],
-  ["widen", "You picked “give the task the file watcher.ts and try once more”"],
+  [
+    "widen",
+    "You picked “give the task the files api/src/index.ts and web/src/index.ts and try once more”",
+  ],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
+  await using _phone = await phone();
   using _view = setup();
   const value = loop({
     asked: {
       at: askedAt,
       decision,
-      ...(choice === "widen" ? { widenFiles: ["watcher.ts"] } : {}),
+      ...(choice === "widen" ? { widenFiles: ["api/src/index.ts", "web/src/index.ts"] } : {}),
       answer: { at: "2026-12-05T09:59:30Z", choice, byPerson: true },
     },
     faults: [
@@ -666,6 +760,13 @@ it.each([
     ],
   });
   await using screen = await render(card(value));
+  const [first, picked, next] = screen.getByRole("listitem").elements();
+  const connectorEnd = (element: Element) =>
+    element.getBoundingClientRect().bottom -
+    parseFloat(getComputedStyle(element, "::after").bottom);
+  expect(connectorEnd(first!)).toBeCloseTo(picked!.getBoundingClientRect().top, 1);
+  expect(connectorEnd(picked!)).toBeCloseTo(next!.getBoundingClientRect().top, 1);
+  expect(getComputedStyle(picked!, "::after").top).toBe("0px");
   expect(screen.getByRole("list").element().textContent).toBe(
     `Try 1, still there · 5 min${label}Try 3, fixing now · just started`,
   );
@@ -808,8 +909,8 @@ it.each([
   [
     "sv",
     loop({ state: "stopped" }),
-    "Fixaren stannade. Den fortsätter när utföraren startar om den.",
-    "Fixaren stannade. Den fortsätter när utföraren startar om den.",
+    "Den automatiska rättningen avbröts. Agenten som kör det här steget måste starta om den.",
+    "Den automatiska rättningen avbröts. Agenten som kör det här steget måste starta om den.",
   ],
 ] as const)("states who did what in %s", async (locale, value, status, visible) => {
   using _view = setup();

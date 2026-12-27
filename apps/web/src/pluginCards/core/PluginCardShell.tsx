@@ -17,7 +17,11 @@ export function PluginCardShell({
   return (
     <section
       aria-label={label}
-      className={cn("rounded-lg bg-secondary dark:bg-input/20", className)}
+      className={cn(
+        "rounded-lg bg-secondary dark:bg-input/20",
+        "dark:[html[data-theme-id=t3-chat]_&]:not-[.border-primary]:plugin-card-edge",
+        className,
+      )}
     >
       {title != null || actions != null ? (
         <div className="flex items-center justify-between gap-2 rounded-t-lg px-3 py-2">
