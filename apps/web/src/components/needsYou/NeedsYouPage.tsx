@@ -364,7 +364,9 @@ export function NeedsYouPage() {
             <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
               <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
                 {group.project ? (
-                  <ProjectFavicon project={group.project} className="size-4 shrink-0" />
+                  <span aria-hidden className="contents">
+                    <ProjectFavicon project={group.project} className="size-4 shrink-0" />
+                  </span>
                 ) : null}
                 <span className="truncate" dir={textDirection(group.title ?? "")}>
                   {group.title ?? gt`Other`}
