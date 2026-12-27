@@ -15,6 +15,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../../config.ts";
 import * as AccountRegistryStore from "../AccountRegistryStore.ts";
 import * as AccountPoolStore from "./AccountPoolStore.ts";
+import * as PoolConversionRun from "./poolConversionRun.ts";
 
 const layer = ServerConfig.layerTest(process.cwd(), { prefix: "account-pools-" }).pipe(
   Layer.provideMerge(NodeServices.layer),
@@ -46,13 +47,18 @@ const pool = {
 const remote = { ...empty, pools: [pool], future: { setting: 1 } };
 const rename = { _tag: "renamePool", poolId, name: "Main" } as const;
 const open = Effect.fn("test.open")(function* () {
-  const store = yield* AccountRegistryStore.open();
-  let registry = store.initial;
+  const storage = yield* PoolConversionRun.open();
+  const { store } = storage;
+  let registry = storage.initial;
   const pools = yield* AccountPoolStore.open({
     environmentId,
     changes: yield* Semaphore.make(1),
     registry: () => registry,
-    registryWritable: store.writable,
+    storage,
+    onRestore: (next) =>
+      Effect.sync(() => {
+        registry = next;
+      }),
     saveRegistry: (next) =>
       store.write(next).pipe(
         Effect.map(() => {
@@ -451,4 +457,53 @@ it.effect("has nothing to undo, repeat or dismiss before conversion", () =>
     const { fs, file } = yield* files;
     expect(yield* fs.exists(file)).toBe(false);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses Undo for a pool book without a backup", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    yield* fs.writeFileString(file, JSON.stringify(remote));
+    const store = yield* open();
+    expect((yield* Effect.flip(store.undoConversion())).reason).toBe("nothingToUndo");
+    expect(yield* fs.readFileString(file)).toBe(JSON.stringify(remote));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "recognizes a launch-only copy that signed in to a different account on an older server",
+  () =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* files;
+      const second = AccountKey.make("account:second");
+      const copy = ProviderInstanceId.make("codex-copy");
+      const store = yield* AccountRegistryStore.open();
+      yield* store.write({
+        ...store.initial,
+        accounts: { [accountKey]: entry, [second]: { ...entry, key: second } },
+        bindings: { [instanceId]: binding, [copy]: { ...binding, accountKey: second } },
+      });
+      const main = {
+        environmentId,
+        instanceId,
+        accountKey,
+        poolId: null,
+        sharesLoginOf: null,
+        stamp,
+      };
+      yield* fs.writeFileString(
+        file,
+        JSON.stringify({
+          ...empty,
+          accounts: [account, { ...account, key: second }],
+          instances: [
+            main,
+            { ...main, instanceId: copy, accountKey: null, sharesLoginOf: instanceId },
+          ],
+        }),
+      );
+      expect((yield* (yield* open()).read).book.instances).toEqual([
+        main,
+        { ...main, instanceId: copy, accountKey: second, stamp: { at: 101, by: environmentId } },
+      ]);
+    }).pipe(Effect.provide(layer)),
 );

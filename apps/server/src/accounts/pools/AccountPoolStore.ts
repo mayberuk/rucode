@@ -15,6 +15,8 @@ import {
   type PoolBookPool,
   type PoolBookStamp,
   type ProviderInstanceId,
+  type ServerSettings,
+  type ServerSettingsError,
 } from "@t3tools/contracts";
 import {
   applyPoolEdit,
@@ -40,6 +42,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../../config.ts";
 import type { Registry } from "../AccountRegistryStore.ts";
+import type * as PoolConversionRun from "./poolConversionRun.ts";
 
 type Operation = Effect.Effect<void, AccountPoolError>;
 type Author = "person" | "agent";
@@ -223,15 +226,23 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
   environmentId,
   changes,
   registry,
-  registryWritable,
+  storage,
+  onRestore,
+  conversion,
   saveRegistry,
 }: {
   environmentId: EnvironmentId;
   changes: Semaphore.Semaphore;
   registry: () => Registry;
-  registryWritable: Effect.Effect<void, AccountRegistryError>;
+  storage: PoolConversionRun.Storage["Service"];
+  onRestore: (registry: Registry) => Effect.Effect<void>;
+  conversion?: {
+    check: Effect.Effect<void>;
+    settings: Effect.Effect<ServerSettings, ServerSettingsError>;
+  };
   saveRegistry: (next: Registry) => Effect.Effect<void, AccountRegistryError>;
 }) {
+  const registryWritable = storage.store.writable;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
@@ -253,10 +264,18 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     ),
   );
   let lastContents = loaded?.contents;
+  const journal = storage.journal();
+  const undone = journal?.step === "undone";
   const snapshots = yield* SubscriptionRef.make<AccountPoolSnapshot>({
     book: loaded?.book ?? fromRegistry(registry(), environmentId),
-    state: !loaded ? "readOnly" : loaded.contents === null ? "notConverted" : "ready",
-    conversion: null,
+    state: !loaded
+      ? "readOnly"
+      : undone
+        ? "undone"
+        : loaded.contents === null
+          ? "notConverted"
+          : "ready",
+    conversion: undone || (loaded?.contents && journal?.step === "done") ? journal.notice : null,
   });
   const read = SubscriptionRef.get(snapshots);
   const subscribe = () => SubscriptionRef.changes(snapshots);
@@ -269,10 +288,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       return yield* readOnly;
     }
   });
-  const write = Effect.fn("AccountPoolStore.write")(function* (book: AccountPoolBook) {
-    yield* writable;
-    const current = yield* read;
-    if (Equal.equals(book, current.book)) return;
+  const writeFile = Effect.fn("AccountPoolStore.writeFile")(function* (book: AccountPoolBook) {
     const contents = yield* encode(book).pipe(Effect.mapError(() => readOnly));
     yield* writeFileStringAtomically({ filePath, contents, beforeRename: writable }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
@@ -285,8 +301,16 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       ),
     );
     lastContents = contents;
+  });
+  const write = Effect.fn("AccountPoolStore.write")(function* (book: AccountPoolBook) {
+    yield* writable;
+    const current = yield* read;
+    if (Equal.equals(book, current.book)) return;
+    yield* writeFile(book);
     yield* SubscriptionRef.set(snapshots, { ...current, state: "ready" as const, book });
   });
+  const editable = (state: AccountPoolSnapshot["state"]) =>
+    state === "ready" || (!conversion && state === "notConverted");
   const persist = Effect.fn("AccountPoolStore.persist")(function* (book: AccountPoolBook) {
     const next = mirror(book, registry());
     const changed = !Equal.equals(next, registry());
@@ -299,7 +323,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
   const merge = Effect.fn("AccountPoolStore.merge")(
     function* (book: AccountPoolBook) {
       const current = yield* read;
-      if (current.state === "readOnly") return yield* readOnly;
+      if (!editable(current.state)) return yield* readOnly;
       if (Equal.equals(current.book, book)) return;
       // A local edit appends rows. Merge orders them by id even when every stamp loses.
       const local = mergePoolBooks(emptyPoolBook(), current.book);
@@ -327,7 +351,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
   const edit = Effect.fn("AccountPoolStore.edit")(
     function* (edit: AccountPoolEdit, author: Author) {
       const current = yield* read;
-      if (current.state === "readOnly") return yield* readOnly;
+      if (!editable(current.state)) return yield* readOnly;
       yield* persist(yield* apply(current.book, edit, author));
     },
     Effect.uninterruptible,
@@ -337,7 +361,8 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
 
   const rename = Effect.fn("AccountPoolStore.rename")(
     function* (key: AccountPoolKey, name: string | null) {
-      const { book } = yield* read;
+      const { book, state } = yield* read;
+      if (!editable(state)) return yield* readOnly;
       const pool = poolResolver(book)(key);
       if (!pool)
         return yield* new AccountPoolError({ reason: "poolNotFound", message: "Unknown pool." });
@@ -520,7 +545,12 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     return syncInstances(book, next, ids, now);
   });
 
-  if (loaded && loaded.contents !== null && (yield* Effect.isSuccess(registryWritable))) {
+  if (
+    !undone &&
+    loaded &&
+    loaded.contents !== null &&
+    (yield* Effect.isSuccess(registryWritable))
+  ) {
     const data = registry();
     const known = new Set(loaded.book.accounts.map((account) => account.key));
     let book = loaded.book;
@@ -533,11 +563,24 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       }).pipe(Effect.catch((error) => report(error).pipe(Effect.as(book))));
     }
     const instanceIds = new Set(Record.keys(data.bindings));
-    for (const row of book.instances) {
-      if (row.environmentId !== environmentId) continue;
+    const local = new Map(
+      book.instances
+        .filter((row) => row.environmentId === environmentId)
+        .map((row) => [row.instanceId, row]),
+    );
+    for (const row of local.values()) {
       const key = data.bindings[row.instanceId]?.accountKey ?? null;
       if (row.accountKey === key) instanceIds.delete(row.instanceId);
       else instanceIds.add(row.instanceId);
+    }
+    // A launch-only copy may hold the only binding for its main login.
+    for (const { instanceId, sharesLoginOf } of local.values()) {
+      if (!sharesLoginOf || data.bindings[sharesLoginOf]) continue;
+      const binding = data.bindings[instanceId];
+      if (binding && binding.accountKey === local.get(sharesLoginOf)?.accountKey) {
+        instanceIds.delete(sharesLoginOf);
+        instanceIds.delete(instanceId);
+      }
     }
     if (instanceIds.size > 0) {
       book = syncInstances(book, data, instanceIds, yield* Clock.currentTimeMillis);
@@ -574,7 +617,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
           (priorEntry.label === entry.label &&
             priorEntry.icon === entry.icon &&
             priorEntry.color === entry.color)));
-    if (current.state === "notConverted" && canDerive) {
+    if (!editable(current.state) || (current.state === "notConverted" && canDerive)) {
       const derived = fromRegistry(next, environmentId);
       return Equal.equals(current.book, derived)
         ? Effect.void
@@ -591,14 +634,118 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     );
   }, Effect.tapError(report));
 
+  const convert = Effect.fn("AccountPoolStore.convert")(function* (again: boolean) {
+    if (!conversion) return yield* nothingToUndo;
+    const previous = yield* changes.withPermit(
+      Effect.gen(function* () {
+        const current = yield* read;
+        if (again ? current.state !== "undone" : current.state !== "notConverted")
+          return yield* nothingToUndo;
+        yield* SubscriptionRef.set(snapshots, { ...current, state: "converting" as const });
+        return current;
+      }),
+    );
+    yield* Effect.gen(function* () {
+      yield* conversion.check.pipe(Effect.timeoutOption("60 seconds"));
+      const settings = yield* conversion.settings.pipe(Effect.mapError(() => readOnly));
+      yield* changes.withPermit(
+        Effect.gen(function* () {
+          yield* writable;
+          const book = yield* storage.begin({
+            registry: registry(),
+            environmentId,
+            settings,
+            now: yield* Clock.currentTimeMillis,
+          });
+          yield* writeFile(book);
+          const notice = yield* storage.finish();
+          yield* SubscriptionRef.set(snapshots, {
+            state: "ready" as const,
+            book,
+            conversion: notice,
+          });
+        }).pipe(Effect.uninterruptible),
+      );
+    }).pipe(
+      Effect.tapError((error) =>
+        changes.withPermit(
+          Effect.gen(function* () {
+            const current = yield* read;
+            yield* SubscriptionRef.set(snapshots, {
+              ...current,
+              state: lastContents === null ? previous.state : "readOnly",
+              conversion: {
+                at: yield* Clock.currentTimeMillis,
+                canUndo: false,
+                dismissed: false,
+                notes: [error.message],
+                setupHomes: previous.conversion?.setupHomes ?? [],
+              },
+            });
+          }),
+        ),
+      ),
+    );
+  });
+  const startup = Effect.gen(function* () {
+    if (!conversion) return;
+    if ((yield* read).state === "notConverted") yield* convert(false);
+    else yield* conversion.check;
+  });
+  const undoConversion = Effect.fn("AccountPoolStore.undoConversion")(
+    function* () {
+      const current = yield* read;
+      if (current.state !== "ready" || !current.conversion?.canUndo) return yield* nothingToUndo;
+      yield* writable;
+      const notice = yield* storage.undo(onRestore).pipe(
+        Effect.tapError((error) => {
+          if (error.reason === "nothingToUndo" && current.conversion) {
+            return SubscriptionRef.set(snapshots, {
+              ...current,
+              conversion: { ...current.conversion, canUndo: false },
+            });
+          }
+          if (storage.journal()?.step !== "undoing") return Effect.void;
+          lastContents = undefined;
+          return SubscriptionRef.set(snapshots, { ...current, state: "readOnly" as const });
+        }),
+      );
+      lastContents = null;
+      yield* SubscriptionRef.set(snapshots, {
+        book: fromRegistry(registry(), environmentId),
+        state: "undone" as const,
+        conversion: notice,
+      });
+    },
+    Effect.uninterruptible,
+    changes.withPermit,
+  );
+  const dismissNotice = Effect.fn("AccountPoolStore.dismissNotice")(
+    function* () {
+      const current = yield* read;
+      if (!current.conversion || current.conversion.dismissed || current.state === "converting")
+        return;
+      if (current.state === "readOnly") return yield* readOnly;
+      const notice =
+        current.state === "notConverted"
+          ? { ...current.conversion, dismissed: true }
+          : yield* storage.dismiss();
+      yield* SubscriptionRef.set(snapshots, { ...current, conversion: notice });
+    },
+    Effect.uninterruptible,
+    changes.withPermit,
+  );
   const service = AccountPoolStore.of({
     subscribe,
     read,
     merge,
     edit,
-    undoConversion: Effect.fn("AccountPoolStore.undoConversion")(() => Effect.fail(nothingToUndo)),
-    convertAgain: Effect.fn("AccountPoolStore.convertAgain")(() => Effect.fail(nothingToUndo)),
-    dismissNotice: Effect.fn("AccountPoolStore.dismissNotice")(() => Effect.void),
+    undoConversion,
+    convertAgain: Effect.fn("AccountPoolStore.convertAgain")(
+      () => convert(true),
+      Effect.uninterruptible,
+    ),
+    dismissNotice,
   });
-  return { service, prepare, rename };
+  return { service, prepare, rename, startup };
 });

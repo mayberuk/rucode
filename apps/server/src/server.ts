@@ -79,6 +79,7 @@ import * as IssueService from "./issue/IssueService.ts";
 import * as SlackLayer from "./slack/SlackLayer.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
+import * as PoolConversionRun from "./accounts/pools/poolConversionRun.ts";
 import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as AccountSwitchReactor from "./accounts/switching/AccountSwitchReactor.ts";
@@ -1100,7 +1101,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-  AccountRegistry.layer.pipe(Layer.provide(ProviderLoginIdentity.layer)),
+  AccountRegistry.layer({ convertOnStart: true }).pipe(Layer.provide(ProviderLoginIdentity.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
@@ -1159,6 +1160,8 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ProviderInstanceRegistryHydration.layer.pipe(
         Layer.provide(SqlitePersistence.layerConfig),
         Layer.provide(layerNativeTelemetry),
+        // Finish an interrupted Undo before hydration builds any provider driver.
+        Layer.provideMerge(PoolConversionRun.layer),
       ),
     ),
     // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by

@@ -54,9 +54,10 @@ import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked, withoutParentSpan } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
-import * as AccountRegistryStore from "./AccountRegistryStore.ts";
+import type * as AccountRegistryStore from "./AccountRegistryStore.ts";
 import { signInStatusFor } from "./accountSignInStatus.ts";
 import * as AccountPoolStore from "./pools/AccountPoolStore.ts";
+import * as PoolConversionRun from "./pools/poolConversionRun.ts";
 import * as ProviderLoginIdentity from "./ProviderLoginIdentity.ts";
 
 type Input<K extends keyof typeof WS_METHODS> = Rpc.Payload<
@@ -188,7 +189,7 @@ const registryError = (error: AccountPoolError) => {
   );
 };
 
-const make = Effect.gen(function* () {
+const make = Effect.fn("AccountRegistry.make")(function* (convertOnStart: boolean) {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
     .getEnvironmentId;
@@ -198,11 +199,12 @@ const make = Effect.gen(function* () {
   const identity = yield* ProviderLoginIdentity.ProviderLoginIdentity;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
-  const store = yield* AccountRegistryStore.open();
+  const storage = yield* PoolConversionRun.Storage;
+  const { store } = storage;
   const changes = yield* Semaphore.make(1);
   const probes = yield* RcMap.make({ lookup: (_id: ProviderInstanceId) => Semaphore.make(1) });
   const watchers = yield* FiberMap.make<ProviderInstanceId, void, never>();
-  let data = store.initial;
+  let data = storage.initial;
   const readings = new Map<ProviderInstanceId, AccountSignIn>();
   const snapshot = (): AccountRegistrySnapshot => ({
     environmentId,
@@ -233,22 +235,47 @@ const make = Effect.gen(function* () {
     Stream.unwrap,
   );
 
+  const publishRegistry = Effect.fn("AccountRegistry.publishRegistry")(function* (
+    next: Registry,
+    reading?: AccountSignIn,
+  ) {
+    data = next;
+    for (const [id, previous] of readings) {
+      const binding = data.bindings[id];
+      if (
+        !binding ||
+        binding.accountKey !== previous.accountKey ||
+        binding.origin !== previous.origin ||
+        binding.boundaryOverride !== previous.boundaryOverride
+      )
+        readings.delete(id);
+    }
+    if (reading) readings.set(reading.instanceId, reading);
+    yield* SubscriptionRef.set(snapshots, snapshot());
+  }, Effect.uninterruptible);
+
   const saveRegistry = Effect.fn("AccountRegistry.saveRegistry")(function* (
     next: Registry,
     reading?: AccountSignIn,
   ) {
     yield* store.write(next);
-    data = next;
-    for (const id of readings.keys()) if (!data.bindings[id]) readings.delete(id);
-    if (reading) readings.set(reading.instanceId, reading);
-    yield* SubscriptionRef.set(snapshots, snapshot());
+    yield* publishRegistry(next, reading);
   }, Effect.uninterruptible);
 
   const pools = yield* AccountPoolStore.open({
     environmentId,
     changes,
     registry: () => data,
-    registryWritable: store.writable,
+    storage,
+    onRestore: publishRegistry,
+    ...(convertOnStart
+      ? {
+          conversion: {
+            check: Effect.suspend((): Effect.Effect<void> => refresh()),
+            settings: settings.getSettings,
+          },
+        }
+      : {}),
     saveRegistry,
   });
   const save = Effect.fn("AccountRegistry.save")(function* (
@@ -798,11 +825,15 @@ const make = Effect.gen(function* () {
 
   const supported = (provider: ServerProvider) =>
     provider.driver === "claudeAgent" || provider.driver === "codex";
+  const checkableInstances = Effect.gen(function* () {
+    const instances = new Set(Record.keys(data.bindings));
+    for (const p of yield* providers.getProviders) if (supported(p)) instances.add(p.instanceId);
+    return instances;
+  });
   const recheck = Effect.fn("AccountRegistry.recheck")(function* ({
     instanceId,
   }: Input<"accountsRecheck">) {
-    const instances = new Set(Record.keys(data.bindings));
-    for (const p of yield* providers.getProviders) if (supported(p)) instances.add(p.instanceId);
+    const instances = yield* checkableInstances;
     if (instanceId !== undefined) {
       if (!instances.has(instanceId) && !Object.hasOwn(data.pending, instanceId))
         return yield* failure("unknownInstance");
@@ -816,6 +847,17 @@ const make = Effect.gen(function* () {
 
   const report = (error: AccountRegistryError) =>
     Effect.logWarning("Could not refresh accounts", { reason: error.reason });
+  const refresh = Effect.fn("AccountRegistry.refresh")(function* () {
+    const instances = yield* checkableInstances;
+    yield* Effect.forEach(
+      instances,
+      (instanceId) => check({ instanceId }).pipe(Effect.catch(report)),
+      {
+        concurrency: 4,
+        discard: true,
+      },
+    );
+  });
   const authStatuses = (batch: readonly ServerProvider[]) =>
     new Map(batch.filter(supported).map((p) => [p.instanceId, p.auth.status] as const));
   let previous = authStatuses(yield* providers.getProviders);
@@ -838,10 +880,24 @@ const make = Effect.gen(function* () {
     }),
     forkParked,
   );
+  const firstPass = convertOnStart
+    ? pools.startup.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not convert account pools", {
+            reason: error.reason,
+            message: error.message,
+          }),
+        ),
+      )
+    : refresh();
   yield* sweepPendingSignIns().pipe(
-    Effect.andThen(recheck({})),
-    Effect.catch(report),
-    Effect.repeat(Schedule.spaced("15 minutes")),
+    Effect.andThen(firstPass),
+    Effect.andThen(
+      sweepPendingSignIns().pipe(
+        Effect.andThen(refresh()),
+        Effect.schedule(Schedule.spaced("15 minutes")),
+      ),
+    ),
     forkParked,
   );
 
@@ -863,4 +919,5 @@ const make = Effect.gen(function* () {
   );
 });
 
-export const layer = Layer.effectContext(make);
+export const layer = ({ convertOnStart }: { convertOnStart: boolean }) =>
+  Layer.effectContext(make(convertOnStart));
