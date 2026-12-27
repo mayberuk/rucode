@@ -118,7 +118,9 @@ function MoveDetails({ record, from, to, account, summary }: Props & { from: str
         <ArrowRightIcon className="size-4 shrink-0" aria-hidden />
         <span dir="auto">{to}</span>
       </div>
-      <p className="text-xs text-foreground/90">{m(copy.markers.causes[reason])}</p>
+      <p className="text-xs text-foreground/90">
+        {m(reason === "cacheExpired" ? copy.markers.movedWhileIdle : copy.markers.causes[reason])}
+      </p>
       {summary ? (
         <div className="border-t border-border pt-2 text-xs">
           <div className="font-medium">{gt`Summary`}</div>

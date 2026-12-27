@@ -112,17 +112,19 @@ export function AddToPoolDialog({
   onEdit,
   onClose,
   disabled,
+  backup: asBackup = false,
 }: Actions & {
   account: Account;
   pool: Pool;
   accountLabel: string;
   poolLabel: string;
+  backup?: boolean | undefined;
 }) {
   const m = useMessages();
   const crossing = pool.settings.owner !== null && pool.settings.owner !== account.owner;
   const companyBackup = crossing && pool.settings.owner === "personal";
   const credit = account.kind === "apiCredit";
-  const [backup, setBackup] = useState(companyBackup || credit);
+  const [backup, setBackup] = useState(companyBackup || credit || asBackup);
   const [keep, setKeep] = useState<AccountKeepAmount | null>(
     companyBackup ? COMPANY_BACKUP_KEEP : null,
   );
@@ -257,6 +259,7 @@ export function PoolDialogs({
         pool={pool}
         accountLabel={accountLabel(account)}
         poolLabel={poolLabel(pool)}
+        backup={target.backup}
         {...actions}
       />
     );

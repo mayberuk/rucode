@@ -850,8 +850,12 @@ function ThreadAccountWaitLabel({
       <ClockIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
       <span dir="auto" className="min-w-0 text-pretty whitespace-normal wrap-anywhere">
         {account === null
-          ? m(accountPoolCopy.sidebar.waiting)
-          : until === null
+          ? m(
+              thread.accountWait?.reason === "signedOut"
+                ? accountPoolCopy.waitingBox.sendsAfterSignIn
+                : accountPoolCopy.sidebar.waiting,
+            )
+          : until === null || DateTime.toEpochMillis(until) <= now
             ? m(accountPoolCopy.sidebar.waitsFor(account))
             : m(
                 accountPoolCopy.waitingBox.sendsWhenBack(

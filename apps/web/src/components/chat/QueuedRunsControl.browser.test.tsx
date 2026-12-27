@@ -134,8 +134,8 @@ async function renderQueue(props: Partial<ComponentProps<typeof QueuedRunsContro
 
 it.each([
   ["limit", "Sends when Spare is back, 16:25", 16],
-  ["limit", "Waits for Spare", 13],
-  ["pinnedLimit", "Waits for Spare", null],
+  ["limit", "Sends when Spare is back", 13],
+  ["pinnedLimit", "Sends when Spare is back", null],
   ["signedOut", "Sends after you sign in", null],
   ["backgroundWork", "This thread is waiting for background work to finish.", null],
 ] as const)(

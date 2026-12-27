@@ -46,6 +46,8 @@ export const accountPoolCopy = {
     noAccounts: msg("No accounts in this pool yet"),
     nothingForTwoDays: msg("Nothing for the next two days"),
     keeps: (percent: number) => msg`keeps ${{ percent }}%`,
+    followPoolKeep: msg("Use the pool's amount"),
+    order: msg("The account whose week resets soonest runs first. Backup accounts run last."),
     nextAround: (account: string, time: string) => msg`Next is ${{ account }}, about ${{ time }}`,
     nextResetAround: (time: string) => msg`Next is a reset, about ${{ time }}`,
     forTwoDays: (account: string) => msg`${{ account }} for the next two days`,
@@ -143,6 +145,24 @@ export const accountPoolCopy = {
     onlySignedIn: (account: string) => msg`Only ${{ account }} is signed in here`,
     next: (account: string) => msg`Next is ${{ account }}`,
     waitsAfterThis: (account: string) => msg`Waits for ${{ account }} after this`,
+    order: msg("The account whose week resets soonest runs first."),
+    orderWithBackup: msg(
+      "The account whose week resets soonest runs first. Backup accounts run last.",
+    ),
+    switchingOff: msg("This pool does not switch accounts by itself."),
+    pickLasts: msg(
+      "Pick one to use it until it is down to the amount it keeps, then Automatic returns.",
+    ),
+    pickedUntil: (account: string, percent: number) =>
+      msg`Stays on ${{ account }} until ${{ percent }}% is left, then Automatic`,
+    runsUntil: (account: string, percent: number, next: string) =>
+      msg`Runs on ${{ account }} until ${{ percent }}% is left, then ${{ next }}`,
+    runsThen: (account: string, next: string) => msg`Runs on ${{ account }}, then ${{ next }}`,
+    nextTurnOn: (account: string) => msg`Next turn runs on ${{ account }}`,
+    pickUsesLast: (percent: number) =>
+      msg`Down to the amount it keeps. Pick it to use its last ${{ percent }}%.`,
+    choosePool: msg("This thread will use the accounts in the pool you choose."),
+    offline: msg("This machine is offline, so its account can’t be changed now."),
   },
   markers: {
     why: msg("Why this thread moved"),
@@ -161,6 +181,9 @@ export const accountPoolCopy = {
       msg`Moved from ${{ from }} to ${{ to }}, a company account`,
     movedWithSummary: (from: string, to: string) =>
       msg`Moved from ${{ from }} to ${{ to }}, with a summary of this thread`,
+    movedWhileIdle: msg(
+      "This thread was idle for a while, so it moved to the account that runs first.",
+    ),
     leftAndBack: (percent: number, time: string) => msg`${{ percent }}% left, back ${{ time }}`,
     causes: {
       keepReached: msg("The previous account reached the amount you chose to keep."),
@@ -185,6 +208,18 @@ export const accountPoolCopy = {
     nextTurnMoves: (from: string, percent: number, to: string) =>
       msg`${{ from }} is down to ${{ percent }}% · next turn runs on ${{ to }}`,
     poolAtLimit: (pool: string) => msg`Every account in ${{ pool }} is at its limit`,
+    atLimitMoves: (from: string, to: string) =>
+      msg`${{ from }} is at its limit · next turn runs on ${{ to }}`,
+    signedOutMoves: (from: string, to: string) =>
+      msg`${{ from }} is signed out · next turn runs on ${{ to }}`,
+    poolAtKeep: (pool: string) =>
+      msg`Every account in ${{ pool }} is at its limit or down to the amount it keeps`,
+    needsYes: (account: string) => msg`This thread needs your yes before it can use ${{ account }}`,
+    shortenFirst: msg({
+      context: "button, shortens a conversation before it moves",
+    })`Shorten first`,
+    shortenWhy: (account: string) =>
+      msg`Moving reloads this long conversation on ${{ account }}. Shortening it first uses less.`,
     pinnedWait: (account: string) => msg`This thread waits for ${{ account }}`,
     noSignIn: (pool: string, machine: string) =>
       msg`No account in ${{ pool }} is signed in on ${{ machine }}`,
@@ -194,6 +229,8 @@ export const accountPoolCopy = {
     sendsAfterSignIn: msg("Sends after you sign in"),
     sendsWhenBack: (account: string, time: string) =>
       msg`Sends when ${{ account }} is back, ${{ time }}`,
+    sendsWhenAccountBack: (account: string) => msg`Sends when ${{ account }} is back`,
+    sendsWhenAnyBack: msg("Sends when an account is back"),
     reasons: {
       limit: msg("Every account that can run here is at its limit."),
       pinnedLimit: msg("The pinned account is at its limit."),
@@ -213,6 +250,9 @@ export const accountPoolCopy = {
     addProviderAccount: (provider: string) => msg`Add a ${{ provider }} account`,
     signInOn: msg("Sign in on"),
     offline: msg("Offline"),
+    noMachine: msg("No machine is connected."),
+    keptName: (account: string) =>
+      msg`This account is already saved as ${{ account }}. It keeps that name.`,
     signInTo: (account: string) => msg`Sign in to ${{ account }}`,
     openSignIn: msg("Open sign-in"),
     pasteCodeOrAddress: msg("Paste the code or the address"),
@@ -227,6 +267,9 @@ export const accountPoolCopy = {
     codexPool: msg("Codex pool"),
     newThreads: msg("New threads in this project"),
     sameAsMachine: msg("Same as machine"),
+    accountsForNewThreads: msg("The accounts new threads in this project can use."),
+    usesMachinePool: (pool: string) =>
+      msg`New threads in this project use the machine’s pool, ${{ pool }}.`,
   },
   threadDetails: {
     account: msg("Account"),
@@ -238,6 +281,15 @@ export const accountPoolCopy = {
     projectDefault: msg("Project default"),
     parentPool: msg("From the parent thread"),
     accountPool: msg("From the account"),
+    threadPool: msg("Chosen for this thread"),
+    whenDownTo: (account: string, percent: number) =>
+      msg`When ${{ account }} is down to ${{ percent }}%`,
+  },
+  usage: {
+    limitsShownIn: (pool: string) => msg`Limits shown in ${{ pool }}`,
+    order: msg(
+      "In each pool, the account whose week resets soonest runs first. Backup accounts run last.",
+    ),
   },
   sidebar: {
     waiting: msg("Waiting"),

@@ -75,7 +75,7 @@ function drop(display: Display, { active, over }: DragEndEvent) {
   if (source.poolId !== poolId) {
     if (pool.rows.some((r) => r.accountKey === accountKey)) return;
     if (crossesOwner(model.facts.book, accountKey, poolId))
-      display.openDialog({ kind: "add", accountKey, poolId });
+      display.openDialog({ kind: "add", accountKey, poolId, backup: target.backup });
     else
       onEdit({
         _tag: "addMember",

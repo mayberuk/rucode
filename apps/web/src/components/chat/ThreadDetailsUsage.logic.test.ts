@@ -293,7 +293,25 @@ describe("usageEstimateSplit", () => {
   });
 });
 
-it("shows the pinned account, its wait, and the recorded project pool after replacement", () => {
+it.each([
+  {
+    pinned: true,
+    afterThat: "This thread waits for Spare Claude",
+    afterThatNote: null,
+    accountState: "Pinned",
+    from: "project",
+    poolSource: "Project default",
+  },
+  {
+    pinned: false,
+    afterThat: "Home Claude",
+    afterThatNote: "When Spare Claude is down to 2%",
+    accountState: null,
+    from: "thread",
+    poolSource: "Chosen for this thread",
+  },
+] as const)("shows what follows and where the pool came from (pinned: $pinned)", (expected) => {
+  const homeKey = AccountKey.make("home");
   const accountKey = AccountKey.make("spare");
   const source = AccountPoolKey.make("old-team");
   const poolId = AccountPoolKey.make("new-team");
@@ -319,20 +337,29 @@ it("shows the pinned account, its wait, and the recorded project pool after repl
               existence: { removed: false, replacedBy: null, stamp },
             },
           ],
-          accounts: [
-            {
-              key: accountKey,
-              provider: "claudeAgent",
-              kind: "plan",
-              owner: "personal",
-              existence: { removed: false, stamp },
-              settings: { name: "Spare Claude", icon: "house", color: "#135790", stamp },
+          accounts: [accountKey, homeKey].map((key) => ({
+            key,
+            provider: "claudeAgent",
+            kind: "plan",
+            owner: "personal",
+            existence: { removed: false, stamp },
+            settings: {
+              name: key === homeKey ? "Home Claude" : "Spare Claude",
+              icon: "house",
+              color: "#135790",
+              stamp,
             },
-          ],
+          })),
+          memberships: [accountKey, homeKey].map((key) => ({
+            poolId,
+            accountKey: key,
+            existence: { removed: false, crossingAcceptedAt: null, stamp },
+            settings: { keep: null, backup: false, order: 0, stamp },
+          })),
         },
         thread: {
-          accountChoice: { _tag: "pinned", accountKey },
-          accountPool: { poolId: source, from: "project" },
+          accountChoice: expected.pinned ? { _tag: "pinned", accountKey } : { _tag: "automatic" },
+          accountPool: { poolId: source, from: expected.from },
         },
         environmentId,
         provider: "claudeAgent",
@@ -344,7 +371,18 @@ it("shows the pinned account, its wait, and the recorded project pool after repl
         backgroundWork: false,
         midTurnLimit: null,
         model: null,
-        signIns: [],
+        signIns: [accountKey, homeKey].map((key) => ({
+          accountKey: key,
+          instanceId: ProviderInstanceId.make(key),
+          origin: "addAccount",
+          status: "signedIn",
+          mismatchKind: null,
+          observedAccountKey: key,
+          loginExpiresAt: null,
+          boundaryOverride: false,
+          eligibleForAutomatic: true,
+          checkedAt: DateTime.makeUnsafe(now),
+        })),
         readings: [],
         turnedOff: new Set(),
         withoutModel: new Set(),
@@ -357,9 +395,10 @@ it("shows the pinned account, its wait, and the recorded project pool after repl
     ),
   ).toEqual({
     account: "Spare Claude",
-    afterThat: "This thread waits for Spare Claude",
-    accountState: "Pinned",
+    afterThat: expected.afterThat,
+    afterThatNote: expected.afterThatNote,
+    accountState: expected.accountState,
     pool: "New team",
-    poolSource: "Project default",
+    poolSource: expected.poolSource,
   });
 });

@@ -206,6 +206,12 @@ export function threadDetailsAccount(
   const resolved = model._tag === "ready" ? model.details.pool : resolveThreadPool(input);
   const account = model._tag === "ready" ? model.details.account : input.currentAccountKey;
   const afterThat = model._tag === "ready" ? model.details.afterThat : null;
+  const current =
+    model._tag === "ready"
+      ? model.sections
+          .flatMap((section) => section.rows)
+          .find((row) => row.accountKey === model.details.account)
+      : undefined;
   const pinned = model._tag === "ready" && model.choice._tag === "pinned";
   if (account == null && resolved === null) return null;
   const copy = accountPoolCopy.threadDetails;
@@ -214,6 +220,7 @@ export function threadDetailsAccount(
     input.book.accounts.find((row) => row.key === key)?.settings.name ?? fallbackAccount(key);
   const afterName = afterThat && nameOf(afterThat.accountKey);
   let following = null;
+  let afterThatNote = null;
   if (afterThat && afterName !== null) {
     switch (afterThat._tag) {
       case "backTo":
@@ -226,6 +233,8 @@ export function threadDetailsAccount(
         break;
       case "next":
         following = afterName;
+        if (current?.keep._tag === "percent" && current.reason !== "keepReached")
+          afterThatNote = m(copy.whenDownTo(nameOf(current.accountKey), current.keep.left));
         break;
       case "waitsAfterThis":
         following = pinned
@@ -235,7 +244,7 @@ export function threadDetailsAccount(
     }
   }
   const source = {
-    thread: msg("Override"),
+    thread: copy.threadPool,
     parent: copy.parentPool,
     project: copy.projectDefault,
     machine: copy.machineDefault(machine),
@@ -244,6 +253,7 @@ export function threadDetailsAccount(
   return {
     account: account === null || account === undefined ? null : nameOf(account),
     afterThat: following,
+    afterThatNote,
     accountState: pinned ? m(msg("Pinned")) : null,
     pool: resolved && accountPoolLabel(input.book, resolved.poolId, input.provider),
     poolSource: resolved && m(source[resolved.from]),

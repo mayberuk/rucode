@@ -1072,3 +1072,182 @@ it("keeps long pool and account names distinguishable in the phone list", async 
     fits(el);
   }
 });
+
+it.each([false, true])(
+  "never forecasts an account on a machine where it is not signed in (no machine follows %s)",
+  async (unfollowed) => {
+    await page.viewport(1280, 800);
+    const shared: AccountPoolBook = {
+      ...book,
+      machineDefaults: [laptop, studio].map((environmentId) => ({
+        environmentId,
+        provider: "claudeAgent",
+        poolId: unfollowed ? team : personal,
+        stamp,
+      })),
+    };
+    const model = accountPoolPageModel({
+      ...input,
+      sync: syncPoolBooks(
+        [laptop, studio].map((environmentId) => ({
+          environmentId,
+          snapshot: { state: "ready", book: shared, conversion: null },
+        })),
+      ),
+      signIns: input.signIns
+        .filter(({ accountKey }) => accountKey === main || accountKey === spare)
+        .map((entry) => ({ ...entry, environmentId: entry.accountKey === main ? laptop : studio })),
+    });
+    await using _screen = await render(
+      <Harness model={model} initial={{ _tag: "pool", poolId: personal }} />,
+    );
+    for (const name of ["Laptop", "Studio"]) {
+      await expect.element(panel().getByRole("heading", { name, exact: true })).toBeVisible();
+    }
+    const bars = panel()
+      .getByRole("img")
+      .all()
+      .map((bar) => bar.element().getAttribute("aria-label"));
+    expect(bars).toHaveLength(2);
+    expect(bars[0]).toContain("Home from");
+    expect(bars[0]).not.toContain("Spare");
+    expect(bars[1]).toContain("Spare from");
+    expect(bars[1]).not.toContain("Home");
+  },
+);
+
+it("shows one unnamed forecast when the machines agree, and says which account runs first", async () => {
+  await page.viewport(1280, 800);
+  await using _screen = await render(<Harness initial={{ _tag: "pool", poolId: personal }} />);
+  await expect
+    .element(
+      panel().getByText(
+        "The account whose week resets soonest runs first. Backup accounts run last.",
+      ),
+    )
+    .toBeVisible();
+  expect(panel().getByRole("img").all()).toHaveLength(1);
+  await expect
+    .element(panel().getByRole("heading", { name: "Laptop", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+it.each(["expired", "mismatch", "signedOut", "unknown"] as const)(
+  "can sign out a %s sign-in, and only a lost one asks to sign in again",
+  async (status) => {
+    await page.viewport(1280, 800);
+    const model = accountPoolPageModel({
+      ...input,
+      signIns: input.signIns.map((entry) =>
+        entry.accountKey === main ? { ...entry, status } : entry,
+      ),
+    });
+    await using _screen = await render(
+      <Harness model={model} initial={{ _tag: "account", poolId: personal, accountKey: main }} />,
+    );
+    await expect.element(panel().getByRole("button", { name: "Sign out" })).toBeEnabled();
+    const again = panel().getByRole("button", { name: "Sign in again on Laptop" });
+    const attention = page.getByRole("heading", { name: "Needs attention" });
+    if (status === "unknown") {
+      await expect.element(again).not.toBeInTheDocument();
+      await expect.element(attention).not.toBeInTheDocument();
+    } else {
+      await expect.element(again).toBeVisible();
+      await expect.element(attention).toBeVisible();
+    }
+  },
+);
+
+it("says usage is unavailable when a read-only copy has its pools but no readings", async () => {
+  await page.viewport(1280, 800);
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      { environmentId: laptop, snapshot: { state: "readOnly", book, conversion: null } },
+    ]),
+    readings: { _tag: "failed" },
+  });
+  await using _screen = await render(<Harness model={model} />);
+  await expect.element(page.getByRole("alert").getByText("Usage unavailable")).toBeVisible();
+});
+
+it("starts Backup on when a personal account is dropped on a company pool's Backup", async () => {
+  await page.viewport(1280, 800);
+  const withBackup: AccountPoolBook = {
+    ...book,
+    memberships: book.memberships.map((row) =>
+      row.accountKey === office ? { ...row, settings: { ...row.settings, backup: true } } : row,
+    ),
+  };
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      { environmentId: laptop, snapshot: { state: "ready", book: withBackup, conversion: null } },
+    ]),
+  });
+  await using _screen = await render(<Harness model={model} />);
+  await drag(button("Home in Personal"), group("Work").getByText("Backup", { exact: true }));
+  await expect
+    .element(dialog().getByRole("switch", { name: "Backup" }))
+    .toHaveAttribute("aria-checked", "true");
+});
+
+it("returns an account's own keep amount to the pool's amount", async () => {
+  await page.viewport(1280, 800);
+  const own: AccountPoolBook = {
+    ...book,
+    memberships: book.memberships.map((row) =>
+      row.accountKey === main
+        ? { ...row, settings: { ...row.settings, keep: { _tag: "percent", left: 9 } } }
+        : row,
+    ),
+  };
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      { environmentId: laptop, snapshot: { state: "ready", book: own, conversion: null } },
+    ]),
+  });
+  const edit = vi.fn();
+  await using _screen = await render(
+    <Harness
+      model={model}
+      onEdit={edit}
+      initial={{ _tag: "account", poolId: personal, accountKey: main }}
+    />,
+  );
+  await button("Use the pool's amount").click();
+  expect(edit.mock.calls).toEqual([
+    [{ _tag: "setMemberKeep", poolId: personal, accountKey: main, keep: null }],
+  ]);
+});
+
+it("leaves no history entry behind when the sheet's account is removed from its pool", async () => {
+  await using _phone = await phone();
+  const removed = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      {
+        environmentId: laptop,
+        snapshot: {
+          state: "ready",
+          conversion: null,
+          book: { ...book, memberships: book.memberships.filter((row) => row.accountKey !== main) },
+        },
+      },
+    ]),
+  });
+  function Removing() {
+    const [model, setModel] = useState(ready);
+    return <Harness model={model} onEdit={() => setModel(removed)} />;
+  }
+  await using screen = await render(<Removing />);
+  const at = () => screen.router!.history.location.state.__TSR_index;
+  const start = at();
+  await tap(button("Home in Personal"));
+  await expect.element(page.getByRole("dialog", { name: "Home" })).toBeVisible();
+  expect(at()).not.toBe(start);
+  await button("Remove from Personal").click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.poll(at).toBe(start);
+});

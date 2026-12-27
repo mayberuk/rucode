@@ -73,6 +73,28 @@ function fakeMachine(environmentId: EnvironmentId, progress: EnvironmentId[]) {
   let pending = false;
   let observed: AccountReadBack | null = null;
   const confirmations: AccountRegistryEntry[] = [];
+  const identityFor = (key: AccountKey) => {
+    const isPersonal = key === personal;
+    return {
+      accountKey: key,
+      provider: "claudeAgent",
+      loginExpiresAt: null,
+      organizationId: isPersonal ? null : "company",
+      planKind: isPersonal ? "individual" : "organization",
+      plan: isPersonal ? "max" : "team",
+    } as const;
+  };
+  const entryFor = (key: AccountKey): AccountRegistryEntry => ({
+    ...identityFor(key),
+    key,
+    label: key === personal ? "Personal login" : "Company login",
+    scope: key === personal ? "personal" : "work",
+    color: "#9a5bd8",
+    icon: "house",
+    poolOverride: null,
+    createdAt: time,
+    updatedAt: time,
+  });
   const membership: AccountPoolEdit[] = [];
   const identity = () => {
     if (!observed) throw new Error("Login was not observed.");
@@ -154,21 +176,18 @@ function fakeMachine(environmentId: EnvironmentId, progress: EnvironmentId[]) {
     [WS_METHODS.accountsConfirm]: (input: unknown) => {
       const back = identity();
       expect(pending).toBe(true);
+      const label = back.registered?.label ?? "My account";
       expect(input).toEqual({
         instanceId,
         accountKey: back.identity.accountKey,
-        label: back.identity.accountKey === personal ? "My account" : "Company login",
+        label,
         poolKey: back.derivedPoolKey,
-        icon: back.registered?.icon,
-        color: back.registered?.color,
+        icon: back.registered?.icon ?? expect.any(String),
+        color: back.registered?.color ?? expect.any(String),
         poolOverride: false,
         boundaryOverride: false,
       });
-      if (!back.registered) throw new Error("Expected a known login.");
-      const entry = {
-        ...back.registered,
-        label: back.identity.accountKey === personal ? "My account" : "Company login",
-      };
+      const entry = { ...(back.registered ?? entryFor(back.identity.accountKey)), label };
       pending = false;
       confirmations.push(entry);
       return Effect.succeed(entry);
@@ -183,6 +202,19 @@ function fakeMachine(environmentId: EnvironmentId, progress: EnvironmentId[]) {
   };
   return {
     answers,
+    entry: entryFor,
+    signIn: (accountKey: AccountKey) => ({
+      instanceId,
+      accountKey,
+      origin: "rucode" as const,
+      status: "signedIn" as const,
+      mismatchKind: null,
+      observedAccountKey: null,
+      loginExpiresAt: null,
+      boundaryOverride: false,
+      eligibleForAutomatic: true,
+      checkedAt: null,
+    }),
     confirmations,
     membership,
     discarded: discarded.promise,
@@ -197,32 +229,17 @@ function fakeMachine(environmentId: EnvironmentId, progress: EnvironmentId[]) {
       );
       for (const stream of authStreams) Queue.failCauseUnsafe(stream, cause);
     },
-    signedIn(key: AccountKey, machineVerdict: AccountReadBack["machineVerdict"] = "allowed") {
-      const isPersonal = key === personal;
-      const identity = {
-        accountKey: key,
-        provider: "claudeAgent",
-        loginExpiresAt: null,
-        organizationId: isPersonal ? null : "company",
-        planKind: isPersonal ? "individual" : "organization",
-        plan: isPersonal ? "max" : "team",
-      } as const;
+    signedIn(
+      key: AccountKey,
+      machineVerdict: AccountReadBack["machineVerdict"] = "allowed",
+      known = true,
+    ) {
       observed = {
         instanceId,
-        identity,
-        derivedPoolKey: isPersonal ? personalDerived : companyDerived,
+        identity: identityFor(key),
+        derivedPoolKey: key === personal ? personalDerived : companyDerived,
         machineVerdict,
-        registered: {
-          ...identity,
-          key,
-          label: isPersonal ? "Personal login" : "Company login",
-          scope: isPersonal ? "personal" : "work",
-          color: "#9a5bd8",
-          icon: "house",
-          poolOverride: null,
-          createdAt: time,
-          updatedAt: time,
-        },
+        registered: known ? entryFor(key) : null,
       };
       updateAuth({ phase: "succeeded", flowId });
     },
@@ -381,8 +398,10 @@ it.each(["retry", "skip"] as const)(
     await expect.element(codeField()).toBeVisible();
     expect(test.progress).toEqual([desktop]);
     await userEvent.fill(codeField(), inventedCode);
-    await page.viewport(390, 460);
-    const viewportBottom = window.visualViewport?.height ?? window.innerHeight;
+    const visual = window.visualViewport!;
+    const keyboard = vi.spyOn(visual, "height", "get").mockReturnValue(460);
+    await act(() => visual.dispatchEvent(new Event("resize")));
+    const viewportBottom = 460;
     expect(codeField().element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       viewportBottom,
     );
@@ -392,7 +411,8 @@ it.each(["retry", "skip"] as const)(
     await userEvent.click(action("Continue"));
     await test.first.received;
     await expect.element(codeField()).toHaveValue("");
-    await page.viewport(390, 844);
+    keyboard.mockRestore();
+    await act(() => visual.dispatchEvent(new Event("resize")));
     await act(() => {
       test.first.finishSubmission();
       test.first.signedIn(personal);
@@ -549,6 +569,96 @@ it("checks an unknown sign-in again and refreshes on return to the app", async (
   await expect.element(action("Done")).toBeVisible();
 });
 
+it("keeps the name of an account that is already saved, and says so", async () => {
+  await using test = await setup();
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios"]);
+  await expect.element(codeField()).toBeVisible();
+  await act(() => test.first.signedIn(personal));
+  await expect
+    .element(
+      dialog().getByText("This account is already saved as Personal login. It keeps that name."),
+    )
+    .toBeVisible();
+  await expect.element(action("Done")).toBeVisible();
+  expect(test.first.confirmations.map(({ label }) => label)).toEqual(["Personal login"]);
+});
+
+it("saves a new account under the typed name", async () => {
+  await using test = await setup();
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios"]);
+  await expect.element(codeField()).toBeVisible();
+  await act(() => test.first.signedIn(personal, "allowed", false));
+  await expect.element(action("Done")).toBeVisible();
+  await expect.element(dialog().getByText(/already saved as/)).not.toBeInTheDocument();
+  expect(test.first.confirmations.map(({ label }) => label)).toEqual(["My account"]);
+});
+
+it("starts the sign-in again after a lost answer to starting it", async () => {
+  await using test = await setup();
+  let attempts = 0;
+  using _lost = answerRpc(WS_METHODS.accountsPrepareSignIn, (input: unknown) => {
+    attempts += 1;
+    return attempts === 1
+      ? Effect.die(new Error("Connection lost."))
+      : test.first.answers[WS_METHODS.accountsPrepareSignIn](input);
+  });
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios"]);
+  await expect.element(dialog().getByText("The change may not have been saved.")).toBeVisible();
+  await userEvent.click(action("Check again"));
+  await expect.element(codeField()).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
+it("continues when checking a registration whose answer was lost finds it saved", async () => {
+  await using test = await setup();
+  let saved = false;
+  using _lost = answerRpc(WS_METHODS.accountsConfirm, () => {
+    saved = true;
+    return Effect.die(new Error("Connection lost."));
+  });
+  using _snapshot = answerRpc(WS_METHODS.accountsSubscribe, () =>
+    Stream.concat(
+      Stream.sync(() => {
+        const entry = test.first.entry(personal);
+        return {
+          environmentId: desktop,
+          machineScope: "any",
+          accounts: saved ? [entry] : [],
+          pools: [],
+          signIns: saved ? [test.first.signIn(personal)] : [],
+        };
+      }),
+      Stream.never,
+    ),
+  );
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios"]);
+  await expect.element(codeField()).toBeVisible();
+  await act(() => test.first.signedIn(personal, "allowed", false));
+  await expect.element(dialog().getByText("The change may not have been saved.")).toBeVisible();
+  await userEvent.click(action("Check again"));
+  await expect.element(action("Done")).toBeVisible();
+});
+
 it("lists an offline machine and continues without preparing a login on it", async () => {
   await using test = await setup({ second: "offline" });
   await using _screen = await render(
@@ -598,7 +708,7 @@ it("offers Retry when no machine is connected", async () => {
       <Harness />
     </AppAtomRegistryProvider>,
   );
-  await expect.element(dialog().getByText("No machine here can add accounts.")).toBeVisible();
+  await expect.element(dialog().getByText("No machine is connected.")).toBeVisible();
   await expect.element(action("Retry")).toBeEnabled();
   await expect.element(action("Sign in")).toBeDisabled();
 });

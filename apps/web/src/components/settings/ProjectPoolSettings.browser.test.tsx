@@ -158,6 +158,22 @@ it("saves just this project's provider override and removes it through Same as m
   expect(writes).toEqual(expected);
 });
 
+it("names the machine's pool when a project has none of its own", async () => {
+  using _environment = installFakeEnvironment([], {
+    settings: {
+      projectSettingsOverrides: { [project]: { accountPools: { claudeAgent: claude } } },
+    },
+  });
+  using _pools = pools();
+  await using app = await openApp(projectPath);
+  await expect
+    .element(app.getByRole("combobox", { name: "Codex pool" }))
+    .toHaveTextContent("Same as machine");
+  await expect
+    .element(app.getByText("New threads in this project use the machine’s pool, Codex team."))
+    .toBeVisible();
+});
+
 it.each(["refused", "unanswered", "dropped"])(
   "keeps the confirmed selection when a save is %s",
   async (outcome) => {

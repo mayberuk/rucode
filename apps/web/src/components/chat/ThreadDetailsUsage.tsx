@@ -713,7 +713,7 @@ function ThreadDetailsAccountRows({
   const copy = accountPoolCopy.threadDetails;
   const rows = [
     { title: m(copy.account), value: details.account, note: details.accountState },
-    { title: m(copy.afterThat), value: details.afterThat, note: null },
+    { title: m(copy.afterThat), value: details.afterThat, note: details.afterThatNote },
     { title: m(copy.pool), value: details.pool, note: details.poolSource },
   ];
   return (

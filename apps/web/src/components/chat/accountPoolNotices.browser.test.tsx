@@ -53,7 +53,9 @@ it("spends only the held amount on the account with a reserve", async () => {
   });
   await using screen = await render(view);
   await expect
-    .element(screen.getByText("This account has reached the amount you chose to keep."))
+    .element(
+      screen.getByText("Every account in Personal is at its limit or down to the amount it keeps"),
+    )
     .toBeVisible();
   await screen.getByRole("button", { name: "Use Home's last 2%" }).click();
   expect(onChange.mock.calls).toEqual([
@@ -85,9 +87,50 @@ it("offers to shorten before moving without changing the account", async () => {
   await expect
     .element(screen.getByText("Home is down to 2% · next turn runs on Spare"))
     .toBeVisible();
-  await screen.getByRole("button", { name: "Shorten this conversation first?" }).click();
+  await expect
+    .element(
+      screen.getByText(
+        "Moving reloads this long conversation on Spare. Shortening it first uses less.",
+      ),
+    )
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Shorten first" }).click();
   expect(onCompact.mock.calls).toEqual([["/compact"]]);
   expect(onChange).not.toHaveBeenCalled();
+});
+it.each([
+  ["limited", "Home is at its limit · next turn runs on Spare", null],
+  ["signInLost", "Home is signed out · next turn runs on Spare", null],
+  [
+    "cacheExpired",
+    "Next turn runs on Spare",
+    "The account whose week resets soonest runs first. Backup accounts run last.",
+  ],
+] as const)("says why the next turn moves when the cause is %s", async (cause, title, why) => {
+  const { view } = setup({
+    _tag: "nextTurnMoves",
+    from: home,
+    to: spare,
+    percent: 40,
+    cause,
+    useLast: null,
+    shorten: null,
+  });
+  await using screen = await render(view);
+  await expect.element(screen.getByText(title, { exact: true })).toBeVisible();
+  if (why) await expect.element(screen.getByText(why, { exact: true })).toBeVisible();
+});
+it("names the account that needs a yes", async () => {
+  const { view } = setup({
+    ...waiting,
+    _tag: "crossingNeedsYes",
+    actions: ["chooseAccount"],
+    wait: { ...wait, canSpendKept: false, reason: "crossingNeedsYes" },
+  });
+  await using screen = await render(view);
+  await expect
+    .element(screen.getByText("This thread needs your yes before it can use Home"))
+    .toBeVisible();
 });
 it("releases a waiting pin into Automatic", async () => {
   const { view, onChange } = setup({

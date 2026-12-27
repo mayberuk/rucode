@@ -75,20 +75,26 @@ function SignInRow({
     );
   return signIns.map((s) => {
     const signedIn = s.status === "signedIn" || s.status === "expiring";
+    // Unknown is a login not checked yet, not a lost one.
+    const signInAction = signedIn || s.status === "unknown" ? null : action(s.instanceId);
     return (
       <div
         key={s.instanceId}
         className="flex min-h-12 flex-wrap items-center justify-between gap-2 sm:min-h-10"
       >
         {heading}
-        {signedIn ? (
-          byMachine ? (
-            <CheckIcon aria-hidden className="size-4 text-foreground/80" />
-          ) : (
-            <SignOutControls account={name} machine={label} canManage={enabled} signIn={s} />
-          )
+        {!byMachine ? (
+          <SignOutControls
+            account={name}
+            machine={label}
+            canManage={enabled}
+            signIn={s}
+            leading={signInAction}
+          />
+        ) : signedIn ? (
+          <CheckIcon aria-hidden className="size-4 text-foreground/80" />
         ) : (
-          action(s.instanceId)
+          (signInAction ?? <span className="text-xs text-foreground/80">{m(msg("Unknown"))}</span>)
         )}
       </div>
     );
@@ -183,6 +189,10 @@ export function AccountSettings({
     (p) => p.provider === pool.provider && !p.rows.some((r) => r.accountKey === accountKey),
   );
   const name = accountLabel(account);
+  const ownKeep = model.facts?.book.memberships.some(
+    (entry) =>
+      entry.poolId === poolId && entry.accountKey === accountKey && entry.settings.keep !== null,
+  );
   return (
     <>
       <section className="grid gap-2">
@@ -229,6 +239,16 @@ export function AccountSettings({
             disabled={disabled}
             onChange={(next) => onEdit({ _tag: "setMemberKeep", poolId, accountKey, keep: next })}
           />
+        )}
+        {account.kind === "plan" && ownKeep && (
+          <Button
+            size="sm-touch"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onEdit({ _tag: "setMemberKeep", poolId, accountKey, keep: null })}
+          >
+            {m(copy.poolDetails.followPoolKeep)}
+          </Button>
         )}
       </section>
       <section>

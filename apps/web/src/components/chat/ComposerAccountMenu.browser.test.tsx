@@ -169,14 +169,16 @@ it("marks Automatic's next turn, then checks the confirmed pick and exposes Pin 
   await button(/Home/).click();
   await expect.element(button(/^Home/).getByText("Next turn")).toBeVisible();
   await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
-  await expect.element(page.getByText("Home keeps 2% · After that, Spare")).toBeVisible();
+  await expect.element(page.getByText("Runs on Home until 2% is left, then Spare")).toBeVisible();
   const row = button(/^Spare/);
   await row.click();
   expect(onChange.mock.calls).toEqual([[{ choice: picked }]]);
   await screen.rerender(view({ thread: { accountChoice: picked } }));
   await expect.element(row).toHaveAttribute("aria-pressed", "true");
   expect(row.element().querySelectorAll(".lucide-check")).toHaveLength(1);
-  await expect.element(page.getByText("Stays on Spare to 10%, then Automatic")).toBeVisible();
+  await expect
+    .element(page.getByText("Stays on Spare until 10% is left, then Automatic"))
+    .toBeVisible();
   const pin = page.getByRole("switch", { name: "Pin to Spare" });
   await expect.element(page.getByText("Uses all of Spare, then waits for it")).toBeVisible();
   await pin.click();
@@ -196,7 +198,7 @@ it("keeps the warning and both decisions inside the phone sheet and sends only o
   await button(/Home/).click();
   const sheet = page.getByRole("dialog");
   await expect.element(sheet).toHaveAttribute("data-slot", "sheet-popup");
-  await expect.element(page.getByText("Home keeps 2% · After that, Spare")).toBeVisible();
+  await expect.element(page.getByText("Runs on Home until 2% is left, then Spare")).toBeVisible();
   const acme = button(/^Acme/);
   expect(acme.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   await acme.click();
@@ -315,6 +317,56 @@ it("retains Home during loading and failure, retries, then offers Add account fo
   expect(onManage.mock.calls).toEqual([[null]]);
 });
 
+it("says the running order, how long a pick lasts and where each pool leads before a tap", async () => {
+  await page.viewport(390, 844);
+  const { view } = setup();
+  const [personal] = book.pools;
+  const facts = (switchAutomatically: boolean) => ({
+    book: {
+      ...book,
+      pools: [
+        { ...personal!, settings: { ...personal!.settings, switchAutomatically } },
+        { ...personal!, id: office, settings: { ...personal!.settings, name: null } },
+      ],
+      memberships: [...book.memberships, { ...member(spare), poolId: office }],
+    },
+  });
+  await using screen = await render(view(facts(true)));
+  await button(/Home/).click();
+  const order = page.getByText(
+    "The account whose week resets soonest runs first. Backup accounts run last.",
+  );
+  const lasts = page.getByText(
+    "Pick one to use it until it is down to the amount it keeps, then Automatic returns.",
+  );
+  await expect.element(order).toBeVisible();
+  await expect.element(lasts).toBeVisible();
+  await button(/Pool.*Personal/).click();
+  await expect
+    .element(page.getByText("This thread will use the accounts in the pool you choose."))
+    .toBeVisible();
+  await expect.element(button("Claude 2")).toHaveAccessibleDescription("Next turn runs on Spare");
+
+  await screen.rerender(view({ ...facts(true), thread: { accountChoice: picked } }));
+  await expect.element(lasts).not.toBeInTheDocument();
+  await screen.rerender(view(facts(false)));
+  await expect.element(order).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText("This pool does not switch accounts by itself."))
+    .toBeVisible();
+});
+
+it("says that picking an account at its kept amount uses the rest", async () => {
+  const { view } = setup();
+  await using _screen = await render(
+    view({ readings: [reading(home, 98), reading(spare, 20)], currentAccountKey: spare }),
+  );
+  await button(/Spare/).click();
+  await expect
+    .element(page.getByText("Down to the amount it keeps. Pick it to use its last 2%."))
+    .toBeVisible();
+});
+
 it("keeps the last pick visible offline and prevents changing it", async () => {
   const { view } = setup();
   await using _screen = await render(
@@ -323,7 +375,7 @@ it("keeps the last pick visible offline and prevents changing it", async () => {
   await button(/Spare/).click();
   await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
   await expect
-    .element(page.getByText("Offline · Account pool changes cannot be saved on this machine."))
+    .element(page.getByText("This machine is offline, so its account can’t be changed now."))
     .toBeVisible();
   await expect.element(button("Automatic")).toBeDisabled();
   await expect.element(page.getByRole("switch")).toBeDisabled();
@@ -416,7 +468,7 @@ it("offers shortening at the token boundary only while the old account can run",
     />
   );
   await using screen = await render(view(98, 199999));
-  const shorten = button("Shorten this conversation first?");
+  const shorten = button("Shorten first");
   await expect.element(shorten).not.toBeInTheDocument();
   await screen.rerender(view(98, 200000));
   await shorten.click();

@@ -203,6 +203,21 @@ it("uses the status slot for the waiting account and reset, then clears it on re
     .toHaveAccessibleDescription(label);
 
   await screen.rerender(
+    withPools({
+      ...waiting,
+      accountWait: { ...waiting.accountWait!, until: DateTime.makeUnsafe(atLocal(10, 15)) },
+    }),
+  );
+  await expect.element(screen.getByText("Waits for Spare Claude", { exact: true })).toBeVisible();
+  await screen.rerender(
+    withPools({
+      ...waiting,
+      accountWait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
+    }),
+  );
+  await expect.element(screen.getByText("Sends after you sign in", { exact: true })).toBeVisible();
+
+  await screen.rerender(
     withPools(makeThreadFixture({ title: waiting.title, latestRun: run(null) })),
   );
   await expect.element(screen.getByText(/Spare Claude/)).not.toBeInTheDocument();

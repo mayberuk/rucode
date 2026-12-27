@@ -11,7 +11,7 @@ import {
   isNullableProjectSettingsOverride,
   readsIdleCompactionModes,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectId,
+  ProjectId,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   ServerSettings,
@@ -124,7 +124,7 @@ export function settlePendingScopedWrites(
                 projectSettingsOverrides: Object.fromEntries(
                   Object.keys(projectOverrides).map((id) => [
                     id,
-                    saved.projectSettingsOverrides[id] ?? null,
+                    saved.projectSettingsOverrides[ProjectId.make(id)] ?? null,
                   ]),
                 ),
               },
@@ -683,7 +683,7 @@ function droppedSettingKeys(write: ScopedServerWrite, saved: ServerSettings | un
     }
     if (key === "projectSettingsOverrides" && write.patch.projectSettingsOverrides) {
       const poolsOf = (settings: ServerSettings, id: string) =>
-        settings.projectSettingsOverrides[id]?.accountPools;
+        settings.projectSettingsOverrides[ProjectId.make(id)]?.accountPools;
       if (
         Object.entries(write.patch.projectSettingsOverrides).some(([id, entry]) => {
           const before = poolsOf(write.previous, id);

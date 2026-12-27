@@ -10,6 +10,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
@@ -41,17 +42,27 @@ export function accountPoolBannerItem(
   const title = () => {
     switch (banner._tag) {
       case "nextTurnMoves":
-        return banner.percent === null || banner.cause !== "keepReached"
-          ? m(copy.menu.next(name(banner.to)))
-          : m(
-              copy.banners.nextTurnMoves(
-                name(banner.from),
-                Math.round(banner.percent),
-                name(banner.to),
-              ),
-            );
+        switch (banner.cause) {
+          case "keepReached":
+            return banner.percent === null
+              ? m(copy.menu.nextTurnOn(name(banner.to)))
+              : m(
+                  copy.banners.nextTurnMoves(
+                    name(banner.from),
+                    Math.round(banner.percent),
+                    name(banner.to),
+                  ),
+                );
+          case "limited":
+          case "limitedMidTurn":
+            return m(copy.banners.atLimitMoves(name(banner.from), name(banner.to)));
+          case "signInLost":
+            return m(copy.banners.signedOutMoves(name(banner.from), name(banner.to)));
+          default:
+            return m(copy.menu.nextTurnOn(name(banner.to)));
+        }
       case "poolAtLimit":
-        return last ? m(copy.accountDetails.blocks.keepReached) : m(copy.banners.poolAtLimit(pool));
+        return m(last ? copy.banners.poolAtKeep(pool) : copy.banners.poolAtLimit(pool));
       case "pinnedWait":
         return m(
           copy.banners.pinnedWait(
@@ -60,9 +71,22 @@ export function accountPoolBannerItem(
         );
       case "noSignIn":
         return m(copy.banners.noSignIn(pool, machine));
+      case "crossingNeedsYes":
+        return banner.wait.accountKey
+          ? m(copy.banners.needsYes(name(banner.wait.accountKey)))
+          : m(copy.waitingBox.reasons.crossingNeedsYes);
       default:
         return m(copy.waitingBox.reasons[banner.wait.reason]);
     }
+  };
+  const description = () => {
+    if (banner._tag === "pinnedWait") return m(copy.waitingBox.reasons[banner.wait.reason]);
+    if (banner._tag !== "nextTurnMoves") return null;
+    if (banner.shorten && onCompact && !disabled)
+      return m(copy.banners.shortenWhy(name(banner.to)));
+    return banner.cause === "cacheExpired" || banner.cause === "leftBackup"
+      ? m(copy.menu.orderWithBackup)
+      : null;
   };
   return {
     id: "account-pool",
@@ -70,10 +94,7 @@ export function accountPoolBannerItem(
     variant: moving ? "info" : "warning",
     icon: moving ? <ArrowRightLeftIcon /> : <Clock3Icon />,
     title: title(),
-    description:
-      !moving && banner._tag === "pinnedWait"
-        ? m(copy.waitingBox.reasons[banner.wait.reason])
-        : null,
+    description: description(),
     actions: disabled ? null : (
       <>
         {moving ? (
@@ -85,7 +106,7 @@ export function accountPoolBannerItem(
                 variant="ghost"
                 onClick={() => onCompact(banner.shorten!.message)}
               >
-                {m(copy.dialogs.shortenFirst)}
+                {m(copy.banners.shortenFirst)}
               </Button>
             ) : null}
           </>
@@ -189,8 +210,7 @@ export function useAccountPoolNotice(
       variant: "warning",
       wrap: true,
       icon: <Clock3Icon />,
-      title: m(copy.addAccount.offline),
-      description: m(copy.errors.reasons.bookReadOnly),
+      title: m(copy.menu.offline),
     } satisfies ComposerBannerStackItem;
   if (menu._tag !== "ready") return null;
   const notice = threadAccountNotice({ ...input, conversation, shortenedSinceLastTurn });
@@ -211,7 +231,9 @@ export function useAccountPoolNotice(
         ),
       accountName: (key) =>
         input.book.accounts.find((row) => row.key === key)?.settings.name ?? m(copy.page.account),
-      pool: menu.details.pool?.name ?? m(copy.menu.pool),
+      pool: menu.details.pool
+        ? accountPoolLabel(input.book, menu.details.pool.poolId, input.provider)
+        : m(copy.menu.pool),
       onCompact,
       chooseAccount: <ComposerAccountMenu account={account} banner />,
       chooseModel: (
@@ -254,8 +276,8 @@ export function AccountWaitingLine({
               ),
             ),
           )
-        : (wait.reason === "limit" || wait.reason === "pinnedLimit") && name
-          ? m(copy.sidebar.waitsFor(name))
+        : wait.reason === "limit" || wait.reason === "pinnedLimit"
+          ? m(name ? copy.waitingBox.sendsWhenAccountBack(name) : copy.waitingBox.sendsWhenAnyBack)
           : m(copy.waitingBox.reasons[wait.reason]);
   return (
     <div

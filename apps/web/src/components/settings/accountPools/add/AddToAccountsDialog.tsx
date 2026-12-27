@@ -1,6 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { readSubscriptionAgain } from "@t3tools/client-runtime/state/accountPools";
 import {
-  awaitAtomResult,
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -65,7 +65,11 @@ type Props = {
 type Target = { readonly environmentId: EnvironmentId; readonly instanceId: ProviderInstanceId };
 type Sequence = ReturnType<typeof nextSignInStep>;
 type SequenceEvent = Extract<Parameters<typeof nextSignInStep>[0], { sequence: Sequence }>["event"];
-type Login = { readonly back: AccountReadBack; readonly name: string };
+type Login = {
+  readonly back: AccountReadBack;
+  readonly name: string;
+  readonly savedName: string | null;
+};
 type SignInView =
   | { readonly kind: "preparing" | "reading" | "saving" }
   | { readonly kind: "signIn"; readonly instanceId: ProviderInstanceId; readonly fresh?: boolean }
@@ -77,6 +81,7 @@ type Run = {
   readonly offline: ReadonlySet<EnvironmentId>;
   readonly logins: ReadonlyMap<EnvironmentId, string>;
   readonly firstKey: AccountKey | null;
+  readonly keptName: string | null;
   readonly view: SignInView;
 };
 const commandOptions = { reportFailure: false, reportDefect: false };
@@ -258,7 +263,7 @@ function AddToAccountsWizard({
     if (result._tag !== "Success") {
       showFailure(current, result, () => {
         if (isAtomCommandOutcomeUnknown(result)) {
-          accountPools.refresh(registry);
+          void checkPreparation(current, environmentId);
           return;
         }
         void prepareMachine(current, environmentId);
@@ -276,6 +281,32 @@ function AddToAccountsWizard({
       sequence: transition(current, { _tag: "prepared", instanceId }),
       view: { kind: "signIn", instanceId },
     });
+  }
+
+  async function readMachine(environmentId: EnvironmentId) {
+    return Effect.runPromiseExit(
+      readSubscriptionAgain(registry, accountEnvironment.snapshot(environmentId)).pipe(
+        Effect.timeout("10 seconds"),
+      ),
+    );
+  }
+
+  // An unfinished preparation returns no instance to resume, so a reachable machine starts over.
+  async function checkPreparation(current: Run, environmentId: EnvironmentId) {
+    if (work.current.busy || work.current.closed) return;
+    work.current.busy = true;
+    setRun({ ...current, view: { kind: "reading" } });
+    const res = await readMachine(environmentId);
+    work.current.busy = false;
+    if (work.current.closed) return;
+    if (res._tag === "Failure") {
+      setRun({
+        ...current,
+        view: { kind: "unknown", retry: () => void checkPreparation(current, environmentId) },
+      });
+      return;
+    }
+    void prepareMachine(current, environmentId);
   }
 
   function retryMachines() {
@@ -304,6 +335,7 @@ function AddToAccountsWizard({
       offline,
       logins: new Map(),
       firstKey: null,
+      keptName: null,
       view: { kind: "preparing" },
     });
   }
@@ -409,6 +441,9 @@ function AddToAccountsWizard({
         ? current.sequence.step
         : null;
     if (attempt === null || back.machineVerdict === "outsideBoundary") return;
+    if (login.savedName !== null && login.savedName !== draftName) {
+      current = { ...current, keptName: login.savedName };
+    }
     work.current.busy = true;
     setRun({ ...current, view: { kind: "saving" } });
     const result = await confirm({
@@ -416,7 +451,7 @@ function AddToAccountsWizard({
       input: {
         instanceId,
         accountKey: back.identity.accountKey,
-        label: separate ? (back.registered?.label ?? null) : draftName,
+        label: login.savedName ?? (separate ? null : draftName),
         icon: attempt.defaults.icon,
         color: attempt.defaults.color,
         poolKey: chosenPool && warning === null ? chosenPool.id : back.derivedPoolKey,
@@ -478,11 +513,7 @@ function AddToAccountsWizard({
     if (work.current.busy || work.current.closed) return;
     work.current.busy = true;
     setRun({ ...current, view: { kind: "reading" } });
-    const res = await Effect.runPromiseExit(
-      awaitAtomResult(registry, accountEnvironment.snapshot(target.environmentId), {
-        refresh: true,
-      }).pipe(Effect.timeout("10 seconds")),
-    );
+    const res = await readMachine(target.environmentId);
     work.current.busy = false;
     if (work.current.closed) return;
     if (res._tag === "Failure") {
@@ -540,13 +571,17 @@ function AddToAccountsWizard({
       .book?.accounts.find(
         ({ key, existence }) => key === back.identity.accountKey && !existence.removed,
       );
-    const label = registered?.settings.name ?? back.registered?.label;
+    const savedName =
+      registered?.settings.name ||
+      back.registered?.label ||
+      (current.firstKey === back.identity.accountKey ? current.keptName : null);
     const plan = planDisplayName(provider, back.identity.plan);
     const owner = signInOwner(back.identity);
     const login = {
       back,
+      savedName,
       name:
-        label ||
+        savedName ||
         [owner === "personal" ? m(msg("Personal accounts")) : m(msg("Work org")), plan]
           .filter(Boolean)
           .join(" · "),
@@ -684,6 +719,11 @@ function AddToAccountsWizard({
             />
           ) : (
             <div className="grid min-w-0 gap-4">
+              {run.keptName !== null ? (
+                <p role="status" className="text-sm">
+                  {m(copy.addAccount.keptName(run.keptName))}
+                </p>
+              ) : null}
               {currentMachine ? (
                 <section className="grid min-w-0 gap-3" aria-label={currentMachine.label}>
                   <h3 dir="auto" className="text-sm font-medium">

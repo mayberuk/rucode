@@ -1630,7 +1630,7 @@ vi.mock(import("../../state/accountPools"), async (original) => {
   };
 });
 
-it("shows a shared account in both named pools and counts it once", async () => {
+function setupSharedPools(backup: { readonly name: string } | null) {
   setup();
   const accountKey = AccountKey.make("acct-main");
   state.activity = fleetView({
@@ -1648,6 +1648,7 @@ it("shows a shared account in both named pools and counts it once", async () => 
     existence: { ...existence, replacedBy: null },
     settings: { name, owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp },
   }));
+  const spareKey = AccountKey.make("acct-backup");
   state.book = {
     ...emptyPoolBook(),
     pools,
@@ -1660,14 +1661,50 @@ it("shows a shared account in both named pools and counts it once", async () => 
         existence,
         settings: { name: "Shared Claude", color: "#135790", icon: "house", stamp },
       },
+      ...(backup
+        ? [
+            {
+              key: spareKey,
+              provider: "claudeAgent" as const,
+              kind: "plan" as const,
+              owner: "personal",
+              existence,
+              settings: { name: backup.name, color: "#975310", icon: "house" as const, stamp },
+            },
+          ]
+        : []),
     ],
-    memberships: pools.map(({ id: poolId }) => ({
+    memberships: [
+      ...pools.map(({ id }) => ({ poolId: id, key: accountKey, isBackup: false })),
+      ...(backup ? [{ poolId: pools[0]!.id, key: spareKey, isBackup: true }] : []),
+    ].map(({ poolId, key, isBackup }) => ({
       poolId,
-      accountKey,
+      accountKey: key,
       existence: { ...existence, crossingAcceptedAt: null },
-      settings: { backup: false, order: 0, keep: null, stamp },
+      settings: { backup: isBackup, order: 0, keep: null, stamp },
     })),
   };
+  return accountKey;
+}
+
+it("says which account of a pool runs first and marks the Backup one", async () => {
+  setupSharedPools({ name: "Reserve Claude" });
+  await using screen = await renderView();
+  await expect
+    .element(
+      screen.getByText(
+        "In each pool, the account whose week resets soonest runs first. Backup accounts run last.",
+      ),
+    )
+    .toBeVisible();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  await expect
+    .element(daily.getByRole("button", { name: "Reserve Claude Backup", exact: true }))
+    .toBeVisible();
+});
+
+it("shows a shared account in both named pools and counts it once", async () => {
+  const accountKey = setupSharedPools(null);
   await using screen = await renderView();
   await expect
     .element(
@@ -1688,7 +1725,7 @@ it("shows a shared account in both named pools and counts it once", async () => 
   const side = screen.getByRole("region", { name: "Side projects" });
   await expect.element(daily.getByText("9 sessions", { exact: true })).toBeVisible();
   await expect.element(daily.getByText("resets 15:40", { exact: true })).toBeVisible();
-  await expect.element(side.getByText("In Daily work", { exact: true })).toBeVisible();
+  await expect.element(side.getByText("Limits shown in Daily work", { exact: true })).toBeVisible();
   await expect
     .element(side.getByRole("button", { name: /What used Shared Claude/ }))
     .not.toBeInTheDocument();

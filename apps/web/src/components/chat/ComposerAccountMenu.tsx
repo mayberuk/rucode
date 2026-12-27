@@ -1,5 +1,11 @@
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
-import type { AccountKey, AccountRunWait, ThreadAccountChoice } from "@t3tools/contracts";
+import type {
+  AccountKey,
+  AccountPoolKey,
+  AccountRunWait,
+  ThreadAccountChoice,
+} from "@t3tools/contracts";
+import { planPoolTurn } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -10,7 +16,7 @@ import {
   PinIcon,
   ShuffleIcon,
 } from "lucide-react";
-import { useState, type RefObject, type KeyboardEvent } from "react";
+import { useId, useState, type RefObject, type KeyboardEvent } from "react";
 import type { DraftAccount } from "../../composerDraftStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -18,6 +24,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { Dialog } from "@base-ui/react/dialog";
@@ -72,19 +79,16 @@ function bottomText(
       const current = menu.sections
         .flatMap((section) => section.rows)
         .find((row) => row.accountKey === menu.nextAccountKey);
-      const next = m(copy.threadDetails.afterThat) + ", " + account;
-      return current?.keep._tag === "percent"
-        ? name(current.accountKey) +
-            " " +
-            m(copy.poolDetails.keeps(current.keep.left)) +
-            " · " +
-            next
-        : next;
+      if (!current) return m(copy.menu.next(account));
+      const now = name(current.accountKey);
+      return current.keep._tag === "percent" && current.reason !== "keepReached"
+        ? m(copy.menu.runsUntil(now, current.keep.left, account))
+        : m(copy.menu.runsThen(now, account));
     }
     case "picked":
       return line.percent === null
         ? m(copy.menu.runsNow(account))
-        : m(copy.menu.picked(account, line.percent));
+        : m(copy.menu.pickedUntil(account, line.percent));
     case "spendKept":
       return line.percent === null
         ? m(copy.menu.runsNow(account))
@@ -135,6 +139,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       m,
     );
   const [expanded, setExpanded] = useState(false);
+  const noteId = useId();
   const [preview, setPreview] = useState<ThreadAccountChoice>();
   const [ask, setAsk] = useState<{ crossing: Crossing; update: DraftAccount; name: string } | null>(
     null,
@@ -152,7 +157,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
   );
   const issue = offline ? (
     <div role="status" className="px-2 py-1.5 text-xs text-foreground/85">
-      {m(copy.addAccount.offline)} · {m(copy.errors.reasons.bookReadOnly)}
+      {m(copy.menu.offline)}
     </div>
   ) : error ? (
     <div role="alert" className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
@@ -180,7 +185,32 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         )}
       </div>
     );
-  const pool = menu.details.pool?.name ?? m(copy.menu.pool);
+  const poolLabel = (id: AccountPoolKey) => accountPoolLabel(input.book, id, input.provider);
+  const poolId = menu.details.pool?.poolId;
+  const pool = poolId ? poolLabel(poolId) : m(copy.menu.pool);
+  const switches =
+    input.book.pools.find((row) => row.id === poolId)?.settings.switchAutomatically ?? true;
+  const destination = ({ poolId, crossing }: Ready["pools"][number]) => {
+    const { thread } = input;
+    const plan = planPoolTurn({
+      ...input,
+      thread: {
+        ...thread,
+        accountPool: { poolId, from: "thread" },
+        acceptedCrossings: [
+          ...(thread.acceptedCrossings ?? []),
+          ...(crossing ? [{ ...crossing.answer, at: input.now }] : []),
+        ],
+      },
+    });
+    return plan._tag === "wait"
+      ? m(copy.waitingBox.reasons[plan.wait.reason])
+      : m(
+          copy.menu.nextTurnOn(
+            name(plan._tag === "move" ? plan.to.accountKey : (input.currentAccountKey ?? null)),
+          ),
+        );
+  };
   const select = (update: DraftAccount, crossing: Crossing | null, label: string) => {
     if (disabled) return;
     setPreview(undefined);
@@ -247,6 +277,8 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         size="sm-multiline"
         disabled={disabled}
         aria-pressed={menu.automaticChecked}
+        aria-label={m(copy.menu.automatic)}
+        aria-describedby={noteId}
         onClick={() => select({ choice: automatic }, null, "")}
         onPointerMove={(event) => {
           if (event.pointerType === "mouse") setPreview(automatic);
@@ -262,12 +294,31 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       >
         <span className={rowClass}>
           <ShuffleIcon />
-          <span className="flex-1">{m(copy.menu.automatic)}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span>{m(copy.menu.automatic)}</span>
+            <span id={noteId} className="text-xs font-normal text-foreground/85">
+              {m(
+                !switches
+                  ? copy.menu.switchingOff
+                  : menu.sections.some((section) => section._tag === "backup")
+                    ? copy.menu.orderWithBackup
+                    : copy.menu.order,
+              )}
+            </span>
+          </span>
           {menu.automaticChecked ? <CheckIcon /> : null}
         </span>
       </Button>
+      {menu.automaticChecked ? (
+        <p className="border-t border-border px-2.5 pt-2 pb-1 text-xs text-foreground/85">
+          {m(copy.menu.pickLasts)}
+        </p>
+      ) : null}
       {menu.sections.map((section) => (
-        <div key={section._tag} className="border-t border-border pt-0.5">
+        <div
+          key={section._tag}
+          className="border-t border-border pt-0.5 [p+&]:border-t-0 [p+&]:pt-0"
+        >
           {section._tag === "pool" ? null : (
             <div dir="auto" className="px-2.5 py-1 text-xs text-foreground/85">
               {section._tag === "backup"
@@ -350,7 +401,9 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                   </Button>
                   {row.reason ? (
                     <span className="ps-8 pe-2 pb-1.5 text-xs text-foreground/85">
-                      {m(copy.accountDetails.blocks[row.reason])}
+                      {row.reason === "keepReached" && row.percent !== null && row.percent >= 0.5
+                        ? m(copy.menu.pickUsesLast(Math.round(row.percent)))
+                        : m(copy.accountDetails.blocks[row.reason])}
                     </span>
                   ) : null}
                 </div>
@@ -382,6 +435,9 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
             {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
           </span>
         </Button>
+        {expanded ? (
+          <p className="px-2.5 py-1 text-xs text-foreground/85">{m(copy.menu.choosePool)}</p>
+        ) : null}
         {expanded
           ? menu.pools.map((entry) => (
               <Button
@@ -390,13 +446,24 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                 variant="ghost"
                 disabled={disabled || entry.selected}
                 aria-pressed={entry.selected}
+                aria-label={poolLabel(entry.poolId)}
+                aria-describedby={entry.selected ? undefined : `${noteId}-${entry.poolId}`}
                 onClick={() =>
-                  select({ poolId: entry.poolId }, entry.crossing, entry.name ?? m(copy.menu.pool))
+                  select({ poolId: entry.poolId }, entry.crossing, poolLabel(entry.poolId))
                 }
               >
                 <span className={rowClass}>
-                  <span dir="auto" className="flex-1 ps-4">
-                    {entry.name ?? m(copy.menu.pool)}
+                  <span className="flex min-w-0 flex-1 flex-col ps-4">
+                    <span dir="auto">{poolLabel(entry.poolId)}</span>
+                    {entry.selected ? null : (
+                      <span
+                        id={`${noteId}-${entry.poolId}`}
+                        dir="auto"
+                        className="text-xs font-normal text-foreground/85"
+                      >
+                        {destination(entry)}
+                      </span>
+                    )}
                   </span>
                   {entry.selected ? <CheckIcon /> : null}
                 </span>

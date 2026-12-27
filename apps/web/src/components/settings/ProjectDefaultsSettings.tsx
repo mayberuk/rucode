@@ -761,8 +761,8 @@ function ProjectPoolRow({
   const inherit = m(copy.sameAsMachine);
   const optionLabel = (option: (typeof options)[number]) =>
     option.label ?? accountPoolLabel(book, option.value, provider);
-  const inheritedPool =
-    offline && value === null
+  const machinePool =
+    value === null
       ? projectPoolOptions(
           book,
           provider,
@@ -774,7 +774,9 @@ function ProjectPoolRow({
           ),
         ).value
       : null;
-  const selected = options.find((option) => option.value === (value ?? inheritedPool));
+  const selected = options.find(
+    (option) => option.value === (value ?? (offline ? machinePool : null)),
+  );
   const selectedLabel = selected
     ? optionLabel(selected)
     : value === undefined
@@ -793,6 +795,11 @@ function ProjectPoolRow({
         update({ accountPools: { [provider]: null } }, { onFailed: () => setFailedToSave(true) });
       }}
       title={title}
+      description={
+        machinePool
+          ? m(copy.usesMachinePool(accountPoolLabel(book, machinePool, provider)))
+          : m(copy.accountsForNewThreads)
+      }
       status={
         failedToSave ? (
           <span role="alert">{m(accountPoolCopy.errors.editOutcomeUnknown)}</span>

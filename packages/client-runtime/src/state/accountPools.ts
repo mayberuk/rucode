@@ -10,6 +10,7 @@ import { emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -109,6 +110,31 @@ function failureReason(cause: Cause.Cause<unknown>) {
   const failure = Cause.squash(cause);
   return isPoolError(failure) ? failure.reason : "failed";
 }
+
+/**
+ * Resubscribes and returns the next value sent. A live subscription stays `waiting` while open, so
+ * `awaitAtomResult` never settles on one.
+ */
+export const readSubscriptionAgain = <A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* AtomRegistry.mount(registry, atom);
+      const before = registry.get(atom);
+      const since = AsyncResult.isSuccess(before) ? before.timestamp : 0;
+      registry.refresh(atom);
+      const next = yield* AtomRegistry.toStream(registry, atom).pipe(
+        Stream.filter(
+          (result): result is AsyncResult.Success<A, E> =>
+            AsyncResult.isSuccess(result) && result.timestamp > since,
+        ),
+        Stream.runHead,
+      );
+      return Option.getOrThrow(next).value;
+    }),
+  );
 
 export function createAccountPoolAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,

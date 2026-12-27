@@ -586,6 +586,9 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                 },
               )}`,
             )}
+            {groups.some((group) => group.accounts.length > 1) ? (
+              <span className="block">{m(accountPoolCopy.usage.order)}</span>
+            ) : null}
           </span>
         )}
         {pools.map(({ group, coverage, state: switchingState, next, moves }) => {
@@ -651,6 +654,14 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                   {...(userPools === null
                     ? {}
                     : {
+                        backup:
+                          book?.memberships.some(
+                            (row) =>
+                              row.poolId === group.key &&
+                              row.accountKey === account.key &&
+                              !row.existence.removed &&
+                              row.settings.backup,
+                          ) ?? false,
                         firstPool:
                           firstPoolByAccount.get(account.key)?.key === group.key
                             ? null

@@ -157,6 +157,7 @@ export function UsageAccountRow({
   switching,
   initiallyOpen,
   firstPool,
+  backup = false,
   onSignInAgain,
 }: {
   readonly account: AccountFleetAccount;
@@ -173,6 +174,7 @@ export function UsageAccountRow({
   /** Opens expanded and scrolls into view, for a link to this account. */
   readonly initiallyOpen: boolean;
   readonly firstPool?: string | null;
+  readonly backup?: boolean;
   readonly onSignInAgain: (target: SignInAgainTarget) => void;
 }) {
   const gt = useGT();
@@ -350,11 +352,16 @@ export function UsageAccountRow({
             {plan === null ? null : (
               <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">{plan}</span>
             )}
+            {backup ? (
+              <span className="text-xs text-muted-foreground">
+                {m(accountPoolCopy.poolDetails.backup)}
+              </span>
+            ) : null}
           </span>
         </button>
         {sharedPool ? (
           <span dir="auto" className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
-            {m(accountPoolCopy.accountDetails.inPool(firstPool))}
+            {m(accountPoolCopy.usage.limitsShownIn(firstPool))}
           </span>
         ) : (
           <>

@@ -172,7 +172,11 @@ export function AccountAdditionFields({
             {emptyMachines ? (
               <div className="mt-2 grid justify-items-start gap-2 text-sm">
                 <p role="status">
-                  <T>No machine here can add accounts.</T>
+                  {available.size === 0 ? (
+                    m(copy.addAccount.noMachine)
+                  ) : (
+                    <T>No machine here can add accounts.</T>
+                  )}
                 </p>
                 <Button variant="outline" onClick={retryMachines}>
                   {m(copy.page.retry)}

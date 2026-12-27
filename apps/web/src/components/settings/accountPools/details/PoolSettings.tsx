@@ -28,13 +28,76 @@ import { reorder, type Display, type Member, type Pool } from "../page/presentat
 import { KeepAmount, SettingSwitch } from "./Controls";
 
 function Forecast({ display, pool }: { display: Display; pool: Pool }) {
+  const { model, machines } = display;
+  const { facts } = model;
+  if (!facts) return null;
+  const end = DateTime.add(facts.now, { days: 2 });
+  const followers = machines.filter((machine) =>
+    machine.defaults.some((d) => d.poolId === pool.id),
+  );
+  const targets = followers.length
+    ? followers
+    : machines.filter((machine) =>
+        facts.signIns.some(
+          (s) =>
+            s.environmentId === machine.environmentId &&
+            (s.status === "signedIn" || s.status === "expiring") &&
+            pool.rows.some((row) => row.accountKey === s.accountKey),
+        ),
+      );
+  const groups = new Map<string, { labels: string[]; runs: Runs }>();
+  for (const machine of targets.length ? targets : [null]) {
+    // A thread only moves to an account signed in on its own machine.
+    const signIns = facts.signIns.filter((s) => s.environmentId === machine?.environmentId);
+    const forecast = poolForecast({ ...model, facts: { ...facts, signIns } }, pool.id);
+    if (forecast._tag !== "ready") return null;
+    const runs = forecast.runs.filter((run) => DateTime.isLessThan(run.from, end));
+    const key = JSON.stringify(
+      runs.map((run) => [run.accountKey, DateTime.toEpochMillis(run.from)]),
+    );
+    const group = groups.get(key) ?? { labels: [], runs };
+    if (machine) group.labels.push(machine.label);
+    groups.set(key, group);
+  }
+  return (
+    <div className="grid gap-3">
+      {[...groups].map(([key, { labels, runs }]) => (
+        <div key={key}>
+          {groups.size > 1 && (
+            <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
+              {labels.join(", ")}
+            </h4>
+          )}
+          <ForecastBar
+            display={display}
+            pool={pool}
+            runs={runs}
+            now={DateTime.toEpochMillis(facts.now)}
+            end={end}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type Runs = Extract<ReturnType<typeof poolForecast>, { _tag: "ready" }>["runs"];
+
+function ForecastBar({
+  display,
+  pool,
+  runs,
+  now,
+  end,
+}: {
+  display: Display;
+  pool: Pool;
+  runs: Runs;
+  now: number;
+  end: DateTime.Utc;
+}) {
   const m = useMessages();
-  const { model, accountLabel, when } = display;
-  const forecast = poolForecast(model, pool.id);
-  if (forecast._tag !== "ready" || !model.facts) return null;
-  const now = DateTime.toEpochMillis(model.facts.now);
-  const end = DateTime.add(model.facts.now, { days: 2 });
-  const runs = forecast.runs.filter((run) => DateTime.isLessThan(run.from, end));
+  const { accountLabel, when } = display;
   const pieces = runs.map(({ accountKey, from }, index) => {
     const account = pool.rows.find((r) => r.accountKey === accountKey)!.account;
     const until = runs[index + 1]?.from ?? end;
@@ -177,6 +240,9 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
     <>
       <section>
         <Forecast display={display} pool={pool} />
+        {pool.rows.length > 1 && pool.settings.switchAutomatically && (
+          <p className="mt-2 text-xs text-foreground/80">{m(copy.poolDetails.order)}</p>
+        )}
       </section>
       <section>
         <SettingSwitch

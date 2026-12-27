@@ -47,7 +47,11 @@ function PageStatus({ model, editState, onRetry }: PageProps) {
           ? m(copy.errors.reasons[editState.reason as AccountPoolError["reason"]])
           : m(copy.errors.editFailed)
         : state._tag === "failed" || state._tag === "unknown"
-          ? model.readOnly
+          ? // A read-only copy still has its pools, so what failed there is the usage readings.
+            model.readOnly &&
+            !model.machines.some(
+              ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "readOnly",
+            )
             ? m(copy.page.failed)
             : gt`Usage unavailable`
           : null;
@@ -106,7 +110,7 @@ function Attention({ display }: { display: Display }) {
   const { model, machines } = display;
   const issues =
     model.facts?.signIns.flatMap((signIn) => {
-      if (signIn.status === "signedIn") return [];
+      if (signIn.status === "signedIn" || signIn.status === "unknown") return [];
       const machine = machines.find((entry) => entry.environmentId === signIn.environmentId);
       const account = model.accounts.find((a) => a.key === signIn.accountKey);
       if (!machine || !account || typeof machine.snapshot === "string") return [];
@@ -180,6 +184,24 @@ export function AccountPoolsPage(props: PageProps) {
       }),
     [history],
   );
+  const gone =
+    selection !== null &&
+    (model.state._tag === "ready" || model.state._tag === "empty") &&
+    !(selection._tag === "machine"
+      ? model.machines.some((entry) => entry.environmentId === selection.environmentId)
+      : model.pools.some(
+          (entry) =>
+            entry.id === selection.poolId &&
+            (selection._tag === "pool" ||
+              entry.rows.some((row) => row.accountKey === selection.accountKey)),
+        ));
+  const closeSheet = useEffectEvent(() => {
+    if (sheetEntry.current !== null) select(null);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The sheet's history entry must go when a model update removes what it shows.
+  useEffect(() => {
+    if (gone) closeSheet();
+  }, [gone]);
   const pools = model.pools.map((pool) => {
     const rows = pool.rows;
     if (!rows.some((row) => !row.backup && row.block !== null)) return pool;

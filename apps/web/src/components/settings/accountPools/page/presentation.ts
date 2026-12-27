@@ -59,7 +59,7 @@ export interface PageProps {
 }
 
 export type DialogTarget =
-  | { kind: "add"; poolId: AccountPoolKey; accountKey: AccountKey }
+  | { kind: "add"; poolId: AccountPoolKey; accountKey: AccountKey; backup?: boolean }
   | { kind: "delete"; poolId: AccountPoolKey }
   | { kind: "remove"; accountKey: AccountKey };
 
