@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pool conversion is synchronous, while Effect's Digest is effectful.
+import * as NodeCrypto from "node:crypto";
 import {
   COMPANY_BACKUP_KEEP,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
@@ -161,7 +163,9 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
   for (const entry of entries) {
     const { key, provider, label, icon, color } = entry;
     const owner = ownerOf(entry);
-    const name = displayName(label, `Account ${accounts.length + 1}`);
+    const name = label?.includes("@")
+      ? `Account ${NodeCrypto.hash("sha256", key, "hex").slice(0, 16)}`
+      : label || `Account ${accounts.length + 1}`;
     accountNames.set(key, name);
     accounts.push({
       key,
