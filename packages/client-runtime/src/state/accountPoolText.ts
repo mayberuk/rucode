@@ -1,5 +1,10 @@
 import type { AccountRunWait } from "@t3tools/contracts";
-import { compareKeys, type AccountBlock, type PoolCandidate } from "@t3tools/shared/accountPools";
+import {
+  choosePoolAccount,
+  compareKeys,
+  type AccountBlock,
+  type PoolCandidate,
+} from "@t3tools/shared/accountPools";
 import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, type M } from "gt-i18n";
@@ -403,11 +408,35 @@ export function machinePoolText(
   }
 }
 
-type PoolRow = Pick<PoolCandidate, "accountKey" | "block" | "backAt" | "limit">;
+/** Why no account in a pool runs, for rows where at least one is paused or at its limit. */
+export function poolStoppedText(
+  rows: readonly Pick<PoolCandidate, "block">[],
+  { pool, machine }: { readonly pool: string; readonly machine: string | null },
+  { resolve = mSource }: Pick<AccountPoolWords, "resolve">,
+) {
+  const paused = rows.some((row) => row.block === "keepReached");
+  const limited = rows.some((row) => row.block === "limited");
+  if (!rows.every((row) => row.block === "keepReached" || row.block === "limited")) {
+    return {
+      short: resolve(msg("No account can run")),
+      cause: resolve(
+        machine === null
+          ? msg`No account in ${{ pool }} can run now.`
+          : msg`No account in ${{ pool }} can run on ${{ machine }} now.`,
+      ),
+    };
+  }
+  const [short, cause] =
+    paused && limited
+      ? [msg("Paused or at limit"), msg`Every account in ${{ pool }} is paused or at its limit.`]
+      : paused
+        ? [msg("Paused"), msg`Every account in ${{ pool }} is paused.`]
+        : [msg("At limit"), msg`Every account in ${{ pool }} is at its limit.`];
+  return { short: resolve(short), cause: resolve(cause) };
+}
 
-/** A pool's state from its members in the order they run. */
 export function poolStateText(
-  rows: readonly PoolRow[],
+  rows: readonly PoolCandidate[],
   {
     pool,
     machine,
@@ -416,7 +445,7 @@ export function poolStateText(
   }: {
     readonly pool: string;
     readonly machine: string | null;
-    readonly accountName: (key: PoolRow["accountKey"]) => string;
+    readonly accountName: (key: PoolCandidate["accountKey"]) => string;
     readonly loading?: boolean;
   },
   words: AccountPoolWords,
@@ -440,7 +469,7 @@ export function poolStateText(
       next: ["signIn"],
     };
   }
-  const running = rows.find((row) => row.block === null);
+  const running = choosePoolAccount(rows);
   if (running) {
     if (rows.every((row) => row.limit === null)) {
       return accountStateText(
@@ -456,17 +485,9 @@ export function poolStateText(
     };
   }
   const paused = rows.some((row) => row.block === "keepReached");
-  const limited = rows.some((row) => row.block === "limited");
-  if (!paused && !limited) {
-    return {
-      short: resolve(msg("No account can run")),
-      long: resolve(
-        machine === null
-          ? msg`No account in ${{ pool }} can run now.`
-          : msg`No account in ${{ pool }} can run on ${{ machine }} now.`,
-      ),
-      next: [],
-    };
+  const { short, cause } = poolStoppedText(rows, { pool, machine }, words);
+  if (!paused && !rows.some((row) => row.block === "limited")) {
+    return { short, long: cause, next: [] };
   }
   const first = rows
     .filter((row) => row.backAt !== null)
@@ -480,15 +501,9 @@ export function poolStateText(
     resolve(
       msg`${{ account: accountName(first.accountKey) }} is back ${{ time: time(first.backAt) }}.`,
     );
-  const [short, long] =
-    paused && limited
-      ? [msg("Paused or at limit"), msg`Every account in ${{ pool }} is paused or at its limit.`]
-      : paused
-        ? [msg("Paused"), msg`Every account in ${{ pool }} is paused.`]
-        : [msg("At limit"), msg`Every account in ${{ pool }} is at its limit.`];
   return {
-    short: resolve(short),
-    long: sentences(resolve(long), back ?? null),
+    short,
+    long: sentences(cause, back ?? null),
     next: [paused ? "useLast" : "wait"],
   };
 }

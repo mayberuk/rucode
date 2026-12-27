@@ -1,4 +1,5 @@
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import { waitCauseText } from "@t3tools/client-runtime/state/accountNotices";
 import {
   accountStateText,
   candidateState,
@@ -191,7 +192,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
   const poolLabel = (id: AccountPoolKey) => accountPoolLabel(input.book, id, input.provider);
   const poolId = menu.details.pool?.poolId;
   const pool = poolId ? poolLabel(poolId) : m(copy.menu.pool);
-  const waitText = (wait: AccountRunWait, waitPool = pool) =>
+  const waitText = (wait: AccountRunWait, waitPool: string, state: string | null = null) =>
     threadWaitText(
       wait,
       {
@@ -200,9 +201,12 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         machine: account.machine,
         now: input.now,
         pinned: menu.pin?.checked ?? false,
+        state,
       },
       words,
     );
+  const ownWaitText = (wait: AccountRunWait) =>
+    waitText(wait, pool, waitCauseText(input, wait, { pool, machine: account.machine }, words));
   const destination = ({ poolId, crossing }: Ready["pools"][number]) => {
     const { thread } = input;
     const plan = planPoolTurn({
@@ -478,7 +482,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         className="border-t border-border px-2.5 py-2 text-xs text-foreground/85 empty:hidden"
       >
         {details._tag === "ready"
-          ? bottomText(details, pool, account.machine, name, waitText, words)
+          ? bottomText(details, pool, account.machine, name, ownWaitText, words)
           : null}
       </div>
       {pin ? (

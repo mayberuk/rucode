@@ -20,7 +20,12 @@ import {
   poolUnrecorded,
   type AccountViewInput,
 } from "./accountMenu.ts";
-import { candidateState, type AccountState } from "./accountPoolText.ts";
+import {
+  candidateState,
+  poolStoppedText,
+  type AccountPoolWords,
+  type AccountState,
+} from "./accountPoolText.ts";
 import type { ContextWindowSnapshot } from "./contextWindow.ts";
 
 type WaitingThread = PoolThread & { readonly accountWait?: AccountRunWait | undefined };
@@ -66,6 +71,18 @@ function waitingRows(input: PoolTurnInput, wait: AccountRunWait, poolId: Account
     (row) => row.accountKey === wait.accountKey && row.limit && row.limit.state !== "open",
   );
   return rows.length ? rows : null;
+}
+
+/** Why the pool a thread waits for can't run it; null when the wait's own words say enough. */
+export function waitCauseText(
+  input: PoolTurnInput,
+  wait: AccountRunWait,
+  names: { readonly pool: string; readonly machine: string },
+  words: Pick<AccountPoolWords, "resolve">,
+) {
+  const rows =
+    wait.reason === "limit" && waitingRows(input, wait, resolveThreadPool(input)?.poolId ?? null);
+  return rows ? poolStoppedText(rows, names, words).cause : null;
 }
 
 function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {

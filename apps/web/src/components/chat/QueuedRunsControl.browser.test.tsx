@@ -172,6 +172,7 @@ it.each([
         pool: "Personal",
         machine: "Laptop",
         pinned: false,
+        cause: () => null,
       },
     } as const;
     await using screen = await renderUi(<QueuedRunsControl {...props} />);

@@ -19,6 +19,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { PoolTurnInput } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { it, expect, onTestFinished, vi } from "vite-plus/test";
+import { mSource } from "gt-react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
@@ -36,7 +37,7 @@ import { accountEnvironment } from "../../state/accounts";
 import { accountPools } from "../../state/accountPools";
 import { environmentPresentations } from "../../state/presentation";
 import { useState } from "react";
-import { useAccountPoolNotice } from "./accountPoolNotices";
+import { AccountWaitingLine, accountWaitNames, useAccountPoolNotice } from "./accountPoolNotices";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { AccountMoveMarker } from "./AccountMoveMarker";
 import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
@@ -592,19 +593,43 @@ it("offers shortening at the token boundary only while the old account can run",
   await expect.element(shorten).not.toBeInTheDocument();
   expect(onChange).not.toHaveBeenCalled();
 });
-it("offers sign in for the first unavailable member when the wait names no account", async () => {
-  const { props, onManage } = setup();
+it.each([{ signIns: [] }, { signIns: [signIn(spare, "mismatch"), signIn(home, "mismatch")] }])(
+  "signs in the first member in order when the wait names no account (%#)",
+  async (facts) => {
+    const { props, onManage } = setup();
+    await using _screen = await render(
+      <Notice
+        account={props(facts)}
+        usedTokens={0}
+        compact={() => {
+          throw new Error("unexpected compact");
+        }}
+      />,
+    );
+    await button("Sign in").click();
+    expect(onManage.mock.calls).toEqual([[home]]);
+  },
+);
+it("does not call the signed-out account used up in the menu or above a waiting message", async () => {
+  const { props, view } = setup();
+  const facts = {
+    signIns: [signIn(home)],
+    readings: [reading(home, 100)],
+    book: { ...book, pools: [...book.pools, { ...book.pools[0]!, id: office }] },
+  };
+  const account = props(facts);
+  const wait = { reason: "limit", accountKey: home, until: reset, canSpendKept: false } as const;
+  const said = /^No account in Personal can run on Laptop now\. Sends when Home is back/;
   await using _screen = await render(
-    <Notice
-      account={props({ signIns: [] })}
-      usedTokens={0}
-      compact={() => {
-        throw new Error("unexpected compact");
-      }}
-    />,
+    <>
+      <AccountWaitingLine wait={wait} names={accountWaitNames(account, mSource)} />
+      {view(facts)}
+    </>,
   );
-  await button("Sign in").click();
-  expect(onManage.mock.calls).toEqual([[home]]);
+  await expect.element(page.getByRole("status").getByText(said)).toBeInTheDocument();
+  await button(/^Choose account/).click();
+  await expect.element(page.getByText(said).last()).toBeVisible();
+  await expect.element(page.getByText(/at its limit\. Sends/)).not.toBeInTheDocument();
 });
 it("opens account settings for a machine restriction and the model picker for a missing model", async () => {
   const { view } = setup();

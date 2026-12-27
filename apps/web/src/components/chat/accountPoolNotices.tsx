@@ -1,4 +1,4 @@
-import { threadAccountNotice } from "@t3tools/client-runtime/state/accountNotices";
+import { threadAccountNotice, waitCauseText } from "@t3tools/client-runtime/state/accountNotices";
 import {
   accountStateText,
   candidateState,
@@ -32,8 +32,9 @@ export interface AccountWaitNames {
   pool: string;
   machine: string;
   pinned: boolean;
+  cause: (wait: AccountRunWait, words: AccountPoolWords) => string | null;
 }
-type Options = Omit<AccountWaitNames, "pinned"> & {
+type Options = Omit<AccountWaitNames, "pinned" | "cause"> & {
   now: DateTime.Utc;
   disabled: boolean;
   chooseAccount: ReactNode;
@@ -214,13 +215,17 @@ export function accountWaitNames(
   { input, menu, machine }: Pick<ComposerAccount, "input" | "menu" | "machine">,
   m: MessageResolver,
 ): AccountWaitNames {
-  const pool = menu._tag === "ready" ? menu.details.pool : null;
+  const current = menu._tag === "ready" ? menu.details.pool : null;
+  const pool = current
+    ? accountPoolLabel(input.book, current.poolId, input.provider)
+    : m(copy.menu.pool);
   return {
     accountName: (key) =>
       input.book.accounts.find((row) => row.key === key)?.settings.name ?? m(copy.page.account),
-    pool: pool ? accountPoolLabel(input.book, pool.poolId, input.provider) : m(copy.menu.pool),
+    pool,
     machine,
     pinned: input.thread.accountChoice?._tag === "pinned",
+    cause: (wait, words) => waitCauseText(input, wait, { pool, machine }, words),
   };
 }
 
@@ -270,7 +275,9 @@ export function useAccountPoolNotice(
       onManage: (key) =>
         account.onManage(
           key ??
-            (notice.banner?._tag === "waits" && notice.banner.wait.reason === "signedOut"
+            (notice.banner?._tag === "waits" &&
+            (notice.banner.wait.reason === "signedOut" ||
+              notice.banner.wait.reason === "otherLogin")
               ? (menu.sections
                   .filter((section) => section._tag !== "outside")
                   .flatMap((section) => section.rows)
@@ -308,6 +315,7 @@ export function AccountWaitingLine({
       ...names,
       account: wait.accountKey && names.accountName(wait.accountKey),
       now: DateTime.makeUnsafe(0),
+      state: names.cause(wait, words),
     },
     words,
   );

@@ -213,7 +213,20 @@ describe("a pool", () => {
     name: string,
     block: PoolCandidate["block"],
     reading: Pick<PoolCandidate, "limit" | "backAt">,
-  ) => ({ accountKey: AccountKey.make(name), block, ...reading });
+    order: Partial<PoolCandidate> = {},
+  ): PoolCandidate => ({
+    accountKey: AccountKey.make(name),
+    instanceId: null,
+    backup: false,
+    order: 0,
+    keep: { _tag: "percent", left: 2 },
+    leftPercent: reading.limit?.leftPercent ?? null,
+    resetsAt: reading.limit?.resetsAt ?? null,
+    verified: true,
+    block,
+    ...reading,
+    ...order,
+  });
   const open = row("Max", null, limit("weekly", "open"));
   const kept = row("Max", "keepReached", limit("weekly", "kept"));
   const reached = row("Acme", "limited", limit("weekly", "reached", 0, null));
@@ -254,6 +267,30 @@ describe("a pool", () => {
     ],
   ])("%o", (rows, short, long, next) => {
     expect(poolStateText(rows, names, words)).toEqual({ short, long, next });
+  });
+
+  it("names the account the planner picks, whatever order the rows come in", () => {
+    const later = DateTime.add(at, { days: 1 });
+    const second = row("Acme", null, limit("weekly", "open"), { resetsAt: later });
+    const backup = row("Spare", null, limit("weekly", "open"), { backup: true });
+    expect(poolStateText([backup, second, open], names, words).long).toBe("Runs on Max now.");
+    expect(poolStateText([backup, second], names, words).long).toBe("Runs on Acme now.");
+  });
+
+  it.each([
+    [{ ...reached, backAt: at }, "Acme", "wait"],
+    [kept, "Max", "useLast"],
+  ] as const)("does not call a signed-out account used up (%#)", (used, name, next) => {
+    const other = row("Spare", "signedOut", nothingRead);
+    const state = poolStateText([used, other], names, words);
+    expect(state).toEqual({
+      short: "No account can run",
+      long: `No account in Personal can run on laptop now. ${name} is back Wed 9:44 AM.`,
+      next: [next],
+    });
+    expect(poolStateText([used, other], { ...names, machine: null }, words).long).toBe(
+      `No account in Personal can run now. ${name} is back Wed 9:44 AM.`,
+    );
   });
 
   it("names the account a waiting thread waits for when two are back at once", () => {
