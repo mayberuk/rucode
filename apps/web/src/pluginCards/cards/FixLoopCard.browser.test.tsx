@@ -34,7 +34,7 @@ const { AppAtomRegistryProvider, appAtomRegistry } = await import("~/rpc/atomReg
 const { PluginCardTimelineRow } = await import("~/components/chat/PluginCardTimelineRow");
 const { TimelineRowCtx } = await import("~/components/chat/timelineRowContext");
 const { DispatchRunProgressCard } = await import("./DispatchRunProgressCard");
-const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
+const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { useRightPanelStore } = await import("~/rightPanelStore");
 
 const environmentId = ENVIRONMENT_ID;
@@ -48,7 +48,6 @@ const faultText = "x".repeat(200);
 const longTitle = "The page that opens when you choose a ticket from the list";
 const decision = { dir: "/repo", id: "fix-decision" };
 const path = (thread: ThreadId) => `/${environmentId}/${thread}`;
-await loadRoutes(path(threadId), path(planningId));
 
 const attempt = (overrides: Partial<DispatchFixTry> = {}): DispatchFixTry => ({
   number: 2,
