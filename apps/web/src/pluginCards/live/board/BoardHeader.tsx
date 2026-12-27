@@ -9,7 +9,12 @@ import { CloudOffIcon } from "lucide-react";
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { useAgentModelCatalog } from "../agentModels.logic";
-import { headlineWithoutDecisions, partTitle, spendValue } from "./board.logic";
+import {
+  headlineWithoutDecisions,
+  partTitle,
+  spendValue,
+  stageAwaitingApproval,
+} from "./board.logic";
 import { PartsBar, RunningNow, RunsSoFar } from "./InitiativeSummary";
 
 export interface OpenDecisions {
@@ -51,10 +56,14 @@ function headlineText(
         ? running
         : gt`${{ running }} ${{ next: partTitle(board, headline.nextPart) }} is next.`;
     }
-    case "waiting":
-      return headline.nextPart === null
-        ? gt`Waiting for the next stage to open.`
-        : gt`Waiting to start ${{ part: partTitle(board, headline.nextPart) }}.`;
+    case "waiting": {
+      if (headline.nextPart === null) return gt`Waiting for the next stage to open.`;
+      const part = partTitle(board, headline.nextPart);
+      const stage = stageAwaitingApproval(board, headline.nextPart);
+      return stage === null
+        ? gt`${{ part }} starts next.`
+        : gt`Approve stage ${{ stage }} in the initiative's chat so ${{ part }} can start.`;
+    }
     case "done":
       return gt`Every branch is settled.`;
   }

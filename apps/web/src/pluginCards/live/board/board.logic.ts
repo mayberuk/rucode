@@ -170,6 +170,16 @@ export function previousWave(
 const SETTLED_STATUSES: ReadonlySet<string> = new Set(["gate-pass", "mr-open", "merged"]);
 const WAITING_STATUSES: ReadonlySet<string> = new Set(["planned", "briefed", "specced", "queued"]);
 
+export function waveUnstarted({ parts }: PluginInitiativeWave): boolean {
+  return parts.every(({ status }) => WAITING_STATUSES.has(status));
+}
+
+/** The stage a person must approve before this branch starts. Every other stage starts by itself. */
+export function stageAwaitingApproval(board: PluginInitiativeBoard, partId: string): number | null {
+  const wave = board.waves.find(({ parts }) => parts.some(({ id }) => id === partId));
+  return wave?.stage?.state === "review" && wave.stage.needsPerson ? wave.number : null;
+}
+
 /** The headline the server picks once no decision is open, in the server's priority order. */
 export function headlineWithoutDecisions(board: PluginInitiativeBoard): PluginInitiativeHeadline {
   const parts = board.waves.flatMap(({ parts }) => parts);

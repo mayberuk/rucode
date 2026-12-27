@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 
+import { waveUnstarted } from "./board.logic";
 import { PartRow } from "./PartRow";
 
 export function WaveGroup({
@@ -29,7 +30,9 @@ export function WaveGroup({
     wave.state === "done"
       ? gt`done`
       : wave.state === "active"
-        ? gt`in progress`
+        ? waveUnstarted(wave)
+          ? gt`up next`
+          : gt`in progress`
         : previousName === null
           ? gt`waiting`
           : gt`waits on ${{ name: previousName }}`;

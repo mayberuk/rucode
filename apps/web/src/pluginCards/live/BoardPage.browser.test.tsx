@@ -1026,7 +1026,7 @@ it.each([
     "Account access is on task 2 of 3. Payment retries is next.",
   ],
   [{ kind: "running", part: "part-a", phase: null, nextPart: null }, "Account access is running."],
-  [{ kind: "waiting", nextPart: "part-a" }, "Waiting to start Account access."],
+  [{ kind: "waiting", nextPart: "part-a" }, "Account access starts next."],
   [{ kind: "waiting", nextPart: null }, "Waiting for the next stage to open."],
   [{ kind: "done" }, "Every branch is settled."],
 ] satisfies ReadonlyArray<readonly [PluginInitiativeBoard["headline"], string]>)(
@@ -1048,6 +1048,46 @@ it.each([
     await expect.element(screen.getByText(sentence, { exact: true })).toBeVisible();
   },
 );
+
+it("says who starts an opened stage that has no started branch, and does not call it in progress", async () => {
+  const waitingOn = (needsPerson: boolean) =>
+    screenFor(
+      board({
+        headline: { kind: "waiting", nextPart: "part-b" },
+        waves: [
+          wave(
+            2,
+            "Payment retries",
+            "active",
+            [part("part-b", { title: "Payment retries", wave: 2, status: "queued" })],
+            {
+              stage: {
+                state: "review",
+                plans: { written: 1, total: 1 },
+                needsPerson,
+                approval: null,
+              },
+            },
+          ),
+        ],
+      }),
+    );
+  await using screen = await render(waitingOn(true));
+  await expect
+    .element(
+      screen.getByText("Approve stage 2 in the initiative's chat so Payment retries can start.", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^Stage 2 in the initiative/ }))
+    .toHaveAccessibleName("Stage 2 in the initiative · Payment retries · up next 0 of 1 settled");
+  await screen.rerender(waitingOn(false));
+  await expect
+    .element(screen.getByText("Payment retries starts next.", { exact: true }))
+    .toBeVisible();
+});
 
 it("settles loading on a ready board, then keeps rows during a failure and clears the note on recovery", async () => {
   await page.viewport(1000, 700);
@@ -1108,7 +1148,9 @@ it("shows the empty board under its slug heading when its title and waves are ab
 it("opens waves by state until the user toggles each wave independently", async () => {
   await page.viewport(1000, 700);
   const first = wave(1, "Account access", "done", [part("part-a")], { partsSettled: 1 });
-  const second = wave(2, "Payment retries", "active", [part("part-b")], { moreParts: 2 });
+  const second = wave(2, "Payment retries", "active", [part("part-b", { status: "running" })], {
+    moreParts: 2,
+  });
   const third = wave(3, "Receipt history", "waiting", [part("part-c")]);
   const content = (state: PluginInitiativeWave["state"]) =>
     screenFor(board({ waves: [first, second, { ...third, state }] }));
