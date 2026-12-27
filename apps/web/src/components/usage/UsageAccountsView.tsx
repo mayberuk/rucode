@@ -441,17 +441,17 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
   if (pageState === "empty") {
     return (
       <div className="flex flex-col gap-8">
-        <p className="text-sm text-muted-foreground">
-          <T>
-            No account is registered on the selected machines. Add one in{" "}
-            <Link
-              to="/settings/accounts"
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              Settings → Accounts
-            </Link>{" "}
-            to see how long each one lasts.
-          </T>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {m(accountPoolCopy.addAccount.noneRegistered)}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={manageable.size === 0}
+            onClick={onAddAccount}
+          >
+            <PlusIcon aria-hidden />
+            {m(accountPoolCopy.poolDetails.addAccount)}
+          </Button>
         </p>
         {otherLimits}
       </div>

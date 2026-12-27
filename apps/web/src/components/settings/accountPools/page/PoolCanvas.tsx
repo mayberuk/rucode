@@ -10,6 +10,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { zoomFleetView, type FleetViewTransform } from "@t3tools/client-runtime/environments-map";
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import type {
   AccountKey,
   AccountPoolKey,
@@ -281,7 +282,7 @@ function sceneLayout({ model, machines }: Display, viewportHeight: number) {
   const ports = [...new Set(pools.filter((p) => p.rival).map((p) => p.pool.provider))];
   const nodes = machines.map((machine, index) => {
     const y = ((index + 0.5) * span) / machines.length - machineHeight / 2;
-    return { machine, y, ports };
+    return { machine, y, ports: hasNoPools(machine) ? [] : ports };
   });
   return { height, pools, nodes };
 }

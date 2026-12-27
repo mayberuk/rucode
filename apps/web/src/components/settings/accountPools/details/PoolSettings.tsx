@@ -1,3 +1,4 @@
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import {
   DndContext,
   PointerSensor,
@@ -39,12 +40,11 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
   const { facts } = model;
   if (!facts) return null;
   const end = DateTime.add(facts.now, { days: 2 });
-  const followers = machines.filter((machine) =>
-    machine.defaults.some((d) => d.poolId === pool.id),
-  );
+  const pooled = machines.filter((machine) => !hasNoPools(machine));
+  const followers = pooled.filter((machine) => machine.defaults.some((d) => d.poolId === pool.id));
   const concerned = followers.length
     ? followers
-    : machines.filter(
+    : pooled.filter(
         (machine) =>
           hasUnknownSignIns(machine) ||
           facts.signIns.some(
@@ -318,30 +318,32 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
           <h4 className="mb-1 text-xs font-medium text-foreground/80">
             {m(copy.poolDetails.machines)}
           </h4>
-          {machines.map((machine) => {
-            const chosen = machine.defaults.some((d) => d.poolId === poolId);
-            return (
-              <button
-                key={machine.environmentId}
-                type="button"
-                disabled={disabled || chosen || !machine.manageable}
-                aria-pressed={chosen}
-                className="flex min-h-11 w-full items-center gap-2 rounded-md text-start outline-none enabled:cursor-pointer enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-9"
-                onClick={() =>
-                  onEdit({
-                    _tag: "setMachineDefault",
-                    poolId,
-                    environmentId: machine.environmentId,
-                    provider: pool.provider,
-                  })
-                }
-              >
-                <MonitorIcon aria-hidden className="size-4 shrink-0 text-foreground/80" />
-                <span dir="auto">{machine.label}</span>
-                {chosen && <CheckIcon aria-hidden className="ms-auto size-4 shrink-0" />}
-              </button>
-            );
-          })}
+          {machines
+            .filter((machine) => !hasNoPools(machine))
+            .map((machine) => {
+              const chosen = machine.defaults.some((d) => d.poolId === poolId);
+              return (
+                <button
+                  key={machine.environmentId}
+                  type="button"
+                  disabled={disabled || chosen || !machine.manageable}
+                  aria-pressed={chosen}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-md text-start outline-none enabled:cursor-pointer enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-9"
+                  onClick={() =>
+                    onEdit({
+                      _tag: "setMachineDefault",
+                      poolId,
+                      environmentId: machine.environmentId,
+                      provider: pool.provider,
+                    })
+                  }
+                >
+                  <MonitorIcon aria-hidden className="size-4 shrink-0 text-foreground/80" />
+                  <span dir="auto">{machine.label}</span>
+                  {chosen && <CheckIcon aria-hidden className="ms-auto size-4 shrink-0" />}
+                </button>
+              );
+            })}
         </section>
       )}
       <section className="flex flex-col items-start gap-1">

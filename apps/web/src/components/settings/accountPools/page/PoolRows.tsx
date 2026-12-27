@@ -1,3 +1,4 @@
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import { msg, useMessages } from "gt-react";
 import { ChevronRightIcon, MonitorIcon } from "lucide-react";
 import type { ComponentProps } from "react";
@@ -81,7 +82,11 @@ export function MachineRow({
         <span className="block text-xs text-foreground/85">
           {typeof snapshot === "string"
             ? m(copy.page.notUpdatedYet)
-            : m(copy.machineDetails.threads(machine.threads))}
+            : m(
+                hasNoPools(machine)
+                  ? copy.withoutPools.notInPools
+                  : copy.machineDetails.threads(machine.threads),
+              )}
         </span>
       </span>
       {!canvas && <ChevronRightIcon aria-hidden className="size-4 text-foreground/85" />}
@@ -195,7 +200,11 @@ export function MemberRow({
         )}
         {problem && (
           <span className="block text-xs text-warning-foreground">
-            {m(copy.accountDetails.notSignedIn)}
+            {m(
+              row.block === "otherLogin"
+                ? msg("Different account")
+                : copy.accountDetails.notSignedIn,
+            )}
           </span>
         )}
       </span>

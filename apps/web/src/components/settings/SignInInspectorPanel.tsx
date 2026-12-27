@@ -103,3 +103,84 @@ export function SignOutControls({
     </div>
   );
 }
+
+/** A registry command on one sign-in, saying why when it fails. */
+function SignInCommandButton({
+  disabled,
+  run,
+  children,
+}: {
+  readonly disabled: boolean;
+  readonly run: () => Promise<AtomCommandResult<unknown, unknown>>;
+  readonly children: (pending: boolean) => ReactNode;
+}) {
+  const failureOf = useCommandFailure();
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const click = async () => {
+    setPending(true);
+    setFailure(null);
+    const result = await run();
+    setPending(false);
+    setFailure(failureOf(result));
+  };
+  return (
+    <>
+      <Button
+        size="sm-touch"
+        variant="outline"
+        disabled={disabled || pending}
+        onClick={() => void click()}
+      >
+        {children(pending)}
+      </Button>
+      {failure ? (
+        <p role="alert" className="w-full text-xs text-destructive [overflow-wrap:anywhere]">
+          {failure}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface SignInCommandProps {
+  readonly signIn: Pick<AccountFleetSignIn, "environmentId" | "instanceId">;
+  readonly canManage: boolean;
+}
+
+export function CheckSignInButton({ signIn, canManage }: SignInCommandProps) {
+  const recheck = useAtomCommand(accountEnvironment.recheck, { reportFailure: false });
+  return (
+    <SignInCommandButton
+      disabled={!canManage}
+      run={() =>
+        recheck({
+          environmentId: signIn.environmentId,
+          input: { instanceId: signIn.instanceId },
+        })
+      }
+    >
+      {(pending) => (pending ? <T>Checking…</T> : <T>Check again</T>)}
+    </SignInCommandButton>
+  );
+}
+
+/** Keeps the login a machine is signed in to, as an account of its own. */
+export function UseAsNewAccountButton({ signIn, canManage }: SignInCommandProps) {
+  const resolveMismatch = useAtomCommand(accountEnvironment.resolveMismatch, {
+    reportFailure: false,
+  });
+  return (
+    <SignInCommandButton
+      disabled={!canManage}
+      run={() =>
+        resolveMismatch({
+          environmentId: signIn.environmentId,
+          input: { instanceId: signIn.instanceId, resolution: "registerAsNew" },
+        })
+      }
+    >
+      {() => <T>Use as a new account</T>}
+    </SignInCommandButton>
+  );
+}

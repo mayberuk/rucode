@@ -64,9 +64,14 @@ function usePoolChanges() {
   const retry = async (last: Attempt) => {
     if (last.state._tag !== "unknown") return run(last.action);
     // It may have been saved, so this reads what the machines hold instead of sending it twice.
+    // A machine that went away never answers, so stop waiting and let the others be edited.
     await Promise.all(
       last.machines.map((id) =>
-        Effect.runPromise(readSubscriptionAgain(registry, accountPools.snapshot(id))),
+        Effect.runPromiseExit(
+          readSubscriptionAgain(registry, accountPools.snapshot(id)).pipe(
+            Effect.timeout("10 seconds"),
+          ),
+        ),
       ),
     );
     setAttempt((current) => (current === last ? null : current));
@@ -79,10 +84,10 @@ function usePoolChanges() {
       ? { state: { _tag: "unknown" }, machines: [result.environmentId] }
       : { state: { _tag: "failed", reason: result.reason }, machines: [] };
   };
-  const convert = async (action: Conversion): Promise<Outcome> => {
+  const convert = async (action: Conversion, only?: EnvironmentId): Promise<Outcome> => {
     const targets = registry.get(accountPools.fleetAtom).machines.flatMap((machine) => {
       const { environmentId, snapshot } = machine;
-      if (typeof snapshot === "string") return [];
+      if (typeof snapshot === "string" || (only && environmentId !== only)) return [];
       const { state, conversion } = snapshot;
       const applies =
         action === "convertAgain"
@@ -117,7 +122,8 @@ function usePoolChanges() {
     attempt,
     retry,
     onEdit: (change: AccountPoolEdit) => void run(() => edit(change)),
-    onConversion: (action: Conversion) => void run(() => convert(action)),
+    onConversion: (action: Conversion, only?: EnvironmentId) =>
+      void run(() => convert(action, only)),
   };
 }
 
@@ -239,6 +245,17 @@ export function AccountsSettings() {
           editState={attempt?.state}
           onEdit={onEdit}
           onConversion={onConversion}
+          signInsOn={(id) =>
+            fleet.accounts.flatMap((account) =>
+              account.signIns
+                .filter(
+                  (signIn) =>
+                    signIn.environmentId === id &&
+                    (signIn.status === "signedIn" || signIn.status === "expiring"),
+                )
+                .map((signIn) => ({ name: accountDisplayLabel(account, fleet, m), signIn })),
+            )
+          }
           onRetry={() => {
             if (attempt) return void retry(attempt);
             accountPools.refresh(registry);

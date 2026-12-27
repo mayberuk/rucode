@@ -73,6 +73,10 @@ export const accountPoolCopy = {
     weekResets: (time: string) => msg`Week resets ${{ time }}`,
     signInAgain: (machine: string) => msg`Sign in again on ${{ machine }}`,
     signedOut: (account: string) => msg`${{ account }} signed out`,
+    otherAccountOn: (machine: string, account: string) =>
+      msg`${{ machine }} is signed in to a different account, so threads there can't use ${{ account }}.`,
+    otherOrganizationOn: (machine: string, account: string) =>
+      msg`${{ machine }} is signed in to a different organization, so threads there can't use ${{ account }}.`,
     blocks: {
       signedOut: msg("This account is signed out on this machine."),
       otherLogin: msg("This machine is signed in to a different account."),
@@ -119,6 +123,15 @@ export const accountPoolCopy = {
     shortenFirst: msg("Shorten this conversation first?"),
     shortenAndMove: msg("Shorten and move"),
     moveWithoutShortening: msg("Move without shortening"),
+  },
+  withoutPools: {
+    notInPools: msg("Not in pools"),
+    undone: (machine: string) =>
+      msg`Accounts on ${{ machine }} are not in pools. Move them into pools again to manage them.`,
+    waiting: (machine: string) => msg`Accounts on ${{ machine }} have not moved into pools yet.`,
+    failed: (machine: string) =>
+      msg`Could not move the accounts on ${{ machine }} into pools. Restart RuCode there to try again.`,
+    update: (machine: string) => msg`Update ${{ machine }} to use pools.`,
   },
   firstOpen: {
     notice: msg("Your accounts are now in pools. Nothing was signed out."),
@@ -247,6 +260,7 @@ export const accountPoolCopy = {
     } satisfies Record<AccountRunWait["reason"], string | Msg>,
   },
   addAccount: {
+    noneRegistered: msg("No account is registered on the selected machines."),
     addProviderAccount: (provider: string) => msg`Add a ${{ provider }} account`,
     signInOn: msg("Sign in on"),
     offline: msg("Offline"),

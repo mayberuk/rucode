@@ -153,7 +153,10 @@ function fakeMachine(
                 instanceId: ProviderInstanceId.make(accountKey),
                 status: options.status?.[0] === accountKey ? options.status[1] : "signedIn",
                 origin: "rucode",
-                mismatchKind: null,
+                mismatchKind:
+                  options.status?.[0] === accountKey && options.status[1] === "mismatch"
+                    ? "otherAccount"
+                    : null,
                 observedAccountKey: accountKey,
                 loginExpiresAt: null,
                 checkedAt: now,
@@ -183,6 +186,10 @@ function fakeMachine(
     /** Holds a snapshot its open subscription never hears of; only a new one reads it. */
     keepPools(snapshot: AccountPoolSnapshot) {
       latest = snapshot;
+    },
+    /** A new subscription hears nothing, as from a machine that has gone quiet. */
+    silence() {
+      latest = null;
     },
   };
 }
@@ -411,17 +418,121 @@ it("says an older machine is not updated yet, and still saves an edit on the oth
   expect(edits).toEqual([{ _tag: "setPoolSwitch", poolId: team, switchAutomatically: false }]);
 });
 
-it("names a machine on an older version when it is the only one", async () => {
-  await using _live = await openAccounts({ withoutLaptop: true, studioAnswers: olderVersion });
+it("says what each machine needs when none has pools, and still signs accounts out", async () => {
+  const signedOut: unknown[] = [];
+  await using live = await openAccounts({
+    laptopAnswers: {
+      ...olderVersion,
+      [WS_METHODS.accountsSignOut]: (input) => Effect.sync(() => void signedOut.push(input)),
+    },
+  });
+  live.studio.sendPools({
+    state: "notConverted",
+    book: emptyPoolBook(),
+    conversion: { ...notice, canUndo: false, notes: ["Could not back up the account registry."] },
+  });
+  await expect.element(page.getByText("Update Laptop to use pools.")).toBeVisible();
   await expect
     .element(
-      page
-        .getByRole("listitem")
-        .filter({ hasText: "Render scenarios" })
-        .getByText("Not updated yet"),
+      page.getByText(
+        "Could not move the accounts on Render scenarios into pools. Restart RuCode there to try again.",
+      ),
     )
     .toBeVisible();
-  await expect.element(button("Retry")).toBeEnabled();
+  await expect.element(page.getByText("Could not back up the account registry.")).toBeVisible();
+  await expect.element(button("Retry")).not.toBeInTheDocument();
+  await expect.element(button("Move accounts into pools again")).not.toBeInTheDocument();
+  const older = page.getByRole("listitem").filter({ hasText: "Update Laptop" });
+  await older.getByRole("button", { name: "Sign out" }).first().click();
+  await older.getByRole("group").getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => signedOut).toEqual([{ instanceId: main }]);
+});
+
+it("offers to move an undone machine back, and shows no pools for it until then", async () => {
+  const asked: string[] = [];
+  await using live = await openAccounts({
+    laptopAnswers: {
+      [WS_METHODS.accountsPoolsConvertAgain]: () =>
+        Effect.sync(() => {
+          asked.push("laptop");
+          live.laptop.sendPools(readyPools());
+        }),
+    },
+    studioAnswers: {
+      [WS_METHODS.accountsPoolsConvertAgain]: () => Effect.sync(() => void asked.push("studio")),
+    },
+  });
+  live.laptop.sendPools(undonePools);
+  live.studio.sendPools(readyPools());
+  await expect.element(button("Laptop").getByText("Not in pools", { exact: true })).toBeVisible();
+  await expect.element(button("Laptop").getByText(/thread/)).not.toBeInTheDocument();
+  expect(line()).toBeNull();
+  await button("Laptop").click();
+  await expect.element(panel().getByText(/^Accounts on Laptop are not in pools/)).toBeVisible();
+  await expect
+    .element(panel().getByRole("combobox", { name: "Claude pool" }))
+    .not.toBeInTheDocument();
+  await panel().getByRole("button", { name: "Close" }).click();
+  await button("Move accounts into pools again").click();
+  await expect.element(button("Move accounts into pools again")).not.toBeInTheDocument();
+  expect(asked).toEqual(["laptop"]);
+  await expect.poll(line).not.toBeNull();
+});
+
+it("signs out where the pool file is read-only, and holds back the sign-in it would refuse", async () => {
+  await using live = await openAccounts({ status: [main, "expired"] });
+  const readOnly = { state: "readOnly", book: liveBook, conversion: null } as const;
+  live.laptop.sendPools(readOnly);
+  live.studio.sendPools(readOnly);
+  await button("Home in Personal").click();
+  await expect.element(panel().getByRole("button", { name: "Sign out" })).toBeEnabled();
+  await expect
+    .element(panel().getByRole("button", { name: "Sign in again on Laptop" }))
+    .toBeDisabled();
+});
+
+it("explains a sign-in to a different account, and can keep it as a new one", async () => {
+  const resolved: unknown[] = [];
+  await using live = await openAccounts({
+    status: [main, "mismatch"],
+    laptopAnswers: {
+      [WS_METHODS.accountsResolveMismatch]: (input) => Effect.sync(() => void resolved.push(input)),
+    },
+  });
+  live.laptop.sendPools(readyPools());
+  live.studio.sendPools(readyPools());
+  await expect
+    .element(
+      page.getByText(
+        "Laptop is signed in to a different account, so threads there can't use Home.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(button("Home in Personal").getByText("Different account", { exact: true }))
+    .toBeVisible();
+  await button("Use as a new account").click();
+  await expect.poll(() => resolved).toEqual([{ instanceId: main, resolution: "registerAsNew" }]);
+});
+
+it("lets pools be edited again when the machine that lost an answer stays quiet", async () => {
+  using _timers = fakeTimers({ shouldAdvanceTime: true });
+  await using live = await openAccounts({
+    withoutLaptop: true,
+    studioAnswers: {
+      [WS_METHODS.accountsPoolsEdit]: () => Effect.die(new Error("Connection lost.")),
+    },
+  });
+  live.studio.sendPools(readyPools());
+  await button("Work").click();
+  const automatic = panel().getByRole("switch", { name: "Switch automatically" });
+  await automatic.click();
+  await expect.element(page.getByText("The change may not have been saved.")).toBeVisible();
+  live.studio.silence();
+  await button("Retry").click();
+  await expect.element(automatic).toBeDisabled();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await expect.element(automatic).toBeEnabled();
 });
 
 it("keeps the last confirmed state after a lost answer, and reads it again without a second edit", async () => {
@@ -592,7 +703,7 @@ it("shows a pending and then a lost answer to converting again, with no second a
   await using live = await openAccounts({ studioAnswers: lost, laptopAnswers: lost });
   live.laptop.sendPools(undonePools);
   live.studio.sendPools(undonePools);
-  const again = button("Move accounts into pools again");
+  const again = button("Move accounts into pools again").first();
   await again.click();
   await expect.element(page.getByText("Saving…")).toBeVisible();
   await expect.element(again).toBeDisabled();
@@ -623,8 +734,14 @@ it("calls sign-ins unknown while pools have arrived and accounts have not", asyn
   await expect.element(page.getByText("Not updated yet")).not.toBeInTheDocument();
 });
 
-it("offers only sign out for a sign-in that is not checked yet", async () => {
-  await using live = await openAccounts({ status: [main, "unknown"] });
+it("offers sign out and another check for a sign-in that is not checked yet", async () => {
+  const checked: unknown[] = [];
+  await using live = await openAccounts({
+    status: [main, "unknown"],
+    laptopAnswers: {
+      [WS_METHODS.accountsRecheck]: (input) => Effect.sync(() => void checked.push(input)),
+    },
+  });
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
   await button("Home in Personal").click();
@@ -639,6 +756,8 @@ it("offers only sign out for a sign-in that is not checked yet", async () => {
   await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
   await button("Laptop").click();
   await expect.element(panel().getByText("Unknown", { exact: true })).toBeVisible();
+  await panel().getByRole("button", { name: "Check again" }).click();
+  await expect.poll(() => checked).toContainEqual({ instanceId: main });
   await expect
     .element(panel().getByRole("button", { name: "Sign in to Home" }))
     .not.toBeInTheDocument();

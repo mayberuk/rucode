@@ -2,6 +2,7 @@ import type {
   AccountPoolSelection,
   accountPoolPageModel,
 } from "@t3tools/client-runtime/state/accountPoolPage";
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import type {
   AccountKey,
   AccountPoolEdit,
@@ -12,6 +13,7 @@ import type {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { choosePoolAccount, poolCandidates, resolveThreadPool } from "@t3tools/shared/accountPools";
+import type { AccountFleetSignIn } from "@t3tools/shared/accountRegistry";
 import type * as DateTime from "effect/DateTime";
 import { useState } from "react";
 
@@ -55,7 +57,8 @@ export interface PageProps {
   }) => void;
   onNewPool: () => void;
   onSetScope: (id: EnvironmentId, scope: MachineAccountScope) => void;
-  onConversion: (action: "undo" | "dismiss" | "convertAgain") => void;
+  onConversion: (action: "undo" | "dismiss" | "convertAgain", only?: EnvironmentId) => void;
+  signInsOn?: (id: EnvironmentId) => ReadonlyArray<{ name: string; signIn: AccountFleetSignIn }>;
 }
 
 export type DialogTarget =
@@ -67,7 +70,10 @@ export type Display = PageProps & {
   machines: ReadonlyArray<Machine>;
   accountLabel: (account: Account) => string;
   poolLabel: (pool: Pool) => string;
+  /** No pool change can be saved. Signing out does not need that. */
   disabled: boolean;
+  /** A change is under way or its outcome is unknown. */
+  busy: boolean;
   openDialog: (target: DialogTarget) => void;
 };
 
@@ -78,6 +84,10 @@ export const isNotUpdated = ({ snapshot }: Pick<Machine, "snapshot">) =>
 /** Its sign-ins are unknown until its accounts arrive, which is also the only source of `scope`. */
 export const hasUnknownSignIns = (machine: Pick<Machine, "snapshot" | "scope">) =>
   isNotUpdated(machine) || machine.scope === null;
+
+/** Signing in records the account in the machine's pool file, which a read-only one refuses. */
+export const canSignIn = ({ busy }: Pick<Display, "busy">, { manageable, snapshot }: Machine) =>
+  !busy && manageable && (typeof snapshot === "string" || snapshot.state !== "readOnly");
 
 export const providerName = (provider: AccountProvider) =>
   provider === "codex" ? "Codex" : "Claude";
@@ -117,14 +127,18 @@ export function usePageMachines(model: PageModel, info: PageProps["machineInfo"]
     const { environmentId } = machine;
     const notUpdated = isNotUpdated(machine);
     // An offline machine's sign-ins are gone, so its line can only come from when it was connected.
-    const defaults =
-      (notUpdated ? last?.seen.get(environmentId) : undefined) ??
-      machineDefaults(model, environmentId);
+    const noPools = hasNoPools(machine);
+    const defaults = noPools
+      ? []
+      : ((notUpdated ? last?.seen.get(environmentId) : undefined) ??
+        machineDefaults(model, environmentId));
     const about = info(environmentId);
     if (!hasUnknownSignIns({ ...machine, ...about }) && model.facts) {
       seen.set(environmentId, defaults);
     }
-    return { ...machine, ...about, manageable: about.manageable && !notUpdated, defaults };
+    // An older machine sends no pools, yet its accounts can still be signed out.
+    const manageable = about.manageable && (!notUpdated || noPools);
+    return { ...machine, ...about, manageable, defaults };
   });
   if (last?.model !== model) setLast({ model, seen });
   return machines;

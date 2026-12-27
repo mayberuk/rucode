@@ -1102,15 +1102,13 @@ describe("UsageAccountsView", () => {
     expect(state.refreshAccountReads.mock.calls).toEqual([[[devbox]]]);
   });
 
-  it("points to Settings → Accounts when no account is registered", async () => {
+  it("offers to add an account when none is registered", async () => {
     setup({ fleet: { machines: [], pools: [], accounts: [] } });
     await using screen = await renderView();
     await expect
       .element(screen.getByText(/No account is registered on the selected machines/))
       .toBeVisible();
-    await expect
-      .element(screen.getByRole("link", { name: "Settings → Accounts" }))
-      .toHaveAttribute("href", "/settings/accounts");
+    await expect.element(screen.getByRole("button", { name: "Add account" })).toBeVisible();
     expect(screen.container.querySelector('[data-slot="skeleton"]')).toBeNull();
   });
 

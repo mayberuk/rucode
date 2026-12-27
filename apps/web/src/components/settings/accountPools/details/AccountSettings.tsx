@@ -1,13 +1,16 @@
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import { msg, useMessages } from "gt-react";
 import { CheckIcon, MonitorIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountSwatch } from "../../AccountAppearancePicker";
-import { SignOutControls } from "../../SignInInspectorPanel";
+import { CheckSignInButton, SignOutControls } from "../../SignInInspectorPanel";
 import { machineScopeText } from "../../accountsInspector.logic";
 import { fiveHourMeter } from "../../accountsCanvas.logic";
+import { NoPools } from "../page/NoPools";
 import { Meter } from "../page/PoolRows";
 import {
+  canSignIn,
   hasUnknownSignIns,
   type Account,
   type Display,
@@ -30,13 +33,13 @@ function SignInRow({
 }) {
   const m = useMessages();
   const { environmentId, label, manageable } = machine;
-  const { model, disabled, accountLabel, onAddAccount } = display;
+  const { model, busy, accountLabel, onAddAccount } = display;
   const signIns =
     model.facts?.signIns.filter(
       (s) => s.accountKey === account.key && s.environmentId === environmentId,
     ) ?? [];
   const name = accountLabel(account);
-  const enabled = !disabled && manageable;
+  const canManage = !busy && manageable;
   const heading = (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       {byMachine ? (
@@ -58,7 +61,7 @@ function SignInRow({
     <Button
       size="sm-touch"
       variant="outline"
-      disabled={!enabled || account.kind === "apiCredit"}
+      disabled={!canSignIn(display, machine) || account.kind === "apiCredit"}
       aria-label={m(
         byMachine ? copy.addAccount.signInTo(name) : copy.accountDetails.signInAgain(label),
       )}
@@ -83,7 +86,11 @@ function SignInRow({
   return signIns.map((s) => {
     const signedIn = s.status === "signedIn" || s.status === "expiring";
     // Unknown is a login not checked yet, not a lost one.
-    const signInAction = signedIn || s.status === "unknown" ? null : action(s.instanceId);
+    const fix = signedIn ? null : s.status === "unknown" ? (
+      <CheckSignInButton signIn={s} canManage={canManage} />
+    ) : (
+      action(s.instanceId)
+    );
     return (
       <div
         key={s.instanceId}
@@ -94,14 +101,19 @@ function SignInRow({
           <SignOutControls
             account={name}
             machine={label}
-            canManage={enabled}
+            canManage={canManage}
             signIn={s}
-            leading={signInAction}
+            leading={fix}
           />
         ) : signedIn ? (
           <CheckIcon aria-hidden className="size-4 text-foreground/80" />
+        ) : s.status === "unknown" ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-foreground/80">{m(msg("Unknown"))}</span>
+            {fix}
+          </span>
         ) : (
-          (signInAction ?? <span className="text-xs text-foreground/80">{m(msg("Unknown"))}</span>)
+          fix
         )}
       </div>
     );
@@ -115,11 +127,17 @@ export function MachineSettings({ display, machine }: { display: Display; machin
   return (
     <>
       <section className="grid gap-2">
-        {typeof snapshot === "string" && (
-          <p className="text-foreground/80">{m(copy.page.notUpdatedYet)}</p>
+        {hasNoPools(machine) ? (
+          <NoPools machine={machine} display={display} />
+        ) : (
+          typeof snapshot === "string" && (
+            <p className="text-foreground/80">{m(copy.page.notUpdatedYet)}</p>
+          )
         )}
         {(["claudeAgent", "codex"] as const).map((provider) => {
-          const pools = display.model.pools.filter((p) => p.provider === provider);
+          const pools = hasNoPools(machine)
+            ? []
+            : display.model.pools.filter((p) => p.provider === provider);
           if (!pools.length) return null;
           const label = m(
             provider === "codex" ? copy.projectSettings.codexPool : copy.projectSettings.claudePool,
@@ -163,7 +181,7 @@ export function MachineSettings({ display, machine }: { display: Display; machin
           </span>
           <Choice
             label={m(copy.machineDetails.allowedHere)}
-            disabled={disabled || typeof snapshot === "string"}
+            disabled={display.busy || !machine.manageable || typeof snapshot === "string"}
             value={scope}
             items={(["any", "personal", "work"] as const).map((value) => ({
               value,

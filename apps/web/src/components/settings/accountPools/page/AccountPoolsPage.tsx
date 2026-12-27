@@ -1,3 +1,4 @@
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import type { AccountPoolError } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
@@ -11,9 +12,12 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountPoolDetails } from "../details/AccountPoolDetails";
 import { PoolDialogs } from "../details/PoolDialogs";
+import { UseAsNewAccountButton } from "../../SignInInspectorPanel";
+import { NoPools, SignOutRows } from "./NoPools";
 import { PoolCanvas } from "./PoolCanvas";
 import { PoolsList } from "./PoolRows";
 import {
+  canSignIn,
   hasUnknownSignIns,
   isNotUpdated,
   providerName,
@@ -125,28 +129,44 @@ function Attention({ display }: { display: Display }) {
         <TriangleAlertIcon aria-hidden className="size-4" />
         {m(msg("Needs attention"))}
       </h3>
-      {issues.map(({ machine, account, signIn }) => (
-        <div
-          key={JSON.stringify([machine.environmentId, signIn.instanceId])}
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wrap-anywhere"
-        >
-          <span dir="auto">{display.accountLabel(account)}</span>
-          <Button
-            size="sm-multiline"
-            variant="outline"
-            disabled={display.disabled || !machine.manageable}
-            onClick={() =>
-              display.onAddAccount({
-                accountKey: account.key,
-                environmentId: machine.environmentId,
-                instanceId: signIn.instanceId,
-              })
-            }
+      {issues.map(({ machine, account, signIn }) => {
+        const name = display.accountLabel(account);
+        const mismatch = signIn.status === "mismatch";
+        return (
+          <div
+            key={JSON.stringify([machine.environmentId, signIn.instanceId])}
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wrap-anywhere"
           >
-            <span dir="auto">{m(copy.accountDetails.signInAgain(machine.label))}</span>
-          </Button>
-        </div>
-      ))}
+            <span dir="auto">{name}</span>
+            {mismatch && (
+              <p dir="auto" className="w-full text-xs text-foreground/80">
+                {m(
+                  (signIn.mismatchKind === "otherOrganization"
+                    ? copy.accountDetails.otherOrganizationOn
+                    : copy.accountDetails.otherAccountOn)(machine.label, name),
+                )}
+              </p>
+            )}
+            <Button
+              size="sm-multiline"
+              variant="outline"
+              disabled={!canSignIn(display, machine)}
+              onClick={() =>
+                display.onAddAccount({
+                  accountKey: account.key,
+                  environmentId: machine.environmentId,
+                  instanceId: signIn.instanceId,
+                })
+              }
+            >
+              <span dir="auto">{m(copy.accountDetails.signInAgain(machine.label))}</span>
+            </Button>
+            {mismatch && (
+              <UseAsNewAccountButton signIn={signIn} canManage={canSignIn(display, machine)} />
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }
@@ -223,13 +243,15 @@ export function AccountPoolsPage(props: PageProps) {
   });
   const unsettled =
     editState?._tag === "pending" || editState?._tag === "loading" || editState?._tag === "unknown";
+  const busy = unsettled || model.state._tag === "loading";
   const display: Display = {
     ...props,
     model: { ...model, pools },
     machines,
     onSelect: select,
     openDialog: setDialog,
-    disabled: model.readOnly || unsettled || model.state._tag === "loading",
+    busy,
+    disabled: model.readOnly || busy,
     accountLabel: (a) =>
       a.settings.name ??
       props.accountName?.(a.key) ??
@@ -250,9 +272,12 @@ export function AccountPoolsPage(props: PageProps) {
   const converting = machines.some(
     ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "converting",
   );
-  const undone = machines.some(
-    ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "undone",
-  );
+  const noPools = machines.filter(hasNoPools);
+  // With no pools anywhere there is nothing to read again, so only a failed action is worth saying.
+  const nothingPooled =
+    noPools.length > 0 &&
+    noPools.length === machines.length &&
+    (!editState || editState._tag === "saved");
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground"
@@ -315,26 +340,31 @@ export function AccountPoolsPage(props: PageProps) {
         <p role="status" className="p-4 text-sm">
           {m(copy.firstOpen.converting)}
         </p>
-      ) : !hasData && undone ? (
-        <>
-          {editState && editState._tag !== "saved" && status}
-          <Empty>
-            <Button disabled={unsettled} onClick={() => props.onConversion("convertAgain")}>
-              {m(copy.firstOpen.convertAgain)}
-            </Button>
-          </Empty>
-        </>
       ) : (
-        status
+        !nothingPooled && status
+      )}
+      {noPools.length > 0 && (
+        <ul
+          className={`grid content-start gap-3 overflow-y-auto border-b px-4 py-2 text-sm ${hasData ? "max-h-[24dvh]" : "min-h-0"}`}
+        >
+          {noPools.map((machine) => (
+            <li key={machine.environmentId} className="grid gap-2">
+              <NoPools machine={machine} display={display} />
+              {!hasData && <SignOutRows machine={machine} display={display} />}
+            </li>
+          ))}
+        </ul>
       )}
       {!hasData && (model.state._tag === "failed" || model.state._tag === "unknown") && (
         <ul className="grid gap-1 px-4 py-2 text-sm">
-          {machines.filter(isNotUpdated).map(({ environmentId, label }) => (
-            <li key={environmentId} className="flex flex-wrap items-center gap-x-2">
-              <span dir="auto">{label}</span>
-              <span className="text-xs text-foreground/80">{m(copy.page.notUpdatedYet)}</span>
-            </li>
-          ))}
+          {machines
+            .filter((machine) => isNotUpdated(machine) && !hasNoPools(machine))
+            .map(({ environmentId, label }) => (
+              <li key={environmentId} className="flex flex-wrap items-center gap-x-2">
+                <span dir="auto">{label}</span>
+                <span className="text-xs text-foreground/80">{m(copy.page.notUpdatedYet)}</span>
+              </li>
+            ))}
         </ul>
       )}
       {empty && (
