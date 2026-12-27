@@ -14,7 +14,12 @@ import {
   type PoolThread,
   type PoolTurnInput,
 } from "@t3tools/shared/accountPools";
-import { accountLeftPercent, accountViewIssue, type AccountViewInput } from "./accountMenu.ts";
+import {
+  accountLeftPercent,
+  accountViewIssue,
+  poolUnrecorded,
+  type AccountViewInput,
+} from "./accountMenu.ts";
 import type { ContextWindowSnapshot } from "./contextWindow.ts";
 
 type WaitingThread = PoolThread & { readonly accountWait?: AccountRunWait | undefined };
@@ -80,6 +85,7 @@ function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
 export function threadAccountNotice(
   input: PoolTurnInput &
     AccountViewInput & {
+      readonly draft?: boolean;
       readonly thread: WaitingThread;
       readonly conversation: Pick<ContextWindowSnapshot, "usedTokens"> | null;
       readonly shortenedSinceLastTurn: boolean;
@@ -88,6 +94,7 @@ export function threadAccountNotice(
   const issue = accountViewIssue(input);
   if (issue) return issue;
   if (input.thread.accountWait) return waitingNotice(input, input.thread.accountWait);
+  if (poolUnrecorded(input)) return { _tag: "ready", banner: null, waitingBox: null } as const;
   const plan = planPoolTurn(input);
   if (plan._tag === "wait") return waitingNotice(input, plan.wait);
   const from = input.currentAccountKey;

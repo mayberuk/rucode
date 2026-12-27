@@ -722,38 +722,34 @@ const connectedWith = (
     machineScope,
   );
 
-it("previews a thread with no recorded pool in its account's own pool, and asks before it leaves", async () => {
-  await page.viewport(1080, 844);
-  const personal = book.pools[0]!;
-  connectedWith(
-    {
-      ...book,
-      pools: [
-        personal,
-        {
-          ...personal,
-          id: office,
-          settings: { ...personal.settings, name: "Office", owner: "org:acme" },
-        },
-      ],
-      memberships: [member(home), { ...member(work), poolId: office }],
-    },
-    [signIn(home), signIn(work)],
-  );
-  await using _screen = await renderShellMenu({
-    ...pickedShell,
-    providerInstanceId: instance(work),
-    accountChoice: undefined,
-    accountPool: undefined,
-  });
-  await button(/Choose account.*Acme/).click();
-  await button(/^Home/).click();
-  await expect.element(button("Use Home")).toBeVisible();
-  await button("Cancel").click();
-  await button(/Pool.*Office/).click();
-  await button("Personal").click();
-  await expect.element(button("Use Personal")).toBeVisible();
-});
+it.each([
+  ["whose account left its last pool", [member(home)], undefined],
+  ["whose account is in a pool", [member(home), { ...member(spare), poolId: office }], undefined],
+  ["pinned to its account", [member(home)], pinned],
+])(
+  "offers no pool and no other account to a started thread with no recorded pool, %s",
+  async (_name, memberships, accountChoice) => {
+    await page.viewport(1080, 844);
+    const personal = book.pools[0]!;
+    connectedWith({ ...book, pools: [personal, { ...personal, id: office }], memberships }, [
+      signIn(home),
+      signIn(spare),
+    ]);
+    await using _screen = await renderShellMenu({
+      ...pickedShell,
+      accountChoice,
+      accountPool: undefined,
+    });
+    await button(/Choose account.*Spare/).click();
+    await expect.element(button(/^Spare/)).toBeVisible();
+    await expect.element(button("Automatic")).toBeEnabled();
+    await expect.element(button(/^Home/)).not.toBeInTheDocument();
+    await expect.element(button(/^Pool/)).not.toBeInTheDocument();
+    await expect.element(page.getByText("Next turn")).not.toBeInTheDocument();
+    if (accountChoice)
+      await expect.element(page.getByRole("switch", { name: "Pin to Spare" })).toBeEnabled();
+  },
+);
 
 it.each([
   ["personal", false, "Waits for Home"],

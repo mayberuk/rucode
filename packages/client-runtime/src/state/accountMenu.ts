@@ -18,6 +18,7 @@ import {
   type PoolCandidate,
   type PoolThread,
   type PoolTurnInput,
+  type PoolTurnPlan,
 } from "@t3tools/shared/accountPools";
 import { blockingWindows, tighterWindow } from "@t3tools/shared/usageInsights";
 import { windowLimitsModel } from "@t3tools/shared/usageLimits";
@@ -50,6 +51,10 @@ export function accountViewIssue(input: AccountViewInput) {
       } as const;
   }
 }
+
+/** Only the server knows which pool a started thread with none recorded runs in next. */
+export const poolUnrecorded = (input: { draft?: boolean; thread?: PoolThread }) =>
+  input.draft === false && !input.thread?.accountPool;
 
 // The candidate's percentage orders weeks. The amount we can spend can be lower in a session.
 export function accountLeftPercent(input: PoolTurnInput, key: AccountKey) {
@@ -151,14 +156,24 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
   if (!accounts.length) return { _tag: "empty", actions: ["addAccount"] } as const;
   const byKey = new Map(accounts.map((row) => [row.key, row]));
   const pools = book.pools.filter((row) => !row.existence.removed && row.provider === provider);
-  const resolved = resolveThreadPool(input);
+  const unrecorded = poolUnrecorded(input);
+  const resolved = unrecorded ? null : resolveThreadPool(input);
   const pool = pools.find((row) => row.id === resolved?.poolId);
-  const members = pool ? orderPool(poolCandidates({ ...input, poolId: pool.id })) : [];
+  const members = unrecorded
+    ? outsideCandidates(
+        input,
+        accounts.filter((row) => row.key === currentAccountKey),
+      )
+    : pool
+      ? orderPool(poolCandidates({ ...input, poolId: pool.id }))
+      : [];
   const keys = new Set(members.map((row) => row.accountKey));
-  const outside = outsideCandidates(
-    input,
-    accounts.filter((row) => !keys.has(row.key)),
-  );
+  const outside = unrecorded
+    ? []
+    : outsideCandidates(
+        input,
+        accounts.filter((row) => !keys.has(row.key)),
+      );
 
   // The server judges an unsent thread's pool against its default, not the pool picked before.
   const leaving = input.draft ? resolveThreadPool({ ...input, thread: {} }) : thread.accountPool;
@@ -181,7 +196,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     } as const;
   };
 
-  const plan = planPoolTurn(input);
+  const plan: PoolTurnPlan = unrecorded ? { _tag: "stay" } : planPoolTurn(input);
   const choice = plan.endsChoice ? ({ _tag: "automatic" } as const) : threadAccountChoice(thread);
   const explicit = choice._tag === "picked" || choice._tag === "pinned" ? choice : null;
   const nextAccountKey =
@@ -201,7 +216,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
       mark:
         explicit?.accountKey === accountKey
           ? explicit._tag
-          : !explicit && accountKey === nextAccountKey
+          : !explicit && !unrecorded && accountKey === nextAccountKey
             ? "nextTurn"
             : null,
       reason: block,
@@ -269,12 +284,13 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     nextAccountKey,
     choice,
     showChip:
+      (unrecorded && accounts.length > 1) ||
       pools.length > 1 ||
       choice._tag === "pinned" ||
       rows.filter((row) => row.selectable).length !== 1,
     automaticChecked: explicit === null,
     sections: sections.filter((section) => section.rows.length > 0),
-    pools: pools.map(({ id, settings }) => ({
+    pools: (unrecorded ? [] : pools).map(({ id, settings }) => ({
       poolId: id,
       name: settings.name,
       selected: id === pool?.id,
@@ -288,7 +304,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
           ? ({ _tag: "pinned", accountKey: explicit.accountKey } as const)
           : (pinnedRow?.choice ?? ({ _tag: "picked", accountKey: explicit.accountKey } as const)),
     },
-    bottomLine: bottomLine(),
+    bottomLine: unrecorded ? null : bottomLine(),
     details: {
       account: selected,
       afterThat,
@@ -300,7 +316,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
 export function modelAccountLine(input: MenuInput) {
   const issue = accountViewIssue(input);
   if (issue) return issue;
-  const plan = planPoolTurn(input);
+  const plan: PoolTurnPlan = poolUnrecorded(input) ? { _tag: "stay" } : planPoolTurn(input);
   const nameOf = (key: AccountKey | null) =>
     input.book.accounts.find((row) => row.key === key)?.settings.name ?? null;
   if (plan._tag === "stay")

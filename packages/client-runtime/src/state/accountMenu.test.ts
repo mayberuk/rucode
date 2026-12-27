@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { accountMenuModel, modelAccountLine } from "./accountMenu.ts";
+import { threadAccountNotice } from "./accountNotices.ts";
 
 const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
 const reset = DateTime.add(now, { hours: 5 });
@@ -494,6 +495,22 @@ describe("accountMenuModel", () => {
 });
 
 describe("modelAccountLine", () => {
+  it("names no move for a started thread with no recorded pool", () => {
+    const signedOut = {
+      ...input,
+      draft: false,
+      signIns: [signIn(home, "signedOut"), signIn(spare)],
+    };
+    const facts = { ...signedOut, conversation: null, shortenedSinceLastTurn: false };
+    expect(modelAccountLine(signedOut)).toEqual({ _tag: "current", accountKey: home });
+    expect(threadAccountNotice(facts)).toEqual({ _tag: "ready", banner: null, waitingBox: null });
+    const recorded = { thread: { accountPool: { poolId, from: "thread" as const } } };
+    expect(modelAccountLine({ ...signedOut, ...recorded })).toMatchObject({ accountKey: spare });
+    expect(threadAccountNotice({ ...facts, ...recorded })).toMatchObject({
+      banner: { to: spare },
+    });
+  });
+
   const withoutModel = new Set([instance(home)]);
   it("names the backup only for a model that has to move", () => {
     expect(modelAccountLine(input)).toEqual({ _tag: "current", accountKey: home });

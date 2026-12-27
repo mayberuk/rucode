@@ -418,23 +418,25 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         </div>
       ))}
       <div
-        className="flex flex-col border-t border-border pt-0.5"
+        className="flex flex-col border-t border-border pt-0.5 empty:hidden"
         onPointerEnter={() => setPreview(undefined)}
       >
-        <Button
-          size="sm-multiline"
-          variant="ghost"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <span className={rowClass}>
-            {m(copy.menu.pool)}
-            <span dir="auto" className="ms-auto min-w-0 text-xs text-foreground/85">
-              {pool}
+        {menu.pools.length ? (
+          <Button
+            size="sm-multiline"
+            variant="ghost"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <span className={rowClass}>
+              {m(copy.menu.pool)}
+              <span dir="auto" className="ms-auto min-w-0 text-xs text-foreground/85">
+                {pool}
+              </span>
+              {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
             </span>
-            {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          </span>
-        </Button>
+          </Button>
+        ) : null}
         {expanded ? (
           <p className="px-2.5 py-1 text-xs text-foreground/85">{m(copy.menu.choosePool)}</p>
         ) : null}
@@ -475,7 +477,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       <div
         dir="auto"
         aria-live="polite"
-        className="border-t border-border px-2.5 py-2 text-xs text-foreground/85"
+        className="border-t border-border px-2.5 py-2 text-xs text-foreground/85 empty:hidden"
       >
         {details._tag === "ready" ? bottomText(details, name, time, m) : null}
       </div>
