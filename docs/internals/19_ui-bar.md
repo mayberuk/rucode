@@ -17,7 +17,7 @@ This decides whether a screen, a change to one, a mock or a sketch is good enoug
 
 ## The questions
 
-Someone who didn't build it answers these from the pictures. One "no" and it isn't ready.
+Someone who didn't build it answers these from pictures of the running app. A fault is **serious** if someone is misled or can't act, or text is clipped or broken. With one open it isn't ready. The count of "no" decides nothing: four shipped screens got seven to nine.
 
 1. **Does everything belong?** Each item is something the person can act on, or needs to know, now. Work for a later step, an agent's own business and anything already shown elsewhere is left out and not counted.
 2. **Is it clear in five seconds?** Someone who has been away for two days can say what the screen is for and what each item asks of them, without opening anything.
@@ -42,15 +42,16 @@ Someone who didn't build it answers these from the pictures. One "no" and it isn
 1. Capture the nearest existing screens and the real records before drawing. An open layout gets two or three directions that differ in idea, not in colour. Show only what passes, usually the best one.
 2. Build mocks from the app's compiled styles and components, inside the whole app window. Never hand-write an imitation.
 3. Render it, look at the pictures at full size, fix, repeat.
-4. Give the pictures and this page, not your reasons, to a fresh agent that didn't build it. It first writes what the screen asks of it, then each "no" with where it is. If its first answer isn't what you meant, the screen fails. Fix and ask a new reader.
-5. Handing on is vouching. Before you tell Biruk something is ready, open the pictures yourself, even when another agent already passed them.
+4. Give the pictures and this page, not your reasons, to one fresh agent that didn't build it. It first writes what the screen asks of it, then each fault, serious or small, and where. A first answer you didn't mean is a serious fault.
+5. Fix every serious fault; someone who didn't build it checks only those against new pictures. Ask a new full reader only if the layout changed. List the small faults that stay for Biruk, in plain words.
+6. Handing on is vouching. Before you tell Biruk something is ready, open the pictures yourself, even when another agent already passed them.
 
 ## What a pull request shows
 
-When a pull request changes a UI file, the required `Check` reads the **UI review** section of its text. It needs before, after and phone images, the data they show, the reader's five-second answer, a pass, and the commit the reader saw.
+When a pull request changes a UI file, the required `Check` reads the **UI review** section of its text. It needs before, after and phone images, the data they show, the reader and the commit they saw, their five-second answer, and each serious fault with the commit of its fix, who checked it and against which picture.
 
 - **Nothing to see?** Write `No visible change: <why>` instead. Text added to a translation file always needs the review.
-- **UI files changed after the reader looked?** Ask a new reader. If none of it can be seen, add `Since then: <full id of the latest commit>, <why nothing visible changed>`.
+- **UI files changed after the reader looked?** A fix listed with its check, for a small fault too, covers changes up to its commit. If none of the rest can be seen, add `Since then: <full id of the latest commit>, <why nothing visible changed>`.
 - **Upstream sync?** Commits already on upstream's main are exempt. RuCode's own commits in the sync are not.
 
 Editing the text makes `Check` read it again.
