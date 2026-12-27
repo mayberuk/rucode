@@ -380,13 +380,13 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       return book;
     }
     const current = move ? primaryPools(book).get(entry.key) : undefined;
-    let target =
-      requested && (requested.settings.owner === null || requested.settings.owner === owner)
-        ? requested
-        : book.pools.find(
-            (p) =>
-              !p.existence.removed && p.provider === entry.provider && p.settings.owner === owner,
-          );
+    let target = requested;
+    if (!target || (target.settings.owner !== null && target.settings.owner !== owner)) {
+      if (current?.settings.owner === owner) return book;
+      target = book.pools.find(
+        (p) => !p.existence.removed && p.provider === entry.provider && p.settings.owner === owner,
+      );
+    }
     if (!target) {
       const stamp = { by: environmentId, at: Math.max(1, yield* Clock.currentTimeMillis) };
       target = {
