@@ -386,7 +386,7 @@ jobs:
 
       - name: Test release checks
         if: matrix.group == 'packages'
-        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
+        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/ui-review.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
 
       - name: Finish installing browser secret helper build libraries
         if: matrix.group == 'packages'
@@ -817,6 +817,29 @@ jobs:
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
 
+  # Reads the PR text when it runs, not from the event, so a rerun sees an edited text.
+  ui_review:
+    name: UI Review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github/scripts
+      - name: Require a UI review for visible changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/ui-review.cjs "$PR_NUMBER"
+
   # Branch protection requires this job by its name, `Check`. It fails when any
   # other job fails, is cancelled, or is skipped without a reason, so splitting
   # or resharding jobs needs no ruleset change. Add every new job to `needs`.
@@ -836,6 +859,7 @@ jobs:
         rust,
         mobile_native_static_analysis,
         release_smoke,
+        ui_review,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

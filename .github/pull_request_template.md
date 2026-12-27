@@ -42,8 +42,23 @@ verification when a narrow fix does not warrant a permanent CI test ("Tests kept
 is fine). State anything you could not check. "Tests pass" alone is insufficient;
 broad repo-wide checks are not required.
 
-For UI changes, include clear before/after screenshots. Include a short recording
-when motion, timing, transitions, or interaction details are needed to demonstrate
-the change. Upload evidence to GitHub and embed or link it here. Never commit PR-only assets. -->
+When motion, timing, transitions, or interaction details matter, include a short recording.
+Upload evidence to GitHub and embed or link it here. Never commit PR-only assets. -->
+
+## UI review
+
+<!-- Required when the PR changes something a person can see: docs/internals/19_ui-bar.md.
+Nothing to see? Replace the list with "No visible change: <why>".
+Before and Phone may say "none: <why>" (a new screen, a desktop-only window).
+Reader: an agent or person who did not build it and saw only the pictures, and the full commit id they show.
+Five seconds: the reader's own words for what the screen is for and what it asks of them. -->
+
+- Before:
+- After:
+- Phone:
+- Data shown:
+- Reader:
+- Five seconds:
+- Verdict:
 
 <!-- If you used an agent, end with the model and harness that did the work. -->
