@@ -6,7 +6,7 @@ import { resolveServerSelfUpdateCapability } from "~/versionSkew";
 import { ServerUpdateWaiting, waitingUpdateLabel } from "../ServerUpdateAction";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 import type { UpdateEverythingMachine } from "./updateEverything.logic";
 
 export function SidebarUpdateWaiting({
@@ -15,7 +15,7 @@ export function SidebarUpdateWaiting({
   readonly machines: ReadonlyArray<UpdateEverythingMachine>;
 }) {
   const m = useMessages();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const [open, setOpen] = useState(false);
   const waiting = machines.flatMap((machine) =>
     machine.connected && machine.updateState.status === "waiting"

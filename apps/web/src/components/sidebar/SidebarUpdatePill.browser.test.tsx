@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
+import { SidebarProvider } from "../ui/sidebar";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
 
@@ -96,6 +97,12 @@ function setup(
   mocks.rows = rows;
 }
 
+const pill = (
+  <SidebarProvider>
+    <SidebarUpdatePill />
+  </SidebarProvider>
+);
+
 describe("SidebarUpdatePill update everything", () => {
   it("checks this app too when it has no update on offer", async () => {
     const upToDate: DesktopUpdateState = {
@@ -106,7 +113,7 @@ describe("SidebarUpdatePill update everything", () => {
     const checkForUpdate = vi.fn(async () => ({ checked: true, state: upToDate }));
     using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
     setup(upToDate, { hasUpdates: true });
-    await using screen = await render(<SidebarUpdatePill />);
+    await using screen = await render(pill);
     await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
 
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -126,7 +133,7 @@ describe("SidebarUpdatePill update everything", () => {
         },
       ],
     });
-    await using screen = await render(<SidebarUpdatePill />);
+    await using screen = await render(pill);
     await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
 
     await expect.element(page.getByText("Nothing to update")).toBeVisible();
@@ -147,7 +154,7 @@ describe("SidebarUpdatePill update everything", () => {
     const checkForUpdate = vi.fn(async () => ({ checked: false, state: disabled }));
     using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
     setup(disabled, { isElectron: true, hasUpdates: true });
-    await using screen = await render(<SidebarUpdatePill />);
+    await using screen = await render(pill);
 
     const button = screen.getByRole("button", { name: "Update everything" });
     await expect.element(button).toBeVisible();
