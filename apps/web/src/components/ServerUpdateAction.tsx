@@ -364,14 +364,12 @@ export function ServerUpdateProgress({
   const cancel = useAtomCommand(serverEnvironment.cancelUpdateWhenIdle);
   if (state.status === "failed") {
     return (
-      <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-destructive" role="alert">
+      <div
+        className="mt-1 flex min-w-0 items-center gap-2 text-xs text-destructive-foreground"
+        role="alert"
+      >
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
-        <SharedTooltipTrigger
-          render={
-            <span className="min-w-0 truncate">{serverUpdateFailureText(state, messages)}</span>
-          }
-          label={serverUpdateFailureText(state, messages)}
-        />
+        <span className="min-w-0 wrap-break-word">{serverUpdateFailureText(state, messages)}</span>
         {state.heldByServer && canUpdate ? (
           <Button
             size="icon-xs"
