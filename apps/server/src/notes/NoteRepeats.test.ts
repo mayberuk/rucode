@@ -914,10 +914,11 @@ it.layer(layer)("NoteRepeats", (it) => {
           act === "Start it"
             ? yield* server.actions.start({ key })
             : yield* server.actions.setStatus({ key, status: "closed" });
+        const { undo: _, ...kept } = { undo: null, ...own };
         yield* Deferred.succeed(pressed, undefined);
         yield* server.finish;
 
-        expect(yield* app.notes.get(key)).toEqual(own);
+        expect(yield* app.notes.get(key)).toEqual(kept);
         expect(yield* app.notes.get(older.key)).toEqual(older);
         expect(app.started().map(({ threadId }) => threadId)).toEqual(
           own.picked === null ? [] : [own.picked.threadId],
