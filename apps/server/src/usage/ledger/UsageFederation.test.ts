@@ -454,6 +454,31 @@ it.effect("tries limits that stay old again only after five minutes", () =>
   }),
 );
 
+it.effect("keeps the first answer when the read after a re-read fails", () =>
+  Effect.gen(function* () {
+    yield* atNow;
+    let reads = 0;
+    const { federation } = yield* makeFederation({
+      read: () =>
+        Effect.suspend(() => {
+          reads += 1;
+          return reads === 1
+            ? Effect.succeed(accountObserved(threeHoursAgo, true))
+            : Effect.fail(
+                new UsageLedgerStore.UsageLedgerStoreError({ operation: "query", cause: "disk" }),
+              );
+        }),
+    });
+    const read = yield* federation.read({
+      request: { _tag: "accounts", refreshStale: true },
+      reach: "machine",
+    });
+    assert.equal(reads, 2);
+    assert.isFalse(read.partial);
+    assert.deepEqual(observedIn(read), [threeHoursAgo]);
+  }),
+);
+
 it.effect("answers with old limits when a re-read is slow", () =>
   Effect.gen(function* () {
     yield* atNow;

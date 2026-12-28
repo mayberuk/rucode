@@ -476,7 +476,14 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
   }
   const now = yield* DateTime.now;
 
-  const accountsRead = yield* read({ _tag: "accounts", refreshStale: true });
+  // Limit windows are long and a spend question does not need them.
+  const spendOnly =
+    input.spend !== undefined &&
+    input.pool === undefined &&
+    percent === undefined &&
+    !input.burning &&
+    input.threadId === undefined;
+  const accountsRead = yield* read({ _tag: "accounts", refreshStale: !spendOnly });
   const readings = mergeAccountReadings(accountsRead.answers);
   const burning = input.burning ? yield* burningOn(pools, fleet, readings, now) : null;
   const spend = input.spend ? yield* spendFor(input.spend, now) : null;
@@ -506,14 +513,6 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
         { label: machine.label, lastSeenAt: machine.lastSeenAt },
       ]),
   );
-
-  // Limit windows are long and a spend question does not need them.
-  const spendOnly =
-    input.spend !== undefined &&
-    input.pool === undefined &&
-    percent === undefined &&
-    !input.burning &&
-    input.threadId === undefined;
 
   const expired = new Map<string, ExpiredAllowance>();
   const observedAt = (week: ExpiredAllowance) => week.resetsAt.epochMilliseconds - week.sampleAgeMs;

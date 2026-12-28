@@ -113,7 +113,7 @@ const make = Effect.gen(function* () {
     );
     if (!stale) return answer;
     yield* refreshLimits();
-    return yield* insights.read(request);
+    return yield* insights.read(request).pipe(Effect.orElseSucceed(() => answer));
   });
 
   const local = Effect.fn("UsageFederation.local")(function* (
