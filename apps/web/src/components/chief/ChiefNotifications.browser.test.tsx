@@ -350,8 +350,12 @@ it("asks for browser permission when Chief notifications are chosen, and shows w
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Allow notifications" })).toBeVisible();
   expect(browser.requestPermission).not.toHaveBeenCalled();
-  await userEvent.click(page.getByRole("combobox", { name: "Chief notifications" }));
-  await userEvent.click(page.getByRole("option", { name: "For questions and ready work" }));
+  (page.getByRole("combobox", { name: "Chief notifications" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("option", { name: "For questions", exact: true }))
+    .toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}{Enter}");
   await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
   expect(browser.requestPermission).toHaveBeenCalledOnce();
   await expect

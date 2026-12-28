@@ -102,7 +102,9 @@ it("points to the next step on the phone, tests the device only after subscribin
   await expect.element(test).not.toBeInTheDocument();
   await userEvent.click(page.getByRole("button", { name: "Allow notifications" }));
   await userEvent.click(test);
-  await expect.element(page.getByText("This doesn’t test the connection to Chief.")).toBeVisible();
+  await expect
+    .element(page.getByText("Shown on this device. This doesn’t test the connection to Chief."))
+    .toBeVisible();
   expect(showNotification).toHaveBeenCalledWith(
     "Chief",
     expect.objectContaining({ data: { path: "/chief" } }),
