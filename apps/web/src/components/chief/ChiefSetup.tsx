@@ -121,6 +121,102 @@ export function ChiefSetup({
   );
 }
 
+/** Sends one request at a time, and keeps the reason when it fails. */
+function useRequest() {
+  const gt = useGT();
+  const m = useMessages();
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  // State alone lets a second press through before the button re-renders as disabled.
+  const sending = useRef(false);
+  const send = async (request: () => Promise<void>) => {
+    if (sending.current) return;
+    sending.current = true;
+    setPending(true);
+    setFailure(null);
+    try {
+      await request();
+    } catch (error) {
+      sending.current = false;
+      setPending(false);
+      setFailure(
+        errorDisplayMessage(error, m) ?? (typeof error === "string" ? error : gt`Setup failed`),
+      );
+    }
+  };
+  return { pending, failure, send };
+}
+
+function ChatPicker({
+  chats,
+  value,
+  disabled,
+  onChange,
+}: {
+  chats: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const gt = useGT();
+  return (
+    <CatalogCombobox
+      label={gt`Chat`}
+      placeholder={gt`Choose a chat`}
+      empty={gt`No chats found`}
+      items={chats}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      showIds={false}
+      touchRows
+    />
+  );
+}
+
+/** What stands above the button: what choosing a watched chat ends, and why the last press failed. */
+function BeforeSending({ watched, failure }: { watched: boolean; failure: string | null }) {
+  const gt = useGT();
+  return (
+    <>
+      {watched ? (
+        <p className="text-sm text-muted-foreground">{gt`The coordinator stops watching it.`}</p>
+      ) : null}
+      {failure === null ? null : (
+        <p role="alert" className="wrap-anywhere text-sm text-destructive-foreground">
+          {failure}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Replaces Chief's chat, which only an existing chat can do. */
+export function ChiefChatChooser({
+  chats,
+  onAdopt,
+}: {
+  chats: ReadonlyArray<SetupChat>;
+  onAdopt: (threadId: string) => Promise<void>;
+}) {
+  const gt = useGT();
+  const { pending, failure, send } = useRequest();
+  const [chatId, setChatId] = useState("");
+  const chat = chats.find(({ id }) => id === chatId);
+  return (
+    <div className="flex flex-col gap-5">
+      <ChatPicker chats={chats} value={chatId} onChange={setChatId} disabled={pending} />
+      <BeforeSending watched={chat?.watched === true} failure={failure} />
+      <Button
+        disabled={pending || chat === undefined}
+        onClick={() => (chat ? void send(() => onAdopt(chat.id)) : undefined)}
+      >
+        {gt`Use this chat`}
+      </Button>
+    </div>
+  );
+}
+
 /** Chief's chat, account and model on the chosen machine, each already picked. */
 export function ChiefSetupOn({
   chats,
@@ -136,14 +232,10 @@ export function ChiefSetupOn({
   onCreate: (input: { providerInstanceId: string; model: string }) => Promise<void>;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const [chatId, setChatId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [modelSlug, setModelSlug] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  // State alone lets a second press through before the button re-renders as disabled.
-  const sending = useRef(false);
+  const { pending, failure, send } = useRequest();
   const nameOf = ({ name, personal, product }: SetupAccount) =>
     name ?? (personal ? gt`Personal ${{ product }}` : gt`Work ${{ product }}`);
   const first = chats[0];
@@ -164,24 +256,13 @@ export function ChiefSetupOn({
     account?.models.find(({ slug }) => slug === (chat ? chat.model : modelSlug)) ??
     (chat ? undefined : account?.models[0]);
 
-  const send = async () => {
-    if (sending.current) return;
-    sending.current = true;
-    setPending(true);
-    setFailure(null);
-    try {
+  const submit = () =>
+    send(async () => {
       if (chat) await onAdopt(chat.id);
       else if (account && model) {
         await onCreate({ providerInstanceId: account.providerInstanceId, model: model.slug });
       }
-    } catch (error) {
-      sending.current = false;
-      setPending(false);
-      setFailure(
-        errorDisplayMessage(error, m) ?? (typeof error === "string" ? error : gt`Setup failed`),
-      );
-    }
-  };
+    });
 
   if (!chat && !model) {
     return <Button render={<Link to="/settings/providers" />}>{gt`Provider settings`}</Button>;
@@ -197,16 +278,11 @@ export function ChiefSetupOn({
             text={chat ? gt`Continues your chat “${{ chat: chat.name }}”` : gt`Starts a new chat`}
           >
             <Field label={gt`Chat`}>
-              <CatalogCombobox
-                label={gt`Chat`}
-                placeholder={gt`Choose a chat`}
-                empty={gt`No chats found`}
-                items={[{ id: NEW_CHAT, name: gt`New chat` }, ...chats]}
+              <ChatPicker
+                chats={[{ id: NEW_CHAT, name: gt`New chat` }, ...chats]}
                 value={chat?.id ?? NEW_CHAT}
                 onChange={setChatId}
                 disabled={pending}
-                showIds={false}
-                touchRows
               />
             </Field>
           </Picked>
@@ -250,12 +326,8 @@ export function ChiefSetupOn({
           </Picked>
         )}
       </div>
-      {failure === null ? null : (
-        <p role="alert" className="wrap-anywhere text-sm text-destructive-foreground">
-          {failure}
-        </p>
-      )}
-      <Button disabled={pending} onClick={() => void send()}>
+      <BeforeSending watched={chat?.watched === true} failure={failure} />
+      <Button disabled={pending} onClick={() => void submit()}>
         {chat ? gt`Continue with this chat` : gt`Set up Chief`}
       </Button>
     </>

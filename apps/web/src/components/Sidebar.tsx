@@ -3998,7 +3998,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             openInstructionDialog({ ...threadRef, threadTitle: thread.title });
             return;
           case "make-chief":
-          case "not-chief":
+          case "change-chief":
+          case "switch-off-chief":
             await chiefMenu.run(clicked.value, thread);
             return;
           case "coordinate-thread":

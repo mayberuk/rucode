@@ -2,9 +2,12 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
-import { WS_METHODS } from "@t3tools/contracts";
+import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "./atomRegistry";
 
 export const chiefSnapshotAtomFamily = createEnvironmentRpcSubscriptionAtomFamily(
   connectionAtomRuntime,
@@ -88,3 +91,8 @@ export const unsubscribeChiefPush = createEnvironmentRpcCommand(connectionAtomRu
   label: "environment-data:chief:push-unsubscribe",
   tag: WS_METHODS.chiefPushUnsubscribe,
 });
+
+export function readChiefSwitchedOff(environmentId: EnvironmentId): boolean {
+  const snapshot = appAtomRegistry.get(chiefSnapshotAtomFamily({ environmentId, input: {} }));
+  return Option.getOrNull(AsyncResult.value(snapshot))?.profile?.on === false;
+}

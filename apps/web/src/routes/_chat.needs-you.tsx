@@ -8,11 +8,7 @@ function NeedsYouRoute() {
   const { chief, holdsAny, inbox } = useNeedsYouCount();
   const ready = useLocation({ select: ({ hash }) => hash === READY_HASH });
   const mayHold = holdsAny || inbox.skeleton || inbox.loading.length > 0;
-  return chief !== null && (ready || !mayHold) ? (
-    <Navigate to="/chief" replace />
-  ) : (
-    <NeedsYouPage />
-  );
+  return chief !== null && !ready && !mayHold ? <Navigate to="/chief" replace /> : <NeedsYouPage />;
 }
 
 export const Route = createFileRoute("/_chat/needs-you")({

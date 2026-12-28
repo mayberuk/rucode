@@ -374,19 +374,22 @@ describe("buildSidebarThreadMenuItems", () => {
 
 describe("Chief menu items", () => {
   const coordinator = { isCoordinated: false, isCoordinator: false, available: true };
-  const ordinary = { isChief: false, isTopLevel: true, isClaude: true };
-  const chief = { isChief: true, isTopLevel: true, isClaude: true };
+  const ordinary = { isChief: false, isOn: true, isTopLevel: true, isClaude: true };
+  const chief = { isChief: true, isOn: true, isTopLevel: true, isClaude: true };
   const chiefItems = (state: Partial<ThreadActionMenuState>) =>
     [
       buildThreadActionMenuItems({ ...baseState, ...state }),
       buildSidebarThreadMenuItems({ ...baseState, ...state, confirmsDelete: false }),
     ].map((items) =>
       items
-        .filter((item) => item.id === "make-chief" || item.id === "not-chief")
+        .filter((item) => item.id.endsWith("-chief"))
         .map(({ label, disabled }) => ({ label, disabled: disabled === true })),
     );
   const make = [{ label: "Make this Chief", disabled: false }];
-  const not = [{ label: "Not Chief", disabled: false }];
+  const its = [
+    { label: "Use another chat", disabled: false },
+    { label: "Switch off Chief", disabled: false },
+  ];
 
   it.each<{
     name: string;
@@ -394,7 +397,12 @@ describe("Chief menu items", () => {
     offered: ReadonlyArray<{ label: string; disabled: boolean }>;
   }>([
     { name: "an ordinary thread", state: { chief: ordinary }, offered: make },
-    { name: "Chief", state: { chief }, offered: not },
+    { name: "Chief", state: { chief }, offered: its },
+    {
+      name: "a switched-off Chief",
+      state: { chief: { ...chief, isOn: false } },
+      offered: its.slice(0, 1),
+    },
     { name: "no settings permission", state: { chief: null }, offered: [] },
     {
       name: "a child thread",
@@ -409,7 +417,7 @@ describe("Chief menu items", () => {
     {
       name: "a thread of another agent that is already Chief",
       state: { chief: { ...chief, isClaude: false } },
-      offered: not,
+      offered: its,
     },
     {
       name: "the coordinator's thread",
@@ -429,12 +437,12 @@ describe("Chief menu items", () => {
     {
       name: "Chief while the coordinator state is unknown",
       state: { chief, coordinator: { ...coordinator, available: false } },
-      offered: not,
+      offered: its,
     },
     {
       name: "a coordinator's thread already marked Chief",
       state: { chief, coordinator: { ...coordinator, isCoordinator: true } },
-      offered: not,
+      offered: its,
     },
     { name: "a read-only operator", state: { chief: ordinary, canOperate: false }, offered: make },
   ])("on $name", ({ state, offered }) => {

@@ -933,12 +933,13 @@ describe("with Chief on", () => {
     await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
   });
 
-  it("sends the finished work to Chief's page", async () => {
-    await using app = await openPage(inbox({ chiefThreadId: CHIEF, questions: [question("q1")] }), {
-      beforeOpen: chiefOn,
-      path: READY_PATH,
-    });
-    await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
+  it("still shows the finished work", async () => {
+    await using app = await openPage(
+      inbox({ chiefThreadId: CHIEF, ready: [ready("thread-work")] }),
+      { beforeOpen: chiefOn, path: READY_PATH },
+    );
+    await expect.element(button("It works")).toBeVisible();
+    expect(app.router.state.location.pathname).toBe("/needs-you");
   });
 });
 

@@ -5,15 +5,12 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
 import {
-  AuthSettingsWriteScope,
   type ChiefSnapshot,
   type EnvironmentId,
   ProviderInstanceId,
   resolveEnvironmentMachineKind,
-  type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -29,18 +26,14 @@ import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { chiefSnapshotAtomFamily, createChief, updateChief } from "../../rpc/chief";
 import { accountPools } from "../../state/accountPools";
-import { useQuietThreadShells } from "../../state/entities";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { isClaudeThread } from "../cliSession.logic";
-import { useCoordinatorFeed, useCoordinatorThreadIds } from "../coordinator/useCoordinator";
-import { canBecomeChief, coordinatorMenuState, isTopLevelThread } from "../threadActionMenu.logic";
+import { useCoordinatorThreadIds } from "../coordinator/useCoordinator";
 import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
@@ -48,14 +41,9 @@ import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
 import { ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
-import {
-  isActingChief,
-  setupAccounts,
-  setupChats,
-  setupMachines,
-  type SetupMachine,
-} from "./chiefSetup.logic";
+import { setupAccounts, setupMachines, type SetupMachine } from "./chiefSetup.logic";
 import { awaitsChiefSnapshot } from "./useChief";
+import { useChiefChats } from "./useChiefChats";
 
 interface UnreadServer {
   readonly environmentId: EnvironmentId;
@@ -162,64 +150,18 @@ function LoadFailed({ server, named }: { server: UnreadServer | null; named: boo
   );
 }
 
-/** The chats set-up offers to make Chief, newest first. Null while that is not known yet. */
-function useChiefChats(
-  environmentId: EnvironmentId,
-  providers: ReadonlyArray<ServerProvider> | undefined,
-) {
-  const threads = useQuietThreadShells();
-  const feed = useCoordinatorFeed(environmentId);
-  const coordinatorThreadId = useCoordinatorThreadIds().get(environmentId);
-  const mayChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  if (providers === undefined) return null;
-  if (!mayChange) return [];
-  const claude = threads.filter(
-    (thread) =>
-      thread.environmentId === environmentId &&
-      thread.archivedAt === null &&
-      isClaudeThread(thread, providers),
-  );
-  // Offering a new chat before the coordinator is read would hide the chats there are.
-  if (claude.length > 0 && feed.kind === "loading") return null;
-  const open = claude.filter((thread) => {
-    if (thread.id === coordinatorThreadId) return false;
-    const overseen = coordinatorMenuState(feed, thread.id);
-    return canBecomeChief(
-      { isTopLevel: isTopLevelThread(thread.lineage), isClaude: true },
-      // The server ends the oversight of a chat that becomes Chief.
-      overseen && isActingChief({ name: thread.title })
-        ? { ...overseen, isCoordinated: false }
-        : overseen,
-    );
-  });
-  return sortThreads(open, "updated_at").map(
-    ({ id, title, modelSelection, accountPool, pinnedAt }) => ({
-      id,
-      name: title,
-      model: modelSelection.model,
-      instanceId: modelSelection.instanceId,
-      poolId: accountPool?.poolId ?? null,
-      pinned: pinnedAt !== null,
-    }),
-  );
-}
-
 function SetupOn({ environmentId, workspace }: SetupMachine) {
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
   const create = useAtomCommand(createChief, { reportFailure: false });
   const adopt = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
-  const chats = useChiefChats(environmentId, providers);
+  const chats = useChiefChats(environmentId, providers, workspace);
   const pools = useAtomValue(accountPools.fleetAtom);
-  const read = pools.machines.find((row) => row.environmentId === environmentId)?.snapshot;
-  if (providers === undefined || chats === null || read === undefined || read === "loading") {
-    return <Placeholder />;
-  }
-  const book = environmentPoolBook(pools, environmentId);
+  if (providers === undefined || chats === null) return <Placeholder />;
   return (
     <ChiefSetupOn
-      chats={setupChats(chats, book, environmentId, workspace)}
+      chats={chats}
       accounts={setupAccounts(
-        book,
+        environmentPoolBook(pools, environmentId),
         environmentId,
         workspace,
         deriveProviderInstanceEntries(providers),

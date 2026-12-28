@@ -151,6 +151,8 @@ export interface SetupChat {
   readonly instanceId: string;
   readonly poolId: string | null;
   readonly pinned: boolean;
+  /** A coordinator watches it, which ends when it becomes Chief. */
+  readonly watched: boolean;
 }
 
 /** Nothing records which chat acted as Chief before set-up, so its title has to say it. */

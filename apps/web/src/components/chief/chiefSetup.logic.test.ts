@@ -95,6 +95,7 @@ describe("setupChats", () => {
     instanceId: "acme",
     poolId: null,
     pinned: false,
+    watched: false,
     ...fields,
   });
   const offered = (chats: ReadonlyArray<SetupChat>, id = "personal") =>

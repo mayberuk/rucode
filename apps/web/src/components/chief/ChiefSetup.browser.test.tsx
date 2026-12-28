@@ -39,6 +39,7 @@ const chat = (id: string, name: string): SetupChat => ({
   instanceId: "claude",
   poolId: "claude:acme",
   pinned: false,
+  watched: false,
 });
 
 const empty: ComponentProps<typeof ChiefSetupOn> = {

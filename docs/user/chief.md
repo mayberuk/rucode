@@ -10,6 +10,17 @@ The panel beside the chat starts with the questions waiting for your answer, the
 
 Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
 
+## Choose, change or switch off Chief
+
+On web and desktop, **Chief** shows **Set up** until you have one. Pick an existing Claude chat and choose **Use this chat**, or start a new one. A chat your coordinator watches can be picked too: the coordinator stops watching it.
+
+The menu on the **Chief** row, and on Chief's chat, has two choices:
+
+- **Use another chat** picks a different one. The current chat stays Chief until you do.
+- **Switch off Chief** keeps the chat. Switch it on again in **Settings → Chief and coordinators**.
+
+When you choose another chat or switch Chief off, a chat the coordinator was watching before goes back to being watched. Switch Chief on again and the watch ends again.
+
 ## How work gets done
 
 A goal like “Redesign the extension” is an **initiative**. Chief gives the goal to a coordinator. The coordinator gives each piece to a **driver**, an agent that sees it through from start to finish. The driver writes the code and reports back.

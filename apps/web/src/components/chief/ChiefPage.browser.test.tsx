@@ -501,8 +501,14 @@ describe("Chief's page", () => {
           .elements()
           .map((option) => option.textContent),
       )
-      .toEqual(["New chat", "Release plan", "Older plan"]);
+      .toEqual(["New chat", "Driver work", "Release plan", "Older plan"]);
+    const stops = page.getByText("The coordinator stops watching it.");
+    await page.getByRole("option", { name: "Driver work" }).click();
+    await expect.element(stops).toBeVisible();
+    await page.getByRole("button", { name: "Change" }).first().click();
+    await page.getByRole("combobox", { name: "Chat" }).click();
     await page.getByRole("option", { name: "Older plan" }).click();
+    await expect.element(stops).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Continue with this chat" }).click();
 
     await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-older" } }]);
@@ -533,10 +539,80 @@ describe("Chief's page", () => {
       },
     });
 
+    await expect.element(page.getByText("Continues your chat “Chief”")).toBeVisible();
+    await expect.element(page.getByText("The coordinator stops watching it.")).toBeVisible();
     await page.getByRole("button", { name: "Continue with this chat" }).click();
 
     await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-acting" } }]);
     expect(chief.calls.create).toEqual([]);
+  });
+
+  const chiefRowMenu = async (item: string) => {
+    await userEvent.click(page.getByRole("button", { name: /^Chief/ }), { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: item }));
+  };
+
+  it("switches Chief off from its row and says where to switch it on", async () => {
+    const update: unknown[] = [];
+    await using _chief = await openChief(snapshot(), {
+      answers: {
+        [WS_METHODS.chiefUpdate]: (input: never) => {
+          update.push(input);
+          return Effect.succeed(snapshot());
+        },
+      },
+    });
+    await expectChiefChat();
+    await chiefRowMenu("Switch off Chief");
+
+    await expect.poll(() => update).toEqual([{ on: false }]);
+    await expect
+      .element(page.getByText("Switch it on again in Settings, Chief and coordinators."))
+      .toBeVisible();
+  });
+
+  it("keeps Chief until another chat is chosen", async () => {
+    const writes: unknown[] = [];
+    await using _chief = await openChief(snapshot(), {
+      providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+      chats: [
+        {
+          ...threadWithHistory("thread-release", 1, {
+            instanceId: CLAUDE,
+            model: "claude-opus-4-6",
+          }),
+          title: "Release plan",
+        },
+      ],
+      answers: {
+        [WS_METHODS.coordinatorSubscribe]: () =>
+          Stream.concat(
+            Stream.succeed(overseeing(ThreadId.make("thread-desk"), WORKER)),
+            Stream.never,
+          ),
+        [WS_METHODS.serverUpdateSettings]: (input: never) => {
+          writes.push(input);
+          return Effect.die("not answered");
+        },
+      },
+    });
+    await expectChiefChat();
+    await chiefRowMenu("Use another chat");
+
+    const dialog = page.getByRole("dialog", { name: "Use another chat" });
+    await expect.element(dialog).toBeVisible();
+    expect(writes).toEqual([]);
+    await expect
+      .element(dialog.getByRole("button", { name: "Start a new chat" }))
+      .not.toBeInTheDocument();
+    await dialog.getByRole("combobox", { name: "Chat" }).click();
+    await page.getByRole("option", { name: "Release plan" }).click();
+    await dialog.getByRole("button", { name: "Use this chat" }).click();
+
+    await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-release" } }]);
+    // The write is never answered, so the chooser is closed by hand before the next test.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
   });
 
   it("switches a switched-off Chief on", async () => {

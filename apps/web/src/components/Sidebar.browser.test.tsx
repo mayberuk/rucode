@@ -3283,6 +3283,25 @@ describe("sidebar Chief", () => {
     expect(rowsBelow(screen)).toEqual([]);
   });
 
+  it.each([
+    { name: "a chat", id: "thread-1" },
+    { name: "Chief's own chat", id: "chief-chat" },
+  ])("marks the open question of $name while Chief is switched off", async ({ id }) => {
+    using _stack = setup(answered({ on: false }));
+    const web = project("web");
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...threadShell(web.id, 1),
+        id: ThreadId.make(id),
+        title: "Asking",
+        hasPendingUserInput: true,
+      },
+    ]);
+    await using screen = await render(ui());
+
+    await expect.element(screen.getByText("Input", { exact: true })).toBeVisible();
+  });
+
   it("shows no second line, and draws no rows, until the server answers", async () => {
     using _stack = setup(AsyncResult.initial(true));
     await using screen = await render(ui());
