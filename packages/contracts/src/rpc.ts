@@ -512,6 +512,7 @@ import {
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
   ServerUpdateWait,
+  ServerUpdateWhenIdleInput,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -1279,7 +1280,7 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
 });
 
 const WsServerUpdateWhenIdleRpc = Rpc.make(WS_METHODS.serverUpdateWhenIdle, {
-  payload: ServerSelfUpdateInput,
+  payload: ServerUpdateWhenIdleInput,
   success: Schema.Void,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
 });

@@ -1,14 +1,11 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   ServerSelfUpdateError,
-  type ServerSelfUpdateInput,
   type ServerSelfUpdateResult,
   type ServerUpdateWait,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -23,11 +20,7 @@ const thread = (
   kind: RestartGuard.RestartBlocker["kind"] = "turn",
 ): RestartGuard.RestartBlocker => ({ kind, threadId: ThreadId.make(id), title });
 const busy = thread("thread:busy", "Busy thread");
-const accepted: ServerSelfUpdateResult = {
-  targetVersion: "1.1.0",
-  method: "boot-service",
-  updateId: "launcher-id",
-};
+const prepared: ServerSelfUpdateResult = { targetVersion: "1.1.0", method: "boot-service" };
 const waitingFor = (...work: ServerUpdateWait["waitingFor"]): ServerUpdateWait => ({
   state: "waiting",
   fromVersion: "1.0.0",
@@ -38,22 +31,17 @@ const waitingFor = (...work: ServerUpdateWait["waitingFor"]): ServerUpdateWait =
 const busyWork = { threadId: ThreadId.make("thread:busy"), title: "Busy thread" };
 
 const makeHarness = Effect.fn("test.make_idle_update_harness")(function* (
-  update: Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError> = Effect.succeed(accepted),
+  activate: Effect.Effect<never, ServerSelfUpdateError> = Effect.never,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const fence = yield* LaunchFence.make({
-    dir: yield* fs.makeTempDirectoryScoped({ prefix: "idle-update-fence-" }),
-    account: "scratch",
-    enforced: false,
-  });
+  let holds = 0;
   const work = {
     blockers: [] as ReadonlyArray<RestartGuard.RestartBlocker>,
     /** A person's prompt that is about to start, which only a launch hold defers. */
     pendingStart: undefined as RestartGuard.RestartBlocker | undefined,
     reads: 0,
   };
-  const staged: string[] = [];
-  const updates: ServerSelfUpdateInput[] = [];
+  const preparedWhileHeld: boolean[] = [];
+  const updates: string[] = [];
   const idleUpdate = yield* IdleUpdate.make({
     fromVersion: "1.0.0",
     restartBlockers: Effect.gen(function* () {
@@ -64,28 +52,37 @@ const makeHarness = Effect.fn("test.make_idle_update_harness")(function* (
         unreadable: [],
       };
     }),
-    update: (input) =>
-      Effect.suspend(() => {
-        if (input.stageOnly === true) {
-          staged.push(input.targetVersion);
-          return Effect.succeed(accepted);
-        }
-        updates.push(input);
-        return update;
+    prepare: (targetVersion) =>
+      Effect.sync(() => {
+        preparedWhileHeld.push(holds > 0);
+        return { ...prepared, targetVersion };
       }),
-    commitDesktopUpdate: () => Effect.die("unexpected desktop commit"),
-  }).pipe(Effect.provideService(LaunchFence.LaunchFence, fence));
+    activate: ({ targetVersion }) =>
+      Effect.suspend(() => {
+        updates.push(targetVersion);
+        return activate;
+      }),
+  }).pipe(
+    Effect.provideService(LaunchFence.LaunchFence, {
+      enforced: false,
+      read: Effect.succeed(null),
+      restartHold: {
+        acquire: Effect.sync(() => void (holds += 1)),
+        release: Effect.sync(() => void (holds -= 1)),
+      },
+    }),
+  );
   return {
     ...idleUpdate,
     work,
-    staged,
+    preparedWhileHeld,
     updates,
     state: idleUpdate.changes.pipe(Stream.runHead, Effect.map(Option.getOrThrow)),
-    launchesHeld: Effect.map(fence.read, (hold) => hold !== null),
+    launchesHeld: Effect.sync(() => holds > 0),
   };
 });
 
-it.layer(NodeServices.layer)("update when idle", (it) => {
+describe("update when idle", () => {
   it.effect("waits for running work without holding launches, then updates once it ends", () =>
     Effect.gen(function* () {
       const idle = yield* makeHarness();
@@ -99,7 +96,7 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
         thread("thread:asks", "Asks", "question"),
         thread("thread:asks", "Asks", "background_shell"),
       ];
-      yield* idle.request({ targetVersion: "1.1.0" });
+      yield* idle.request("1.1.0");
       yield* TestClock.adjust("1 second");
       const waiting = waitingFor(busyWork, {
         threadId: ThreadId.make("thread:asks"),
@@ -107,7 +104,7 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
         needsAnswer: true,
       });
       expect(yield* idle.state).toEqual(waiting);
-      expect(idle.staged).toEqual(["1.1.0"]);
+      expect(idle.preparedWhileHeld).toEqual([false]);
 
       const sentBefore = sent.length;
       const readsBefore = idle.work.reads;
@@ -120,7 +117,8 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
 
       idle.work.blockers = [];
       yield* TestClock.adjust("20 seconds");
-      expect(idle.updates).toEqual([{ targetVersion: "1.1.0", force: true }]);
+      expect(idle.preparedWhileHeld).toEqual([false, false]);
+      expect(idle.updates).toEqual(["1.1.0"]);
       expect(yield* idle.state).toMatchObject({ state: "updating", targetVersion: "1.1.0" });
       expect(yield* idle.launchesHeld).toBe(true);
     }),
@@ -129,7 +127,7 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
   it.effect("goes back to waiting when work starts during the last check", () =>
     Effect.gen(function* () {
       const idle = yield* makeHarness();
-      yield* idle.request({ targetVersion: "1.1.0" });
+      yield* idle.request("1.1.0");
       yield* TestClock.adjust("2 seconds");
       expect(yield* idle.launchesHeld).toBe(true);
 
@@ -149,7 +147,7 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
     Effect.gen(function* () {
       const idle = yield* makeHarness();
       idle.work.pendingStart = busy;
-      yield* idle.request({ targetVersion: "1.1.0" });
+      yield* idle.request("1.1.0");
       yield* TestClock.adjust("1 minute");
       expect(yield* idle.state).toEqual(waitingFor(busyWork));
       expect(idle.updates).toEqual([]);
@@ -163,7 +161,7 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
     Effect.gen(function* () {
       const idle = yield* makeHarness();
       idle.work.blockers = blockers;
-      yield* idle.request({ targetVersion: "1.1.0" });
+      yield* idle.request("1.1.0");
       yield* TestClock.adjust("2 seconds");
       expect(yield* idle.launchesHeld).toBe(held);
 
@@ -181,42 +179,30 @@ it.layer(NodeServices.layer)("update when idle", (it) => {
     Effect.gen(function* () {
       const idle = yield* makeHarness();
       idle.work.blockers = [busy];
-      yield* idle.request({ targetVersion: "1.1.0" });
+      yield* idle.request("1.1.0");
       yield* TestClock.adjust("2 seconds");
-      yield* idle.request({ targetVersion: "1.2.0" });
+      yield* idle.request("1.2.0");
       yield* TestClock.adjust("2 seconds");
       expect(yield* idle.state).toEqual({ ...waitingFor(busyWork), targetVersion: "1.2.0" });
 
       idle.work.blockers = [];
       yield* TestClock.adjust("20 seconds");
-      expect(idle.updates.map((input) => input.targetVersion)).toEqual(["1.2.0"]);
+      expect(idle.updates).toEqual(["1.2.0"]);
     }),
   );
 
-  it.effect.each([
-    {
-      name: "the launcher refuses",
-      update: Effect.fail(new ServerSelfUpdateError({ reason: "The backup does not fit." })),
-      after: "4 seconds",
-      reason: "The backup does not fit.",
-    },
-    {
-      name: "the server is never stopped",
-      update: Effect.succeed(accepted),
-      after: "11 minutes",
-      reason: "The update was accepted, but this server is still running 10 minutes later.",
-    },
-  ] as const)("shows why it failed and allows launches when $name", ({ update, after, reason }) =>
+  it.effect("shows why the update failed, allows launches and can be asked again", () =>
     Effect.gen(function* () {
-      const idle = yield* makeHarness(update);
-      yield* idle.request({ targetVersion: "1.1.0" });
-      yield* TestClock.adjust(after);
+      const reason = "The backup does not fit.";
+      const idle = yield* makeHarness(Effect.fail(new ServerSelfUpdateError({ reason })));
+      yield* idle.request("1.1.0");
+      yield* TestClock.adjust("4 seconds");
       expect(yield* idle.state).toMatchObject({ state: "failed", reason });
       expect(yield* idle.launchesHeld).toBe(false);
       expect(idle.updates.length).toBe(1);
 
       idle.work.blockers = [busy];
-      yield* idle.request({ targetVersion: "1.1.0" });
+      yield* idle.request("1.1.0");
       yield* TestClock.adjust("2 seconds");
       expect(yield* idle.state).toEqual(waitingFor(busyWork));
     }),

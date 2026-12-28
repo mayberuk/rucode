@@ -45,6 +45,7 @@ import { layerServerSelfUpdate } from "../server.ts";
 import { UptimeHistory } from "./alwaysOn.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_CONTEXT_ENV, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
 
 interface HarnessOptions {
@@ -933,6 +934,98 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       yield* TestClock.adjust("1 minute");
       expect(yield* wait).toBeNull();
       expect(order.filter((step) => step === "accept")).toEqual(["accept"]);
+    }),
+  );
+
+  it.effect("downloads a version that disappeared during the wait before it holds launches", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const preflightStarted = yield* Deferred.make<void>();
+      const downloadedAgain = yield* Deferred.make<void>();
+      const fence = yield* LaunchFence.make({
+        dir: yield* fs.makeTempDirectoryScoped({ prefix: "t3-self-update-fence-" }),
+        account: "scratch",
+        enforced: false,
+      });
+      let working = true;
+      let downloads = 0;
+      const { selfUpdate, order, urls, baseDir } = yield* makeHarness({
+        fence,
+        preflightStarted,
+        beforeDownload: Effect.suspend(() => {
+          downloads += 1;
+          return downloads === 1
+            ? Effect.void
+            : Deferred.succeed(downloadedAgain, undefined).pipe(Effect.andThen(Effect.never));
+        }),
+        work: { workingThreads: 1, runningParts: 0 },
+        restartBlockers: Effect.sync(() => ({
+          blockers: working
+            ? [{ kind: "turn", threadId: ThreadId.make("thread:busy"), title: "Busy" }]
+            : [],
+          unreadable: [],
+        })),
+      });
+      yield* selfUpdate.updateWhenIdle({ targetVersion: "1.1.0" });
+      yield* Deferred.await(preflightStarted);
+      // Queues behind the wait's own preparation, so that one is complete once this returns.
+      yield* selfUpdate.update({ targetVersion: "1.1.0", stageOnly: true });
+      const requested = urls.length;
+      yield* TestClock.adjust("2 hours");
+      expect(urls.length).toBe(requested);
+
+      const { versionDir } = pinnedRuntimePaths(path, baseDir, "1.1.0", "linux");
+      yield* fs.remove(versionDir, { recursive: true });
+      working = false;
+      yield* TestClock.adjust("20 seconds");
+      yield* Deferred.await(downloadedAgain);
+      expect(yield* fence.read).toBeNull();
+
+      yield* selfUpdate.cancelUpdateWhenIdle;
+      yield* TestClock.adjust("1 minute");
+      expect(yield* selfUpdate.updateWaitChanges.pipe(Stream.runHead)).toEqual(Option.some(null));
+      expect(yield* fence.read).toBeNull();
+      expect(order).not.toContain("accept");
+    }),
+  );
+
+  it.effect("can update again after an accepted update never stopped the server", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const lastCheck = yield* Deferred.make<void>();
+      const accepted = yield* Deferred.make<void>();
+      const fence = yield* LaunchFence.make({
+        dir: yield* fs.makeTempDirectoryScoped({ prefix: "t3-self-update-fence-" }),
+        account: "scratch",
+        enforced: false,
+      });
+      const { selfUpdate } = yield* makeHarness({
+        fence,
+        work: { workingThreads: 0, runningParts: 0 },
+        requestUpdate: () => Deferred.succeed(accepted, undefined).pipe(Effect.as("launcher-id")),
+        restartBlockers: fence.read.pipe(
+          Effect.tap((hold) =>
+            hold === null ? Effect.void : Deferred.succeed(lastCheck, undefined),
+          ),
+          Effect.as({ blockers: [], unreadable: [] }),
+        ),
+      });
+      yield* selfUpdate.updateWhenIdle({ targetVersion: "1.1.0" });
+      yield* TestClock.adjust("2 seconds");
+      yield* Deferred.await(lastCheck);
+      yield* TestClock.adjust("2 seconds");
+      yield* Deferred.await(accepted);
+      yield* TestClock.adjust("10 minutes");
+      const failed = yield* selfUpdate.updateWaitChanges.pipe(
+        Stream.filter((wait) => wait?.state === "failed"),
+        Stream.runHead,
+      );
+      expect(Option.getOrThrow(failed)?.reason).toBe(
+        "The update was accepted, but this server is still running 10 minutes later.",
+      );
+      expect(yield* fence.read).toBeNull();
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
     }),
   );
 

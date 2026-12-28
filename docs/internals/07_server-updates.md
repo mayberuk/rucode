@@ -67,8 +67,10 @@ counted, because an update that waited can take its own while a restart holds la
 
 An update a person sets to run when idle uses the same test but holds nothing back while it waits:
 nobody is stuck behind it, so new work simply makes it wait longer, without a deadline. It takes the
-hold only for a last check, and work that started in between puts it back to waiting. The wait is in
-memory too, so a server that restarts for another reason forgets it.
+hold only for a last check and the handoff, and work that started in between puts it back to waiting.
+Downloading and checking the version always happens before the hold: launches are refused under it and
+the update can no longer be cancelled. The wait is in memory too, so a server that restarts for
+another reason forgets it.
 
 On an enforced profile the hold authorizes nothing. The request needs the operator's valid closed
 fence, and the restart itself still requires quiet protected work, which counts stored work. Queued

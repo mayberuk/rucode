@@ -1,6 +1,5 @@
 import {
   ServerSelfUpdateError,
-  type ServerSelfUpdateInput,
   type ServerSelfUpdateResult,
   type ServerUpdateWait,
 } from "@t3tools/contracts";
@@ -17,8 +16,6 @@ import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as RestartGuard from "../restart/RestartGuard.ts";
 import { awaitSafePoint } from "../restart/safePoint.ts";
 
-// The launcher copies the database before it stops this server, which takes minutes on a large one.
-const HANDOFF_TIMEOUT = "10 minutes";
 // Each read goes through every thread with work, and this wait has no deadline.
 const BLOCKED_READ_INTERVAL = "15 seconds";
 
@@ -47,10 +44,14 @@ const describeRead = ({
 export const make = Effect.fn("cloud.idle_update.make")(function* (options: {
   readonly fromVersion: string;
   readonly restartBlockers: RestartBlockers;
-  readonly update: (
-    input: ServerSelfUpdateInput,
+  /** Runs before each last check, so it is quick when the version is already there. */
+  readonly prepare: (
+    targetVersion: string,
   ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
-  readonly commitDesktopUpdate: (requestId: string) => Effect.Effect<never, ServerSelfUpdateError>;
+  /** Runs while launches are refused and Cancel no longer works, so nothing slow belongs in it. */
+  readonly activate: (
+    prepared: ServerSelfUpdateResult,
+  ) => Effect.Effect<never, ServerSelfUpdateError>;
 }) {
   const { restartHold } = yield* LaunchFence.LaunchFence;
   const state = yield* SubscriptionRef.make<ServerUpdateWait | null>(null);
@@ -64,7 +65,7 @@ export const make = Effect.fn("cloud.idle_update.make")(function* (options: {
     );
 
   const waitThenUpdate = Effect.fn("IdleUpdate.waitThenUpdate")(function* (
-    input: ServerSelfUpdateInput,
+    targetVersion: string,
     hold: NonNullable<typeof restartHold>,
   ) {
     const onRead = (read: Effect.Success<RestartBlockers>) =>
@@ -75,50 +76,36 @@ export const make = Effect.fn("cloud.idle_update.make")(function* (options: {
       blockedInterval: BLOCKED_READ_INTERVAL,
     }).pipe(Effect.provideService(RestartGuard.DeferPendingStarts, false));
 
-    const updateIfStillSafe = Effect.suspend(() => {
-      let handedOver = false;
-      return Effect.acquireUseRelease(
-        hold.acquire,
-        () =>
-          Effect.gen(function* () {
-            const safe = yield* awaitSafePoint({
-              restartBlockers: options.restartBlockers,
-              onRead,
-              once: true,
-            });
-            if (!safe) return false;
-            if (!(yield* whileWaiting({ state: "updating" }))) return yield* Effect.interrupt;
-            // The person agreed to this update, and only `restartBlockers` decides when it is safe.
-            const result = yield* options.update({ ...input, force: true });
-            // A desktop app already on its track's newest build restarts nothing.
-            if (result.method === "desktop-app" && result.desktopUpdateToken === undefined) {
-              return true;
-            }
-            handedOver = true;
-            if (result.desktopUpdateToken !== undefined) {
-              return yield* options.commitDesktopUpdate(result.desktopUpdateToken);
-            }
-            yield* Effect.sleep(HANDOFF_TIMEOUT);
-            return yield* new ServerSelfUpdateError({
-              reason: "The update was accepted, but this server is still running 10 minutes later.",
-            });
-          }),
-        // Only shutdown interrupts a handed-over update, and launches must stay refused until then.
-        (_, exit) =>
-          handedOver && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-            ? Effect.void
-            : hold.release,
-      );
-    });
+    const updateIfStillSafe = (prepared: ServerSelfUpdateResult) =>
+      Effect.suspend(() => {
+        let updating = false;
+        return Effect.acquireUseRelease(
+          hold.acquire,
+          () =>
+            Effect.gen(function* () {
+              const safe = yield* awaitSafePoint({
+                restartBlockers: options.restartBlockers,
+                onRead,
+                once: true,
+              });
+              if (!safe) return;
+              updating = yield* whileWaiting({ state: "updating" });
+              return yield* updating ? options.activate(prepared) : Effect.interrupt;
+            }),
+          // Only shutdown interrupts an update on its way, and launches stay refused until then.
+          (_, exit) =>
+            updating && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+              ? Effect.void
+              : hold.release,
+        );
+      });
 
-    // Staging a track switch would already move the desktop app to the other track.
-    const stage =
-      input.channel === undefined
-        ? options.update({ ...input, stageOnly: true, force: true })
-        : Effect.void;
-    yield* Effect.all([stage, nextSafePoint], { concurrency: "unbounded", discard: true });
-    while (!(yield* updateIfStillSafe)) yield* nextSafePoint;
-    yield* SubscriptionRef.set(state, null);
+    const prepare = options.prepare(targetVersion);
+    yield* Effect.all([prepare, nextSafePoint], { concurrency: "unbounded", discard: true });
+    while (true) {
+      yield* updateIfStillSafe(yield* prepare);
+      yield* nextSafePoint;
+    }
   });
 
   const recordFailure = (cause: Cause.Cause<ServerSelfUpdateError>) => {
@@ -145,32 +132,36 @@ export const make = Effect.fn("cloud.idle_update.make")(function* (options: {
     Effect.uninterruptible,
   );
 
-  const request = Effect.fn("IdleUpdate.request")(function* (input: ServerSelfUpdateInput) {
+  const request = Effect.fn("IdleUpdate.request")(function* (targetVersion: string) {
     if (restartHold === undefined) {
       return yield* new ServerSelfUpdateError({
         reason: "This server cannot refuse new launches, so it cannot update when idle.",
       });
     }
     const current = yield* SubscriptionRef.get(state);
-    if (current?.state === "waiting" && current.targetVersion === input.targetVersion) return;
+    if (current?.state === "waiting" && current.targetVersion === targetVersion) return;
     if (!(yield* stop)) return;
     yield* SubscriptionRef.set(state, {
       state: "waiting",
       fromVersion: options.fromVersion,
-      targetVersion: input.targetVersion,
+      targetVersion,
       waitingFor: [],
     });
     yield* Effect.logInfo("An update is waiting for running work to end", {
-      targetVersion: input.targetVersion,
+      targetVersion,
     });
     yield* FiberHandle.run(
       waiter,
-      waitThenUpdate(input, restartHold).pipe(Effect.catchCause(recordFailure)),
+      waitThenUpdate(targetVersion, restartHold).pipe(Effect.catchCause(recordFailure)),
     );
   }, lock.withPermit);
 
   return {
     request,
+    pending: Effect.map(
+      SubscriptionRef.get(state),
+      (current) => current !== null && current.state !== "failed",
+    ),
     cancel: Effect.asVoid(stop).pipe(lock.withPermit, Effect.withSpan("IdleUpdate.cancel")),
     changes: SubscriptionRef.changes(state).pipe(Stream.changes),
   };

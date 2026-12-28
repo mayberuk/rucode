@@ -1799,6 +1799,12 @@ export const ServerSelfUpdateInput = Schema.Struct({
 });
 export type ServerSelfUpdateInput = typeof ServerSelfUpdateInput.Type;
 
+export const ServerUpdateWhenIdleInput = Schema.Struct({
+  /** Exact npm version, never a dist-tag. */
+  targetVersion: TrimmedNonEmptyString,
+});
+export type ServerUpdateWhenIdleInput = typeof ServerUpdateWhenIdleInput.Type;
+
 /** An update that starts once nothing is running that its restart would cut off. */
 export const ServerUpdateWait = Schema.Struct({
   state: Schema.Literals(["waiting", "updating", "failed"]),
