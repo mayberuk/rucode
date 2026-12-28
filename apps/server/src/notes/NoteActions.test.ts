@@ -1212,7 +1212,13 @@ it.layer(layer)("NoteActions", (it) => {
   );
 
   /** Writes notes straight to the folder, as many as a test needs. */
-  const write = (folder: string, count: number, said: (index: number) => string, state = "open") =>
+  const write = (
+    folder: string,
+    count: number,
+    said: (index: number) => string,
+    state = "open",
+    front: (index: number) => string = () => "",
+  ) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1226,7 +1232,7 @@ it.layer(layer)("NoteActions", (it) => {
           );
           return fs.writeFileString(
             path.join(folder, `${key}.md`),
-            `---\nid: ${key}\ntitle: ${said(index)}\nstate: ${state}\ncreated: ${at}\nupdated: ${at}\n---\n`,
+            `---\nid: ${key}\ntitle: ${said(index)}\nstate: ${state}\ncreated: ${at}\nupdated: ${at}\n${front(index)}---\n`,
           );
         },
         { concurrency: 32, discard: true },
@@ -1267,13 +1273,50 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
+    it.effect("pages the person's notes before agents' and counts both on the first page", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        // The person's one note is the oldest, and the page ends among the agents' notes.
+        yield* write(
+          app.folder,
+          203,
+          (index) => `Widget ${index}`,
+          "open",
+          (index) =>
+            index === 202
+              ? ""
+              : `ticket: {source: {threadId: ${talk}, messageId: null, threadTitle: Talk, at: "${START}", by: agent}}\n`,
+        );
+        yield* app.actions.setStatus({ key: "note-00001", status: "closed" });
+        const agents = Array.from({ length: 202 }, (_, index) => index)
+          .filter((index) => index !== 1)
+          .map((index) => `note-${String(index).padStart(5, "0")}`);
+
+        const page = yield* app.actions.list({ tab: "open", today: TODAY });
+        const rest = yield* app.actions.list({
+          tab: "open",
+          today: TODAY,
+          cursor: page.nextCursor!,
+        });
+
+        expect(page.rows).toHaveLength(200);
+        expect([...page.rows, ...rest.rows].map(({ key }) => key)).toEqual([
+          "note-00202",
+          ...agents,
+        ]);
+        expect(page.counts).toEqual({ yours: 1, agents: 201 });
+        expect(rest.counts).toBeUndefined();
+      }),
+    );
+
     it.effect("refuses a cursor it did not give out", () =>
       Effect.gen(function* () {
         const { actions } = yield* setup();
-        const error = yield* Effect.flip(
-          actions.list({ tab: "open", today: TODAY, cursor: "somewhere" }),
-        );
-        expect(error.reason).toBe("invalid");
+        const withoutAuthor = `{"key":"note-00001","status":"open","blocks":null,"created":"${START}","closedAt":null,"comesBack":null}`;
+        for (const cursor of ["somewhere", withoutAuthor]) {
+          const error = yield* Effect.flip(actions.list({ tab: "open", today: TODAY, cursor }));
+          expect(error.reason).toBe("invalid");
+        }
       }),
     );
   });

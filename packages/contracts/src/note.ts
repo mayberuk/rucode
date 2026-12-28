@@ -222,6 +222,8 @@ export const NotesListResult = Schema.Struct({
   /** Sent back as `cursor` for the next page; null on the last one. */
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
   pickedUp: Schema.Array(Schema.Struct({ key: NoteKey, title: Note.fields.title })),
+  /** The whole tab by author, on the first page only; absent on older servers. */
+  counts: Schema.optional(Schema.Struct({ yours: NonNegativeInt, agents: NonNegativeInt })),
 });
 export type NotesListResult = typeof NotesListResult.Type;
 

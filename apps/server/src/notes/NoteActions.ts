@@ -9,6 +9,7 @@ import {
   NoteComesBack,
   NoteError,
   NoteKey,
+  NoteSource,
   NoteStatus,
   ThreadId,
   type ChatAttachment,
@@ -37,7 +38,14 @@ import {
 } from "@t3tools/issue-tracker-notes/server/driver";
 import { delimiterAbsentFrom } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { limitSection } from "@t3tools/provider-core/server/textGenerationUtils";
-import { compareNotes, noteTab, pickFive, skipNote } from "@t3tools/shared/noteList";
+import {
+  compareNotes,
+  compareNotesIgnoringAuthor,
+  isAgentNote,
+  noteTab,
+  pickFive,
+  skipNote,
+} from "@t3tools/shared/noteList";
 import { messageMatcher, messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -149,6 +157,7 @@ const ListCursor = Schema.fromJsonString(
     created: Schema.String,
     closedAt: Schema.NullOr(Schema.String),
     comesBack: Schema.NullOr(NoteComesBack),
+    source: Schema.NullOr(Schema.Struct({ by: NoteSource.fields.by })),
   }),
 );
 const decodeCursor = Schema.decodeEffect(ListCursor);
@@ -280,11 +289,13 @@ const make = Effect.gen(function* () {
           );
     const all = yield* notes.list;
     const compare = compareNotes(input.tab, input.today);
-    const rest = all
-      .filter((note) => noteTab(note) === input.tab && (after === null || compare(note, after) > 0))
+    const inTab = all.filter((note) => noteTab(note) === input.tab);
+    const rest = inTab
+      .filter((note) => after === null || compare(note, after) > 0)
       .toSorted(compare);
     const page = rest.slice(0, PAGE_SIZE);
     const last = page.at(-1);
+    const agents = inTab.filter(isAgentNote).length;
     return {
       rows: page.map(toRow),
       nextCursor:
@@ -298,11 +309,13 @@ const make = Effect.gen(function* () {
               created: last.created,
               closedAt: last.closedAt,
               comesBack: last.comesBack?.type === "date" ? last.comesBack : null,
+              source: last.source === null ? null : { by: last.source.by },
             }).pipe(Effect.orDie),
       pickedUp: all
         .filter((note) => note.status === "picked-up")
-        .toSorted(compareNotes("open", input.today))
+        .toSorted(compareNotesIgnoringAuthor("open", input.today))
         .map(({ key, title }) => ({ key, title })),
+      ...(after === null ? { counts: { yours: inTab.length - agents, agents } } : {}),
     };
   });
 
