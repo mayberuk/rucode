@@ -409,7 +409,8 @@ const make = Effect.gen(function* () {
     };
     let reworded = false;
     const note = yield* notes.edit(key, (note) => {
-      if (note.status === "closed" || note.joined !== null) {
+      if (note.joined !== null) return refuse("This note joined another.");
+      if (note.status === "closed") {
         return refuse("Reopen the note to change it.");
       }
       if (said?.trim() === "" && note.attachments.length === 0) {

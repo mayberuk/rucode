@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import type { NoteTab } from "@t3tools/shared/noteList";
 import { part, plural, useGT } from "gt-react";
 import { useState } from "react";
@@ -17,6 +18,7 @@ export function SelectedCount({ count }: { count: number }) {
 export function NoteSelectionBar(props: {
   tab: NoteTab;
   notes: ReadonlyArray<ListedNote>;
+  connected: ReadonlyArray<EnvironmentId>;
   pending: boolean;
   onChange: (failed: Promise<string[]>) => void;
 }) {
@@ -37,6 +39,7 @@ export function NoteSelectionBar(props: {
       projects,
       defaultProjectRef,
       handleNewThread,
+      props.connected,
     ).catch(() => ({ status: "failed" }) as const);
     setOpening(false);
     if (result.status !== "opened") {

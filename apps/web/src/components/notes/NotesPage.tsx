@@ -139,13 +139,14 @@ export function NotesPage() {
   const page = useRef<HTMLDivElement>(null);
   const leaving = useRef(false);
   const shown = useRef({ openId, five: search.five });
+  const selectedTab = () =>
+    page.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
   const returnFocus = (now: typeof shown.current) => {
     const before = shown.current;
     shown.current = now;
     leaving.current = false;
     if (now.openId !== null || now.five) return;
     const inPage = (selector: string) => page.current?.querySelector<HTMLElement>(selector);
-    const selectedTab = () => inPage('[role="tab"][aria-selected="true"]');
     if (before.five) (inPage("[data-five-button]:enabled") ?? selectedTab())?.focus();
     else if (before.openId !== null) {
       const row = inPage(`[data-note-row="${CSS.escape(before.openId)}"]`);
@@ -220,12 +221,21 @@ export function NotesPage() {
     selection && picking ? (
       <NoteSelectionBar
         tab={tab}
+        connected={environments.all
+          .filter(({ connection }) => connection.phase === "connected")
+          .map(({ environmentId }) => environmentId)}
         notes={view.rows.filter((note) => selection.ids.has(idOf(note)))}
         pending={picking.pending !== null}
         onChange={async (result) => {
+          const trigger = document.activeElement;
           const pending = Symbol();
           setPicking({ ...picking, pending });
           const failed = await result;
+          if (
+            failed.length === 0 &&
+            (document.activeElement === document.body || document.activeElement === trigger)
+          )
+            selectedTab()?.focus();
           setPicking((current) =>
             current?.pending !== pending
               ? current
@@ -452,7 +462,14 @@ function useEscape(onEscape: (() => void) | null) {
             {},
             {
               observe: (event, consumed) => {
-                if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
+                if (
+                  consumed ||
+                  event.repeat ||
+                  event.isComposing ||
+                  event.keyCode === 229 ||
+                  event.key !== "Escape"
+                )
+                  return;
                 event.preventDefault();
                 leave();
               },
@@ -663,7 +680,8 @@ function OpenTicket(props: {
           : gt`The server did not answer.`;
       props.onRefresh();
     }
-    const error = readableFailure(failure, gt`Could not save that. Try again.`);
+    const detail = readableFailure(failure, gt`Could not save that. Try again.`);
+    const error = detail === "This note joined another." ? gt`This note joined another.` : detail;
     if (root.current === null) toastManager.add({ type: "error", title: error });
     else setStep({ ...IDLE, error, needsProject: noteErrorReason(failure) === "start_failed" });
   };

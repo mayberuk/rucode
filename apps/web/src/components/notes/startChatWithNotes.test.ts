@@ -35,9 +35,11 @@ it("opens one unsent draft on the shared repository and keeps same-key notes fro
     },
   ];
   const fallback = scopeProjectRef(first, project);
-  expect(await startChatWithNotes(notes, [], fallback, open)).toEqual({ status: "unavailable" });
+  expect(await startChatWithNotes(notes, [], fallback, open, [first, second])).toEqual({
+    status: "unavailable",
+  });
   expect(open).not.toHaveBeenCalled();
-  expect(await startChatWithNotes(notes, projects, fallback, open)).toEqual({
+  expect(await startChatWithNotes(notes, projects, fallback, open, [first, second])).toEqual({
     status: "opened",
     skipped: 1,
   });
@@ -48,4 +50,60 @@ it("opens one unsent draft on the shared repository and keeps same-key notes fro
     "From first",
     "From second",
   ]);
+});
+
+it.each([
+  {
+    reason: "prefers the machine holding the notes",
+    firstOnline: true,
+    local: true,
+    path: "sample/widgets",
+  },
+  {
+    reason: "skips a cached offline match",
+    firstOnline: false,
+    local: false,
+    path: "sample/widgets",
+  },
+  {
+    reason: "matches the full subgroup path",
+    firstOnline: true,
+    local: true,
+    path: "sample/sub/widgets",
+  },
+])("$reason", async ({ firstOnline, local, path }) => {
+  const first = EnvironmentId.make("first");
+  const second = EnvironmentId.make("second");
+  const id = ProjectId.make("project");
+  const projects = [first, second].map((environmentId) => ({
+    environmentId,
+    id,
+    archivedAt: null,
+    repositoryIdentity: {
+      canonicalKey: path,
+      displayName: environmentId === second ? path : "sample/widgets",
+      owner: "sample",
+      name: "widgets",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "https://example.org/" + path,
+      },
+    },
+  }));
+  const notes = [
+    {
+      environmentId: local ? second : first,
+      row: { key: "a", title: "A", repository: path.toUpperCase() },
+    },
+  ];
+  const open = vi.fn(async () => null);
+  await startChatWithNotes(
+    notes,
+    projects,
+    scopeProjectRef(first, id),
+    open,
+    firstOnline ? [first, second] : [second],
+  );
+  expect(open).toHaveBeenCalledExactlyOnceWith(scopeProjectRef(second, id));
 });

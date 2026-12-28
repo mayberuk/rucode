@@ -116,7 +116,8 @@ export function NoteEditForm(props: {
         if (
           event.key === "Enter" &&
           (event.metaKey || event.ctrlKey) &&
-          !event.nativeEvent.isComposing
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229
         ) {
           event.preventDefault();
           if (!event.repeat) save();
@@ -131,7 +132,13 @@ export function NoteEditForm(props: {
           maxLength={NOTE_TITLE_MAX_LENGTH}
           readOnly={props.pending}
           value={draft.title}
-          onChange={(event) => change({ title: event.currentTarget.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229)
+              event.preventDefault();
+          }}
+          onChange={(event) =>
+            change({ title: event.currentTarget.value.replace(/\r\n?|\n/g, " ") })
+          }
         />
         <label className="mt-6 block">
           <span className="mb-2 block font-medium text-muted-foreground text-xs">

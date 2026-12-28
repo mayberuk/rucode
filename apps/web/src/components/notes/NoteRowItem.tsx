@@ -142,7 +142,7 @@ export function NoteRowItem(props: {
           {selecting ? (
             <CheckboxMark checked={props.checked === true} variant="contrast" />
           ) : (
-            <span className="group-focus-within:invisible pointer-fine:group-hover:invisible">
+            <span className="group-has-focus-visible:invisible pointer-fine:group-hover:invisible">
               <NoteStatusMark status={row.status} />
             </span>
           )}
@@ -174,7 +174,7 @@ export function NoteRowItem(props: {
       {!selecting && (
         <button
           type="button"
-          className="pointer-events-none absolute start-0 top-0 flex size-11 items-center justify-center rounded-md opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100 sm:h-9 sm:w-10"
+          className="pointer-events-none absolute start-0 top-0 flex size-11 items-center justify-center rounded-md opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100 pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100 sm:h-9 sm:w-10"
           aria-label={gt`Select ${{ title: row.title }}`}
           onClick={() => {
             ref.current?.focus({ preventScroll: true });

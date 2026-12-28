@@ -7,6 +7,7 @@ import {
   type Note,
   type NoteAddInput,
   type NoteEditInput,
+  type NoteComesBackInput,
   type NoteKeyInput,
   type NoteRow,
   type NoteSetStatusInput,
@@ -152,6 +153,7 @@ async function openNotes(
     start: [] as NoteStartInput[],
     stop: [] as NoteKeyInput[],
     setStatus: [] as NoteSetStatusInput[],
+    setComesBack: [] as NoteComesBackInput[],
   };
   const change = (key: string, fields: Partial<Note>) => {
     const note = { ...held.get(key)!, ...fields };
@@ -243,11 +245,32 @@ async function openNotes(
     [WS_METHODS.notesSetStatus]: (input: NoteSetStatusInput) => {
       calls.setStatus.push(input);
       if (input.key === options.refuseStatusFor) return notFound(input.key);
-      return onKey(input.key, () =>
-        change(input.key, {
+      return onKey(input.key, (note) => {
+        if (note.status === input.status) return note;
+        // The host's clock is a little behind this device's.
+        const at = new Date(NOW.getTime() - 1_000).toISOString();
+        return change(input.key, {
           status: input.status,
-          closedAt: input.status === "closed" ? NOW.toISOString() : null,
-        }),
+          closedAt: input.status === "closed" ? at : null,
+          built: input.built ?? null,
+          picked:
+            input.status === "open"
+              ? null
+              : input.threadId
+                ? { threadId: input.threadId }
+                : note.picked,
+          history: [
+            ...note.history,
+            { at, event: input.status === "open" ? "reopened" : input.status },
+          ],
+          updated: at,
+        });
+      });
+    },
+    [WS_METHODS.notesSetComesBack]: (input: NoteComesBackInput) => {
+      calls.setComesBack.push(input);
+      return onKey(input.key, () =>
+        change(input.key, { someday: input.someday, comesBack: input.comesBack }),
       );
     },
   };
@@ -632,32 +655,80 @@ describe("the list", () => {
   it("keeps a failed selection and undoes only the notes that closed, including the working chat", async () => {
     await using notes = await openNotes(
       "/notes",
-      [
-        makeNote("working", { status: "picked-up", picked: { threadId: WORK } }),
-        makeNote("waiting"),
-        makeNote("refused"),
-      ],
+      [makeNote("working"), makeNote("waiting"), makeNote("already"), makeNote("refused")],
       { refuseStatusFor: "refused" },
     );
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await title("working").click();
     await title("waiting").click();
     await title("refused").click();
+    await title("already").click();
+    notes.change("already", {
+      status: "closed",
+      closedAt: daysAgo(0),
+      built: { label: "#95", url: "https://example.org/95" },
+      history: [{ at: daysAgo(0), event: "closed" }],
+    });
+    notes.change("working", {
+      status: "picked-up",
+      picked: { threadId: WORK },
+      history: [{ at: daysAgo(0), event: "picked-up" }],
+    });
     const before = notes.calls.list.length;
-    await page.getByRole("button", { name: "Close 3 notes" }).click();
+    await page.getByRole("button", { name: "Close 4 notes" }).click();
     await expect.element(page.getByText("Could not change 1 note.")).toBeVisible();
     await expect.element(title("waiting")).not.toBeInTheDocument();
     expect(row("refused")!.getAttribute("aria-pressed")).toBe("true");
     expect(notes.calls.list.length).toBe(before + 1);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("waiting")).toBeVisible();
-    expect(notes.calls.setStatus.slice(3)).toEqual(
+    expect.soft(notes.calls.setStatus.slice(4)).toEqual(
       expect.arrayContaining([
         { key: "working", status: "picked-up", threadId: WORK },
         { key: "waiting", status: "open" },
       ]),
     );
-    expect(notes.calls.setStatus).toHaveLength(5);
+    expect(notes.calls.setStatus).toHaveLength(6);
+  });
+
+  it("restores the fix link on Undo of Reopen and leaves an already reopened note alone", async () => {
+    const built = { label: "#84", url: "https://example.org/84" };
+    await using notes = await openNotes("/notes?tab=closed", [
+      makeNote("done", { status: "closed", closedAt: daysAgo(1), built }),
+      makeNote("already", { status: "closed", closedAt: daysAgo(1) }),
+    ]);
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await title("done").click();
+    await title("already").click();
+    notes.change("already", {
+      status: "open",
+      closedAt: null,
+      history: [{ event: "reopened", at: daysAgo(0) }],
+    });
+    await page.getByRole("button", { name: "Reopen 2 notes" }).click();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.element(title("done")).toBeVisible();
+    expect(notes.calls.setStatus.slice(2)).toEqual([{ key: "done", status: "closed", built }]);
+  });
+
+  it("keeps the reminder both ways and leaves a picked-up note open on Move to Someday", async () => {
+    const comesBack = { type: "date" as const, day: "2026-12-29" };
+    await using notes = await openNotes("/notes", [
+      makeNote("waiting", { comesBack }),
+      makeNote("working", { status: "picked-up", picked: { threadId: WORK } }),
+    ]);
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await title("working").click();
+    await title("waiting").click();
+    await page.getByRole("button", { name: "Move to Someday" }).click();
+    await expect.element(page.getByRole("tab", { name: "Open", exact: true })).toHaveFocus();
+    await expect.element(page.getByText("1 picked-up note stayed open.")).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.element(title("waiting")).toBeVisible();
+    expect(notes.calls.setComesBack).toEqual([
+      { key: "waiting", someday: true, comesBack },
+      { key: "waiting", someday: false, comesBack },
+    ]);
   });
 
   it("attaches the note of a row dragged onto a message box", async () => {

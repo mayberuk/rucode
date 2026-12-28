@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   isAtomCommandOutcomeUnknown,
   isAwaitingAnswer,
@@ -629,6 +630,9 @@ type Change = {
   input: NoteSetStatusInput | NoteComesBackInput;
 };
 
+/** `toServerClock` can run ahead of the host by one network delay, which would hide a real change. */
+const SERVER_CLOCK_MARGIN_MS = 5_000;
+
 const bulkPermissions = Atom.family((ids: string) =>
   Atom.make((get) => {
     const environments = JSON.parse(ids) as EnvironmentId[];
@@ -649,40 +653,66 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
   const setStatus = useAtomCommand(batch.setStatus, { reportFailure: false });
   const setComesBack = useAtomCommand(batch.setComesBack, { reportFailure: false });
 
+  const applyOne = async ({ environmentId, input }: Change) => {
+    const startedAt = toServerClock(environmentId, Date.now()) - SERVER_CLOCK_MARGIN_MS;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const settled = await settleWithin(
+      () =>
+        "status" in input
+          ? setStatus({ environmentId, input }, options)
+          : setComesBack({ environmentId, input }, options),
+      NOTE_ACTION_DEADLINE_MS,
+    );
+    if (settled.status === "timed-out") {
+      controller.abort();
+      return "unknown" as const;
+    }
+    if (settled.status === "failed") return null;
+    if (isAtomCommandOutcomeUnknown(settled.value)) return "unknown" as const;
+    if (settled.value._tag === "Failure") return null;
+    const note = settled.value.value;
+    if ("status" in input) {
+      // Setting the current status returns the unchanged note, including its old history.
+      const last = note.history.at(-1);
+      const event = input.status === "open" ? "reopened" : input.status;
+      if (last?.event !== event || Date.parse(last.at) < startedAt) return "unchanged" as const;
+    }
+    return note;
+  };
+
   const apply = async (changes: ReadonlyArray<Change>) => {
+    // Each machine serializes writes. Time only the request, not its wait behind the batch.
+    const queues = new Map<EnvironmentId, Promise<unknown>>();
     const results = await Promise.all(
-      changes.map(async ({ environmentId, input }) => {
-        const controller = new AbortController();
-        const options = { signal: controller.signal };
-        const settled = await settleWithin(
-          () =>
-            "status" in input
-              ? setStatus({ environmentId, input }, options)
-              : setComesBack({ environmentId, input }, options),
-          NOTE_ACTION_DEADLINE_MS,
-        );
-        if (settled.status === "timed-out") controller.abort();
-        return settled.status === "ok" && settled.value._tag === "Success"
-          ? settled.value.value
-          : null;
+      changes.map((change) => {
+        const last = queues.get(change.environmentId) ?? Promise.resolve();
+        const next = last.then(() => applyOne(change));
+        queues.set(change.environmentId, next);
+        return next;
       }),
     );
-    for (const id of new Set(changes.map((change) => change.environmentId))) {
+    for (const id of queues.keys()) {
       batch.refresh(registry, id);
       refreshIssueLists(id);
     }
     return results;
   };
 
+  const unconfirmed = gt`The changes may have gone through. Check the notes before trying again.`;
   const failure = (count: number) =>
     gt`${plural({ count }, { one: part`Could not change ${{ count }} note.`, other: part`Could not change ${{ count }} notes.` })}`;
   const undo = async (changes: ReadonlyArray<Change>) => {
     const results = await apply(changes);
     const failed = changes.filter((_, index) => results[index] === null);
-    if (failed.length > 0) {
+    const unknown = results.includes("unknown");
+    if (failed.length === 0) {
+      if (unknown) toastManager.add({ type: "warning", title: unconfirmed });
+    } else {
       const id = toastManager.add({
         type: "error",
         title: failure(failed.length),
+        ...(unknown ? { description: unconfirmed } : {}),
         actionProps: {
           children: gt`Retry`,
           onClick: () => {
@@ -711,21 +741,29 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
     targets.forEach(({ environmentId, row }, index) => {
       const result = results[index];
       const { key } = row;
-      if (!result) {
+      if (!result || result === "unknown") {
         failed.push(noteId({ environmentId, key }));
         return;
       }
-      const input =
-        action === "someday" || action === "open"
-          ? { key, comesBack: row.comesBack, someday: row.someday }
-          : {
-              key,
-              status: row.status,
-              ...(row.status === "picked-up" && result.picked
-                ? { threadId: result.picked.threadId }
-                : {}),
-              ...(row.status === "closed" && row.built ? { built: row.built } : {}),
-            };
+      if (result === "unchanged") return;
+      // A bulk close never supplies a fix link. A concurrent close that did owns it.
+      if (action === "close" && result.built) return;
+      let input: Change["input"];
+      if (action === "someday" || action === "open") {
+        input = { key, comesBack: row.comesBack, someday: row.someday };
+      } else if (action === "reopen") {
+        input = {
+          key,
+          status: "closed",
+          ...(row.built ? { built: row.built } : {}),
+        };
+      } else {
+        const before = result.history.at(-2)?.event;
+        input =
+          (before === "picked-up" || before === "broke-again") && result.picked
+            ? { key, status: "picked-up", threadId: result.picked.threadId }
+            : { key, status: "open" };
+      }
       restore.push({ environmentId, input });
     });
     const count = restore.length;
@@ -737,8 +775,11 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
           : action === "open"
             ? gt`Moved to Open`
             : gt`Moved to Someday`;
+    const rejected = results.filter((result) => result === null).length;
+    const unknown = results.includes("unknown");
     const issues = [
-      failed.length > 0 ? failure(failed.length) : null,
+      rejected > 0 ? failure(rejected) : null,
+      unknown ? unconfirmed : null,
       skipped > 0
         ? gt`${plural({ count: skipped }, { one: part`${{ count: skipped }} picked-up note stayed open.`, other: part`${{ count: skipped }} picked-up notes stayed open.` })}`
         : null,
@@ -746,8 +787,8 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
       .filter((value) => value !== null)
       .join(" ");
     const toastId = toastManager.add({
-      type: failed.length > 0 ? "error" : skipped > 0 ? "warning" : "success",
-      title: count > 0 ? success : issues,
+      type: rejected > 0 ? "error" : skipped > 0 || unknown ? "warning" : "success",
+      title: count > 0 ? success : issues || gt`The notes had already changed.`,
       ...(count > 0
         ? {
             description: issues,

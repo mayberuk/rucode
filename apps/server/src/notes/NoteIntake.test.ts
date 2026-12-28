@@ -1059,7 +1059,7 @@ describe("NoteIntake", () => {
         refused.map(({ reason, detail }) => [reason, detail]),
         [
           ["invalid", "Reopen the note to change it."],
-          ["invalid", "Reopen the note to change it."],
+          ["invalid", "This note joined another."],
           ["invalid", "The note is empty."],
           ["invalid", "The note is too long."],
           ["invalid", "The note has no label yet."],

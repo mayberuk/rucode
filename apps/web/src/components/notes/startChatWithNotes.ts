@@ -39,18 +39,26 @@ export async function startChatWithNotes(
   projects: ReadonlyArray<Project>,
   defaultProject: ScopedProjectRef | null,
   openDraft: NewThreadHandler,
+  connected: ReadonlyArray<EnvironmentId>,
 ) {
   const live = projects.filter((project) => project.archivedAt == null);
   const chips = notes.map((note) => noteChip(note, live)).filter((chip) => chip !== null);
   if (!chips.length) return { status: "unavailable" } as const;
   const repository = notes[0]?.row.repository?.toLowerCase();
-  const shared =
+  const matches =
     repository && notes.every(({ row }) => row.repository?.toLowerCase() === repository)
-      ? live.find(
-          ({ repositoryIdentity: repo }) =>
-            repo?.owner && repo.name && `${repo.owner}/${repo.name}`.toLowerCase() === repository,
-        )
-      : undefined;
+      ? live.filter(({ environmentId, repositoryIdentity: repo }) => {
+          if (!repo || !connected.includes(environmentId)) return false;
+          const path =
+            repo.displayName ??
+            (repo.owner && repo.name ? repo.owner + "/" + repo.name : undefined);
+          return path?.toLowerCase() === repository;
+        })
+      : [];
+  const shared =
+    matches.find(({ environmentId }) =>
+      chips.some((chip) => chip.environmentId === environmentId),
+    ) ?? matches[0];
   const destination = shared ? scopeProjectRef(shared.environmentId, shared.id) : defaultProject;
   if (!destination) return { status: "unavailable" } as const;
   const draft = await openDraft(destination);
