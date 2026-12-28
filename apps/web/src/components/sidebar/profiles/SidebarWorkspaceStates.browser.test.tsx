@@ -1270,7 +1270,15 @@ it.each([
   const useAnother = page.getByRole("menuitem", { name: "Use another chat" });
   await expect.element(useAnother).toBeVisible();
   if (on) await expect.element(switchOff).toBeVisible();
-  else await expect.element(switchOff).not.toBeInTheDocument();
+  // The chat's own actions, such as archiving or deleting it, would break Chief from here.
+  expect(
+    page
+      .getByRole("menuitem")
+      .elements()
+      .map((entry) => entry.textContent),
+  ).toEqual(
+    on ? ["Use another chat", "Switch off Chief", "Copy link"] : ["Use another chat", "Copy link"],
+  );
   await useAnother.click();
 
   const chooser = page.getByRole("dialog", { name: "Use another chat" });

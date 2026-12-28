@@ -622,7 +622,12 @@ export function useThreadActionMenu(input: {
     return { items, run };
   };
 
-  const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
+  /** `only` cuts the menu down where the chat's other actions would not belong. */
+  const openMenu = (
+    position: { x: number; y: number },
+    source?: ContextMenuSource,
+    only?: ReadonlyArray<ThreadActionMenuId>,
+  ) => {
     void (async () => {
       const api = readLocalApi();
       if (!api || threadRef === null) return;
@@ -635,7 +640,12 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      const clicked = await settlePromise(() => api.contextMenu.show(menu.items, position, source));
+      const items = only
+        ? menu.items
+            .filter((item) => only.includes(item.id))
+            .map((item) => ({ ...item, separatorBefore: false }))
+        : menu.items;
+      const clicked = await settlePromise(() => api.contextMenu.show(items, position, source));
       if (clicked._tag === "Failure" || clicked.value === null) return;
       await menu.run(clicked.value);
     })();

@@ -76,7 +76,9 @@ export function ChiefSidebarRow() {
     <ChiefRow
       line={line()}
       active={active}
-      onMenu={openMenu}
+      onMenu={(position, source) =>
+        openMenu(position, source, ["change-chief", "switch-off-chief", "copy-thread"])
+      }
       onOpen={() => {
         if (isMobile) setOpenMobile(false);
         void navigate({ to: "/chief" });
