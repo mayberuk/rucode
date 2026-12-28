@@ -922,7 +922,8 @@ const make = Effect.gen(function* () {
     return yield* change(key, (note) => {
       const place = placeOf(note);
       // A second try after a lost answer finds its own work done.
-      if (Equal.equals(place, made.before)) return null;
+      const markIsBack = made.repeatOf === null || Equal.equals(note.repeatOf, made.repeatOf);
+      if (markIsBack && Equal.equals(place, made.before)) return null;
       return Equal.equals(place, made.after) && lastChangeOf(note) === made.changedAt
         ? { ...made.before, ...(made.repeatOf === null ? {} : { repeatOf: made.repeatOf }) }
         : invalid("This note has changed since, so it was left as it is.");

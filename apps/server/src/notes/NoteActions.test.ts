@@ -1141,7 +1141,10 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
-    it.effect("undoes a move to Someday though a repeat check ended meanwhile", () =>
+    it.effect.each([
+      { check: "is still running", state: "checking" },
+      { check: "ended meanwhile", state: "unclear" },
+    ] as const)("undoes a move to Someday while a repeat check $check", ({ state }) =>
       Effect.gen(function* () {
         const app = yield* setup();
         const { key } = yield* app.add("Fix the widget");
@@ -1149,9 +1152,20 @@ it.layer(layer)("NoteActions", (it) => {
         const undo = undoOf(
           yield* app.actions.setComesBack({ key, comesBack: null, someday: true }),
         );
-        const repeatOf = { key: "fixed", state: "unclear" } as const;
+        const repeatOf = { key: "fixed", state };
         yield* app.notes.update(key, () => ({ repeatOf }));
         expect(yield* app.actions.undo(undo)).toMatchObject({ someday: false, repeatOf });
+      }),
+    );
+
+    it.effect("does not call it undone when an agent's reopening lost the repeat mark", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.notes.update(key, () => ({ repeatOf: { key: "fixed", state: "held-twice" } }));
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "closed" }));
+        yield* app.actions.setStatus({ key, status: "open" });
+        expect((yield* Effect.flip(app.actions.undo(undo))).reason).toBe("invalid");
       }),
     );
 
