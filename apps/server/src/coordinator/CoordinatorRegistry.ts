@@ -108,7 +108,15 @@ export type RegistryChange =
       readonly autoCompactThreshold?: number;
       readonly maxTokens?: number | null;
     }
-  | { readonly kind: "coordinator-run-stopped"; readonly threadId: ThreadId; readonly runId: RunId }
+  | {
+      /**
+       * Stopped is a run cut short, ended is one that completed, and fresh is one running with a
+       * fresh context. Each repeats when the run is updated again.
+       */
+      readonly kind: "coordinator-run-stopped" | "coordinator-run-ended" | "coordinator-run-fresh";
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+    }
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
 

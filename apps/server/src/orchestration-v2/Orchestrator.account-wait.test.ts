@@ -173,6 +173,26 @@ it.effect.each(["emptyPool", "pinnedLimit"] as const)(
     }).pipe(provide),
 );
 
+it.effect("an idle-only message is refused, not queued, while the account waits", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projection, decide } = yield* setup;
+    const idleOnly = (message: typeof send | typeof later) =>
+      orchestrator
+        .dispatch({ ...message, freshContext: true })
+        .pipe(Effect.provideService(Orchestrator.OnlyIfIdleSince, wait.until));
+    const refused = yield* idleOnly(send).pipe(Effect.flip);
+    assert.strictEqual(refused._tag, "OrchestratorThreadRunActiveError");
+    assert.deepEqual((yield* projection).runs, []);
+
+    decide({ _tag: "stay" });
+    yield* idleOnly(later);
+    assert.deepEqual(
+      (yield* projection).runs.map((run) => [run.userMessageId, run.status]),
+      [[later.messageId, "starting"]],
+    );
+  }).pipe(provide),
+);
+
 it.effect(
   "a direct wait keeps the edited prompt ahead of later messages and starts only once",
   () =>

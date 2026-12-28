@@ -64,6 +64,7 @@ import {
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -2279,14 +2280,20 @@ export const inputsLayer = Layer.effect(
       threadState: Effect.fn("CoordinatorInputs.threadState")(
         function* (threadId: ThreadId) {
           const shell = yield* projections.getThreadShell(threadId);
-          return shell === null
-            ? null
-            : {
-                turnRunning: shell.activeRunId !== null,
-                backgroundTasks: backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []),
-                commandRunning: (shell.pendingBackgroundTasks?.length ?? 0) > 0,
-                settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
-              };
+          if (shell === null) return null;
+          // The shell shows the highest-numbered run, which may be queued or have ended before a held one.
+          const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+            runStatuses: [],
+            includeLatestExecutedRun: true,
+          });
+          const endedAt = latestExecutedRun(runs)?.completedAt;
+          return {
+            turnRunning: shell.activeRunId !== null,
+            backgroundTasks: backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []),
+            commandRunning: (shell.pendingBackgroundTasks?.length ?? 0) > 0,
+            lastRunEndedAt: endedAt == null ? null : DateTime.formatIso(endedAt),
+            settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
+          };
         },
         Effect.orElseSucceed(() => null),
       ),
