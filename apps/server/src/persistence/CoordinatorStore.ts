@@ -155,6 +155,7 @@ const recordBodySchemas = {
   "chief-delivery": Schema.Struct({
     text: Schema.String,
     coordinator: Schema.optionalKey(Schema.String),
+    chiefSent: Schema.optionalKey(Schema.Boolean),
     reminder: Schema.optionalKey(ChiefComingUp),
     ready: Schema.optionalKey(
       Schema.Struct({ threadId: ThreadId, reportedAt: IsoDateTime, works: Schema.Boolean }),

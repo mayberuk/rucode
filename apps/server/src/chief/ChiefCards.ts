@@ -138,56 +138,65 @@ const make = Effect.gen(function* () {
         ? yield* activeChief
         : Option.getOrNull(yield* store.getSetting(target).pipe(Effect.mapError(failure)));
     if (!wake || !thread) return yield* notAvailable();
-    yield* wake.deliver({ threadId: thread, messageId: MessageId.make(key), text }).pipe(
-      Effect.tapError((error) => Effect.logWarning("Chief message failed", { reason: error._tag })),
-      Effect.mapError(
-        () => new ChiefError({ reason: "delivery-failed", detail: "Could not send the message." }),
-      ),
-    );
+    yield* wake
+      .deliver({ threadId: thread, messageId: MessageId.make(key), text, retryRejected: true })
+      .pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Chief message failed", { reason: error._tag }),
+        ),
+        Effect.mapError(
+          () =>
+            new ChiefError({ reason: "delivery-failed", detail: "Could not send the message." }),
+        ),
+      );
   });
   const currentReady = Effect.fn("ChiefCards.currentReady")(function* (id: ThreadId) {
     return (yield* ready.list).find((item) => item.threadId === id && item.agedOutAt === null);
   });
   const readyFailure = () =>
     new ChiefError({ reason: "ready-failed", detail: "Could not update the work to try." });
-  const deliver = Effect.fn("ChiefCards.deliver")(function* (id: string, body: Delivery) {
-    if (body.ready?.works) {
-      const current = yield* currentReady(body.ready.threadId);
-      if (current?.reportedAt === body.ready.reportedAt && current.doneAt === null)
-        yield* ready.markDone(current.threadId).pipe(Effect.mapError(readyFailure));
-    }
-    if (body.reminder) yield* records.comingUp.put(body.reminder);
-    if (body.coordinator)
-      yield* send("coordinatorThreadId", body.coordinator, `chief-message:${id}`);
-    yield* send("chiefThreadId", body.text, `chief-answer:${id}`);
-    if (body.ready) {
-      const at = yield* now;
-      yield* store
-        .putRecord({
-          kind: "chief-delivery",
-          id,
-          status: "sent",
-          threadId: body.ready.threadId,
-          createdAt: at,
-          updatedAt: at,
-          body,
-        })
-        .pipe(Effect.mapError(failure));
-    } else yield* store.removeRecord("chief-delivery", id).pipe(Effect.mapError(failure));
-  });
-  const enqueue = Effect.fn("ChiefCards.enqueue")(function* (id: string, body: Delivery) {
+  const putDelivery = Effect.fn("ChiefCards.putDelivery")(function* (
+    id: string,
+    body: Delivery,
+    status: "pending" | "latest" = "pending",
+  ) {
     const at = yield* now;
     yield* store
       .putRecord({
         kind: "chief-delivery",
         id,
-        status: "pending",
+        status,
         threadId: body.ready?.threadId ?? null,
         createdAt: at,
         updatedAt: at,
         body,
       })
       .pipe(Effect.mapError(failure));
+  });
+  const deliver = Effect.fn("ChiefCards.deliver")(function* (id: string, body: Delivery) {
+    if (body.ready?.works) {
+      const current = yield* currentReady(body.ready.threadId);
+      if (current?.reportedAt === body.ready.reportedAt && current.doneAt === null)
+        yield* ready.markDone(current.threadId).pipe(Effect.mapError(readyFailure));
+      // A retry after Undo must only deliver the message.
+      yield* putDelivery(id, { text: body.text });
+    }
+    if (body.reminder) yield* records.comingUp.put(body.reminder);
+    const coordinator = body.coordinator
+      ? yield* Effect.result(send("coordinatorThreadId", body.coordinator, `chief-message:${id}`))
+      : undefined;
+    const result = body.chiefSent
+      ? undefined
+      : yield* Effect.result(send("chiefThreadId", body.text, `chief-answer:${id}`));
+    if (coordinator?._tag === "Failure") {
+      if (result?._tag === "Success") yield* putDelivery(id, { ...body, chiefSent: true });
+      return yield* coordinator.failure;
+    }
+    if (result?._tag === "Failure") {
+      if (coordinator) yield* putDelivery(id, { text: body.text });
+      return yield* result.failure;
+    }
+    yield* store.removeRecord("chief-delivery", id).pipe(Effect.mapError(failure));
   });
   const save = Effect.fn("ChiefCards.save")(function* (card: Stored, delivery?: Delivery) {
     const id = yield* random.uuidV4();
@@ -203,7 +212,7 @@ const make = Effect.gen(function* () {
             updatedAt: yield* now,
             body: card,
           });
-          if (delivery) yield* enqueue(id, delivery);
+          if (delivery) yield* putDelivery(id, delivery);
         }),
       )
       .pipe(Effect.mapError(failure));
@@ -506,9 +515,11 @@ const make = Effect.gen(function* () {
       if (!card.answer || card.draft || (card.status !== "answered" && card.status !== "acted"))
         return yield* invalid("There is no answer to change.");
       yield* checkRoom(card);
+      const checked = yield* refresh({ ...card, status: "open" }, "confirm");
+      if (checked.status === "overtaken") return toCard(checked);
       return yield* save(
         {
-          ...card,
+          ...checked,
           status: "open",
           answer: null,
           otherwise: null,
@@ -600,17 +611,23 @@ const make = Effect.gen(function* () {
     }: Input<"answerReady">) {
       const entry = yield* currentReady(threadId);
       if (!entry) return yield* readyFailure();
-      const id = `ready:${threadId}:${entry.reportedAt}`;
-      if (
-        entry.doneAt !== null ||
-        Option.isSome(yield* store.getRecord("chief-delivery", id).pipe(Effect.mapError(failure)))
-      )
-        return;
+      if (entry.doneAt !== null) return;
+      const report = `ready:${threadId}:${entry.reportedAt}`;
       const body = {
         ready: { threadId, reportedAt: entry.reportedAt, works },
         text: `${entry.what ?? threadId} (${threadId})\n${works ? "It works" : "It doesn't work"}${text ? "\n" + text : ""}`,
       };
-      yield* enqueue(id, body);
+      const previous = Option.getOrNull(
+        yield* store.getRecord("chief-delivery", report).pipe(Effect.mapError(failure)),
+      );
+      if (!works && previous?.body.ready?.works === false && previous.body.text === body.text)
+        return;
+      const id = yield* random.uuidV4();
+      yield* store
+        .inTransaction(
+          putDelivery(report, body, "latest").pipe(Effect.andThen(putDelivery(id, body))),
+        )
+        .pipe(Effect.mapError(failure));
       yield* Queue.offer(reschedule, undefined);
       yield* deliver(id, body);
     }, exclusive),

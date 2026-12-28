@@ -6,7 +6,9 @@ import {
   stubEnvironment,
   decodeAnswer,
 } from "../coordinator/CoordinatorGrant.testkit.ts";
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
+import type { CoordinatorLive } from "../coordinator/CoordinatorLive.ts";
+import type { PeerLinks } from "../peer/PeerLinks.ts";
 import {
   EnvironmentId,
   ThreadId,
@@ -27,6 +29,11 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as WorkState from "./WorkState.ts";
 import * as Services from "./services.ts";
+
+it("provides both peer services to Chief in the live coordinator layer", () => {
+  type Peers = PeerLinks | PeerMcpClient.PeerMcpClient;
+  expectTypeOf<Extract<Layer.Success<typeof CoordinatorLive>, Peers>>().toEqualTypeOf<Peers>();
+});
 
 const here = OWN_ENVIRONMENT;
 const there = EnvironmentId.make("there");

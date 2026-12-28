@@ -6,13 +6,18 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ChiefService from "./ChiefService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
+  type MessageId,
+  type OrchestrationV2ThreadShell,
   ThreadId,
   type ChiefAskParameters,
   type ChiefWorkRef,
@@ -141,6 +146,96 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("tells Chief while the coordinator is missing and retries only the missing message", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* store.putSetting("coordinatorThreadId", null, at);
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id } = yield* cards.draft({
+        from: "Build",
+        workspaceId: null,
+        short: "Ship",
+        draft: { to: "Ops", text: "Ship today" },
+        refs: [],
+      });
+      yield* Effect.result(cards.sendDraft({ cardId: id }));
+      expect(f.messages).toHaveLength(1);
+      expect(f.messages[0]?.text).toContain("Ship today");
+      expect(f.sent).toEqual([]);
+    }).pipe(Effect.provide(f.build()));
+    yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
+    yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
+    expect(f.messages).toHaveLength(1);
+    expect(f.sent).toEqual(["To Ops\nShip today"]);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect(
+  "retries a rejected command with the same message and never repeats an accepted one",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const refused = CommandId.make("coordinator-wake:chief-answer:pending");
+      const sent: MessageId[] = [];
+      const commands: CommandId[] = [];
+      const live = ChiefCards.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(Services.WorkState, {
+              read: () => Effect.succeed([]),
+              changes: Stream.never,
+            }),
+            Layer.succeed(Services.ChiefDirectory, {
+              here: Effect.succeed({
+                thread: { id: ThreadId.make("current") } as OrchestrationV2ThreadShell,
+                profile: null,
+              }),
+              find: Effect.succeed({ place: "here" as const }),
+            }),
+            WakeScheduler.deliveryLayer.pipe(
+              Layer.provide(
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- replay a refused dispatch without starting a provider.
+                Layer.mock(Threads.ThreadManagementService)({
+                  dispatch: (command) =>
+                    Effect.gen(function* () {
+                      if (command.type !== "message.dispatch")
+                        return yield* Effect.die("unexpected command");
+                      commands.push(command.commandId);
+                      if (command.commandId === refused)
+                        return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                          commandId: refused,
+                          commandType: command.type,
+                          detail: "archived",
+                        });
+                      if (commands.indexOf(command.commandId) === commands.length - 1)
+                        sent.push(command.messageId);
+                      return { sequence: 1, storedEvents: [] };
+                    }),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (let i = 0; i < 2; i++) {
+        yield* store.putRecord({
+          kind: "chief-delivery",
+          id: "pending",
+          status: "pending",
+          threadId: null,
+          createdAt: at,
+          updatedAt: at,
+          body: { text: "Answer" },
+        });
+        yield* Services.ChiefCards.pipe(Effect.provide(live));
+        expect(sent).toEqual(["chief-answer:pending"]);
+        expect(Option.isNone(yield* store.getRecord("chief-delivery", "pending"))).toBe(true);
+      }
+    }).pipe(Effect.provide(database)),
+);
+
 it.effect("keeps the first device's answer and delivers its reminder and message once", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -173,11 +268,17 @@ it.effect("keeps the first device's answer and delivers its reminder and message
       expect(yield* (yield* Services.ChiefRecords).comingUp.list).toMatchObject([
         { at, title: "Check release", cardId: id },
       ]);
+      f.state.fingerprint = "after release";
       const reopened = yield* cards.changeAnswer({ cardId: id });
       expect(reopened).toMatchObject({ status: "open", answer: null });
       expect(f.messages[1]?.text).toContain("yes");
-      yield* cards.answer({ cardId: id, answer: { ...yes, optionKey: "no" } });
+      const changed = yield* cards.answer({ cardId: id, answer: { ...yes, optionKey: "no" } });
+      expect(changed).toMatchObject({ status: "answered", answer: { optionKey: "no" } });
       expect(new Set(f.messages.map((m) => m.key)).size).toBe(3);
+      f.state.ended = "merged";
+      expect((yield* cards.changeAnswer({ cardId: id })).status).toBe("overtaken");
+      expect(yield* cards.open).toEqual([]);
+      expect(f.messages).toHaveLength(3);
     }).pipe(Effect.provide(f.build()));
   }).pipe(Effect.provide(database)),
 );
@@ -304,6 +405,25 @@ it.effect("records It works once and sends an approved draft once through the co
       expect(f.messages).toHaveLength(1);
       expect(f.messages[0]?.text).toContain("It works");
       expect(f.messages[0]?.text).toContain("Looks good");
+      yield* ready.undoDone(f.threadId);
+      yield* cards.answerReady(input);
+      expect((yield* ready.list)[0]?.doneAt).not.toBeNull();
+      yield* ready.undoDone(f.threadId);
+      const problem = { ...input, works: false, text: "Crashes" };
+      yield* cards.answerReady(problem);
+      yield* cards.answerReady(problem);
+      yield* cards.answerReady({ ...problem, text: "Crashes on startup" });
+      expect((yield* ready.list)[0]?.doneAt).toBeNull();
+      yield* cards.answerReady(input);
+      expect((yield* ready.list)[0]?.doneAt).not.toBeNull();
+      expect(f.messages.map(({ text }) => text.split("\n").at(-1))).toEqual([
+        "Looks good",
+        "Looks good",
+        "Crashes",
+        "Crashes on startup",
+        "Looks good",
+      ]);
+      expect(new Set(f.messages.map(({ key }) => key)).size).toBe(5);
       const { id: cardId } = yield* cards.draft({
         from: "Build",
         workspaceId: null,

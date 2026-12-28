@@ -55,6 +55,7 @@ export class WakeDelivery extends Context.Service<
       readonly threadId: ThreadId;
       readonly messageId: MessageId;
       readonly text: string;
+      readonly retryRejected?: boolean;
     }) => Effect.Effect<void, WakeDeliveryError>;
   }
 >()("t3/coordinator/WakeScheduler/WakeDelivery") {}
@@ -64,20 +65,41 @@ export const deliveryLayer = Layer.effect(
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
     return WakeDelivery.of({
-      deliver: Effect.fn("WakeDelivery.deliver")(function* ({ threadId, messageId, text }) {
-        yield* threads
-          .dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`coordinator-wake:${messageId}`),
-            threadId,
-            messageId,
-            text,
-            attachments: [],
-            dispatchMode: { type: "queue_after_active" },
-            createdBy: "agent",
-            creationSource: "server",
-          })
-          .pipe(Effect.mapError((error) => new WakeDeliveryError({ detail: error.message })));
+      deliver: Effect.fn("WakeDelivery.deliver")(function* ({
+        threadId,
+        messageId,
+        text,
+        retryRejected,
+      }) {
+        const key = `coordinator-wake:${messageId}`;
+        // Reuse every uncertain attempt across restarts. Only a rejected receipt permits a new id.
+        for (let attempt = 0; ; attempt++) {
+          const commandId = CommandId.make(attempt === 0 ? key : `${key}:retry:${attempt}`);
+          const result = yield* Effect.result(
+            threads.dispatch({
+              type: "message.dispatch",
+              commandId,
+              threadId,
+              messageId,
+              text,
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "server",
+            }),
+          );
+          if (result._tag === "Success") return;
+          const error = result.failure;
+          if (retryRejected && error._tag === "OrchestratorCommandPreviouslyRejectedError")
+            continue;
+          if (
+            retryRejected &&
+            error._tag === "OrchestratorCommandIdConflictError" &&
+            (yield* threads.hasAcceptedReceipt(commandId))
+          )
+            return;
+          return yield* new WakeDeliveryError({ detail: error.message });
+        }
       }),
     });
   }),

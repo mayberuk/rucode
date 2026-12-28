@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  ProviderThreadId,
   RunId,
   ThreadId,
   type OrchestrationV2DomainEvent,
@@ -20,6 +21,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   makeRun,
+  makeMessage,
+  messageUpdatedEvent,
+  makeProviderThread,
+  providerThreadUpdatedEvent,
   makeThread,
   runEvent,
   threadCreatedEvent,
@@ -205,6 +210,70 @@ it.effect("stores each chat under the message Chief was answering when it called
       expect(yield* store.getRecord("chief-handed-on", next.userMessageId)).toEqual(Option.none());
     }).pipe(Effect.provide(live)),
   ),
+);
+
+it.effect(
+  "waits for background work and attributes the final automatic turn to the original launch",
+  () =>
+    withFixture(({ live, events }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(now.epochMilliseconds);
+        const sink = yield* EventSink.EventSinkV2;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const providerThreadId = ProviderThreadId.make("worker");
+        const target = makeThread(targetId, now, {
+          createdBy: "agent",
+          launchedFrom: { threadId: chiefId },
+          activeProviderThreadId: providerThreadId,
+        });
+        const provider = makeProviderThread(targetId, providerThreadId, now);
+        const first = makeRun(targetId, RunId.make("launch"), now, { providerThreadId });
+        const end = DateTime.addDuration(now, "2 minutes");
+        const last = makeRun(targetId, RunId.make("follow"), end, { ordinal: 2, providerThreadId });
+        const complete = (turn: typeof first) => runEvent(turn.id, "run.updated", turn);
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("target", target),
+            runEvent("start", "run.created", first),
+            providerThreadUpdatedEvent("working", {
+              ...provider,
+              pendingBackgroundTasks: [
+                { taskId: "build", kind: "command", awaited: true, runId: first.id },
+              ],
+            }),
+          ],
+        });
+        const rows = store.listRecords({ kind: "chief-finished", limit: 100 });
+        yield* Queue.offer(events, complete(first));
+        yield* TestClock.adjust("1 minute");
+        expect(yield* rows).toEqual([]);
+        yield* sink.write({
+          events: [
+            providerThreadUpdatedEvent("settled", { ...provider, pendingBackgroundTasks: [] }),
+            runEvent("wake", "run.created", last),
+            messageUpdatedEvent(
+              "notification",
+              makeMessage(targetId, last.userMessageId, end, {
+                runId: last.id,
+                role: "user",
+                createdBy: "agent",
+                creationSource: "server",
+                notification: {
+                  source: { kind: "background_task" },
+                  outcome: "updated",
+                  summary: "Built",
+                },
+              }),
+            ),
+          ],
+        });
+        yield* Queue.offerAll(events, [complete(last), complete(last)]);
+        yield* TestClock.adjust("1 minute");
+        expect((yield* rows).map(({ body }) => body)).toEqual([
+          expect.objectContaining({ threadId: targetId, at: DateTime.formatIso(end) }),
+        ]);
+      }).pipe(Effect.provide(live)),
+    ),
 );
 
 it.effect(

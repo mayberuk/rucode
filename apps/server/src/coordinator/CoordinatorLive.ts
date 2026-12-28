@@ -28,7 +28,7 @@ import {
 } from "./WakeScheduler.ts";
 
 const peerClient = PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer));
-const directory = directoryLayer.pipe(Layer.provide(peerClient));
+const directory = directoryLayer.pipe(Layer.provideMerge(peerClient));
 
 const readings = CoordinatorService.readsLayer.pipe(
   Layer.provideMerge(CoordinatorService.inputsLayer),

@@ -5,6 +5,8 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -215,17 +217,44 @@ const make = Effect.gen(function* () {
     const launcher = thread.launchedFrom;
     const launchedHere =
       launcher?.environmentId === undefined || launcher.environmentId === environmentId;
-    const messages = yield* threads.getMessagesById(run.threadId, [run.userMessageId]);
-    const prompt = messages.get(run.userMessageId);
+    let origin = run;
+    const readPrompt = (turn: OrchestrationV2Run) =>
+      threads
+        .getMessagesById(turn.threadId, [turn.userMessageId])
+        .pipe(Effect.map((messages) => messages.get(turn.userMessageId)));
+    let prompt = yield* readPrompt(origin);
+    const source = () =>
+      origin.restartContinuationOfRunId ??
+      prompt?.delegatedCompletion?.parentRunId ??
+      prompt?.notification?.sourceRunId;
+    if (source() || prompt?.notification) {
+      const { runs } = yield* threads.getThreadRecords(run.threadId, ["runs"]);
+      const earlier = runs
+        .filter((turn) => turn.ordinal < run.ordinal && turn.startedAt !== null)
+        .toSorted((a, b) => b.ordinal - a.ordinal);
+      while (source() || prompt?.notification) {
+        const parent = source();
+        const previous = earlier.find(
+          (turn) => turn.ordinal < origin.ordinal && (!parent || turn.id === parent),
+        );
+        if (!previous) return;
+        origin = previous;
+        prompt = yield* readPrompt(origin);
+      }
+    }
     const handedOnByRole = prompt?.createdBy === "agent" && startedByRole(prompt.senderThreadId);
     const launchedByRole =
-      run.ordinal === 1 &&
+      origin.ordinal === 1 &&
       thread.createdBy === "agent" &&
       ((launchedHere && startedByRole(launcher?.threadId)) ||
         coordinatorRuns.current?.(thread) === true);
     if (!handedOnByRole && !launchedByRole) return;
+    const shell = yield* threads.getThreadShell(run.threadId);
+    if (backgroundWorkHoldsCompletion(shell?.pendingBackgroundTasks ?? [])) return;
+    const { subagents } = yield* threads.getThreadRecords(run.threadId, ["subagents"]);
+    if (subagents.some(subagentHoldsCompletion)) return;
     yield* finished({
-      id: run.id,
+      id: origin.id,
       at: DateTime.formatIso(run.completedAt),
       title: thread.title.slice(0, 120),
       environmentId,
