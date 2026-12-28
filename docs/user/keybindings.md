@@ -118,6 +118,7 @@ A modifier waits until it can’t be part of a combination:
 
 - It starts recording when you release it, or once you hold it for 0.3 seconds (one second in comment editors). Wait a moment before you speak.
 - Quick combinations such as right Option+E, Cmd+Tab, and Cmd+click work as usual. If you hold the modifier past 0.3 seconds first, recording starts, and another key or a click within the first second discards it.
+- After a failed transcription, RuCode keeps the recording. Press and release the modifier to send it again; holding it doesn’t record.
 - A right-side modifier or a function key is easier to press by itself than left Cmd or Shift.
 
 ## Reserved and platform shortcuts

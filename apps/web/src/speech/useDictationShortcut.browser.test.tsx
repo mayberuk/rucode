@@ -343,6 +343,27 @@ it.each([
   expect(started).toEqual(Object.fromEntries(usable.map((name) => [name, [name]])));
 });
 
+it("cancels a hold to talk on Escape and keeps the key from anything else", async () => {
+  const speech = actions(true, "auto");
+  const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
+  speech.bindRecording = () => bound;
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const unregister = registerCommands({}, { capture: true });
+  using _commands = { [Symbol.dispose]: unregister };
+  await using _screen = await render(
+    <Probe keybindings={[rightOption]} speech={speech} editsWhileDictating />,
+  );
+  using _clock = fakeClock();
+  optionDown();
+  vi.advanceTimersByTime(500);
+  expect(speech.start).toHaveBeenCalledOnce();
+  expect(document.body.dispatchEvent(escape())).toBe(false);
+  optionUp();
+  await Promise.resolve();
+  expect(bound.cancel).toHaveBeenCalledOnce();
+  expect(bound.stop).not.toHaveBeenCalled();
+});
+
 it("keeps recording when Ctrl was held to zoom", async () => {
   const speech = recording();
   await using _screen = await render(

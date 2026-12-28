@@ -414,6 +414,7 @@ describe("VoiceInputController", () => {
     expect(generic.controller.currentState.error).toContain("Could not start voice recording");
     expect(generic.controller.currentState.errorCode).toBe("start-failed");
     expect(generic.controller.currentState.errorAction).toBe("retry");
+    expect(generic.controller.currentState.keepsRecording).toBeUndefined();
   });
 
   it("records without a duration limit and commits one final transcript", async () => {
