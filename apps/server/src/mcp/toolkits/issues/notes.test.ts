@@ -183,21 +183,61 @@ const message = (
   role: "user" | "assistant",
   createdBy: "user" | "agent",
   second: number,
+  text: string,
 ) => ({
   id: MessageId.make(id),
   role,
   createdBy,
-  text: id,
+  text,
   attachments: [],
   createdAt: DateTime.makeUnsafe(Date.UTC(2026, 7, 1, 0, 0, second)),
 });
 
 // Mid-turn: the agent has spoken, and an automated message followed the user's newest one.
 const messages = [
-  message("user-newest", "user", "user", 2),
-  message("user-first", "user", "user", 1),
-  message("assistant-reply", "assistant", "agent", 3),
-  message("automated", "user", "agent", 4),
+  message("user-newest", "user", "user", 2, "Look at the menu"),
+  message(
+    "user-first",
+    "user",
+    "user",
+    1,
+    "Look at the menu. Note that the sidebar\nflickers, then goes blank.",
+  ),
+  message("assistant-reply", "assistant", "agent", 3, "The dock overlaps"),
+  message("automated", "user", "agent", 4, "The dock overlaps"),
+  {
+    ...message("guest", "user", "user", 0, "Make the header blue"),
+    context: { records: [], guest: { name: "Sam" } },
+  },
+  {
+    ...message("server-written", "user", "user", 0, "Work on this note: calm the sidebar"),
+    creationSource: "server",
+    runId: "run",
+  },
+  {
+    ...message("scheduled", "user", "user", 0, "Check the nightly report"),
+    scheduledTaskId: "nightly",
+    runId: "run",
+  },
+  {
+    ...message("imported", "user", "user", 0, "Rename the export button"),
+    creationSource: "server",
+    runId: null,
+  },
+  message("async-answer:theme", "user", "user", 0, "Keep dark mode?\nOnly in the editor"),
+];
+
+const turnItems = [
+  {
+    type: "user_input_request",
+    questions: [],
+    questionAnswer: {
+      requestId: "theme",
+      questionTextById: { theme: "Keep dark mode?" },
+      answers: { theme: "Only in the editor" },
+      attachmentsByQuestionId: {},
+    },
+  },
 ];
 
 const getThreadRecords = ((
@@ -211,6 +251,7 @@ const getThreadRecords = ((
         messages: collections.includes("messages")
           ? messages.filter((entry) => options?.messageRoles?.includes(entry.role) ?? true)
           : [],
+        turnItems: collections.includes("turnItems") ? turnItems : [],
       })
     : Effect.die(`read the records of ${id}`)) as never;
 
@@ -726,29 +767,40 @@ describe("note tools", () => {
   };
   const saidWords = "note that the sidebar flickers,\nthen goes  blank";
 
-  it.effect("saves the user's words unchanged, linked to their newest message", () =>
+  it.effect.each([
+    { said: saidWords, by: "user", messageId: "user-first" },
+    { said: "\u201clook at  the menu\u201d", by: "user", messageId: "user-newest" },
+    { said: "The dock overlaps", by: "agent", messageId: "user-newest" },
+    { said: "Make the header blue", by: "agent", messageId: "user-newest" },
+    { said: "calm the sidebar", by: "agent", messageId: "user-newest" },
+    { said: "Check the nightly report", by: "agent", messageId: "user-newest" },
+    { said: "Keep dark mode?", by: "agent", messageId: "user-newest" },
+    { said: "Only in the editor", by: "user", messageId: "async-answer:theme" },
+    { said: "Rename the export button", by: "user", messageId: "imported" },
+    { said: "The user wants a calmer sidebar", by: "agent", messageId: "user-newest" },
+  ])("saves $said unchanged as said by the $by, linked to $messageId", ({ said, by, messageId }) =>
     scoped(
       Effect.gen(function* () {
         const harness = yield* makeHarness();
 
         const { key } = yield* harness.call("create_note", {
-          said: saidWords,
+          said,
           title: "Not stored",
           body: "Nor this",
           threadId: ThreadId.make("thread-other"),
         });
 
         const note = yield* harness.store.get(key);
-        expect(note.said).toBe(saidWords);
+        expect(note.said).toBe(said);
         expect(note.body).not.toContain("Nor this");
         expect(note.title).not.toBe("Not stored");
         expect(note.flag).toBe(false);
         expect(note.source).toEqual({
           threadId: THREAD_ID,
-          messageId: "user-newest",
+          messageId,
           threadTitle: "Thread",
           at: expect.any(String),
-          by: "user",
+          by,
         });
       }),
     ),
@@ -789,7 +841,11 @@ describe("note tools", () => {
         expect(created.projectId).toBe(PROJECT_ID);
         const note = yield* harness.store.get(created.key);
         expect(note.flag).toBe(true);
-        expect(note.source).toMatchObject({ threadId: THREAD_ID, messageId: "user-newest" });
+        expect(note.source).toMatchObject({
+          threadId: THREAD_ID,
+          messageId: "user-first",
+          by: "user",
+        });
       }),
     ),
   );

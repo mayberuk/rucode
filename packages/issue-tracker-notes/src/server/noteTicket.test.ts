@@ -81,6 +81,8 @@ describe("readNoteTicket", () => {
         "  built: { url: https://example.com }",
         "  closedAt: last week",
         "  joined: [a]",
+        "  chosen: title",
+        "  outdated: maybe",
       ],
     ],
   ])("reads %s as defaults", (_name, lines) => {
@@ -126,6 +128,8 @@ describe("readNoteTicket", () => {
         "  joined: parent",
         "  trustedReport: true",
         "  trustedClose: yes please",
+        "  chosen: [title, colour, said]",
+        "  outdated: true",
       ),
     ).toEqual({
       said: "my words",
@@ -158,6 +162,8 @@ describe("readNoteTicket", () => {
       closedAt: CLOSED,
       joined: "parent",
       trustedReport: true,
+      chosen: ["title", "said"],
+      outdated: true,
     });
   });
 });
@@ -419,7 +425,7 @@ describe("noteChanges", () => {
     expect(readNoteTicket(parse(undone)).history).toEqual([{ at: CREATED, event: "opened" }]);
   });
 
-  it("adds a repeat after the entries a person broke or commented, and replaces a shorter list", () => {
+  it("adds and removes repeats without touching the entries a person broke or commented", () => {
     const first = { key: "a", text: "one", source: null, at: CREATED };
     const second = {
       key: "b",
@@ -454,6 +460,8 @@ describe("noteChanges", () => {
       noteChanges(stored(grown), { also: [second] }, NOW),
     );
     expect(readNoteTicket(parse(shrunk)).also).toEqual([second]);
+    expect(shrunk).toContain("# from the train");
+    expect(shrunk).toContain("- half a thought");
   });
 });
 

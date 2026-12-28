@@ -918,6 +918,7 @@ type ThreadStatusInput = Pick<
       >
     | undefined;
   blockedOnThreadWait?: boolean | undefined;
+  messageHeld?: SidebarThreadSummary["messageHeld"] | undefined;
 };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
@@ -1228,7 +1229,8 @@ export function resolveSidebarFolderDot(
       status === "approval" ||
       status === "decision" ||
       status === "request" ||
-      status === "limited"
+      status === "limited" ||
+      status === "held"
     )
       return "attention";
     if (status === "failed") failed = true;
@@ -1411,7 +1413,9 @@ export function resolveThreadStatusPill(input: {
 
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
     const run = withoutCallCards(thread);
-    if (run !== null && hasUnseenRunFailure(run)) return resolveThreadStatusPill({ thread: run });
+    if (run !== null && hasUnseenRunFailure(run)) {
+      return resolveThreadStatusPill({ thread: { ...run, messageHeld: undefined } });
+    }
     return {
       label: waitsOnlyOnUserAction(thread) ? msg("Needs you") : msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",
@@ -1478,6 +1482,16 @@ export function resolveThreadStatusPill(input: {
   };
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
 
+  const backgroundWorkHolds = backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
+  if (thread.messageHeld && !backgroundWorkHolds) {
+    return {
+      label: msg("Message held"),
+      colorClass: "text-amber-600 dark:text-amber-300/90",
+      dotClass: "bg-amber-500 dark:bg-amber-300/90",
+      pulse: false,
+    };
+  }
+
   // A failed run goes to the inbox even while background work holds the thread.
   if (hasUnseenRunFailure(thread)) {
     return {
@@ -1488,7 +1502,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
+  if (backgroundWorkHolds) return waiting;
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&

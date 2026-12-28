@@ -5201,10 +5201,10 @@ it.effect(
 const noteRpcs = pickWsRpcs([WS_METHODS.notesList, WS_METHODS.notesAdd]);
 
 it.effect(
-  "listing notes asks for each missing Open write-up if the caller may write, and a note added over the socket is the user's",
+  "listing notes asks for a write-up of each note that is not Closed if the caller may write, and a note added over the socket is the user's",
   () =>
     Effect.gen(function* () {
-      const row = (key: string, status: "open" | "picked-up", filling: boolean) => ({
+      const row = (key: string, status: "open" | "picked-up" | "closed", filling: boolean) => ({
         key,
         title: key,
         status,
@@ -5226,6 +5226,7 @@ it.effect(
           row("waiting", "open", false),
           row("filling", "open", true),
           row("picked", "picked-up", false),
+          row("done", "closed", false),
           row("written", "open", false),
         ],
         nextCursor: null,
@@ -5286,7 +5287,7 @@ it.effect(
         ...listed,
         rows: [{ ...listed.rows[0]!, filling: true }, ...listed.rows.slice(1)],
       });
-      assert.deepEqual(asked, ["waiting", "written"]);
+      assert.deepEqual(asked, ["waiting", "picked", "written"]);
       yield* client[WS_METHODS.notesAdd]({ said: "a", flag: true }).pipe(Effect.flip);
       assert.deepEqual(added, [{ said: "a", flag: true, by: "user", trusted: true }]);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),

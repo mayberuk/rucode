@@ -89,6 +89,13 @@ export function isUnreadSteer(item: OrchestrationV2TurnItem) {
   );
 }
 
+/** No chat shows these in its queue, so none can explain why one is held, or send it. */
+export function isAutomaticMessage(
+  message: Pick<OrchestrationV2ConversationMessage, "notification" | "delegatedCompletion">,
+): boolean {
+  return message.notification !== undefined || message.delegatedCompletion !== undefined;
+}
+
 export function isBufferedProviderNotification(
   message: Pick<
     OrchestrationV2ConversationMessage,

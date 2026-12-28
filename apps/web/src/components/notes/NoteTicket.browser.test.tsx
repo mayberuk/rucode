@@ -169,6 +169,7 @@ describe("NoteTicket", () => {
     const positions = [
       "Open RuCode on the phone",
       "Open",
+      "Problem",
       "You said",
       "one more thing\nit should just open",
       "Deep study",
@@ -196,6 +197,8 @@ describe("NoteTicket", () => {
     );
     await expect.element(text("An agent said")).toBeVisible();
     await expect.element(text("The idea")).toBeVisible();
+    await expect.element(text("Idea")).toBeVisible();
+    await expect.element(button("Idea")).not.toBeInTheDocument();
     expect(text("You said").elements()).toHaveLength(0);
     expect(text("What happens").elements()).toHaveLength(0);
   });

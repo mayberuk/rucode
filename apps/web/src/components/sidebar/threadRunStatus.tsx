@@ -106,25 +106,31 @@ export function resolveThreadStatusPresentation(
                       icon: "failed" as const,
                       className: "text-warning-foreground",
                     }
-                  : input.status === "failed"
+                  : input.status === "held"
                     ? {
-                        label: gt({ context: "thread status" })`Failed`,
+                        label: gt`Message held`,
                         icon: "failed" as const,
-                        className: "text-error-foreground",
+                        className: "text-warning-foreground",
                       }
-                    : input.woke
+                    : input.status === "failed"
                       ? {
-                          label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                          icon: "woke" as const,
-                          className: "text-info-foreground",
+                          label: gt({ context: "thread status" })`Failed`,
+                          icon: "failed" as const,
+                          className: "text-error-foreground",
                         }
-                      : input.unread
+                      : input.woke
                         ? {
-                            label: gt({ context: "thread status" })`Done`,
-                            icon: "done" as const,
-                            className: "text-success-foreground",
+                            label: gt({ context: "thread status: woke from snooze" })`Woke`,
+                            icon: "woke" as const,
+                            className: "text-info-foreground",
                           }
-                        : null;
+                        : input.unread
+                          ? {
+                              label: gt({ context: "thread status" })`Done`,
+                              icon: "done" as const,
+                              className: "text-success-foreground",
+                            }
+                          : null;
 }
 
 export function useThreadRunStatus(input: {

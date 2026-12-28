@@ -174,6 +174,7 @@ describe("compact shell wire codec", () => {
       activityRunStartedAt: t1,
       latestRunStopRequested: true,
       blockedOnThreadWait: true,
+      messageHeld: true,
       pendingGuestMessageCount: 2,
       hasActionableProposedPlan: true,
       providerInstanceHistory: [codexInstance, claudeInstance],

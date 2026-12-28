@@ -258,6 +258,12 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListStatus, StatusLabel>> = {
     className: "text-foreground-muted",
     iconTintClassName: "accent-foreground-muted",
   },
+  held: {
+    label: msg("Message held"),
+    icon: "exclamationmark.circle.fill",
+    className: "text-warning-foreground",
+    iconTintClassName: "accent-warning-foreground",
+  },
   failed: {
     label: msg({ context: "thread status" })`Failed`,
     icon: "exclamationmark.circle.fill",

@@ -46,7 +46,7 @@ const STATUS_OF_CAUSE = {
   "start-failed": "open",
 } as const;
 
-/** The user's words have no field here, so no caller of `NotesStore.update` can reach them. */
+/** The user's words have no field here: only `NotesStore.edit` can replace them. */
 export const NotePatch = Schema.Struct({
   title: optional(NoteTitle),
   status: optional(Note.fields.status),
@@ -66,8 +66,12 @@ export const NotePatch = Schema.Struct({
   joined: optional(Note.fields.joined),
   repeatOf: optional(Note.fields.repeatOf),
   brokeAgain: optional(Note.fields.brokeAgain),
+  /** Counts only beside a change to Closed, which otherwise happens now. */
+  closedAt: optional(Note.fields.closedAt),
   /** Counts only beside a change to Closed or a new `built`, which otherwise take the mark away. */
   trustedClose: Note.fields.trustedClose,
+  chosen: Note.fields.chosen,
+  outdated: Note.fields.outdated,
   /** Why the status changes. Shapes the history and is not stored. */
   cause: optional(Schema.Literals(["broke-again", "stopped", "start-failed"])),
 }).check(
@@ -99,6 +103,8 @@ export interface NoteTicket extends Pick<
   | "closedAt"
   | "trustedReport"
   | "trustedClose"
+  | "chosen"
+  | "outdated"
 > {
   /** Null until a write has to keep words the file would otherwise lose. */
   readonly said: string | null;
@@ -146,12 +152,14 @@ const readRepeatOf = reader(Note.fields.repeatOf);
 const readBrokeAgain = reader(Note.fields.brokeAgain);
 const readRepeats = listReader(NoteRepeat);
 const readHistory = listReader(NoteHistoryEntry);
+const isChosen = Schema.is(Schema.Literals(["title", "kind", "said"]));
 
 export function readNoteTicket(doc: NoteDocument): NoteTicket {
   const raw = Predicate.isReadonlyObject(doc.ticket) ? doc.ticket : {};
   const source = readSource(raw["source"], null);
   const closedAt = readText(raw["closedAt"], null);
   const brokeAgain = readBrokeAgain(raw["brokeAgain"], null);
+  const chosen = Array.isArray(raw["chosen"]) ? raw["chosen"].filter(isChosen) : [];
   return {
     said: readText(raw["said"], null),
     saidAbove: readText(raw["saidAbove"], null),
@@ -175,6 +183,8 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
     brokeAgain: brokeAgain !== null && isStamp(brokeAgain.at) ? brokeAgain : null,
     ...(raw["trustedReport"] === true ? { trustedReport: true } : {}),
     ...(raw["trustedClose"] === true ? { trustedClose: true } : {}),
+    ...(chosen.length > 0 ? { chosen } : {}),
+    ...(raw["outdated"] === true ? { outdated: true } : {}),
   };
 }
 
@@ -207,24 +217,28 @@ export function noteHistory({ ticket, created, closedAt }: StoredNote): Note["hi
 }
 
 /**
- * The file's own history list without its last readable entry, or null when none reads. A list
+ * The file's own list without the entries `pick` chooses, or null when it chooses none. A list
  * rebuilt from what reads would drop the comments and unreadable entries a person typed.
  */
-function historyUndone({ source, body, ticket }: NoteDocument) {
-  const entries = Predicate.isReadonlyObject(ticket) ? ticket["history"] : null;
-  if (!Array.isArray(entries)) return null;
-  const last = entries.findLastIndex((entry) => readHistory([entry]).length > 0);
-  if (last === -1) return null;
+function listWithout(
+  { source, body, ticket }: NoteDocument,
+  name: "history" | "also",
+  pick: (entries: ReadonlyArray<unknown>) => ReadonlyArray<number>,
+) {
+  const entries = Predicate.isReadonlyObject(ticket) ? ticket[name] : null;
+  const picked = Array.isArray(entries) ? pick(entries) : [];
+  if (picked.length === 0) return null;
   const front = source.slice(0, source.length - body.length);
   const yaml = front.slice(front.indexOf("\n") + 1).replace(/---[ \t]*\r?\n?$/u, "");
-  const list = parseDocument(yaml).getIn(["ticket", "history"], true);
+  const list = parseDocument(yaml).getIn(["ticket", name], true);
   if (!isSeq(list)) return null;
-  const [removed] = list.items.splice(last, 1);
-  const comments = isNode(removed)
-    ? [removed.commentBefore, removed.comment].filter((comment) => comment != null)
-    : [];
-  if (comments.length > 0) {
-    const next = list.items[last];
+  for (const index of picked.toSorted((a, b) => b - a)) {
+    const [removed] = list.items.splice(index, 1);
+    const comments = isNode(removed)
+      ? [removed.commentBefore, removed.comment].filter((comment) => comment != null)
+      : [];
+    if (comments.length === 0) continue;
+    const next = list.items[index];
     const holder = isNode(next) ? next : list;
     const key = holder === list ? "comment" : "commentBefore";
     holder[key] = [...comments, holder[key]].filter((comment) => comment != null).join("\n");
@@ -232,12 +246,28 @@ function historyUndone({ source, body, ticket }: NoteDocument) {
   return list;
 }
 
+const historyUndone = (doc: NoteDocument) =>
+  listWithout(doc, "history", (entries) => {
+    const last = entries.findLastIndex((entry) => readHistory([entry]).length > 0);
+    return last === -1 ? [] : [last];
+  });
+
+const repeatsLeft = (doc: NoteDocument, left: ReadonlyArray<NoteRepeat>) => {
+  const keys = new Set(left.map(({ key }) => key));
+  return listWithout(doc, "also", (entries) =>
+    entries.flatMap((entry, index) =>
+      readRepeats([entry]).some(({ key }) => !keys.has(key)) ? [index] : [],
+    ),
+  );
+};
+
 /**
  * The one way a note changes, whoever asks. Keeps what the write would otherwise lose: the user's
  * words before a first new title, and the closing date a new `updated` stamp would move.
  */
 export function noteChanges(note: StoredNote, patch: NotePatch, at: string): NoteChanges {
-  const { title, status, repository, also, cause, trustedClose, ...rest } = patch;
+  const { title, status, repository, also, cause, trustedClose, outdated, closedAt, ...rest } =
+    patch;
   const { doc, ticket } = note;
   const before = noteStatus(doc);
   // A YAML node among these values is written as it is, with its comments.
@@ -248,10 +278,16 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     set["said"] = noteSaid(note);
     set["saidAbove"] = titleAbove(doc);
   }
+  if (outdated === true) set["outdated"] = true;
+  else if (outdated === false && ticket.outdated === true) set["outdated"] = null;
   if (note.closedAt !== null && ticket.closedAt === null) set["closedAt"] = note.closedAt;
   if (also !== undefined) {
     const kept = ticket.also.length;
-    if (!Equal.equals(also.slice(0, kept), ticket.also)) set["also"] = also;
+    const keys = new Set(also.map(({ key }) => key));
+    const left = ticket.also.filter(({ key }) => keys.has(key));
+    if (left.length < kept && Equal.equals(also, left))
+      set["also"] = repeatsLeft(doc, left) ?? also;
+    else if (!Equal.equals(also.slice(0, kept), ticket.also)) set["also"] = also;
     else if (also.length > kept) append["also"] = also.slice(kept);
   }
   if (status === "open") {
@@ -270,7 +306,7 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     } else if (rest.repeatOf || ticket.repeatOf !== null) {
       set["repeatOf"] = null;
     }
-    set["closedAt"] = status === "closed" ? at : null;
+    set["closedAt"] = status === "closed" ? (closedAt ?? at) : null;
     if (cause === "start-failed") {
       const history = historyUndone(doc);
       if (history !== null) set["history"] = history;
@@ -289,6 +325,23 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     ...(Object.keys(set).length + Object.keys(append).length === 0
       ? {}
       : { ticket: { set, append } }),
+  };
+}
+
+/** `patch` with `said` in place of all the user's words, above and in the body. */
+export function newWordsChanges(
+  note: StoredNote,
+  said: string,
+  patch: NotePatch,
+  at: string,
+): NoteChanges {
+  const { ticket, ...changes } = noteChanges(note, patch, at);
+  return {
+    // A file without a title takes it from the body, which goes away here.
+    title: note.doc.fields.title,
+    ...changes,
+    body: said.trim() === "" ? "" : said,
+    ticket: { append: {}, ...ticket, set: { ...ticket?.set, said, saidAbove: "" } },
   };
 }
 

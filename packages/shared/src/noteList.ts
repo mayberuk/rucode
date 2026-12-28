@@ -1,4 +1,4 @@
-import type { NoteComesBack, NoteStatus } from "@t3tools/contracts";
+import type { NoteComesBack, NoteSource, NoteStatus } from "@t3tools/contracts";
 
 export interface NoteListFields {
   readonly key: string;
@@ -11,6 +11,7 @@ export interface NoteListFields {
   readonly comesBack: NoteComesBack | null;
   readonly skippedOn: string | null;
   readonly waitingOnOpenNote: boolean;
+  readonly source: Pick<NoteSource, "by"> | null;
 }
 
 export type NoteTab = "open" | "closed" | "someday";
@@ -22,6 +23,12 @@ type OrderFields = Pick<
   NoteListFields,
   "key" | "status" | "blocks" | "created" | "closedAt" | "comesBack"
 >;
+
+type AuthoredOrderFields = OrderFields & Pick<NoteListFields, "source">;
+
+/** A note with no source is the person's. */
+export const isAgentNote = (note: Pick<NoteListFields, "source">): boolean =>
+  note.source?.by === "agent";
 
 export function noteTab(note: Pick<NoteListFields, "status" | "someday">): NoteTab {
   if (note.status === "closed") return "closed";
@@ -48,7 +55,16 @@ function ascending(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
+/** The list's order: the person's notes, then agents' notes, each in the tab's own order. */
 export function compareNotes(
+  tab: NoteTab,
+  today: string,
+): (a: AuthoredOrderFields, b: AuthoredOrderFields) => number {
+  const within = compareNotesIgnoringAuthor(tab, today);
+  return (a, b) => Number(isAgentNote(a)) - Number(isAgentNote(b)) || within(a, b);
+}
+
+export function compareNotesIgnoringAuthor(
   tab: NoteTab,
   today: string,
 ): (a: OrderFields, b: OrderFields) => number {
@@ -76,7 +92,7 @@ export function pickFive<
         !note.waitingOnOpenNote
       );
     })
-    .sort(compareNotes("open", today))
+    .sort(compareNotesIgnoringAuthor("open", today))
     .slice(0, PICK_LIMIT);
 }
 

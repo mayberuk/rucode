@@ -6,7 +6,9 @@ import {
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   type OrchestratorMcpEnvironmentLink,
   type ProjectId,
   type ThreadId,
@@ -17,6 +19,7 @@ import {
   NOTES_SCOPE,
   NOTES_TRACKER_KIND,
 } from "@t3tools/issue-tracker-notes/server/driver";
+import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -52,6 +55,39 @@ const NOTES_KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
 const NOTES_CURSOR = `${NOTES_HOST} ${NOTES_SCOPE}`;
 const NOTES_PAGE_SIZE = 50;
 const THIS_MACHINE = "this machine";
+
+const SURROUNDING_QUOTES = /^["'`“”‘’„«»]+|["'`“”‘’„«»]+$/gu;
+const comparableWords = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
+
+const ANSWER_ID_PREFIX = "async-answer:";
+
+/** The text of an answer's message also holds the agent's questions; these are the user's words. */
+const answerWordsByMessageId = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+  new Map<string, string>(
+    items.flatMap((item) =>
+      item.type === "user_input_request" && item.questionAnswer !== undefined
+        ? [
+            [
+              `${ANSWER_ID_PREFIX}${item.questionAnswer.requestId}`,
+              questionAnswerEntries(item.questionAnswer, item.questions)
+                .map(({ text }) => text)
+                .join("\n"),
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+
+/** Guests, schedules and the server's own prompts also name the user as sender. */
+const isWrittenByUser = (message: OrchestrationV2ConversationMessage) =>
+  message.role === "user" &&
+  message.createdBy === "user" &&
+  message.context?.guest === undefined &&
+  message.scheduledTaskId === undefined &&
+  // Imported history is the server's record of the user's words, and it never started a run.
+  (message.creationSource !== "server" ||
+    message.runId === null ||
+    message.id.startsWith("approval-feedback:"));
 
 type ListNotesInput = Tool.Parameters<typeof IssuesToolkit.tools.list_notes>;
 type ListNotesResult = Tool.Success<typeof IssuesToolkit.tools.list_notes>;
@@ -380,19 +416,35 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** `NoteIntake.add` links the user's words to either side's newest message, mid-turn the agent's. */
-  const newestUserMessage = (threadId: ThreadId) =>
-    engine.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
-      Effect.map(({ messages }) => {
-        const sent = messages
-          .toSorted(
-            (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
-          )
-          .filter((message) => message.text.trim() !== "" || message.attachments.length > 0);
-        return (sent.findLast((message) => message.createdBy === "user") ?? sent.at(-1))?.id;
-      }),
-      Effect.orElseSucceed(() => undefined),
-    );
+  /** The newest message in which the user wrote these words. */
+  const messageSaying = (said: string, threadId: ThreadId) => {
+    const words = comparableWords(said.trim().replace(SURROUNDING_QUOTES, ""));
+    if (words === "") return Effect.undefined;
+    return engine
+      .getThreadRecords(threadId, ["messages", "turnItems"], {
+        messageRoles: ["user"],
+        turnItemTypes: ["user_input_request"],
+      })
+      .pipe(
+        Effect.map(({ messages, turnItems }) => {
+          const answers = answerWordsByMessageId(turnItems);
+          return messages
+            .toSorted(
+              (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+            )
+            .findLast(
+              (message) =>
+                isWrittenByUser(message) &&
+                comparableWords(
+                  message.id.startsWith(ANSWER_ID_PREFIX)
+                    ? (answers.get(message.id) ?? "")
+                    : message.text,
+                ).includes(words),
+            )?.id;
+        }),
+        Effect.orElseSucceed(() => undefined),
+      );
+  };
 
   const createNote = Effect.fn("IssuesToolkit.createNote")(function* (
     input: Tool.Parameters<typeof IssuesToolkit.tools.create_note>,
@@ -408,11 +460,14 @@ const make = Effect.gen(function* () {
     const messageId =
       input.said === undefined || threadId === undefined
         ? undefined
-        : yield* newestUserMessage(threadId);
+        : yield* messageSaying(input.said, threadId);
     const note = yield* noteIntake.add({
       said: input.said ?? [input.title, input.body].filter(Boolean).join("\n\n"),
       flag: input.flag ?? false,
-      by: input.said === undefined ? "agent" : "user",
+      by:
+        input.said === undefined || (threadId !== undefined && messageId === undefined)
+          ? "agent"
+          : "user",
       trusted: yield* callerHasFullAccess,
       // Not `scope.projectId`: a borrowed project would file the note under its repository.
       ...(projectId === undefined ? {} : { projectId }),

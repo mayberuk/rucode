@@ -15,6 +15,7 @@ export type ThreadListStatus =
   | "preparing"
   | "working"
   | "waiting"
+  | "held"
   | "failed"
   | "limited"
   | "ready";
@@ -31,6 +32,7 @@ export type ThreadListStatusInput = Pick<
   | "remoteWorking"
 > & {
   readonly accountWait?: AccountRunWait | undefined;
+  readonly messageHeld?: EnvironmentThreadShell["messageHeld"] | undefined;
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   readonly source?:
     | Pick<EnvironmentThreadShell["source"], "pendingBackgroundTasks" | "pendingRuntimeRequest">
@@ -80,7 +82,9 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
   }
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
     const run = withoutCallCards(thread);
-    const runStatus = run === null ? null : resolveThreadListStatus(run);
+    // The card asks more than a held message does, so only a failure may replace it.
+    const runStatus =
+      run === null ? null : resolveThreadListStatus({ ...run, messageHeld: undefined });
     if (runStatus === "failed" || runStatus === "limited") return runStatus;
     return waitsOnlyOnUserAction(thread) ? "action" : "input";
   }
@@ -113,6 +117,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     return "waiting";
   }
   if (thread.remoteWorking) return "working";
+  if (thread.messageHeld) return "held";
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }

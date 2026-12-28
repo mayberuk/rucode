@@ -172,6 +172,7 @@ export function QueuedRunsControl({
       message,
       runId: run.id,
       accountWait: run.accountWait,
+      mayHaveArrived: run.queueHeld === true && run.queueHeldByRestart === "maybe-sent",
       messageId: run.userMessageId,
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
@@ -195,6 +196,7 @@ export function QueuedRunsControl({
       message: undefined,
       runId: null,
       accountWait: null,
+      mayHaveArrived: false,
       messageId: null,
       startsOwnTurn: false,
       stopBlocksPromotion: false,
@@ -295,6 +297,13 @@ export function QueuedRunsControl({
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
   const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
 
+  const heldByRestart = queued.filter(
+    ({ run }) => run.queueHeld === true && run.queueHeldByRestart !== undefined,
+  ).length;
+  const rowSaysWhy = visibleItems.some(
+    (item) => item.mayHaveArrived && item.runId !== props.editingRunId,
+  );
+
   const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
     if (expand) setShowAll(true);
     setBusyRunId(runId);
@@ -335,6 +344,17 @@ export function QueuedRunsControl({
           },
         )}`}
       </span>
+      {heldByRestart > 0 && !rowSaysWhy ? (
+        <p role="status" className="self-end pe-1 text-xs font-medium text-warning-foreground">
+          {gt`${plural(
+            { count: heldByRestart },
+            {
+              one: part`RuCode restarted. This message waits until you send it.`,
+              other: part`RuCode restarted. These messages wait until you send them.`,
+            },
+          )}`}
+        </p>
+      ) : null}
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
@@ -352,7 +372,11 @@ export function QueuedRunsControl({
           return (
             <li
               key={item.key}
-              aria-label={gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`}
+              aria-label={
+                item.mayHaveArrived
+                  ? gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}`
+                  : gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`
+              }
               aria-posinset={position + 1}
               aria-setsize={items.length}
               aria-current={isEditing ? "true" : undefined}
@@ -402,6 +426,14 @@ export function QueuedRunsControl({
                         </SharedTooltipTrigger>
                       ),
                     )}
+                  </span>
+                ) : null}
+                {item.mayHaveArrived && !isEditing ? (
+                  <span
+                    role="status"
+                    className="min-w-0 px-1 font-medium text-warning-foreground max-sm:order-first max-sm:basis-full max-sm:text-end"
+                  >
+                    <T>RuCode restarted. The agent may not have got this.</T>
                   </span>
                 ) : null}
                 {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
@@ -741,7 +773,7 @@ function QueuedMessage(props: {
           </div>
         ) : null}
       </div>
-      <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-end gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
           <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
             {scheduledTaskId ? (

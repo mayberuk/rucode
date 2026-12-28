@@ -269,6 +269,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    accountNotice: Schema.optional(Schema.String),
     launchRecord: Schema.optional(
       Schema.Struct({
         initiativeId: Schema.NullOr(Schema.String),

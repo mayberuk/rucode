@@ -65,6 +65,7 @@ import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/thr
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
+  getAntigravitySendBlockReason,
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
   resolveThreadErrorBanner,
@@ -86,6 +87,9 @@ import {
 } from "./chat/threadSubagentsPanel.logic";
 import { isHeldForInput, subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
+import { shouldOfferFreshChat } from "@t3tools/client-runtime/state/long-chat";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import { freshHandoffRequestPrompt } from "@t3tools/shared/threadHandoff";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { runFollowsCards } from "@t3tools/shared/agentAwareness";
@@ -447,6 +451,7 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { planModeBannerItem } from "./chat/ComposerPlanModeBanner";
+import { longChatBannerItem, useCloseLongChatNotice } from "./chat/ComposerLongChatBanner";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -3267,6 +3272,44 @@ export default function ChatView(props: ChatViewProps) {
       compactionSettled,
     compactDisabled ? null : shortenBeforeMove,
   );
+  const sendDisabledReason = !canOperateThread
+    ? gt`This connection cannot change threads.`
+    : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+      threadHandoffSendBlockReason(activeThreadShell, messages) ??
+      cliSessionComposer.sendDisabledReason ??
+      (isEnvironmentChanging
+        ? gt`Preparing machine`
+        : isRevertingCheckpoint
+          ? gt`Rewinding conversation`
+          : feedbackUploading
+            ? gt`Sending feedback`
+            : threadDetailLoading
+              ? gt`Messages loading`
+              : worktreeSetupBlocksSend
+                ? gt`Preparing worktree`
+                : projectCloneSendBlockReason));
+  const longChatNotice = useCloseLongChatNotice(setThreadError);
+  const offersFreshChat =
+    sendDisabledReason === null &&
+    !activeEnvironmentUnavailable &&
+    selectedProviderEntry !== undefined &&
+    getAntigravitySendBlockReason(
+      selectedProviderEntry.snapshot,
+      pendingHandoffSelection?.model ?? "",
+    ) === null &&
+    pendingHandoff === null &&
+    !freshSessionPending &&
+    shouldOfferFreshChat({
+      thread: serverProjection?.thread ?? null,
+      usedTokens: activeContextWindow?.usedTokens ?? null,
+      runs: serverProjection?.runs ?? [],
+      hasBackgroundWork: runlessWorkStartedAt !== null || pendingBackgroundTasks.length > 0,
+      awaitsPerson:
+        pendingApprovals.length > 0 ||
+        pendingUserInputs.length > 0 ||
+        (activeThreadShell !== null && resolveThreadRequest(activeThreadShell) !== null),
+      isCoordinator: isCoordinatorThread,
+    });
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
@@ -3379,6 +3422,23 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const longChatItems =
+      offersFreshChat && serverThread !== null && !longChatNotice.closed.has(serverThread.id)
+        ? [
+            longChatBannerItem(
+              {
+                sending: isSendBusy,
+                onContinue: () =>
+                  void sendStandaloneCommand(
+                    freshHandoffRequestPrompt(""),
+                    gt`Could not start a fresh chat.`,
+                  ),
+                onClose: () => void longChatNotice.close(environmentId, serverThread.id),
+              },
+              messages,
+            ),
+          ]
+        : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3394,6 +3454,7 @@ export default function ChatView(props: ChatViewProps) {
         ...systemComposerBannerItems,
         ...handoffItems,
         ...cliSessionItems,
+        ...longChatItems,
       ];
     }
     return [
@@ -3424,6 +3485,7 @@ export default function ChatView(props: ChatViewProps) {
         },
         messages,
       ),
+      ...longChatItems,
     ];
   })() as ComposerBannerStackItem[];
 
@@ -4688,26 +4750,7 @@ export default function ChatView(props: ChatViewProps) {
                               }
                               canResume={canResume && missingWorkspace === null}
                               isRevertingCheckpoint={isRevertingCheckpoint}
-                              sendDisabledReason={
-                                !canOperateThread
-                                  ? gt`This connection cannot change threads.`
-                                  : ((missingWorkspace && !queuedRunEdit.isEditing
-                                      ? gt`Workspace folder missing`
-                                      : null) ??
-                                    threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                    cliSessionComposer.sendDisabledReason ??
-                                    (isEnvironmentChanging
-                                      ? gt`Preparing machine`
-                                      : isRevertingCheckpoint
-                                        ? gt`Rewinding conversation`
-                                        : feedbackUploading
-                                          ? gt`Sending feedback`
-                                          : threadDetailLoading
-                                            ? gt`Messages loading`
-                                            : worktreeSetupBlocksSend
-                                              ? gt`Preparing worktree`
-                                              : projectCloneSendBlockReason))
-                              }
+                              sendDisabledReason={sendDisabledReason}
                               isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                               scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                               bannerItems={

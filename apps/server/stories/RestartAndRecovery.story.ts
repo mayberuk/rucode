@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import type { OrchestrationV2AppThread, OrchestrationV2Run, ThreadId } from "@t3tools/contracts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Server Restart Continuation & Recovery", () => {
@@ -179,6 +180,23 @@ describe("Spec: Provider Runtime Recovery", () => {
     name: "runtime-recovery",
     continueThreadsAfterServerUpdate: false,
   });
+  const restartHolds = (
+    threadId: ThreadId,
+    marks: ReadonlyArray<OrchestrationV2Run["queueHeldByRestart"]>,
+  ) => [
+    Story.projection(threadId, (p) =>
+      assert.deepEqual(
+        p.runs.map((run) => run.queueHeldByRestart),
+        [...marks],
+      ),
+    ),
+    Story.shell(threadId, (shell) =>
+      assert.equal(
+        shell.messageHeld === true,
+        marks.some((mark) => mark !== undefined),
+      ),
+    ),
+  ];
 
   it.effect(
     "cancels in-flight runs, expires live runtime requests, and stops persisted sessions idempotently on process loss",
@@ -319,16 +337,126 @@ describe("Spec: Provider Runtime Recovery", () => {
     return story(
       Story.runningTurn(t1, "active"),
       Story.when(Thread.queue(t1, "queued-after-crash")),
+      Story.when(Thread.queue(t1, "later follow-up")),
 
       Story.reconcile("startup"),
-      Story.runs(t1, ["cancelled", "queued:held"]),
+      Story.runs(t1, ["cancelled", "queued:held", "queued:held"]),
+      restartHolds(t1, [undefined, "unsent", "unsent"]),
+      Story.reconcile("startup"),
+      restartHolds(t1, [undefined, "unsent", "unsent"]),
 
       Story.when(Thread.resumeQueue(t1)),
       Story.turnStarts(t1, "queued-after-crash"),
-      Story.emit(Provider.turnCompleted(t1)),
-      Story.runs(t1, ["cancelled", "completed"]),
+      restartHolds(t1, [undefined, undefined, undefined]),
+
+      Story.when(Thread.stop(t1)),
+      Story.turnInterrupts(t1),
+      Story.runs(t1, ["cancelled", "interrupted", "queued:held"]),
+      restartHolds(t1, [undefined, undefined, undefined]),
     );
   });
+
+  it.effect("marks a prompt the agent may have received, but not one Stop already held", () => {
+    const t1 = Thread.ref("recovery-maybe-sent");
+    return story(
+      Story.runningTurn(t1, "active"),
+      Story.when(Thread.queue(t1, "held by stop")),
+      Story.when(Thread.stop(t1)),
+      Story.turnInterrupts(t1),
+
+      // A send from the web would release the message Stop held.
+      Story.when(Thread.send(t1, "starting", { creationSource: "server" })),
+      Story.call(Provider.startTurn, { threadId: t1, text: "starting" }),
+      Story.runs(t1, ["interrupted", "queued:held", "running"]),
+
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.runs(t1, ["interrupted", "queued:held", "queued:held"]),
+      restartHolds(t1, [undefined, undefined, "maybe-sent"]),
+      Story.reconcile("startup"),
+      restartHolds(t1, [undefined, undefined, "maybe-sent"]),
+
+      Story.when(Thread.cancelQueued(t1)),
+      Story.runs(t1, ["interrupted", "queued:held", "cancelled:held"]),
+      restartHolds(t1, [undefined, undefined, undefined]),
+    );
+  });
+
+  it.effect.each([
+    { cutBy: "a restart", restarted: true },
+    { cutBy: "the provider", restarted: false },
+  ])("holds a steer whose turn was cancelled by $cutBy", ({ restarted }) => {
+    const t1 = Thread.ref("recovery-cut-steer");
+    return story(
+      Story.runningTurn(t1, "active"),
+      Story.when(Thread.steer(t1, "steered")),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "steered" }),
+      Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+      Story.succeed(Provider.steerTurn),
+      restarted ? Story.reconcile("startup") : Story.emit(Provider.turnCancelled(t1)),
+      Story.runs(t1, ["cancelled", "queued:held"]),
+      restartHolds(t1, [undefined, restarted ? "maybe-sent" : undefined]),
+    );
+  });
+
+  it.effect("holds a launch notice cut by a restart without a mark, as no chat shows it", () => {
+    const t1 = Thread.ref("recovery-cut-notice");
+    return Story.make({
+      name: "runtime-recovery-receipts",
+      continueThreadsAfterServerUpdate: false,
+      providers: { codex: { driver: "codex", reportsSteerAcceptance: true } },
+    })(
+      Story.runningTurn(t1, "coordinate"),
+      Story.when(
+        Thread.queue(t1, "launch completed", {
+          createdBy: "agent",
+          creationSource: "server",
+          notification: {
+            source: { kind: "system", launchedThreadId: Thread.ref("launched") },
+            outcome: "completed",
+            summary: "Launched thread completed",
+          },
+        }),
+      ),
+      Story.call(Provider.steerTurn, { threadId: t1 }),
+      Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+      Story.succeed(Provider.steerTurn),
+      Story.reconcile("startup"),
+      Story.runs(t1, ["cancelled", "queued:held"]),
+      restartHolds(t1, [undefined, undefined]),
+    );
+  });
+
+  it.effect(
+    "closes the long-chat notice once, without counting as activity or reaching a fork",
+    () => {
+      const t1 = Thread.ref("long-chat-notice");
+      const fork = Thread.ref("long-chat-notice-fork");
+      let before: OrchestrationV2AppThread | undefined;
+      let closed: OrchestrationV2AppThread | undefined;
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.projection(t1, (p) => {
+          before = p.thread;
+          assert.isUndefined(before.longChatNoticeClosedAt);
+        }),
+
+        Story.advance("1 minute"),
+        Story.when(Thread.updateMetadata(t1, { closeLongChatNotice: true })),
+        Story.projection(t1, (p) => {
+          closed = p.thread;
+          assert.isDefined(closed.longChatNoticeClosedAt);
+          assert.deepEqual(closed.updatedAt, before?.updatedAt);
+        }),
+        Story.advance("1 minute"),
+        Story.when(Thread.updateMetadata(t1, { closeLongChatNotice: true })),
+        Story.projection(t1, (p) => assert.deepEqual(p.thread, closed)),
+
+        Story.when(Thread.fork(t1, fork)),
+        Story.projection(fork, (p) => assert.isUndefined(p.thread.longChatNoticeClosedAt)),
+      );
+    },
+  );
 
   it.effect("settles a native subagent's child thread when its provider process is gone", () => {
     const parent = Thread.ref("recovery-native-subagent-parent");

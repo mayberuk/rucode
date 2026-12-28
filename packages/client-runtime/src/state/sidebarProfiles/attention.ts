@@ -15,6 +15,7 @@ export interface ThreadAsk {
     | "action"
     | "request"
     | "decision"
+    | "held"
     | "failed";
   /** Null when the shell does not carry the words. */
   readonly text: string | null;
@@ -57,6 +58,7 @@ export function resolveWaitingAsk(
       return failureAsk(thread.source);
     case "request":
     case "decision":
+    case "held":
       return { kind: status, text: null, more: 0, askedAt: null };
     default:
       return null;

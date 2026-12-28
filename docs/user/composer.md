@@ -198,6 +198,8 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 
+After a restart, a message that was on its way says **RuCode restarted. The agent may not have got this.** RuCode does not resend it, because the agent may already have it. Check the last reply, then choose **Send now**, edit it, or remove it. A message that was still waiting its turn cannot have arrived; a line above the queue says it waits until you send it.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.
@@ -209,9 +211,12 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - `/note` and `/flag` save the words after them to [Notes](./notes.md), with any attached images, and send nothing to the agent. Use `/flag` for something broken.
 - `/fork` opens a new thread with the conversation through the last completed agent reply.
 - `/compact` reduces context usage when supported by the provider.
+- `/handoff` asks the agent to write a summary and [continue in a fresh thread](./thread-handoff.md).
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+
+Each message in a long chat costs more, because the agent reads the whole conversation again. When such a chat is idle, a line above the composer offers **Continue in a fresh chat**, which does the same as `/handoff` and keeps what you have typed. Close the line and it stays closed for that chat on all your devices.
 
 ## Goals
 

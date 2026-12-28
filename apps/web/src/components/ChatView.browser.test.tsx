@@ -2333,6 +2333,51 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   expect(messages()).toEqual([sent]);
 });
 
+it("a long chat starts a fresh one without touching the draft, and gets its offer back when closing it fails", async () => {
+  const thread = coldClaudeThread("thread-long");
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => command.type === "thread.metadata.update",
+    providers: [CLAUDE_PROVIDER],
+  });
+  using live = serveLiveState();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const offer = page.getByRole("button", { name: "Continue in a fresh chat" });
+  await expect.element(offer).toBeVisible();
+
+  const inTerminal = {
+    threadId: thread.id,
+    sessionId: "cli-session",
+    owner: "terminal",
+    status: "idle",
+    name: null,
+    inTmux: true,
+    backgroundWorkKept: false,
+  } as const;
+  await live.push(liveState({ cliSessions: [inTerminal] }));
+  await expect.element(page.getByText("Open in a terminal · idle")).toBeVisible();
+  await expect.element(offer).not.toBeInTheDocument();
+  await live.push(liveState({ cliSessions: [] }));
+  await expect.element(offer).toBeVisible();
+
+  const title = page.getByText("This long chat costs more per message");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(title).not.toBeInTheDocument();
+  await rejectPendingCommand("The disk is full.");
+  await expect.element(title).toBeVisible();
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.type(editor, "half a thought");
+  await offer.click();
+  await vi.waitFor(() =>
+    expect(messageDispatches().map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^Hand this work off to a fresh thread that has none of this/),
+    ]),
+  );
+  await expect.element(editor).toHaveTextContent("half a thought");
+});
+
 async function openBootstrapThread(codex: Record<string, unknown>) {
   const thread = { ...threadWithHistory("thread-bootstrap", 0), title: "New thread" };
   await using stack = new AsyncDisposableStack();

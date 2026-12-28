@@ -8,6 +8,7 @@ import {
   RunId,
   ThreadId,
   type Note,
+  type NoteChanged,
   type NoteError,
   type NoteSource,
   type OrchestrationV2Run,
@@ -1040,7 +1041,8 @@ it.layer(layer)("NoteActions", (it) => {
         const error = yield* Effect.flip(app.actions.stop({ key: note.key }));
         expect(error.reason).toBe("invalid");
         expect(own.picked).toEqual({ threadId: talk });
-        expect(yield* app.notes.get(note.key)).toEqual(own);
+        const { undo: _, ...kept } = own;
+        expect(yield* app.notes.get(note.key)).toEqual(kept);
         expect(app.interrupts).toEqual([]);
       }),
     );
@@ -1083,6 +1085,134 @@ it.layer(layer)("NoteActions", (it) => {
         const error = yield* Effect.flip(app.actions.setStatus({ key: before.key, ...input }));
         expect(error.reason).toBe("invalid");
         expect(yield* app.notes.get(before.key)).toEqual(before);
+      }),
+    );
+  });
+
+  describe("undo", () => {
+    const undoOf = ({ key, undo }: NoteChanged) => ({
+      key,
+      undo: undo ?? expect.fail("Nothing to undo."),
+    });
+
+    it.effect("puts back a fix that did not hold, with its thread, and may be asked twice", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.actions.setStatus({ key, status: "picked-up", threadId: talk });
+        const brokeAgain = { key: "report", at: START, earlier: pullRequest };
+        yield* app.notes.update(key, () => ({ brokeAgain }));
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "closed" }));
+        const back = {
+          status: "picked-up",
+          picked: { threadId: talk },
+          brokeAgain,
+          closedAt: null,
+        };
+        expect(yield* app.actions.undo(undo)).toMatchObject(back);
+        expect(yield* app.actions.undo(undo)).toMatchObject(back);
+      }),
+    );
+
+    it.effect("puts back the fix link and the closing date the note had when it was reopened", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.actions.setStatus({ key, status: "closed", built: pullRequest });
+        yield* TestClock.adjust("48 hours");
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "open", trusted: true }));
+        const closed = yield* app.actions.undo(undo);
+        expect(closed).toMatchObject({ status: "closed", built: pullRequest, closedAt: START });
+        // No one with full access closed it, so Undo must not say so.
+        expect(closed.trustedClose).not.toBe(true);
+      }),
+    );
+
+    it.effect.each([
+      { state: "held-twice", restored: "held-twice" },
+      { state: "checking", restored: "unclear" },
+    ] as const)("puts back a repeat's $state as $restored", ({ state, restored }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.notes.update(key, () => ({ repeatOf: { key: "fixed", state } }));
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "closed" }));
+        expect((yield* app.actions.undo(undo)).repeatOf).toEqual({ key: "fixed", state: restored });
+      }),
+    );
+
+    it.effect.each([
+      { check: "is still running", state: "checking" },
+      { check: "ended meanwhile", state: "unclear" },
+    ] as const)("undoes a move to Someday while a repeat check $check", ({ state }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.notes.update(key, () => ({ repeatOf: { key: "fixed", state: "checking" } }));
+        const undo = undoOf(
+          yield* app.actions.setComesBack({ key, comesBack: null, someday: true }),
+        );
+        const repeatOf = { key: "fixed", state };
+        yield* app.notes.update(key, () => ({ repeatOf }));
+        expect(yield* app.actions.undo(undo)).toMatchObject({ someday: false, repeatOf });
+      }),
+    );
+
+    it.effect("does not call it undone when an agent's reopening lost the repeat mark", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.notes.update(key, () => ({ repeatOf: { key: "fixed", state: "held-twice" } }));
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "closed" }));
+        yield* app.actions.setStatus({ key, status: "open" });
+        expect((yield* Effect.flip(app.actions.undo(undo))).reason).toBe("invalid");
+      }),
+    );
+
+    it.effect("has nothing to undo when someone else was first", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.actions.setStatus({ key, status: "closed" });
+        yield* app.actions.setComesBack({ key, comesBack: null, someday: true });
+        expect((yield* app.actions.setStatus({ key, status: "closed" })).undo).toBeNull();
+        expect(
+          (yield* app.actions.setComesBack({ key, comesBack: null, someday: true })).undo,
+        ).toBeNull();
+      }),
+    );
+
+    it.effect.each([
+      {
+        name: "gave the closed note its fix link",
+        mine: { status: "closed" },
+        theirs: [{ status: "closed", built: pullRequest }],
+      },
+      {
+        name: "reopened and closed the note again",
+        mine: { status: "closed" },
+        theirs: [{ status: "open" }, { status: "closed" }],
+      },
+      {
+        name: "started on the reopened note",
+        mine: { status: "open" },
+        theirs: [{ status: "picked-up", threadId: talk }],
+      },
+    ] as const)("leaves the note alone when an agent $name since", ({ mine, theirs }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        if (mine.status === "open") {
+          yield* app.actions.setStatus({ key, status: "closed", built: pullRequest });
+        }
+        const undo = undoOf(yield* app.actions.setStatus({ key, ...mine }));
+        for (const step of theirs) {
+          yield* TestClock.adjust("1 second");
+          yield* app.actions.setStatus({ key, ...step });
+        }
+        const before = yield* app.notes.get(key);
+        expect((yield* Effect.flip(app.actions.undo(undo))).reason).toBe("invalid");
+        expect(yield* app.notes.get(key)).toEqual(before);
       }),
     );
   });
@@ -1212,7 +1342,13 @@ it.layer(layer)("NoteActions", (it) => {
   );
 
   /** Writes notes straight to the folder, as many as a test needs. */
-  const write = (folder: string, count: number, said: (index: number) => string, state = "open") =>
+  const write = (
+    folder: string,
+    count: number,
+    said: (index: number) => string,
+    state = "open",
+    front: (index: number) => string = () => "",
+  ) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1226,7 +1362,7 @@ it.layer(layer)("NoteActions", (it) => {
           );
           return fs.writeFileString(
             path.join(folder, `${key}.md`),
-            `---\nid: ${key}\ntitle: ${said(index)}\nstate: ${state}\ncreated: ${at}\nupdated: ${at}\n---\n`,
+            `---\nid: ${key}\ntitle: ${said(index)}\nstate: ${state}\ncreated: ${at}\nupdated: ${at}\n${front(index)}---\n`,
           );
         },
         { concurrency: 32, discard: true },
@@ -1243,9 +1379,13 @@ it.layer(layer)("NoteActions", (it) => {
           status: "picked-up",
           threadId: talk,
         });
+        yield* app.notes.update(picked.key, () => ({
+          writeUp: { kind: "idea", gist: "", want: "", where: "", done: [] },
+        }));
         const page = yield* app.actions.list({ tab: "open", today: TODAY });
         expect(page.rows).toHaveLength(200);
-        expect(page.rows[0]?.key).toBe(picked.key);
+        expect(page.rows[0]).toMatchObject({ key: picked.key, kind: "idea" });
+        expect(page.rows[1]?.kind).toBeNull();
         expect(page.pickedUp).toEqual([{ key: picked.key, title: "Widget 200" }]);
 
         yield* app.actions.setStatus({ key: page.rows[199]!.key, status: "closed" });
@@ -1263,13 +1403,50 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
+    it.effect("pages the person's notes before agents' and counts both on the first page", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        // The person's one note is the oldest, and the page ends among the agents' notes.
+        yield* write(
+          app.folder,
+          203,
+          (index) => `Widget ${index}`,
+          "open",
+          (index) =>
+            index === 202
+              ? ""
+              : `ticket: {source: {threadId: ${talk}, messageId: null, threadTitle: Talk, at: "${START}", by: agent}}\n`,
+        );
+        yield* app.actions.setStatus({ key: "note-00001", status: "closed" });
+        const agents = Array.from({ length: 202 }, (_, index) => index)
+          .filter((index) => index !== 1)
+          .map((index) => `note-${String(index).padStart(5, "0")}`);
+
+        const page = yield* app.actions.list({ tab: "open", today: TODAY });
+        const rest = yield* app.actions.list({
+          tab: "open",
+          today: TODAY,
+          cursor: page.nextCursor!,
+        });
+
+        expect(page.rows).toHaveLength(200);
+        expect([...page.rows, ...rest.rows].map(({ key }) => key)).toEqual([
+          "note-00202",
+          ...agents,
+        ]);
+        expect(page.counts).toEqual({ yours: 1, agents: 201 });
+        expect(rest.counts).toBeUndefined();
+      }),
+    );
+
     it.effect("refuses a cursor it did not give out", () =>
       Effect.gen(function* () {
         const { actions } = yield* setup();
-        const error = yield* Effect.flip(
-          actions.list({ tab: "open", today: TODAY, cursor: "somewhere" }),
-        );
-        expect(error.reason).toBe("invalid");
+        const withoutAuthor = `{"key":"note-00001","status":"open","blocks":null,"created":"${START}","closedAt":null,"comesBack":null}`;
+        for (const cursor of ["somewhere", withoutAuthor]) {
+          const error = yield* Effect.flip(actions.list({ tab: "open", today: TODAY, cursor }));
+          expect(error.reason).toBe("invalid");
+        }
       }),
     );
   });
