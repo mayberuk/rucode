@@ -58,6 +58,7 @@ import {
   readThreadShell,
   useProjects,
   useQuietThreadShells,
+  useThreadShell,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
@@ -3301,6 +3302,25 @@ describe("sidebar Chief", () => {
     await using screen = await render(ui());
 
     await expect.element(screen.getByText("Input", { exact: true })).toBeVisible();
+  });
+
+  it("says Chief's own chat has questions, ahead of anything ready", async () => {
+    using stack = setup(answered({ on: true }));
+    const chief = { ...threadShell(project("web").id, 0), id: ThreadId.make("chief-chat") };
+    const asked = (key: string) => ({ key, summary: `${key}?` });
+    vi.mocked(useThreadShell).mockReturnValue({
+      ...chief,
+      source: {
+        ...chief.source,
+        pendingRuntimeRequest: { id: "question:a", kind: "user_input" },
+        openQuestions: [asked("a"), asked("b")],
+      } as never,
+    });
+    stack.defer(() => void vi.mocked(useThreadShell).mockRestore());
+    inbox.view = { ...inbox.empty, ready: [work(1, told)] as never };
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("Chief2 questions");
   });
 
   it("shows no second line, and draws no rows, until the server answers", async () => {

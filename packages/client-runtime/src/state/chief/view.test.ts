@@ -163,6 +163,22 @@ describe("chiefRow", () => {
     });
   });
 
+  it("counts what Chief's own chat asks with the cards, until it is answered", () => {
+    const asked = (key: string) => ({ key, summary: `${key}?`, text: `**${key}**?` });
+    const chat = {
+      pendingRuntimeRequest: { id: "question:a", kind: "user_input" },
+      openQuestions: [asked("a"), asked("b")],
+      openQuestionCount: 2,
+    } as never;
+
+    expect(row({ chat, cards: [card("c")], ready: [ready] })).toEqual({
+      line: "question",
+      count: 3,
+    });
+    const answered = { ...(chat as object), pendingRuntimeRequest: null } as never;
+    expect(row({ chat: answered, ready: [ready] })).toEqual({ line: "ready", count: 1 });
+  });
+
   it("never counts more ready work than the panel offers", () => {
     expect(row({ ready: Array.from({ length: 11 }, () => ({ ...ready })) })).toEqual({
       line: "ready",

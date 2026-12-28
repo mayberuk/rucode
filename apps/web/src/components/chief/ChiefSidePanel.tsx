@@ -4,7 +4,12 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { comingUp, openQuestions, readyToTry } from "@t3tools/client-runtime/state/chief/view";
+import {
+  chatQuestions,
+  comingUp,
+  openQuestions,
+  readyToTry,
+} from "@t3tools/client-runtime/state/chief/view";
 import {
   environmentConnectionAtom,
   squashAtomCommandFailure,
@@ -37,14 +42,17 @@ import {
   undoChiefAction,
 } from "../../rpc/chief";
 import { questionInboxEnvironment } from "../../state/questionInbox";
+import { useThreadShell } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useChatCanvas } from "../chat/ChatCanvasContext";
 import { ThreadDetailsCard } from "../chat/ThreadDetailsCard";
+import { useAskWords } from "../sidebar/profiles/AskLine";
 import { runStageLabel, STAGE_LABELS } from "../coordinator/coordinatorView.logic";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
+import { openNoteSource } from "../notes/openNoteSource";
 import { useOpenReady } from "../needsYou/useOpenReady";
 import { type InboxReadyItem, useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { Popover } from "../ui/popover";
@@ -83,9 +91,11 @@ export function useIsChiefThread(environmentId: EnvironmentId, threadId: ThreadI
 
 function ChiefStatus({
   environmentId,
+  threadId,
   onLeave,
 }: {
   environmentId: EnvironmentId;
+  threadId: ThreadId;
   onLeave: () => void;
 }) {
   const gt = useGT();
@@ -115,6 +125,12 @@ function ChiefStatus({
   const bringBack = useAtomCommand(bringBackChiefCard);
   const connections = useEnvironments().environments;
   const undo = useAtomCommand(undoChiefAction, { reportFailure: false });
+  const chat = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const untitled = useAskWords({ kind: "question", text: null, more: 0, askedAt: null });
+  const inChat = new Map(
+    chatQuestions(chat?.source ?? null).items.map((item) => [`chat:${item.key}`, item]),
+  );
+  const chatRows = [...inChat].map(([key, { title }]) => ({ key, title: title ?? untitled }));
 
   const records = new Map<string, CoordinatorThreadRecord>();
   const remotes = new Map<string, RemoteThread>();
@@ -171,6 +187,12 @@ function ChiefStatus({
   };
   const answerQuestion = (cardId: string) => {
     onLeave();
+    const asked = inChat.get(cardId);
+    if (asked !== undefined) {
+      const source = { threadId, messageId: asked.messageId, threadTitle: "", at: now };
+      void openNoteSource(environmentId, { ...source, by: "agent" }, asked.title ?? "", navigate);
+      return;
+    }
     showQuestion(cardId);
     // A put-off question goes back onto the message box, where it is answered.
     if (snapshot?.cards.find(({ id }) => id === cardId)?.status === "later") {
@@ -205,12 +227,15 @@ function ChiefStatus({
   return (
     <ChiefPanel
       questions={
-        snapshot === null
+        snapshot === null && chatRows.length === 0
           ? null
-          : openQuestions(snapshot.cards, now).current.map(({ id, short }) => ({
-              key: id,
-              title: short,
-            }))
+          : [
+              ...chatRows,
+              ...openQuestions(snapshot?.cards ?? [], now).current.map(({ id, short }) => ({
+                key: id,
+                title: short,
+              })),
+            ]
       }
       ready={first.map(readyRow)}
       more={more.map(readyRow)}
@@ -297,7 +322,7 @@ export function ChiefSidePanel({
   if (inline) {
     return (
       <ThreadDetailsCard threadRef={threadRef} anchor={anchor} handle={handle} contentKey="chief">
-        {() => <ChiefStatus environmentId={environmentId} onLeave={() => {}} />}
+        {() => <ChiefStatus environmentId={environmentId} threadId={threadId} onLeave={() => {}} />}
       </ThreadDetailsCard>
     );
   }
@@ -311,7 +336,7 @@ export function ChiefSidePanel({
         data-thread-details-panel="docked"
         className="dropdown-glass min-h-0 overflow-y-auto rounded-2xl"
       >
-        <ChiefStatus environmentId={environmentId} onLeave={() => {}} />
+        <ChiefStatus environmentId={environmentId} threadId={threadId} onLeave={() => {}} />
       </aside>
     </div>
   );
@@ -334,7 +359,11 @@ export function ChiefSidePanel({
             <SheetTitle className="sr-only">{gt`Status`}</SheetTitle>
             <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border" />
             <div className="min-h-0 overflow-y-auto pb-safe">
-              <ChiefStatus environmentId={environmentId} onLeave={() => setOpen(false)} />
+              <ChiefStatus
+                environmentId={environmentId}
+                threadId={threadId}
+                onLeave={() => setOpen(false)}
+              />
             </div>
           </SheetPopup>
         </Sheet>

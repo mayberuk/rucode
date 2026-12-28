@@ -5,6 +5,8 @@ import type {
   CoordinatorSnapshot,
   CoordinatorThreadRecord,
   EnvironmentId,
+  MessageId,
+  OrchestrationV2ThreadShell,
   ReadyToTryItem,
   RemoteThread,
   ThreadId,
@@ -14,7 +16,9 @@ import { isRunFinished } from "@t3tools/shared/coordinator";
 import * as DateTime from "effect/DateTime";
 
 import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
+import { bareText } from "../sidebarProfiles/attention.ts";
 import { driverName } from "../sidebarProfiles/driverName.ts";
+import { isRecordedQuestion } from "../threadShell.ts";
 import type { ResolvedChief } from "./resolve.ts";
 
 const MINUTE_MS = 60_000;
@@ -42,17 +46,52 @@ export interface ChiefRow {
   readonly count: number;
 }
 
+export type ChatQuestionSource = Pick<
+  OrchestrationV2ThreadShell,
+  "pendingRuntimeRequest" | "openQuestions" | "openQuestionCount"
+>;
+
+/** What Chief's own chat asks now. `count` can exceed `items`: a shell lists only the oldest few. */
+export function chatQuestions(chat: ChatQuestionSource | null): {
+  readonly count: number;
+  readonly items: ReadonlyArray<{
+    readonly key: string;
+    /** Null when the shell does not carry the words. */
+    readonly title: string | null;
+    readonly messageId: MessageId | null;
+  }>;
+} {
+  const request = chat?.pendingRuntimeRequest;
+  // Recorded questions stay on the shell while a run answers them, so only the request says they wait.
+  if (request?.kind !== "user_input") return { count: 0, items: [] };
+  const recorded = isRecordedQuestion(request.id) ? (chat?.openQuestions ?? []) : [];
+  if (recorded.length === 0) {
+    const title = request.question ? bareText(request.question) : null;
+    return { count: 1, items: [{ key: request.id, title, messageId: null }] };
+  }
+  return {
+    count: Math.max(recorded.length, chat?.openQuestionCount ?? 0),
+    items: recorded.map(({ key, text, summary, messageId }) => ({
+      key,
+      title: bareText(text ?? summary),
+      messageId: messageId ?? null,
+    })),
+  };
+}
+
 export function chiefRow(input: {
   readonly chief: ResolvedChief | null;
   readonly cards: ReadonlyArray<ChiefCard>;
   readonly ready: ReadonlyArray<ReadyToTryItem>;
   readonly now: string;
+  readonly chat?: ChatQuestionSource | null;
 }): ChiefRow {
   const { chief } = input;
   if (chief === null) return { line: "set-up", count: 0 };
   if (!chief.connected) return { line: "offline", count: 0 };
   if (!chief.profile.on) return { line: "off", count: 0 };
-  const questions = openQuestions(input.cards, input.now).current.length;
+  const questions =
+    openQuestions(input.cards, input.now).current.length + chatQuestions(input.chat ?? null).count;
   if (questions > 0) return { line: "question", count: questions };
   const ready = readyToTry(input.ready).first.length;
   return { line: ready > 0 ? "ready" : null, count: ready };

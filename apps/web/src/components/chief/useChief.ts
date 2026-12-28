@@ -3,6 +3,7 @@ import {
   presentConnectionState,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { resolveChief, type ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { type ChiefRow, chiefRow } from "@t3tools/client-runtime/state/chief/view";
@@ -14,6 +15,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { chiefSnapshotAtomFamily } from "../../rpc/chief";
+import { useThreadShell } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useQuestionInbox } from "../needsYou/useQuestionInbox";
@@ -104,7 +106,11 @@ export function useChief():
     } {
   const { loading, chief, snapshot } = useAtomValue(chiefStateAtom);
   const { view } = useQuestionInbox();
+  const chat = useThreadShell(
+    chief === null ? null : scopeThreadRef(chief.environmentId, chief.threadId),
+  );
   const row = chiefRow({
+    chat: chat?.source ?? null,
     chief,
     cards: snapshot?.cards ?? NO_CARDS,
     ready: view.ready,
