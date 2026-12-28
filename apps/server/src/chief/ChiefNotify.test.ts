@@ -45,8 +45,10 @@ const fixture = Effect.fn("ChiefNotify.testFixture")(function* (
   const preference = yield* Ref.make<ChiefProfile["notify"]>("questions");
   const requests = yield* Queue.unbounded<string>();
   const paths: string[] = [];
+  const openCards = yield* Ref.make(new Map<string, ChiefCard>());
   const updates = Layer.succeed(ChiefCards, {
     ...Cards.unavailable,
+    open: Ref.get(openCards).pipe(Effect.map((cards) => Array.from(cards.values()))),
     changes: Stream.fromPubSub(changes),
   });
   const thread = {
@@ -143,6 +145,11 @@ const fixture = Effect.fn("ChiefNotify.testFixture")(function* (
       updatedAt: now,
       body,
     });
+    yield* Ref.update(openCards, (cards) => {
+      if (status === "open") cards.set(id, body);
+      else cards.delete(id);
+      return cards;
+    });
     yield* PubSub.publish(changes, body);
   });
   const report = Effect.gen(function* () {
@@ -162,7 +169,9 @@ const fixture = Effect.fn("ChiefNotify.testFixture")(function* (
     ]);
     yield* PubSub.publish(readyChanges, reportThread);
   });
-  return { live, requests, paths, preference, subscription, putCard, report };
+  const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.provide(Notify.layer, { local: true }));
+  return { live, dependencies, run, requests, paths, preference, subscription, putCard, report };
 });
 
 it.effect("creates one key pair on first use and loads it in another service instance", () =>
@@ -241,6 +250,79 @@ it.effect("waits for quiet hours to end and skips a question closed during the w
       yield* TestClock.adjust("1 minute");
       expect(f.paths).toEqual(["/phone"]);
     }).pipe(Effect.provide(f.live));
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("recovers quiet-hours alerts after restart and skips closed and older cards", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture(() => 201, true);
+    yield* Effect.gen(function* () {
+      yield* f.putCard("opened-before-notifications-started");
+      yield* f.run(
+        Effect.gen(function* () {
+          yield* (yield* ChiefNotify).subscribe(f.subscription("phone"));
+          yield* Ref.set(f.preference, "questions-and-ready");
+          yield* f.putCard("closed-while-offline");
+          yield* f.putCard("still-open");
+          yield* f.report;
+          yield* TestClock.adjust("30 minutes");
+          expect(f.paths).toEqual([]);
+        }),
+      );
+      yield* f.putCard("closed-while-offline", "withdrawn");
+      yield* f.run(
+        Effect.gen(function* () {
+          yield* TestClock.adjust("29 minutes");
+          expect(f.paths).toEqual([]);
+          yield* (yield* ChiefNotify).publicKey;
+          yield* TestClock.adjust("1 minute");
+          expect(f.paths).toEqual(["/phone", "/phone"]);
+        }),
+      );
+      yield* f.run(TestClock.adjust("1 minute"));
+      expect(f.paths).toEqual(["/phone", "/phone"]);
+    }).pipe(Effect.provide(f.dependencies));
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("resumes only the remaining attempts for a failing phone after restart", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture((path) => (path === "/busy" ? 503 : 201));
+    yield* Effect.gen(function* () {
+      yield* f.run(
+        Effect.gen(function* () {
+          const notify = yield* ChiefNotify;
+          yield* notify.subscribe(f.subscription("available"));
+          yield* notify.subscribe(f.subscription("busy"));
+          yield* f.putCard("question");
+          expect([yield* Queue.take(f.requests), yield* Queue.take(f.requests)].sort()).toEqual([
+            "/available",
+            "/busy",
+          ]);
+          yield* TestClock.adjust("1 second");
+          expect(yield* Queue.take(f.requests)).toBe("/busy");
+          yield* TestClock.adjust(0);
+          expect(f.paths.filter((path) => path === "/busy")).toHaveLength(2);
+          expect(f.paths.filter((path) => path === "/available")).toHaveLength(1);
+        }),
+      );
+      yield* f.run(
+        Effect.gen(function* () {
+          yield* (yield* ChiefNotify).publicKey;
+          yield* TestClock.adjust(4_999);
+          expect(f.paths).toHaveLength(3);
+          yield* TestClock.adjust(1);
+          expect(f.paths.at(-1)).toBe("/busy");
+          expect(f.paths).toHaveLength(4);
+          yield* TestClock.adjust("30 seconds");
+          expect(f.paths.at(-1)).toBe("/busy");
+          expect(f.paths).toHaveLength(5);
+        }),
+      );
+      yield* f.run(TestClock.adjust("1 hour"));
+      expect(f.paths.filter((path) => path === "/busy")).toHaveLength(4);
+      expect(f.paths.filter((path) => path === "/available")).toHaveLength(1);
+    }).pipe(Effect.provide(f.dependencies));
   }).pipe(Effect.provide(services)),
 );
 

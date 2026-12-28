@@ -114,8 +114,8 @@ it.live("POSTs only the encrypted notification and does not follow a push provid
       authorization: expect.stringMatching(/^vapid t=[^,]+, k=[\w-]+$/),
       "content-encoding": "aes128gcm",
       "content-type": "application/octet-stream",
-      ttl: "60",
     });
+    expect(first.headers.ttl).toBe("21600");
 
     const senderKey = first.body.subarray(21, 86);
     const sharedSecret = recipient.computeSecret(senderKey);

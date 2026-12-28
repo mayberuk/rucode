@@ -11,11 +11,11 @@ import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
-import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
+import { CoordinatorStore, type CoordinatorRecordBody } from "../persistence/CoordinatorStore.ts";
 import { ReadyToTry } from "../questions/ReadyToTry.ts";
 import { quietWindow } from "../relay/quietHours.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { pushAddress, sendPush, type PushPayload } from "../webPush/send.ts";
+import { pushAddress, sendPush } from "../webPush/send.ts";
 import { createVapidKeys } from "../webPush/vapid.ts";
 import { ChiefCards, ChiefDirectory, ChiefNotify, notAvailable } from "./services.ts";
 
@@ -35,7 +35,15 @@ const keyPairJson = Schema.fromJsonString(
 const decodeKeyPair = Schema.decodeEffect(keyPairJson);
 const encodeKeyPair = Schema.encodeEffect(keyPairJson);
 const encoder = new TextEncoder();
-const retryDelays = [0, 1_000, 5_000, 30_000];
+const retryDelays = [1_000, 5_000, 30_000];
+const pendingKind = "chief-push-pending";
+type Notice = CoordinatorRecordBody<typeof pendingKind>["notice"];
+
+function noticeId(notice: Notice): string {
+  return notice.kind === "card"
+    ? `card:${notice.id}`
+    : `ready:${notice.threadId}:${notice.reportedAt}`;
+}
 const unsupportedAddress = () =>
   new ChiefError({ reason: "unsupported-push-address", detail: "Unsupported push address." });
 const keyFailure = () =>
@@ -173,70 +181,158 @@ const make = Effect.gen(function* () {
     return current.thread.id;
   });
 
-  const deliver = Effect.fn("ChiefNotify.deliver")(
-    function* <E>(
-      forReady: boolean,
-      resolve: (path: string) => Effect.Effect<PushPayload | null, E>,
-    ) {
-      const chiefThreadId = yield* chiefFor(forReady);
-      if (chiefThreadId === null) return;
-      const subscriptions = yield* store.listRecords({ kind: "chief-push", limit: -1 });
-      if (subscriptions.length === 0) return;
-      const environmentId = yield* environment.getEnvironmentId;
-      const path = forReady
-        ? "/needs-you#ready-to-try"
-        : `/${encodeURIComponent(environmentId)}/${encodeURIComponent(chiefThreadId)}`;
-      yield* Effect.forEach(
-        subscriptions,
-        ({ id }) =>
-          Effect.gen(function* () {
-            for (const delay of retryDelays) {
-              if (delay > 0) yield* Effect.sleep(delay);
-              yield* waitForQuietHours;
-              if ((yield* chiefFor(forReady)) !== chiefThreadId) return;
-              const row = yield* readSubscription(id);
-              if (!row) return;
-              const keyPair = yield* keys;
-              const payload = yield* resolve(path);
-              if (!payload) return;
-              const result = yield* sendPush(row.body, payload, keyPair);
-              if (result === "gone") yield* removeGone(id, row.body);
-              if (result !== "retry") return;
-            }
-          }).pipe(Effect.ignore),
-        { concurrency: 4, discard: true },
+  const listPending = store.listRecords<typeof pendingKind>;
+  type PendingPush = Effect.Success<ReturnType<typeof listPending>>[number];
+
+  const resolvePayload = Effect.fn("ChiefNotify.resolvePayload")(function* (
+    notice: Notice,
+    chiefThreadId: string,
+  ) {
+    if (notice.kind === "ready") {
+      const item = (yield* ready.list).find(
+        ({ threadId, reportedAt }) =>
+          threadId === notice.threadId && reportedAt === notice.reportedAt,
       );
+      return item?.agedOutAt === null && item.doneAt === null && !item.failed && item.what !== null
+        ? {
+            id: noticeId(notice),
+            workspace: null,
+            question: item.what,
+            path: "/needs-you#ready-to-try",
+          }
+        : null;
+    }
+    const environmentId = yield* environment.getEnvironmentId;
+    const card = Option.getOrUndefined(yield* store.getRecord("chief-card", notice.id))?.body;
+    return card?.status === "open"
+      ? {
+          id: card.id,
+          workspace: card.workspaceId,
+          question: card.text,
+          path: `/${encodeURIComponent(environmentId)}/${encodeURIComponent(chiefThreadId)}`,
+        }
+      : null;
+  });
+
+  const deliver = Effect.fn("ChiefNotify.deliver")(
+    function* (initial: PendingPush) {
+      const { id, threadId } = initial;
+      const { notice, subscriptionId } = initial.body;
+      const finish = store.removeRecord(pendingKind, id);
+      let pending = initial;
+
+      while (true) {
+        const wait = pending.body.retryAt - (yield* Clock.currentTimeMillis);
+        if (wait > 0) yield* Effect.sleep(wait);
+        yield* waitForQuietHours;
+
+        const chiefThreadId = yield* chiefFor(notice.kind === "ready");
+        if (chiefThreadId === null || chiefThreadId !== threadId) return yield* finish;
+        const row = yield* readSubscription(subscriptionId);
+        if (!row) return yield* finish;
+        const keyPair = yield* keys;
+        const payload = yield* resolvePayload(notice, chiefThreadId);
+        if (!payload) return yield* finish;
+
+        const attempt = pending.body.attempt;
+        const delay = retryDelays[attempt];
+        const next = yield* Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const result = yield* restore(sendPush(row.body, payload, keyPair));
+            if (result === "gone") yield* removeGone(subscriptionId, row.body);
+            if (result !== "retry" || delay === undefined) {
+              yield* finish;
+              return null;
+            }
+            const now = yield* DateTime.now;
+            const retry = {
+              ...pending,
+              updatedAt: DateTime.formatIso(now),
+              body: {
+                ...pending.body,
+                attempt: attempt + 1,
+                retryAt: DateTime.toEpochMillis(now) + delay,
+              },
+            };
+            yield* store.putRecord(retry);
+            return retry;
+          }),
+        );
+        if (next === null) return;
+        pending = next;
+      }
     },
     (effect) => Effect.ignore(effect),
   );
+
+  const startDelivery = (pending: ReadonlyArray<PendingPush>) =>
+    Effect.forkIn(Effect.forEach(pending, deliver, { concurrency: 4, discard: true }), scope);
+
+  const enqueue = Effect.fn("ChiefNotify.enqueue")(function* (notice: Notice) {
+    const threadId = yield* chiefFor(notice.kind === "ready");
+    if (threadId === null) return null;
+    const status = noticeId(notice);
+    const now = yield* DateTime.now;
+    const at = DateTime.formatIso(now);
+    const pending = yield* store.inTransaction(
+      Effect.gen(function* () {
+        const subscriptions = yield* store.listRecords({ kind: "chief-push", limit: -1 });
+        const pending = subscriptions.map(({ id }): PendingPush => ({
+          kind: pendingKind,
+          id: `${status}:${id}`,
+          status,
+          threadId,
+          createdAt: at,
+          updatedAt: at,
+          body: { notice, subscriptionId: id, attempt: 0, retryAt: DateTime.toEpochMillis(now) },
+        }));
+        yield* Effect.forEach(pending, (row) => store.putRecord(row), { discard: true });
+        return pending;
+      }),
+    );
+    return pending.length > 0 ? yield* startDelivery(pending) : null;
+  });
 
   const open = new Map<string, Fiber.Fiber<void> | null>();
   for (const { id, status } of yield* cards.open.pipe(Effect.orElseSucceed(() => []))) {
     if (status === "open") open.set(id, null);
   }
+  const recovered = yield* listPending({ kind: pendingKind, limit: -1 }).pipe(
+    Effect.orElseSucceed(() => []),
+  );
+  for (const pending of Map.groupBy(recovered, ({ body }) => noticeId(body.notice)).values()) {
+    const notice = pending[0]?.body.notice;
+    const delivery = yield* startDelivery(pending);
+    if (notice?.kind === "card" && open.has(notice.id)) open.set(notice.id, delivery);
+  }
+
   yield* Effect.forkScoped(
     Stream.runForEach(
       cards.changes,
-      Effect.fn("ChiefNotify.cardChanged")(function* ({ id, status }) {
-        if (status !== "open") {
-          const active = open.get(id);
-          open.delete(id);
-          if (active) yield* Fiber.interrupt(active);
-          return;
-        }
-        if (open.has(id)) return;
-        const delivery = deliver(false, (path) =>
-          store.getRecord("chief-card", id).pipe(
-            Effect.map((row) => {
-              const card = Option.getOrUndefined(row)?.body;
-              return card?.status === "open"
-                ? { id, workspace: card.workspaceId, question: card.text, path }
-                : null;
-            }),
-          ),
-        );
-        open.set(id, yield* Effect.forkIn(delivery, scope));
-      }),
+      Effect.fn("ChiefNotify.cardChanged")(
+        function* ({ id, status }) {
+          const notice = { kind: "card", id } as const;
+          if (status !== "open") {
+            if (!open.has(id)) return;
+            const active = open.get(id);
+            open.delete(id);
+            if (!active) return;
+            yield* Fiber.interrupt(active);
+            const pending = yield* listPending({
+              kind: pendingKind,
+              status: noticeId(notice),
+              limit: -1,
+            });
+            yield* Effect.forEach(pending, ({ id }) => store.removeRecord(pendingKind, id), {
+              discard: true,
+            });
+            return;
+          }
+          if (open.has(id)) return;
+          open.set(id, yield* enqueue(notice));
+        },
+        (effect) => Effect.ignore(effect),
+      ),
     ),
     { startImmediately: true },
   );
@@ -247,36 +343,17 @@ const make = Effect.gen(function* () {
   yield* Effect.forkScoped(
     Stream.runForEach(
       ready.changes,
-      Effect.fn("ChiefNotify.readyChanged")(function* (threadId) {
-        const current = (yield* ready.list).find(
-          (item) => item.threadId === threadId && item.agedOutAt === null,
-        );
-        if (!current || reported.get(threadId) === current.reportedAt) return;
-        reported.set(threadId, current.reportedAt);
-        yield* Effect.forkIn(
-          deliver(true, (path) =>
-            ready.list.pipe(
-              Effect.map((items) => {
-                const item = items.find(
-                  (entry) => entry.threadId === threadId && entry.reportedAt === current.reportedAt,
-                );
-                return item?.agedOutAt === null &&
-                  item.doneAt === null &&
-                  !item.failed &&
-                  item.what !== null
-                  ? {
-                      id: `ready:${threadId}:${item.reportedAt}`,
-                      workspace: null,
-                      question: item.what,
-                      path,
-                    }
-                  : null;
-              }),
-            ),
-          ),
-          scope,
-        );
-      }),
+      Effect.fn("ChiefNotify.readyChanged")(
+        function* (threadId) {
+          const current = (yield* ready.list).find(
+            (item) => item.threadId === threadId && item.agedOutAt === null,
+          );
+          if (!current || reported.get(threadId) === current.reportedAt) return;
+          yield* enqueue({ kind: "ready", threadId, reportedAt: current.reportedAt });
+          reported.set(threadId, current.reportedAt);
+        },
+        (effect) => Effect.ignore(effect),
+      ),
     ),
     { startImmediately: true },
   );

@@ -123,6 +123,7 @@ const RecordKindSchema = Schema.Literals([
   "chief-handed-on",
   "chief-memory",
   "chief-push",
+  "chief-push-pending",
   "plan-check",
 ]);
 
@@ -163,6 +164,15 @@ const recordBodySchemas = {
   "chief-handed-on": ChiefHandedOn,
   "chief-memory": ChiefMemory,
   "chief-push": ChiefPushSubscribeInput,
+  "chief-push-pending": Schema.Struct({
+    notice: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("card"), id: Schema.String }),
+      Schema.Struct({ kind: Schema.Literal("ready"), threadId: ThreadId, reportedAt: IsoDateTime }),
+    ]),
+    subscriptionId: Schema.String,
+    attempt: Schema.Int,
+    retryAt: Schema.Int,
+  }),
   "plan-check": PlanCheckState,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 

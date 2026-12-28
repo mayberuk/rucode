@@ -27,6 +27,7 @@ export function pushAddress(endpoint: string): URL | null {
 
 const encode = new TextEncoder();
 const vapidSubject = "mailto:security@t3.codes";
+const pushLifetimeSeconds = 6 * 60 * 60;
 // RFC 8291 section 4 reserves 103 bytes of a 4096-byte message for the encryption record.
 const maxPlaintextBytes = 3993;
 
@@ -68,7 +69,7 @@ export const sendPush = Effect.fn("WebPush.send")(function* (
           Authorization: vapidHeader({ endpoint: url.href, subject: vapidSubject, ...keys, now }),
           "Content-Encoding": "aes128gcm",
           "Content-Type": "application/octet-stream",
-          TTL: "60",
+          TTL: String(pushLifetimeSeconds),
         },
         body: Uint8Array.from(encryptPush({ payload: encodePayload(payload), p256dh, auth })),
       });
