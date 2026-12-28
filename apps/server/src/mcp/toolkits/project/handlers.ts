@@ -763,6 +763,9 @@ const launchesThread = McpToolAccess.startsThreads(
           if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
             return dispatchFailure(error);
           }
+          if (error._tag === "ThreadLaunchError" && error.operation === "coordinator-stopped") {
+            return new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
+          }
           if (
             error._tag === "ThreadLaunchError" &&
             (isLaunchRefusal(error.cause) || (choosing && isAccountRefusal(error.cause)))

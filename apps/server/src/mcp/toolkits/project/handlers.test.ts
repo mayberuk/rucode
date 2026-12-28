@@ -87,6 +87,7 @@ const clientLaunchHarness = (input: {
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
   readonly fenceHold?: LaunchFenceHold;
+  readonly coordinatorStopped?: string;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
@@ -228,6 +229,16 @@ const clientLaunchHarness = (input: {
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
         launch: (launch) => {
           input.launched.push(launch);
+          if (input.coordinatorStopped !== undefined) {
+            return Effect.fail(
+              new ThreadLaunch.ThreadLaunchError({
+                operation: "coordinator-stopped",
+                commandId: launch.commandId,
+                projectId: launch.projectId,
+                cause: input.coordinatorStopped,
+              }),
+            );
+          }
           if (input.fenceHold !== undefined) {
             return Effect.fail(
               new ThreadLaunch.ThreadLaunchError({
@@ -982,6 +993,18 @@ it.effect(
         orchestratorSession: null,
       });
     }),
+);
+
+it.effect("reports why the coordinator could not launch a driver and saves no launch record", () =>
+  Effect.gen(function* () {
+    const reason = "The coordinator reached its daily limit.";
+    const refused = yield* launchForInitiative(
+      { callerThread: launcherThread, coordinatorStore: true, coordinatorStopped: reason },
+      { driverBudgetUsd: 12 },
+    );
+    expect(refused.result).toMatchObject({ code: "invalid_request", message: reason });
+    expect(refused.fact).toBeNull();
+  }),
 );
 
 const expectedTime = "1970-01-01T02:00:00.000Z";
