@@ -154,7 +154,7 @@ export const PlanEstimate = Schema.Struct({
 });
 export type PlanEstimate = typeof PlanEstimate.Type;
 
-const PlanChoice = Schema.Struct({ text: Text(500), label: Text(120) });
+const PlanChoice = Schema.Struct({ text: PlanLine, label: Text(120) });
 const PlanChoices = Schema.Array(PlanChoice).check(Schema.isMaxLength(100));
 
 export const PlanCheckState = Schema.Struct({

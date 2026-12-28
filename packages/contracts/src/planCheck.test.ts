@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
-import { PlanCheckState, PlanEstimate } from "./index.ts";
+import { PlanCheckState, PlanEstimate, PlanStartInput } from "./index.ts";
 
 const descriptor = { v: 1, type: "plan-estimate" };
 const at = "2026-12-27T16:00:00.000Z";
@@ -101,6 +101,7 @@ const estimate = {
 };
 
 const codec = Schema.toCodecJson(PlanEstimate);
+const decodeStart = Schema.decodeSync(PlanStartInput);
 const decode = Schema.decodeUnknownSync(codec);
 const decodeState = Schema.decodeSync(Schema.toCodecJson(PlanCheckState));
 
@@ -281,4 +282,12 @@ it("keeps a held start and a usable estimate when streamed as plan state", () =>
       estimate: { ...state.estimate, lowMinutes: "broken" },
     }),
   ).toStrictEqual(state);
+});
+
+it("starts a plan whose decided question is as long as an estimate allows", () => {
+  const text = "q".repeat(4096);
+  const [decide] = estimate.needs;
+  expect(decode({ ...descriptor, needs: [{ ...decide, text }] }).needs?.[0]?.text).toBe(text);
+  const start = { threadId: "thread-1", planKey: "plan-1", choices: [{ text, label: "Monthly" }] };
+  expect(decodeStart(start)).toStrictEqual(start);
 });
