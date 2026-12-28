@@ -289,6 +289,7 @@ interface World {
   readonly registry?: AccountRegistrySnapshot;
   readonly poolSnapshot?: AccountPoolSnapshot;
   readonly accounts?: UsageFleetRead;
+  readonly onAccountsRead?: (refreshStale: boolean) => void;
   readonly activity?: UsageFleetRead;
   readonly ledger?: (query: UsageLedgerQuery) => UsageFleetRead;
   readonly shell?: ThreadManagementService.ThreadManagementService["Service"]["getThreadShell"];
@@ -324,7 +325,10 @@ const world = (input: World) =>
     Layer.mock(UsageFederation.UsageFederation)({
       read: ({ request, reach }: { request: UsageReadRequest; reach: string }) => {
         if (reach !== "fleet") return unexpected(`reach ${reach}`);
-        if (request._tag === "accounts") return Effect.succeed(input.accounts ?? accountsRead());
+        if (request._tag === "accounts") {
+          input.onAccountsRead?.(request.refreshStale === true);
+          return Effect.succeed(input.accounts ?? accountsRead());
+        }
         if (request._tag === "activity" && input.activity) return Effect.succeed(input.activity);
         if (request._tag === "ledger" && input.ledger) {
           return Effect.sync(() => input.ledger!(request.query));
@@ -660,6 +664,29 @@ describe("usageToolAnswer pools", () => {
       const failure = yield* ask(input).pipe(Effect.flip);
       assert.strictEqual(failure.code, "invalid_request");
       assert.match(failure.message, message);
+    }),
+  );
+
+  it.effect.each<{ name: string; input: Parameters<typeof ask>[0]; refreshStale: boolean }>([
+    { name: "limits", input: {}, refreshStale: true },
+    {
+      name: "spend and limits",
+      input: { spend: { groupBy: "model", range: "24h" }, headroomPercent: 20 },
+      refreshStale: true,
+    },
+    {
+      name: "spend only",
+      input: { spend: { groupBy: "model", range: "24h" } },
+      refreshStale: false,
+    },
+  ])("asks for new limits when they are part of the answer: $name", ({ input, refreshStale }) =>
+    Effect.gen(function* () {
+      const asked: Array<boolean> = [];
+      yield* ask(input, {
+        onAccountsRead: (value) => asked.push(value),
+        ledger: () => fleetRead([[LOCAL, ledger([], totals(0, 0))]]),
+      });
+      assert.deepEqual(asked, [refreshStale]);
     }),
   );
 

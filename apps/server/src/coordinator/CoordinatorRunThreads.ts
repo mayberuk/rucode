@@ -21,12 +21,19 @@ export function isCoordinatorRunThread(
   coordinatorThreadId: ThreadId | null,
   link: Pick<OverseenLink, "reason" | "releasedAt"> | undefined,
 ): boolean {
-  if (coordinatorThreadId === null) return false;
-  if (thread.id === coordinatorThreadId) return true;
+  if (coordinatorThreadId !== null && thread.id === coordinatorThreadId) return true;
   if (thread.createdBy !== "agent") return false;
+  if (link !== undefined) {
+    return (
+      coordinatorThreadId !== null &&
+      link.releasedAt === null &&
+      RUN_BY_COORDINATOR.has(link.reason)
+    );
+  }
+  // A linked machine's coordinator runs it, whether or not this machine has one.
+  if (thread.launchedFrom?.coordinates === true) return true;
   // A thread the coordinator launched as a new top-level thread has no link at its first start.
-  if (link === undefined) return thread.launchedFrom?.threadId === coordinatorThreadId;
-  return link.releasedAt === null && RUN_BY_COORDINATOR.has(link.reason);
+  return coordinatorThreadId !== null && thread.launchedFrom?.threadId === coordinatorThreadId;
 }
 
 /**

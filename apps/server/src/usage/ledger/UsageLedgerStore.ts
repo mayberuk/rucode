@@ -235,6 +235,20 @@ export class UsageLedgerStore extends Context.Service<
       initiative: string,
       since: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<string>, Failure>;
+    /** Folders of child-tree rows with no initiative. */
+    readonly unlabelledChildTreeFolders: () => Effect.Effect<ReadonlyArray<string>, Failure>;
+    /** Labels only rows with no initiative. */
+    readonly fillFolderInitiative: (input: {
+      readonly folders: ReadonlyArray<string>;
+      readonly initiative: string;
+    }) => Effect.Effect<void, Failure>;
+    /** Labels only the thread's rows from `since` to `until` that have no initiative. */
+    readonly fillThreadInitiative: (input: {
+      readonly threadId: ThreadId;
+      readonly since: DateTime.Utc;
+      readonly until: DateTime.Utc;
+      readonly initiative: string;
+    }) => Effect.Effect<void, Failure>;
     readonly moveSessionInitiative: (input: {
       readonly sessionId: string;
       readonly from: string;
@@ -999,6 +1013,54 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const unlabelledChildTreeFolders = Effect.fn("UsageLedgerStore.unlabelledChildTreeFolders")(
+    function* () {
+      // `_` matches either path separator.
+      const rows = yield* withSql(
+        "unlabelledChildTreeFolders",
+        (sql) => sql<{ readonly folder: string }>`
+          SELECT DISTINCT folder FROM usage_records
+          WHERE initiative IS NULL AND folder LIKE '%dispatch_child-trees_%'
+        `,
+      );
+      return rows.map((row) => row.folder);
+    },
+  );
+
+  const fillFolderInitiative = Effect.fn("UsageLedgerStore.fillFolderInitiative")(
+    function* (input: { readonly folders: ReadonlyArray<string>; readonly initiative: string }) {
+      yield* withSql(
+        "fillFolderInitiative",
+        (sql) => sql`
+          UPDATE usage_records SET
+            initiative = ${input.initiative},
+            source = CASE WHEN source = 'terminal' THEN 'dispatch' ELSE source END
+          WHERE initiative IS NULL
+            AND folder IN (SELECT value FROM json_each(${JSON.stringify(input.folders)}))
+        `,
+      );
+    },
+  );
+
+  const fillThreadInitiative = Effect.fn("UsageLedgerStore.fillThreadInitiative")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly since: DateTime.Utc;
+      readonly until: DateTime.Utc;
+      readonly initiative: string;
+    }) {
+      yield* withSql(
+        "fillThreadInitiative",
+        (sql) => sql`
+          UPDATE usage_records SET initiative = ${input.initiative}
+          WHERE thread_id = ${input.threadId}
+            AND at BETWEEN ${DateTime.toEpochMillis(input.since)} AND ${DateTime.toEpochMillis(input.until)}
+            AND initiative IS NULL
+        `,
+      );
+    },
+  );
+
   const repriceModels = Effect.fn("UsageLedgerStore.repriceModels")(function* (input: {
     readonly models: ReadonlyArray<string>;
     readonly rates: RateTable;
@@ -1107,6 +1169,9 @@ const make = Effect.gen(function* () {
     limitSamples,
     sessionsActiveSince,
     initiativeSessionsSince,
+    unlabelledChildTreeFolders,
+    fillFolderInitiative,
+    fillThreadInitiative,
     moveSessionInitiative,
     repriceModels,
     prune,

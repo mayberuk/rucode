@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -22,6 +23,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as OtlpUsageReceiver from "./OtlpUsageReceiver.ts";
 import * as UsageInsights from "./UsageInsights.ts";
 import * as UsageLedgerIngest from "./UsageLedgerIngest.ts";
@@ -31,6 +33,9 @@ const PEER_READ_TIMEOUT = Duration.seconds(5);
 const INGEST_FRESH_FOR = Duration.seconds(30);
 // Below the peer timeout, so a slow pass leaves a peer's answer a little older rather than missing.
 const INGEST_WAIT = Duration.seconds(3);
+const LIMITS_WAIT = Duration.seconds(3);
+// A re-read starts every provider's CLI, and an account that cannot be read stays stale.
+const LIMITS_REFRESH_COOLDOWN = Duration.minutes(5);
 
 const encodeRequest = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(UsageReadRequest)),
@@ -66,6 +71,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
   const layerScope = yield* Effect.scope;
 
   // Forked into the layer's scope, so a read that stops waiting never interrupts a pass half done.
@@ -78,12 +84,44 @@ const make = Effect.gen(function* () {
     yield* Fiber.join(pass).pipe(Effect.timeoutOption(INGEST_WAIT));
   });
 
+  const limitsRefresh = yield* Ref.make<{
+    readonly startedAt: DateTime.Utc;
+    readonly pass: Fiber.Fiber<void>;
+  } | null>(null);
+  const refreshLimits = Effect.fn("UsageFederation.refreshLimits")(function* () {
+    const now = yield* DateTime.now;
+    const last = yield* Ref.get(limitsRefresh);
+    let pass = last?.pass;
+    if (
+      last === null ||
+      Duration.isGreaterThan(DateTime.distance(last.startedAt, now), LIMITS_REFRESH_COOLDOWN)
+    ) {
+      pass = yield* Effect.forkIn(providers.refreshUsageLimits(), layerScope);
+      yield* Ref.set(limitsRefresh, { startedAt: now, pass });
+    }
+    if (pass) yield* Fiber.await(pass).pipe(Effect.timeoutOption(LIMITS_WAIT));
+  });
+
+  const readInsights = Effect.fn("UsageFederation.readInsights")(function* (
+    request: UsageReadRequest,
+  ) {
+    const answer = yield* insights.read(request);
+    if (request._tag !== "accounts" || !request.refreshStale) return answer;
+    if (answer.body._tag !== "accounts") return answer;
+    const stale = answer.body.result.some((account) =>
+      account.windows.some((window) => window.stale),
+    );
+    if (!stale) return answer;
+    yield* refreshLimits();
+    return yield* insights.read(request).pipe(Effect.orElseSucceed(() => answer));
+  });
+
   const local = Effect.fn("UsageFederation.local")(function* (
     request: UsageReadRequest,
   ): Effect.fn.Return<MachineRead> {
     const descriptor = yield* environment.getDescriptor;
     if (request._tag !== "accounts") yield* freshen();
-    const read = yield* insights.read(request).pipe(Effect.result);
+    const read = yield* readInsights(request).pipe(Effect.result);
     if (read._tag === "Failure") {
       yield* Effect.logWarning("Could not read this machine's usage", { cause: read.failure });
       return {

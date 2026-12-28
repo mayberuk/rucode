@@ -332,6 +332,27 @@ it.layer(layerTest)("ReadyToTry", (it) => {
     );
   });
 
+  it.effect("lets a thread take back its own item, until the person marked it done", () =>
+    Effect.gen(function* () {
+      const { fs, filePath, start, store } = yield* setup;
+      yield* store.report(threadId, report("CSV export"));
+      yield* store.report(otherThread, report("CSV import"));
+      yield* goTo(MORNING);
+      yield* store.withdraw(threadId, "Nothing to try: a docs-only change.");
+      const after = [
+        reported("CSV export", EVENING, { agedOutAt: MORNING }),
+        reported("CSV import", EVENING, { threadId: otherThread }),
+      ];
+      expect(yield* store.list).toMatchObject(after);
+      expect(yield* (yield* start).list).toMatchObject(after);
+      expect(yield* fs.readFileString(filePath)).toContain("Nothing to try: a docs-only change.");
+
+      yield* store.markDone(otherThread);
+      expect((yield* refusal(store.withdraw(otherThread, "Too late."))).reason).toBe("refused");
+      expect((yield* refusal(store.withdraw(threadId, "Again."))).reason).toBe("refused");
+    }),
+  );
+
   it.effect("moves an entry to the older ones after 14 days and never drops it", () =>
     Effect.gen(function* () {
       const { start, store } = yield* setup;

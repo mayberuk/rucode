@@ -593,9 +593,34 @@ describe("when standing orders do not all fit", () => {
       const added = yield* add("Short.");
 
       assert.strictEqual(
-        unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]),
+        unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker], null),
         null,
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("does not count the coordinator's own thread as one an order must reach", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(0, person);
+      const own = ThreadId.make("thread:own-coordinator");
+      const set = (text: string, threadIds: ReadonlyArray<ThreadId>) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("1 second");
+          const added = yield* orders.upsert(person, {
+            text: long(text),
+            scope: { kind: "threads", threadIds },
+          });
+          return unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker], own);
+        });
+
+      for (let index = 0; index < 12; index++) {
+        assert.strictEqual(yield* set(`Own ${index}`, [own]), null);
+      }
+      let warning: string | null = null;
+      for (let index = 0; warning === null && index < 12; index++) {
+        warning = yield* set(`Shared ${index}`, [own, worker]);
+      }
+      assert.isNotNull(warning);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -604,7 +629,13 @@ describe("when standing orders do not all fit", () => {
       const orders = yield* fill(12, person);
       const added = yield* add(long("Late coordinator rule"), { caller: asThread });
 
-      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker])!;
+      const warning = unreachedOrdersWarning(
+        yield* orders.list,
+        added.id,
+        overseer,
+        [worker],
+        null,
+      )!;
 
       assert.include(warning, `${added.id} (the one you just set)`);
       assert.include(warning, "Late coordinator rule");
@@ -621,7 +652,7 @@ describe("when standing orders do not all fit", () => {
       let warning: string | null = null;
       for (let index = 0; warning === null && index < 12; index++) {
         added = yield* add(long(`Newer ${index}`));
-        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker], null);
       }
 
       assert.include(warning!, `${oldest.id} "Oldest rule`);
@@ -640,7 +671,7 @@ describe("when standing orders do not all fit", () => {
           text: long(`Scoped ${index}`),
           scope: { kind: "threads", threadIds: [worker] },
         });
-        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker], null);
       }
 
       assert.include(warning!, oldest.id);
@@ -657,7 +688,13 @@ describe("when standing orders do not all fit", () => {
         scope: { kind: "threads", threadIds: [otherWorker] },
       });
 
-      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+      const warning = unreachedOrdersWarning(
+        yield* orders.list,
+        added.id,
+        overseer,
+        [worker],
+        null,
+      );
 
       assert.include(warning ?? "", `${added.id} (the one you just set)`);
     }).pipe(Effect.provide(testLayer)),

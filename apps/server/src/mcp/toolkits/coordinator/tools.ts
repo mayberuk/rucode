@@ -74,7 +74,7 @@ const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
     ...shared,
     description:
-      "Tell your coordinator your stage, a one-line update and whether you need anything. Use this instead of messaging it; it wakes the coordinator only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or pull request and ready-to-merge a passed gate or passing checks; without them your stage is kept as a claim and stageIgnored says why. Any thread, when its work is merged and installed, adds readyToTry. Give readBack only for a version you read from the installed copy.",
+      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes the coordinator only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or pull request, ready-to-merge a passed gate or checks; otherwise it stays a claim and stageIgnored says why. Any thread, when its work is merged and installed, adds readyToTry. Give readBack only for a version you read from the installed copy. withdrawn takes yours back.",
     parameters: ReportStatusParameters,
     success: ReportStatusResult,
   }),
@@ -112,7 +112,7 @@ const OverviewTool = visibleTo(
   Tool.make("coordinator_overview", {
     ...shared,
     description:
-      "Read the whole picture: every overseen thread's stage and health, open calls, standing orders, spend, the machine and the cache window. Use it when you wake and before you decide anything.",
+      "Read the whole picture: overseen threads' stage and health, open calls, standing orders, spend, the machine, the cache window and, in notStarted, approved parts nobody has started. To fit, settled threads are left out unless failed or needing attention, a to-review call is cut to its question and choice, empty facts are omitted, and each rule's firesToday is a count; leftOut says how many were cut. Use it when you wake and before you decide anything.",
     success: OverviewResult,
   }),
   McpInvocationContext.coordinatorOnly,
@@ -214,7 +214,7 @@ const CompleteCallTool = visibleTo(
   Tool.make("coordinator_complete_call", {
     ...shared,
     description:
-      "Close a call once you acted on it (applied) or undid it (reversed), with a note; close a waiting call the person answered in chat (answered-in-chat, with optionId for their choice); take back a waiting call of yours that events overtook (withdrawn, with the reason as note); or answer a why-question the person asked on it.",
+      "Close a call once you acted on it (applied) or undid it (reversed), with a note; close a waiting call the person answered in chat (answered-in-chat, with optionId for their choice); take back a waiting call of yours that events overtook (withdrawn, with the reason as note); withdraw a to-review card that another replaces (withdrawn, with the note and replacedBy, the open card on the same thread that replaces it); or answer a why-question the person asked on it.",
     parameters: CompleteCallParameters,
     success: CompleteCallResult,
   }),

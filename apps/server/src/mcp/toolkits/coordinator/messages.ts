@@ -86,7 +86,7 @@ export type CoordinatorMessageResult = typeof CoordinatorMessageResult.Type;
 /** @public */
 export const coordinatorMessageTool = Tool.make("coordinator_message", {
   description:
-    "Message a thread you oversee. answer: reply to its question; pass requestId and answers to resolve a pending question card. The first answer wins: one the person already gave comes back already-answered. directive: steer it into its running turn now. heads-up: wait for its next turn. stop: stop its work. pause: interrupt it and hold it until `until`. stop and pause need a reason.",
+    "Message a thread you oversee. answer: reply to its question; pass requestId and answers to resolve a pending question card, where the first answer wins: a card already answered comes back already-answered. directive: steer it into its running turn now. heads-up: wait for its next turn. stop: stop its work. pause: interrupt it and hold it until `until`. stop and pause need a reason.",
   parameters: CoordinatorMessageInput,
   success: CoordinatorMessageResult,
   failure: Schema.Union([CoordinatorError, OrchestratorMcpFailure]),
@@ -127,10 +127,10 @@ const missing = (kind: CoordinatorMessageKind, field: string) =>
 const required = <A>(value: A | undefined, kind: CoordinatorMessageKind, field: string) =>
   value === undefined ? Effect.fail(missing(kind, field)) : Effect.succeed(value);
 
-const alreadyAnswered = (by: "person" | "other", at: DateTime.Utc) =>
+const alreadyAnswered = (at: DateTime.Utc) =>
   new CoordinatorError({
     reason: "call_transition_refused",
-    detail: `already-answered by ${by} at ${DateTime.formatIso(at)}`,
+    detail: `already-answered by other at ${DateTime.formatIso(at)}`,
   });
 
 const requireOverseen = Effect.fn("CoordinatorMessage.requireOverseen")(function* (
@@ -187,7 +187,7 @@ const answerRequest = Effect.fn("CoordinatorMessage.answerRequest")(function* (
     return yield* new CoordinatorError({ reason: "not_found", detail: "request-not-found" });
   }
   if (request.status === "resolved" && request.resolvedAt !== null) {
-    return yield* alreadyAnswered("other", request.resolvedAt);
+    return yield* alreadyAnswered(request.resolvedAt);
   }
   if (request.status !== "pending") {
     return yield* new CoordinatorError({
@@ -206,7 +206,7 @@ const answerRequest = Effect.fn("CoordinatorMessage.answerRequest")(function* (
     .pipe(Effect.mapError(dispatchFailure));
 });
 
-const firstPersonMessageAfter = Effect.fn("CoordinatorMessage.firstPersonMessageAfter")(function* (
+const personWroteSince = Effect.fn("CoordinatorMessage.personWroteSince")(function* (
   threadId: ThreadId,
   since: IsoDateTime,
 ) {
@@ -215,15 +215,12 @@ const firstPersonMessageAfter = Effect.fn("CoordinatorMessage.firstPersonMessage
     messageRoles: ["user"],
     recentMessageLimit: RECENT_PERSON_MESSAGES,
   });
-  return projection.messages
-    .filter(
-      (message) =>
-        message.role === "user" &&
-        message.createdBy === "user" &&
-        DateTime.toEpochMillis(message.createdAt) > sinceMillis,
-    )
-    .map((message) => message.createdAt)
-    .toSorted((left, right) => DateTime.toEpochMillis(left) - DateTime.toEpochMillis(right))[0];
+  return projection.messages.some(
+    (message) =>
+      message.role === "user" &&
+      message.createdBy === "user" &&
+      DateTime.toEpochMillis(message.createdAt) > sinceMillis,
+  );
 });
 
 /** Sends the answer, then settles what it answers, since a thread the person started waits for them. */
@@ -343,11 +340,11 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
         yield* answerRequest(threadId, message.request.requestId, message.request.answers);
         return result("answered-request", null);
       }
-      if (record.status.value?.needs !== "nothing") {
-        const answeredAt = yield* firstPersonMessageAfter(threadId, record.status.observedAt);
-        if (answeredAt !== undefined) return yield* alreadyAnswered("person", answeredAt);
-      }
-      return yield* settlingQuestions(threadId, send(message, "auto", key));
+      const sending = send(message, "auto", key);
+      // Questions asked since the report may be the person's to answer, so they stay listed.
+      return yield* (yield* personWroteSince(threadId, record.status.observedAt))
+        ? sending
+        : settlingQuestions(threadId, sending);
     }
     case "directive": {
       const threads = yield* ThreadManagementService.ThreadManagementService;

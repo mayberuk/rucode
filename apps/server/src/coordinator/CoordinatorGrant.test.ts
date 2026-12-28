@@ -1085,6 +1085,32 @@ describe("CoordinatorGrant creation ledger", () => {
     needsCallCard: true,
   } as const;
 
+  it.effect("never owns a temporary folder that shares files with a person's thread", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const scratch = yield* fileSystem.makeTempDirectoryScoped({ prefix: "coordinator-used-" });
+      const checkout = NodePath.join(scratch, "checkout");
+      const inside = NodePath.join(checkout, "src");
+      const beside = NodePath.join(scratch, "checkout-notes");
+      const shared = [scratch, checkout, inside];
+      for (const path of [...shared, beside])
+        yield* grant.recordCreation(asCoordinator, { kind: "folder", path });
+
+      yield* addThread(ThreadId.make("thread:in-temp"), checkout, null);
+
+      for (const path of shared) {
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "folder", path }), path);
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asCoordinator, { kind: "folder", path })),
+          "grant_refused",
+          path,
+        );
+      }
+      assert.isTrue(yield* grant.isOwnCreation({ kind: "folder", path: beside }));
+    }).pipe(Effect.provide(testLayer), Effect.scoped),
+  );
+
   it.effect("refuses to record the branch of a thread the coordinator did not launch", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
@@ -1211,6 +1237,67 @@ describe("CoordinatorGrant creation ledger", () => {
       );
 
       assert.strictEqual(made.path, scratch);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("never owns the worktree or branch of a thread it launched on its own", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const config = yield* ServerConfig.ServerConfig;
+      const sink = yield* EventSink.EventSinkV2;
+      const id = ThreadId.make("thread:alone");
+      const folder = (name: string) => NodePath.join(config.worktreesDir, "rucode", name);
+      const created = threadCreated(id, folder("alone"), "feature/alone", null, {
+        createdBy: "agent",
+      });
+      const payload = { ...created.payload, launchedFrom: { threadId: coordinator } };
+      const targets = [
+        { kind: "worktree", path: folder("alone") },
+        { kind: "branch", path: "feature/alone" },
+      ] as const;
+      const notOwned = Effect.fnUntraced(function* (step: string) {
+        for (const target of targets)
+          assert.isFalse(yield* grant.isOwnCreation(target), `${step}: ${target.kind}`);
+      });
+      const notRecordable = Effect.fnUntraced(function* (step: string) {
+        for (const target of targets)
+          assert.strictEqual(
+            yield* failureOf(grant.recordCreation(asCoordinator, target)),
+            "grant_refused",
+            `${step}: ${target.kind}`,
+          );
+      });
+
+      yield* sink.write({ events: [{ ...created, payload }] });
+      yield* registry.oversee({
+        threadId: id,
+        reason: "launched-by-coordinator",
+        createdBy: "coordinator",
+      });
+      yield* notOwned("launched");
+      yield* notRecordable("launched");
+
+      yield* sink.write({
+        events: [
+          {
+            ...created,
+            type: "thread.metadata-updated",
+            id: EventId.make(`event:${id}:move`),
+            payload: { ...payload, branch: "feature/other", worktreePath: folder("other") },
+          },
+        ],
+      });
+      yield* notOwned("moved away");
+
+      yield* sink.write({
+        events: [
+          threadCreated(ThreadId.make("thread:helper"), folder("alone"), "feature/alone", id, {
+            createdBy: "agent",
+          }),
+        ],
+      });
+      yield* notRecordable("its helper stays");
     }).pipe(Effect.provide(testLayer)),
   );
 

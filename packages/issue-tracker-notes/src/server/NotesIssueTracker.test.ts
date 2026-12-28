@@ -188,6 +188,27 @@ const holdNextWrite = () => {
   return hold;
 };
 
+/** Saves over the next `times` note reads before they return, as the server's own writer does. */
+const saveDuringReads = () => {
+  const saves = {
+    times: 0,
+    fileSystem: (node: FileSystem.FileSystem): FileSystem.FileSystem => ({
+      ...node,
+      readFileString: (path, encoding) =>
+        node.readFileString(path, encoding).pipe(
+          Effect.tap((text) => {
+            if (saves.times === 0) return Effect.void;
+            saves.times -= 1;
+            return node
+              .writeFileString(`${path}.tmp`, `${text}saved again\n`)
+              .pipe(Effect.andThen(node.rename(`${path}.tmp`, path)));
+          }),
+        ),
+    }),
+  };
+  return saves;
+};
+
 const writeNote = (notes: string, name: string, text: string) => {
   NodeFS.mkdirSync(notes, { recursive: true });
   NodeFS.writeFileSync(NodePath.join(notes, name), text);
@@ -752,6 +773,25 @@ describe("NotesIssueTracker", () => {
       expect(yield* api.listIssues({ ...listInput, limit: 3 })).toMatchObject({
         nextCursor: null,
       });
+    }),
+  );
+
+  it.effect("reads a note that is saved while being read, unless it never stops changing", () =>
+    Effect.gen(function* () {
+      const saves = saveDuringReads();
+      const { notes, tracker } = setup({ fileSystem: saves.fileSystem });
+      const api = yield* tracker;
+      yield* api.create({ ...createInput, title: "Real", body: "first" });
+
+      saves.times = 2;
+      const read = yield* api.getIssue({ ...target, key: KEY_A });
+      expect(read.body).toContain("first");
+
+      // A changed file, so the tracker cannot answer from its cache.
+      NodeFS.appendFileSync(NodePath.join(notes, `${KEY_A}.md`), "edited\n");
+      saves.times = Number.POSITIVE_INFINITY;
+      const failed = yield* api.getIssue({ ...target, key: KEY_A }).pipe(Effect.flip);
+      expect(failed.detail).toBe("The note changed while it was being read.");
     }),
   );
 

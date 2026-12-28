@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect Crypto would add a service requirement to every caller.
+import * as NodeCrypto from "node:crypto";
+
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -71,6 +74,16 @@ function relativeWithin(path: Path.Path, directory: string, target: string): str
   return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
     ? undefined
     : relative;
+}
+
+// dp names a child tree's folder after the checkout it copies: `<name>-<sha256(path), 8 hex>`.
+const childTreeFolder = (path: Path.Path, checkout: string) =>
+  `${path.basename(checkout)}-${NodeCrypto.createHash("sha256").update(checkout).digest("hex").slice(0, 8)}`;
+
+function childTreeSlug(childTrees: ReadonlyMap<string, string>, folder: string) {
+  const parts = folder.split(/[/\\]/);
+  const at = parts.findIndex((part, i) => part === "child-trees" && parts[i - 1] === "dispatch");
+  return at === -1 ? undefined : childTrees.get(parts[at + 1] ?? "");
 }
 
 /** Resolved cwd of each transcript, valid while the file's mtime and size are unchanged. */
@@ -176,6 +189,81 @@ const openRegistry = Effect.fn("UsageInitiativeAttribution.openRegistry")(functi
   return { root, readRegistryDirectory, readRegistryFile, readPairs };
 });
 
+// Registry entries are never removed, and a driver chat can go on to other work.
+const DRIVER_AFTERWORK_MS = 24 * 60 * 60 * 1000;
+
+const readLiveRegistry = Effect.fn("UsageInitiativeAttribution.readLiveRegistry")(function* (
+  initiativesRoot: string,
+  registry: Effect.Success<ReturnType<typeof openRegistry>>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const normalize = (location: string) =>
+    fs.realPath(location).pipe(Effect.orElseSucceed(() => location));
+  // Keep the dispatch decoder while applying the same resolved-path boundary to both registries.
+  const registryFs = FileSystem.FileSystem.of({
+    ...fs,
+    readDirectory: registry.readRegistryDirectory,
+    readFileString: registry.readRegistryFile,
+  });
+
+  const orchestrators = new Map<string, string>();
+  const drivers: Array<{ slug: string; sessionId: string; startedAt: number; endsAt: number }> = [];
+  const worktrees: Array<{ slug: string; directory: string; started: number }> = [];
+  const checkouts: Array<{ slug: string; checkout: string; started: number }> = [];
+  const live = yield* listLiveInitiatives(initiativesRoot).pipe(
+    Effect.provideService(FileSystem.FileSystem, registryFs),
+  );
+  for (const { slug, orchestratorSession, repos, started, liveUntil } of live) {
+    if (!slug) continue;
+    const time = Date.parse(started);
+    const startedAt = Number.isNaN(time) ? -Infinity : time;
+    if (orchestratorSession) {
+      if (!orchestrators.has(orchestratorSession)) orchestrators.set(orchestratorSession, slug);
+      const endsAt = Date.parse(liveUntil) + DRIVER_AFTERWORK_MS;
+      if (!Number.isNaN(time) && !Number.isNaN(endsAt)) {
+        drivers.push({ slug, sessionId: orchestratorSession, startedAt, endsAt });
+      }
+    }
+    for (const repo of repos ?? []) {
+      const root = yield* normalize(repo.root);
+      for (const worktree of repo.worktrees) {
+        if (!worktree) continue;
+        const directory = yield* normalize(worktree);
+        worktrees.push({ slug, directory, started: startedAt });
+        // Every initiative in a repository shares its root, so its child trees name none.
+        if (directory === root) continue;
+        for (const checkout of new Set([worktree, directory])) {
+          checkouts.push({ slug, checkout, started: startedAt });
+        }
+      }
+    }
+  }
+  worktrees.sort((a, b) => b.directory.length - a.directory.length || b.started - a.started);
+  drivers.sort((a, b) => b.startedAt - a.startedAt);
+  const childTrees = new Map<string, string>();
+  for (const { slug, checkout } of checkouts.toSorted((a, b) => b.started - a.started)) {
+    const folder = childTreeFolder(path, checkout);
+    if (!childTrees.has(folder)) childTrees.set(folder, slug);
+  }
+  return { orchestrators, drivers, worktrees, childTrees };
+});
+
+/**
+ * What labels rows already stored: the initiative of a child-tree folder, and each initiative's
+ * current driver session, latest started first.
+ */
+export const readStoredRowLabels = Effect.fn("UsageInitiativeAttribution.readStoredRowLabels")(
+  function* (initiativesRoot: string) {
+    const registry = yield* openRegistry(initiativesRoot);
+    const { drivers, childTrees } = yield* readLiveRegistry(initiativesRoot, registry);
+    return {
+      drivers,
+      childTreeInitiative: (folder: string) => childTreeSlug(childTrees, folder),
+    };
+  },
+);
+
 /** Pairs that ended, with the time each one closed. */
 export const listClosedPairs = Effect.fn("UsageInitiativeAttribution.listClosedPairs")(function* (
   initiativesRoot: string,
@@ -203,17 +291,10 @@ export const attributeSessionsToInitiatives = Effect.fn(
 
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { root, readRegistryDirectory, readRegistryFile, readPairs } =
-    yield* openRegistry(initiativesRoot);
+  const registry = yield* openRegistry(initiativesRoot);
+  const { root, readPairs } = registry;
   const normalize = (location: string) =>
     fs.realPath(location).pipe(Effect.orElseSucceed(() => location));
-
-  // Keep the dispatch decoder while applying the same resolved-path boundary to both registries.
-  const registryFs = FileSystem.FileSystem.of({
-    ...fs,
-    readDirectory: readRegistryDirectory,
-    readFileString: readRegistryFile,
-  });
 
   const seats = new Map<string, string>();
   for (const { initiative: slug, roles } of yield* readPairs()) {
@@ -225,26 +306,10 @@ export const attributeSessionsToInitiatives = Effect.fn(
     }
   }
 
-  const orchestrators = new Map<string, string>();
-  const worktrees: Array<{ slug: string; directory: string; started: number }> = [];
-  const live = yield* listLiveInitiatives(initiativesRoot).pipe(
-    Effect.provideService(FileSystem.FileSystem, registryFs),
+  const { orchestrators, worktrees, childTrees } = yield* readLiveRegistry(
+    initiativesRoot,
+    registry,
   );
-  for (const { slug, orchestratorSession, repos, started } of live) {
-    if (!slug) continue;
-    if (orchestratorSession && !orchestrators.has(orchestratorSession)) {
-      orchestrators.set(orchestratorSession, slug);
-    }
-    const time = Date.parse(started);
-    const startedAt = Number.isNaN(time) ? -Infinity : time;
-    for (const repo of repos ?? []) {
-      for (const worktree of repo.worktrees) {
-        if (worktree)
-          worktrees.push({ slug, directory: yield* normalize(worktree), started: startedAt });
-      }
-    }
-  }
-  worktrees.sort((a, b) => b.directory.length - a.directory.length || b.started - a.started);
 
   const transcripts = new Map<string, string | undefined>();
   for (const { sessionId, transcriptPath } of sessions) {
@@ -278,6 +343,8 @@ export const attributeSessionsToInitiatives = Effect.fn(
           ({ directory }) => relativeWithin(path, directory, cwd) !== undefined,
         );
         if (worktree !== undefined) return { slug: worktree.slug, rule: "registry-worktree" };
+        const childTree = childTreeSlug(childTrees, cwd);
+        if (childTree !== undefined) return { slug: childTree, rule: "registry-worktree" };
 
         const relative = relativeWithin(path, root ?? initiativesRoot, cwd);
         const slug = relative?.split(path.sep, 1)[0];
