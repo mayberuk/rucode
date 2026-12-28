@@ -1,6 +1,5 @@
 import type {
   AccountPoolBook,
-  AccountPoolKey,
   EnvironmentId,
   EnvironmentMachineKind,
   SidebarProfile,
@@ -10,7 +9,8 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 
 export interface SetupMachine {
   readonly environmentId: EnvironmentId;
-  readonly name: string;
+  /** Null for the only laptop, which needs no other name. */
+  readonly name: string | null;
   /** The workspace the person sorted this machine into; the only sign of whose it is. */
   readonly workspace: SidebarProfile | null;
   readonly suggested: boolean;
@@ -52,7 +52,7 @@ export function setupMachines(
       : label;
     const name =
       kind === "laptop" && laptops === 1
-        ? "Laptop"
+        ? null
         : `${capitalised(bare)}${owner ? ` (${owner})` : ""}`;
     return { environmentId, name, workspace, suggested: server === suggested };
   });
@@ -60,7 +60,11 @@ export function setupMachines(
 
 export interface SetupAccount {
   readonly id: string;
-  readonly name: string;
+  /** The name the person or the provider gave it, or null for one known by `personal` and `product`. */
+  readonly name: string | null;
+  readonly product: string;
+  /** Null when nothing says whose it is. */
+  readonly personal: boolean | null;
   readonly providerInstanceId: string;
   /** Only Claude can be held to Chief's look-ups per turn. */
   readonly capped: boolean;
@@ -69,8 +73,22 @@ export interface SetupAccount {
 
 const plainModel = (name: string) => name.replace(/^Claude\s+/u, "");
 
+function isPersonalPool(book: AccountPoolBook | null, poolId: string): boolean {
+  const owner = book?.pools.find(({ id }) => id === poolId)?.settings.owner ?? null;
+  return owner === null ? poolId.endsWith(":personal") : owner === "personal";
+}
+
+const accountOf = (entry: ProviderInstanceEntry) => ({
+  providerInstanceId: entry.instanceId as string,
+  capped: entry.driverKind === "claudeAgent",
+  models: entry.models.map(({ slug, name }) => ({ slug, name: plainModel(name) })),
+});
+
+/** Whether company work runs here. It never runs on a personal account. */
+const isCompanyMachine = (workspace: SidebarProfile | null) => workspace?.id === "work";
+
 /**
- * The account pools signed in on a machine, the one that suits the machine first. An instance that
+ * The accounts signed in on a machine, the one that suits the machine first. An instance that
  * shares another's login (Coordinator, Driver, Lean worker) is a way to launch, not an account.
  */
 export function setupAccounts(
@@ -79,54 +97,85 @@ export function setupAccounts(
   workspace: SidebarProfile | null,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): ReadonlyArray<SetupAccount> {
-  if (book === null) return [];
-  const usable = new Map(
-    entries
-      .filter(
-        (entry) => entry.enabled && entry.installed && entry.isAvailable && entry.models.length > 0,
-      )
-      .map((entry) => [entry.instanceId as string, entry]),
+  const usable = entries.filter(
+    (entry) => entry.enabled && entry.installed && entry.isAvailable && entry.models.length > 0,
   );
-  const suits = (personal: boolean) =>
+  const here = book?.instances.filter((row) => row.environmentId === environmentId) ?? [];
+  const pooled = (book?.pools ?? []).flatMap(({ id, existence, provider, settings }) => {
+    if (existence.removed) return [];
+    const logins = here.filter((row) => row.poolId === id && row.sharesLoginOf === null);
+    const entry = usable.find(({ instanceId }) =>
+      logins.some((login) => login.instanceId === instanceId),
+    );
+    if (entry === undefined) return [];
+    const product = provider === "claudeAgent" ? "Claude" : "Codex";
+    return [
+      {
+        ...accountOf(entry),
+        id: id as string,
+        name: settings.name,
+        product,
+        personal: isPersonalPool(book, id),
+      },
+    ];
+  });
+  const accounts: ReadonlyArray<SetupAccount> =
+    pooled.length > 0
+      ? pooled
+      : usable
+          .filter(
+            ({ instanceId }) =>
+              !here.some((row) => row.instanceId === instanceId && row.sharesLoginOf !== null),
+          )
+          .map((entry) => ({
+            ...accountOf(entry),
+            id: entry.instanceId as string,
+            name: entry.displayName,
+            product: entry.displayName,
+            personal: null,
+          }));
+  const suits = ({ personal }: SetupAccount) =>
     workspace === null || personal === (workspace.id === "personal");
-  return book.pools
-    .flatMap(({ id, existence, provider }) => {
-      if (existence.removed) return [];
-      const entry = book.instances
-        .filter(
-          (row) =>
-            row.environmentId === environmentId && row.poolId === id && row.sharesLoginOf === null,
-        )
-        .flatMap(({ instanceId }) => usable.get(instanceId) ?? [])[0];
-      if (entry === undefined) return [];
-      const personal = id.endsWith(":personal");
-      const product = provider === "claudeAgent" ? "Claude" : "Codex";
-      return {
-        id,
-        name: poolName(book, id) ?? `${personal ? "Personal" : "Work"} ${product}`,
-        providerInstanceId: entry.instanceId as string,
-        capped: provider === "claudeAgent",
-        personal,
-        models: entry.models.map(({ slug, name }) => ({ slug, name: plainModel(name) })),
-      };
-    })
+  return accounts
+    .filter(({ personal }) => !(isCompanyMachine(workspace) && personal === true))
     .toSorted(
       (left, right) =>
-        Number(right.capped) - Number(left.capped) ||
-        Number(suits(right.personal)) - Number(suits(left.personal)),
+        Number(right.capped) - Number(left.capped) || Number(suits(right)) - Number(suits(left)),
     );
 }
-
-const poolName = (book: AccountPoolBook, poolId: AccountPoolKey) =>
-  book.pools.find(({ id }) => id === poolId)?.settings.name ?? null;
 
 export interface SetupChat {
   readonly id: string;
   readonly name: string;
   readonly model: string;
-  readonly accountId: string | null;
+  readonly instanceId: string;
+  readonly poolId: string | null;
+  readonly pinned: boolean;
 }
 
-/** The chat already used as Chief. Nothing records that before set-up, so its title has to say it. */
-export const actingChief = (chats: ReadonlyArray<SetupChat>) =>
-  chats.find(({ name }) => /^chief$/iu.test(name.trim())) ?? null;
+/** Nothing records which chat acted as Chief before set-up, so its title has to say it. */
+export const isActingChief = ({ name }: Pick<SetupChat, "name">) => /^chief$/iu.test(name.trim());
+
+/** The chats to offer, given newest first: those already used as Chief lead, a pinned one first. */
+export function setupChats(
+  chats: ReadonlyArray<SetupChat>,
+  book: AccountPoolBook | null,
+  environmentId: EnvironmentId,
+  workspace: SidebarProfile | null,
+): ReadonlyArray<SetupChat> {
+  const rank = (chat: SetupChat) => (isActingChief(chat) ? (chat.pinned ? 0 : 1) : 2);
+  return chats
+    .map((chat) => ({
+      ...chat,
+      poolId:
+        chat.poolId ??
+        book?.instances.find(
+          (row) => row.environmentId === environmentId && row.instanceId === chat.instanceId,
+        )?.poolId ??
+        null,
+    }))
+    .filter(
+      ({ poolId }) => !(isCompanyMachine(workspace) && poolId && isPersonalPool(book, poolId)),
+    )
+    .toSorted((left, right) => rank(left) - rank(right));
+}

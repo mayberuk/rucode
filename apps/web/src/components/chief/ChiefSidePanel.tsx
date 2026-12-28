@@ -1,10 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   parseScopedThreadKey,
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { comingUp } from "@t3tools/client-runtime/state/chief/view";
+import { comingUp, openQuestions, readyToTry } from "@t3tools/client-runtime/state/chief/view";
 import {
   environmentConnectionAtom,
   squashAtomCommandFailure,
@@ -30,7 +30,13 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
-import { bringBackChiefCard, chiefSnapshotAtomFamily, undoChiefAction } from "../../rpc/chief";
+import {
+  answerChiefReady,
+  bringBackChiefCard,
+  chiefSnapshotAtomFamily,
+  undoChiefAction,
+} from "../../rpc/chief";
+import { questionInboxEnvironment } from "../../state/questionInbox";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -38,11 +44,13 @@ import { useChatCanvas } from "../chat/ChatCanvasContext";
 import { ThreadDetailsCard } from "../chat/ThreadDetailsCard";
 import { runStageLabel, STAGE_LABELS } from "../coordinator/coordinatorView.logic";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
-import { useQuestionInbox } from "../needsYou/useQuestionInbox";
+import { useOpenReady } from "../needsYou/useOpenReady";
+import { type InboxReadyItem, useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { Popover } from "../ui/popover";
 import { Sheet, SheetPopup, SheetTitle } from "../ui/sheet";
-import { ChiefPanel } from "./ChiefPanel";
-import { howToTry, plainWorkName, workPlace } from "./chiefPanel.logic";
+import { ChiefPanel, type ChiefPanelReady } from "./ChiefPanel";
+import { plainWorkName, workPlace } from "./chiefPanel.logic";
+import { wantedQuestionAtom } from "./conversation/wantedQuestion";
 import { timeOrDay } from "./usageLimits.logic";
 import { useChiefWork } from "./useChiefWork";
 
@@ -55,6 +63,16 @@ const chiefThreadIdAtom = Atom.family((environmentId: EnvironmentId) =>
       get(serverEnvironment.configValueAtom(environmentId))?.settings.chiefThreadId ?? null,
   ).pipe(Atom.withLabel(`web-chief-thread:${environmentId}`)),
 );
+
+const readyKey = ({ environmentId, threadId }: InboxReadyItem) =>
+  scopedThreadKey(scopeThreadRef(environmentId, threadId));
+
+const readyRow = (item: InboxReadyItem): ChiefPanelReady => ({
+  key: readyKey(item),
+  title: item.name ?? plainWorkName(item.what ?? item.threadTitle),
+  firstStep: item.firstStep?.trim() || null,
+  steps: item.how,
+});
 
 export function useIsChiefThread(environmentId: EnvironmentId, threadId: ThreadId): boolean {
   return useAtomValue(chiefThreadIdAtom(environmentId)) === threadId;
@@ -83,11 +101,14 @@ function ChiefStatus({
     environmentId: home.environmentId,
     snapshot: home.feed.kind === "live" || home.feed.kind === "lost" ? home.feed.snapshot : null,
   }));
-  const work = useChiefWork(workspaces, { chief: null, cards: [], ready: [] });
+  const work = useChiefWork(workspaces);
   const workLoading = homes.length > 0 && homes.every((home) => home.feed.kind === "loading");
-  const ready = useQuestionInbox().view.ready.filter(
-    (item) => item.doneAt === null && item.agedOutAt === null,
-  );
+  const { first, more } = readyToTry(useQuestionInbox().view.ready);
+  const ready = new Map([...first, ...more].map((item) => [readyKey(item), item]));
+  const { open: openReady, sayWhatIsWrong } = useOpenReady();
+  const showQuestion = useAtomSet(wantedQuestionAtom);
+  const answerReady = useAtomCommand(answerChiefReady, { reportFailure: false });
+  const readyDone = useAtomCommand(questionInboxEnvironment.readyDone, { reportFailure: false });
   const bringBack = useAtomCommand(bringBackChiefCard);
   const undo = useAtomCommand(undoChiefAction, { reportFailure: false });
 
@@ -102,15 +123,12 @@ function ChiefStatus({
       remotes.set(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.threadId)), thread);
     }
   }
-  const readyKeys = new Set(
-    ready.map((item) => scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId))),
-  );
-  const listed = work.underWay
+  const listed = work
     .flatMap(({ items }) => items)
     .flatMap(({ key }) => {
       const record = records.get(key);
       const remote = remotes.get(key);
-      if (readyKeys.has(key) || (record === undefined && remote === undefined)) return [];
+      if (ready.has(key) || (record === undefined && remote === undefined)) return [];
       const stage = record ? (record.stage.value?.stage ?? null) : (remote?.stage ?? null);
       const place = workPlace(
         {
@@ -147,22 +165,58 @@ function ChiefStatus({
     }
     openThread(key);
   };
-  // A put-off question goes back onto the message box, where it is answered.
-  const start = (key: string) => {
-    const card = snapshot?.cards.find((entry) => entry.id === key);
-    if (card === undefined) return openThread(key);
+  const answerQuestion = (cardId: string) => {
     onLeave();
-    if (card.status === "later") void bringBack({ environmentId, input: { cardId: card.id } });
+    showQuestion(cardId);
+    // A put-off question goes back onto the message box, where it is answered.
+    if (snapshot?.cards.find(({ id }) => id === cardId)?.status === "later") {
+      void bringBack({ environmentId, input: { cardId } });
+    }
+  };
+  // Chief's server knows only its own work, so work on another machine is answered there.
+  const onAnotherMachine = (item: InboxReadyItem) => item.environmentId !== environmentId;
+  const answerWork = async (key: string, works: boolean, text?: string) => {
+    const item = ready.get(key);
+    if (item === undefined) return;
+    // A command issued while offline would wait and run later.
+    if (!connected) throw new Error(gt`Chief is offline.`);
+    const { threadId } = item;
+    const outcome = onAnotherMachine(item)
+      ? await readyDone({ environmentId: item.environmentId, input: { threadId } })
+      : await answerReady({
+          environmentId,
+          input: { threadId, works, ...(text ? { text } : {}) },
+        });
+    if (outcome._tag === "Failure") throw squashAtomCommandFailure(outcome);
   };
 
   return (
     <ChiefPanel
-      ready={ready.flatMap((item) => {
-        const how = howToTry(item.how);
-        if (how === null) return [];
-        const key = scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId));
-        return [{ key, title: plainWorkName(item.what ?? item.threadTitle), how }];
-      })}
+      questions={
+        snapshot === null
+          ? null
+          : openQuestions(snapshot.cards, now).current.map(({ id, short }) => ({
+              key: id,
+              title: short,
+            }))
+      }
+      ready={first.map(readyRow)}
+      more={more.map(readyRow)}
+      onOpenReady={(key) => {
+        const item = ready.get(key);
+        if (item === undefined) return;
+        onLeave();
+        openReady(item);
+      }}
+      onAnswerReady={answerWork}
+      onSayWhatIsWrong={(key) => {
+        const item = ready.get(key);
+        if (item === undefined || !onAnotherMachine(item)) return undefined;
+        return () => {
+          onLeave();
+          sayWhatIsWrong(item);
+        };
+      }}
       underWay={workLoading ? null : listed.filter(({ place }) => place === "moving")}
       notMoving={workLoading ? null : listed.filter(({ place }) => place === "still")}
       comingUp={
@@ -176,7 +230,7 @@ function ChiefStatus({
         ? { asOf: timeOrDay(result.timestamp, Date.parse(now), timestampFormat, locale) }
         : {})}
       onOpenWork={openWork}
-      onStart={start}
+      onAnswerQuestion={answerQuestion}
       onUndo={async (doneId) => {
         const outcome = await undo({ environmentId, input: { doneId } });
         if (outcome._tag === "Failure") throw squashAtomCommandFailure(outcome);

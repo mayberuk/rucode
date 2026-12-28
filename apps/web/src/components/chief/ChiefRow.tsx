@@ -1,25 +1,19 @@
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { T } from "gt-react";
-import { ConciergeBellIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { ConciergeBellIcon } from "lucide-react";
 import { useRef } from "react";
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useLongPress } from "~/hooks/useLongPress";
 import { cn } from "~/lib/utils";
-import { Badge } from "../ui/badge";
 
-/** `text` is the next question and wins over `line`, the plain status. */
 export function ChiefRow({
   line,
-  text,
-  count,
   active,
   onOpen,
   onMenu,
 }: {
   line: string | null;
-  text: string | null;
-  count: number | null;
   active: boolean;
   onOpen: () => void;
   onMenu: (position: { x: number; y: number }, source: ContextMenuSource) => void;
@@ -54,23 +48,8 @@ export function ChiefRow({
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
           <T>Chief</T>
         </span>
-        {count !== null && count > 1 ? (
-          <Badge size="sm" variant="warning">
-            {count}
-          </Badge>
-        ) : null}
       </span>
-      {text !== null ? (
-        <span className="mt-0.5 flex h-4 w-full min-w-0 items-center gap-2 ps-px text-xs text-sidebar-foreground/90">
-          <MessageCircleQuestionIcon
-            aria-hidden
-            className="size-3.5 shrink-0 text-warning-foreground"
-          />
-          <span dir="auto" className="truncate">
-            {text}
-          </span>
-        </span>
-      ) : line !== null ? (
+      {line !== null ? (
         <span
           className={cn(
             "mt-0.5 flex h-4 w-full min-w-0 items-center ps-6 text-xs",

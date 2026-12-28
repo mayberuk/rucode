@@ -92,7 +92,7 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ### See what is waiting for you
 
-Open [Chief](./chief.md) from the row above the workspace switcher to see the questions it has for you or what's ready to try. Its row can show a question, ready work or work under way. On Chief's desk, **Under way** also includes work that has no driver yet.
+Open [Chief](./chief.md) from the row above the workspace switcher to see the questions it has for you or what's ready to try. Its row shows how many questions wait for you, or else how many things you can try. Work on its way is listed on Chief's page only.
 
 When Chief is off, open [Needs you](./needs-you.md) from the **…** menu at the bottom of the sidebar for questions and work ready to try. Your own threads still show what they need, including approvals, [guest requests](./guest-links.md) and failures you have yet to open. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the waiting count because they clear on their own.
 

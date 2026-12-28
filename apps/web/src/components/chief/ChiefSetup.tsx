@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import {
-  actingChief,
+  isActingChief,
   type SetupAccount,
   type SetupChat,
   type SetupMachine,
@@ -110,7 +110,10 @@ export function ChiefSetup({
       <Choices
         label={gt`Machine`}
         value={machineId}
-        options={machines.map(({ environmentId, name }) => ({ id: environmentId, name }))}
+        options={machines.map(({ environmentId, name }) => ({
+          id: environmentId,
+          name: name ?? gt`Laptop`,
+        }))}
         onChange={(id) => onMachine(id as EnvironmentId)}
       />
       {children}
@@ -141,10 +144,22 @@ export function ChiefSetupOn({
   const [failure, setFailure] = useState<string | null>(null);
   // State alone lets a second press through before the button re-renders as disabled.
   const sending = useRef(false);
-  const chat = chatId === null ? actingChief(chats) : chats.find(({ id }) => id === chatId);
+  const nameOf = ({ name, personal, product }: SetupAccount) =>
+    name ?? (personal ? gt`Personal ${{ product }}` : gt`Work ${{ product }}`);
+  const first = chats[0];
+  const chat =
+    chatId === null
+      ? first && isActingChief(first)
+        ? first
+        : undefined
+      : chats.find(({ id }) => id === chatId);
   const account =
-    accounts.find(({ id }) => id === (chat ? chat.accountId : accountId)) ??
-    (chat ? undefined : accounts[0]);
+    (chat
+      ? accounts.find(
+          ({ id, providerInstanceId }) =>
+            id === chat.poolId || providerInstanceId === chat.instanceId,
+        )
+      : accounts.find(({ id }) => id === accountId)) ?? (chat ? undefined : accounts[0]);
   const model =
     account?.models.find(({ slug }) => slug === (chat ? chat.model : modelSlug)) ??
     (chat ? undefined : account?.models[0]);
@@ -172,7 +187,7 @@ export function ChiefSetupOn({
     return <Button render={<Link to="/settings/providers" />}>{gt`Provider settings`}</Button>;
   }
   const uses =
-    account && model ? gt`Uses ${{ account: account.name }}, ${{ model: model.name }}` : null;
+    account && model ? gt`Uses ${{ account: nameOf(account) }}, ${{ model: model.name }}` : null;
   return (
     <>
       <div className="flex flex-col divide-y divide-border border-y border-border">
@@ -204,10 +219,10 @@ export function ChiefSetupOn({
                   <Choices
                     label={gt`Account`}
                     value={account.id}
-                    options={accounts.map(({ id, name, capped }) => ({
-                      id,
-                      name,
-                      ...(capped ? {} : { note: gt`Can use more per reply` }),
+                    options={accounts.map((option) => ({
+                      id: option.id,
+                      name: nameOf(option),
+                      ...(option.capped ? {} : { note: gt`Can use more per reply` }),
                     }))}
                     disabled={pending}
                     onChange={(id) => {

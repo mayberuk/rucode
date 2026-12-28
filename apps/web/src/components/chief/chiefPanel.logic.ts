@@ -41,13 +41,3 @@ export function plainWorkName(title: string): string {
   const [first = "", ...rest] = Array.from(name || title.trim());
   return first.toLocaleUpperCase() + rest.join("");
 }
-
-const HOW_LENGTH = 84;
-
-/** The first step of a report's instructions, or null when it says there is nothing to try. */
-export function howToTry(how: string | null): string | null {
-  const text = how?.trim() ?? "";
-  if (text === "" || /^nothing to\b/i.test(text)) return null;
-  const sentence = (/^.+?[.!?](?=\s|$)/su.exec(text)?.[0] ?? text).replace(/\.$/u, "");
-  return sentence.length <= HOW_LENGTH ? sentence : (sentence.split(/[,;:]\s/u)[0] ?? sentence);
-}

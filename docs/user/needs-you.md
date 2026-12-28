@@ -60,7 +60,7 @@ choosing one shows the command to run.
 A thread reports here once its work is merged and installed, with how to try it. A report is
 refused while a linked pull request is still open.
 
-In Chief, choose **It works** after trying the result, or **Not quite** to say what went wrong. In the separate **Ready to try** list, **It doesn't work** opens the thread with a message started for you. **It works** hides the entry there. Use **Undo** to bring it back or open **Older** to find past reports.
+In Chief, **Ready to try** offers at most three things, each with its first step. Press one to see every step, then choose **It works** after trying it, or **Not quite** to say what went wrong. Everything else is under **More to try**. In the separate **Ready to try** list, **It doesn't work** opens the thread with a message started for you. **It works** hides the entry there. Use **Undo** to bring it back or open **Older** to find past reports.
 
 ## When a thread settles
 

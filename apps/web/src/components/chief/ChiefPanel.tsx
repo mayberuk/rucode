@@ -2,7 +2,8 @@ import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runti
 import type { ChiefComingUp, ChiefDone } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { ChevronDownIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -14,10 +15,10 @@ import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW } from "../chat/threadDeta
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { ChiefFold } from "./ChiefFold";
+import { ReadyActions, useReadyVerdict } from "./conversation/ReadyActions";
 import { timeOrDay } from "./usageLimits.logic";
 import { UsageLimits } from "./UsageLimits";
 
-const READY_SHOWN = 3;
 const DONE_SHOWN = 8;
 
 type UndoState =
@@ -32,15 +33,28 @@ interface ChiefPanelWork {
   readonly state: string;
 }
 
+export interface ChiefPanelReady {
+  readonly key: string;
+  readonly title: string;
+  /** Null for older work, which was saved without one. */
+  readonly firstStep: string | null;
+  readonly steps: string | null;
+}
+
+interface ReadyHandlers {
+  readonly onOpenReady: (key: string) => void;
+  readonly onAnswerReady: (key: string, works: boolean, text?: string) => Promise<void>;
+  /** Set for work that can't be sent back from here: says what is wrong in the work's own chat. */
+  readonly onSayWhatIsWrong: (key: string) => (() => void) | undefined;
+}
+
 function Row({
   title,
-  how,
   trailing,
   label,
   onPress,
 }: {
   title: string;
-  how?: string;
   trailing?: ReactNode;
   label?: string;
   onPress: () => void;
@@ -53,34 +67,82 @@ function Row({
       onClick={onPress}
       className="group/chief-item pointer-coarse:min-h-11"
     >
-      <span className="min-w-0 flex-1 whitespace-normal">
-        <span
-          dir="auto"
-          className={cn(
-            "text-foreground/90 wrap-anywhere",
-            how === undefined
-              ? "line-clamp-1 group-focus-visible/chief-item:line-clamp-none"
-              : "line-clamp-2",
-          )}
-        >
-          {title}
-        </span>
-        {how === undefined ? null : (
-          <span
-            dir="auto"
-            className="mt-0.5 line-clamp-2 text-xs font-normal wrap-anywhere text-muted-foreground"
-          >
-            {how}
-          </span>
-        )}
+      <span
+        dir="auto"
+        className="line-clamp-1 min-w-0 flex-1 whitespace-normal wrap-anywhere text-foreground/90 group-focus-visible/chief-item:line-clamp-none"
+      >
+        {title}
       </span>
       {trailing}
     </ThreadDetailsControl>
   );
 }
 
+/** Opens in place, with everything needed to try the work and say how it went. */
+function ReadyItem({
+  item,
+  open,
+  onToggle,
+  onOpenReady,
+  onAnswerReady,
+  onSayWhatIsWrong,
+}: { item: ChiefPanelReady; open: boolean; onToggle: () => void } & ReadyHandlers) {
+  const verdict = useReadyVerdict((works, text) => onAnswerReady(item.key, works, text));
+  const onNotQuite = onSayWhatIsWrong(item.key);
+  const id = useId();
+  return (
+    <div className="flex flex-col">
+      <ThreadDetailsControl
+        variant="ghost"
+        multiline
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={onToggle}
+        className="items-start pointer-coarse:min-h-11"
+      >
+        <span className="min-w-0 flex-1 whitespace-normal">
+          <span dir="auto" className="block wrap-anywhere text-foreground/90">
+            {item.title}
+          </span>
+          {open || item.firstStep === null ? null : (
+            <span
+              dir="auto"
+              className="mt-0.5 block text-xs font-normal wrap-anywhere text-muted-foreground"
+            >
+              {item.firstStep}
+            </span>
+          )}
+        </span>
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground", !open && "-rotate-90")}
+        />
+      </ThreadDetailsControl>
+      {open ? (
+        <div id={id} className="flex flex-col gap-2.5 px-2.5 pt-0.5 pb-3">
+          {item.steps ? (
+            <p dir="auto" className="whitespace-pre-line wrap-anywhere text-sm leading-relaxed">
+              {item.steps}
+            </p>
+          ) : null}
+          <div className="-ms-px flex flex-col">
+            <ReadyActions
+              {...verdict}
+              item={{ doneAt: null }}
+              onOpen={() => onOpenReady(item.key)}
+              {...(onNotQuite ? { onNotQuite } : {})}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function ChiefPanel({
+  questions,
   ready,
+  more,
   underWay,
   notMoving,
   comingUp,
@@ -89,14 +151,14 @@ export function ChiefPanel({
   asOf,
   onOpenWork,
   onUndo,
-  onStart,
-}: {
+  onAnswerQuestion,
+  ...readyHandlers
+}: ReadyHandlers & {
   /** Every list is null until the first snapshot arrives or fails. */
-  ready: ReadonlyArray<{
-    readonly key: string;
-    readonly title: string;
-    readonly how: string;
-  }> | null;
+  questions: ReadonlyArray<{ readonly key: string; readonly title: string }> | null;
+  ready: ReadonlyArray<ChiefPanelReady> | null;
+  /** What is ready but was not saved with a plain name and a first step, or did not fit. */
+  more: ReadonlyArray<ChiefPanelReady> | null;
   underWay: ReadonlyArray<ChiefPanelWork> | null;
   notMoving: ReadonlyArray<ChiefPanelWork> | null;
   comingUp: ReadonlyArray<ChiefComingUp> | null;
@@ -106,14 +168,14 @@ export function ChiefPanel({
   asOf?: string;
   onOpenWork: (key: string) => void;
   onUndo: (doneId: string) => Promise<void>;
-  /** Opens the answers for a ready item's key or a put-off question's card id. */
-  onStart: (key: string) => void;
+  onAnswerQuestion: (cardId: string) => void;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
   const timestampFormat = useClientSettings((client) => client.timestampFormat);
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const [allDone, setAllDone] = useState(false);
+  const [openReady, setOpenReady] = useState<string | null>(null);
   const [undos, setUndos] = useState<ReadonlyMap<string, UndoState>>(new Map());
 
   const markUndo = (id: string, state: UndoState | null) =>
@@ -143,15 +205,15 @@ export function ChiefPanel({
     stale && asOf !== undefined ? (
       <span className="text-2xs text-muted-foreground tabular-nums">{gt`at ${{ time: asOf }}`}</span>
     ) : null;
-  const loading = [ready, underWay, comingUp, done].every((list) => list === null);
+  const loading = [questions, ready, underWay, comingUp, done].every((list) => list === null);
   const doneNewest = (done ?? []).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const readyRow = (item: NonNullable<typeof ready>[number]) => (
-    <Row
+  const readyRow = (item: ChiefPanelReady) => (
+    <ReadyItem
       key={item.key}
-      title={item.title}
-      how={item.how}
-      label={gt`Open ${{ title: item.title }}`}
-      onPress={() => onStart(item.key)}
+      item={item}
+      open={openReady === item.key}
+      onToggle={() => setOpenReady(openReady === item.key ? null : item.key)}
+      {...readyHandlers}
     />
   );
   const workRow = (item: ChiefPanelWork) => (
@@ -174,15 +236,50 @@ export function ChiefPanel({
           <Skeleton className="h-4 w-2/3" />
         </div>
       ) : null}
+      {questions?.length ? (
+        <ThreadDetailsSection
+          headingId="chief-questions"
+          title={gt`Waiting for your answer`}
+          actions={readAt}
+        >
+          <div className="flex flex-col">
+            {questions.map(({ key, title }) => (
+              <ThreadDetailsControl
+                key={key}
+                variant="ghost"
+                multiline
+                aria-label={gt`Answer now: ${{ title }}`}
+                onClick={() => onAnswerQuestion(key)}
+                className="items-start pointer-coarse:min-h-11"
+              >
+                <MessageCircleQuestionIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-warning-foreground"
+                />
+                <span
+                  dir="auto"
+                  className="min-w-0 flex-1 whitespace-normal wrap-anywhere text-foreground"
+                >
+                  {title}
+                </span>
+              </ThreadDetailsControl>
+            ))}
+          </div>
+        </ThreadDetailsSection>
+      ) : null}
       {ready?.length ? (
-        <ThreadDetailsSection headingId="chief-ready" title={gt`Ready to try`} actions={readAt}>
-          <div className="flex flex-col">{ready.slice(0, READY_SHOWN).map(readyRow)}</div>
+        <ThreadDetailsSection
+          headingId="chief-ready"
+          title={gt`Ready to try`}
+          actions={questions?.length ? null : readAt}
+        >
+          <div className="flex flex-col">{ready.map(readyRow)}</div>
         </ThreadDetailsSection>
       ) : null}
       <div className="border-border/65 px-2 py-2 empty:hidden [section~&]:border-t">
-        {ready && ready.length > READY_SHOWN ? (
-          <ChiefFold title={gt`More to try`} count={ready.length - READY_SHOWN}>
-            {ready.slice(READY_SHOWN).map(readyRow)}
+        {more?.length ? (
+          <ChiefFold title={gt`More to try`} count={more.length}>
+            {more.map(readyRow)}
           </ChiefFold>
         ) : null}
         {underWay?.length ? (
@@ -221,7 +318,7 @@ export function ChiefPanel({
                       : {})}
                     onPress={() =>
                       item.kind === "question" && item.cardId !== null
-                        ? onStart(item.cardId)
+                        ? onAnswerQuestion(item.cardId)
                         : onOpenWork(item.id)
                     }
                   />

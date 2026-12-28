@@ -1,58 +1,77 @@
-import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import type { ComponentProps } from "react";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { coarsePointer } from "../settings/accountPools/testkit/phone";
-import { ChiefSetup } from "./ChiefSetup";
+import { ChiefSetupOn } from "./ChiefSetup";
+import type { SetupAccount, SetupChat } from "./chiefSetup.logic";
 
-const providers = [
-  {
-    id: "codex",
-    name: "Codex",
-    enforcesLimits: false,
-    models: [
-      { slug: "gpt-model", name: "GPT model" },
-      { slug: "gpt-other", name: "GPT other" },
-    ],
-  },
-  {
-    id: "claude",
-    name: "Claude",
-    enforcesLimits: true,
-    models: [
-      { slug: "claude-first", name: "Claude first" },
-      { slug: "claude-second", name: "Claude second" },
-    ],
-  },
-];
+const claude: SetupAccount = {
+  id: "claude:acme",
+  name: null,
+  product: "Claude",
+  personal: false,
+  providerInstanceId: "claude",
+  capped: true,
+  models: [
+    { slug: "claude-first", name: "First" },
+    { slug: "claude-second", name: "Second" },
+  ],
+};
+const codex: SetupAccount = {
+  id: "codex:acme",
+  name: "Team Codex",
+  product: "Codex",
+  personal: false,
+  providerInstanceId: "codex",
+  capped: false,
+  models: [
+    { slug: "gpt-model", name: "GPT model" },
+    { slug: "gpt-other", name: "GPT other" },
+  ],
+};
+const chat = (id: string, name: string): SetupChat => ({
+  id,
+  name,
+  model: "claude-second",
+  instanceId: "claude",
+  poolId: "claude:acme",
+  pinned: false,
+});
 
-const chats = [
-  { id: ThreadId.make("release"), name: "Release plan" },
-  { id: ThreadId.make("notes"), name: "Notes" },
-];
-
+const empty: ComponentProps<typeof ChiefSetupOn> = {
+  chats: [],
+  accounts: [claude, codex],
+  onAdopt: async () => {},
+  onCreate: async () => {},
+};
 const createButton = () => page.getByRole("button", { name: "Set up Chief" });
+const change = () => page.getByRole("button", { name: "Change" });
 
-describe("ChiefSetup", () => {
-  it("lists Claude first and marks the others", async () => {
-    await using screen = await render(
-      <ChiefSetup chats={[]} onAdopt={vi.fn()} providers={providers} onCreate={vi.fn()} />,
-    );
+describe("ChiefSetupOn", () => {
+  it("shows the picked account and model on one line and the choices only on Change", async () => {
+    await using _screen = await render(<ChiefSetupOn {...empty} />);
 
-    const rows = [...screen.container.querySelectorAll("label")].map((row) => row.textContent);
-    expect(rows).toEqual(["Claude", "CodexLimits not enforced"]);
+    await expect.element(page.getByText("Uses Work Claude, First")).toBeVisible();
+    await expect.element(page.getByRole("radio")).not.toBeInTheDocument();
+    await userEvent.click(change());
+
+    const names = page
+      .getByRole("radio")
+      .elements()
+      .map((radio) => radio.closest("label")?.textContent);
+    expect(names).toEqual(["Work Claude", "Team CodexCan use more per reply"]);
   });
 
-  it("sends the chosen provider and model once, however often the button is pressed", async () => {
+  it("sends the chosen account and model once, however often the button is pressed", async () => {
     const onCreate = vi.fn(() => new Promise<void>(() => {}));
-    await using _screen = await render(
-      <ChiefSetup chats={[]} onAdopt={vi.fn()} providers={providers} onCreate={onCreate} />,
-    );
+    await using _screen = await render(<ChiefSetupOn {...empty} onCreate={onCreate} />);
     using _pointer = coarsePointer();
+    await userEvent.click(change());
     await userEvent.click(page.getByRole("combobox", { name: "Model" }));
-    const model = page.getByRole("option", { name: "Claude second" });
+    const model = page.getByRole("option", { name: "Second" });
     await expect.element(model).toBeVisible();
     expect(model.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await userEvent.click(model);
@@ -77,9 +96,8 @@ describe("ChiefSetup", () => {
       expect(input).toEqual({ providerInstanceId: "codex", model: "gpt-other" });
       throw new Error("Chief already exists on devbox");
     });
-    await using _screen = await render(
-      <ChiefSetup chats={[]} onAdopt={vi.fn()} providers={providers} onCreate={onCreate} />,
-    );
+    await using _screen = await render(<ChiefSetupOn {...empty} onCreate={onCreate} />);
+    await userEvent.click(change());
     await userEvent.click(page.getByRole("radio", { name: /Codex/ }));
     await userEvent.click(page.getByRole("combobox", { name: "Model" }));
     await userEvent.click(page.getByRole("option", { name: "GPT other" }));
@@ -89,17 +107,12 @@ describe("ChiefSetup", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("Chief already exists on devbox");
-    await expect.element(page.getByRole("radio", { name: /Codex/ })).toBeChecked();
-    await expect
-      .element(page.getByRole("combobox", { name: "Model" }))
-      .toHaveTextContent("GPT other");
+    await expect.element(page.getByText("Uses Team Codex, GPT other")).toBeVisible();
     await expect.element(createButton()).toBeEnabled();
   });
 
-  it("offers provider settings when no provider is signed in", async () => {
-    await using _screen = await render(
-      <ChiefSetup chats={[]} onAdopt={vi.fn()} providers={[]} onCreate={vi.fn()} />,
-    );
+  it("offers provider settings when no account can be used", async () => {
+    await using _screen = await render(<ChiefSetupOn {...empty} accounts={[]} />);
 
     await expect
       .element(page.getByRole("link", { name: "Provider settings" }))
@@ -107,41 +120,48 @@ describe("ChiefSetup", () => {
     await expect.element(createButton()).not.toBeInTheDocument();
   });
 
-  it("offers the existing chats first and makes none Chief until one is picked", async () => {
+  it("continues the chat called Chief, whose account cannot be changed", async () => {
+    const onAdopt = vi.fn(() => new Promise<void>(() => {}));
+    await using _screen = await render(
+      <ChiefSetupOn
+        {...empty}
+        chats={[chat("chief", "Chief"), chat("release", "Release plan")]}
+        onAdopt={onAdopt}
+      />,
+    );
+
+    await expect.element(page.getByText("Continues your chat “Chief”")).toBeVisible();
+    await expect.element(page.getByText("Uses Work Claude, Second")).toBeVisible();
+    expect(change().elements()).toHaveLength(1);
+    await userEvent.click(page.getByRole("button", { name: "Continue with this chat" }));
+
+    expect(onAdopt.mock.calls).toEqual([["chief"]]);
+  });
+
+  it("starts a new chat when none is called Chief, until another one is picked", async () => {
     const onAdopt = vi.fn(() => new Promise<void>(() => {}));
     const onCreate = vi.fn();
     await using _screen = await render(
-      <ChiefSetup chats={chats} onAdopt={onAdopt} providers={providers} onCreate={onCreate} />,
+      <ChiefSetupOn
+        {...empty}
+        chats={[chat("release", "Release plan"), chat("notes", "Notes")]}
+        onAdopt={onAdopt}
+        onCreate={onCreate}
+      />,
     );
-    const use = page.getByRole("button", { name: "Use this chat" });
+    await expect.element(page.getByText("Starts a new chat")).toBeVisible();
+    await expect.element(createButton()).toBeEnabled();
 
-    await expect.element(use).toBeDisabled();
-    await expect.element(createButton()).not.toBeInTheDocument();
     using _pointer = coarsePointer();
+    await userEvent.click(change().first());
     await userEvent.click(page.getByRole("combobox", { name: "Chat" }));
     const option = page.getByRole("option", { name: "Release plan" });
     await expect.element(option).toBeVisible();
     expect(option.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await userEvent.click(option);
-    await userEvent.click(use);
+    await userEvent.click(page.getByRole("button", { name: "Continue with this chat" }));
 
     expect(onAdopt.mock.calls).toEqual([["release"]]);
     expect(onCreate).not.toHaveBeenCalled();
-  });
-
-  it("shows the provider and model choice only after a new chat is asked for", async () => {
-    await using _screen = await render(
-      <ChiefSetup chats={chats} onAdopt={vi.fn()} providers={providers} onCreate={vi.fn()} />,
-    );
-    await expect
-      .element(page.getByRole("radiogroup", { name: "Provider" }))
-      .not.toBeInTheDocument();
-
-    await userEvent.click(page.getByRole("button", { name: "Start a new chat" }));
-    await expect.element(createButton()).toBeEnabled();
-
-    await userEvent.click(page.getByRole("button", { name: "Use an existing chat" }));
-    await expect.element(page.getByRole("combobox", { name: "Chat" })).toBeVisible();
-    await expect.element(createButton()).not.toBeInTheDocument();
   });
 });

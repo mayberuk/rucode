@@ -48,7 +48,7 @@ import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
 import { ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
-import { setupAccounts, setupMachines, type SetupMachine } from "./chiefSetup.logic";
+import { setupAccounts, setupChats, setupMachines, type SetupMachine } from "./chiefSetup.logic";
 import { awaitsChiefSnapshot } from "./useChief";
 
 interface UnreadServer {
@@ -183,12 +183,16 @@ function useChiefChats(
         coordinatorMenuState(feed, thread.id),
       ),
   );
-  return sortThreads(open, "updated_at").map(({ id, title, modelSelection, accountPool }) => ({
-    id,
-    name: title,
-    model: modelSelection.model,
-    accountId: accountPool?.poolId ?? null,
-  }));
+  return sortThreads(open, "updated_at").map(
+    ({ id, title, modelSelection, accountPool, pinnedAt }) => ({
+      id,
+      name: title,
+      model: modelSelection.model,
+      instanceId: modelSelection.instanceId,
+      poolId: accountPool?.poolId ?? null,
+      pinned: pinnedAt !== null,
+    }),
+  );
 }
 
 function SetupOn({ environmentId, workspace }: SetupMachine) {
@@ -197,14 +201,16 @@ function SetupOn({ environmentId, workspace }: SetupMachine) {
   const adopt = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const chats = useChiefChats(environmentId, providers);
   const pools = useAtomValue(accountPools.fleetAtom);
-  if (providers === undefined || chats === null || pools.state === "loading") {
+  const read = pools.machines.find((row) => row.environmentId === environmentId)?.snapshot;
+  if (providers === undefined || chats === null || read === undefined || read === "loading") {
     return <Placeholder />;
   }
+  const book = environmentPoolBook(pools, environmentId);
   return (
     <ChiefSetupOn
-      chats={chats}
+      chats={setupChats(chats, book, environmentId, workspace)}
       accounts={setupAccounts(
-        environmentPoolBook(pools, environmentId),
+        book,
         environmentId,
         workspace,
         deriveProviderInstanceEntries(providers),
