@@ -20,12 +20,6 @@ const ATTENTION = 0;
 const GROUP_URGENCY = { "needs-you": ATTENTION, watching: 1, "on-track": 2, paused: 3, done: 4 };
 const HELPER_URGENCY = 5;
 const HISTORY_SHOWN = 5;
-/** What a message drafted for someone else, or a past action's values, keep when room runs short. */
-const LONG_TEXT_CHARS = 200;
-/** A waiting text keeps this much while options are still sent, and no less than the bare floor. */
-const WAITING_CHARS = 40;
-const BARE_WAITING_CHARS = 8;
-const LONGEST_TEXT_CHARS = 2000;
 
 type Ranked = { readonly urgency: number; readonly entry: ChiefWorkSummary };
 type From = { readonly environmentId: EnvironmentId; readonly machine: string };
@@ -44,14 +38,6 @@ const clip = (text: string, max: number) =>
   text.length <= max ? text : `${graphemePrefix(text, max - 1)}…`;
 
 const line = (text: string, max: number) => clip(oneLine(text), max);
-
-/** Cuts the middle, so a machine name at the end of a question survives. */
-const clipMiddle = (text: string, max: number) => {
-  if (text.length <= max) return text;
-  const tail = Math.min(40, Math.ceil(((max - 1) * 2) / 3));
-  const end = text.slice(-tail).replace(/^[\uDC00-\uDFFF]/, "");
-  return `${graphemePrefix(text, max - 1 - tail)}…${end}`;
-};
 
 const openPullRequests = (pullRequests: RemoteThread["pullRequests"]) =>
   pullRequests
@@ -198,203 +184,143 @@ export const linkedDraft = (
     : [];
 };
 
-/** `message` bounds what a card would send to someone else, `chars` every text in it. */
-const shortCard = (card: ChiefCard, chars: number, message: number): ChiefCard => {
-  if (chars === Number.POSITIVE_INFINITY && message === Number.POSITIVE_INFINITY) return card;
-  const cut = (text: string) => clipMiddle(text, chars);
-  const sent = (text: string) => clip(text, Math.min(chars, message));
-  return {
-    ...card,
-    from: cut(card.from),
-    short: cut(card.short),
-    text: cut(card.text),
-    why: cut(card.why),
-    options: card.options.map(({ remind, tells, ...option }) => ({
-      ...option,
-      label: cut(option.label),
-      means: chars < 280 ? [] : option.means,
-      ...(remind ? { remind: { ...remind, title: cut(remind.title) } } : {}),
-      ...(tells ? { tells: { who: cut(tells.who), text: sent(tells.text) } } : {}),
-    })),
-    refs:
-      chars === Number.POSITIVE_INFINITY ? card.refs : card.refs.map(({ url: _, ...ref }) => ref),
-    always: card.always && {
-      offer: cut(card.always.offer),
-      remember: cut(card.always.remember),
-    },
-    draft: card.draft && { ...card.draft, text: sent(card.draft.text) },
-  };
-};
+const shortCard = ({ id, short, options }: ChiefCard) => ({
+  id,
+  short,
+  options: options.map(({ key, label }) => ({ key, label })),
+});
 
-/** `bare` sends the id and the question alone. */
-const shortQuestion = (question: Question, chars: number, bare: boolean): Question => {
-  if (bare) return { id: question.id, question: clipMiddle(question.question, chars) };
-  if (chars === Number.POSITIVE_INFINITY) return question;
-  return {
-    ...question,
-    question: clipMiddle(question.question, chars),
-    ...present(
-      "options",
-      question.options?.map(({ key, label }) => ({ key, label: clipMiddle(label, chars) })),
-    ),
-  };
-};
+const shortQuestion = ({ options: _, ...question }: Question) => question;
 
-type Shape = { readonly chars: number; readonly bare: boolean; readonly cardsInFull: number };
-const WHOLE: Shape = {
-  chars: Number.POSITIVE_INFINITY,
-  bare: false,
-  cardsInFull: Number.POSITIVE_INFINITY,
-};
+/** The characters an entry takes in a list, with its comma. */
+const size = (entry: unknown) => JSON.stringify(entry).length + 1;
 
-/** The largest value from `low` to `high` that fits, or `low` when none does. */
-const largest = (low: number, high: number, fits: (value: number) => boolean) => {
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (fits(middle)) low = middle;
-    else high = middle - 1;
-  }
-  return low;
-};
+/** The first `count` entries, the last `short` of them in their short form. */
+const shortenLast = <A, B>(
+  list: ReadonlyArray<A>,
+  count: number,
+  short: number,
+  form: (entry: A) => B,
+) => list.slice(0, count).map((entry, at) => (at < list.length - short ? entry : form(entry)));
 
-/** The least shortening of what waits for the person at which it fits on its own. */
-const waitingShape = (cards: number, fits: (shape: Shape) => boolean): Shape => {
-  if (fits(WHOLE)) return WHOLE;
-  const longest = (shape: Shape, floor: number): Shape => ({
-    ...shape,
-    chars: largest(floor, LONGEST_TEXT_CHARS, (chars) => fits({ ...shape, chars })),
-  });
-  const short = { ...WHOLE, chars: WAITING_CHARS };
-  if (fits(short)) return longest(short, WAITING_CHARS);
-  // Chief wrote its own cards, so they give way to ids before a coordinator's question loses options.
-  if (fits({ ...short, cardsInFull: 0 })) {
-    const cardsInFull = largest(0, cards, (count) => fits({ ...short, cardsInFull: count }));
-    return longest({ ...short, cardsInFull }, WAITING_CHARS);
-  }
-  return longest({ ...short, bare: true, cardsInFull: 0 }, BARE_WAITING_CHARS);
-};
-
-/** Cuts the least urgent first until the answer fits. What waits for the person is only shortened. */
+/**
+ * Takes one thing at a time, least urgent first, until the answer fits. Nothing is cut inside:
+ * an entry goes whole, in its one short form, or not at all.
+ */
 export const fitChiefOverview = (
   snapshot: ChiefSnapshot,
   drafts: ReadonlyArray<CoordinatorDraft>,
 ) => {
   const older = (list: ReadonlyArray<unknown>) => Math.max(0, list.length - HISTORY_SHOWN);
-  const shownAtMost = () => ({
+  const work = drafts.map((draft) => [...draft.work]);
+  const dropped = {
     memories: 0,
     comingUp: 0,
     handedOn: older(snapshot.handedOn),
     finished: older(snapshot.finished),
     done: older(snapshot.done),
-  });
-  let work: Array<Array<Ranked>> = drafts.map(() => []);
-  let dropped = {
-    memories: snapshot.memories.length,
-    comingUp: snapshot.comingUp.length,
-    handedOn: snapshot.handedOn.length,
-    finished: snapshot.finished.length,
-    done: snapshot.done.length,
   };
-  let longText = LONG_TEXT_CHARS;
-  let idsListed = Number.POSITIVE_INFINITY;
-  const wholeCards = snapshot.cards.map((card) => JSON.stringify(card));
-  const wholeQuestions = drafts.map(({ summary }) =>
-    summary.questions.map((question) => JSON.stringify(question)),
-  );
+  const cards = { short: 0, dropped: 0 };
+  const questions = drafts.map(() => ({ short: 0, dropped: 0 }));
 
-  const waiting = (shape: Shape) => {
-    const cards = snapshot.cards
-      .slice(0, shape.cardsInFull)
-      .map((card) => shortCard(card, shape.chars, longText));
-    const questions = drafts.map(({ summary }) =>
-      summary.questions.map((question) => shortQuestion(question, shape.chars, shape.bare)),
-    );
-    const cardIds = snapshot.cards
-      .slice(cards.length)
-      .map(({ id }) => id)
-      .slice(0, idsListed);
-    const changed = (items: ReadonlyArray<unknown>, whole: ReadonlyArray<string>) =>
-      items.filter((item, index) => JSON.stringify(item) !== whole[index]).length;
-    const shortened =
-      changed(cards, wholeCards) +
-      (snapshot.cards.length - cards.length) +
-      questions.reduce((sum, list, index) => sum + changed(list, wholeQuestions[index]!), 0);
-    return { cards, questions, cardIds, shortened };
-  };
-
-  const render = ({ cards, questions, cardIds, shortened }: ReturnType<typeof waiting>) => {
-    const unlisted = snapshot.cards.length - cards.length - cardIds.length;
+  const render = () => {
     const counts = Object.fromEntries(
-      Object.entries({ ...dropped, cards: unlisted }).filter(([, count]) => count > 0),
+      Object.entries({ ...dropped, cards: cards.dropped }).filter(([, count]) => count > 0),
     );
-    const leftOut = { ...counts, ...present("cardIds", cardIds) };
-    const done = withoutLast(snapshot.done, dropped.done);
+    const shortened = questions.reduce(
+      (sum, { short, dropped }) => sum + short - dropped,
+      cards.short - cards.dropped,
+    );
     return {
       // Each list is newest or soonest first, so its end matters least.
       snapshot: {
         ...snapshot,
-        cards,
+        cards: shortenLast(
+          snapshot.cards,
+          snapshot.cards.length - cards.dropped,
+          cards.short,
+          shortCard,
+        ),
         comingUp: withoutLast(snapshot.comingUp, dropped.comingUp),
-        done:
-          longText === Number.POSITIVE_INFINITY
-            ? done
-            : done.map((entry) => ({
-                ...entry,
-                why: clip(entry.why, longText),
-                from: entry.from === null ? null : clip(entry.from, longText),
-                to: entry.to === null ? null : clip(entry.to, longText),
-              })),
+        done: withoutLast(snapshot.done, dropped.done),
         finished: withoutLast(snapshot.finished, dropped.finished),
         handedOn: withoutLast(snapshot.handedOn, dropped.handedOn),
         memories: withoutLast(snapshot.memories, dropped.memories),
       },
       coordinators: drafts.map((draft, index) => {
+        const asked = draft.summary.questions;
+        const { short, dropped } = questions[index]!;
         const cut = draft.work.length - work[index]!.length + draft.beyond;
         return {
           ...draft.summary,
-          questions: questions[index]!,
+          questions: shortenLast(asked, asked.length - dropped, short, shortQuestion),
           work: work[index]!.map(({ entry }) => entry),
-          ...(cut === 0 ? {} : { leftOut: { work: cut, readWith: READ_WITH } }),
+          ...(cut === 0 && dropped === 0
+            ? {}
+            : {
+                leftOut: {
+                  work: cut,
+                  ...(dropped === 0 ? {} : { questions: dropped }),
+                  readWith: READ_WITH,
+                },
+              }),
         };
       }),
-      ...(Object.keys(leftOut).length === 0 ? {} : { leftOut }),
+      ...(Object.keys(counts).length === 0 ? {} : { leftOut: counts }),
       ...(shortened === 0 ? {} : { shortened }),
     };
   };
-  const tooLong = (shown: ReturnType<typeof waiting>) =>
-    JSON.stringify(render(shown)).length > CHIEF_OVERVIEW_MAX_CHARS;
 
-  // Measured with everything cuttable gone, so only what waits for the person can shorten itself.
-  const shape = waitingShape(snapshot.cards.length, (candidate) => !tooLong(waiting(candidate)));
-  work = drafts.map((draft) => [...draft.work]);
-  dropped = shownAtMost();
-  longText = Number.POSITIVE_INFINITY;
-  let shown = waiting(shape);
-
-  const cutWork = (above: number) => {
-    while (tooLong(shown)) {
-      // The longest list gives up first among equals, so no coordinator crowds out another.
-      const [next] = work
-        .filter((list) => (list.at(-1)?.urgency ?? -1) > above)
-        .toSorted((a, b) => b.at(-1)!.urgency - a.at(-1)!.urgency || b.length - a.length);
-      if (next === undefined) return;
-      next.pop();
-    }
+  const cutWork = (above: number) => () => {
+    // The longest list gives up first among equals, so no coordinator crowds out another.
+    const [next] = work
+      .filter((list) => (list.at(-1)?.urgency ?? -1) > above)
+      .toSorted((a, b) => b.at(-1)!.urgency - a.at(-1)!.urgency || b.length - a.length);
+    const taken = next?.pop();
+    return taken && size(taken.entry);
+  };
+  const cutHistory = () => {
+    const key = (["memories", "comingUp", "handedOn", "finished", "done"] as const).find(
+      (name) => dropped[name] < snapshot[name].length,
+    );
+    return key && size(snapshot[key].at(-++dropped[key]));
+  };
+  const cutQuestion = (step: "short" | "dropped") => () => {
+    const left = (index: number) =>
+      drafts[index]!.summary.questions.length - questions[index]![step];
+    const [most] = drafts
+      .map((_, index) => index)
+      .filter((index) => left(index) > 0)
+      .toSorted((a, b) => left(b) - left(a));
+    if (most === undefined) return undefined;
+    const taken = drafts[most]!.summary.questions.at(-++questions[most]![step])!;
+    return step === "short" ? size(taken) - size(shortQuestion(taken)) : size(shortQuestion(taken));
+  };
+  const cutCard = (step: "short" | "dropped") => () => {
+    if (cards[step] === snapshot.cards.length) return undefined;
+    const taken = snapshot.cards.at(-++cards[step])!;
+    return step === "short" ? size(taken) - size(shortCard(taken)) : size(shortCard(taken));
   };
 
-  cutWork(ATTENTION);
-  if (tooLong(shown)) {
-    longText = LONG_TEXT_CHARS;
-    shown = waiting(shape);
+  // Measuring the whole answer after every step blocks the server for seconds on full lists.
+  const measure = () => JSON.stringify(render()).length;
+  let length = measure();
+  for (const takeOne of [
+    cutWork(ATTENTION),
+    cutHistory,
+    cutWork(-1),
+    cutCard("short"),
+    cutQuestion("short"),
+    cutQuestion("dropped"),
+    cutCard("dropped"),
+  ]) {
+    while (length > CHIEF_OVERVIEW_MAX_CHARS) {
+      const freed = takeOne();
+      if (freed === undefined) break;
+      length -= freed;
+      // `shortened` leaving the answer frees a few characters no step counts.
+      if (length < CHIEF_OVERVIEW_MAX_CHARS + 100) length = measure();
+    }
   }
-  for (const key of ["memories", "comingUp", "handedOn", "finished", "done"] as const) {
-    while (tooLong(shown) && dropped[key] < snapshot[key].length) dropped[key]++;
-  }
-  cutWork(-1);
-  // Only card ids near the contract's longest get here.
-  while (tooLong(shown) && shown.cardIds.length > 0) {
-    idsListed = shown.cardIds.length - 1;
-    shown = waiting(shape);
-  }
-  return render(shown);
+  return render();
 };

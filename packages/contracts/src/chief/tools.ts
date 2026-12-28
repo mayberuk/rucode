@@ -8,6 +8,7 @@ import { ReadyToTryItem } from "../questionInbox.ts";
 import {
   ChiefCard,
   ChiefCardAnswer,
+  ChiefCardOption,
   ChiefComingUp,
   ChiefDone,
   ChiefFinished,
@@ -21,7 +22,18 @@ import { ChiefAnswerInput, ChiefCardInput, ChiefRememberInput } from "./rpc.ts";
 const NoFields = Schema.Struct({});
 
 export const ChiefOverviewParameters = NoFields;
-export const ChiefOverviewResult = Schema.Struct({ snapshot: ChiefSnapshot });
+/** A card sent without its texts, because the whole answer had no room for them. */
+const ChiefShortCard = Schema.Struct({
+  id: ChiefCard.fields.id,
+  short: ChiefCard.fields.short,
+  options: Schema.Array(Schema.Struct(Struct.pick(ChiefCardOption.fields, ["key", "label"]))),
+});
+export const ChiefOverviewResult = Schema.Struct({
+  snapshot: Schema.Struct({
+    ...ChiefSnapshot.fields,
+    cards: Schema.Array(Schema.Union([ChiefCard, ChiefShortCard])).check(Schema.isMaxLength(100)),
+  }),
+});
 
 const ChiefWorkSummary = Schema.Struct({
   title: Schema.String,
@@ -41,7 +53,7 @@ const ChiefOpenQuestion = Schema.Struct({
   question: Schema.String,
   options: Schema.optionalKey(CoordinatorCall.fields.options),
   recommended: Schema.optionalKey(Schema.String),
-  since: Schema.optionalKey(CoordinatorCall.fields.createdAt),
+  since: CoordinatorCall.fields.createdAt,
 });
 
 export const ChiefCoordinatorSummary = Schema.Struct({
@@ -54,7 +66,13 @@ export const ChiefCoordinatorSummary = Schema.Struct({
   work: Schema.Array(ChiefWorkSummary),
   questions: Schema.Array(ChiefOpenQuestion),
   callsToReview: NonNegativeInt,
-  leftOut: Schema.optionalKey(Schema.Struct({ work: NonNegativeInt, readWith: Schema.String })),
+  leftOut: Schema.optionalKey(
+    Schema.Struct({
+      work: NonNegativeInt,
+      questions: Schema.optionalKey(NonNegativeInt),
+      readWith: Schema.String,
+    }),
+  ),
 });
 export type ChiefCoordinatorSummary = typeof ChiefCoordinatorSummary.Type;
 
@@ -64,8 +82,6 @@ export const ChiefOverviewLeftOut = Schema.Struct({
   handedOn: Schema.optionalKey(NonNegativeInt),
   memories: Schema.optionalKey(NonNegativeInt),
   comingUp: Schema.optionalKey(NonNegativeInt),
-  /** Open cards sent only by id, and in `cards` those there was no room even to name. */
-  cardIds: Schema.optionalKey(Schema.Array(ChiefCard.fields.id)),
   cards: Schema.optionalKey(NonNegativeInt),
 });
 

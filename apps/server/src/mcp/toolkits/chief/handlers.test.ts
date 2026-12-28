@@ -282,12 +282,14 @@ const desk = (
 });
 
 const workstation = EnvironmentId.make("workstation");
-const second = EnvironmentId.make("second");
 const laptop = EnvironmentId.make("laptop");
 
 const servers = (local: CoordinatorSnapshot, ...remotes: CoordinatorSnapshot[]) => {
   const answering = new Map(
-    [workstation, second].flatMap((id, index) => (remotes[index] ? [[id, remotes[index]]] : [])),
+    remotes.map((remote, index) => [
+      index === 0 ? workstation : EnvironmentId.make(`linked-${index}`),
+      remote,
+    ]),
   );
   const peer = (id: EnvironmentId, label: string) => ({
     environmentId: id,
@@ -340,11 +342,13 @@ type Answer = {
     work: Array<Record<string, unknown> & { title: string }>;
     questions: Array<Record<string, unknown> & { id: string }>;
     callsToReview: number;
-    leftOut?: { work: number; readWith: string };
+    leftOut?: { work: number; questions?: number; readWith: string };
   }>;
-  leftOut?: Record<string, number> & { cardIds?: string[] };
+  leftOut?: Record<string, number>;
   shortened?: number;
-  snapshot: ChiefSnapshot;
+  snapshot: Omit<ChiefSnapshot, "cards"> & {
+    cards: Array<Pick<ChiefCard, "id" | "short"> & Record<string, unknown>>;
+  };
 };
 
 const ask = Effect.gen(function* () {
@@ -552,7 +556,7 @@ it.effect("shows the five newest of Chief's history, so it never pushes out runn
   }),
 );
 
-it.effect("never cuts a waiting question, however many there are", () =>
+it.effect("sends waiting questions whole when they fit", () =>
   Effect.gen(function* () {
     const restart = long(219, " on the made-up workstation?");
     const label = long(80);
@@ -577,22 +581,6 @@ it.effect("never cuts a waiting question, however many there are", () =>
       recommended: "go",
     });
     expect(fits.answer.shortened).toBeUndefined();
-
-    const question = long(270, " on the made-up workstation");
-    const { text, answer } = yield* oversized(
-      desk("Home", { waiting: 50, question }),
-      desk("Office", { waiting: 50, question }),
-    );
-    expect(text.length).toBeLessThanOrEqual(20_000);
-    for (const [index, name] of ["Home", "Office"].entries()) {
-      const { questions } = answer.coordinators[index]!;
-      expect(questions.map(({ id }) => id)).toEqual(many(50, (at) => `call_${name}_${at}`));
-      for (const [at, entry] of questions.entries()) {
-        expect(entry.question).toContain("…");
-        expect(entry.question).toMatch(new RegExp(`made-up workstation ${at}\\?$`));
-      }
-    }
-    expect(answer.shortened).toBe(100);
   }),
 );
 
@@ -636,45 +624,6 @@ it.effect("keeps blocked work ahead of work that is on track", () =>
   }),
 );
 
-it.effect("shortens long card messages before it drops memories or failed work", () =>
-  Effect.gen(function* () {
-    const cards = many(5, (index): ChiefCard => ({
-      ...fullCard(index),
-      workspaceId: null,
-      from: "Build",
-      text: "Ship it?",
-      why: "It is ready.",
-      refs: [],
-      always: null,
-      options:
-        index % 2 === 1
-          ? []
-          : many(2, (option) => ({
-              key: `option-${option}`,
-              label: "Yes",
-              means: [],
-              tells: { who: "Team", text: long(2000) },
-            })),
-    }));
-    const own = chiefOwn({ cards, memories: many(3, memory) });
-    const { text, answer } = yield* askWith(
-      own,
-      holding("Home", [thread_("broken", "Broken import", { health: "failed" })]),
-    );
-
-    expect(text.length).toBeLessThanOrEqual(20_000);
-    expect(answer.snapshot.memories).toEqual(own.memories);
-    expect(answer.coordinators[0]!.work.map(({ title }) => title)).toEqual(["Broken import"]);
-    expect(answer.snapshot.cards.map(({ text }) => text)).toEqual(many(5, () => "Ship it?"));
-    const messages = answer.snapshot.cards.flatMap((card) => [
-      ...(card.draft ? [card.draft.text] : []),
-      ...card.options.flatMap(({ tells }) => (tells ? [tells.text] : [])),
-    ]);
-    expect(messages).toHaveLength(8);
-    for (const message of messages) expect(message).toMatch(/…$/);
-  }),
-);
-
 it.effect("counts the work past the hundred threads a snapshot carries", () =>
   Effect.gen(function* () {
     const snapshot = holding(
@@ -688,13 +637,197 @@ it.effect("counts the work past the hundred threads a snapshot carries", () =>
   }),
 );
 
+const HISTORY = ["memories", "comingUp", "handedOn", "finished", "done"] as const;
+
+/**
+ * Checks an answer against its input: under the limit, every entry whole or in its short form, the
+ * counts right, and nothing taken by a step while an earlier step still had something to take.
+ */
+const expectCutInOrder = (
+  { text, answer }: { text: string; answer: Answer },
+  own: ChiefSnapshot,
+  coordinators: ReadonlyArray<CoordinatorSnapshot>,
+) => {
+  expect(text.length).toBeLessThanOrEqual(20_000);
+  const entries = answer.coordinators.filter((entry) => entry.answered);
+  expect(entries).toHaveLength(coordinators.length);
+  const urgent = ({ title }: { title: string }) => title.startsWith("Urgent");
+  const cards = { full: 0, short: 0, dropped: own.cards.length - answer.snapshot.cards.length };
+  for (const [index, card] of answer.snapshot.cards.entries()) {
+    const sent = own.cards[index]!;
+    if ("text" in card) {
+      cards.full++;
+      expect(card).toEqual(sent);
+    } else {
+      cards.short++;
+      expect(card).toEqual({
+        id: sent.id,
+        short: sent.short,
+        options: sent.options.map(({ key, label }) => ({ key, label })),
+      });
+    }
+  }
+  expect(answer.leftOut?.cards ?? 0).toBe(cards.dropped);
+
+  const questions = { full: 0, short: 0, sent: 0, dropped: 0 };
+  const work = { calmCut: 0, calmSent: 0, urgentCut: 0, urgentSent: 0 };
+  for (const [index, entry] of entries.entries()) {
+    const input = coordinators[index]!;
+    const waiting = input.calls.open.filter(({ status }) => status === "waits-for-you");
+    for (const [at, question] of entry.questions.entries()) {
+      const { id, question: asked, options, recommended, createdAt: since } = waiting[at]!;
+      if (question.options === undefined) {
+        questions.short++;
+        expect(question).toEqual({ id, question: asked, recommended, since });
+      } else {
+        questions.full++;
+        expect(question).toEqual({ id, question: asked, options, recommended, since });
+      }
+    }
+    const dropped = waiting.length - entry.questions.length;
+    expect(entry.leftOut?.questions ?? 0).toBe(dropped);
+    questions.sent += entry.questions.length;
+    questions.dropped += dropped;
+
+    const titles = [...input.threads, ...(input.remoteThreads ?? [])];
+    const urgentSent = entry.work.filter(urgent).length;
+    expect(entry.work.length + (entry.leftOut?.work ?? 0)).toBe(titles.length);
+    work.urgentSent += urgentSent;
+    work.urgentCut += titles.filter(urgent).length - urgentSent;
+    work.calmSent += entry.work.length - urgentSent;
+    work.calmCut +=
+      titles.filter((thread) => !urgent(thread)).length - (entry.work.length - urgentSent);
+  }
+  const shortened = cards.short + questions.short;
+  expect(answer.shortened ?? 0).toBe(shortened);
+
+  const history = { cut: 0, sent: 0 };
+  for (const key of HISTORY) {
+    const sent = answer.snapshot[key].length;
+    expect(answer.snapshot[key]).toEqual(own[key].slice(0, sent));
+    expect(sent + (answer.leftOut?.[key] ?? 0)).toBe(own[key].length);
+    const shownAtMost =
+      key === "memories" || key === "comingUp" ? own[key].length : Math.min(5, own[key].length);
+    history.sent += sent;
+    history.cut += shownAtMost - sent;
+  }
+
+  const steps = [
+    { took: work.calmCut, left: work.calmSent },
+    { took: history.cut, left: history.sent },
+    { took: work.urgentCut, left: work.urgentSent },
+    { took: cards.short + cards.dropped, left: cards.full },
+    { took: questions.short, left: questions.full },
+    { took: questions.dropped, left: questions.sent },
+    { took: cards.dropped, left: cards.short },
+  ];
+  for (const [index, step] of steps.entries())
+    if (step.took > 0)
+      for (const [earlier, { left }] of steps.slice(0, index).entries())
+        expect({ step: index, earlier, left }).toEqual({ step: index, earlier, left: 0 });
+};
+
+const askAndCheck = (
+  own: ChiefSnapshot,
+  ...coordinators: [CoordinatorSnapshot, ...CoordinatorSnapshot[]]
+) =>
+  Effect.map(askWith(own, ...coordinators), (result) => {
+    expectCutInOrder(result, own, coordinators);
+    return result.answer;
+  });
+
+const everydayCard = (
+  index: number,
+  { text = 700, why = 500, options = 3, means = 3, meaning = 120 } = {},
+): ChiefCard => ({
+  ...fullCard(2 * index),
+  workspaceId: null,
+  from: "Build",
+  short: "Ship the made-up export?",
+  text: long(text),
+  why: long(why),
+  options: many(options, (option) => ({
+    key: `option-${option}`,
+    label: "Ship it",
+    means: many(means, () => long(meaning)),
+  })),
+  refs: [],
+  always: null,
+});
+
+const asking = (name: string, count: number, length = 250) =>
+  many(count, (index) => ({
+    ...callCard(`call_${uuid(7, index)}-${name}`, "waits-for-you", long(length, " on devbox?")),
+    options: many(3, (option) => ({ key: `option-${option}`, label: long(60) })),
+    recommended: "option-0",
+  }));
+const calm = (name: string, count: number) =>
+  many(count, (index) => thread_(`${name}-calm-${index}`, `Calm piece ${index}`));
+const pressing = (name: string, count: number) =>
+  many(count, (index) =>
+    thread_(`${name}-urgent-${index}`, `Urgent piece ${index}`, { health: "failed" }),
+  );
+const shortMemory = (index: number) => ({ ...memory(index), text: long(100) });
+
+it.effect("sends an ordinary day's cards and questions whole or short, never cut", () =>
+  askAndCheck(
+    chiefOwn({
+      cards: many(4, (index) => everydayCard(index)),
+      memories: many(30, shortMemory),
+    }),
+    holding("Home", calm("Home", 20), asking("Home", 18)),
+  ),
+);
+
+it.effect("sends long cards with no questions whole or short, never cut", () =>
+  askAndCheck(
+    chiefOwn({
+      cards: many(5, (index) =>
+        everydayCard(index, { text: 1200, why: 800, options: 4, means: 5, meaning: 200 }),
+      ),
+      memories: many(30, shortMemory),
+    }),
+    holding("Home", calm("Home", 20)),
+  ),
+);
+
+it.effect.each([0, 2, 4, 8, 16, 40, 100])("cuts in the written order with %i cards", (count) =>
+  Effect.gen(function* () {
+    const desk_ = (name: string) =>
+      holding(
+        name,
+        [...pressing(name, 5), ...calm(name, 20)],
+        asking(name, Math.min(50, count * 3)),
+      );
+    yield* askAndCheck(
+      chiefOwn({
+        cards: many(count, (index) => everydayCard(index)),
+        memories: many(30, shortMemory),
+        done: many(10, (index) => doneEntry(index, "Needed.")),
+      }),
+      desk_("Home"),
+      desk_("Office"),
+    );
+  }),
+);
+
+it.effect("counts questions it cannot send when ten coordinators each have fifty", () =>
+  Effect.gen(function* () {
+    const [first, ...rest] = many(10, (index) =>
+      holding(`Desk${index}`, calm(`Desk${index}`, 5), asking(`Desk${index}`, 50, 280)),
+    );
+    const answer = yield* askAndCheck(chiefOwn(), first!, ...rest);
+    expect(answer.coordinators[0]!.leftOut).toMatchObject({ readWith: "ask that coordinator" });
+  }),
+);
+
 it.effect.each([1, 2, 3])("stays under the limit with every list full, coordinators: %i", (count) =>
   Effect.gen(function* () {
     const full = (name: string): CoordinatorSnapshot => ({
       ...holding(
         name,
         many(100, (index) =>
-          thread_(`${name}-${index}`, long(1000), {
+          thread_(`${name}-${index}`, `Urgent ${long(1000)}`, {
             stage: fact({ stage: "building", step: long(120), stageSource: "status-tool" }),
             waitingOn: fact({ kind: "person", label: long(120), since: at }),
             nextExpected: fact({ label: long(120), dueAt: at, basis: "reported" }),
@@ -717,7 +850,7 @@ it.effect.each([1, 2, 3])("stays under the limit with every list full, coordinat
         environmentId: workstation,
         environmentLabel: "workstation",
         threadId: ThreadId.make(`${name}-remote-${index}`),
-        title: long(300),
+        title: `Urgent ${long(290)}`,
         stage: "building" as const,
         waitingOn: long(280),
         question: long(280),
@@ -742,22 +875,7 @@ it.effect.each([1, 2, 3])("stays under the limit with every list full, coordinat
       memories: many(200, memory),
     });
     const [first, ...rest] = ["Home", "Office", "Studio"].slice(0, count).map(full);
-    const { text, answer } = yield* askWith(own, first!, ...rest);
-
-    expect(text.length).toBeLessThanOrEqual(20_000);
-    const answered = answer.coordinators.filter((entry) => entry.answered);
-    expect(answered).toHaveLength(count);
-    for (const [index, entry] of answered.entries()) {
-      expect(entry.work.length + (entry.leftOut?.work ?? 0)).toBe(200);
-      const sent = [first!, ...rest][index]!.calls.open;
-      expect(entry.questions.map(({ id }) => id)).toEqual(sent.map(({ id }) => id));
-      for (const { question } of entry.questions) expect(question).toMatch(/devbox \(work\)\?$/);
-    }
-    for (const card of own.cards) expect(text).toContain(card.id);
-    expect(answer.snapshot.cards.length + (answer.leftOut?.cardIds?.length ?? 0)).toBe(100);
-    expect(answer.shortened).toBe(50 * count + 100);
-    for (const key of ["done", "finished", "handedOn", "comingUp", "memories"] as const)
-      expect(answer.snapshot[key].length + (answer.leftOut?.[key] ?? 0)).toBe(own[key].length);
+    yield* askAndCheck(own, first!, ...rest);
   }),
 );
 

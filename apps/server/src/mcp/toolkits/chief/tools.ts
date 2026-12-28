@@ -59,7 +59,7 @@ const chiefTools = [
     Tool.make("chief_overview", {
       ...shared,
       description:
-        "Read questions, reminders, recent actions and coordinator status together. Coordinators are summarized: unfinished or failed work and questions waiting for the person. `leftOut` counts what was not sent, `shortened` the cards and questions cut to fit.",
+        "Read questions, reminders, recent actions and coordinator status together. Coordinators are summarized: unfinished or failed work and questions waiting for the person. `leftOut` counts what was not sent, `shortened` the cards and questions sent short to fit: a card as id, headline and choices, a question without its options.",
       success: ChiefOverviewResult.mapFields((fields) => ({
         ...fields,
         coordinators: Schema.Array(ChiefCoordinatorSummary),
