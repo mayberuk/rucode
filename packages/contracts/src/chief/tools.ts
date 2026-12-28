@@ -41,7 +41,7 @@ const ChiefOpenQuestion = Schema.Struct({
   question: Schema.String,
   options: Schema.optionalKey(CoordinatorCall.fields.options),
   recommended: Schema.optionalKey(Schema.String),
-  since: CoordinatorCall.fields.createdAt,
+  since: Schema.optionalKey(CoordinatorCall.fields.createdAt),
 });
 
 export const ChiefCoordinatorSummary = Schema.Struct({
@@ -58,15 +58,16 @@ export const ChiefCoordinatorSummary = Schema.Struct({
 });
 export type ChiefCoordinatorSummary = typeof ChiefCoordinatorSummary.Type;
 
-export const ChiefHistoryLeftOut = Schema.Struct({
+export const ChiefOverviewLeftOut = Schema.Struct({
   done: Schema.optionalKey(NonNegativeInt),
   finished: Schema.optionalKey(NonNegativeInt),
   handedOn: Schema.optionalKey(NonNegativeInt),
   memories: Schema.optionalKey(NonNegativeInt),
   comingUp: Schema.optionalKey(NonNegativeInt),
-  readWith: Schema.String,
+  /** Open cards sent only by id, and in `cards` those there was no room even to name. */
+  cardIds: Schema.optionalKey(Schema.Array(ChiefCard.fields.id)),
+  cards: Schema.optionalKey(NonNegativeInt),
 });
-export type ChiefHistoryLeftOut = typeof ChiefHistoryLeftOut.Type;
 
 export const ChiefAskParameters = Schema.Struct({
   kind: Schema.optionalKey(Schema.Literals(["question", "confirm"])),

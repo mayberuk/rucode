@@ -6,6 +6,8 @@ import {
   ProviderInstanceId,
   StandingOrderId,
   ThreadId,
+  MessageId,
+  type ChiefCard,
   type ChiefSnapshot,
   type CoordinatorCall,
   type CoordinatorSnapshot,
@@ -280,9 +282,13 @@ const desk = (
 });
 
 const workstation = EnvironmentId.make("workstation");
+const second = EnvironmentId.make("second");
 const laptop = EnvironmentId.make("laptop");
 
-const servers = (local: CoordinatorSnapshot, remote: CoordinatorSnapshot) => {
+const servers = (local: CoordinatorSnapshot, ...remotes: CoordinatorSnapshot[]) => {
+  const answering = new Map(
+    [workstation, second].flatMap((id, index) => (remotes[index] ? [[id, remotes[index]]] : [])),
+  );
   const peer = (id: EnvironmentId, label: string) => ({
     environmentId: id,
     label,
@@ -304,20 +310,22 @@ const servers = (local: CoordinatorSnapshot, remote: CoordinatorSnapshot) => {
     // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- linked machines need live servers; only their answers are under test.
     Layer.mock(PeerLinks.PeerLinks)({
       disabled: undefined,
-      list: Effect.succeed([peer(workstation, "workstation"), peer(laptop, "laptop")] as never),
+      list: Effect.succeed([...answering.keys(), laptop].map((id) => peer(id, id)) as never),
     }),
     // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- as above.
     Layer.mock(PeerMcpClient.PeerMcpClient)({
-      call: (input) =>
-        input.environmentId === workstation
+      call: (input) => {
+        const remote = answering.get(input.environmentId);
+        return remote
           ? (Effect.succeed({
-              environmentId: workstation,
-              environmentLabel: "workstation",
+              environmentId: input.environmentId,
+              environmentLabel: input.environmentId,
               profile: remote.profile,
               threadId: remote.coordinatorThreadId,
               snapshot: remote,
             }) as never)
-          : Effect.fail("offline" as never),
+          : Effect.fail("offline" as never);
+      },
     }),
   );
 };
@@ -334,7 +342,8 @@ type Answer = {
     callsToReview: number;
     leftOut?: { work: number; readWith: string };
   }>;
-  leftOut?: Record<string, unknown>;
+  leftOut?: Record<string, number> & { cardIds?: string[] };
+  shortened?: number;
   snapshot: ChiefSnapshot;
 };
 
@@ -404,52 +413,351 @@ it.effect("keeps the whole overview under 20,000 characters and counts what it c
   }),
 );
 
+/** Exactly `length` characters, ending in `end`. */
+const long = (length: number, end = ".") =>
+  `${"made up words ".repeat(length).slice(0, length - end.length)}${end}`;
+const many = <A>(length: number, item: (index: number) => A) =>
+  Array.from({ length }, (_, index) => item(index));
+const uuid = (kind: number, index: number) =>
+  `0000000${kind}-0000-4000-8000-${String(index).padStart(12, "0")}`;
+
+/** Every text of a card at the length its contract allows. */
+const fullCard = (index: number): ChiefCard => {
+  const message = index % 2 === 1;
+  return {
+    id: uuid(1, index),
+    kind: message ? "message" : "question",
+    workspaceId: long(256),
+    from: long(120),
+    short: long(60),
+    text: long(2000),
+    why: long(2000),
+    options: message
+      ? []
+      : many(4, (option) => ({
+          key: `option-${option}`,
+          label: long(40),
+          means: many(8, () => long(280)),
+          remind: { at, title: long(120) },
+          tells: { who: long(120), text: long(2000) },
+        })),
+    otherwise: null,
+    askAgainAt: at,
+    irreversible: false,
+    refs: many(20, () => ({
+      environmentId: EnvironmentId.make(long(256)),
+      kind: "thread" as const,
+      id: long(256),
+      url: long(2048),
+    })),
+    askedAt: at,
+    status: "open",
+    laterUntil: null,
+    answer: null,
+    always: { offer: long(120), remember: long(500) },
+    draft: message ? { to: long(120), text: long(2000) } : null,
+  };
+};
+
+const doneEntry = (index: number, why: string) => ({
+  id: uuid(2, index),
+  at,
+  title: long(120),
+  why,
+  from: why,
+  to: why,
+  environmentId,
+  undo: "none" as const,
+});
+const finishedEntry = (index: number) => ({
+  id: uuid(3, index),
+  at,
+  title: long(120),
+  environmentId,
+  threadId: ThreadId.make(uuid(3, index)),
+});
+const handedOnEntry = (index: number) => ({
+  messageId: MessageId.make(uuid(4, index)),
+  at,
+  threads: many(20, (at) => ({ environmentId, threadId: ThreadId.make(uuid(4, at)) })),
+});
+const memory = (index: number) => ({
+  id: uuid(5, index),
+  text: long(500),
+  at,
+  workspaceId: null,
+  always: false,
+});
+
+const chiefOwn = (overrides: Partial<ChiefSnapshot> = {}): ChiefSnapshot => ({
+  chiefThreadId: threadId,
+  profile: null,
+  cards: [],
+  comingUp: [],
+  done: [],
+  finished: [],
+  handedOn: [],
+  memories: [],
+  ...overrides,
+});
+
+/** A coordinator holding only the given work and calls. */
+const holding = (
+  name: string,
+  threads: CoordinatorThreadRecord[],
+  calls: CoordinatorCall[] = [],
+): CoordinatorSnapshot => ({
+  ...desk(name),
+  threads,
+  threadTotal: threads.length,
+  calls: {
+    open: calls,
+    reviewedToday: [],
+    implementationToday: [],
+    counts: { waitsForYou: calls.length, toReview: 0 },
+  },
+});
+
+const askWith = (
+  own: ChiefSnapshot,
+  ...coordinators: [CoordinatorSnapshot, ...CoordinatorSnapshot[]]
+) =>
+  ask.pipe(
+    Effect.provide(
+      Layer.mergeAll(toolkitWith({ snapshot: Stream.succeed(own) }), servers(...coordinators)),
+    ),
+  );
+
+it.effect("shows the five newest of Chief's history, so it never pushes out running work", () =>
+  Effect.gen(function* () {
+    const own = chiefOwn({
+      done: many(100, (index) => doneEntry(index, "Needed.")),
+      finished: many(100, finishedEntry),
+      handedOn: many(100, handedOnEntry),
+    });
+    const { text, answer } = yield* askWith(
+      own,
+      holding(
+        "Home",
+        many(10, (index) => thread_(`active-${index}`, `Active piece ${index}`)),
+      ),
+    );
+
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    expect(answer.coordinators[0]!.work).toHaveLength(10);
+    expect(answer.snapshot.done).toEqual(own.done.slice(0, 5));
+    expect(answer.snapshot.finished).toEqual(own.finished.slice(0, 5));
+    expect(answer.snapshot.handedOn).toEqual(own.handedOn.slice(0, 5));
+    expect(answer.leftOut).toMatchObject({ done: 95, finished: 95, handedOn: 95 });
+  }),
+);
+
 it.effect("never cuts a waiting question, however many there are", () =>
   Effect.gen(function* () {
-    const question = "Should the made-up export ship before the made-up review ".repeat(4);
+    const restart = long(219, " on the made-up workstation?");
+    const label = long(80);
+    const card = {
+      ...callCard("call_restart", "waits-for-you", restart),
+      options: [
+        { key: "go", label },
+        { key: "wait", label },
+      ],
+    };
+    const fits = yield* oversized(
+      desk("Home", { waiting: 10, question: long(270, " on devbox") }),
+      holding("Office", [], [card]),
+    );
+    expect(fits.text.length).toBeLessThanOrEqual(20_000);
+    expect(fits.answer.coordinators[0]!.questions.map(({ question }) => question)).toEqual(
+      many(10, (index) => `${long(270, " on devbox")} ${index}?`),
+    );
+    expect(fits.answer.coordinators[1]!.questions[0]).toMatchObject({
+      question: restart,
+      options: card.options,
+      recommended: "go",
+    });
+    expect(fits.answer.shortened).toBeUndefined();
+
+    const question = long(270, " on the made-up workstation");
     const { text, answer } = yield* oversized(
       desk("Home", { waiting: 50, question }),
       desk("Office", { waiting: 50, question }),
     );
-
     expect(text.length).toBeLessThanOrEqual(20_000);
-    for (const [index, name] of ["Home", "Office"].entries())
-      expect(answer.coordinators[index]!.questions.map(({ id }) => id)).toEqual(
-        Array.from({ length: 50 }, (_, at) => `call_${name}_${at}`),
-      );
+    for (const [index, name] of ["Home", "Office"].entries()) {
+      const { questions } = answer.coordinators[index]!;
+      expect(questions.map(({ id }) => id)).toEqual(many(50, (at) => `call_${name}_${at}`));
+      for (const [at, entry] of questions.entries()) {
+        expect(entry.question).toContain("…");
+        expect(entry.question).toMatch(new RegExp(`made-up workstation ${at}\\?$`));
+      }
+    }
+    expect(answer.shortened).toBe(100);
   }),
 );
 
-it.effect("drops Chief's oldest history when it alone is past the limit", () =>
+it.effect("keeps blocked work ahead of work that is on track", () =>
   Effect.gen(function* () {
-    const done = Array.from({ length: 100 }, (_, index) => ({
-      id: `done-${index}`,
-      at,
-      title: `Made-up action ${index}`,
-      why: "Because it was needed. ".repeat(20),
-      from: null,
-      to: null,
-      environmentId,
-      undo: "none" as const,
+    const stuck = fact({
+      stage: "blocked" as const,
+      step: null,
+      stageSource: "status-tool" as const,
+    });
+    const home = holding("Home", [
+      ...many(90, (index) => thread_(`track-${index}`, `On track piece ${index}`)),
+      thread_("blocked-here", "Blocked here", { stage: stuck }),
+    ]);
+    const { answer } = yield* oversized(
+      {
+        ...home,
+        remoteThreads: [
+          {
+            environmentId: workstation,
+            environmentLabel: "workstation",
+            threadId: ThreadId.make("blocked-there"),
+            title: "Blocked there",
+            stage: "blocked",
+            waitingOn: null,
+            question: null,
+            pullRequests: [],
+            spendUsd: null,
+            reportedAt: at,
+          },
+        ],
+      },
+      desk("Office"),
+    );
+
+    const [first] = answer.coordinators;
+    expect(first!.leftOut!.work).toBeGreaterThan(0);
+    expect(first!.work.map(({ title }) => title)).toEqual(
+      expect.arrayContaining(["Blocked here", "Blocked there"]),
+    );
+  }),
+);
+
+it.effect("shortens long card messages before it drops memories or failed work", () =>
+  Effect.gen(function* () {
+    const cards = many(5, (index): ChiefCard => ({
+      ...fullCard(index),
+      workspaceId: null,
+      from: "Build",
+      text: "Ship it?",
+      why: "It is ready.",
+      refs: [],
+      always: null,
+      options:
+        index % 2 === 1
+          ? []
+          : many(2, (option) => ({
+              key: `option-${option}`,
+              label: "Yes",
+              means: [],
+              tells: { who: "Team", text: long(2000) },
+            })),
     }));
-    const snapshot: ChiefSnapshot = {
-      chiefThreadId: threadId,
-      profile: null,
-      cards: [],
-      comingUp: [],
-      done,
-      finished: [],
-      handedOn: [],
-      memories: [],
-    };
-    const { text, answer } = yield* ask.pipe(
-      Effect.provide(toolkitWith({ snapshot: Stream.succeed(snapshot) })),
+    const own = chiefOwn({ cards, memories: many(3, memory) });
+    const { text, answer } = yield* askWith(
+      own,
+      holding("Home", [thread_("broken", "Broken import", { health: "failed" })]),
     );
 
     expect(text.length).toBeLessThanOrEqual(20_000);
-    expect(answer.snapshot.done.length).toBeGreaterThan(0);
-    expect(answer.snapshot.done).toEqual(done.slice(0, answer.snapshot.done.length));
-    expect(answer.leftOut).toMatchObject({ done: 100 - answer.snapshot.done.length });
+    expect(answer.snapshot.memories).toEqual(own.memories);
+    expect(answer.coordinators[0]!.work.map(({ title }) => title)).toEqual(["Broken import"]);
+    expect(answer.snapshot.cards.map(({ text }) => text)).toEqual(many(5, () => "Ship it?"));
+    const messages = answer.snapshot.cards.flatMap((card) => [
+      ...(card.draft ? [card.draft.text] : []),
+      ...card.options.flatMap(({ tells }) => (tells ? [tells.text] : [])),
+    ]);
+    expect(messages).toHaveLength(8);
+    for (const message of messages) expect(message).toMatch(/…$/);
+  }),
+);
+
+it.effect("counts the work past the hundred threads a snapshot carries", () =>
+  Effect.gen(function* () {
+    const snapshot = holding(
+      "Home",
+      many(100, (index) => thread_(`open-${index}`, `Open piece ${index}`)),
+    );
+    const { answer } = yield* askWith(chiefOwn(), { ...snapshot, threadTotal: 130 });
+
+    const [first] = answer.coordinators;
+    expect(first!.work.length + first!.leftOut!.work).toBe(130);
+  }),
+);
+
+it.effect.each([1, 2, 3])("stays under the limit with every list full, coordinators: %i", (count) =>
+  Effect.gen(function* () {
+    const full = (name: string): CoordinatorSnapshot => ({
+      ...holding(
+        name,
+        many(100, (index) =>
+          thread_(`${name}-${index}`, long(1000), {
+            stage: fact({ stage: "building", step: long(120), stageSource: "status-tool" }),
+            waitingOn: fact({ kind: "person", label: long(120), since: at }),
+            nextExpected: fact({ label: long(120), dueAt: at, basis: "reported" }),
+          }),
+        ),
+        many(50, (index) => ({
+          ...callCard(
+            `call_${uuid(count, index)}-${name}`,
+            "waits-for-you",
+            long(280, " on devbox (work)?"),
+          ),
+          options: many(4, (option) => ({
+            key: `option-${option}-${"k".repeat(23)}`,
+            label: long(80),
+          })),
+          recommended: `option-0-${"k".repeat(23)}`,
+        })),
+      ),
+      remoteThreads: many(100, (index) => ({
+        environmentId: workstation,
+        environmentLabel: "workstation",
+        threadId: ThreadId.make(`${name}-remote-${index}`),
+        title: long(300),
+        stage: "building" as const,
+        waitingOn: long(280),
+        question: long(280),
+        pullRequests: [],
+        spendUsd: 1,
+        reportedAt: at,
+      })),
+    });
+    const own = chiefOwn({
+      cards: many(100, fullCard),
+      comingUp: many(100, (index) => ({
+        id: uuid(6, index),
+        at,
+        title: long(120),
+        kind: "reminder" as const,
+        cardId: null,
+        workspaceId: null,
+      })),
+      done: many(100, (index) => doneEntry(index, long(2000))),
+      finished: many(100, finishedEntry),
+      handedOn: many(100, handedOnEntry),
+      memories: many(200, memory),
+    });
+    const [first, ...rest] = ["Home", "Office", "Studio"].slice(0, count).map(full);
+    const { text, answer } = yield* askWith(own, first!, ...rest);
+
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    const answered = answer.coordinators.filter((entry) => entry.answered);
+    expect(answered).toHaveLength(count);
+    for (const [index, entry] of answered.entries()) {
+      expect(entry.work.length + (entry.leftOut?.work ?? 0)).toBe(200);
+      const sent = [first!, ...rest][index]!.calls.open;
+      expect(entry.questions.map(({ id }) => id)).toEqual(sent.map(({ id }) => id));
+      for (const { question } of entry.questions) expect(question).toMatch(/devbox \(work\)\?$/);
+    }
+    for (const card of own.cards) expect(text).toContain(card.id);
+    expect(answer.snapshot.cards.length + (answer.leftOut?.cardIds?.length ?? 0)).toBe(100);
+    expect(answer.shortened).toBe(50 * count + 100);
+    for (const key of ["done", "finished", "handedOn", "comingUp", "memories"] as const)
+      expect(answer.snapshot[key].length + (answer.leftOut?.[key] ?? 0)).toBe(own[key].length);
   }),
 );
 
