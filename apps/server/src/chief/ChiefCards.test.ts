@@ -1,0 +1,350 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as DateTime from "effect/DateTime";
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ChiefService from "./ChiefService.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  ThreadId,
+  type ChiefAskParameters,
+  type ChiefWorkRef,
+} from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ReadyToTry from "../questions/ReadyToTry.ts";
+import * as ChiefCards from "./ChiefCards.ts";
+import * as ChiefRecords from "./ChiefRecords.ts";
+import * as Services from "./services.ts";
+
+const here = EnvironmentId.make("desk");
+const ref: ChiefWorkRef = { kind: "pull-request", environmentId: here, id: "pr:1" };
+const at = "1970-01-01T00:01:00.000Z";
+const ask: typeof ChiefAskParameters.Type = {
+  workspaceId: null,
+  from: "Build",
+  short: "Ship?",
+  text: "Should we ship today?",
+  why: "The checks passed.",
+  options: [
+    { key: "yes", label: "Ship", means: ["release"] },
+    { key: "no", label: "Wait", means: ["hold"] },
+  ],
+  otherwise: { optionKey: "no", at },
+  askAgainAt: null,
+  irreversible: false,
+  refs: [ref],
+  always: null,
+};
+const yes = { kind: "option", optionKey: "yes", text: null } as const;
+const irreversible = { ...ask, otherwise: null, askAgainAt: at, irreversible: true };
+const database = ChiefRecords.layer.pipe(
+  Layer.provideMerge(CoordinatorStore.layer),
+  Layer.provideMerge(Layer.merge(NodeCrypto.layer, Sqlite.layerMemory)),
+);
+
+const fixture = Effect.gen(function* () {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  yield* store.putSetting("coordinatorThreadId", ThreadId.make("coordinator"), at);
+  const changes = yield* Queue.unbounded<ChiefWorkRef>();
+  const messages: Array<{ text: string; key: string }> = [];
+  const sent: string[] = [];
+  const attempts: string[] = [];
+  const entered = yield* Deferred.make<void>();
+  const threadId = ThreadId.make("ready");
+  const state: { known: boolean; fingerprint: string; ended: "merged" | "closed" | null } = {
+    known: true,
+    fingerprint: "first",
+    ended: null,
+  };
+  const build = (interrupt = false) =>
+    ChiefCards.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(Services.WorkState, {
+            changes: Stream.fromQueue(changes),
+            read: (refs) => Effect.succeed(refs.map((ref) => ({ ref, ...state }))),
+          }),
+          Layer.succeed(Services.ChiefService, {
+            ...ChiefService.unavailable,
+            tell: (text, key) =>
+              Effect.gen(function* () {
+                attempts.push(key);
+                if (interrupt) {
+                  yield* Deferred.succeed(entered, undefined);
+                  return yield* Effect.never;
+                }
+                messages.push({ text, key });
+              }),
+          }),
+          Layer.succeed(WakeScheduler.WakeDelivery, {
+            deliver: ({ text }) =>
+              Effect.sync(() => {
+                sent.push(text);
+              }),
+          }),
+        ),
+      ),
+    );
+  const read = (id: string) =>
+    store.getRecord("chief-card", id).pipe(Effect.map((row) => Option.getOrThrow(row).body));
+  return { build, read, state, messages, sent, attempts, entered, changes, threadId };
+});
+
+it.effect(
+  "recovers a committed answer before delivery and does not send it on another restart",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const id = yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        const { id } = yield* cards.ask(ask);
+        const task = yield* cards
+          .answer({ cardId: id, answer: { kind: "typed", text: "Wait for me", optionKey: null } })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(f.entered);
+        expect((yield* f.read(id)).answer).toMatchObject({ text: "Wait for me", by: "person" });
+        yield* Fiber.interrupt(task);
+        return id;
+      }).pipe(Effect.provide(f.build(true)));
+      expect(f.messages).toHaveLength(0);
+      for (let i = 0; i < 2; i++) {
+        yield* Effect.gen(function* () {
+          const cards = yield* Services.ChiefCards;
+          expect((yield* cards.answer({ cardId: id, answer: yes })).answer?.text).toBe(
+            "Wait for me",
+          );
+        }).pipe(Effect.provide(f.build()));
+      }
+      expect(f.attempts).toHaveLength(2);
+      expect(f.attempts[1]).toEqual(f.attempts[0]);
+      expect(f.messages).toHaveLength(1);
+      for (const part of [ask.text, ask.why, "Wait for me", "Ship", "Wait"])
+        expect(f.messages[0]?.text).toContain(part);
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect("keeps the first device's answer and delivers its reminder and message once", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id } = yield* cards.ask({
+        ...ask,
+        options: [
+          {
+            key: "yes",
+            label: "Ship",
+            means: ["release"],
+            remind: { at, title: "Check release" },
+            tells: { who: "Ops", text: "Ship today" },
+          },
+          ...ask.options.slice(1),
+        ],
+      });
+      const results = yield* Effect.all(
+        [
+          cards.answer({ cardId: id, answer: yes }),
+          cards.answer({ cardId: id, answer: { ...yes, optionKey: "no" } }),
+        ],
+        { concurrency: 2 },
+      );
+      expect(results[0].answer).toMatchObject({ ...yes, by: "person" });
+      expect(results[1]).toEqual(results[0]);
+      expect(f.sent).toEqual(["To Ops\nShip today"]);
+      expect(f.messages).toHaveLength(1);
+      expect(yield* (yield* Services.ChiefRecords).comingUp.list).toMatchObject([
+        { at, title: "Check release", cardId: id },
+      ]);
+      const reopened = yield* cards.changeAnswer({ cardId: id });
+      expect(reopened).toMatchObject({ status: "open", answer: null });
+      expect(f.messages[1]?.text).toContain("yes");
+      yield* cards.answer({ cardId: id, answer: { ...yes, optionKey: "no" } });
+      expect(new Set(f.messages.map((m) => m.key)).size).toBe(3);
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect(
+  "acts at the deadline once, leaves irreversible cards open and refuses to undo them",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        const auto = yield* cards.ask(ask);
+        const locked = yield* cards.ask({ ...irreversible, refs: [] });
+        yield* TestClock.adjust("1 minute");
+        expect(yield* f.read(auto.id)).toMatchObject({
+          status: "acted",
+          answer: { by: "time", optionKey: "no", at },
+        });
+        expect(yield* f.read(locked.id)).toMatchObject({ status: "open", answer: null });
+        yield* cards.answer({ cardId: locked.id, answer: yes });
+        expect((yield* Effect.flip(cards.changeAnswer({ cardId: locked.id }))).detail).toBe(
+          "This can't be undone.",
+        );
+        yield* cards.changeAnswer({ cardId: auto.id });
+        yield* TestClock.adjust("2 minutes");
+        expect((yield* f.read(auto.id)).status).toBe("open");
+      }).pipe(Effect.provide(f.build()));
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect(
+  "moves a deferred deadline, hides changed work until confirmation and retires merged work",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        const { id: cardId } = yield* cards.ask(ask);
+        const until = "1970-01-01T01:00:00.000Z";
+        const later = yield* cards.later({ cardId, until });
+        expect(Date.parse(later.otherwise?.at ?? "")).toBeGreaterThan(Date.parse(until));
+        yield* TestClock.adjust("1 minute");
+        expect((yield* f.read(cardId)).status).toBe("later");
+        yield* cards.bringBack({ cardId });
+        const change = Effect.gen(function* () {
+          const task = yield* Stream.runHead(cards.changes).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Queue.offer(f.changes, ref);
+          return Option.getOrThrow(yield* Fiber.join(task));
+        });
+        f.state.fingerprint = "second";
+        expect((yield* change).status).toBe("hidden");
+        expect(yield* cards.open).toEqual([]);
+        yield* TestClock.adjust("1 day");
+        expect((yield* f.read(cardId)).answer).toBeNull();
+        expect(f.messages[0]?.text).toContain("confirm");
+        f.state.ended = "merged";
+        expect((yield* change).status).toBe("overtaken");
+        expect((yield* f.read(cardId)).answer).toBeNull();
+        f.state.ended = null;
+        const next = yield* cards.ask(irreversible);
+        f.state.fingerprint = "third";
+        expect((yield* change).status).toBe("hidden");
+        expect((yield* cards.confirm({ cardId: next.id })).status).toBe("open");
+        f.state.known = false;
+        f.state.ended = "closed";
+        yield* Queue.offer(f.changes, ref);
+        yield* TestClock.adjust("1 minute");
+        expect((yield* f.read(next.id)).status).toBe("open");
+      }).pipe(Effect.provide(f.build()));
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect("refuses empty meanings, repeated work and a sixth open question", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* Effect.flip(
+        cards.ask({ ...ask, options: ask.options.map((o) => ({ ...o, means: [" "] })) }),
+      );
+      yield* cards.ask(ask);
+      yield* Effect.flip(cards.ask({ ...ask, text: "Different wording" }));
+      for (let i = 2; i <= 5; i++) yield* cards.ask({ ...ask, refs: [{ ...ref, id: `pr:${i}` }] });
+      expect((yield* Effect.flip(cards.ask({ ...ask, refs: [] }))).detail).toBe(
+        "Five questions are already open. Withdraw one or decide it yourself.",
+      );
+      expect(yield* cards.open).toHaveLength(5);
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("records It works once and sends an approved draft once through the coordinator", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const projection = yield* ProjectionStore.ProjectionStoreV2;
+    yield* projection.apply(
+      threadCreatedEvent("ready", makeThread(f.threadId, yield* DateTime.now)),
+    );
+    const reports = ReadyToTry.layer.pipe(
+      Layer.provide(ServerEnvironment.layer),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(ServerConfig.ServerConfig.layerTest("/repo", dir)),
+    );
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const ready = yield* ReadyToTry.ReadyToTry;
+      const { item } = yield* cards.readyToTry({
+        threadId: f.threadId,
+        what: "The new release",
+        how: "Run it",
+        picture: "preview.png",
+      });
+      expect(item.picture).toBe("preview.png");
+      const input = { threadId: f.threadId, works: true, text: "Looks good" };
+      yield* cards.answerReady(input);
+      yield* cards.answerReady(input);
+      expect(yield* ready.list).toMatchObject([
+        { threadId: f.threadId, doneAt: "1970-01-01T00:00:00.000Z" },
+      ]);
+      expect(f.messages).toHaveLength(1);
+      expect(f.messages[0]?.text).toContain("It works");
+      expect(f.messages[0]?.text).toContain("Looks good");
+      const { id: cardId } = yield* cards.draft({
+        from: "Build",
+        workspaceId: null,
+        short: "Ship",
+        draft: { to: "Ops", text: "Go ahead" },
+        refs: [],
+      });
+      yield* cards.sendDraft({ cardId });
+      yield* cards.sendDraft({ cardId });
+      expect(f.sent).toEqual(["To Ops\nGo ahead"]);
+    }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports))));
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        database,
+        ProcessRunner.layer,
+        ProjectionStore.layer.pipe(
+          Layer.provide(Sqlite.layerMemory),
+          Layer.provide(NodeCrypto.layerDigest),
+        ),
+      ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  ),
+);
+
+it.effect(
+  "checks the work again before acting even if the event was missed or the server is offline",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        const { id } = yield* cards.ask(ask);
+        f.state.known = false;
+        yield* TestClock.adjust("1 minute");
+        expect(yield* f.read(id)).toMatchObject({ status: "open", answer: null });
+        f.state.known = true;
+        f.state.ended = "closed";
+        yield* TestClock.adjust("2 minutes");
+        expect(yield* f.read(id)).toMatchObject({ status: "overtaken", answer: null });
+        expect(f.messages).toEqual([]);
+      }).pipe(Effect.provide(f.build()));
+    }).pipe(Effect.provide(database)),
+);

@@ -1,8 +1,32 @@
+import {
+  ChiefCard,
+  ChiefError,
+  MessageId,
+  type ChiefAnswerInput,
+  type ChiefCardAnswer,
+  type ChiefWorkRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { movedDeadline } from "@t3tools/shared/chief/cardTimes";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { ChiefCards, notAvailable } from "./services.ts";
+import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as ReadyToTry from "../questions/ReadyToTry.ts";
+import { workKey, type WorkChange } from "./WorkState.ts";
+import { ChiefCards, ChiefRecords, ChiefService, WorkState, notAvailable } from "./services.ts";
 
 export const unavailable = ChiefCards.of({
   ask: notAvailable,
@@ -24,4 +48,578 @@ export const unavailable = ChiefCards.of({
   changes: Stream.empty,
 });
 
-export const layer = Layer.succeed(ChiefCards, unavailable);
+type Stored = CoordinatorStore.CoordinatorRecordBody<"chief-card">;
+type Delivery = CoordinatorStore.CoordinatorRecordBody<"chief-delivery">;
+type Input<K extends keyof ChiefCards["Service"]> = ChiefCards["Service"][K] extends (
+  input: infer I,
+) => unknown
+  ? I
+  : never;
+const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+const toCard = ({ fingerprints: _, ...card }: Stored): ChiefCard => card;
+const invalid = (detail: string) => new ChiefError({ reason: "invalid-card", detail });
+const failure = (error: CoordinatorStore.CoordinatorStoreError | ChiefError) =>
+  error._tag === "ChiefError"
+    ? error
+    : new ChiefError({ reason: "store-failed", detail: "Could not save Chief's question." });
+const active = (card: ChiefCard) =>
+  card.status === "open" || card.status === "later" || card.status === "hidden";
+const deadline = (card: ChiefCard) =>
+  card.status === "later"
+    ? card.laterUntil
+    : card.status === "open" && !card.irreversible
+      ? (card.otherwise?.at ?? null)
+      : null;
+const validate = Schema.is(ChiefCard);
+const question = (card: ChiefCard) =>
+  [
+    `From ${card.from} · ${card.short} (${card.id})`,
+    card.text,
+    card.why,
+    ...card.options.map((o) => `${o.key}. ${o.label} (${o.means.join(", ")})`),
+    ...card.refs.map((ref) => `${ref.kind} ${ref.environmentId} ${ref.url ?? ref.id}`),
+  ].join("\n");
+const answerText = (answer: ChiefAnswerInput["answer"]) =>
+  answer.kind === "you-decide"
+    ? "You decide"
+    : [answer.optionKey, answer.text].filter(Boolean).join(" · ");
+
+const make = Effect.gen(function* () {
+  const context = yield* Effect.context<never>();
+  const optional = <I, S>(key: Context.Key<I, S>) =>
+    Option.getOrUndefined(Context.getOption(context, key));
+  const store = optional(CoordinatorStore.CoordinatorStore);
+  const records = optional(ChiefRecords);
+  const work = optional(WorkState);
+  const random = optional(SecureRandom.SecureRandom);
+  if (!store || !records || !work || !random) return unavailable;
+  const chief = optional(ChiefService);
+  const wake = optional(WakeScheduler.WakeDelivery);
+  const projections = optional(ProjectionStore.ProjectionStoreV2);
+  const ready = yield* ReadyToTry.ReadyToTry;
+  const watching = new Map<string, Stored>();
+  const updates = yield* Effect.acquireRelease(PubSub.unbounded<ChiefCard>(), PubSub.shutdown);
+  const reschedule = yield* Queue.sliding<void>(1);
+  const exclusive = (yield* Semaphore.make(1)).withPermits(1);
+
+  const list = Effect.forEach(["open", "later", "hidden"] as const, (status) =>
+    store.listRecords({ kind: "chief-card", status, limit: -1 }),
+  ).pipe(
+    Effect.map((rows) => rows.flat().map((row) => row.body)),
+    Effect.mapError(failure),
+  );
+  const get = Effect.fn("ChiefCards.get")(function* (id: string) {
+    const row = yield* store.getRecord("chief-card", id).pipe(Effect.mapError(failure));
+    if (Option.isNone(row)) return yield* invalid("That question no longer exists.");
+    return row.value.body;
+  });
+
+  const send = Effect.fn("ChiefCards.send")(function* (
+    target: "chiefThreadId" | "coordinatorThreadId",
+    text: string,
+    key: string,
+  ) {
+    if (target === "chiefThreadId") {
+      if (chief) return yield* chief.tell(text, key);
+      const profile = Option.getOrNull(
+        yield* store.getSetting("chiefProfile").pipe(Effect.mapError(failure)),
+      );
+      if (!profile?.on) return yield* notAvailable();
+    }
+    const thread = Option.getOrNull(yield* store.getSetting(target).pipe(Effect.mapError(failure)));
+    if (!wake || !thread) return yield* notAvailable();
+    yield* wake.deliver({ threadId: thread, messageId: MessageId.make(key), text }).pipe(
+      Effect.tapError((error) => Effect.logWarning("Chief message failed", { reason: error._tag })),
+      Effect.mapError(
+        () => new ChiefError({ reason: "delivery-failed", detail: "Could not send the message." }),
+      ),
+    );
+  });
+  const currentReady = Effect.fn("ChiefCards.currentReady")(function* (id: ThreadId) {
+    return (yield* ready.list).find((item) => item.threadId === id && item.agedOutAt === null);
+  });
+  const readyFailure = () =>
+    new ChiefError({ reason: "ready-failed", detail: "Could not update the work to try." });
+  const deliver = Effect.fn("ChiefCards.deliver")(function* (id: string, body: Delivery) {
+    if (body.ready?.works) {
+      const current = yield* currentReady(body.ready.threadId);
+      if (current?.reportedAt === body.ready.reportedAt && current.doneAt === null)
+        yield* ready.markDone(current.threadId).pipe(Effect.mapError(readyFailure));
+    }
+    if (body.reminder) yield* records.comingUp.put(body.reminder);
+    if (body.coordinator)
+      yield* send("coordinatorThreadId", body.coordinator, `chief-message:${id}`);
+    yield* send("chiefThreadId", body.text, `chief-answer:${id}`);
+    if (body.ready) {
+      const at = yield* now;
+      yield* store
+        .putRecord({
+          kind: "chief-delivery",
+          id,
+          status: "sent",
+          threadId: body.ready.threadId,
+          createdAt: at,
+          updatedAt: at,
+          body,
+        })
+        .pipe(Effect.mapError(failure));
+    } else yield* store.removeRecord("chief-delivery", id).pipe(Effect.mapError(failure));
+  });
+  const enqueue = Effect.fn("ChiefCards.enqueue")(function* (id: string, body: Delivery) {
+    const at = yield* now;
+    yield* store
+      .putRecord({
+        kind: "chief-delivery",
+        id,
+        status: "pending",
+        threadId: body.ready?.threadId ?? null,
+        createdAt: at,
+        updatedAt: at,
+        body,
+      })
+      .pipe(Effect.mapError(failure));
+  });
+  const save = Effect.fn("ChiefCards.save")(function* (card: Stored, delivery?: Delivery) {
+    const id = yield* random.uuidV4();
+    yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          yield* store.putRecord({
+            kind: "chief-card",
+            id: card.id,
+            status: card.status,
+            threadId: null,
+            createdAt: card.askedAt,
+            updatedAt: yield* now,
+            body: card,
+          });
+          if (delivery) yield* enqueue(id, delivery);
+        }),
+      )
+      .pipe(Effect.mapError(failure));
+    if (active(card)) watching.set(card.id, card);
+    else watching.delete(card.id);
+    const result = toCard(card);
+    yield* Queue.offer(reschedule, undefined);
+    yield* PubSub.publish(updates, result);
+    if (delivery) yield* deliver(id, delivery);
+    return result;
+  });
+
+  const checkRoom = Effect.fn("ChiefCards.checkRoom")(function* (card: ChiefCard) {
+    const cards = yield* list;
+    if (cards.length >= 5)
+      return yield* new ChiefError({
+        reason: "too-many",
+        detail: "Five questions are already open. Withdraw one or decide it yourself.",
+      });
+    const refs = new Set(card.refs.map(workKey));
+    if (
+      cards.some((other) =>
+        refs.size
+          ? other.refs.some((ref) => refs.has(workKey(ref)))
+          : !other.refs.length &&
+            other.workspaceId === card.workspaceId &&
+            other.text.trim() === card.text.trim(),
+      )
+    )
+      return yield* invalid("There is already a question about this work.");
+  });
+  const create = Effect.fn("ChiefCards.create")(function* (input: Input<"ask"> | Input<"draft">) {
+    const card: ChiefCard = {
+      ...("draft" in input
+        ? {
+            ...input,
+            kind: "message" as const,
+            text: input.draft.text,
+            why: "",
+            options: [],
+            otherwise: null,
+            askAgainAt: null,
+            irreversible: false,
+            always: null,
+          }
+        : { ...input, kind: input.kind ?? "question", draft: null }),
+      askedAt: yield* now,
+      id: yield* random.uuidV4(),
+      status: "open",
+      laterUntil: null,
+      answer: null,
+    };
+    if (
+      !validate(card) ||
+      !card.text.trim() ||
+      !card.short.trim() ||
+      !card.from.trim() ||
+      (card.draft && !card.draft.to.trim()) ||
+      [card.askAgainAt, card.otherwise?.at, ...card.options.map((o) => o.remind?.at)].some(
+        (at) => at != null && Option.isNone(DateTime.make(at)),
+      )
+    )
+      return yield* invalid("Check the question, choices and deadline.");
+    if (card.options.some((option) => !option.means.some((value) => value.trim())))
+      return yield* invalid("Each option needs a meaning.");
+    const keys = new Set(card.options.map((o) => o.key));
+    if (
+      keys.size !== card.options.length ||
+      (card.otherwise && !keys.has(card.otherwise.optionKey))
+    )
+      return yield* invalid(
+        "Choose a distinct key for each option and an existing automatic answer.",
+      );
+    yield* checkRoom(card);
+    const states = yield* work.read(card.refs);
+    return yield* save({
+      ...card,
+      fingerprints: states.map((s) => (s.known ? s.fingerprint : null)),
+      status: states.some((s) => s.known && s.ended) ? "overtaken" : "open",
+    });
+  }, exclusive);
+
+  const refresh = Effect.fn("ChiefCards.refresh")(function* (
+    card: Stored,
+    source?: "confirm" | "time" | WorkChange,
+  ) {
+    if (!active(card) || !card.refs.length) return card;
+    const change = typeof source === "object" ? source : undefined;
+    const index = change ? card.refs.findIndex((ref) => workKey(ref) === workKey(change)) : -1;
+    const observation = change?.observation;
+    if (observation && (card.fingerprints?.[index] ?? null) !== observation.previous) return card;
+    const states = observation
+      ? [observation.state]
+      : yield* work.read(change ? [change] : card.refs);
+    if (states.some((s) => s.known && s.ended)) {
+      const next = { ...card, status: "overtaken" as const, laterUntil: null };
+      yield* save(next);
+      return next;
+    }
+    if (source === "time" && states.some((s) => !s.known))
+      return yield* new ChiefError({
+        reason: "work-unknown",
+        detail: "The work could not be checked.",
+      });
+    const fingerprints = card.refs.map((_, i) => {
+      const state = change ? (i === index ? states[0] : undefined) : states[i];
+      return state?.known ? state.fingerprint : (card.fingerprints?.[i] ?? null);
+    });
+    const moved = fingerprints.some(
+      (fp, i) => card.fingerprints?.[i] != null && card.fingerprints[i] !== fp,
+    );
+    const updated = { ...card, fingerprints };
+    if (source === "confirm") return updated;
+    if (moved && card.status !== "hidden") {
+      const next = { ...updated, status: "hidden" as const };
+      yield* save(next, {
+        text: `The work changed. Please confirm or withdraw this question.\n${question(card)}`,
+      });
+      return next;
+    }
+    if (fingerprints.some((fp, i) => fp !== card.fingerprints?.[i])) yield* save(updated);
+    return updated;
+  });
+
+  const answer = Effect.fn("ChiefCards.answer")(function* (
+    card: Stored,
+    input: ChiefAnswerInput["answer"],
+    by: ChiefCardAnswer["by"],
+  ) {
+    if (card.answer) return toCard(card);
+    if (card.status !== "open" && !(by === "person" && card.status === "later"))
+      return yield* invalid("This question is no longer open.");
+    const option = card.options.find((o) => o.key === input.optionKey);
+    if (
+      input.kind === "option"
+        ? !option
+        : input.optionKey !== null || (input.kind === "typed" && !input.text?.trim())
+    )
+      return yield* invalid("Choose an option or write an answer.");
+    const checked = yield* refresh(card, by === "time" ? "time" : undefined);
+    if (checked.status === "hidden" || checked.status === "overtaken") return toCard(checked);
+    const at = yield* now;
+    const next: Stored = {
+      ...checked,
+      answer: { ...input, by, at },
+      status: by === "time" ? "acted" : "answered",
+      laterUntil: null,
+    };
+    if (!validate(next)) return yield* invalid("Check your answer.");
+    const message =
+      card.draft ?? (option?.tells ? { to: option.tells.who, text: option.tells.text } : null);
+    return yield* save(next, {
+      text: `${question(card)}\nAnswered by ${by} · ${answerText(input)}`,
+      ...(message ? { coordinator: `To ${message.to}\n${message.text}` } : {}),
+      ...(option?.remind
+        ? {
+            reminder: {
+              ...option.remind,
+              id: yield* random.uuidV4(),
+              kind: "reminder",
+              cardId: card.id,
+              workspaceId: card.workspaceId,
+            },
+          }
+        : {}),
+    });
+  });
+
+  const due = Effect.fn("ChiefCards.due")(function* (id: string) {
+    const card = yield* get(id);
+    const at = deadline(card);
+    if (!at || Date.parse(at) > (yield* Clock.currentTimeMillis)) return;
+    if (card.status === "later") {
+      yield* save({ ...card, status: "open", laterUntil: null });
+    } else if (card.status === "open" && !card.irreversible && card.otherwise) {
+      yield* answer(
+        card,
+        { kind: "option", optionKey: card.otherwise.optionKey, text: null },
+        "time",
+      );
+    }
+  }, exclusive);
+
+  const retry = Effect.gen(function* () {
+    const pending = yield* store.listRecords({
+      kind: "chief-delivery",
+      status: "pending",
+      limit: -1,
+    });
+    for (const item of pending.toReversed())
+      yield* deliver(item.id, item.body).pipe(Effect.ignore({ log: true }));
+  }).pipe(exclusive, Effect.ignore({ log: true }));
+  const schedule = Effect.gen(function* () {
+    const cards = yield* list;
+    let next = Infinity;
+    const time = yield* Clock.currentTimeMillis;
+    for (const card of cards) {
+      const at = deadline(card);
+      if (!at) continue;
+      const ms = Date.parse(at);
+      if (ms <= time) {
+        const result = yield* Effect.result(due(card.id));
+        if (result._tag === "Failure") next = Math.min(next, time + 120000);
+      } else next = Math.min(next, ms);
+    }
+    const pending = yield* store.listRecords({
+      kind: "chief-delivery",
+      status: "pending",
+      limit: 1,
+    });
+    if (pending.length) next = Math.min(next, time + 30000);
+    const changed = Queue.take(reschedule).pipe(Effect.as(true));
+    if (!Number.isFinite(next)) return yield* changed;
+    const delay = Math.max(0, Math.min(2147483647, next - (yield* Clock.currentTimeMillis)));
+    return yield* changed.pipe(
+      Effect.timeoutOrElse({ duration: delay, orElse: () => Effect.succeed(false) }),
+    );
+  }).pipe(
+    Effect.catch(() => Effect.sleep("30 seconds").pipe(Effect.as(false))),
+    Effect.flatMap((changed) => (changed ? Effect.void : retry)),
+    Effect.forever,
+  );
+
+  const follow = Effect.fn("ChiefCards.follow")(
+    function* (ref: WorkChange) {
+      for (const card of watching.values()) {
+        if (card.refs.some((other) => workKey(other) === workKey(ref)))
+          yield* refresh(yield* get(card.id), ref);
+      }
+    },
+    exclusive,
+    Effect.ignore({ log: true }),
+  );
+  for (const card of yield* list.pipe(Effect.orDie)) watching.set(card.id, card);
+  yield* Effect.forkScoped(Stream.runForEach(work.changes, follow), { startImmediately: true });
+  yield* retry;
+  yield* Effect.forkScoped(
+    exclusive(
+      Effect.forEach(
+        [...watching.keys()],
+        (id) =>
+          get(id).pipe(
+            Effect.flatMap((card) => refresh(card)),
+            Effect.ignore({ log: true }),
+          ),
+        { discard: true },
+      ),
+    ),
+  );
+  yield* Effect.forkScoped(schedule, { startImmediately: true });
+
+  const relay = Effect.fn("ChiefCards.relay")(function* (
+    ref: ChiefWorkRef,
+    input: ChiefAnswerInput["answer"],
+  ) {
+    const key = workKey(ref);
+    const card = (yield* list).find((item) => item.refs.some((r) => workKey(r) === key));
+    if (card && !card.draft) {
+      yield* answer(card, input, "chief");
+      return;
+    }
+    if (ref.kind !== "coordinator-call") return yield* invalid("No matching question.");
+    yield* send(
+      "coordinatorThreadId",
+      `Answer for ${ref.id}\n${answerText(input)}`,
+      `chief-call:${key}`,
+    );
+  }, exclusive);
+
+  return ChiefCards.of({
+    ask: create,
+    draft: create,
+    open: list.pipe(
+      Effect.map((cards) => cards.filter((card) => card.status !== "hidden").map(toCard)),
+    ),
+    changes: Stream.fromPubSub(updates),
+    answer: Effect.fn("ChiefCards.answerPerson")(function* ({
+      cardId,
+      answer: input,
+    }: ChiefAnswerInput) {
+      const card = yield* get(cardId);
+      if (card.draft) return yield* invalid("Send the draft to approve it.");
+      return yield* answer(card, input, "person");
+    }, exclusive),
+    sendDraft: Effect.fn("ChiefCards.sendDraft")(function* ({ cardId }: Input<"sendDraft">) {
+      const card = yield* get(cardId);
+      if (!card.draft) return yield* invalid("This is not a draft.");
+      return yield* answer(
+        card,
+        { kind: "typed", text: card.draft.text, optionKey: null },
+        "person",
+      );
+    }, exclusive),
+    changeAnswer: Effect.fn("ChiefCards.changeAnswer")(function* ({
+      cardId,
+    }: Input<"changeAnswer">) {
+      const card = yield* get(cardId);
+      if (card.irreversible)
+        return yield* new ChiefError({ reason: "cannot-undo", detail: "This can't be undone." });
+      if (!card.answer || card.draft || (card.status !== "answered" && card.status !== "acted"))
+        return yield* invalid("There is no answer to change.");
+      yield* checkRoom(card);
+      return yield* save(
+        {
+          ...card,
+          status: "open",
+          answer: null,
+          otherwise: null,
+          askAgainAt: card.askAgainAt ?? (yield* now),
+        },
+        {
+          text: `The person reopened this question. Previous answer by ${card.answer.by} · ${answerText(card.answer)}\n${question(card)}`,
+        },
+      );
+    }, exclusive),
+    confirm: Effect.fn("ChiefCards.confirm")(function* ({ cardId }: Input<"confirm">) {
+      const card = yield* get(cardId);
+      if (card.status !== "hidden")
+        return yield* invalid("This question is not awaiting confirmation.");
+      const updated = yield* refresh(card, "confirm");
+      if (updated.status === "overtaken") return toCard(updated);
+      return yield* save({ ...updated, status: card.laterUntil ? "later" : "open" });
+    }, exclusive),
+    withdraw: Effect.fn("ChiefCards.withdraw")(function* ({ cardId, why }: Input<"withdraw">) {
+      const card = yield* get(cardId);
+      if (!active(card) || !why.trim())
+        return yield* invalid("An open question and a reason are required.");
+      return yield* save({ ...card, status: "withdrawn", laterUntil: null, why });
+    }, exclusive),
+    later: Effect.fn("ChiefCards.later")(function* ({ cardId, until }: Input<"later">) {
+      const card = yield* get(cardId);
+      if (
+        card.status !== "open" ||
+        Option.isNone(DateTime.make(until)) ||
+        Date.parse(until) <= (yield* Clock.currentTimeMillis)
+      )
+        return yield* invalid("Choose a future time for an open question.");
+      const move = (at: string) =>
+        movedDeadline({
+          deadline: at,
+          until,
+          timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
+        });
+      return yield* save({
+        ...card,
+        status: "later",
+        laterUntil: until,
+        otherwise: card.otherwise && { ...card.otherwise, at: move(card.otherwise.at) },
+        askAgainAt: card.askAgainAt && move(card.askAgainAt),
+      });
+    }, exclusive),
+    bringBack: Effect.fn("ChiefCards.bringBack")(function* ({ cardId }: Input<"bringBack">) {
+      const card = yield* get(cardId);
+      if (card.status !== "later") return yield* invalid("This question is not set aside.");
+      return yield* save({ ...card, status: "open", laterUntil: null });
+    }, exclusive),
+    acceptAlways: Effect.fn("ChiefCards.acceptAlways")(function* ({
+      cardId,
+    }: Input<"acceptAlways">) {
+      const card = yield* get(cardId);
+      if (!card.always || card.irreversible || !card.answer)
+        return yield* invalid("There is no standing offer for this question.");
+      return yield* records.memories.put({
+        workspaceId: card.workspaceId,
+        text: card.always.remember,
+        always: true,
+      });
+    }, exclusive),
+    readyToTry: Effect.fn("ChiefCards.readyToTry")(function* ({
+      threadId,
+      installedOn,
+      ...input
+    }: Input<"readyToTry">) {
+      yield* ready
+        .report(threadId, { ...input, installedOn: installedOn ?? [] })
+        .pipe(Effect.mapError(readyFailure));
+      const entry = yield* currentReady(threadId);
+      if (!entry) return yield* readyFailure();
+      const thread = projections
+        ? yield* projections.findThread(threadId).pipe(Effect.mapError(readyFailure))
+        : null;
+      return {
+        item: {
+          ...entry,
+          threadTitle: thread?.title ?? input.what,
+          settled: thread?.settledOverride === "settled",
+        },
+      };
+    }, exclusive),
+    answerReady: Effect.fn("ChiefCards.answerReady")(function* ({
+      threadId,
+      works,
+      text,
+    }: Input<"answerReady">) {
+      const entry = yield* currentReady(threadId);
+      if (!entry) return yield* readyFailure();
+      const id = `ready:${threadId}:${entry.reportedAt}`;
+      if (
+        entry.doneAt !== null ||
+        Option.isSome(yield* store.getRecord("chief-delivery", id).pipe(Effect.mapError(failure)))
+      )
+        return;
+      const body = {
+        ready: { threadId, reportedAt: entry.reportedAt, works },
+        text: `${entry.what ?? threadId} (${threadId})\n${works ? "It works" : "It doesn't work"}${text ? "\n" + text : ""}`,
+      };
+      yield* enqueue(id, body);
+      yield* Queue.offer(reschedule, undefined);
+      yield* deliver(id, body);
+    }, exclusive),
+    answerCoordinator: Effect.fn("ChiefCards.answerCoordinator")(({ ref, answer }) =>
+      relay(ref, answer),
+    ),
+    receiveAnswer: Effect.fn("ChiefCards.receiveAnswer")(({ ref, answer }) => relay(ref, answer)),
+    receiveQuestion: Effect.fn("ChiefCards.receiveQuestion")(function* ({ ref, ...input }) {
+      yield* create({
+        ...input,
+        refs: [ref],
+        short: input.text.slice(0, 60),
+        workspaceId: null,
+        otherwise: null,
+        always: null,
+        askAgainAt: DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, "1 day")),
+      });
+    }),
+  });
+});
+
+export const layer = Layer.effect(ChiefCards, make);

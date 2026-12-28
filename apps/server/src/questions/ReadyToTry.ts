@@ -50,7 +50,7 @@ const notAvailable = Effect.fail(
 export class ReadyToTry extends Context.Reference<{
   readonly report: (
     threadId: ThreadId,
-    report: ReadyToTryReport,
+    report: ReadyToTryReport & { readonly picture?: string },
   ) => Effect.Effect<void, QuestionInboxError>;
   readonly markDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   readonly undoDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
@@ -189,7 +189,7 @@ const make = Effect.gen(function* () {
 
   const report = Effect.fn("ReadyToTry.report")(function* (
     threadId: ThreadId,
-    input: ReadyToTryReport,
+    input: ReadyToTryReport & { readonly picture?: string },
   ) {
     const thread = yield* projections.getThread(threadId).pipe(
       Effect.tapError((cause) =>
@@ -225,6 +225,7 @@ const make = Effect.gen(function* () {
         what: input.what,
         how: input.how,
         link: input.link ?? null,
+        ...(input.picture === undefined ? {} : { picture: input.picture }),
         installedOn,
         reportedAt: DateTime.formatIso(now),
         doneAt: null,

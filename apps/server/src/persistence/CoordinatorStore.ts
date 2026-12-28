@@ -113,6 +113,7 @@ const RecordKindSchema = Schema.Literals([
   "remote-oversight",
   "remote-thread",
   "chief-card",
+  "chief-delivery",
   "chief-done",
   "chief-coming-up",
   "chief-finished",
@@ -138,7 +139,21 @@ const recordBodySchemas = {
   "dead-letter": DeadLetter,
   "remote-oversight": RemoteOversight,
   "remote-thread": RemoteThread,
-  "chief-card": ChiefCard,
+  "chief-card": ChiefCard.mapFields(
+    (fields) => ({
+      ...fields,
+      fingerprints: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+    }),
+    { unsafePreserveChecks: true },
+  ),
+  "chief-delivery": Schema.Struct({
+    text: Schema.String,
+    coordinator: Schema.optionalKey(Schema.String),
+    reminder: Schema.optionalKey(ChiefComingUp),
+    ready: Schema.optionalKey(
+      Schema.Struct({ threadId: ThreadId, reportedAt: IsoDateTime, works: Schema.Boolean }),
+    ),
+  }),
   "chief-done": ChiefDone,
   "chief-coming-up": ChiefComingUp,
   "chief-finished": ChiefFinished,

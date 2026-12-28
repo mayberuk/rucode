@@ -107,12 +107,24 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
   chief_receive_answer: linkedWrite(Services.ChiefCards, (cards, input) =>
     Effect.as(cards.receiveAnswer(input), {}),
   ),
-  chief_work_state: McpToolAccess.reads(({ ref }) =>
-    requireLink.pipe(
-      Effect.andThen(available(Services.WorkState)),
-      Effect.flatMap((work) => work.read([ref])),
-      Effect.map(([entry]) => ({ fingerprint: entry?.known ? entry.fingerprint : null })),
-    ),
+  chief_work_state: McpToolAccess.reads(({ ref, more }) =>
+    Effect.gen(function* () {
+      const scope = yield* requireLink;
+      const refs = [ref, ...(more ?? [])];
+      if (refs.some((item) => item.environmentId !== scope.environmentId)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only work on this server can be read.",
+        });
+      }
+      const work = yield* available(Services.WorkState);
+      const entries = yield* work.read(refs);
+      const [first, ...rest] = entries.map(({ known, fingerprint, ended }) => ({
+        fingerprint: known ? fingerprint : null,
+        ...(known && ended !== null ? { ended } : {}),
+      }));
+      return { ...(first ?? { fingerprint: null }), ...(more ? { more: rest } : {}) };
+    }),
   ),
   chief_apply_setting: linkedWrite(Services.ChiefSettings, (settings, input) =>
     Effect.map(settings.apply(input), (done) => ({ done })),

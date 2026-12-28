@@ -107,9 +107,17 @@ export const ChiefReceiveAnswerParameters = Schema.Struct({
 });
 export const ChiefReceiveAnswerResult = NoFields;
 
-export const ChiefWorkStateParameters = Schema.Struct({ ref: ChiefWorkRef });
-export const ChiefWorkStateResult = Schema.Struct({
+export const ChiefWorkStateParameters = Schema.Struct({
+  ref: ChiefWorkRef,
+  more: Schema.optionalKey(Schema.Array(ChiefWorkRef).check(Schema.isMaxLength(99))),
+});
+const WorkStateEntry = Schema.Struct({
   fingerprint: Schema.NullOr(Schema.String.check(Schema.isBetweenLength(1, 256))),
+  ended: Schema.optionalKey(Schema.Literals(["merged", "closed", "answered", "dropped"])),
+});
+export const ChiefWorkStateResult = Schema.Struct({
+  ...WorkStateEntry.fields,
+  more: Schema.optionalKey(Schema.Array(WorkStateEntry).check(Schema.isMaxLength(99))),
 });
 
 export const ChiefApplySettingParameters = ChiefChangeSettingParameters.mapFields(
