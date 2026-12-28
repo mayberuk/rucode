@@ -371,7 +371,9 @@ export function SavedBackendListRow({
               {serverUpdateState.status === "waiting" ? (
                 <ServerUpdateWaiting
                   environmentId={environmentId}
-                  serverLabel={environment.label}
+                  serverLabel={gt({
+                    context: "names a RuCode server inside sentences such as {serverLabel} updated",
+                  })`${{ label: environment.label }} server`}
                   selfUpdate={resolveServerSelfUpdateCapability(environment.serverConfig)}
                   state={serverUpdateState}
                 />

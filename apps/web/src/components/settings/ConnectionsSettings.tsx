@@ -1393,7 +1393,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   primaryServerUpdateState.status === "waiting" && primaryEnvironmentId !== null ? (
                     <ServerUpdateWaiting
                       environmentId={primaryEnvironmentId}
-                      serverLabel={primaryEnvironment?.label ?? gt`server`}
+                      serverLabel={
+                        primaryEnvironment
+                          ? gt`${{ environment: primaryEnvironment.label }} server`
+                          : gt`server`
+                      }
                       selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
                       state={primaryServerUpdateState}
                     />
