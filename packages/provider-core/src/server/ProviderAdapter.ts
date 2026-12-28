@@ -794,6 +794,13 @@ export interface ProviderAdapterForkThreadInput {
   readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
 }
 
+export interface ProviderAdapterBackgroundCompactionTiming {
+  /** Share of the provider's own compaction point at which a copy is prepared. */
+  readonly startRatio: number;
+  /** `due` waits until the next turn would likely pass the point; `ready` takes the next turn. */
+  readonly applyWhen: "due" | "ready";
+}
+
 /** A native compaction run on a copy of a session while the session kept working. */
 export interface ProviderAdapterPreparedCompaction {
   /** The native session holding the compacted copy. */
@@ -990,6 +997,8 @@ export interface ProviderAdapterSessionRuntime {
   ) => Effect.Effect<void, ProviderAdapterError>;
   /** A pinned head means rewind on this provider. Others advance it after every turn. */
   readonly compactionRequiresUnpinnedHead?: boolean;
+  /** When a copy is prepared and applied. Absent keeps the shared default. */
+  readonly backgroundCompactionTiming?: ProviderAdapterBackgroundCompactionTiming;
   /**
    * Copies the native session at its latest completed point and runs the provider's own
    * compaction on the copy, without touching the live session or its turn. Absent when the
@@ -1000,6 +1009,13 @@ export interface ProviderAdapterSessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<ProviderAdapterPreparedCompaction | null, ProviderAdapterError, Scope.Scope>;
+  /**
+   * False while leaving the source session would lose work it still owes, such as a background
+   * task. The copy is then kept for a later turn, since preparing another costs a new summary.
+   */
+  readonly canApplyPreparedCompaction?: (
+    providerThread: OrchestrationV2ProviderThread,
+  ) => Effect.Effect<boolean>;
   /**
    * Called only while no turn runs on the provider thread. Adds what the source session gained
    * after the cut to the copy and returns the same provider thread on the copy, or null when the
