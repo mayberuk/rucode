@@ -836,9 +836,7 @@ const make = Effect.gen(function* () {
         refreshed = true;
       }
       const recovery = yield* ingest.latestLaunchAfter(
-        run.dir,
-        run.part,
-        run.wave,
+        run,
         run.lastRowAt,
         DateTime.formatIso(DateTime.makeUnsafe(due)),
       );
