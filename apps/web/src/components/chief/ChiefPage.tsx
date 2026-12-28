@@ -1,78 +1,67 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolveChief, type ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
+import type { ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import {
   atomCommandFailureMessage,
-  environmentConnectionAtom,
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ChiefSnapshot, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { ConciergeBellIcon, ServerOffIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
-import { connectionAtomRuntime } from "../../connection/runtime";
 import { isElectron } from "../../env";
+import { chiefServersAtom } from "../../hooks/useThreadRouteTarget";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { chiefSnapshotAtomFamily, createChief, updateChief } from "../../rpc/chief";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
-import { environmentSummaries } from "../../state/presentation";
-import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { ThreadRouteView } from "../ThreadRouteView";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefSetup } from "./ChiefSetup";
+import { awaitsChiefSnapshot } from "./useChief";
+
+interface UnreadServer {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly cause: Cause.Cause<unknown> | null;
+  readonly detail: string | null;
+}
 
 interface ChiefPageState {
   readonly loading: boolean;
   readonly chief: ResolvedChief | null;
   readonly snapshot: ChiefSnapshot | null;
-  /** The server a set-up goes to: the primary one, else a connected one. */
-  readonly target: EnvironmentId | null;
-  /** Why the target's snapshot can't be read, or null when it was read. */
-  readonly failure: {
-    readonly cause: Cause.Cause<unknown> | null;
-    readonly detail: string | null;
-  } | null;
+  /** The server a set-up goes to (the primary one, else a connected one), once it has been read. */
+  readonly setupOn: EnvironmentId | null;
+  /** Servers that may hold Chief: no snapshot, and none on its way. */
+  readonly unread: ReadonlyArray<UnreadServer>;
+  readonly serverCount: number;
 }
 
 const chiefPageAtom = Atom.make((get): ChiefPageState => {
-  const catalog = get(environmentCatalog.catalogValueAtom);
-  const environmentIds = get(environmentSummaries.environmentIdsAtom).filter(
-    (environmentId) => catalog.entries.get(environmentId)?.enabled !== false,
-  );
-  let pending = !catalog.isReady && environmentIds.length === 0;
-  const servers = environmentIds.map((environmentId) => {
-    const connection = get(environmentConnectionAtom(connectionAtomRuntime, environmentId));
-    const state = Option.getOrNull(AsyncResult.value(connection))?.[0];
-    const result = get(chiefSnapshotAtomFamily({ environmentId, input: {} }));
-    const snapshot = Option.getOrNull(AsyncResult.value(result));
-    const onItsWay =
-      state === undefined ||
-      state.phase === "available" ||
-      state.phase === "connecting" ||
-      state.phase === "connected";
-    if (snapshot === null && result._tag !== "Failure" && onItsWay) pending = true;
-    return {
-      environmentId,
-      connected: state?.phase === "connected",
-      snapshot,
-      result,
-      lastFailure: state?.lastFailure?.message ?? null,
-    };
-  });
-  const primary = get(primaryEnvironmentIdAtom);
-  const chief = resolveChief({ primary, servers });
+  const { catalogReady, primary, servers, chief } = get(chiefServersAtom);
+  const unread: UnreadServer[] = [];
+  let pending = !catalogReady && servers.length === 0;
+  for (const { environmentId, label, state, result, snapshot } of servers) {
+    if (snapshot !== null) continue;
+    if (awaitsChiefSnapshot(state, result)) pending = true;
+    else {
+      unread.push({
+        environmentId,
+        label,
+        cause: result._tag === "Failure" ? result.cause : null,
+        detail: state?.lastFailure?.message ?? null,
+      });
+    }
+  }
   const target =
     servers.find((server) => server.environmentId === primary) ??
     servers.find((server) => server.connected) ??
@@ -82,13 +71,9 @@ const chiefPageAtom = Atom.make((get): ChiefPageState => {
     chief,
     snapshot:
       servers.find((server) => server.environmentId === chief?.environmentId)?.snapshot ?? null,
-    target: target?.environmentId ?? null,
-    failure:
-      target?.result._tag === "Failure"
-        ? { cause: target.result.cause, detail: null }
-        : target?.snapshot
-          ? null
-          : { cause: null, detail: target?.lastFailure ?? null },
+    setupOn: target?.snapshot ? target.environmentId : null,
+    unread,
+    serverCount: servers.length,
   };
 }).pipe(Atom.withLabel("web-chief-page"));
 
@@ -118,36 +103,33 @@ function Placeholder() {
   );
 }
 
-function LoadFailed({
-  environmentId,
-  failure,
-}: {
-  environmentId: EnvironmentId | null;
-  failure: NonNullable<ChiefPageState["failure"]>;
-}) {
+function LoadFailed({ server, named }: { server: UnreadServer | null; named: boolean }) {
   const gt = useGT();
   const m = useMessages();
   const retryConnection = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
-  const reason = failure.cause
-    ? formatEnvironmentQueryError(failure.cause, m)
-    : (failure.detail ?? gt`This server is offline`);
+  const reason = server?.cause
+    ? formatEnvironmentQueryError(server.cause, m)
+    : (server?.detail ?? gt`This server is offline`);
   return (
     <>
       <ServerOffIcon aria-hidden className="size-6 text-muted-foreground" />
       <p role="alert" className="max-w-md wrap-anywhere text-center text-sm">
-        {reason}
+        {named && server ? <span className="block font-medium">{server.label}</span> : null}
+        <span className="block">{reason}</span>
       </p>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          if (environmentId === null) return;
-          appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId, input: {} }));
-          if (failure.cause === null) void retryConnection(environmentId);
-        }}
-      >
-        {gt`Try again`}
-      </Button>
+      {server ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const { environmentId, cause } = server;
+            appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId, input: {} }));
+            if (cause === null) void retryConnection(environmentId);
+          }}
+        >
+          {gt`Try again`}
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -190,37 +172,55 @@ function SwitchedOff({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const { environmentId } = chief;
+  const snapshotAtom = chiefSnapshotAtomFamily({ environmentId, input: {} });
+  const result = useAtomValue(snapshotAtom);
   const update = useAtomCommand(updateChief, { reportFailure: false });
   const [press, setPress] = useState<{
     readonly snapshot: ChiefSnapshot | null;
     readonly failure: string | null;
+    readonly replyLost: boolean;
   } | null>(null);
-  // A lost reply says nothing about the switch, so the press stands until a newer snapshot does.
-  const pending = press !== null && press.failure === null && press.snapshot === snapshot;
+  // A lost reply says nothing about the switch, so the press stands until a newer snapshot does,
+  // or until asking for one fails.
+  const unanswered = press !== null && press.failure === null && press.snapshot === snapshot;
+  const askFailed =
+    unanswered && press.replyLost && result._tag === "Failure" && !result.waiting
+      ? formatEnvironmentQueryError(result.cause, m)
+      : null;
+  const failure = press?.failure ?? askFailed;
   const switchOn = async () => {
-    const { environmentId } = chief;
-    setPress({ snapshot, failure: null });
-    const result = await update({ environmentId, input: { on: true } });
-    if (result._tag !== "Failure") return;
-    if (isAtomCommandOutcomeUnknown(result)) {
-      appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId, input: {} }));
+    setPress({ snapshot, failure: null, replyLost: false });
+    const outcome = await update({ environmentId, input: { on: true } });
+    if (outcome._tag !== "Failure") return;
+    if (isAtomCommandOutcomeUnknown(outcome)) {
+      appAtomRegistry.refresh(snapshotAtom);
+      setPress({ snapshot, failure: null, replyLost: true });
       return;
     }
-    setPress({ snapshot, failure: atomCommandFailureMessage(result, m) });
+    setPress({ snapshot, failure: atomCommandFailureMessage(outcome, m), replyLost: false });
   };
   return (
     <>
       <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
       <h1 className="text-lg font-semibold">{gt`Switched off`}</h1>
-      {press?.failure ? (
+      {failure ? (
         <p
           role="alert"
           className="max-w-md wrap-anywhere text-center text-sm text-destructive-foreground"
         >
-          {press.failure}
+          {failure}
         </p>
       ) : null}
-      <Button disabled={pending || !chief.connected} onClick={() => void switchOn()}>
+      {askFailed ? (
+        <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(snapshotAtom)}>
+          {gt`Try again`}
+        </Button>
+      ) : null}
+      <Button
+        disabled={(unanswered && askFailed === null) || !chief.connected}
+        onClick={() => void switchOn()}
+      >
         {gt`Switch on`}
       </Button>
     </>
@@ -228,24 +228,33 @@ function SwitchedOff({
 }
 
 export function ChiefPage() {
-  const { loading, chief, snapshot, target, failure } = useAtomValue(chiefPageAtom);
-  if (chief !== null && chief.profile.on) {
-    return (
-      <ThreadRouteView
-        target={{ kind: "server", threadRef: scopeThreadRef(chief.environmentId, chief.threadId) }}
-      />
-    );
-  }
+  const gt = useGT();
+  const { loading, chief, snapshot, setupOn, unread, serverCount } = useAtomValue(chiefPageAtom);
   return (
     <ChiefPageFrame>
-      {chief !== null ? (
+      {chief !== null && !chief.profile.on ? (
         <SwitchedOff chief={chief} snapshot={snapshot} />
-      ) : loading ? (
+      ) : chief !== null || loading ? (
+        // Chief's chat is the route's own thread, so the chat layout shows it instead of this page.
         <Placeholder />
-      ) : failure !== null || target === null ? (
-        <LoadFailed environmentId={target} failure={failure ?? { cause: null, detail: null }} />
+      ) : serverCount === 0 ? (
+        <LoadFailed server={null} named={false} />
       ) : (
-        <Setup environmentId={target} />
+        <>
+          {unread.map((server) => (
+            <LoadFailed key={server.environmentId} server={server} named={serverCount > 1} />
+          ))}
+          {setupOn === null ? null : (
+            <>
+              {unread.length > 0 ? (
+                <p className="max-w-md text-center text-sm text-muted-foreground">
+                  {gt`Setting up here could make a second Chief.`}
+                </p>
+              ) : null}
+              <Setup environmentId={setupOn} />
+            </>
+          )}
+        </>
       )}
     </ChiefPageFrame>
   );

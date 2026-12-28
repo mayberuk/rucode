@@ -30,6 +30,7 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
+  useDraftAccountInstanceId,
   ThreadDetailsThreadUsageMeter,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
@@ -186,6 +187,15 @@ function StandardThreadDetails(props: ThreadDetailsPanelProps) {
       : null,
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+  const usage = {
+    ...props.usage,
+    providerInstanceId: useDraftAccountInstanceId(
+      props.environmentId,
+      props.isServerThread ? undefined : props.draftId,
+      props.usage.providerInstanceId,
+      props.gitCwd,
+    ),
+  };
   // A task folder's plain project directory can sit inside someone else's repository.
   const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
@@ -404,7 +414,7 @@ function StandardThreadDetails(props: ThreadDetailsPanelProps) {
           usage:
             visible.usage || props.isServerThread ? (
               <ThreadDetailsUsage
-                {...props.usage}
+                {...usage}
                 showLimits={visible.usage}
                 {...(props.isServerThread ? { threadId: props.threadId } : {})}
                 environmentId={props.environmentId}
@@ -416,9 +426,9 @@ function StandardThreadDetails(props: ThreadDetailsPanelProps) {
               environmentId={props.environmentId}
               threadId={props.threadId}
               cwd={props.gitCwd}
-              providerInstanceId={props.usage.providerInstanceId}
-              model={props.usage.model}
-              sources={props.usage.sources}
+              providerInstanceId={usage.providerInstanceId}
+              model={usage.model}
+              sources={usage.sources}
             />
           ) : null,
           context:

@@ -271,7 +271,8 @@ function syncWithRoute(router: AnyRouter, registry: AtomRegistry.AtomRegistry): 
   const { href, pathname } = router.state.location;
   if (active === null || isAppModalPage(pathname) || isShellLessPage(pathname)) return;
 
-  const target = readThreadRouteTarget(router, registry);
+  // Chief sits above every workspace, so opening its chat switches none.
+  const target = pathname === "/chief" ? null : readThreadRouteTarget(router, registry);
   const threadKey = target?.kind === "server" ? scopedThreadKey(target.threadRef) : null;
   const synced = syncedTargets.get(router);
   let ownerId = active.id;

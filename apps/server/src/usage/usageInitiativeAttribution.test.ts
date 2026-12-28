@@ -152,6 +152,25 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
     }),
   );
 
+  it.effect("gives a dp child tree to the initiative that registered its checkout", () =>
+    Effect.gen(function* () {
+      const { path, temp, live, root, transcript } = yield* setup;
+      yield* live("tabbed", {
+        repos: [{ root: "/work/repo", worktrees: ["/work/tabs", "/work/repo"] }],
+      });
+      const childTree = (folder: string) =>
+        cwdLine(path.join(temp, "state", "dispatch", "child-trees", folder, "3", "apps"));
+      // The suffix is the first 8 hex of sha256 of the checkout's path, as dp names these folders.
+      const registered = yield* transcript("registered", childTree("tabs-42e78233"));
+      const sameName = yield* transcript("same-name", childTree("tabs-fba1f174"));
+      const repoRoot = yield* transcript("repo-root", childTree("repo-ddc5e473"));
+
+      expect(yield* attributeSessionsToInitiatives(root, [registered, sameName, repoRoot])).toEqual(
+        new Map([["registered", { slug: "tabbed", rule: "registry-worktree" }]]),
+      );
+    }),
+  );
+
   it.effect("keeps a previous seat when its role has no current session", () =>
     Effect.gen(function* () {
       const { path, root, transcript, write } = yield* setup;

@@ -62,8 +62,11 @@ export function DispatchVerifyCard({
               {data.checks.map((check) => {
                 return (
                   <tr key={check.name}>
-                    <td>{check.name}</td>
-                    <td>{check.summary}</td>
+                    <td>
+                      {/* w-max keeps a short name whole; only a long one is capped and broken. */}
+                      <div className="w-max max-w-32 wrap-anywhere sm:max-w-96">{check.name}</div>
+                    </td>
+                    <td className="wrap-anywhere!">{check.summary}</td>
                     <td>
                       <CardStatusLabel {...checkTone(check.state, messages)} />
                     </td>

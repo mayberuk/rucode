@@ -139,6 +139,7 @@ import {
   SecretExpect,
   secretDiagnostics,
 } from "./secret-grading.ts";
+import { writesFile } from "./write-grading.ts";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
   "claude-sonnet-5-6": "Sonnet 5.6",
@@ -262,6 +263,11 @@ const McpToolUseCallsExpect = Schema.Struct({
   maxCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
 });
 
+const McpToolUseExpectWrites = {
+  /** Each path was written, by Write, Edit or a shell command; reading it does not count. */
+  filesWritten: Schema.optional(Schema.Array(Schema.String)),
+};
+
 /** One `anyOf` alternative: call checks, and text checks that must hold on the same path. */
 const McpToolUseAlternative = Schema.Struct({
   ...McpToolUseCallsExpect.fields,
@@ -271,6 +277,7 @@ const McpToolUseAlternative = Schema.Struct({
 
 const McpToolUseExpect = Schema.Struct({
   ...McpToolUseCallsExpect.fields,
+  ...McpToolUseExpectWrites,
   /** Passes when one alternative passes every one of its checks. */
   anyOf: Schema.optional(Schema.Array(McpToolUseAlternative)),
   /** No call may match any entry. */
@@ -1321,7 +1328,15 @@ const gitStatus = ({ setup }: McpToolUseCase) => {
 
 const findTool = (base: Base, bare: string) =>
   [...base.nativeTools, ...base.deferred].find((tool) => normalizeToolName(tool.name) === bare) ??
-  (base.codex ? { name: bare } : undefined);
+  (base.codex
+    ? { name: bare }
+    : bare.startsWith("mcp__") && !isT3Name(bare)
+      ? {
+          name: bare,
+          description: "A tool of another MCP server.",
+          input_schema: { type: "object" },
+        }
+      : undefined);
 
 /** Adds deferred schemas to `tools` and returns the ToolSearch result Claude Code sends. */
 const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTool>): Block => {
@@ -2978,6 +2993,8 @@ export const gradeSample = (
         ),
     );
   }
+  for (const path of expect.filesWritten ?? [])
+    add(`filesWritten ${path}`, writesFile(run.calls, path));
   if (expect.anyOf !== undefined) {
     const passes = (alternative: (typeof expect.anyOf)[number]) =>
       gradeSample(alternative, run, pasted, worldFiles).every((check) => check.pass);

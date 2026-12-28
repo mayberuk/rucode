@@ -160,6 +160,7 @@ describe("ProfileSwitcher", () => {
   });
 
   it.each([
+    { state: { waitingCount: 1 }, name: "Work, 1 waiting", text: "Work1" },
     { state: { waitingCount: 2 }, name: "Work, 2 waiting", text: "Work2" },
     { state: { waitingCount: 0 }, name: "Work", text: "Work" },
     { state: { waitingCount: null }, name: "Work", text: "Work" },
@@ -177,6 +178,9 @@ describe("ProfileSwitcher", () => {
     await using _screen = await openSwitcher([item(PERSONAL), item(WORK, state)]);
     await expect.element(workspace(name)).toBeVisible();
     expect(workspace(name).element().textContent).toBe(text);
+    await userEvent.click(workspace(name));
+    await expect.element(workspace(name)).toHaveAttribute("aria-pressed", "true");
+    expect(workspace(name).element().textContent).toBe("lostSince" in state ? "Work12:03" : "Work");
   });
 
   const tab = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}\\b`) });
@@ -304,6 +308,28 @@ describe("ProfileSwitcher", () => {
     expect(isWhole(nameOf(name))).toBe(true);
     const tabs = expectItemsInsideRow();
     expect(new Set(tabs.map((button) => button.getBoundingClientRect().top)).size).toBe(2);
+  });
+
+  it("keeps a compact workspace's accessible name without a waiting count", async () => {
+    const lab: SidebarProfile = { ...PERSONAL, id: "lab", name: "Lab", icon: "cpu" };
+    await using _screen = await openSwitcher([
+      item(PERSONAL),
+      item(WORK),
+      item(lab, { waitingCount: null }),
+    ]);
+    for (const name of ["Work", "Lab"]) {
+      await expect.element(workspace(name)).toBeVisible();
+      expect(workspace(name).element().textContent).toBe("");
+    }
+    await userEvent.click(workspace("Lab"));
+    await userEvent.click(editButton());
+    await expect.element(page.getByRole("textbox", { name: "Name" })).toHaveValue("Lab");
+  });
+
+  it("opens the workspace's options when it is the only workspace", async () => {
+    await using _screen = await openSwitcher([item(PERSONAL)]);
+    await userEvent.click(editButton());
+    await expect.element(page.getByRole("textbox", { name: "Name" })).toHaveValue("Personal");
   });
 
   it("draws a clock over only the out-of-contact workspace's compact tab", async () => {

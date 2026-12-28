@@ -55,7 +55,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
-import { autoLink } from "./autoOversee.ts";
+import { autoLink, isLaunchedAlone } from "./autoOversee.ts";
 import * as DriverBudgets from "./DriverBudgets.ts";
 import { finishedShare } from "./DispatchFeedIngest.ts";
 import type { WakeInputs } from "./WakeRules.ts";
@@ -527,6 +527,12 @@ const make = Effect.gen(function* () {
   let coordinatorSince: IsoDateTime | null = Option.getOrNull(
     yield* store.getSetting("coordinatorSince").pipe(Effect.mapError(storeFailed)),
   );
+  const launchedAlone = new Set<ThreadId>();
+  for (const link of links.values()) {
+    if (link.reason !== "launched-by-coordinator") continue;
+    const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
+    if (thread !== null && isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
+  }
   const writeLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<RegistryChange>();
   const health = yield* Ref.make<SourceHealth>({
@@ -724,6 +730,7 @@ const make = Effect.gen(function* () {
     const stored: StoredLink = { ...link, workdir: thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
     links.set(link.threadId, stored);
+    if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
     yield* seedLinkFacts(thread);
     yield* emit({ kind: "record-changed", threadId: link.threadId });
     return link;
@@ -829,6 +836,7 @@ const make = Effect.gen(function* () {
                 coordinatorSince,
                 chiefThreadId: yield* chiefId,
                 linkOf: (id) => links.get(id),
+                launchedAlone: (id) => launchedAlone.has(id),
               },
               now,
               resolution,
@@ -989,6 +997,7 @@ const make = Effect.gen(function* () {
     coordinatorThreadId: () => coordinatorThreadId,
     coordinatorSince: () => coordinatorSince,
     linkOf: (threadId) => links.get(threadId),
+    launchedAlone: (threadId) => launchedAlone.has(threadId),
     isOverseen: (threadId) => activeLink(threadId) !== undefined,
     autoOversee,
     emit,
@@ -1003,6 +1012,18 @@ const make = Effect.gen(function* () {
           now,
         ),
       ),
+    // A launch is linked before it has made its worktree.
+    recordLaunchedWorkdir: Effect.fn("CoordinatorRegistry.recordLaunchedWorkdir")(function* (
+      threadId,
+      workdir,
+    ) {
+      const link = activeLink(threadId);
+      if (link === undefined || link.workdir !== null || !launchedAlone.has(threadId)) return;
+      const stored: StoredLink = { ...link, workdir };
+      yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
+      links.set(threadId, stored);
+      yield* emit({ kind: "record-changed", threadId });
+    }, writeLock.withPermit),
     refreshHelpers,
     setPullRequest: Effect.fn("CoordinatorRegistry.setPullRequest")(function* (threadId, link) {
       const entry = pullRequestFact(link);

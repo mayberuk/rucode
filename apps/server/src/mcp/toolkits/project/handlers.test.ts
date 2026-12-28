@@ -97,6 +97,7 @@ const clientLaunchHarness = (input: {
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
   /** The linked environment's thread a client call is made for. */
   readonly senderThread?: OrchestrationV2LinkedSender;
+  readonly senderCoordinates?: boolean;
   readonly threadGroups?: boolean;
   /** Every command the handler dispatches. Without it, commands reach the real orchestrator. */
   readonly dispatched?: Array<OrchestrationV2ServerCommand>;
@@ -434,6 +435,9 @@ const clientLaunchHarness = (input: {
               ...(input.linked ? { linked: true } : {}),
               hostedAppUrl: input.hostedAppUrl,
               ...(input.senderThread === undefined ? {} : { senderThread: input.senderThread }),
+              ...(input.senderCoordinates === undefined
+                ? {}
+                : { senderCoordinates: input.senderCoordinates }),
             }
           : undefined,
       issuedAt: 0,
@@ -1715,6 +1719,23 @@ it.effect(
       });
       expect(launch.dispatched).toEqual([]);
     }),
+);
+
+it.effect("marks a thread launched by a linked machine's coordinator", () =>
+  Effect.gen(function* () {
+    const senderThread = {
+      environmentId: EnvironmentId.make("environment:origin"),
+      threadId: ThreadId.make("thread:origin-coordinator"),
+      title: "Coordinator",
+    };
+    const from = (senderCoordinates: boolean) =>
+      Effect.map(
+        launchForInitiative({ linked: true, senderThread, senderCoordinates }, {}),
+        (launch) => launch.launched[0]?.launchedFrom,
+      );
+    expect(yield* from(true)).toEqual({ ...senderThread, coordinates: true });
+    expect(yield* from(false)).toEqual(senderThread);
+  }),
 );
 
 it.effect("a timed launch explains when the named launcher is missing", () =>

@@ -14,6 +14,7 @@ import * as ChiefService from "./ChiefService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  ChiefError,
   CommandId,
   EnvironmentId,
   type MessageId,
@@ -74,6 +75,7 @@ const fixture = Effect.gen(function* () {
   const attempts: string[] = [];
   const entered = yield* Deferred.make<void>();
   const threadId = ThreadId.make("ready");
+  const chief = { off: false };
   const state: { known: boolean; fingerprint: string; ended: "merged" | "closed" | null } = {
     known: true,
     fingerprint: "first",
@@ -92,6 +94,8 @@ const fixture = Effect.gen(function* () {
             tell: (text, key) =>
               Effect.gen(function* () {
                 attempts.push(key);
+                if (chief.off)
+                  return yield* new ChiefError({ reason: "off", detail: "Chief is off." });
                 if (interrupt) {
                   yield* Deferred.succeed(entered, undefined);
                   return yield* Effect.never;
@@ -110,8 +114,28 @@ const fixture = Effect.gen(function* () {
     );
   const read = (id: string) =>
     store.getRecord("chief-card", id).pipe(Effect.map((row) => Option.getOrThrow(row).body));
-  return { build, read, state, messages, sent, attempts, entered, changes, threadId };
+  return { build, read, state, messages, sent, attempts, entered, changes, threadId, chief };
 });
+
+it.effect("takes an answer once it is saved, and tells Chief when Chief is back on", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id } = yield* cards.ask(irreversible);
+      f.chief.off = true;
+      expect(yield* cards.answer({ cardId: id, answer: yes })).toMatchObject({
+        status: "answered",
+        answer: { ...yes, by: "person" },
+      });
+      expect(f.messages).toEqual([]);
+      f.chief.off = false;
+      yield* TestClock.adjust("1 minute");
+      expect(f.messages).toHaveLength(1);
+      expect(new Set(f.attempts).size).toBe(1);
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
+);
 
 it.effect(
   "recovers a committed answer before delivery and does not send it on another restart",

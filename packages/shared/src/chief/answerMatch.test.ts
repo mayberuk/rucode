@@ -9,23 +9,29 @@ const options = [
 
 it.each([
   ["a label", "  RISHI   CAN.! ", "rishi"],
-  ["a one-based number", "2!", "rishi"],
+  ["the first option number", "1", "person"],
+  ["the second option number with punctuation", "2!", "rishi"],
   ["an alternative meaning", "Ask Rishi", "rishi"],
   ["a curly apostrophe", "I’ll do it!", "person"],
 ])("matches %s to its option key", (_description, typed, key) => {
   expect(matchAnswer(options, typed)).toEqual({ kind: "option", key });
 });
 
-it.each(["you decide", "you choose", "you pick", "up to you", "your call", "whatever you think"])(
-  "hands the question back for %s",
-  (typed) => {
-    expect(matchAnswer(options, typed)).toEqual({ kind: "you-decide" });
-  },
-);
+it.each([
+  "  YOU DECIDE! ",
+  "you choose",
+  "you pick",
+  "up to you",
+  "your call",
+  "whatever you think",
+])("hands the question back for %s", (typed) => {
+  expect(matchAnswer(options, typed)).toEqual({ kind: "you-decide" });
+});
 
 it.each([
   "Rishi can't, too busy",
   "Rishi can if he's free",
+  "Rishi ca",
   "2 more",
   "ask rishi tomorrow",
   "you decide after I leave",

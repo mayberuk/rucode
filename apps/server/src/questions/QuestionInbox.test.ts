@@ -1445,6 +1445,7 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
     const entries = [
       ready(STRING, after(-3 * MINUTE), { agedOutAt: START }),
       ready(STRING, after(500 * MINUTE), { agedOutAt: START }),
+      ready(STRING, after(-4 * MINUTE), { agedOutAt: START, withdrawn: "Nothing to try." }),
       ready(deleted, after(-2 * MINUTE), { agedOutAt: START }),
       ready(deleted, after(600 * MINUTE)),
       ...recent,

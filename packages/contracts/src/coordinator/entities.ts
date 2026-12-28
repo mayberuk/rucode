@@ -925,6 +925,8 @@ export const CoordinatorSnapshot = Schema.Struct({
     }),
   ),
   workspaceNames: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** How many threads there are, `threads` being the first 100. */
+  threadTotal: Schema.optionalKey(NonNegativeInt),
   calls: Schema.Struct({
     open: Schema.Array(CoordinatorCall).check(Schema.isMaxLength(50)),
     reviewedToday: Schema.Array(CallSummary),

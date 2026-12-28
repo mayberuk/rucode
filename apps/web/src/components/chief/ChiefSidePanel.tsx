@@ -199,12 +199,21 @@ export function ChiefSidePanel({
     useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", next);
   const [marker, setMarker] = useState<HTMLElement | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the stored panel flags once per visit to a narrow window, whose stored default is open
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the canvas and header read the store, so a narrow visit's closed start has to be written there
   useLayoutEffect(() => {
-    if (view.innerWidth >= STARTS_CLOSED_BELOW_PX) return;
-    const store = useRightPanelStore.getState();
-    store.setThreadPanelOpen({ environmentId, threadId }, "inline", false);
-    store.setThreadPanelOpen({ environmentId, threadId }, "popover", false);
+    const narrow = view.matchMedia(`(max-width: ${STARTS_CLOSED_BELOW_PX - 0.02}px)`);
+    if (!narrow.matches) return;
+    const ref = { environmentId, threadId };
+    useRightPanelStore.getState().closeThreadPanelForVisit(ref);
+    const end = () => useRightPanelStore.getState().endThreadPanelVisit(ref);
+    const widened = () => {
+      if (!narrow.matches) end();
+    };
+    narrow.addEventListener("change", widened);
+    return () => {
+      narrow.removeEventListener("change", widened);
+      end();
+    };
   }, [view, environmentId, threadId]);
 
   if (inline) {

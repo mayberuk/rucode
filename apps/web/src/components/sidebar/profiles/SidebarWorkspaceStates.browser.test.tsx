@@ -51,6 +51,7 @@ await installFakeDriver();
 // The route loads ChatView lazily; importing it here keeps its first load out of the timeout.
 await import("~/components/ChatView");
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
+const { chiefSnapshotAtomFamily } = await import("~/rpc/chief");
 const { finishTestAfter, openApp } = await import("../../../../test/openApp");
 const { coordinatorRowsAtom, OPEN_DRIVER_FOLDS_KEY } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
@@ -392,6 +393,7 @@ async function openScene(
   localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(options.width ?? 300));
   localStorage.setItem(OPEN_SHELVES_KEY, JSON.stringify(options.openShelves ?? []));
   stack.defer(() => {
+    if (!options.retainDriverFolds) localStorage.removeItem(OPEN_DRIVER_FOLDS_KEY);
     localStorage.removeItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
     localStorage.removeItem(OPEN_SHELVES_KEY);
   });
@@ -406,12 +408,19 @@ async function openScene(
 
   const subscribers = new Set<Queue.Queue<CoordinatorSnapshot, FeedError>>();
   let records = scene.records;
+  let nextSubscription: (() => void) | undefined;
   const subscribeFeed = () =>
     Stream.unwrap(
       Effect.gen(function* () {
         const queue = yield* Queue.unbounded<CoordinatorSnapshot, FeedError>();
-        yield* Queue.offer(queue, snapshot(records));
         subscribers.add(queue);
+        if (nextSubscription === undefined) {
+          yield* Queue.offer(queue, snapshot(records));
+        } else {
+          const started = nextSubscription;
+          nextSubscription = undefined;
+          started();
+        }
         yield* Effect.addFinalizer(() => Effect.sync(() => subscribers.delete(queue)));
         return Stream.fromQueue(queue);
       }),
@@ -436,7 +445,8 @@ async function openScene(
     }),
   );
   await page.viewport(options.viewportWidth ?? 1400, options.height ?? 900);
-  // The subscription outlives a test, and would still hold the last one's snapshot.
+  // Subscriptions outlive a test, and would still hold the last one's snapshot.
+  appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }));
   refreshCoordinatorFeed(ENVIRONMENT_ID);
   if (options.macbookHostsCoordinator) refreshCoordinatorFeed(MACBOOK);
   const app = stack.use(
@@ -451,6 +461,12 @@ async function openScene(
   await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow ?? "none").toBe(shown));
   return {
     disposal: stack.move(),
+    holdRefresh: () => {
+      const subscribed = Promise.withResolvers<void>();
+      nextSubscription = subscribed.resolve;
+      refreshCoordinatorFeed(ENVIRONMENT_ID);
+      return subscribed.promise;
+    },
     failFeed: (error: FeedError) => {
       for (const queue of subscribers) Queue.failCauseUnsafe(queue, Cause.fail(error));
     },
@@ -820,7 +836,13 @@ it.each([
 );
 
 it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
-  const scene = await openScene(WORK_SCENE, {
+  const failedDriver = driver("older", "Fix the notifier build", "reviewdesk", 72);
+  const failedRecord = { ...record("older", {}), health: "failed" } as const;
+  const work = {
+    threads: [...WORK_SCENE.threads, failedDriver],
+    records: [...WORK_SCENE.records, failedRecord],
+  };
+  const scene = await openScene(work, {
     width,
     path: `/${ENVIRONMENT_ID}/copy`,
     openShelves: ["snoozed"],
@@ -832,9 +854,10 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   await using _scene = scene.disposal;
   const rows = ["coordinator", "copy", "wdocs", "shelf:snoozed", "shelf:settled"];
   await expectRows(rows);
-  await button("1 driver").click();
-  const expanded = ["coordinator", "shepherd", ...rows.slice(1)];
+  await button("2 drivers").click();
+  const expanded = ["coordinator", "older", "shepherd", ...rows.slice(1)];
   await expectRows(expanded);
+  expect(rowWords("older")).toContain("Run failed");
   expect(pills(row("shepherd"))).toEqual(["Gate"]);
   // 12:03 in the viewer's time zone.
   vi.setSystemTime(NOW - 47 * MINUTE);
@@ -852,8 +875,9 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   await expect.element(workspace(`Work, last heard ${time}`)).toBeVisible();
   await vi.waitFor(() => expect(tile()!.dataset.coordinatorRow).toBe("lost"));
   await expectRows(expanded);
-  expect(words(tile())?.slice(0, 2)).toEqual(["Coordinator", "1 driver"]);
-  expect(pills(row("shepherd"))).toEqual([]);
+  expect(words(tile())?.slice(0, 2)).toEqual(["Coordinator", "2 drivers"]);
+  expect(rowWords("older")).not.toContain("Run failed");
+  for (const id of ["older", "shepherd"]) expect(pills(row(id))).toEqual([]);
   expect(rowWords("copy")).toContain("Notifier copy review");
   const copyRow = () => page.elementLocator(row("copy"));
   await vi.waitFor(() => expect(rowWords("copy")).toContain(time));
@@ -870,14 +894,14 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   await vi.waitFor(() => expect(rowWords("copy")).not.toContain(time));
   await expect.element(copyRow()).not.toHaveAccessibleDescription(`as of ${time}`);
   scene.publish({
-    ...WORK_SCENE,
-    threads: WORK_SCENE.threads.map((thread) =>
+    threads: work.threads.map((thread) =>
       thread.id === shepherd.id ? asks(shepherd, ["Post it to the channel?", 1]) : thread,
     ),
-    records: [record("shepherd", forPerson("Post it to the channel?", 1))],
+    records: [failedRecord, record("shepherd", forPerson("Post it to the channel?", 1))],
   });
   await expect.element(workspace("Work")).toBeVisible();
-  await vi.waitFor(() => expect(listed().slice(0, 3)).toEqual(["coordinator", "shepherd", "copy"]));
+  await vi.waitFor(() => expect(rowWords("shepherd")).toContain("Post it to the channel?"));
+  await expectRows(expanded);
 });
 
 const filler = Array.from({ length: 20 }, (_, index) =>
@@ -935,6 +959,71 @@ it("counts exactly the rows that ask, with everything folded", async () => {
   );
   await expect.element(workspace("Personal, 4 waiting")).toBeVisible();
 });
+
+it("shows a running coordinator with no drivers or question on one line", async () => {
+  const scene = await openScene(
+    {
+      threads: [running(chat("coordinator", "Coordinator", "rucode", 2)), spendChat],
+      records: [
+        {
+          ...record("coordinator", {}),
+          status: fact({ threadStatus: "running", update: null, needs: "nothing" as const }),
+        },
+      ],
+    },
+    { macbook: [] },
+  );
+  await using _scene = scene.disposal;
+  await expectRows(["coordinator", "spend"]);
+  expect(words(tile())).toEqual(["Coordinator"]);
+  expect(tile()?.querySelector("button")).toBeNull();
+});
+
+it.each(["arrives", "fails"] as const)(
+  "keeps driver order while a refresh is pending, then %s",
+  async (result) => {
+    const unknown = { ...record("plant", {}), status: fact(null), run: fact(null) };
+    const failed = { ...record("groups", {}), health: "failed" } as const;
+    const scene = await openScene(
+      {
+        threads: [
+          coordinator,
+          groups,
+          sync,
+          {
+            ...withShell(plant, { latestRunId: null, latestRunCompletedAt: null }),
+            runs: [],
+            items: [],
+          },
+          spendChat,
+        ],
+        records: [unknown, failed],
+      },
+      { macbook: [] },
+    );
+    await using _scene = scene.disposal;
+    await button("3 drivers").click();
+    const expanded = ["coordinator", "groups", "sync", "plant", "spend"];
+    await expectRows(expanded);
+    expect(rowWords("plant")).toEqual(["Ship planted-bug check"]);
+    expect(pills(row("plant"))).toEqual([]);
+
+    await scene.holdRefresh();
+    await expectRows(expanded);
+    if (result === "arrives") {
+      const nextFailure = { ...record("sync", {}), health: "failed" } as const;
+      await scene.report({ ...snapshot([unknown, nextFailure]), generatedAt: iso(-1) });
+      await vi.waitFor(() => expect(rowWords("sync")).toContain("Run failed"));
+      await button("3 drivers").click();
+      await expectRows(["coordinator", "spend"]);
+      await button("3 drivers").click();
+      await expectRows(["coordinator", "sync", "groups", "plant", "spend"]);
+    } else {
+      scene.failFeed(new CoordinatorError({ reason: "store_failed", detail: "The store failed." }));
+      await expect.element(button("3 drivers")).not.toBeInTheDocument();
+    }
+  },
+);
 
 it("keeps the open fold per workspace across an app restart", async () => {
   const quiet = [
@@ -1021,10 +1110,11 @@ it.each([
   );
   const scene = await openScene(BACK, { settings: { chiefThreadId: ThreadId.make("chief") } });
   await using _scene = scene.disposal;
-  await expect.element(workspace("Personal")).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: /^Chief/ }))
-    .toHaveTextContent(on ? "under way" : "Switched off");
+    .poll(() => page.getByRole("button", { name: /^Chief/ }).element().textContent)
+    .toContain(on ? "under way" : "Switched off");
+  // Without a Chief to ask it, the coordinator's question waits on Personal.
+  await expect.element(workspace(on ? "Personal" : "Personal, 1 waiting")).toBeVisible();
   await expect.poll(() => words(tile())?.length).toBe(on ? 2 : 3);
 });
 
@@ -1441,6 +1531,10 @@ it.each([
     );
     expect(asking.map(idOf)).toEqual(["coordinator"]);
   });
+  if (shown === "waiting") {
+    await userEvent.click(page.elementLocator(row("coordinator")));
+    await vi.waitFor(() => expect(scene.path()).toBe(`/coordinator/${ENVIRONMENT_ID}`));
+  }
 });
 
 it.each([

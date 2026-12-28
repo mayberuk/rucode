@@ -500,6 +500,29 @@ const make = Effect.gen(function* () {
     return call;
   });
 
+  const requireReplacement = Effect.fnUntraced(function* (
+    call: CoordinatorCall,
+    replacedBy: CoordinatorCallId | undefined,
+  ) {
+    if (replacedBy === undefined)
+      return yield* refused(
+        "A to-review call can be withdrawn only with replacedBy, the open call that replaces it.",
+      );
+    const next = (yield* load(replacedBy).pipe(
+      Effect.catchIf(
+        (error) => error._tag === "CoordinatorError" && error.reason === "not_found",
+        () => Effect.fail(refused(`no call ${replacedBy}`)),
+      ),
+    )).body;
+    if (
+      next.id === call.id ||
+      next.threadId !== call.threadId ||
+      (next.status !== "waits-for-you" && next.status !== "to-review")
+    ) {
+      return yield* refused(`${replacedBy} is not another open call on the same thread`);
+    }
+  });
+
   const complete = Effect.fn("CoordinatorCalls.complete")(function* (
     callId: CoordinatorCallId,
     input: CompleteCall,
@@ -541,11 +564,16 @@ const make = Effect.gen(function* () {
         });
       }
       if (input.done === "withdrawn") {
-        return current.status === "waits-for-you"
-          ? Effect.succeed({ ...superseded(current, now), ...note })
-          : Effect.fail(
-              refused(`Only waits-for-you calls can be withdrawn. This call is ${current.status}.`),
-            );
+        const withdrawn = { ...superseded(current, now), ...note };
+        if (current.status === "waits-for-you") return Effect.succeed(withdrawn);
+        if (current.status !== "to-review")
+          return Effect.fail(
+            refused(
+              `Only waits-for-you and to-review calls can be withdrawn. This call is ${current.status}.`,
+            ),
+          );
+        // The person keeps a card to reverse the action from.
+        return requireReplacement(current, input.replacedBy).pipe(Effect.as(withdrawn));
       }
       if (input.done === "reversed") {
         return current.status === "reversed"

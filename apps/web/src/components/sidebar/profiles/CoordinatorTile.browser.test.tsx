@@ -175,6 +175,19 @@ describe("CoordinatorTile", () => {
     },
   );
 
+  it("shows the offline detail before the first snapshot supplies a time", async () => {
+    await using screen = await render(
+      <Tile
+        feed={{ kind: "loading" }}
+        connection={{ phase: "offline", error: null }}
+        driverCount={0}
+      />,
+    );
+
+    expect(tileText(screen)).toBe("CoordinatorOffline");
+    await expect.element(tileLink(screen)).toHaveAccessibleDescription("Offline");
+  });
+
   it.each([retrying, { ...failed!, awaitingApproval: true }])(
     "keeps the last question during reconnection or approval",
     async (connection) => {

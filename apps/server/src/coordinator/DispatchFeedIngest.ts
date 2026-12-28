@@ -621,9 +621,7 @@ export class DispatchFeedIngest extends Context.Service<
     readonly runs: Effect.Effect<ReadonlyArray<DispatchRunView>>;
     /** Undefined while recovery is unknown, null when the loaded feed shows no recovery. */
     readonly latestLaunchAfter: (
-      dir: string,
-      part: string,
-      wave: number,
+      run: Pick<DispatchRunView, "dir" | "initiative" | "part" | "wave">,
       after: string,
       until?: string,
     ) => Effect.Effect<
@@ -1059,15 +1057,18 @@ const make = Effect.gen(function* () {
         .toSorted((left, right) => (left.lastRowAt < right.lastRowAt ? 1 : -1));
     }),
     latestLaunchAfter: Effect.fn("DispatchFeedIngest.latestLaunchAfter")(
-      (dir, part, wave, after, until?: string) =>
+      ({ dir, initiative, part, wave }, after, until?: string) =>
         Effect.sync(() => {
           let found: { kind: "launch" | "heartbeat"; at: string } | null = null;
           if (committed === null || health.state === "failed") return undefined;
-          for (const { view, openedAt } of launchesOf(committed, dir)) {
+          for (const { view, openedAt } of committed.values()) {
             if (view.role !== "wave-run" || view.part !== part || view.wave !== wave) continue;
+            const sameDir = view.dir === dir;
+            if (!sameDir && (initiative === null || view.initiative !== initiative)) continue;
             for (const [kind, at] of [
               ["launch", openedAt],
-              ["heartbeat", view.heartbeatAfterFailure],
+              // Another folder's heartbeat after failure belongs to that folder's own failure.
+              ["heartbeat", sameDir ? view.heartbeatAfterFailure : undefined],
             ] as const) {
               if (
                 at !== undefined &&

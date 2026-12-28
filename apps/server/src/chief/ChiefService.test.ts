@@ -458,6 +458,81 @@ it.effect("keeps the snapshot up to date with records, the profile and the chat"
   }),
 );
 
+it.effect("keeps recent answers in the snapshot, after every open question", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chiefThreadId: named, chats: [chat(named)] });
+    const cardsLayer = ChiefCards.layer.pipe(
+      Layer.provide(
+        Layer.succeed(Services.WorkState, {
+          changes: Stream.never,
+          read: () => Effect.succeed([]),
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const chief = yield* Services.ChiefService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const question = (text: string) => ({
+        workspaceId: null,
+        from: "Build",
+        short: text,
+        text,
+        why: "Ready",
+        options: [
+          { key: "yes", label: "Ship", means: ["release"] },
+          { key: "no", label: "Wait", means: ["hold"] },
+        ],
+        otherwise: null,
+        askAgainAt: "2000-01-01T00:00:00.000Z",
+        irreversible: false,
+        refs: [],
+        always: null,
+      });
+      const answer = { kind: "option", optionKey: "yes", text: null } as const;
+      const snapshot = Stream.runHead(chief.snapshot).pipe(Effect.map(Option.getOrThrow));
+
+      const { id: first } = yield* cards.ask(question("First?"));
+      const old = yield* cards.answer({ cardId: first, answer });
+      expect((yield* snapshot).cards).toEqual([{ ...old, settingChange: null }]);
+
+      for (let index = 0; index < 120; index++) {
+        const at = DateTime.formatIso(DateTime.makeUnsafe(index * 1000 - 200_000));
+        yield* store.putRecord({
+          kind: "chief-card",
+          id: `earlier-${index}`,
+          status: "answered",
+          threadId: null,
+          createdAt: at,
+          updatedAt: at,
+          body: {
+            ...old,
+            id: `earlier-${index}`,
+            askedAt: at,
+            answer: { ...answer, by: "person", at },
+          },
+        });
+      }
+      const open: string[] = [];
+      for (const text of ["A?", "B?", "C?", "D?", "E?"])
+        open.push((yield* cards.ask(question(text))).id);
+
+      const shown = (yield* snapshot).cards;
+      expect(new Set(shown.slice(0, 5).map(({ id }) => id))).toEqual(new Set(open));
+      expect(shown[5]?.id).toBe(first);
+      expect(shown[6]?.id).toBe("earlier-119");
+      expect(shown.length).toBeLessThanOrEqual(100);
+
+      const { snapshot: forChief } = yield* ChiefService.overview(chief, named);
+      expect(new Set(forChief.cards.map(({ id }) => id))).toEqual(new Set(open));
+    }).pipe(
+      Effect.provide(
+        ChiefService.layer.pipe(Layer.provideMerge(cardsLayer), Layer.provideMerge(f.inputs)),
+      ),
+    );
+  }),
+);
+
 it.effect("names a folder only when it is Chief's own", () =>
   Effect.gen(function* () {
     const f = yield* fixture({ chiefThreadId: named, chats: [chat(named)] });

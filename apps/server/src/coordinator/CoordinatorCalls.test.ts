@@ -839,6 +839,42 @@ describe("asking why and completing a call", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("withdraws a to-review card only in favour of an open one on the same thread", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const old = yield* raised(calls);
+      const closed = yield* raised(calls, outside);
+      const elsewhere = yield* raised(calls, {
+        question: "Merge the changelog?",
+        threadId: ThreadId.make("thread:other"),
+      });
+      const replacement = yield* raised(calls, { question: "Merge the guide?" });
+      const withdraw = { done: "withdrawn", note: "Replaced by the guide merge." } as const;
+      yield* calls.complete(closed.id, withdraw);
+
+      const refusals = yield* Effect.forEach(
+        [undefined, closed.id, old.id, elsewhere.id, CoordinatorCallId.make("call_none")],
+        (replacedBy) =>
+          calls
+            .complete(old.id, { ...withdraw, ...(replacedBy && { replacedBy }) })
+            .pipe(Effect.flip),
+      );
+      assert.deepStrictEqual(
+        refusals.map((error) => error.reason),
+        Array.from({ length: 5 }, () => "call_transition_refused"),
+      );
+
+      const withdrawn = yield* calls.complete(old.id, {
+        ...withdraw,
+        replacedBy: replacement.id,
+      });
+      assert.deepStrictEqual(
+        [withdrawn.status, withdrawn.previousStatus, withdrawn.note],
+        ["superseded", "to-review", "Replaced by the guide merge."],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("refuses a chat answer on a to-review call", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;

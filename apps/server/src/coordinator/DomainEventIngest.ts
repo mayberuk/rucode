@@ -61,6 +61,7 @@ export interface IngestHost {
   readonly coordinatorThreadId: () => ThreadId | null;
   readonly coordinatorSince: () => IsoDateTime | null;
   readonly linkOf: (threadId: ThreadId) => OverseenLink | undefined;
+  readonly launchedAlone: (threadId: ThreadId) => boolean;
   readonly isOverseen: (threadId: ThreadId) => boolean;
   readonly autoOversee: (
     threadId: ThreadId,
@@ -70,6 +71,10 @@ export interface IngestHost {
   readonly setProvider: (
     threadId: ThreadId,
     thread: OrchestrationV2AppThread,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly recordLaunchedWorkdir: (
+    threadId: ThreadId,
+    workdir: string,
   ) => Effect.Effect<void, CoordinatorError>;
   readonly refreshHelpers: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
   readonly setPullRequest: (
@@ -163,6 +168,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     coordinatorThreadId: host.coordinatorThreadId(),
     coordinatorSince: host.coordinatorSince(),
     linkOf: host.linkOf,
+    launchedAlone: host.launchedAlone,
   });
   const logFailure = (message: string, details: Record<string, unknown>) =>
     Effect.catchCause((cause) => Effect.logWarning(message, { ...details, cause }));
@@ -423,6 +429,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       if (reason !== null) yield* host.autoOversee(thread.id, reason);
       yield* onRecordedQuestions(thread);
       if (!host.isOverseen(thread.id)) return;
+      if (thread.worktreePath !== null)
+        yield* host.recordLaunchedWorkdir(thread.id, thread.worktreePath);
       if (
         event.type === "thread.model-selection-updated" ||
         event.type === "thread.provider-switched"

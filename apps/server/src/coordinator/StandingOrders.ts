@@ -104,13 +104,15 @@ function fitOrders(header: string, orders: ReadonlyArray<StandingOrder>) {
 
 /**
  * Names the orders that stop reaching some thread because `id` joined `orders`, itself included.
- * Null when there are none.
+ * Null when there are none. The coordinator's own thread is not counted: its mandate lists every
+ * order.
  */
 export function unreachedOrdersWarning(
   orders: ReadonlyArray<StandingOrder>,
   id: StandingOrderId,
   overseer: { readonly name: string; readonly environmentLabel: string },
   overseen: ReadonlyArray<ThreadId>,
+  coordinatorThreadId: ThreadId | null,
 ) {
   const header = overseenHeader(overseer);
   const others = orders.filter((order) => order.id !== id);
@@ -120,7 +122,9 @@ export function unreachedOrdersWarning(
   // that older orders still name read nothing.
   const scope = orders.find((order) => order.id === id)?.scope;
   const named = scope?.kind === "threads" ? scope.threadIds : [];
-  for (const threadId of new Set([null, ...overseen, ...named])) {
+  const audiences = new Set([null, ...overseen, ...named]);
+  if (coordinatorThreadId !== null) audiences.delete(coordinatorThreadId);
+  for (const threadId of audiences) {
     const leftOut = (from: ReadonlyArray<StandingOrder>) =>
       fitOrders(header, applicableOrders(from, threadId)).leftOut;
     const already = new Set(leftOut(others).map((order) => order.id));

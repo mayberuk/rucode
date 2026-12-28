@@ -250,7 +250,8 @@ const make = Effect.gen(function* () {
     const result = toCard(card);
     yield* Queue.offer(reschedule, undefined);
     yield* PubSub.publish(updates, result);
-    if (delivery) yield* deliver(id, delivery);
+    // Saved is taken: the pending delivery is retried, and failing here would ask the person again.
+    if (delivery) yield* deliver(id, delivery).pipe(Effect.ignore({ log: true }));
     return result;
   });
 

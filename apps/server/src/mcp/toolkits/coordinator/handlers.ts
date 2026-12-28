@@ -11,6 +11,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { ChiefCards, ChiefDirectory } from "../../../chief/services.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { WakeRules } from "../../../coordinator/WakeRules.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
 import { McpInvocationContext, isFullAccessLink } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -22,6 +23,7 @@ import {
 } from "./callerRole.ts";
 import { CoordinatorHandover, type CoordinatorHandoverInput } from "./handover.ts";
 import { sendCoordinatorMessage, type CoordinatorMessageInput } from "./messages.ts";
+import { overviewOf } from "./overview.ts";
 import { CoordinatorToolkit } from "./tools.ts";
 
 type Service = CoordinatorService.CoordinatorService["Service"];
@@ -58,7 +60,13 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
     const { caller, service } = yield* reporter;
     return yield* service.reportStatus(caller, caller.threadId, status);
   }
-  const kept = yield* Effect.result((yield* ReadyToTry).report(thread.threadId, readyToTry));
+  const items = yield* ReadyToTry;
+  const withdrawing = "withdrawn" in readyToTry;
+  const kept = yield* Effect.result(
+    withdrawing
+      ? items.withdraw(thread.threadId, readyToTry.withdrawn)
+      : items.report(thread.threadId, readyToTry),
+  );
   const refusal = Result.isSuccess(kept)
     ? null
     : (kept.failure.detail ?? "The ready to try report could not be saved. Send it again.");
@@ -71,7 +79,7 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
       overseer: null,
       stageIgnored: null,
       woke: false,
-      message: `${refusal ?? "The ready to try report was kept."} No status was recorded: ${detail}`,
+      message: `${refusal ?? (withdrawing ? "The ready to try item was withdrawn." : "The ready to try report was kept.")} No status was recorded: ${detail}`,
     } satisfies ReportStatusResult;
   }
   const { caller, service } = role.success;
@@ -145,7 +153,11 @@ const handlers = {
   ),
   coordinator_report_status: McpToolAccess.writesWithCapability(reportStatus),
   coordinator_overview: handler("coordinator", (service, caller) =>
-    Effect.map(service.snapshot(caller), (snapshot) => ({ snapshot })),
+    Effect.gen(function* () {
+      const snapshot = yield* service.snapshot(caller);
+      const rules = yield* Effect.serviceOption(WakeRules);
+      return overviewOf(snapshot, Option.isNone(rules) ? [] : yield* rules.value.unstartedParts);
+    }),
   ),
   coordinator_handover_context: handler("coordinator", (service, caller) =>
     service.handoverContext(caller),

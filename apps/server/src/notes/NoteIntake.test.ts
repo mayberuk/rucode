@@ -506,6 +506,35 @@ describe("NoteIntake", () => {
     }).pipe(Effect.provide(layerServer)),
   );
 
+  it.effect("writes up an agent's note from the chat before the save, not the linked message", () =>
+    Effect.gen(function* () {
+      const { calls, startServer, filled } = yield* setup;
+      yield* seedProject;
+      const threadId = yield* seedThread("thread:agent-note", [
+        { role: "user", text: "Raise the budget to 500 dollars." },
+        ...Array.from({ length: 8 }, () => ({
+          role: "assistant" as const,
+          text: "y".repeat(1_900),
+        })),
+        { role: "assistant", text: "The restart message reached the wrong thread." },
+      ]);
+      yield* TestClock.adjust("1 minute");
+      const intake = yield* startServer;
+
+      const added = yield* intake.add({
+        said: "A message went astray.",
+        flag: true,
+        by: "agent",
+        threadId,
+      });
+      yield* filled(added.key);
+
+      const context = calls[0]!.threadContext!;
+      assert.include(context, "reached the wrong thread");
+      assert.notInclude(context, "THE NOTE WAS SAVED HERE");
+    }).pipe(Effect.provide(layerServer)),
+  );
+
   it.effect("sends at most 12,000 characters of thread around the linked message", () =>
     Effect.gen(function* () {
       const { calls, startServer, filled } = yield* setup;

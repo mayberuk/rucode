@@ -131,6 +131,11 @@ export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
 
+/** Content a chat adds under one of its messages; null in a chat that adds none. */
+export const AfterTimelineMessageCtx = createContext<((messageId: string) => ReactNode) | null>(
+  null,
+);
+
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;
   expandedEntries: Set<string>;

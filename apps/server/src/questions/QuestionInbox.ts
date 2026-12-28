@@ -381,7 +381,7 @@ const make = Effect.gen(function* () {
     const entries = yield* readyToTry.list;
     const titles = yield* readTitles(entries.map((entry) => entry.threadId));
     const existing = newestFirst(
-      entries.filter((entry) => titles.has(entry.threadId)),
+      entries.filter((entry) => titles.has(entry.threadId) && entry.withdrawn === undefined),
       (entry) => entry.reportedAt,
     );
     const shown = new Set(existing.filter((entry) => entry.agedOutAt === null).slice(0, READY_MAX));

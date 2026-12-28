@@ -1227,6 +1227,16 @@ const make = Effect.gen(function* () {
     const firstFinished = threads.findIndex(isRunFinished);
     const openThreadCount = firstFinished < 0 ? threads.length : firstFinished;
     const closedThreadCount = records.length - openThreadCount;
+    const finished = threads.slice(openThreadCount);
+    const needsLook = ({ health }: CoordinatorThreadRecord) =>
+      health === "failed" || health === "attention";
+    const listed = new Set(
+      [
+        ...threads.slice(0, openThreadCount),
+        ...finished.filter(needsLook),
+        ...finished.filter((thread) => !needsLook(thread)),
+      ].slice(0, THREAD_CAP),
+    );
 
     const flagList = yield* reads.flags;
     const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
@@ -1264,7 +1274,8 @@ const make = Effect.gen(function* () {
       remoteThreads,
       session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
-      threads: threads.slice(0, THREAD_CAP),
+      threads: threads.filter((thread) => listed.has(thread)),
+      threadTotal: threads.length,
       budgetWatch,
       ...(workspaces.length > 0
         ? {
@@ -2067,9 +2078,14 @@ const make = Effect.gen(function* () {
   const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
     id: StandingOrderId,
   ) {
-    return yield* Effect.all([orders.allActive, overseerIdentity, registry.overseenThreadIds]).pipe(
-      Effect.map(([active, identity, overseen]) =>
-        unreachedOrdersWarning(active, id, identity, overseen),
+    return yield* Effect.all([
+      orders.allActive,
+      overseerIdentity,
+      registry.overseenThreadIds,
+      registry.coordinatorThreadId,
+    ]).pipe(
+      Effect.map(([active, identity, overseen, coordinator]) =>
+        unreachedOrdersWarning(active, id, identity, overseen, coordinator),
       ),
       Effect.catch((error) =>
         Effect.logWarning("Failed to check which standing orders reach threads.", { error }).pipe(

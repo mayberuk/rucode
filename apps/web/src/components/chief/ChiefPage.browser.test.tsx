@@ -9,17 +9,20 @@ import {
   type CoordinatorThreadRecord,
   type QuestionInboxState,
 } from "@t3tools/contracts";
+import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import {
+  addSecondEnvironment,
   answerRpc,
   ENVIRONMENT_ID,
+  fakeDriver,
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
@@ -30,8 +33,13 @@ await installFakeDriver();
 const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { useRightPanelStore } = await import("~/rightPanelStore");
+const { readThreadRouteRef, subscribeThreadRouteTarget } =
+  await import("~/hooks/useThreadRouteTarget");
+const { toastManager } = await import("~/components/ui/toast");
 
 const CHIEF = ThreadId.make("thread-chief");
+const CHIEF_REF = { environmentId: ENVIRONMENT_ID, threadId: CHIEF };
+const STUDIO = EnvironmentId.make("environment-studio");
 const WORKER = ThreadId.make("thread-worker");
 const AT = "2026-12-20T09:00:00.000Z";
 
@@ -71,6 +79,10 @@ async function openChief(
     readonly width?: number;
     /** Replaces the first subscription's stream; later ones send the current snapshot. */
     readonly firstSubscription?: Stream.Stream<ChiefSnapshot, ChiefError>;
+    readonly secondSubscription?: Stream.Stream<ChiefSnapshot, ChiefError>;
+    /** Pairs further servers before the app opens. */
+    readonly pair?: (stack: AsyncDisposableStack) => Promise<void>;
+    readonly keepPanelState?: boolean;
     readonly answers?: Record<string, (input: never) => unknown>;
   } = {},
 ) {
@@ -79,7 +91,9 @@ async function openChief(
   await page.viewport(options.width ?? 1600, 900);
   appAtomRegistry.reset();
   stack.defer(() => appAtomRegistry.reset());
-  useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+  if (!options.keepPanelState) {
+    useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+  }
 
   let latest = first;
   const listeners = new Set<(next: ChiefSnapshot) => void>();
@@ -99,11 +113,13 @@ async function openChief(
   const answers: Record<string, (input: never) => unknown> = {
     [WS_METHODS.chiefSubscribe]: () => {
       calls.subscribe += 1;
-      return calls.subscribe === 1 ? (options.firstSubscription ?? live) : live;
+      const scripted = [options.firstSubscription, options.secondSubscription];
+      return scripted[calls.subscribe - 1] ?? live;
     },
     ...options.answers,
   };
   for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));
+  await options.pair?.(stack);
   const screen = stack.use(await openApp("/chief"));
   const owned = stack.move();
   return {
@@ -166,6 +182,112 @@ describe("Chief's page", () => {
     expect(chief.calls.subscribe).toBe(2);
   });
 
+  it("names a server it cannot read before offering set-up there or elsewhere", async () => {
+    let asked = 0;
+    await using chief = await openChief(NO_CHIEF, {
+      pair: async (stack) => {
+        stack.use(
+          await addSecondEnvironment([threadWithHistory(CHIEF, 0)], {
+            environmentId: STUDIO,
+            label: "Studio",
+            answers: {
+              [WS_METHODS.chiefSubscribe]: () =>
+                asked++ === 0
+                  ? Stream.fail(
+                      new ChiefError({ reason: "failed", detail: "The store cannot be read." }),
+                    )
+                  : Stream.concat(Stream.succeed(snapshot()), Stream.never),
+            },
+          }),
+        );
+      },
+    });
+    const notice = page.getByRole("alert");
+    await expect.element(notice.getByText("Studio", { exact: true })).toBeVisible();
+    await expect.element(notice.getByText("failed: The store cannot be read.")).toBeVisible();
+    await expect
+      .element(page.getByText("Setting up here could make a second Chief."))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Set up Chief" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect
+      .poll(() => readThreadRouteRef(chief.router))
+      .toEqual({ environmentId: STUDIO, threadId: CHIEF });
+  });
+
+  it("stops waiting on a server that is retrying its connection", async () => {
+    const connect = fakeDriver.connect;
+    let attempts = 0;
+    using spy = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) => {
+      if (entry.target.environmentId !== STUDIO) return connect(entry);
+      attempts += 1;
+      return attempts === 1
+        ? Effect.fail(
+            new ConnectionTransientError({ reason: "network", detail: "Studio is asleep." }),
+          )
+        : Effect.never;
+    });
+    await using _chief = await openChief(NO_CHIEF, {
+      pair: async (stack) => {
+        stack.use(await addSecondEnvironment([], { environmentId: STUDIO, label: "Studio" }));
+      },
+    });
+    await expect.poll(() => spy.mock.calls.length >= 2 && attempts, { timeout: 10_000 }).toBe(2);
+    const notice = page.getByRole("alert");
+    await expect.element(notice.getByText("Studio", { exact: true })).toBeVisible();
+    await expect.element(notice.getByText("Studio is asleep.")).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+  });
+
+  it("counts Chief's chat as the open chat", async () => {
+    await using chief = await openChief(null);
+    const heard: unknown[] = [];
+    const stop = subscribeThreadRouteTarget(chief.router, () => {
+      heard.push(readThreadRouteRef(chief.router));
+    });
+    try {
+      await chief.push(snapshot());
+      await expectChiefChat();
+      expect(readThreadRouteRef(chief.router)).toEqual(CHIEF_REF);
+      await expect.poll(() => heard.at(-1)).toEqual(CHIEF_REF);
+    } finally {
+      stop();
+    }
+
+    await act(() => {
+      toastManager.add({
+        type: "info",
+        title: "Your typed text was set aside",
+        data: { threadRef: CHIEF_REF },
+      });
+    });
+    await expect.element(page.getByText("Your typed text was set aside")).toBeVisible();
+
+    await act(() => chief.router.navigate({ to: "/settings/general" }));
+    await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    expect(composer()).not.toBeNull();
+  });
+
+  it("says why when it cannot ask again after a lost reply", async () => {
+    await using chief = await openChief(OFF, {
+      secondSubscription: Stream.fail(
+        new ChiefError({ reason: "failed", detail: "The store cannot be read." }),
+      ),
+      answers: { [WS_METHODS.chiefUpdate]: () => Effect.die("The connection closed") },
+    });
+    await page.getByRole("button", { name: "Switch on" }).click();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("failed: The store cannot be read.");
+    await expect.element(page.getByRole("button", { name: "Switch on" })).toBeEnabled();
+
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Switch on" })).toBeEnabled();
+    expect(chief.calls.subscribe).toBe(3);
+  });
+
   it("sets Chief up with the chosen provider and then shows its chat", async () => {
     const create: unknown[] = [];
     await using chief = await openChief(NO_CHIEF, {
@@ -195,6 +317,7 @@ describe("Chief's page", () => {
     });
     await expect.element(page.getByRole("heading", { name: "Switched off" })).toBeVisible();
     expect(composer()).toBeNull();
+    expect(readThreadRouteRef(chief.router)).toBeNull();
 
     await page.getByRole("button", { name: "Switch on" }).click();
     await expect.poll(() => update).toEqual([{ on: true }]);
@@ -258,6 +381,44 @@ describe("Chief's page", () => {
       await expect.poll(panel).toBeNull();
     },
   );
+
+  it("opens the panel again when a narrow window is widened", async () => {
+    await using _chief = await openChief(DONE, { width: 1100 });
+    await expectChiefChat();
+    await expect.element(toggle()).toBeVisible();
+    await expect.poll(panel).toBeNull();
+
+    await page.viewport(1600, 900);
+    await expectBesideConversation();
+  });
+
+  it("keeps a narrow visit's closed start out of the saved choice", async () => {
+    const saved = () =>
+      JSON.parse(localStorage.getItem(useRightPanelStore.persist.getOptions().name!)!).state
+        .threadPanelVisibilityByThreadKey;
+    {
+      await using _chief = await openChief(DONE, { width: 1100 });
+      await expectChiefChat();
+      await expect.element(toggle()).toBeVisible();
+      await expect.poll(panel).toBeNull();
+      expect(saved()).toEqual({});
+    }
+    await using _chief = await openChief(DONE, { width: 1600, keepPanelState: true });
+    await expectChiefChat();
+    await expectBesideConversation();
+  });
+
+  it("leaves a panel the person closed closed after a narrow visit", async () => {
+    useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+    useRightPanelStore.getState().setThreadPanelOpen(CHIEF_REF, "inline", false);
+    await using _chief = await openChief(DONE, { width: 1100, keepPanelState: true });
+    await expectChiefChat();
+    await expect.element(toggle()).toBeVisible();
+
+    await page.viewport(1600, 900);
+    await expect.element(toggle()).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(panel).toBeNull();
+  });
 
   it("offers the panel as a sheet called Status on a phone", async () => {
     await using _chief = await openChief(DONE, { width: 390 });

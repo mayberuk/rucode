@@ -158,7 +158,7 @@ export function DecisionNotice({
   return null;
 }
 
-export const isUrl = (ref: string) => /^https?:\/\//.test(ref);
+const isUrl = (ref: string) => /^https?:\/\//.test(ref);
 
 function EvidenceChip({
   source,

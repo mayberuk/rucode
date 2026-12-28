@@ -13,6 +13,14 @@ it("includes 6 PM at exactly 5 PM local and advances the local calendar into tom
   ]);
 });
 
+it("uses the supplied time zone for the later choices", () => {
+  expect(laterChoices(new Date("2027-01-01T22:30:00.000Z"), "America/Chicago")).toEqual([
+    { id: "hour", at: "2027-01-01T23:30:00.000Z" },
+    { id: "evening", at: "2027-01-02T00:00:00.000Z" },
+    { id: "tomorrow", at: "2027-01-02T14:00:00.000Z" },
+  ]);
+});
+
 it("omits this evening just after 5 PM local", () => {
   expect(laterChoices(new Date("2027-01-01T22:00:00.001Z"), timeZone)).toEqual([
     { id: "hour", at: "2027-01-01T23:00:00.001Z" },
@@ -50,8 +58,27 @@ it("keeps a later deadline verbatim even when its offset changes the order of th
 });
 
 it.each([
-  ["before the return", "2026-03-08T00:15:00-05:00", "2026-03-08T05:30:00Z"],
-  ["at the return", "2026-03-08T20:30:00-04:00", "2026-03-09T00:30:00Z"],
-])("moves a deadline %s to 11 PM on the local return day", (_description, deadline, until) => {
-  expect(movedDeadline({ deadline, until, timeZone })).toBe("2026-03-09T03:00:00.000Z");
+  {
+    case: "before the return",
+    deadline: "2026-03-08T00:15:00-05:00",
+    until: "2026-03-08T05:30:00Z",
+    timeZone,
+    expected: "2026-03-09T03:00:00.000Z",
+  },
+  {
+    case: "at the return",
+    deadline: "2026-03-08T20:30:00-04:00",
+    until: "2026-03-09T00:30:00Z",
+    timeZone,
+    expected: "2026-03-09T03:00:00.000Z",
+  },
+  {
+    case: "a local day before the return",
+    deadline: "2026-03-08T00:15:00-06:00",
+    until: "2026-03-10T03:30:00Z",
+    timeZone: "America/Chicago",
+    expected: "2026-03-10T04:00:00.000Z",
+  },
+])("moves a deadline $case to 11 PM on the local return day", ({ case: _, expected, ...input }) => {
+  expect(movedDeadline(input)).toBe(expected);
 });

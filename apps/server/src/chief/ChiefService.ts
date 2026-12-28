@@ -6,6 +6,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   MessageId,
   ThreadId,
+  type ChiefCard,
   type ChiefCreateInput,
   type ChiefProfile,
   type ChiefUpdateInput,
@@ -47,6 +48,9 @@ const emptySnapshot: ChiefSnapshot = {
   memories: [],
 };
 const sameSnapshot = Schema.toEquivalence(ChiefSnapshot);
+/** Every change resends the whole snapshot, so it carries recent answers and not all 100 cards it could. */
+const ANSWERED_CARDS = 30;
+const answeredAt = (card: ChiefCard) => Date.parse(card.answer?.at ?? card.askedAt);
 
 export const unavailable = ChiefService.of({
   current: Effect.succeed(null),
@@ -115,7 +119,11 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
     threadId !== null && snapshot ? [snapshot] : [],
   );
   return {
-    snapshot: snapshot.value,
+    snapshot: {
+      ...snapshot.value,
+      // Chief was told each answer when it was given; here they would only take up its context.
+      cards: snapshot.value.cards.filter(({ answer }) => answer === null),
+    },
     coordinators:
       Option.isSome(current) && current.value.coordinatorThreadId !== null
         ? [current.value, ...linked]
@@ -296,13 +304,26 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
     );
 
+  const answeredCards = Effect.forEach(["answered", "acted"] as const, (status) =>
+    store.listRecords({ kind: "chief-card", status, limit: 100 }),
+  ).pipe(
+    Effect.map((rows) =>
+      rows
+        .flat()
+        .map(({ body: { fingerprints: _, ...card } }): ChiefCard => card)
+        .toSorted((a, b) => answeredAt(b) - answeredAt(a))
+        .slice(0, ANSWERED_CARDS),
+    ),
+    Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+  );
+
   const read = Effect.gen(function* () {
     const chief = yield* located;
     if (chief === null) return emptySnapshot;
     return {
       chiefThreadId: chief.thread.id,
       profile: chief.profile,
-      cards: (yield* cards.open).slice(0, 100),
+      cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,
       done: yield* records.done.list,
       finished: yield* recorded("chief-finished"),

@@ -463,13 +463,22 @@ const make = Effect.gen(function* () {
   });
 
   const readThread = Effect.fnUntraced(
-    function* ({ threadId, messageId }: NoteSource) {
+    function* ({ threadId, messageId, at, by }: NoteSource) {
       const { thread, messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
         messageRoles: ["user", "assistant"],
       });
-      return thread.deletedAt === null
-        ? { projectId: thread.projectId, text: threadTextAround(messages, messageId) || null }
-        : null;
+      if (thread.deletedAt !== null) return null;
+      // An agent's save quotes no message: its link is only the person's last one, however old.
+      const text =
+        by === "agent"
+          ? threadTextAround(
+              messages.filter(
+                (message) => DateTime.toEpochMillis(message.createdAt) <= Date.parse(at),
+              ),
+              null,
+            )
+          : threadTextAround(messages, messageId);
+      return { projectId: thread.projectId, text: text || null };
     },
     Effect.orElseSucceed(() => null),
   );

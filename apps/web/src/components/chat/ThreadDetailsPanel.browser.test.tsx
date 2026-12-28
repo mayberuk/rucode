@@ -1,6 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  AccountKey,
+  AccountPoolKey,
   AuthSourceControlWriteScope,
   EnvironmentId,
   PluginCardError,
@@ -23,6 +25,8 @@ import {
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -335,6 +339,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { accountPools } from "../../state/accountPools";
 import {
   __resetClientSettingsPersistenceForTests,
   __setClientSettingsForTests,
@@ -783,6 +788,74 @@ it("uses the model-filtered account selection in the usage meter", async () => {
     .element(popup.getByText("Remote devbox · Work account · Max", { exact: true }))
     .toBeVisible();
   await expect.element(usageTrigger().getByText("58% left", { exact: true })).toBeVisible();
+});
+
+it("shows the limits of the account picked or pinned in a new chat", async () => {
+  using usageFixture = setupUsage();
+  const draftId = DraftId.make("account-draft");
+  const environmentId = threadRef.environmentId;
+  const spare: ServerProvider = {
+    ...claude,
+    instanceId: ProviderInstanceId.make("claude-spare"),
+    displayName: "Spare account",
+    usageLimits: {
+      ...liveReading,
+      windows: [{ ...liveReading.windows[0]!, usedPercent: 70 }],
+    },
+  };
+  const spareKey = AccountKey.make("claude:spare");
+  const book = {
+    ...emptyPoolBook(),
+    instances: [claude, spare].map((provider) => ({
+      accountKey: provider === spare ? spareKey : AccountKey.make("claude:work"),
+      instanceId: provider.instanceId,
+      environmentId,
+      poolId: AccountPoolKey.make("work"),
+      sharesLoginOf: null,
+      stamp: { at: 1, by: environmentId },
+    })),
+  };
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        accountPools.fleetAtom,
+        syncPoolBooks([{ environmentId, snapshot: { state: "ready", book, conversion: null } }]),
+        { skipInitialRun: true },
+      ],
+    ],
+  });
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  registry.mount(accountPools.fleetAtom);
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(scopeProjectRef(environmentId, ProjectId.make("project")), draftId);
+  using _draft = { [Symbol.dispose]: () => store.clearDraftThread(draftId) };
+  const usage = usageReading(liveReading);
+
+  await using _screen = await render(
+    <Panel
+      fixture={usageFixture}
+      registry={registry}
+      draftId={draftId}
+      draftEnvMode="local"
+      usage={{ ...usage, providers: [...usage.providers, spare] }}
+    />,
+  );
+  const shows = (text: string) =>
+    expect.element(usageTrigger().getByText(text, { exact: true })).toBeVisible();
+  await shows("58% left");
+
+  act(() =>
+    store.setDraftAccountChoice(draftId, { choice: { _tag: "picked", accountKey: spareKey } }),
+  );
+  await shows("30% left");
+
+  act(() => store.setDraftAccountChoice(draftId, { choice: { _tag: "automatic" } }));
+  await shows("58% left");
+
+  act(() =>
+    store.setDraftAccountChoice(draftId, { choice: { _tag: "pinned", accountKey: spareKey } }),
+  );
+  await shows("30% left");
 });
 
 it("keeps the usage fill and pace tick aligned in a right-to-left panel", async () => {

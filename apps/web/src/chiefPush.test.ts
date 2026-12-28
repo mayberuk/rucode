@@ -24,7 +24,7 @@ function setup({
   workerState = "activated",
 }: {
   userAgent?: string;
-  standalone?: boolean;
+  standalone?: boolean | "absent";
   displayMode?: boolean;
   hasPush?: boolean;
   isActive?: boolean;
@@ -57,7 +57,7 @@ function setup({
   });
   vi.stubGlobal("navigator", {
     userAgent,
-    standalone,
+    ...(standalone === "absent" ? {} : { standalone }),
     userActivation: { isActive },
     serviceWorker: { register },
   });
@@ -95,12 +95,18 @@ describe("subscribeToPush", () => {
     },
   );
 
-  it.each([true, false])(
-    "refuses an iPhone tab without prompting (push exposed: %s)",
-    async (hasPush) => {
+  it.each([
+    { case: "with no standalone flag", standalone: "absent", hasPush: true, isActive: true },
+    { case: "with no push APIs", standalone: false, hasPush: false, isActive: true },
+    { case: "without an active press", standalone: false, hasPush: true, isActive: false },
+  ] as const)(
+    "refuses an iPhone tab $case without prompting",
+    async ({ standalone, hasPush, isActive }) => {
       const { input, requestPermission, register, subscribe } = setup({
         userAgent: iPhone,
+        standalone,
         hasPush,
+        isActive,
       });
       expect(await subscribeToPush(input)).toBe("not-installed");
       expect(requestPermission).not.toHaveBeenCalled();
