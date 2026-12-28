@@ -233,7 +233,7 @@ export function BoardCard({
       <span className="mt-1 block text-xs text-secondary-label tabular-nums">
         <span className="whitespace-nowrap">
           {card.total === 0
-            ? gt`No branches yet`
+            ? gt`No parts yet`
             : gt`${{ merged: card.merged }} of ${{ total: card.total }} merged`}
         </span>
         {boardCardSpend(card).kind === "none" ? null : (

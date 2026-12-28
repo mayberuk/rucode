@@ -991,23 +991,6 @@ export const PluginInitiativeStage = Schema.Struct({
 });
 export type PluginInitiativeStage = typeof PluginInitiativeStage.Type;
 
-/** The one stage a person is asked to approve now, for every screen that asks. */
-export function lowestStageAwaitingReview(
-  stages: ReadonlyArray<{
-    readonly number: number;
-    readonly state: string;
-    readonly needsPerson: boolean;
-    readonly approval: unknown;
-  }>,
-): number | null {
-  let lowest: number | null = null;
-  for (const stage of stages) {
-    if (stage.state !== "review" || !stage.needsPerson || stage.approval !== null) continue;
-    if (lowest === null || stage.number < lowest) lowest = stage.number;
-  }
-  return lowest;
-}
-
 export const PluginInitiativeWave = Schema.Struct({
   number: Schema.Number,
   name: Schema.String,

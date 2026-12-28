@@ -5,18 +5,15 @@ import { useState } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 
-import { waveStopped, waveUnstarted } from "./board.logic";
 import { PartRow } from "./PartRow";
 
 export function WaveGroup({
   wave,
-  closed,
   previousName,
   now,
   onOpenPart,
 }: {
   readonly wave: PluginInitiativeWave;
-  readonly closed: boolean;
   readonly previousName: string | null;
   readonly now: string;
   readonly onOpenPart: (partId: string) => void;
@@ -31,17 +28,11 @@ export function WaveGroup({
   const state =
     wave.state === "done"
       ? gt`done`
-      : closed
-        ? null
-        : wave.state === "active"
-          ? waveUnstarted(wave)
-            ? gt`up next`
-            : waveStopped(wave)
-              ? gt`not running`
-              : gt`in progress`
-          : previousName === null
-            ? gt`waiting`
-            : gt`waits on ${{ name: previousName }}`;
+      : wave.state === "active"
+        ? gt`in progress`
+        : previousName === null
+          ? gt`waiting`
+          : gt`waits on ${{ name: previousName }}`;
 
   return (
     <Collapsible open={open} onOpenChange={setUserOpen}>
@@ -51,7 +42,6 @@ export function WaveGroup({
             expanded={open}
             tone="emphasized"
             variant="panel"
-            wrap
             accessory={
               <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
                 {gt`${{ settled: wave.partsSettled }} of ${{ total: wave.partsTotal }} settled`}
@@ -63,9 +53,7 @@ export function WaveGroup({
         {title
           ? gt`Stage ${{ number: wave.number }} in the initiative · ${{ title }}`
           : gt`Stage ${{ number: wave.number }} in the initiative`}{" "}
-        {state === null ? null : (
-          <span className="ms-1 font-normal text-muted-foreground">{gt`· ${{ state }}`}</span>
-        )}
+        <span className="ms-1 font-normal text-muted-foreground">{gt`· ${{ state }}`}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col pt-1">
