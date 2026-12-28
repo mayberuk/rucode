@@ -46,6 +46,7 @@ export const CoordinatorDirectoryResult = Schema.Struct({
   environmentLabel: Schema.String,
   profile: Schema.NullOr(CoordinatorProfile),
   threadId: Schema.NullOr(ThreadId),
+  snapshot: Schema.optionalKey(CoordinatorSnapshot),
 });
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 

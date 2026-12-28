@@ -48,6 +48,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
+import { keepOpenForNotices } from "../ipc/methods/notices.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
 import {
@@ -147,6 +148,7 @@ function makeFakeBrowserWindow() {
     setTitle: vi.fn(),
     setTitleBarOverlay: vi.fn(),
     setWindowButtonPosition: vi.fn(),
+    hide: vi.fn(),
     show: vi.fn(),
     unmaximize: vi.fn(),
     webContents,
@@ -156,6 +158,7 @@ function makeFakeBrowserWindow() {
     window: window as unknown as Electron.BrowserWindow,
     getBounds: window.getBounds,
     getNormalBounds: window.getNormalBounds,
+    hide: window.hide,
     isDestroyed: window.isDestroyed,
     isFullScreen: window.isFullScreen,
     isMaximized: window.isMaximized,
@@ -687,6 +690,90 @@ describe("DesktopWindow", () => {
         assert.isTrue(Option.isNone(yield* Ref.get(mainWindow)));
         assert.equal(fake.send.mock.calls.length, 0);
       }).pipe(Effect.provide(layerTest({ window: fake.window, createCount, mainWindow })));
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "hides on macOS while notifications are on",
+      platform: "darwin",
+      on: true,
+      hides: true,
+    },
+    { name: "closes while notifications are off", platform: "darwin", on: false, hides: false },
+    { name: "closes outside macOS", platform: "linux", on: true, hides: false },
+    {
+      name: "closes after the page that asked is replaced",
+      platform: "darwin",
+      on: true,
+      reloaded: true,
+      hides: false,
+    },
+    {
+      name: "leaves full screen before hiding",
+      platform: "darwin",
+      on: true,
+      fullScreen: true,
+      hides: true,
+    },
+  ] as const)("$name", ({ platform, on, hides, ...row }) =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        platform,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        keepOpenForNotices(fakeWindow.window, on);
+        if ("reloaded" in row) fakeWindow.webContentsListeners.get("did-navigate")!();
+        const fullScreen = "fullScreen" in row;
+        fakeWindow.isFullScreen.mockReturnValue(fullScreen);
+        const preventDefault = vi.fn();
+
+        fakeWindow.windowListeners.get("close")!({ preventDefault });
+
+        assert.equal(preventDefault.mock.calls.length, hides ? 1 : 0);
+        if (fullScreen) {
+          assert.deepEqual(fakeWindow.setFullScreen.mock.lastCall, [false]);
+          assert.equal(fakeWindow.hide.mock.calls.length, 0);
+          fakeWindow.windowListeners.get("leave-full-screen")!();
+        }
+        assert.equal(fakeWindow.hide.mock.calls.length, hides ? 1 : 0);
+        if (!hides) return;
+        assert.deepEqual(fakeWindow.setBackgroundThrottling.mock.lastCall, [false]);
+        fakeWindow.windowListeners.get("show")!();
+        assert.deepEqual(fakeWindow.setBackgroundThrottling.mock.lastCall, [true]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("lets a quit close the window while notifications are on", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        const state = yield* DesktopState.DesktopState;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        keepOpenForNotices(fakeWindow.window, true);
+        yield* Ref.set(state.quitting, true);
+        const preventDefault = vi.fn();
+
+        fakeWindow.windowListeners.get("close")!({ preventDefault });
+
+        assert.equal(preventDefault.mock.calls.length, 0);
+        assert.equal(fakeWindow.hide.mock.calls.length, 0);
+      }).pipe(Effect.provide(layer));
     }),
   );
 

@@ -2,6 +2,7 @@ import type {
   BranchNamingOptions,
   ChatAttachment,
   ModelSelection,
+  PlanEstimate,
   ProjectId,
   PullRequestReviewGuide,
   TextGenerationError,
@@ -166,6 +167,25 @@ export interface NoteRepeatCheckGenerationResult {
   tryIt: string | null;
 }
 
+export interface PlanCheckGenerationInput {
+  cwd?: string;
+  plan: string;
+  estimate: PlanEstimate;
+  otherWork: string;
+  modelSelection: ModelSelection;
+}
+
+export interface PlanCheckGenerationResult {
+  findings: ReadonlyArray<{
+    /** Which of the check's five questions it answers. */
+    question: 1 | 2 | 3 | 4 | 5;
+    found: string;
+    change: string;
+    /** The model's guesses; null when it could not make one. */
+    saves: { minutes: number | null; dollars: number | null };
+  }>;
+}
+
 export interface HandoffSummaryGenerationInput {
   cwd: string;
   transcript: string;
@@ -271,6 +291,10 @@ export interface ProviderTextGeneration {
   readonly checkNoteRepeat?: (
     input: NoteRepeatCheckGenerationInput,
   ) => Effect.Effect<NoteRepeatCheckGenerationResult, TextGenerationError>;
+
+  readonly checkPlan?: (
+    input: PlanCheckGenerationInput,
+  ) => Effect.Effect<PlanCheckGenerationResult, TextGenerationError>;
 
   readonly generateHandoffSummary?: (
     input: HandoffSummaryGenerationInput,

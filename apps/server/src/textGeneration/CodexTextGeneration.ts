@@ -81,6 +81,7 @@ const CODEX_THREAD_SOURCE = {
   generateThreadRecap: "thread_recap",
   generateNoteWriteUp: "note_write_up",
   checkNoteRepeat: "note_repeat_check",
+  checkPlan: "plan_check",
   generateHandoffSummary: "handoff_summary",
   generateCommitMessage: "commit_message",
   generatePrContent: "pr_content",
@@ -380,11 +381,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           : {}),
       };
       let env: NodeJS.ProcessEnv = userEnv;
-      if (operation === "generateNoteWriteUp" || operation === "checkNoteRepeat") {
+      if (
+        operation === "generateNoteWriteUp" ||
+        operation === "checkNoteRepeat" ||
+        operation === "checkPlan"
+      ) {
         const home = userEnv.CODEX_HOME || path.join(yield* HostProcess.HomeDirectory, ".codex");
         const isolated = yield* homeWithoutInstructions(home).pipe(
           Effect.catch(() =>
-            Effect.logWarning("Could not keep AGENTS.md out of a note call").pipe(Effect.as(home)),
+            Effect.logWarning(`Could not keep AGENTS.md out of ${operation}`).pipe(Effect.as(home)),
           ),
         );
         if (isolated !== home) {

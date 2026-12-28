@@ -32,6 +32,7 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 
 import * as DateTime from "effect/DateTime";
@@ -40,6 +41,9 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import * as ChiefLive from "../chief/ChiefLive.ts";
+import * as ChiefRpc from "../chief/ChiefRpc.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -52,6 +56,75 @@ describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
+
+  it("reserves changes to Chief, plan starts and the coordinator switch for operators", () => {
+    for (const method of ["chief.subscribe", "chief.pushKey", "plans.subscribe"]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    for (const method of [
+      "chief.create",
+      "chief.update",
+      "chief.answer",
+      "chief.changeAnswer",
+      "chief.later",
+      "chief.bringBack",
+      "chief.acceptAlways",
+      "chief.sendDraft",
+      "chief.answerReady",
+      "chief.undo",
+      "chief.remember",
+      "chief.forget",
+      "chief.pushSubscribe",
+      "chief.pushUnsubscribe",
+      "coordinator.switch",
+      "plans.start",
+      "plans.stop",
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
+  it.effect("sends an empty snapshot to a reader when no Chief is set up", () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.chiefSubscribe> =>
+            tag !== WS_METHODS.chiefSubscribe,
+        ),
+      );
+      const handlers = yield* ChiefRpc.makeHandlers.pipe(
+        Effect.provide(
+          ChiefLive.layerChief.pipe(
+            Layer.provide(Layer.merge(NodeCrypto.layer, Sqlite.layerMemory)),
+          ),
+        ),
+      );
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            group.toLayerHandler(WS_METHODS.chiefSubscribe, handlers[WS_METHODS.chiefSubscribe]),
+            RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      expect(
+        yield* reader[WS_METHODS.chiefSubscribe]({}).pipe(Stream.take(1), Stream.runCollect),
+      ).toEqual([
+        {
+          chiefThreadId: null,
+          profile: null,
+          cards: [],
+          comingUp: [],
+          done: [],
+          finished: [],
+          handedOn: [],
+          memories: [],
+        },
+      ]);
+    }).pipe(Effect.scoped),
+  );
 
   it("separates account observation from provider management", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.accountsSubscribe)).toBe(

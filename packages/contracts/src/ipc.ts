@@ -1217,9 +1217,10 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
-  showNotice?: (input: DesktopNoticeInput) => Promise<void>;
+  showNotice?: (input: DesktopNoticeInput) => Promise<boolean>;
   removeNotice?: (id: string) => Promise<void>;
   onNoticeEvent?: (listener: (event: DesktopNoticeEvent) => void) => () => void;
+  keepOpenForNotices?: (on: boolean) => Promise<void>;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /** Fires after the operating system resumes from sleep. */

@@ -39,6 +39,7 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
   WINDOW_HIDDEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
+import { isKeptOpenForNotices, keepOpenForNotices } from "../ipc/methods/notices.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -519,6 +520,7 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -1029,7 +1031,11 @@ export const make = Effect.gen(function* () {
       for (const popout of threadPopouts.values()) popout.destroy();
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
-    window.webContents.on("did-navigate", closeThreadPopouts);
+    window.webContents.on("did-navigate", () => {
+      closeThreadPopouts();
+      // The new page has not asked to stay open.
+      keepOpenForNotices(window, false);
+    });
     const altMenuTap =
       environment.platform === "darwin"
         ? undefined
@@ -1108,8 +1114,31 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    let hiddenForNotices = false;
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      if (
+        environment.platform !== "darwin" ||
+        !isKeptOpenForNotices(window) ||
+        runSync(Ref.get(desktopState.quitting))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      hiddenForNotices = true;
+      holdBackgroundThrottlingOff(window.webContents, "notices", true);
+      if (window.isFullScreen()) {
+        // Hiding a full screen window on macOS leaves an empty black Space behind.
+        window.once("leave-full-screen", () => window.hide());
+        window.setFullScreen(false);
+      } else {
+        window.hide();
+      }
+    });
+    window.on("show", () => {
+      if (!hiddenForNotices) return;
+      hiddenForNotices = false;
+      holdBackgroundThrottlingOff(window.webContents, "notices", false);
     });
     // While a pop-out holds throttling off, this page reads as visible even when minimized or hidden.
     const sendHiddenState = () => {

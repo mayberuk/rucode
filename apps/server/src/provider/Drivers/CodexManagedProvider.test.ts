@@ -1,7 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ModelSelection,
+  ProviderInstanceId,
+  type TextGenerationError,
+} from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -94,8 +100,60 @@ const layerTest = ProviderHostLive.layer.pipe(
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+const checks: ReadonlyArray<{
+  readonly name: string;
+  readonly promptText: string;
+  readonly reply: object;
+  readonly run: (
+    textGeneration: ProviderInstance["textGeneration"],
+    call: { readonly cwd: string; readonly modelSelection: ModelSelection },
+  ) => Effect.Effect<object, TextGenerationError>;
+}> = [
+  {
+    name: "compares a report with a fixed note",
+    promptText: "the sidebar flickers again",
+    reply: { verdict: "same", reason: "It blinks again.", tryIt: "Run the sidebar test." },
+    run: (textGeneration, call) =>
+      textGeneration.checkNoteRepeat!({
+        ...call,
+        report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
+        fixed: {
+          title: "Sidebar flickers",
+          said: "the sidebar flickers",
+          gist: "The list blinks.",
+          want: "It stays still.",
+          where: "The sidebar",
+          done: ["Nothing blinks."],
+          closedAt: "2026-12-20T10:00:00Z",
+        },
+        built: { label: "#12", title: "Keep the list", description: "", files: [] },
+      }),
+  },
+  {
+    name: "checks a plan",
+    promptText: "Invoice list, after Copy changes",
+    reply: {
+      findings: [
+        {
+          question: 2,
+          found: "Invoice list waits for Copy changes.",
+          change: "Start Invoice list first.",
+          saves: { minutes: 40, dollars: null },
+        },
+      ],
+    },
+    run: (textGeneration, call) =>
+      textGeneration.checkPlan!({
+        ...call,
+        plan: "Invoice list, after Copy changes",
+        estimate: { v: 1, type: "plan-estimate" },
+        otherWork: "",
+      }),
+  },
+];
+
 it.layer(layerTest)("CodexManagedProvider", (it) => {
-  it.effect("compares a report with a fixed note through the managed sign-in", () =>
+  it.effect.each(checks)("$name through the managed sign-in", ({ promptText, reply, run }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -115,7 +173,6 @@ it.layer(layerTest)("CodexManagedProvider", (it) => {
       });
       yield* store.set(new TextEncoder().encode(credentials));
 
-      const reply = { verdict: "same", reason: "It blinks again.", tryIt: "Run the sidebar test." };
       const output = yield* encodeJson(reply);
       const executable = {
         executablePath: writeFakeCli({
@@ -128,7 +185,10 @@ it.layer(layerTest)("CodexManagedProvider", (it) => {
             '  process.stdout.write("[]");',
             "  process.exit(0);",
             "}",
-            "for await (const _ of process.stdin) {}",
+            'if (args[args.indexOf("--model") + 1] !== "gpt-5.4-mini") process.exit(2);',
+            'let prompt = "";',
+            "for await (const chunk of process.stdin) prompt += chunk;",
+            `if (!prompt.includes(${JSON.stringify(promptText)})) process.exit(3);`,
             `NodeFS.writeFileSync(args[args.indexOf("--output-last-message") + 1], ${JSON.stringify(output)});`,
             "",
           ].join("\n"),
@@ -159,19 +219,8 @@ it.layer(layerTest)("CodexManagedProvider", (it) => {
         ),
       );
 
-      const check = yield* instance.textGeneration.checkNoteRepeat!({
+      const check = yield* run(instance.textGeneration, {
         cwd: tempDir,
-        report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
-        fixed: {
-          title: "Sidebar flickers",
-          said: "the sidebar flickers",
-          gist: "The list blinks.",
-          want: "It stays still.",
-          where: "The sidebar",
-          done: ["Nothing blinks."],
-          closedAt: "2026-12-20T10:00:00Z",
-        },
-        built: { label: "#12", title: "Keep the list", description: "", files: [] },
         modelSelection: { instanceId, model: "gpt-5.4-mini" },
       });
 

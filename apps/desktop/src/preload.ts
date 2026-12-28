@@ -1,5 +1,6 @@
 import type {
   DesktopBridge,
+  DesktopNoticeEvent,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
@@ -137,6 +138,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
+  showNotice: (input) => ipcRenderer.invoke(IpcChannels.SHOW_NOTICE_CHANNEL, input),
+  removeNotice: (id) => ipcRenderer.invoke(IpcChannels.REMOVE_NOTICE_CHANNEL, id),
+  onNoticeEvent: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, notice: unknown) => {
+      if (typeof notice !== "object" || notice === null) return;
+      listener(notice as DesktopNoticeEvent);
+    };
+    ipcRenderer.on(IpcChannels.NOTICE_EVENT_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.NOTICE_EVENT_CHANNEL, handler);
+  },
+  keepOpenForNotices: (on) => ipcRenderer.invoke(IpcChannels.KEEP_OPEN_FOR_NOTICES_CHANNEL, on),
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_BEGIN_CHANNEL, handler);

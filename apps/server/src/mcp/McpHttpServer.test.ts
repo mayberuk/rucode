@@ -3,6 +3,8 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  CoordinatorDirectoryResult,
+  type CoordinatorSnapshot,
   DeviceId,
   EnvironmentId,
   EventId,
@@ -48,6 +50,8 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as Chief from "../chief/ChiefService.ts";
+import { ChiefService } from "../chief/services.ts";
 import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -61,6 +65,8 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -1765,10 +1771,48 @@ const coordinatorProbe = Toolkit.make(
   }),
 );
 
+const decodeDirectory = Schema.decodeSync(CoordinatorDirectoryResult);
+
+const coordinatorSnapshot = (id: string): CoordinatorSnapshot => {
+  const generatedAt = "2026-01-01T00:00:00.000Z";
+  const fact = {
+    value: null,
+    source: "dispatch-cli",
+    observedAt: generatedAt,
+    budgetSeconds: null,
+  } as const;
+  return {
+    generatedAt,
+    coordinatorThreadId: ThreadId.make(id),
+    sources: [],
+    threads: [],
+    rules: [],
+    watches: [],
+    grant: [],
+    standingOrders: [],
+    calls: {
+      open: [],
+      reviewedToday: [],
+      implementationToday: [],
+      counts: { waitsForYou: 0, toReview: 0 },
+    },
+    flags: { open: 0, latest: [] },
+    lastWake: null,
+    nextBatchAt: null,
+    pendingBatch: 0,
+    cacheWindow: fact,
+    host: fact,
+    spend: fact,
+    modelMix: fact,
+    delegate: fact,
+  };
+};
+
 const withCoordinatorProbe = <A, E>(
   withService: boolean,
   use: (probe: {
     readonly world: {
+      chiefOn: boolean;
       readonly coordinators: Set<string>;
       readonly overseen: Map<string, string>;
       /** Threads whose status report reached the coordinator service. */
@@ -1796,9 +1840,10 @@ const withCoordinatorProbe = <A, E>(
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const outsideTokens = ["outside", "outsideLinked"];
+      const outsideTokens = ["outside", "outsideLinked", "fullLink"];
       const scopes = new Map(
         [
+          "chief",
           "coordinator",
           "overseen",
           "both",
@@ -1833,8 +1878,8 @@ const withCoordinatorProbe = <A, E>(
               ? {
                   sessionId: token,
                   label: "Claude Code",
-                  access: "auto",
-                  ...(token === "outsideLinked" ? { linked: true } : {}),
+                  access: token === "fullLink" ? "full-access" : "auto",
+                  ...(token === "outside" ? {} : { linked: true }),
                 }
               : undefined,
             capabilities: new Set(),
@@ -1843,6 +1888,7 @@ const withCoordinatorProbe = <A, E>(
         ]),
       );
       const world = {
+        chiefOn: true,
         coordinators: new Set([
           "thread-coordinator",
           "thread-both",
@@ -1912,9 +1958,21 @@ const withCoordinatorProbe = <A, E>(
               }),
             ),
             coordinatorTools,
+            McpHttpServer.layerChiefToolkit,
           ),
         ).pipe(
+          Layer.provide(
+            Layer.succeed(ChiefService, {
+              ...Chief.unavailable,
+              current: Effect.sync(() => ({
+                environmentId,
+                threadId: ThreadId.make("thread-chief"),
+                on: world.chiefOn,
+              })),
+            }),
+          ),
           Layer.provide(coordinator ?? Layer.empty),
+          Layer.provide(peers),
           Layer.provide(lineage),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
@@ -1951,8 +2009,63 @@ const withCoordinatorProbe = <A, E>(
           ),
         );
 
-      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; only its role lookups matter here.
+      const peerId = EnvironmentId.make("remote");
+      const peers = Layer.merge(
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the remote directory is the network boundary.
+        Layer.mock(PeerLinks)({
+          disabled: undefined,
+          list: Effect.succeed([
+            {
+              environmentId: peerId,
+              label: "Remote",
+              status: "reachable",
+              access: "full-access",
+              urls: ["https://example.com"],
+              linkedAt: DateTime.makeUnsafe(0),
+              expiresAt: DateTime.makeUnsafe(100000),
+              lastReachedAt: null,
+              lastError: null,
+            },
+          ]),
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the remote directory is the network boundary.
+        Layer.mock(PeerMcpClient)({
+          call: (input) => {
+            expect(input).toStrictEqual({
+              environmentId: peerId,
+              tool: "coordinator_directory",
+              arguments: {},
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+              success: CoordinatorDirectoryResult,
+            });
+            return Effect.succeed(
+              decodeDirectory({
+                environmentId: peerId,
+                environmentLabel: "Remote",
+                profile: null,
+                threadId: "remote-coordinator",
+                snapshot: coordinatorSnapshot("remote-coordinator"),
+              }),
+            );
+          },
+        }),
+      );
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server.
       const withCoordinator = Layer.mock(CoordinatorService.CoordinatorService)({
+        subscribe: (caller) => {
+          expect(caller).toEqual({ kind: "thread", threadId: "thread-chief" });
+          return Stream.succeed(coordinatorSnapshot("thread-coordinator"));
+        },
+        directory: (options) =>
+          Effect.succeed({
+            environmentId,
+            environmentLabel: "Here",
+            profile: null,
+            threadId: ThreadId.make("thread-coordinator"),
+            ...(options?.includeSnapshot
+              ? { snapshot: coordinatorSnapshot("thread-coordinator") }
+              : {}),
+          }),
         isCoordinatorThread: (id) =>
           coordinatorLookupFails.has(id)
             ? Effect.die("lookup failed")
@@ -2195,6 +2308,92 @@ const decodeToolAnswer = Schema.decodeUnknownEffect(
       }),
     }),
   ),
+);
+
+it.effect(
+  "lists Chief and linked-server tools separately and checks the live role on each call",
+  () =>
+    withCoordinatorProbe(true, ({ world, connect }) =>
+      Effect.gen(function* () {
+        const listed = (rpc: Effect.Success<ReturnType<typeof connect>>) =>
+          rpc("tools/list", {}).pipe(
+            Effect.flatMap(decodeToolNames),
+            Effect.map(({ result }) =>
+              result.tools
+                .map(({ name }) => name)
+                .filter((name) => name.startsWith("chief_"))
+                .sort(),
+            ),
+          );
+        const chief = yield* connect("chief");
+        const ordinary = yield* connect("plain");
+        expect(yield* listed(ordinary)).toEqual([]);
+        expect(yield* listed(yield* connect("outside"))).toEqual([]);
+        expect(yield* listed(yield* connect("outsideLinked"))).toEqual([]);
+        expect(yield* listed(yield* connect("fullLink"))).toEqual([
+          "chief_apply_setting",
+          "chief_receive_answer",
+          "chief_receive_question",
+          "chief_work_state",
+        ]);
+        expect(yield* listed(chief)).toEqual([
+          "chief_answer_coordinator",
+          "chief_ask",
+          "chief_change_setting",
+          "chief_confirm_card",
+          "chief_draft_message",
+          "chief_overview",
+          "chief_ready_to_try",
+          "chief_remember",
+          "chief_remind",
+          "chief_withdraw_card",
+        ]);
+        const overview = { name: "chief_overview", arguments: {} };
+        const answer = yield* decodeToolAnswer(yield* chief("tools/call", overview));
+        expect(answer.result.isError).not.toBe(true);
+        expect(JSON.parse(answer.result.content[0]!.text)).toEqual({
+          snapshot: {
+            chiefThreadId: null,
+            profile: null,
+            cards: [],
+            comingUp: [],
+            done: [],
+            finished: [],
+            handedOn: [],
+            memories: [],
+          },
+          coordinators: [
+            coordinatorSnapshot("thread-coordinator"),
+            coordinatorSnapshot("remote-coordinator"),
+          ],
+        });
+        for (const token of ["outsideLinked", "fullLink"]) {
+          const rpc = yield* connect(token);
+          const reply = yield* decodeToolAnswer(
+            yield* rpc("tools/call", { name: "coordinator_directory", arguments: {} }),
+          );
+          expect(JSON.parse(reply.result.content[0]!.text)).toEqual({
+            environmentId,
+            environmentLabel: "Here",
+            profile: null,
+            threadId: "thread-coordinator",
+            ...(token === "fullLink"
+              ? { snapshot: coordinatorSnapshot("thread-coordinator") }
+              : {}),
+          });
+        }
+        world.chiefOn = false;
+        expect(yield* listed(chief)).toEqual([]);
+        for (const rpc of [chief, ordinary]) {
+          const refused = yield* decodeToolAnswer(yield* rpc("tools/call", overview));
+          expect(refused.result.isError).toBe(true);
+          expect(JSON.parse(refused.result.content[0]!.text)).toMatchObject({
+            code: "capability_denied",
+            message: "Only Chief can use this tool.",
+          });
+        }
+      }),
+    ),
 );
 
 const coordinatorToolsListed = (listing: string) =>

@@ -1,4 +1,13 @@
 import {
+  ChiefCard,
+  ChiefComingUp,
+  ChiefDone,
+  ChiefFinished,
+  ChiefHandedOn,
+  ChiefMemory,
+  ChiefProfile,
+  ChiefPushSubscribeInput,
+  PlanCheckState,
   CommandId,
   CoordinatorCall,
   CoordinatorProfile,
@@ -103,6 +112,14 @@ const RecordKindSchema = Schema.Literals([
   "dead-letter",
   "remote-oversight",
   "remote-thread",
+  "chief-card",
+  "chief-done",
+  "chief-coming-up",
+  "chief-finished",
+  "chief-handed-on",
+  "chief-memory",
+  "chief-push",
+  "plan-check",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
@@ -121,6 +138,14 @@ const recordBodySchemas = {
   "dead-letter": DeadLetter,
   "remote-oversight": RemoteOversight,
   "remote-thread": RemoteThread,
+  "chief-card": ChiefCard,
+  "chief-done": ChiefDone,
+  "chief-coming-up": ChiefComingUp,
+  "chief-finished": ChiefFinished,
+  "chief-handed-on": ChiefHandedOn,
+  "chief-memory": ChiefMemory,
+  "chief-push": ChiefPushSubscribeInput,
+  "plan-check": PlanCheckState,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
@@ -137,6 +162,8 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 }
 
 const settingSchemas = {
+  chiefThreadId: Schema.NullOr(ThreadId),
+  chiefProfile: Schema.NullOr(ChiefProfile),
   coordinatorThreadId: Schema.NullOr(ThreadId),
   coordinatorProfile: Schema.NullOr(CoordinatorProfile),
   coordinatorRemoval: Schema.NullOr(
@@ -282,6 +309,10 @@ export class CoordinatorStore extends Context.Service<
       kind: Kind,
       id: string,
     ) => Effect.Effect<Option.Option<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
+    readonly removeRecord: (
+      kind: CoordinatorRecordKind,
+      id: string,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
     /** Newest `createdAt` first. */
     readonly listRecords: <Kind extends CoordinatorRecordKind>(
       input: ListRecordsInput<Kind>,
@@ -752,6 +783,11 @@ const make = Effect.gen(function* () {
         onNone: () => Effect.succeedNone,
         onSome: (value) => decodeRecord(value, kind).pipe(Effect.asSome),
       });
+    }),
+    removeRecord: Effect.fn("CoordinatorStore.removeRecord")(function* (kind, id) {
+      yield* sql`DELETE FROM coordinator_records WHERE kind = ${kind} AND id = ${id}`.pipe(
+        Effect.mapError(sqlOnly(`removeCoordinatorRecord:${kind}`)),
+      );
     }),
     listRecords: Effect.fn("CoordinatorStore.listRecords")(function* (input) {
       const rows = yield* recordRows({

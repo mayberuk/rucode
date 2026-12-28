@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { CheckboxMark } from "../ui/checkbox";
@@ -9,6 +11,7 @@ export function ComposerOptionRow({
   disabled,
   label,
   description,
+  descriptionIcon,
   shortcutDigit,
   shortcutPrefix = "",
   className,
@@ -19,6 +22,7 @@ export function ComposerOptionRow({
   disabled: boolean;
   label: string;
   description?: string | undefined;
+  descriptionIcon?: ReactNode;
   shortcutDigit: number | null;
   shortcutPrefix?: string;
   className?: string;
@@ -51,7 +55,11 @@ export function ComposerOptionRow({
           {label}
         </span>
         {description ? (
-          <span className="text-secondary-label text-2xs" dir={textDirection(description)}>
+          <span
+            className={cn("text-secondary-label text-2xs", descriptionIcon && "flex items-center gap-1")}
+            dir={textDirection(description)}
+          >
+            {descriptionIcon}
             {description}
           </span>
         ) : null}

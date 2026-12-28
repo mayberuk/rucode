@@ -233,7 +233,9 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: { readonly limit?: number },
     ) => Effect.Effect<ReadonlyArray<WakeDigest>, CoordinatorError>;
-    readonly directory: () => Effect.Effect<CoordinatorDirectoryResult, CoordinatorError>;
+    readonly directory: (options?: {
+      readonly includeSnapshot: boolean;
+    }) => Effect.Effect<CoordinatorDirectoryResult, CoordinatorError>;
     readonly profile: Effect.Effect<CoordinatorProfile | null, CoordinatorError>;
     readonly create: (
       caller: CoordinatorCaller,
@@ -921,15 +923,19 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerStatusForward;
   const linked = yield* Effect.serviceOption(CoordinatorDirectory);
   const peers = Option.isSome(linked) ? linked.value.peers : Effect.succeed([]);
-  // Reading a snapshot here would ask the caller for its own directory again.
-  const directory = Effect.fn("CoordinatorService.directory")(function* () {
+  // Ordinary directory reads must stay shallow because a snapshot also reads peer directories.
+  const directory = Effect.fn("CoordinatorService.directory")(function* (options?: {
+    readonly includeSnapshot: boolean;
+  }) {
     if (Option.isNone(environment)) return yield* notConfigured();
     const { environmentId, label } = yield* environment.value.getDescriptor;
+    const threadId = yield* registry.coordinatorThreadId;
     return {
       environmentId,
       environmentLabel: label,
       profile: yield* profile,
-      threadId: yield* registry.coordinatorThreadId,
+      threadId,
+      ...(options?.includeSnapshot && threadId !== null ? { snapshot: yield* view() } : {}),
     };
   });
 

@@ -202,6 +202,7 @@ import * as PluginThreadIndex from "./pluginCards/core/PluginThreadIndex.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
 import * as DispatchInstructions from "./dispatchInstruction/DispatchInstructions.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
+import * as ChiefRpc from "./chief/ChiefRpc.ts";
 import * as CoordinatorRpc from "./coordinator/CoordinatorRpc.ts";
 import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
 import * as JarvisToday from "./jarvis/JarvisToday.ts";
@@ -1402,6 +1403,8 @@ const SPLIT_WS_RPC_PREFIXES = [
   "slack",
   "questionInbox",
   "readyToTry",
+  "chief",
+  "plans",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -4508,6 +4511,7 @@ export const layerWsRpc = (
           [WS_METHODS.jarvisSubscribeToday]: () => jarvisToday.subscribeToday,
           [WS_METHODS.jarvisStartToday]: () => jarvisToday.startToday,
           ...CoordinatorRpc.makeHandlers(coordinator),
+          ...(yield* ChiefRpc.makeHandlers),
           [WS_METHODS.cliSessionsTakeOver]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(cliSessionHandOff.takeOver(input)),

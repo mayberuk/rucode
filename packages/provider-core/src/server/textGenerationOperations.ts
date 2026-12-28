@@ -13,6 +13,7 @@ import {
   buildCommitMessagePrompt,
   buildNoteRepeatCheckPrompt,
   buildNoteWriteUpPrompt,
+  buildPlanCheckPrompt,
   buildPrContentPrompt,
   buildProjectActionsPrompt,
   buildReviewGuidePrompt,
@@ -140,6 +141,17 @@ const singleLine = (text: string) =>
 
 const NOTE_TITLE_MAX_CHARS = 80;
 const NOTE_REPEAT_MAX_CHARS = 400;
+/** `PlanEstimate` cannot read a recorded check whose finding or change is longer. */
+const PLAN_FINDING_MAX_CHARS = 1_000;
+export const PLAN_CHECK_TIMEOUT = "3 minutes";
+
+// Half an emoji serializes to a lone surrogate escape, which JSON parsers can reject.
+const cutText = (value: string, maxChars: number) =>
+  value
+    .trim()
+    .slice(0, maxChars)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd();
 
 const filledLines = (lines: ReadonlyArray<string>) => lines.map(singleLine).filter(Boolean);
 
@@ -330,14 +342,7 @@ export function fromRunner(
       modelSelection: input.modelSelection,
       ...buildNoteRepeatCheckPrompt(input),
     });
-    // Half an emoji serializes to a lone surrogate escape, which JSON parsers can reject.
-    const cut = (value: string) =>
-      value
-        .trim()
-        .slice(0, NOTE_REPEAT_MAX_CHARS)
-        .replace(/[\uD800-\uDBFF]$/, "")
-        .trimEnd();
-    const reason = cut(generated.reason);
+    const reason = cutText(generated.reason, NOTE_REPEAT_MAX_CHARS);
     if (!reason) {
       return yield* new TextGenerationError({
         operation: "checkNoteRepeat",
@@ -347,7 +352,32 @@ export function fromRunner(
     return {
       verdict: generated.verdict,
       reason,
-      tryIt: generated.verdict === "same" ? cut(generated.tryIt ?? "") || null : null,
+      tryIt:
+        generated.verdict === "same"
+          ? cutText(generated.tryIt ?? "", NOTE_REPEAT_MAX_CHARS) || null
+          : null,
+    };
+  });
+
+  const checkPlan: NonNullable<ProviderTextGeneration["checkPlan"]> = Effect.fn(
+    `${name}.checkPlan`,
+  )(function* (input) {
+    const { findings } = yield* run({
+      operation: "checkPlan",
+      cwd: input.cwd ?? process.cwd(),
+      modelSelection: input.modelSelection,
+      responseTimeout: PLAN_CHECK_TIMEOUT,
+      ...buildPlanCheckPrompt(input),
+    });
+    return {
+      findings: findings
+        .map(({ question, found, change, saves }) => ({
+          question,
+          found: cutText(singleLine(found), PLAN_FINDING_MAX_CHARS),
+          change: cutText(singleLine(change ?? ""), PLAN_FINDING_MAX_CHARS),
+          saves,
+        }))
+        .filter(({ found, change }) => found && change),
     };
   });
 
@@ -385,6 +415,7 @@ export function fromRunner(
     generateThreadRecap,
     generateNoteWriteUp,
     checkNoteRepeat,
+    checkPlan,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;

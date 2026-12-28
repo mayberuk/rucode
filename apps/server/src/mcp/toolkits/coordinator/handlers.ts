@@ -10,7 +10,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
-import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import { McpInvocationContext, isFullAccessLink } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   coordinatorService,
@@ -84,9 +84,13 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
 const handlers = {
   coordinator_directory: McpToolAccess.reads(() =>
     Effect.gen(function* () {
-      if ((yield* McpInvocationContext).client?.linked !== true)
+      const scope = yield* McpInvocationContext;
+      if (scope.client?.linked !== true)
         return yield* refuseGrant("Only a linked environment may read the coordinator directory.");
-      return yield* (yield* coordinatorService).directory();
+      const service = yield* coordinatorService;
+      return yield* isFullAccessLink(scope)
+        ? service.directory({ includeSnapshot: true })
+        : service.directory();
     }),
   ),
   coordinator_peer_report: McpToolAccess.writes(

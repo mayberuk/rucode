@@ -645,6 +645,8 @@ import {
   DispatchInstructionSubscribeInput,
 } from "./dispatchInstruction.ts";
 import { COORDINATOR_WS_METHODS, CoordinatorRpcs } from "./coordinator/rpc.ts";
+import { CHIEF_WS_METHODS, ChiefRpcs } from "./chief/rpc.ts";
+import { PLAN_WS_METHODS, PlanRpcs } from "./planCheck.ts";
 import { JarvisError, JarvisStartTodayResult, JarvisToday } from "./jarvis.ts";
 import {
   CliSessionContinueInput,
@@ -1063,6 +1065,8 @@ export const WS_METHODS = {
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   ...COORDINATOR_WS_METHODS,
+  ...CHIEF_WS_METHODS,
+  ...PLAN_WS_METHODS,
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -3810,6 +3814,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsJarvisSubscribeTodayRpc,
   WsJarvisStartTodayRpc,
   ...CoordinatorRpcs,
+  ...ChiefRpcs,
+  ...PlanRpcs,
   WsCliSessionsTakeOverRpc,
   WsCliSessionsContinueInTerminalRpc,
   WsSecretsStorePastedRpc,

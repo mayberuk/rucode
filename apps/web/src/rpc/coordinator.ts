@@ -84,6 +84,11 @@ export const startCoordinatorFresh = createEnvironmentRpcCommand(connectionAtomR
   tag: WS_METHODS.coordinatorStartFresh,
 });
 
+export const switchCoordinator = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:coordinator:switch",
+  tag: WS_METHODS.coordinatorSwitch,
+});
+
 export const removeCoordinator = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:coordinator:remove",
   tag: WS_METHODS.coordinatorRemove,

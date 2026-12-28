@@ -337,6 +337,41 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     );
   });
 
+  it.effect("checks a plan outside the project and without the user's instructions", () => {
+    const reply = {
+      findings: [
+        {
+          question: 2,
+          found: "Invoice list waits for Copy changes.",
+          change: "Start Invoice list first.",
+          saves: { minutes: 40, dollars: null },
+        },
+      ],
+    };
+    return withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: reply }),
+        cwdMustNotBe: process.cwd(),
+        stdinMustContain: "Invoice list, after Copy changes",
+        argsMustContain: "--setting-sources  --disable-slash-commands",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const check = yield* textGeneration.checkPlan!({
+            cwd: process.cwd(),
+            plan: "Invoice list, after Copy changes",
+            estimate: { v: 1, type: "plan-estimate" },
+            otherWork: "",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+          expect(check).toEqual(reply);
+        }),
+    );
+  });
+
   // A rejection of this request's images says nothing about the model.
   it.effect("still generates text when images are rejected", () =>
     Effect.gen(function* () {
