@@ -283,6 +283,16 @@ const expectCoordinatorError = (
 
 const decodeHold = Schema.decodeUnknownSync(SetHoldParameters);
 
+const asked = (key: string, run: string): OrchestrationV2OpenQuestion => ({
+  key,
+  text: `Question ${key}?`,
+  summary: `Question ${key}?`,
+  kind: "just-confirm",
+  firstAskedAt: DateTime.makeUnsafe(BEFORE_STATUS),
+  runId: RunId.make(run),
+});
+const openQuestions = [asked("older", "run:1"), asked("one", "run:2"), asked("two", "run:2")];
+
 describe("sendCoordinatorMessage", () => {
   describe("directive", () => {
     it.effect("steers the running turn with the directive prefix", () =>
@@ -573,16 +583,6 @@ describe("sendCoordinatorMessage", () => {
   });
 
   describe("the questions a message settles", () => {
-    const asked = (key: string, run: string): OrchestrationV2OpenQuestion => ({
-      key,
-      text: `Question ${key}?`,
-      summary: `Question ${key}?`,
-      kind: "just-confirm",
-      firstAskedAt: DateTime.makeUnsafe(BEFORE_STATUS),
-      runId: RunId.make(run),
-    });
-    const openQuestions = [asked("older", "run:1"), asked("one", "run:2"), asked("two", "run:2")];
-
     it.effect("an answer settles what the last asking run asked, and nothing older", () =>
       Effect.gen(function* () {
         const test = harness({ openQuestions });
@@ -720,48 +720,24 @@ describe("sendCoordinatorMessage", () => {
       }),
     );
 
-    it.effect("refuses once the person messaged the thread after the report", () =>
+    it.effect("sends after the person wrote, and leaves the open questions to them", () =>
       Effect.gen(function* () {
-        const test = harness({
-          messages: [message("user", BEFORE_STATUS), message("user", AFTER_STATUS)],
-        });
-        const error = yield* test.refusal({ threadId: target, kind: "answer", text: "Use v2." });
-        expectCoordinatorError(
-          error,
-          "call_transition_refused",
-          `already-answered by person at ${AFTER_STATUS}`,
-        );
-        expect(test.sends).toEqual([]);
-      }),
-    );
-
-    it.effect("a person message at the report's own time is not an answer to it", () =>
-      Effect.gen(function* () {
-        const test = harness({ messages: [message("user", STATUS_AT)] });
+        const test = harness({ messages: [message("user", AFTER_STATUS)], openQuestions });
         const result = yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
         expect(result.delivery).toBe("started");
         expect(test.sends).toHaveLength(1);
+        expect(test.dispatched).toEqual([]);
       }),
     );
 
-    it.effect("an agent's later message does not count as the person's answer", () =>
+    it.effect.each([
+      ["a person message at the report's own time", message("user", STATUS_AT)],
+      ["an agent's later message", message("agent", AFTER_STATUS)],
+    ] as const)("still settles the questions after %s", ([_, earlier]) =>
       Effect.gen(function* () {
-        const test = harness({ messages: [message("agent", AFTER_STATUS)] });
-        const result = yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
-        expect(result.delivery).toBe("started");
-        expect(test.sends).toHaveLength(1);
-      }),
-    );
-
-    it.effect("a thread that needs nothing gets a plain answer even after a person message", () =>
-      Effect.gen(function* () {
-        const test = harness({
-          records: [record({ needs: "nothing" })],
-          messages: [message("user", AFTER_STATUS)],
-        });
-        const result = yield* test.run({ threadId: target, kind: "answer", text: "FYI." });
-        expect(result.delivery).toBe("started");
-        expect(test.sends[0]?.message).toBe("Coordinator answer:\nFYI.");
+        const test = harness({ messages: [earlier], openQuestions });
+        yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
+        expect(test.dispatched).toHaveLength(1);
       }),
     );
 

@@ -2553,6 +2553,11 @@ describe("approved parts nobody started", () => {
       const { rules } = yield* begin;
       yield* ticks(1);
       assert.deepStrictEqual(yield* summaries(rules), []);
+      const listed = yield* rules.unstartedParts;
+      assert.deepStrictEqual(
+        listed.map(({ initiative, part }) => [initiative, part]),
+        [["refresh", "icons"]],
+      );
       yield* ticks(2);
       assert.lengthOf(yield* summaries(rules), 1);
     }).pipe(Effect.provide(testLayer)),
