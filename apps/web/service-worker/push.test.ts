@@ -26,11 +26,11 @@ function setup(windows: readonly unknown[] = []) {
     (path) => path === "/api" || path.startsWith("/api/"),
   );
 
-  async function dispatch(type: string, fields: Record<string, unknown>) {
+  function dispatch(type: string, fields: Record<string, unknown>) {
     const waitUntil = vi.fn<(work: Promise<unknown>) => void>();
     worker.dispatchEvent(Object.assign(new Event(type), fields, { waitUntil }));
     expect(waitUntil).toHaveBeenCalledTimes(1);
-    await waitUntil.mock.calls[0]?.[0];
+    return waitUntil.mock.calls[0]![0];
   }
 
   return {
@@ -60,6 +60,20 @@ describe("Chief push worker", () => {
     ]);
   });
 
+  it("keeps the push event alive until the notification is shown", async () => {
+    const worker = setup();
+    let show!: () => void;
+    const delivery = new Promise<void>((resolve) => {
+      show = resolve;
+    });
+    worker.showNotification.mockReturnValueOnce(delivery);
+
+    const work = worker.push(() => payload);
+    expect(await Promise.race([work, Promise.resolve("pending")])).toBe("pending");
+    show();
+    await expect(work).resolves.toBeUndefined();
+  });
+
   it.each([
     { name: "absent data", json: undefined },
     {
@@ -73,6 +87,18 @@ describe("Chief push worker", () => {
     const worker = setup();
     await worker.push(json);
     expect(worker.showNotification).toHaveBeenCalledExactlyOnceWith("Chief", {
+      data: { path: "/" },
+    });
+    await worker.click(worker.showNotification.mock.calls[0]?.[1].data);
+    expect(worker.openWindow).toHaveBeenCalledExactlyOnceWith("/");
+  });
+
+  it("shows Chief and opens home when the title is whitespace", async () => {
+    const worker = setup();
+    await worker.push(() => ({ ...payload, title: "   " }));
+    expect(worker.showNotification).toHaveBeenCalledExactlyOnceWith("Chief", {
+      tag: "card-1",
+      body: "Two choices",
       data: { path: "/" },
     });
     await worker.click(worker.showNotification.mock.calls[0]?.[1].data);

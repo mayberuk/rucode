@@ -145,6 +145,50 @@ it("ignores unknown fields and drops only the malformed estimate fields", () => 
   });
 });
 
+it("keeps all three comparisons when other forecast fields are malformed", () => {
+  const similar = [
+    estimate.similar[0]!,
+    { ...estimate.similar[0]!, slug: "sign-in" },
+    { ...estimate.similar[0]!, slug: "accounts" },
+  ];
+  expect(
+    decode({
+      ...estimate,
+      planDigest: "",
+      scope: 2,
+      likelyMinutes: -1,
+      highMinutes: "520",
+      finish: false,
+      parts: {},
+      needs: {},
+      similar,
+      check: "c1",
+    }),
+  ).toStrictEqual({
+    ...descriptor,
+    lowMinutes: estimate.lowMinutes,
+    dollars: estimate.dollars,
+    similar,
+  });
+});
+
+it("keeps a decision when its optional choice or wait details are malformed", () => {
+  const need = {
+    key: "cadence",
+    part: "billing",
+    kind: "decide",
+    text: "Billing cadence",
+    why: "Checkout",
+    atMinute: 0,
+  };
+  expect(
+    decode({
+      ...descriptor,
+      needs: [{ ...need, waits: 1, options: [{ key: "1", label: false }], suggested: 1 }],
+    }),
+  ).toStrictEqual({ ...descriptor, needs: [need] });
+});
+
 it("keeps a need when its optional preview link is malformed", () => {
   const need = {
     key: "sign-in",
@@ -179,9 +223,11 @@ it("keeps a task without the choice fields reserved for decisions", () => {
 
 it.each([
   [{ type: "plan-estimate" }, /"v"/],
+  [{ ...descriptor, v: null }, /"v"/],
   [{ ...descriptor, v: "1" }, /"v"/],
   [{ ...descriptor, v: 2 }, /"v"/],
   [{ v: 1 }, /"type"/],
+  [{ ...descriptor, type: null }, /"type"/],
   [{ ...descriptor, type: "estimate" }, /"type"/],
 ] as const)("refuses the wrong estimate descriptor %j", (value, issue) => {
   expect(() => decode(value)).toThrow(issue);

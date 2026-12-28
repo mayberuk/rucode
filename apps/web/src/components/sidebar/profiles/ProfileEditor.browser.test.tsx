@@ -420,10 +420,15 @@ describe("ProfileEditor", () => {
       colors: { canvas: "#22171e", accent: "#a54273" },
     } as const;
     await using _screen = await openEditor("personal", {
-      environmentThemes: [published, { ...published, id: "hearth", name: "Published Hearth" }],
+      environmentThemes: [
+        published,
+        { ...published, id: "foundry", name: "Foundry" },
+        { ...published, id: "hearth", name: "Published Hearth" },
+      ],
     });
     await act(() => {
       installCustomTheme({ ...BUILT_IN_THEMES[0]!, id: "hearth", label: "My Hearth" });
+      installCustomTheme({ ...BUILT_IN_THEMES[0]!, id: "grove-night", label: "My Grove Night" });
     });
     await userEvent.click(select("Theme"));
     await vi.waitFor(() =>
@@ -432,7 +437,17 @@ describe("ProfileEditor", () => {
           .getByRole("option")
           .elements()
           .map((option) => option.textContent),
-      ).toEqual(["T3 Chat", "Iris", "Ocean", "Grove", "Ember", "My Hearth", "Workshop"]),
+      ).toEqual([
+        "T3 Chat",
+        "Iris",
+        "Ocean",
+        "Grove",
+        "Ember",
+        "My Hearth",
+        "My Grove Night",
+        "Workshop",
+        "Foundry",
+      ]),
     );
     await userEvent.click(page.getByRole("option", { name: "Workshop", exact: true }));
     await expect.element(select("Theme")).toHaveTextContent("Workshop");
@@ -452,6 +467,27 @@ describe("ProfileEditor", () => {
       ]),
     );
     await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("hearth"));
+  });
+
+  it("shows the saved id when a server withdraws a theme while the editor is open", async () => {
+    using saves = server();
+    const profile = { ...PERSONAL, theme: "workshop" };
+    const profiles = [profile, WORK];
+    await using _screen = await openEditor("personal", {
+      profiles,
+      environmentThemes: [
+        {
+          id: "workshop",
+          name: "Workshop",
+          appearance: "dark",
+          colors: { canvas: "#22171e", accent: "#a54273" },
+        },
+      ],
+    });
+    await expect.element(select("Theme")).toHaveTextContent("Workshop");
+    await act(() => appAtomRegistry.set(configs.get(HOME)!, configOf(MACHINES[0], profiles)));
+    await expect.element(select("Theme")).toHaveTextContent("workshop Not found");
+    expect(saves.requests).toEqual([]);
   });
 
   it("keeps a missing saved theme selected and saves a replacement only when picked", async () => {

@@ -120,11 +120,36 @@ it.each([
     overUsd: 0,
     pastPlan: false,
   },
+  {
+    case: "missing both estimates before work starts",
+    highMinutes: null,
+    highUsd: null,
+    usedMinutes: 0,
+    spentUsd: 0,
+    finishedShare: 0,
+    workLeft: 1,
+    timeLeft: null,
+    moneyLeft: null,
+    overMinutes: 0,
+    overUsd: 0,
+    pastPlan: false,
+  },
 ])(
   "keeps missing bars and overruns independent when $case",
-  ({ case: _, highMinutes, highUsd, ...expected }) => {
-    expect(
-      budgetState({ usedMinutes: 41, highMinutes, spentUsd: 81, highUsd, finishedShare: 1 }),
-    ).toEqual({ ...expected, workLeft: 0, spendingFaster: false });
+  ({
+    case: _,
+    highMinutes,
+    highUsd,
+    usedMinutes = 41,
+    spentUsd = 81,
+    finishedShare = 1,
+    workLeft = 0,
+    ...expected
+  }) => {
+    expect(budgetState({ usedMinutes, highMinutes, spentUsd, highUsd, finishedShare })).toEqual({
+      ...expected,
+      workLeft,
+      spendingFaster: false,
+    });
   },
 );

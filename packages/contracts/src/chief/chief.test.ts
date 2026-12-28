@@ -79,6 +79,14 @@ it("assigns every Chief, coordinator switch and plan RPC its wire name and scope
   ).toStrictEqual(["chief.subscribe", "plans.subscribe"]);
 });
 
+it("decodes the coordinator switch command through its registered RPC", () => {
+  const rpc = ChiefRpcs.find((candidate) => candidate._tag === CHIEF_WS_METHODS.coordinatorSwitch)!;
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(rpc.payloadSchema));
+  expect(decode({ on: false })).toStrictEqual({ on: false });
+  expect(decode({ on: true })).toStrictEqual({ on: true });
+  expect(() => decode({ on: "false" })).toThrow(/on/);
+});
+
 it("requires a picture and trial instructions when Chief marks work ready", () => {
   const decode = Schema.decodeUnknownSync(ChiefReadyToTryParameters);
   const report = {
@@ -95,6 +103,7 @@ it("requires a picture and trial instructions when Chief marks work ready", () =
 
 it.each([
   ["question", {}],
+  ["both a date to ask again and an automatic answer", { askAgainAt: at }],
   [
     "confirm at four options",
     {
@@ -140,6 +149,17 @@ const incompleteCards = [
   { missing: "a blank reason", fields: { why: " " }, issue: /why/ },
   { missing: "an absent reason", fields: { why: undefined }, issue: /why/ },
   { missing: "a second option", fields: { options: [keep] }, issue: /options/ },
+  { missing: "all options", fields: { options: [] }, issue: /options/ },
+  {
+    missing: "the otherwise field with no ask-again date",
+    fields: { otherwise: undefined, askAgainAt: null },
+    issue: /otherwise/,
+  },
+  {
+    missing: "the ask-again field with no automatic answer",
+    fields: { otherwise: null, askAgainAt: undefined },
+    issue: /askAgainAt/,
+  },
   {
     missing: "both follow-ups",
     fields: { otherwise: null, askAgainAt: null },
@@ -158,13 +178,27 @@ it.each(
   expect(() => decodeCard({ ...question, kind, ...fields })).toThrow(issue);
 });
 
-it.each([
-  ["automatic answer", { always: null }, /otherwise/],
-  ["standing offer", { otherwise: null }, /always/],
-] as const)("refuses an irreversible card with a %s", (_name, fields, issue) => {
-  expect(() => decodeCard({ ...question, irreversible: true, askAgainAt: at, ...fields })).toThrow(
-    issue,
-  );
+const forbiddenOffers = [
+  { offer: "automatic answer", fields: { always: null }, issue: /otherwise/ },
+  { offer: "standing offer", fields: { otherwise: null }, issue: /always/ },
+  { offer: "both offers", fields: {}, issue: /otherwise[\s\S]*always/ },
+];
+
+it.each(
+  (["question", "confirm", "message"] as const).flatMap((kind) =>
+    forbiddenOffers.map((offer) => ({ kind, ...offer })),
+  ),
+)("refuses an irreversible $kind with $offer", ({ kind, fields, issue }) => {
+  expect(() =>
+    decodeCard({
+      ...question,
+      kind,
+      options: kind === "message" ? [] : question.options,
+      irreversible: true,
+      askAgainAt: at,
+      ...fields,
+    }),
+  ).toThrow(issue);
 });
 
 it.each([
@@ -172,6 +206,7 @@ it.each([
   [{ kind: "message", options: [keep] }, /options/],
   [{ options: [keep, { ...raise, label: "l".repeat(41) }] }, /label/],
   [{ short: "s".repeat(61) }, /short/],
+  [{ refs: Array.from({ length: 21 }, () => question.refs[0]!) }, /refs/],
 ] as const)("refuses a card outside its wire bounds %j", (fields, issue) => {
   expect(() => decodeCard({ ...question, ...fields })).toThrow(issue);
 });
