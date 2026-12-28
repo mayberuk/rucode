@@ -9,7 +9,12 @@ import {
   environmentConnectionAtom,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  CoordinatorThreadRecord,
+  EnvironmentId,
+  RemoteThread,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -37,6 +42,7 @@ import { useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { Popover } from "../ui/popover";
 import { Sheet, SheetPopup, SheetTitle } from "../ui/sheet";
 import { ChiefPanel } from "./ChiefPanel";
+import { howToTry, plainWorkName, workPlace } from "./chiefPanel.logic";
 import { timeOrDay } from "./usageLimits.logic";
 import { useChiefWork } from "./useChiefWork";
 
@@ -86,29 +92,43 @@ function ChiefStatus({
   const undo = useAtomCommand(undoChiefAction, { reportFailure: false });
 
   const records = new Map<string, CoordinatorThreadRecord>();
-  const remoteStages = new Map<string, keyof typeof STAGE_LABELS>();
+  const remotes = new Map<string, RemoteThread>();
   for (const workspace of workspaces) {
     for (const record of workspace.snapshot?.threads ?? []) {
       const key = scopedThreadKey(scopeThreadRef(workspace.environmentId, record.threadId));
       if (!records.has(key)) records.set(key, record);
     }
     for (const thread of workspace.snapshot?.remoteThreads ?? []) {
-      if (thread.stage === null) continue;
-      remoteStages.set(
-        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.threadId)),
-        thread.stage,
-      );
+      remotes.set(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.threadId)), thread);
     }
   }
-  const nowLine = (key: string) => {
-    const record = records.get(key);
-    const stage = record?.stage.value;
-    const remote = remoteStages.get(key);
-    const said = record?.status.value?.update ?? stage?.step;
-    if (said != null) return said;
-    if (record && stage) return m(runStageLabel(record, stage.stage));
-    return remote ? m(STAGE_LABELS[remote]) : gt`Running`;
-  };
+  const readyKeys = new Set(
+    ready.map((item) => scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId))),
+  );
+  const listed = work.underWay
+    .flatMap(({ items }) => items)
+    .flatMap(({ key }) => {
+      const record = records.get(key);
+      const remote = remotes.get(key);
+      if (readyKeys.has(key) || (record === undefined && remote === undefined)) return [];
+      const stage = record ? (record.stage.value?.stage ?? null) : (remote?.stage ?? null);
+      const place = workPlace(
+        {
+          ...(record ? { health: record.health } : {}),
+          stage,
+          heardAt: record
+            ? (record.lastHeardAt ?? record.link.createdAt)
+            : (remote?.reportedAt ?? now),
+        },
+        Date.parse(now),
+      );
+      if (place === null) return [];
+      const label =
+        stage === null
+          ? gt`Running`
+          : m(record ? runStageLabel(record, stage) : STAGE_LABELS[stage]);
+      return [{ key, title: plainWorkName((record ?? remote)?.title ?? ""), state: label, place }];
+    });
 
   const openThread = (key: string) => {
     const threadRef = parseScopedThreadKey(key);
@@ -137,22 +157,14 @@ function ChiefStatus({
 
   return (
     <ChiefPanel
-      ready={ready.map((item) => ({
-        key: scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId)),
-        title: item.what ?? item.threadTitle,
-      }))}
-      underWay={
-        workLoading
-          ? null
-          : work.underWay.flatMap(({ items }) =>
-              items.map((item) => ({
-                key: item.key,
-                title: item.name,
-                now: nowLine(item.key),
-                stuck: item.troubled,
-              })),
-            )
-      }
+      ready={ready.flatMap((item) => {
+        const how = howToTry(item.how);
+        if (how === null) return [];
+        const key = scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId));
+        return [{ key, title: plainWorkName(item.what ?? item.threadTitle), how }];
+      })}
+      underWay={workLoading ? null : listed.filter(({ place }) => place === "moving")}
+      notMoving={workLoading ? null : listed.filter(({ place }) => place === "still")}
       comingUp={
         snapshot === null
           ? null

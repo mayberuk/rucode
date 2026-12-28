@@ -9,12 +9,15 @@ import { useGT } from "gt-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useChatCanvas } from "~/components/chat/ChatCanvasContext";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
 import { useQuestionInbox } from "~/components/needsYou/useQuestionInbox";
 import { sidebarProfilesAtom } from "~/components/sidebar/profiles/useSidebarProfiles";
 import { toastManager } from "~/components/ui/toast";
 import { composerDraftHasNonPromptContent, useComposerThreadDraft } from "~/composerDraftStore";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { shownQuestion } from "./chiefConversation.logic";
@@ -46,6 +49,18 @@ export function ChiefComposerShelf({
   const typed = typingElsewhere || composerDraftHasNonPromptContent(draft) ? "" : draft.prompt;
   const [listOpen, setListOpen] = useState(false);
   const [notQuite, setNotQuite] = useState<ReadonlySet<string>>(() => new Set());
+
+  const phone = useMediaQuery("max-sm");
+  const panelKind = useChatCanvas()?.detailsCardPlacement != null ? "inline" : "popover";
+  const panelOpen = useRightPanelStore(
+    (state) =>
+      chief.snapshot?.chiefThreadId != null &&
+      selectThreadPanelOpen(
+        state.threadPanelVisibilityByThreadKey,
+        scopeThreadRef(chief.environmentId, chief.snapshot.chiefThreadId),
+        panelKind,
+      ),
+  );
 
   const cards = chief.snapshot?.cards ?? [];
   const { current, later } = openQuestions(cards, now);
@@ -131,7 +146,8 @@ export function ChiefComposerShelf({
       item.agedOutAt === null &&
       !notQuite.has(readyKey(item)),
   );
-  if (!work) return null;
+  // The open panel already lists it beside the chat; on a phone the panel covers the chat instead.
+  if (!work || (panelOpen && !phone)) return null;
   return (
     <Shelf>
       <ReadyWork
