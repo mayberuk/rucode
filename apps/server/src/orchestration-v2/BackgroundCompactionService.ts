@@ -367,14 +367,15 @@ export const make = Effect.gen(function* () {
     // Native compaction invalidates the copy. Late usage from that turn can still
     // exceed the trigger, but preparing again would pay for a second summary.
     const compacted = new Set<ProviderTurnId>();
-    // Where to ask for the compaction point when token usage leaves it out.
+    // Where to ask for the timing, and for the compaction point when token usage leaves it out.
     const sessions = new Map<
       ProviderThreadId,
       { readonly providerSessionId: ProviderSessionId; readonly nativeThreadId: string }
     >();
-    const sessionThreshold = Effect.fnUntraced(function* (
+    const sessionCompaction = Effect.fnUntraced(function* (
       threadId: ThreadId,
       providerThreadId: ProviderThreadId,
+      needsThreshold: boolean,
     ) {
       let target = sessions.get(providerThreadId);
       if (target === undefined) {
@@ -396,7 +397,12 @@ export const make = Effect.gen(function* () {
         unsupported.set(providerThreadId, target.providerSessionId);
         return undefined;
       }
-      return yield* session.value.compactionThreshold?.(target.nativeThreadId) ?? Effect.undefined;
+      return {
+        timing: session.value.backgroundCompactionTiming,
+        threshold: needsThreshold
+          ? yield* session.value.compactionThreshold?.(target.nativeThreadId) ?? Effect.undefined
+          : undefined,
+      };
     });
     const drop = Effect.fnUntraced(function* (
       predicate: (source: BackgroundCompactionSource | BackgroundCompactionStart) => boolean,
@@ -494,16 +500,12 @@ export const make = Effect.gen(function* () {
           last.inputTokens === inputTokens)
       )
         return;
-      if (
-        !shouldPrepareBackgroundCompaction(
-          usage,
-          usage.autoCompactThreshold === undefined
-            ? yield* sessionThreshold(event.threadId, event.payload.providerThreadId).pipe(
-                Effect.orElseSucceed(() => undefined),
-              )
-            : undefined,
-        )
-      )
+      const session = yield* sessionCompaction(
+        event.threadId,
+        event.payload.providerThreadId,
+        usage.autoCompactThreshold === undefined,
+      ).pipe(Effect.orElseSucceed(() => undefined));
+      if (!shouldPrepareBackgroundCompaction(usage, session?.threshold, undefined, session?.timing))
         return;
       const start = {
         appThreadId: event.threadId,
