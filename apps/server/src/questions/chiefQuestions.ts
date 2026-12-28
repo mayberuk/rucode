@@ -168,6 +168,7 @@ export const make = Effect.gen(function* () {
       });
     },
     Effect.mapError((error) => (error._tag === "ChiefError" ? error : failed())),
+    Effect.asVoid,
   );
   const send = Effect.fn("ChiefQuestions.send")(function* (to: EnvironmentId, question: Question) {
     if (to === here) return yield* receiveQuestion(question);

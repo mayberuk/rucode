@@ -1057,6 +1057,15 @@ describe("ready to try", () => {
     await expect.element(button("It works")).toBeVisible();
   });
 
+  it("leads to it when only older finished work is left, with and without a question", async () => {
+    await using app = await openPage(inbox({ questions: [question("q1")], olderTotal: 1 }));
+    const link = page.getByRole("link", { name: "See what is ready to try" });
+    await expect.element(link).toBeVisible();
+    await app.push(inbox({ olderTotal: 1 }));
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
+    await expect.element(link).toBeVisible();
+  });
+
   it("goes to the questions from the sidebar menu of a phone, and uncovers them", async () => {
     await using _app = await openReady(inbox({ questions: [question("q1")] }), { width: 390 });
     await userEvent.click(page.getByRole("button", { name: /sidebar/i }).first());

@@ -569,7 +569,7 @@ function QuestionsView() {
         </Button>
       </ChiefQuestionsWaiting>
       <MissingQuestions view={view} />
-      {!nothingWaiting && view.readyCount > 0 ? (
+      {!nothingWaiting && view.readyCount + view.olderTotal > 0 ? (
         <div className="pt-3">
           <Button size="xs" variant="outline" render={<Link to="/needs-you" hash={READY_HASH} />}>
             {gt`See what is ready to try`}
@@ -625,7 +625,7 @@ function QuestionsView() {
           title={gt`Nothing needs you right now`}
           description={gt`Questions from your agents show up here once you can answer them.`}
         >
-          {view.readyCount > 0 ? (
+          {view.readyCount + view.olderTotal > 0 ? (
             <Button variant="outline" render={<Link to="/needs-you" hash={READY_HASH} />}>
               {gt`See what is ready to try`}
             </Button>
