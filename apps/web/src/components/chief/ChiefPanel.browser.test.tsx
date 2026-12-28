@@ -24,7 +24,6 @@ type Props = ComponentProps<typeof ChiefPanel>;
 
 const empty: Props = {
   ready: [],
-  notMoving: [],
   underWay: [],
   comingUp: [],
   done: [],
@@ -43,7 +42,6 @@ describe("ChiefPanel", () => {
       <ChiefPanel
         {...empty}
         ready={null}
-        notMoving={null}
         underWay={null}
         comingUp={null}
         done={null}

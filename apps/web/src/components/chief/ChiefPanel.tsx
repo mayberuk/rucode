@@ -80,7 +80,6 @@ function Row({
 
 export function ChiefPanel({
   ready,
-  notMoving,
   underWay,
   comingUp,
   done,
@@ -92,7 +91,6 @@ export function ChiefPanel({
 }: {
   /** Every list is null until the first snapshot arrives or fails. */
   ready: ReadonlyArray<ChiefPanelItem> | null;
-  notMoving: ReadonlyArray<ChiefPanelItem & { readonly why: string }> | null;
   underWay: ReadonlyArray<
     ChiefPanelItem & { readonly now: string; readonly stuck?: boolean }
   > | null;
@@ -142,7 +140,7 @@ export function ChiefPanel({
     stale && asOf !== undefined ? (
       <span className="text-2xs text-muted-foreground tabular-nums">{gt`at ${{ time: asOf }}`}</span>
     ) : null;
-  const loading = [ready, notMoving, underWay, comingUp, done].every((list) => list === null);
+  const loading = [ready, underWay, comingUp, done].every((list) => list === null);
   const doneNewest = (done ?? []).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const moving = (underWay ?? []).toSorted((a, b) => Number(!!b.stuck) - Number(!!a.stuck));
 
@@ -166,21 +164,6 @@ export function ChiefPanel({
                 label={gt`Open ${{ title: item.title }}`}
                 trailing={<span className="text-xs text-muted-foreground">{gt`Open`}</span>}
                 onPress={() => onStart(item.key)}
-              />
-            ))}
-          </div>
-        </ThreadDetailsSection>
-      ) : null}
-      {notMoving?.length ? (
-        <ThreadDetailsSection headingId="chief-not-moving" title={gt`Not moving`} actions={readAt}>
-          <div className="flex flex-col">
-            {notMoving.map((item) => (
-              <Row
-                key={item.key}
-                icon={item.icon}
-                title={item.title}
-                detail={item.why}
-                onPress={() => onOpenWork(item.key)}
               />
             ))}
           </div>
