@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   type Fact,
@@ -1961,24 +1962,93 @@ it.effect.each(["worker", "spend only"] as const)("ignores %s for coordinator ro
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("reports failed and cancelled coordinator runs without a provider turn", () =>
+it.effect("reports the end of every coordinator run and the start of a fresh one", () =>
   Effect.gen(function* () {
     const { changes } = yield* started;
     const failed = run(coordinator, "run:failed", 1, "failed");
     const cancelled = { ...run(coordinator, "run:cancelled", 2, "cancelled"), startedAt: null };
+    const completed = run(coordinator, "run:completed", 3, "completed");
+    const fresh = { ...run(coordinator, "run:fresh", 4, "queued"), freshContext: true as const };
     yield* write(
       runEvent("run.updated", failed),
       runEvent("run.updated", cancelled),
+      runEvent("run.updated", completed),
+      runEvent("run.created", run(coordinator, "run:plain", 5, "running")),
+      runEvent("run.created", fresh),
+      runEvent("run.updated", { ...fresh, status: "starting" }),
       userMessage(worker, "done", START),
     );
-    for (const { id } of [failed, cancelled]) {
+    for (const [kind, { id }] of [
+      ["coordinator-run-stopped", failed],
+      ["coordinator-run-stopped", cancelled],
+      ["coordinator-run-ended", completed],
+      ["coordinator-run-fresh", fresh],
+    ] as const) {
       assert.deepStrictEqual(yield* Queue.take(changes), {
-        kind: "coordinator-run-stopped",
+        kind,
         threadId: coordinator,
         runId: id,
       });
     }
     assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("a scheduled fresh run is neither a fresh start nor a usage reading", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const scheduled = {
+      ...run(coordinator, "run:scheduled", 1, "running"),
+      freshContext: true as const,
+    };
+    const base = spendTurn("scheduled");
+    const usage = { usedTokens: 250000, updatedAt: START };
+    yield* write(
+      runEvent("run.created", scheduled),
+      {
+        type: "turn-item.updated",
+        id: EventId.make("event:scheduled-prompt"),
+        threadId: coordinator,
+        runId: scheduled.id,
+        occurredAt: at(START),
+        payload: {
+          type: "user_message",
+          id: TurnItemId.make("item:scheduled-prompt"),
+          createdBy: "agent",
+          creationSource: "server",
+          scheduledTaskId: ScheduledTaskId.make("task:daily"),
+          threadId: coordinator,
+          runId: scheduled.id,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: at(START),
+          messageId: scheduled.userMessageId,
+          inputIntent: "turn_start",
+          text: "Daily check",
+          attachments: [],
+        },
+      },
+      {
+        ...base,
+        threadId: coordinator,
+        runId: scheduled.id,
+        payload: { ...base.payload, tokenUsage: usage },
+      },
+      runEvent("run.updated", { ...scheduled, status: "completed", completedAt: at(START) }),
+    );
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-run-ended",
+      threadId: coordinator,
+      runId: scheduled.id,
+    });
   }).pipe(Effect.provide(testLayer)),
 );
 
