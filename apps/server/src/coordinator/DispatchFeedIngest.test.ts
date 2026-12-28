@@ -361,7 +361,11 @@ it.effect("finds a wave relaunch or heartbeat after failure across refresh and r
       );
       yield* h.refreshAt(15);
       const lookup = (source: DispatchFeedIngest["Service"], until = 610) =>
-        source.latestLaunchAfter(DIR, "core", 1, stamp(10), stamp(until));
+        source.latestLaunchAfter(
+          { dir: DIR, initiative: null, part: "core", wave: 1 },
+          stamp(10),
+          stamp(until),
+        );
       assert.isNull(yield* lookup(h.service));
       yield* h.append(heartbeat(20), opened(30, { pid: 23 }), opened(620, { pid: 24 }));
       yield* h.refreshAt(620);
@@ -374,6 +378,29 @@ it.effect("finds a wave relaunch or heartbeat after failure across refresh and r
       yield* restarted.refresh;
       assert.deepEqual(yield* lookup(restarted, 25), { kind: "heartbeat", at: stamp(20) });
       assert.deepEqual(yield* lookup(restarted), { kind: "launch", at: stamp(30) });
+    }),
+  ),
+);
+
+it.effect("counts a relaunch of the same initiative from another folder, but no heartbeat", () =>
+  withHarness((h) =>
+    Effect.gen(function* () {
+      const elsewhere = (pid: number, extra: object) => ({ pid, dir: "/work/again", ...extra });
+      yield* h.append(
+        opened(0, { initiative: "init" }),
+        settledRun(10, "failed"),
+        opened(12, elsewhere(22, { initiative: "another" })),
+        opened(13, elsewhere(23, { run: "r-bare" })),
+      );
+      yield* h.refreshAt(15);
+      const lookup = (initiative: string | null) =>
+        h.service.latestLaunchAfter({ dir: DIR, initiative, part: "core", wave: 1 }, stamp(10));
+      assert.isNull(yield* lookup("init"));
+      assert.isNull(yield* lookup(null));
+      yield* h.append(opened(30, elsewhere(24, { run: "r-again", initiative: "init" })));
+      yield* h.refreshAt(31);
+      assert.deepEqual(yield* lookup("init"), { kind: "launch", at: stamp(30) });
+      assert.isNull(yield* lookup(null));
     }),
   ),
 );

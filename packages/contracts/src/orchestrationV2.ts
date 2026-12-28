@@ -213,6 +213,12 @@ export const OrchestrationV2ThreadReference = Schema.Struct({
 });
 export type OrchestrationV2ThreadReference = typeof OrchestrationV2ThreadReference.Type;
 
+/** `coordinates` says the launching thread is a linked environment's coordinator. */
+export const OrchestrationV2LaunchedFrom = Schema.Struct({
+  ...OrchestrationV2ThreadReference.fields,
+  coordinates: Schema.optional(Schema.Boolean),
+});
+
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
  * the run lives, which is another environment for a step that runs through a link.
@@ -701,7 +707,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   handedOffTo: Schema.optional(OrchestrationV2HandoffLink),
   handoffLeftOut: Schema.optional(OrchestrationV2ThreadLeftOut),
   /** The thread whose agent launched this one as a thread of its own. Not on shells. */
-  launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
+  launchedFrom: Schema.optional(OrchestrationV2LaunchedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   /** Local branches from a previous move. The original child threads stay on the source. */
@@ -3989,7 +3995,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Only the server sets this, for a fresh thread started from another thread's handoff file. */
     handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
     /** Only the server sets this, for a thread another thread's agent launched. */
-    launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
+    launchedFrom: Schema.optional(OrchestrationV2LaunchedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     importedNativeThread: Schema.optional(

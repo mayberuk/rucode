@@ -275,7 +275,7 @@ const doubles = Layer.unwrap(
           lastHeardAt: at(0),
           budgetSeconds: 60,
         })),
-        latestLaunchAfter: (dir, part, wave, after, until) =>
+        latestLaunchAfter: ({ dir, part, wave }, after, until) =>
           Effect.map(Ref.get(rig.recovery), (recovery) => {
             if (recovery === "unknown") return undefined;
             if (after < at(-86400)) return null;

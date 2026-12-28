@@ -1091,6 +1091,23 @@ describe("CoordinatorRegistry links", () => {
       assert.strictEqual(runs(launched, "agent", coordinator), true);
       assert.strictEqual(runs(launched, "agent", worker), false);
       assert.strictEqual(runs(launched, "user"), false);
+      const remote = (id: ThreadId, createdBy: "user" | "agent", coordinates?: boolean) =>
+        slot.current?.({
+          id,
+          createdBy,
+          launchedFrom: {
+            threadId: ThreadId.make("thread:remote-coordinator"),
+            environmentId: EnvironmentId.make("environment:origin"),
+            ...(coordinates === undefined ? {} : { coordinates }),
+          },
+        });
+      assert.strictEqual(remote(launched, "agent", true), true);
+      assert.strictEqual(remote(launched, "agent"), false);
+      assert.strictEqual(remote(launched, "user", true), false);
+      assert.strictEqual(remote(worker, "agent", true), false);
+      yield* registry.setCoordinatorThread(null);
+      assert.strictEqual(remote(launched, "agent", true), true);
+      yield* registry.setCoordinatorThread(coordinator);
       // The person's mark in `setup` leaves the thread theirs.
       assert.strictEqual(runs(worker, "agent", coordinator), false);
       yield* registry.oversee({
