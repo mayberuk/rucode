@@ -960,6 +960,8 @@ export interface ProviderAdapterSessionRuntime {
     readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
     /** The native session is the only copy of the thread's imported history: fail when it is gone. */
     readonly importedNativeSession?: boolean;
+    /** When the thread's account last ran this native session. Absent when another account ran it last. */
+    readonly sameAccountRanAt?: DateTime.Utc;
     /** The run this load is for, when it continues a run a server restart cut off. */
     readonly restartContinuationRunId?: RunId;
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;

@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as Settings from "../../serverSettings.ts";
+import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
 import * as AccountRegistryStore from "../AccountRegistryStore.ts";
 import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
@@ -228,6 +229,7 @@ const setup = Effect.fn("test.setup")(function* (options: { readonly secondHome:
                 },
               }),
             ),
+            UsageLedgerStore.layer.pipe(Layer.provide(configLayer)),
             // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real registry reads the signed-in accounts on this machine.
             Layer.mock(AccountRegistry.AccountRegistry)({
               subscribe: () =>
