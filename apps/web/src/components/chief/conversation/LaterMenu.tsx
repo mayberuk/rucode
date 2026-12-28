@@ -20,15 +20,12 @@ function dayAfter(date: Date): Date {
 export function LaterMenu({
   onLater,
   timestampFormat,
-  onFocusMessageBox,
 }: {
   onLater: (until: string) => void;
   timestampFormat: TimestampFormat;
-  onFocusMessageBox?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const trigger = useRef<HTMLButtonElement>(null);
-  const chosen = useRef(false);
   const toCalendar = useRef(false);
   const [openedAt, setOpenedAt] = useState(() => new Date());
   const [picking, setPicking] = useState(false);
@@ -38,22 +35,12 @@ export function LaterMenu({
     evening: gt`This evening`,
     tomorrow: gt`Tomorrow`,
   };
-  const choose = (until: string) => {
-    chosen.current = true;
-    onLater(until);
-  };
-  const focusMessageBoxIfChosen = (): boolean => {
-    if (!chosen.current || !onFocusMessageBox) return false;
-    onFocusMessageBox();
-    return true;
-  };
 
   return (
     <>
       <Menu
         onOpenChange={(open) => {
           if (!open) return;
-          chosen.current = false;
           toCalendar.current = false;
           setOpenedAt(new Date());
         }}
@@ -62,16 +49,13 @@ export function LaterMenu({
           {gt({ context: "put a question off" })`Later`}
           <ChevronDownIcon />
         </MenuTrigger>
-        <MenuPopup
-          align="end"
-          finalFocus={() => !toCalendar.current && !focusMessageBoxIfChosen()}
-        >
+        <MenuPopup align="end" finalFocus={() => !toCalendar.current}>
           {laterChoices(openedAt, new Intl.DateTimeFormat().resolvedOptions().timeZone).map(
             (choice) => (
               <MenuItem
                 key={choice.id}
                 className="pointer-coarse:min-h-11"
-                onClick={() => choose(choice.at)}
+                onClick={() => onLater(choice.at)}
               >
                 {labels[choice.id]}
                 <span className="ms-auto ps-6 text-muted-foreground text-xs tabular-nums">
@@ -96,7 +80,7 @@ export function LaterMenu({
           anchor={trigger}
           align="end"
           aria-label={gt`Pick a date`}
-          finalFocus={() => (focusMessageBoxIfChosen() ? false : trigger.current)}
+          finalFocus={trigger}
         >
           <Calendar
             className="pointer-coarse:[--cell-size:--spacing(11)]"
@@ -110,7 +94,7 @@ export function LaterMenu({
               setPicking(false);
               const at = new Date(day);
               at.setHours(MORNING_HOUR, 0, 0, 0);
-              choose(at.toISOString());
+              onLater(at.toISOString());
             }}
           />
         </PopoverPopup>
