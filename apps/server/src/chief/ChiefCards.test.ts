@@ -78,6 +78,7 @@ const fixture = Effect.gen(function* () {
   const entered = yield* Deferred.make<void>();
   const threadId = ThreadId.make("ready");
   const chief = { off: false };
+  const coordinator = { off: false };
   const state: { known: boolean; fingerprint: string; ended: "merged" | "closed" | null } = {
     known: true,
     fingerprint: "first",
@@ -107,16 +108,32 @@ const fixture = Effect.gen(function* () {
           }),
           Layer.succeed(WakeScheduler.WakeDelivery, {
             deliver: ({ text }) =>
-              Effect.sync(() => {
-                sent.push(text);
-              }),
+              coordinator.off
+                ? Effect.fail(
+                    new WakeScheduler.WakeDeliveryError({ detail: "Coordinator is off." }),
+                  )
+                : Effect.sync(() => {
+                    sent.push(text);
+                  }),
           }),
         ),
       ),
     );
   const read = (id: string) =>
     store.getRecord("chief-card", id).pipe(Effect.map((row) => Option.getOrThrow(row).body));
-  return { build, read, state, messages, sent, attempts, entered, changes, threadId, chief };
+  return {
+    build,
+    read,
+    state,
+    messages,
+    sent,
+    attempts,
+    entered,
+    changes,
+    threadId,
+    chief,
+    coordinator,
+  };
 });
 
 it.effect("takes an answer once it is saved, and tells Chief when Chief is back on", () =>
@@ -176,11 +193,10 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
-it.effect("tells Chief while the coordinator is missing and retries only the missing message", () =>
+it.effect("tells Chief while the coordinator is unreachable and retries only its message", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
-    const store = yield* CoordinatorStore.CoordinatorStore;
-    yield* store.putSetting("coordinatorThreadId", null, at);
+    f.coordinator.off = true;
     yield* Effect.gen(function* () {
       const cards = yield* Services.ChiefCards;
       const { id } = yield* cards.draft({
@@ -197,10 +213,67 @@ it.effect("tells Chief while the coordinator is missing and retries only the mis
       );
       expect(f.sent).toEqual([]);
     }).pipe(Effect.provide(f.build()));
-    yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
+    f.coordinator.off = false;
     yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
     expect(f.messages).toHaveLength(1);
     expect(f.sent).toEqual(["To Ops\nShip today"]);
+  }).pipe(Effect.provide(database)),
+);
+
+const tellsOps = {
+  ...ask,
+  options: ask.options.map((option) => ({ ...option, tells: { who: "Ops", text: "Ship today" } })),
+};
+
+it.effect(
+  "refuses a press whose message has no coordinator to go to, and sends nothing later",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting("coordinatorThreadId", null, at);
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        const draft = yield* cards.draft({
+          from: "Build",
+          workspaceId: null,
+          short: "Ship",
+          draft: { to: "Ops", text: "Ship today" },
+          refs: [],
+        });
+        const question = yield* cards.ask({ ...tellsOps, otherwise: null, askAgainAt: at });
+        for (const press of [
+          cards.sendDraft({ cardId: draft.id }),
+          cards.answer({ cardId: question.id, answer: yes }),
+        ])
+          expect(yield* Effect.flip(press)).toMatchObject({ reason: "no-coordinator" });
+        for (const { id } of [draft, question])
+          expect(yield* f.read(id)).toMatchObject({ status: "open", answer: null });
+      }).pipe(Effect.provide(f.build()));
+      yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
+      yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
+      expect(f.messages).toEqual([]);
+      expect(f.sent).toEqual([]);
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect("tells Chief that an automatic answer's message had no coordinator to go to", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* store.putSetting("coordinatorThreadId", null, at);
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id } = yield* cards.ask(tellsOps);
+      yield* TestClock.adjust("1 minute");
+      expect(yield* f.read(id)).toMatchObject({ status: "acted", answer: { by: "time" } });
+      expect(f.messages).toHaveLength(1);
+      expect(shown(f.messages[0]?.text)).toContain("The message to Ops was not sent");
+    }).pipe(Effect.provide(f.build()));
+    yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
+    yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
+    expect(f.messages).toHaveLength(1);
+    expect(f.sent).toEqual([]);
   }).pipe(Effect.provide(database)),
 );
 

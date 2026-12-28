@@ -454,15 +454,34 @@ const make = Effect.gen(function* () {
             (ref.kind === "thread" && ref.url?.startsWith("question:")),
         )
       : [];
+    const coordinatorMessage = message && !replies.length ? message : null;
+    const undeliverable =
+      coordinatorMessage !== null &&
+      (!wake ||
+        !Option.getOrNull(
+          yield* store.getSetting("coordinatorThreadId").pipe(Effect.mapError(failure)),
+        ));
+    // Nobody can press an automatic answer again, so it is kept and Chief hears what was not sent.
+    if (undeliverable && by !== "time")
+      return yield* new ChiefError({
+        reason: "no-coordinator",
+        detail: "Not sent. This computer has no coordinator to pass the message on.",
+      });
     return yield* save(
       next,
       {
         text: question(card, {
           after: card.draft
             ? `Approved by the person to send to ${card.draft.to}. Delivery is not confirmed.`
-            : `Answered by ${by} · ${namedAnswer(card, input)}`,
+            : `Answered by ${by} · ${namedAnswer(card, input)}${
+                undeliverable
+                  ? `\nThe message to ${coordinatorMessage.to} was not sent. This computer has no coordinator.`
+                  : ""
+              }`,
         }),
-        ...(message && !replies.length ? { coordinator: `To ${message.to}\n${message.text}` } : {}),
+        ...(coordinatorMessage && !undeliverable
+          ? { coordinator: `To ${coordinatorMessage.to}\n${coordinatorMessage.text}` }
+          : {}),
         ...(option?.remind
           ? {
               reminder: {
