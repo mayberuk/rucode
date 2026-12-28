@@ -28,6 +28,7 @@ const OWN_LINE_KINDS: ReadonlySet<string> = new Set([
   PERSON_DECISION,
   "gate-failing",
   "part-not-started",
+  "driver-plan",
 ]);
 
 export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<WakeItem> {

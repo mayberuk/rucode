@@ -55,6 +55,9 @@ import { UsageService } from "../usage/UsageService.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink } from "./autoOversee.ts";
+import * as DriverBudgets from "./DriverBudgets.ts";
+import { finishedShare } from "./DispatchFeedIngest.ts";
+import { LaunchRecord } from "./launchRecord.ts";
 import { CoordinatorRunThreadsSlot, isCoordinatorRunThread } from "./CoordinatorRunThreads.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
@@ -226,6 +229,9 @@ const factSchemas = {
   waitingOn: record.waitingOn.fields.value,
   nextExpected: record.nextExpected.fields.value,
   spend: record.spend.fields.value,
+  activeMinutes: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+  launch: LaunchRecord,
+  [DriverBudgets.factKey]: DriverBudgets.PlannedBudget,
   pullRequests: record.pullRequests.fields.value,
   stageClaim: record.stageClaim,
   hold: record.hold,
@@ -272,6 +278,9 @@ const factDecoders: {
   waitingOn: Schema.decodeUnknownOption(factSchemas.waitingOn),
   nextExpected: Schema.decodeUnknownOption(factSchemas.nextExpected),
   spend: Schema.decodeUnknownOption(factSchemas.spend),
+  activeMinutes: Schema.decodeUnknownOption(factSchemas.activeMinutes),
+  launch: Schema.decodeUnknownOption(factSchemas.launch),
+  [DriverBudgets.factKey]: Schema.decodeUnknownOption(DriverBudgets.PlannedBudget),
   pullRequests: Schema.decodeUnknownOption(factSchemas.pullRequests),
   stageClaim: Schema.decodeUnknownOption(factSchemas.stageClaim),
   hold: Schema.decodeUnknownOption(factSchemas.hold),
@@ -828,7 +837,14 @@ const make = Effect.gen(function* () {
     );
     let usd = 0;
     let unpricedTurns = 0;
+    let activeMs = 0;
     for (const turn of providerTurns) {
+      if (turn.startedAt !== null && turn.completedAt !== null) {
+        activeMs += Math.max(
+          0,
+          turn.completedAt.epochMilliseconds - turn.startedAt.epochMilliseconds,
+        );
+      }
       const run = turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId);
       const input = turnPricingInput(turn, run);
       if (input === null) continue;
@@ -840,7 +856,7 @@ const make = Effect.gen(function* () {
       if (priced.costSource === "unpriced") unpricedTurns++;
       else usd += priced.costUsd;
     }
-    return { usd, unpricedTurns };
+    return { usd, unpricedTurns, activeMinutes: activeMs / 60_000 };
   });
 
   /**
@@ -1045,21 +1061,35 @@ const make = Effect.gen(function* () {
         helpersUsd += child.usd;
         unpricedTurns += child.unpricedTurns;
       }
-      yield* putFact(
-        threadId,
-        "spend",
-        {
-          usd: driver.usd + helpersUsd,
-          ceilingUsd: null,
-          ceilingSource: null,
-          driverUsd: driver.usd,
-          helpersUsd,
-          unpricedTurns,
-        },
-        "usage-pricing",
-        SPEND_BUDGET_SECONDS,
-        now,
-      );
+      yield* store
+        .inTransaction(
+          Effect.gen(function* () {
+            yield* writeFact(
+              threadId,
+              "activeMinutes",
+              driver.activeMinutes,
+              "rucode-events",
+              null,
+              now,
+            );
+            yield* writeFact(
+              threadId,
+              "spend",
+              {
+                usd: driver.usd + helpersUsd,
+                ceilingUsd: null,
+                ceilingSource: null,
+                driverUsd: driver.usd,
+                helpersUsd,
+                unpricedTurns,
+              },
+              "usage-pricing",
+              SPEND_BUDGET_SECONDS,
+              now,
+            );
+          }),
+        )
+        .pipe(Effect.mapError(storeFailed));
     }),
     setHealth: (next) => Ref.set(health, next),
   };
@@ -1069,6 +1099,7 @@ const make = Effect.gen(function* () {
     readonly thread: OrchestrationV2AppThread;
     readonly facts: ReadonlyMap<string, StoredFact>;
     readonly runs: ReadonlyArray<StoredRun>;
+    readonly allRuns: ReadonlyArray<StoredRun>;
     readonly sources: ReadonlyArray<SourceHealth>;
     readonly now: Date;
   }) {
@@ -1126,6 +1157,40 @@ const make = Effect.gen(function* () {
             value: { ...spendFact.value, ceilingUsd: ceiling.usd, ceilingSource: ceiling.source },
           };
 
+    const plan = decodeFact(DriverBudgets.factKey, facts.get(DriverBudgets.factKey))?.value;
+    const launch = decodeFact("launch", facts.get("launch"))?.value;
+    let budget: CoordinatorThreadRecord["budget"];
+    if (plan !== undefined || launch !== undefined || spend.value !== null) {
+      const initiative =
+        launch?.initiativeId ??
+        input.allRuns.find(({ view }) => view.threadId === thread.id)?.view.initiative ??
+        latestRun?.view.initiative;
+      const parts = input.allRuns.flatMap(({ view }) => {
+        if (initiative != null) return view.initiative === initiative ? [view] : [];
+        const own =
+          view.threadId === thread.id || (link.workdir !== null && sameDir(view.dir, link.workdir));
+        return own && view.initiative === null ? [view] : [];
+      });
+      let activeMinutes = decodeFact("activeMinutes", facts.get("activeMinutes"))?.value ?? 0;
+      if (plan?.highMinutes != null) {
+        const { providerTurns } = yield* projections.getThreadRecords(
+          thread.id,
+          ["providerTurns"],
+          { runningProviderTurnsOnly: true },
+        );
+        for (const { startedAt } of providerTurns) {
+          if (startedAt !== null)
+            activeMinutes += Math.max(0, now.getTime() - startedAt.epochMilliseconds) / 60_000;
+        }
+      }
+      budget = {
+        highMinutes: plan?.highMinutes ?? null,
+        highUsd: plan?.highUsd ?? null,
+        activeMinutes,
+        spentUsd: spend.value?.usd ?? 0,
+        finishedShare: finishedShare(parts),
+      };
+    }
     const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
     const status = fresh(factOf("status", "status-tool"));
     const run = fresh(runFact);
@@ -1184,6 +1249,7 @@ const make = Effect.gen(function* () {
       waitingOn,
       nextExpected: fresh(factOf("nextExpected", "coordinator")),
       spend: fresh(spend),
+      ...(budget === undefined ? {} : { budget }),
       run,
       progress: fresh(progress),
       pullRequests: fresh(factOf("pullRequests", "rucode-events")),
@@ -1213,6 +1279,7 @@ const make = Effect.gen(function* () {
         thread,
         facts,
         runs: runsFor(link, runs),
+        allRuns: runs,
         sources,
         now: nowDate,
       });

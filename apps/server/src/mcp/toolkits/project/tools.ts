@@ -235,6 +235,11 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     driverDoneBy: Schema.optional(DriverDoneBy),
+    driverBudgetUsd: Schema.optional(
+      Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description: "Approved spending limit in US dollars, including helpers.",
+      }),
+    ),
     initiative: Schema.optional(
       Schema.Struct({
         initiativeId: InitiativeId.annotate({

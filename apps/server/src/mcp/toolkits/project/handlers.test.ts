@@ -37,6 +37,8 @@ import * as LaunchFence from "../../../launchFence/LaunchFence.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import { DriverBudgets } from "../../../chief/services.ts";
+import * as Budgets from "../../../coordinator/DriverBudgets.ts";
 import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
@@ -349,7 +351,7 @@ const clientLaunchHarness = (input: {
     input.coordinatorStore === undefined
       ? Layer.empty
       : input.coordinatorStore === true
-        ? layerCoordinatorStore
+        ? Budgets.layer.pipe(Layer.provideMerge(layerCoordinatorStore))
         : Layer.effect(
             CoordinatorStore.CoordinatorStore,
             Effect.map(CoordinatorStore.CoordinatorStore, (real) =>
@@ -984,6 +986,20 @@ it.effect(
 
 const expectedTime = "1970-01-01T02:00:00.000Z";
 
+it.effect(
+  "allows a driver with only a spending limit and refuses a negative limit before launching",
+  () =>
+    Effect.gen(function* () {
+      const harness = { callerThread: launcherThread, coordinatorStore: true } as const;
+      const free = yield* launchForInitiative(harness, { driverBudgetUsd: 0 });
+      expect(free.fact).toMatchObject({ budgetUsd: 0 });
+      expect(free.result?.launchRecord).toMatchObject({ budgetUsd: 0, recorded: true });
+      const refused = yield* launchForInitiative(harness, { driverBudgetUsd: -1 });
+      expect(refused.launched).toHaveLength(0);
+      expect(refused.result).toMatchObject({ reason: { _tag: "ToolParameterValidationError" } });
+    }),
+);
+
 it("advertises the expected time and what setting it does", () => {
   expect(advertisedJsonSchema(ProjectToolkit.tools.t3_thread_launch).properties).toHaveProperty(
     "driverDoneBy",
@@ -1008,6 +1024,7 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
         title: "Driver",
         projectId,
         clientRequestId: "driver-retry",
+        driverBudgetUsd: driverDoneBy === expectedTime ? 12.5 : 50,
         modelSelection: launcherThread.modelSelection,
         driverDoneBy,
       });
@@ -1023,6 +1040,7 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
         orchestratorSession: null,
         providerInstance: "claudeAgent",
         doneBy: expectedTime,
+        budgetUsd: 12.5,
       };
       expect(first).toMatchObject({ threadId: driverId });
       expect(first).toHaveProperty("launchRecord", {
@@ -1044,6 +1062,12 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
         notDoneReason: "This call repeated an earlier launch, whose record stays as it was.",
       });
       const store = yield* CoordinatorStore.CoordinatorStore;
+      const budgets = Option.getOrThrow(yield* Effect.serviceOption(DriverBudgets));
+      expect(yield* budgets.planned(driverId)).toEqual({
+        finishBy: expectedTime,
+        highMinutes: 120,
+        highUsd: 12.5,
+      });
       expect(yield* readLaunch(store, driverId)).toEqual({
         ...record,
         recordedAt: "1970-01-01T00:00:00.000Z",

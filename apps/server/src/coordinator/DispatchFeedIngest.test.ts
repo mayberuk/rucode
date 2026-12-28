@@ -35,6 +35,7 @@ import {
 import {
   DispatchFeedIngest,
   layer as dispatchFeedIngestLayer,
+  finishedShare,
   type DispatchFeedChange,
 } from "./DispatchFeedIngest.ts";
 
@@ -1553,6 +1554,9 @@ describe("DispatchFeedIngest thread mapping", () => {
         );
         assert.deepStrictEqual(threads.get("core"), ["part-merged", DRIVER]);
         assert.deepStrictEqual(threads.get("other"), [null, SECOND_DRIVER]);
+        const parts = (yield* h.store.listDispatchRuns()).map(({ view }) => view);
+        assert.strictEqual(finishedShare(parts), 0.5);
+        assert.strictEqual(finishedShare([...parts, ...parts.slice(0, 1)]), 0.5);
         assert.strictEqual((yield* h.store.listFacts()).length, 0);
       }),
     ),

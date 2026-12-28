@@ -709,12 +709,12 @@ describe("holds, snoozes and effects", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a rule set to batch waits for the cache window instead of waking now", () =>
+  it.effect("a batch override cannot delay an urgent failure", () =>
     Effect.gen(function* () {
-      const { rules, scheduler, rig } = yield* begin;
+      const { rules } = yield* begin;
       yield* rules.setEffect(person, "thread-failed", "batch");
       const state = yield* firesOf(rules, "thread-failed");
-      assert.strictEqual(state.effect, "batch");
+      assert.strictEqual(state.effect, "now");
       assert.strictEqual(state.defaultEffect, "now");
 
       yield* sentinel;
@@ -730,24 +730,23 @@ describe("holds, snoozes and effects", () => {
       ]);
 
       yield* sentinel;
-      yield* TestClock.adjust("2934 seconds");
-      assert.strictEqual(yield* Queue.size(rig.sent), 0);
-      assert.strictEqual(yield* scheduler.nextBatchAt, at(2940));
-      yield* TestClock.adjust("1 second");
       assert.strictEqual(
         headerOf((yield* nextMessage).text),
-        "RuCode coordinator wake: 1 items since 10:30Z (cache-window)",
+        "RuCode coordinator wake: 1 items since 10:30Z (urgent)",
       );
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a panel effect records the fire and never wakes", () =>
+  it.effect("a panel override cannot silence a question", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;
       yield* rules.setEffect(person, "thread-asks-question", "panel");
       yield* publish({ kind: "thread-needs-input", threadId: worker });
       yield* sentinel;
-      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: is waiting for an answer to its question [thread-asks-question; rucode-events at 10:30Z]",
+        SENTINEL_LINE(),
+      ]);
       assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 1);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -831,9 +830,9 @@ describe("holds, snoozes and effects", () => {
         WHERE kind = 'rule-state' AND id = ${ruleId}
       `;
       yield* rules.setEffect(person, "routing-drift", "panel");
-      yield* rules.setEffect(person, ruleId, "panel");
+      yield* rules.snooze(person, ruleId, null);
       yield* TestClock.adjust("5 seconds");
-      assert.strictEqual((yield* firesOf(rules, ruleId)).effect, "panel");
+      assert.strictEqual((yield* firesOf(rules, ruleId)).effect, "now");
       yield* corruptState;
       yield* TestClock.adjust("10 seconds");
 
@@ -857,7 +856,7 @@ describe("holds, snoozes and effects", () => {
         lastFiredAt: null,
         firesToday: [],
       });
-      assert.strictEqual(states.find(({ id }) => id === "routing-drift")?.effect, "panel");
+      assert.strictEqual(states.find(({ id }) => id === "routing-drift")?.effect, "batch");
 
       yield* publish({ kind: "thread-needs-input", threadId: worker });
       yield* sentinel;
@@ -881,8 +880,8 @@ describe("holds, snoozes and effects", () => {
 
       yield* rules.setEffect(person, ruleId, "batch");
       const afterEdit = yield* firesOf(rules, ruleId);
-      assert.strictEqual(afterEdit.effect, "batch");
-      assert.isUndefined(afterEdit.unreadableSince);
+      assert.strictEqual(afterEdit.effect, "now");
+      assert.strictEqual(afterEdit.unreadableSince, at(5));
 
       yield* corruptState;
       yield* rules.snooze(person, ruleId, at(3600));
@@ -994,14 +993,14 @@ describe("thread changes", () => {
       Effect.gen(function* () {
         const { rules, scheduler } = yield* begin;
         yield* rules.setEffect(person, "thread-asks-question", "batch");
-        assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: false });
+        assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: true });
         assert.deepStrictEqual(
           yield* rules.peerReport({
             ...questionReport,
             environmentId: EnvironmentId.make("box"),
             environmentLabel: "Box",
           }),
-          { woke: false },
+          { woke: true },
         );
         const item = {
           ruleId: "thread-asks-question",
@@ -1688,12 +1687,12 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("the third gate in a row to fail on the same check wakes once for that streak", () =>
+  it.effect("the second gate in a row to fail on the same check wakes once for that streak", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
       const reused = gate(-90, "failed", ["unit"]);
       yield* put(
-        gate(-400, "failed", ["lint", "unit"]),
+        gate(-400, "failed", ["lint"]),
         gate(-300, "failed", ["unit"]),
         gate(-200, "cancelled"),
         gate(-150, "failed", ["unit"], { part: "part-3" }),
@@ -1704,20 +1703,20 @@ describe("dispatch runs", () => {
       yield* put(gate(20, "failed", ["precheck", "unit"]));
       yield* ticks(1);
       assert.deepStrictEqual(yield* nextLines, [
-        "- Fix the sidebar: gate failed 3 times in a row on unit in part-2 [thread-failed; dispatch-feed at 10:30Z]",
+        "- Fix the sidebar: gate failed 2 times in a row on unit in part-2 [thread-failed; dispatch-feed at 10:30Z]",
       ]);
       yield* put(gate(60, "failed", ["unit"]));
       yield* ticks(2);
-      yield* put(gate(120, "passed"), gate(130, "failed", ["unit"]), gate(140, "failed", ["unit"]));
+      yield* put(gate(120, "passed"), gate(130, "failed", ["unit"]));
       yield* ticks(3);
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
       yield* put(gate(200, "failed", ["unit"]));
       yield* ticks(2);
-      assert.include((yield* nextLines)[0], "gate failed 3 times in a row on unit in part-2");
+      assert.include((yield* nextLines)[0], "gate failed 2 times in a row on unit in part-2");
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("parts that reach a third failed check together are all named", () =>
+  it.effect("parts that reach a second failed check together are all named", () =>
     Effect.gen(function* () {
       yield* begin;
       for (const [part, check, seconds] of [
@@ -1733,6 +1732,47 @@ describe("dispatch runs", () => {
         "- Fix the sidebar: gate failed 3 times in a row on unit in part-2 [thread-failed; dispatch-feed at 10:29Z]",
       ]);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "batches both plan conditions, remembers them across restart and re-arms each separately",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        const budget = {
+          highMinutes: 30,
+          activeMinutes: 35,
+          highUsd: 20,
+          spentUsd: 10,
+          finishedShare: 0.25,
+        };
+        const observe = Effect.gen(function* () {
+          yield* (yield* WakeRules).start();
+          yield* ticks(2);
+          const items = yield* scheduler.pending;
+          if (items.length > 0) {
+            yield* sentinel;
+            yield* nextLines;
+          }
+          return items.map((item) => item.fact.text);
+        }).pipe(Effect.scoped, Effect.provide(rulesLayer));
+        yield* setRecord(worker, { budget });
+        assert.deepStrictEqual(yield* observe, [
+          "over plan by 5 min",
+          "50% of budget spent with 25% of parts finished",
+        ]);
+        assert.deepStrictEqual(yield* observe, []);
+        yield* setRecord(worker, { budget: { ...budget, highMinutes: 45 } });
+        assert.deepStrictEqual(yield* observe, []);
+        yield* setRecord(worker, { budget: { ...budget, activeMinutes: 40 } });
+        assert.deepStrictEqual(yield* observe, ["over plan by 10 min"]);
+        yield* setRecord(worker, { budget: { ...budget, finishedShare: 0.5 } });
+        assert.deepStrictEqual(yield* observe, []);
+        yield* setRecord(worker, { budget });
+        assert.deepStrictEqual(yield* observe, ["50% of budget spent with 25% of parts finished"]);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   const stopped = put(
@@ -1875,90 +1915,109 @@ it.effect("an answer in dispatch supersedes the linked card, also one read befor
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("batches snoozed, panel and held messages once and only wakes urgently for now", () =>
-  Effect.gen(function* () {
-    const { rules, scheduler, rig } = yield* begin;
-    yield* Layer.build(Gate.layerInstall);
-    const gate = yield* Gate.AgentMessageGate;
-    const send = (text: string) =>
-      gate.batch({
-        threadId: coordinator,
-        messageId: MessageId.make(`message:${text}`),
-        createdBy: "agent",
-        linked: false,
-        mode: "auto",
-        senderCoordinates: false,
-        startsNewTurn: false,
-        selfRefresh: false,
-        senderThreadId: worker,
-        senderTitle: "Fix the sidebar",
-        environmentLabel: "local",
-        text,
+it.effect(
+  "batches each message once, including held messages, regardless of effect overrides",
+  () =>
+    Effect.gen(function* () {
+      const { rules, scheduler, rig } = yield* begin;
+      yield* Layer.build(Gate.layerInstall);
+      const gate = yield* Gate.AgentMessageGate;
+      const send = (text: string) =>
+        gate.batch({
+          threadId: coordinator,
+          messageId: MessageId.make(`message:${text}`),
+          createdBy: "agent",
+          linked: false,
+          mode: "auto",
+          senderCoordinates: false,
+          startsNewTurn: false,
+          selfRefresh: false,
+          senderThreadId: worker,
+          senderTitle: "Fix the sidebar",
+          environmentLabel: "local",
+          text,
+        });
+      assert.isString(yield* send("batch"));
+      assert.deepEqual(
+        (yield* scheduler.pending).map((item) => item.message?.text),
+        ["batch"],
+      );
+      yield* rules.setEffect(person, "agent-message", "now");
+      assert.isString(yield* send("now"));
+      assert.equal(yield* scheduler.nextBatchAt, at(2940));
+      yield* sentinel;
+      const wake = yield* nextMessage;
+      assert.include(wake.text, "\nbatch");
+      assert.include(wake.text, "\nnow");
+      yield* TestClock.adjust(0);
+      yield* rules.snooze(person, "agent-message", at(3600));
+      assert.isString(yield* send("snoozed"));
+      assert.isString(yield* send("snoozed"));
+      assert.equal(yield* scheduler.nextBatchAt, at(3600));
+      yield* TestClock.adjust("49 minutes");
+      assert.equal(yield* Queue.size(rig.sent), 0);
+      yield* TestClock.adjust("11 minutes");
+      assert.include((yield* nextMessage).text, "\nsnoozed");
+      yield* TestClock.adjust(0);
+      yield* Ref.set(rig.window, {
+        windowSeconds: 300,
+        lastModelCallAt: at(3600),
+        lapsesAt: at(3900),
       });
-    assert.isString(yield* send("batch"));
-    assert.deepEqual(
-      (yield* scheduler.pending).map((item) => item.message?.text),
-      ["batch"],
-    );
-    yield* rules.setEffect(person, "agent-message", "now");
-    assert.isString(yield* send("now"));
-    const wake = yield* nextMessage;
-    assert.include(wake.text, "\nbatch");
-    assert.include(wake.text, "\nnow");
-    yield* TestClock.adjust(0);
-    yield* rules.snooze(person, "agent-message", at(3600));
-    assert.isString(yield* send("snoozed"));
-    assert.isString(yield* send("snoozed"));
-    assert.equal(yield* scheduler.nextBatchAt, at(3600));
-    yield* TestClock.adjust("49 minutes");
-    assert.equal(yield* Queue.size(rig.sent), 0);
-    yield* TestClock.adjust("11 minutes");
-    assert.include((yield* nextMessage).text, "\nsnoozed");
-    yield* TestClock.adjust(0);
-    yield* Ref.set(rig.window, {
-      windowSeconds: 300,
-      lastModelCallAt: at(3600),
-      lapsesAt: at(3900),
-    });
-    yield* rules.setEffect(person, "agent-message", "panel");
-    assert.isString(yield* send("panel"));
-    assert.isString(yield* send("panel"));
-    assert.isNull(yield* scheduler.nextBatchAt);
-    yield* rules.setEffect(person, "agent-message", "now");
-    const hold = { until: at(7200), reason: "review", setBy: "person" } as const;
-    yield* Ref.update(rig.records, (records) =>
-      new Map(records).set(worker, record(worker, { hold })),
-    );
-    assert.isString(yield* send("held"));
-    assert.isString(yield* send("held"));
-    assert.deepEqual(
-      (yield* scheduler.pending).map((item) => item.message?.text),
-      ["panel", "held"],
-    );
-    assert.equal(yield* scheduler.nextBatchAt, at(3870));
-    yield* TestClock.adjust("270 seconds");
-    const batch = yield* nextMessage;
-    assert.include(batch.text, "\npanel");
-    assert.include(batch.text, "\nheld");
-    yield* TestClock.adjust(0);
-    assert.deepEqual(yield* scheduler.pending, []);
-    assert.lengthOf((yield* firesOf(rules, "agent-message")).firesToday, 5);
-    const store = yield* CoordinatorStore.CoordinatorStore;
-    const fires = yield* store.listRecords({ kind: "rule-fire", limit: -1 });
-    assert.deepEqual(fires.map((fire) => fire.status).toSorted(), [
-      "batch",
-      "held",
-      "now",
-      "panel",
-      "snoozed",
-    ]);
-  }).pipe(
-    Effect.provideService(Gate.AgentMessageGate, {
-      batch: () => Effect.succeed(null),
-      coordinates: () => Effect.succeed(false),
-    }),
-    Effect.provide(testLayer),
-  ),
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+        kind: "rule-state",
+        id: "agent-message",
+        status: null,
+        threadId: null,
+        createdAt: at(-3600),
+        updatedAt: at(-3600),
+        body: {
+          id: "agent-message",
+          effect: "panel",
+          defaultEffect: "batch",
+          snoozedUntil: null,
+          lastFiredAt: null,
+        },
+      });
+      yield* rules.setEffect(person, "agent-message", "panel");
+      assert.isString(yield* send("panel"));
+      assert.isString(yield* send("panel"));
+      assert.equal(yield* scheduler.nextBatchAt, at(3870));
+      yield* rules.setEffect(person, "agent-message", "now");
+      const hold = { until: at(7200), reason: "review", setBy: "person" } as const;
+      yield* Ref.update(rig.records, (records) =>
+        new Map(records).set(worker, record(worker, { hold })),
+      );
+      assert.isString(yield* send("held"));
+      assert.isString(yield* send("held"));
+      assert.deepEqual(
+        (yield* scheduler.pending).map((item) => item.message?.text),
+        ["panel", "held"],
+      );
+      assert.equal(yield* scheduler.nextBatchAt, at(3870));
+      yield* TestClock.adjust("270 seconds");
+      const batch = yield* nextMessage;
+      assert.include(batch.text, "\npanel");
+      assert.include(batch.text, "\nheld");
+      yield* TestClock.adjust(0);
+      assert.deepEqual(yield* scheduler.pending, []);
+      assert.lengthOf((yield* firesOf(rules, "agent-message")).firesToday, 5);
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const fires = yield* store.listRecords({ kind: "rule-fire", limit: -1 });
+      assert.deepEqual(
+        fires
+          .filter((fire) => fire.body.ruleId === "agent-message")
+          .map((fire) => fire.status)
+          .toSorted(),
+        ["batch", "batch", "batch", "held", "snoozed"],
+      );
+    }).pipe(
+      Effect.provideService(Gate.AgentMessageGate, {
+        batch: () => Effect.succeed(null),
+        coordinates: () => Effect.succeed(false),
+      }),
+      Effect.provide(testLayer),
+    ),
 );
 
 describe("the machine view", () => {
@@ -2173,7 +2232,7 @@ describe("clock-driven rules", () => {
 
   it.effect.each([
     { defaultEffect: "batch", wakes: 1 },
-    { defaultEffect: "now", wakes: 0 },
+    { defaultEffect: "now", wakes: 1 },
   ] as const)(
     "a watch due while the server was down, stored as batch over a default of $defaultEffect, wakes $wakes times",
     ({ defaultEffect, wakes }) =>
@@ -2200,6 +2259,9 @@ describe("clock-driven rules", () => {
         yield* begin;
         yield* TestClock.adjust("5 seconds");
         assert.strictEqual(yield* Queue.size(sent), wakes);
+        const saved = Option.getOrThrow(yield* store.getRecord("rule-state", "watch-due"));
+        assert.strictEqual(saved.body.effect, "batch");
+        assert.strictEqual(saved.body.defaultEffect, defaultEffect);
       }).pipe(Effect.provide(testLayer)),
   );
 
@@ -2547,9 +2609,9 @@ describe("approved parts nobody started", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("waits for the full hour", () =>
+  it.effect("waits ten minutes for approved work to start", () =>
     Effect.gen(function* () {
-      yield* building([ready("icons", 59)]);
+      yield* building([ready("icons", 9)]);
       const { rules } = yield* begin;
       yield* ticks(1);
       assert.deepStrictEqual(yield* summaries(rules), []);

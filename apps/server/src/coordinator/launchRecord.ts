@@ -3,7 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { CoordinatorStore, CoordinatorStoreError } from "../persistence/CoordinatorStore.ts";
+import { DriverBudgets } from "../chief/services.ts";
+import { CoordinatorStore, type CoordinatorStoreError } from "../persistence/CoordinatorStore.ts";
+import * as Budgets from "./DriverBudgets.ts";
 
 export const LAUNCH_FACT_KEY = "launch";
 
@@ -23,6 +25,7 @@ export const LaunchRecord = Schema.Struct({
   recordedAt: IsoDateTime,
   /** When the job should be done. Absent and null both mean no expected time. */
   doneBy: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+  budgetUsd: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 export type LaunchRecord = typeof LaunchRecord.Type;
 
@@ -62,14 +65,24 @@ export const recordRepeatedLaunch = (
   store: CoordinatorStore["Service"],
   threadId: ThreadId,
   record: LaunchRecord,
-): Effect.Effect<LaunchRecord, CoordinatorStoreError> =>
+) =>
   store.inTransaction(
-    readLaunch(store, threadId).pipe(
-      Effect.filterOrElse(
-        (earlier) => earlier !== null,
-        () => recordLaunch(store, threadId, record).pipe(Effect.as(record)),
-      ),
-    ),
+    Effect.gen(function* () {
+      const earlier = yield* readLaunch(store, threadId);
+      if (earlier !== null) return earlier;
+      yield* recordLaunch(store, threadId, record);
+      if (record.doneBy != null || record.budgetUsd !== undefined) {
+        const finishBy = record.doneBy ?? null;
+        const highMinutes =
+          finishBy === null
+            ? null
+            : (Date.parse(finishBy) - Date.parse(record.recordedAt)) / 60_000;
+        yield* DriverBudgets.use((budgets) =>
+          budgets.attach(threadId, { highMinutes, highUsd: record.budgetUsd ?? null, finishBy }),
+        ).pipe(Effect.provide(Budgets.layer), Effect.provideService(CoordinatorStore, store));
+      }
+      return record;
+    }),
   );
 
 /** Every launched driver with its record. Undecodable facts are skipped. */

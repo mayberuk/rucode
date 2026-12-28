@@ -59,6 +59,7 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
   readonly initiative: Initiative | undefined;
   readonly launcherThreadId: ThreadId | null;
   readonly driverDoneBy?: IsoDateTime | undefined;
+  readonly driverBudgetUsd?: number | undefined;
   readonly fresh: boolean;
 }) {
   const { scope, threads, thread, initiative, driverDoneBy } = input;
@@ -110,6 +111,7 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
     providerInstance: thread.modelSelection.instanceId,
     recordedAt,
     ...(doneBy === undefined ? {} : { doneBy }),
+    ...(input.driverBudgetUsd === undefined ? {} : { budgetUsd: input.driverBudgetUsd }),
   };
   let record = asked;
   const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
@@ -140,7 +142,8 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
         record.initiativeId !== asked.initiativeId ||
         record.launcherThreadId !== asked.launcherThreadId ||
         record.orchestratorSession !== asked.orchestratorSession ||
-        (record.doneBy ?? undefined) !== doneBy
+        (record.doneBy ?? undefined) !== doneBy ||
+        record.budgetUsd !== asked.budgetUsd
       )
         notDone.push("This call repeated an earlier launch, whose record stays as it was.");
       if (driverDoneBy !== undefined && record.launcherThreadId !== null) {

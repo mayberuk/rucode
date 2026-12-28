@@ -288,15 +288,14 @@ const make = Effect.gen(function* () {
       return;
     }
     nextAt = Math.max(at.getTime(), urgentAt ?? 0, retryAt ?? 0);
-    // Snoozed or panel messages can ride along with another wake, but cannot trigger one themselves.
+    // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
     if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
       const rule = Option.getOrNull(
         yield* store
           .getRecord("rule-state", "agent-message")
           .pipe(Effect.orElseSucceed(Option.none)),
       );
-      if (rule?.body.effect === "panel") nextAt = null;
-      else if (rule?.body.snoozedUntil != null)
+      if (rule?.body.snoozedUntil != null)
         nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
     }
     if (nextAt !== null && spokeAt !== null)

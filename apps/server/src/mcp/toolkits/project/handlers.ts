@@ -346,7 +346,10 @@ const launchesThread = McpToolAccess.startsThreads(
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const context = yield* readCaller();
       const { caller } = context;
-      const isDriver = input.initiative !== undefined || input.driverDoneBy !== undefined;
+      const isDriver =
+        input.initiative !== undefined ||
+        input.driverDoneBy !== undefined ||
+        input.driverBudgetUsd !== undefined;
       const launcherThreadId = isDriver
         ? yield* launcherFor(context, input.initiative?.launcherThreadId)
         : null;
@@ -787,6 +790,7 @@ const launchesThread = McpToolAccess.startsThreads(
             initiative: input.initiative,
             launcherThreadId,
             driverDoneBy: input.driverDoneBy,
+            driverBudgetUsd: input.driverBudgetUsd,
             fresh,
           })
         : undefined;

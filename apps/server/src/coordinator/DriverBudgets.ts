@@ -7,14 +7,13 @@ import * as Schema from "effect/Schema";
 import { DriverBudgets } from "../chief/services.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 
-const factKey = "plannedBudget";
-const decode = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    highMinutes: CoordinatorThreadBudget.fields.highMinutes,
-    highUsd: CoordinatorThreadBudget.fields.highUsd,
-    finishBy: Schema.NullOr(IsoDateTime),
-  }),
-);
+export const factKey = "plannedBudget";
+export const PlannedBudget = Schema.Struct({
+  highMinutes: CoordinatorThreadBudget.fields.highMinutes,
+  highUsd: CoordinatorThreadBudget.fields.highUsd,
+  finishBy: Schema.NullOr(IsoDateTime),
+});
+const decode = Schema.decodeUnknownEffect(PlannedBudget);
 
 const failure = () =>
   new ChiefError({ reason: "store-failed", detail: "Could not access the driver's budget." });
