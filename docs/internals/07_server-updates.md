@@ -62,7 +62,13 @@ records the hold being taken, how it ended with counts by kind of blocker, and a
 readability only when it changes.
 
 The launch hold is in memory, not a record on disk, so it ends with the process and the new one
-starts open. A wait that times out or is cancelled reopens launches and stops nothing.
+starts open. A wait that times out or is cancelled reopens launches and stops nothing. Holds are
+counted, because an update that waited can take its own while a restart holds launches.
+
+An update a person sets to run when idle uses the same test but holds nothing back while it waits:
+nobody is stuck behind it, so new work simply makes it wait longer, without a deadline. It takes the
+hold only for a last check, and work that started in between puts it back to waiting. The wait is in
+memory too, so a server that restarts for another reason forgets it.
 
 On an enforced profile the hold authorizes nothing. The request needs the operator's valid closed
 fence, and the restart itself still requires quiet protected work, which counts stored work. Queued
