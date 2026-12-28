@@ -48,6 +48,9 @@ export const NoteWriteUp = Schema.Struct({
 });
 export type NoteWriteUp = typeof NoteWriteUp.Type;
 
+export const NoteKind = NoteWriteUp.fields.kind;
+export type NoteKind = typeof NoteKind.Type;
+
 /** What the writer was not sure of. Picking an answer replaces the write-up's `line` with `text`. */
 export const NoteAsk = Schema.Struct({
   question: NoteLine,
@@ -150,6 +153,10 @@ export const Note = Schema.Struct({
    */
   trustedReport: Schema.optionalKey(Schema.Boolean),
   trustedClose: Schema.optionalKey(Schema.Boolean),
+  /** What the user set by hand. No later write-up changes it. */
+  chosen: Schema.optionalKey(Schema.Array(Schema.Literals(["title", "kind", "said"]))),
+  /** The user changed the words, and no write-up of the new ones has succeeded yet. */
+  outdated: Schema.optionalKey(Schema.Boolean),
   created: IsoDateTime,
   updated: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
@@ -164,6 +171,8 @@ export const NoteRow = Schema.Struct({
   filling: Note.fields.filling,
   repository: Note.fields.repository,
   source: Note.fields.source,
+  /** Null without a write-up; absent on older servers. */
+  kind: Schema.optionalKey(Schema.NullOr(NoteKind)),
   comesBack: Note.fields.comesBack,
   blocks: Note.fields.blocks,
   built: Note.fields.built,
@@ -188,6 +197,15 @@ export const NoteAddInput = Schema.Struct({
   attachmentNames: IssueCreateInput.fields.attachmentNames,
 });
 export type NoteAddInput = typeof NoteAddInput.Type;
+
+/** Only the fields to change. A field equal to the stored one counts as not sent. */
+export const NoteEditInput = Schema.Struct({
+  key: NoteKey,
+  title: Schema.optional(NoteTitle),
+  said: Schema.optional(NoteAddInput.fields.said),
+  kind: Schema.optional(NoteKind),
+});
+export type NoteEditInput = typeof NoteEditInput.Type;
 
 export const NoteKeyInput = Schema.Struct({ key: NoteKey });
 export type NoteKeyInput = typeof NoteKeyInput.Type;

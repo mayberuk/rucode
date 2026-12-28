@@ -69,6 +69,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.notesLater]: AuthSourceControlWriteScope,
   [WS_METHODS.notesSetComesBack]: AuthSourceControlWriteScope,
   [WS_METHODS.notesAnswer]: AuthSourceControlWriteScope,
+  [WS_METHODS.notesEdit]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesReact]: AuthSourceControlWriteScope,
   [WS_METHODS.slackMarkSeen]: AuthOrchestrationOperateScope,
   [WS_METHODS.slackMarkUnseen]: AuthOrchestrationOperateScope,

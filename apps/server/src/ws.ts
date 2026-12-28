@@ -4023,7 +4023,7 @@ export const layerWsRpc = (
               Effect.flatMap((list) =>
                 Effect.forEach(list.rows, (row) =>
                   currentSession.scopes.includes(AuthSourceControlWriteScope) &&
-                  row.status === "open" &&
+                  row.status !== "closed" &&
                   !row.filling
                     ? noteIntake
                         .requestFill(row.key)
@@ -4043,6 +4043,7 @@ export const layerWsRpc = (
           [WS_METHODS.notesLater]: (input) => noteActions.later(input),
           [WS_METHODS.notesSetComesBack]: (input) => noteActions.setComesBack(input),
           [WS_METHODS.notesAnswer]: (input) => noteActions.answer(input),
+          [WS_METHODS.notesEdit]: (input) => noteIntake.edit(input),
           [WS_METHODS.questionInboxSubscribe]: () =>
             Option.match(questionInbox, {
               onNone: () => Stream.fail(questionsUnavailable),

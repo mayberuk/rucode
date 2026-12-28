@@ -81,6 +81,8 @@ describe("readNoteTicket", () => {
         "  built: { url: https://example.com }",
         "  closedAt: last week",
         "  joined: [a]",
+        "  chosen: title",
+        "  outdated: maybe",
       ],
     ],
   ])("reads %s as defaults", (_name, lines) => {
@@ -126,6 +128,8 @@ describe("readNoteTicket", () => {
         "  joined: parent",
         "  trustedReport: true",
         "  trustedClose: yes please",
+        "  chosen: [title, colour, said]",
+        "  outdated: true",
       ),
     ).toEqual({
       said: "my words",
@@ -158,6 +162,8 @@ describe("readNoteTicket", () => {
       closedAt: CLOSED,
       joined: "parent",
       trustedReport: true,
+      chosen: ["title", "said"],
+      outdated: true,
     });
   });
 });

@@ -130,5 +130,10 @@ export function createNoteEnvironmentAtoms<R, E>(
       label: "environment-data:notes:answer",
       tag: WS_METHODS.notesAnswer,
     }),
+    edit: createEnvironmentRpcCommand(runtime, {
+      ...command,
+      label: "environment-data:notes:edit",
+      tag: WS_METHODS.notesEdit,
+    }),
   };
 }

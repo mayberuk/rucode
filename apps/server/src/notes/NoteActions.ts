@@ -162,6 +162,7 @@ const toRow = (note: Note): NoteRow => ({
   filling: note.filling,
   repository: note.repository,
   source: note.source,
+  kind: note.writeUp?.kind ?? null,
   comesBack: note.comesBack,
   blocks: note.blocks,
   built: note.built,

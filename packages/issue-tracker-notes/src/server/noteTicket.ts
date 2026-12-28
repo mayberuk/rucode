@@ -46,7 +46,7 @@ const STATUS_OF_CAUSE = {
   "start-failed": "open",
 } as const;
 
-/** The user's words have no field here, so no caller of `NotesStore.update` can reach them. */
+/** The user's words have no field here: only `NotesStore.edit` can replace them. */
 export const NotePatch = Schema.Struct({
   title: optional(NoteTitle),
   status: optional(Note.fields.status),
@@ -68,6 +68,8 @@ export const NotePatch = Schema.Struct({
   brokeAgain: optional(Note.fields.brokeAgain),
   /** Counts only beside a change to Closed or a new `built`, which otherwise take the mark away. */
   trustedClose: Note.fields.trustedClose,
+  chosen: Note.fields.chosen,
+  outdated: Note.fields.outdated,
   /** Why the status changes. Shapes the history and is not stored. */
   cause: optional(Schema.Literals(["broke-again", "stopped", "start-failed"])),
 }).check(
@@ -99,6 +101,8 @@ export interface NoteTicket extends Pick<
   | "closedAt"
   | "trustedReport"
   | "trustedClose"
+  | "chosen"
+  | "outdated"
 > {
   /** Null until a write has to keep words the file would otherwise lose. */
   readonly said: string | null;
@@ -146,12 +150,14 @@ const readRepeatOf = reader(Note.fields.repeatOf);
 const readBrokeAgain = reader(Note.fields.brokeAgain);
 const readRepeats = listReader(NoteRepeat);
 const readHistory = listReader(NoteHistoryEntry);
+const isChosen = Schema.is(Schema.Literals(["title", "kind", "said"]));
 
 export function readNoteTicket(doc: NoteDocument): NoteTicket {
   const raw = Predicate.isReadonlyObject(doc.ticket) ? doc.ticket : {};
   const source = readSource(raw["source"], null);
   const closedAt = readText(raw["closedAt"], null);
   const brokeAgain = readBrokeAgain(raw["brokeAgain"], null);
+  const chosen = Array.isArray(raw["chosen"]) ? raw["chosen"].filter(isChosen) : [];
   return {
     said: readText(raw["said"], null),
     saidAbove: readText(raw["saidAbove"], null),
@@ -175,6 +181,8 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
     brokeAgain: brokeAgain !== null && isStamp(brokeAgain.at) ? brokeAgain : null,
     ...(raw["trustedReport"] === true ? { trustedReport: true } : {}),
     ...(raw["trustedClose"] === true ? { trustedClose: true } : {}),
+    ...(chosen.length > 0 ? { chosen } : {}),
+    ...(raw["outdated"] === true ? { outdated: true } : {}),
   };
 }
 
@@ -237,7 +245,7 @@ function historyUndone({ source, body, ticket }: NoteDocument) {
  * words before a first new title, and the closing date a new `updated` stamp would move.
  */
 export function noteChanges(note: StoredNote, patch: NotePatch, at: string): NoteChanges {
-  const { title, status, repository, also, cause, trustedClose, ...rest } = patch;
+  const { title, status, repository, also, cause, trustedClose, outdated, ...rest } = patch;
   const { doc, ticket } = note;
   const before = noteStatus(doc);
   // A YAML node among these values is written as it is, with its comments.
@@ -248,6 +256,8 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     set["said"] = noteSaid(note);
     set["saidAbove"] = titleAbove(doc);
   }
+  if (outdated === true) set["outdated"] = true;
+  else if (outdated === false && ticket.outdated === true) set["outdated"] = null;
   if (note.closedAt !== null && ticket.closedAt === null) set["closedAt"] = note.closedAt;
   if (also !== undefined) {
     const kept = ticket.also.length;
@@ -289,6 +299,23 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     ...(Object.keys(set).length + Object.keys(append).length === 0
       ? {}
       : { ticket: { set, append } }),
+  };
+}
+
+/** `patch` with `said` in place of all the user's words, above and in the body. */
+export function newWordsChanges(
+  note: StoredNote,
+  said: string,
+  patch: NotePatch,
+  at: string,
+): NoteChanges {
+  const { ticket, ...changes } = noteChanges(note, patch, at);
+  return {
+    // A file without a title takes it from the body, which goes away here.
+    title: note.doc.fields.title,
+    ...changes,
+    body: said.trim() === "" ? "" : said,
+    ticket: { append: {}, ...ticket, set: { ...ticket?.set, said, saidAbove: "" } },
   };
 }
 

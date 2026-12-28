@@ -45,6 +45,7 @@ import {
 import {
   newNoteText,
   newNoteTicket,
+  newWordsChanges,
   noteChanges,
   noteHistory,
   NotePatch,
@@ -86,10 +87,16 @@ export interface NotesStore {
     key: string,
     change: (note: Note) => NotePatch | null,
   ) => Effect.Effect<Note, NoteError>;
+  /** As `update`, for the user's own edit: the only call that can replace the note's words. */
+  readonly edit: (
+    key: string,
+    change: (note: Note) => { readonly patch: NotePatch; readonly said?: string } | null,
+  ) => Effect.Effect<Note, NoteError>;
   /**
-   * Moves the repeat `key`, with the repeats it had collected, to `into` or to whichever note
-   * `into` has joined. Returns that note. With `requireOpen`, the words can land on the target
-   * while the repeat stays visible because its status changed. Safe to run again after a stop.
+   * Moves the repeat `key` and what it collected to `into`, or to the note `into` has joined, and
+   * returns that note. Safe to run again after a stop. A repeat reworded meanwhile stays its own
+   * note and leaves nothing there. `requireOpen` also keeps one whose words the user ever edited,
+   * and one that is no longer open, whose words can still land on the target.
    */
   readonly join: (
     key: string,
@@ -793,6 +800,27 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     return toTicketNote(listed, yield* attachmentsOf(root, attachmentKeys(listed)));
   });
 
+  const changeNote = Effect.fnUntraced(function* (
+    key: string,
+    change: Parameters<NotesStore["edit"]>[1],
+  ) {
+    const folder = yield* folderFor("update").pipe(Effect.mapError(toNoteError));
+    const listed = yield* rewrite("update", key, (note, at) =>
+      Effect.gen(function* () {
+        const wanted = change(yield* withAttachments(folder, note));
+        if (wanted === null) return null;
+        const patch = yield* decodePatch(wanted.patch).pipe(
+          Effect.mapError(() => invalid("The change to this note is not valid.")),
+        );
+        if (patch.joined === key) return yield* invalid("A note cannot join itself.");
+        return wanted.said === undefined
+          ? noteChanges(note, patch, at)
+          : newWordsChanges(note, wanted.said, patch, at);
+      }),
+    ).pipe(Effect.mapError((error) => (error._tag === "NoteError" ? error : toNoteError(error))));
+    return yield* withAttachments(folder, listed).pipe(Effect.mapError(toNoteError));
+  });
+
   const notes: NotesStore = {
     list: Effect.gen(function* () {
       const folder = yield* folderFor("listIssues");
@@ -837,21 +865,14 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       );
     }),
 
-    update: Effect.fn("NotesStore.update")(function* (key, change) {
-      const folder = yield* folderFor("update").pipe(Effect.mapError(toNoteError));
-      const listed = yield* rewrite("update", key, (note, at) =>
-        Effect.gen(function* () {
-          const wanted = change(yield* withAttachments(folder, note));
-          if (wanted === null) return null;
-          const patch = yield* decodePatch(wanted).pipe(
-            Effect.mapError(() => invalid("The change to this note is not valid.")),
-          );
-          if (patch.joined === key) return yield* invalid("A note cannot join itself.");
-          return noteChanges(note, patch, at);
-        }),
-      ).pipe(Effect.mapError((error) => (error._tag === "NoteError" ? error : toNoteError(error))));
-      return yield* withAttachments(folder, listed).pipe(Effect.mapError(toNoteError));
-    }),
+    update: Effect.fn("NotesStore.update")((key, change) =>
+      changeNote(key, (note) => {
+        const patch = change(note);
+        return patch === null ? null : { patch };
+      }),
+    ),
+
+    edit: Effect.fn("NotesStore.edit")(changeNote),
 
     join: Effect.fn("NotesStore.join")(function* (key, into, options) {
       // Not `get`: an update refuses broken front matter, whose raw text would pass for the words.
@@ -887,12 +908,22 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
         const added = [own, ...repeat.also].filter((entry) => !known.has(entry.key));
         return added.length === 0 ? null : { also: [...note.also, ...added] };
       });
-      yield* notes.update(key, (note) =>
-        note.joined === target || (options?.requireOpen && note.status !== "open")
+      const copied = kept.also.find((entry) => entry.key === key)?.text;
+      let reworded = false;
+      yield* notes.update(key, (note) => {
+        if (note.joined === target) return null;
+        reworded =
+          note.said !== copied ||
+          (options?.requireOpen === true && note.chosen?.includes("said") === true);
+        return reworded || (options?.requireOpen && note.status !== "open")
           ? null
-          : { joined: target },
-      );
-      return kept;
+          : { joined: target };
+      });
+      if (!reworded) return kept;
+      const moved = new Set([key, ...repeat.also.map((entry) => entry.key)]);
+      return yield* notes.update(target, ({ also }) => ({
+        also: also.filter((entry) => !moved.has(entry.key)),
+      }));
     }, Semaphore.withPermit(joining)),
   };
 

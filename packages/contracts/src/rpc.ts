@@ -285,6 +285,7 @@ import {
   NoteAddInput,
   NoteAnswerInput,
   NoteComesBackInput,
+  NoteEditInput,
   NoteError,
   NoteKeyInput,
   NoteLaterInput,
@@ -978,6 +979,7 @@ export const WS_METHODS = {
   notesLater: "notes.later",
   notesSetComesBack: "notes.setComesBack",
   notesAnswer: "notes.answer",
+  notesEdit: "notes.edit",
   questionInboxSubscribe: "questionInbox.subscribe",
   questionInboxAnswer: "questionInbox.answer",
   questionInboxNotNeeded: "questionInbox.notNeeded",
@@ -2062,6 +2064,12 @@ const WsNotesSetComesBackRpc = Rpc.make(WS_METHODS.notesSetComesBack, {
 
 const WsNotesAnswerRpc = Rpc.make(WS_METHODS.notesAnswer, {
   payload: NoteAnswerInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesEditRpc = Rpc.make(WS_METHODS.notesEdit, {
+  payload: NoteEditInput,
   success: Note,
   error: NoteRpcError,
 });
@@ -3620,6 +3628,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsNotesLaterRpc,
   WsNotesSetComesBackRpc,
   WsNotesAnswerRpc,
+  WsNotesEditRpc,
   WsQuestionInboxSubscribeRpc,
   WsQuestionInboxAnswerRpc,
   WsQuestionInboxNotNeededRpc,

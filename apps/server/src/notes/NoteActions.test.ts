@@ -1243,9 +1243,13 @@ it.layer(layer)("NoteActions", (it) => {
           status: "picked-up",
           threadId: talk,
         });
+        yield* app.notes.update(picked.key, () => ({
+          writeUp: { kind: "idea", gist: "", want: "", where: "", done: [] },
+        }));
         const page = yield* app.actions.list({ tab: "open", today: TODAY });
         expect(page.rows).toHaveLength(200);
-        expect(page.rows[0]?.key).toBe(picked.key);
+        expect(page.rows[0]).toMatchObject({ key: picked.key, kind: "idea" });
+        expect(page.rows[1]?.kind).toBeNull();
         expect(page.pickedUp).toEqual([{ key: picked.key, title: "Widget 200" }]);
 
         yield* app.actions.setStatus({ key: page.rows[199]!.key, status: "closed" });

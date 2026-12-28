@@ -53,6 +53,9 @@ const NOTES_CURSOR = `${NOTES_HOST} ${NOTES_SCOPE}`;
 const NOTES_PAGE_SIZE = 50;
 const THIS_MACHINE = "this machine";
 
+const SURROUNDING_QUOTES = /^["'`“”‘’„«»]+|["'`“”‘’„«»]+$/gu;
+const comparableWords = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
+
 type ListNotesInput = Tool.Parameters<typeof IssuesToolkit.tools.list_notes>;
 type ListNotesResult = Tool.Success<typeof IssuesToolkit.tools.list_notes>;
 type Cursors = Readonly<Record<string, string>>;
@@ -380,19 +383,27 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** `NoteIntake.add` links the user's words to either side's newest message, mid-turn the agent's. */
-  const newestUserMessage = (threadId: ThreadId) =>
-    engine.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
-      Effect.map(({ messages }) => {
-        const sent = messages
-          .toSorted(
-            (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
-          )
-          .filter((message) => message.text.trim() !== "" || message.attachments.length > 0);
-        return (sent.findLast((message) => message.createdBy === "user") ?? sent.at(-1))?.id;
-      }),
+  /** The newest message in which the user wrote these words. */
+  const messageSaying = (said: string, threadId: ThreadId) => {
+    const words = comparableWords(said.trim().replace(SURROUNDING_QUOTES, ""));
+    if (words === "") return Effect.undefined;
+    return engine.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
+      Effect.map(
+        ({ messages }) =>
+          messages
+            .toSorted(
+              (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+            )
+            .findLast(
+              (message) =>
+                message.role === "user" &&
+                message.createdBy === "user" &&
+                comparableWords(message.text).includes(words),
+            )?.id,
+      ),
       Effect.orElseSucceed(() => undefined),
     );
+  };
 
   const createNote = Effect.fn("IssuesToolkit.createNote")(function* (
     input: Tool.Parameters<typeof IssuesToolkit.tools.create_note>,
@@ -408,11 +419,14 @@ const make = Effect.gen(function* () {
     const messageId =
       input.said === undefined || threadId === undefined
         ? undefined
-        : yield* newestUserMessage(threadId);
+        : yield* messageSaying(input.said, threadId);
     const note = yield* noteIntake.add({
       said: input.said ?? [input.title, input.body].filter(Boolean).join("\n\n"),
       flag: input.flag ?? false,
-      by: input.said === undefined ? "agent" : "user",
+      by:
+        input.said === undefined || (threadId !== undefined && messageId === undefined)
+          ? "agent"
+          : "user",
       trusted: yield* callerHasFullAccess,
       // Not `scope.projectId`: a borrowed project would file the note under its repository.
       ...(projectId === undefined ? {} : { projectId }),

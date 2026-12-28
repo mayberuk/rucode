@@ -183,21 +183,28 @@ const message = (
   role: "user" | "assistant",
   createdBy: "user" | "agent",
   second: number,
+  text: string,
 ) => ({
   id: MessageId.make(id),
   role,
   createdBy,
-  text: id,
+  text,
   attachments: [],
   createdAt: DateTime.makeUnsafe(Date.UTC(2026, 7, 1, 0, 0, second)),
 });
 
 // Mid-turn: the agent has spoken, and an automated message followed the user's newest one.
 const messages = [
-  message("user-newest", "user", "user", 2),
-  message("user-first", "user", "user", 1),
-  message("assistant-reply", "assistant", "agent", 3),
-  message("automated", "user", "agent", 4),
+  message("user-newest", "user", "user", 2, "Look at the menu"),
+  message(
+    "user-first",
+    "user",
+    "user",
+    1,
+    "Look at the menu. Note that the sidebar\nflickers, then goes blank.",
+  ),
+  message("assistant-reply", "assistant", "agent", 3, "The dock overlaps"),
+  message("automated", "user", "agent", 4, "The dock overlaps"),
 ];
 
 const getThreadRecords = ((
@@ -726,29 +733,34 @@ describe("note tools", () => {
   };
   const saidWords = "note that the sidebar flickers,\nthen goes  blank";
 
-  it.effect("saves the user's words unchanged, linked to their newest message", () =>
+  it.effect.each([
+    { said: saidWords, by: "user", messageId: "user-first" },
+    { said: "\u201clook at  the menu\u201d", by: "user", messageId: "user-newest" },
+    { said: "The dock overlaps", by: "agent", messageId: "user-newest" },
+    { said: "The user wants a calmer sidebar", by: "agent", messageId: "user-newest" },
+  ])("saves $said unchanged as said by the $by, linked to $messageId", ({ said, by, messageId }) =>
     scoped(
       Effect.gen(function* () {
         const harness = yield* makeHarness();
 
         const { key } = yield* harness.call("create_note", {
-          said: saidWords,
+          said,
           title: "Not stored",
           body: "Nor this",
           threadId: ThreadId.make("thread-other"),
         });
 
         const note = yield* harness.store.get(key);
-        expect(note.said).toBe(saidWords);
+        expect(note.said).toBe(said);
         expect(note.body).not.toContain("Nor this");
         expect(note.title).not.toBe("Not stored");
         expect(note.flag).toBe(false);
         expect(note.source).toEqual({
           threadId: THREAD_ID,
-          messageId: "user-newest",
+          messageId,
           threadTitle: "Thread",
           at: expect.any(String),
-          by: "user",
+          by,
         });
       }),
     ),
@@ -789,7 +801,11 @@ describe("note tools", () => {
         expect(created.projectId).toBe(PROJECT_ID);
         const note = yield* harness.store.get(created.key);
         expect(note.flag).toBe(true);
-        expect(note.source).toMatchObject({ threadId: THREAD_ID, messageId: "user-newest" });
+        expect(note.source).toMatchObject({
+          threadId: THREAD_ID,
+          messageId: "user-first",
+          by: "user",
+        });
       }),
     ),
   );

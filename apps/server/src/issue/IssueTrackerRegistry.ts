@@ -45,6 +45,7 @@ export function fromTrackers(
     get: () => noNotes,
     add: () => noNotes,
     update: () => noNotes,
+    edit: () => noNotes,
     join: () => noNotes,
   },
 ): IssueTrackerRegistry["Service"] {
