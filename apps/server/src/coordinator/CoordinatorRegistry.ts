@@ -709,13 +709,10 @@ const make = Effect.gen(function* () {
   const writeLink = Effect.fnUntraced(function* (link: OverseenLink) {
     const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
     if (thread === null) return yield* notFound(link.threadId);
-    const alone = isLaunchedAlone(thread);
-    // Delete rights follow a launched thread's first folder, so linking it again keeps that one.
-    const first = alone ? links.get(link.threadId)?.workdir : null;
-    const stored: StoredLink = { ...link, workdir: first ?? thread.worktreePath };
+    const stored: StoredLink = { ...link, workdir: thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
     links.set(link.threadId, stored);
-    if (alone) launchedAlone.add(link.threadId);
+    if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
     yield* seedLinkFacts(thread);
     yield* emit({ kind: "record-changed", threadId: link.threadId });
     return link;
