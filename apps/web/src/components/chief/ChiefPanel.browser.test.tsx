@@ -24,7 +24,6 @@ type Props = ComponentProps<typeof ChiefPanel>;
 
 const empty: Props = {
   ready: [],
-  notMoving: [],
   underWay: [],
   comingUp: [],
   done: [],
@@ -40,14 +39,7 @@ const undoButton = () => page.getByRole("button", { name: "Undo: Did one" });
 describe("ChiefPanel", () => {
   it("shows placeholder rows until the first snapshot settles", async () => {
     await using screen = await render(
-      <ChiefPanel
-        {...empty}
-        ready={null}
-        notMoving={null}
-        underWay={null}
-        comingUp={null}
-        done={null}
-      />,
+      <ChiefPanel {...empty} ready={null} underWay={null} comingUp={null} done={null} />,
     );
 
     await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
