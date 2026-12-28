@@ -241,6 +241,7 @@ export const GatherEvidenceParameters = Schema.Struct({
   workTools: Schema.Boolean,
   projectId: Schema.optionalKey(ProjectId),
 });
+    replacedBy: Schema.optionalKey(CoordinatorCallId),
 export const GatherEvidenceResult = Schema.Struct({ helperThreadId: ThreadId });
 
 const ATTACH_EVIDENCE_MAX_ITEMS = 12;
