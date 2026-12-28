@@ -101,7 +101,8 @@ function updateFailureMessage(error: unknown, m: M): string {
 
 interface IdleUpdateOffer {
   readonly serverLabel: string;
-  readonly send: () => Promise<AtomCommandResult<unknown, unknown>>;
+  /** Absent while the server already waits to install this version. */
+  readonly send?: () => Promise<AtomCommandResult<unknown, unknown>>;
 }
 
 /**
@@ -123,15 +124,26 @@ async function sendConfirmingRunningWork<A>(
   if (work === undefined) return { result, declined: false };
   const { workingThreads, runningParts } = work;
   if (idleUpdate !== undefined) {
-    const answer = await requestChoiceDialog(
-      [
-        m(msg`Update ${{ serverLabel: idleUpdate.serverLabel }}?`),
-        m(
-          msg`${plural({ workingThreads }, { one: part`${{ workingThreads }} thread is working. Updating now stops it.`, other: part`${{ workingThreads }} threads are working. Updating now stops them.` })}`,
-        ),
-      ].join("\n"),
-      { confirmLabel: m(msg("Update when idle")), otherLabel: m(msg("Update now anyway")) },
-    );
+    const question = [
+      m(msg`Update ${{ serverLabel: idleUpdate.serverLabel }}?`),
+      m(
+        msg`${plural({ workingThreads }, { one: part`${{ workingThreads }} thread is working. Updating now stops it.`, other: part`${{ workingThreads }} threads are working. Updating now stops them.` })}`,
+      ),
+    ].join("\n");
+    const updateNowLabel = m(msg("Update now anyway"));
+    if (idleUpdate.send === undefined) {
+      const confirmed = await requestConfirmDialog(question, {
+        variant: "destructive",
+        confirmLabel: updateNowLabel,
+      });
+      return confirmed === true
+        ? { result: await send({ force: true }), declined: false }
+        : { result, declined: true };
+    }
+    const answer = await requestChoiceDialog(question, {
+      confirmLabel: m(msg("Update when idle")),
+      otherLabel: updateNowLabel,
+    });
     if (answer === "other") return { result: await send({ force: true }), declined: false };
     if (answer !== true) return { result, declined: true };
     const waiting = await idleUpdate.send();
@@ -197,14 +209,16 @@ export type ServerUpdateOutcome =
   | { readonly status: "failed"; readonly message: string };
 
 /** A track switch checked the database just now, so it cannot wait, and a wait is offered once. */
-function offersIdleUpdate(target: ServerUpdateTarget): boolean {
-  if (target.channel !== undefined || target.targetDatabaseMigration !== undefined) return false;
+function idleUpdateSupport(target: ServerUpdateTarget): "none" | "offer" | "waiting" {
+  if (target.channel !== undefined || target.targetDatabaseMigration !== undefined) return "none";
   const config = appAtomRegistry
     .get(environmentPresentations.serverConfigsAtom)
     .get(target.environmentId);
-  if (config?.environment.capabilities.serverUpdateWhenIdle !== true) return false;
+  if (config?.environment.capabilities.serverUpdateWhenIdle !== true) return "none";
   const state = appAtomRegistry.get(serverEnvironment.updateStateAtom(target.environmentId));
-  return state.status !== "waiting" || state.targetVersion !== target.targetVersion;
+  return state.status === "waiting" && state.targetVersion === target.targetVersion
+    ? "waiting"
+    : "offer";
 }
 
 /** Toasts its success or failure unless `quiet`; never rejects. */
@@ -236,6 +250,7 @@ export function useServerUpdate() {
     )
       return { status: "skipped" };
     pendingUpdateEnvironmentIds.add(environmentId);
+    const idleUpdate = idleUpdateSupport(target);
     const { result, declined, waits } = await sendConfirmingRunningWork(
       (override) =>
         updateServer({
@@ -251,9 +266,14 @@ export function useServerUpdate() {
           confirmsRunningWork: override.force !== true,
         }),
       m,
-      offersIdleUpdate(target)
-        ? { serverLabel, send: () => updateWhenIdle({ environmentId, input: { targetVersion } }) }
-        : undefined,
+      idleUpdate === "none"
+        ? undefined
+        : {
+            serverLabel,
+            ...(idleUpdate === "waiting"
+              ? {}
+              : { send: () => updateWhenIdle({ environmentId, input: { targetVersion } }) }),
+          },
     );
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (waits) return { status: "waiting" };

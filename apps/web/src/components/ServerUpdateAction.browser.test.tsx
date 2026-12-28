@@ -642,8 +642,17 @@ describe("updating while work is running", () => {
 
       await click(screen, "Update now");
       await vi.waitFor(() => expect(dialog()).not.toBeNull());
-      expect(dialogButtons()).toEqual(["Cancel", "Restart anyway"]);
+      expect(dialog()!.textContent).toContain("Update Test server?");
+      expect(dialog()!.textContent).toContain("5 threads are working. Updating now stops them.");
+      expect(dialogButtons()).toEqual(["Cancel", "Update now anyway"]);
       await answer("Cancel");
+      expect(inputs()).toEqual([{ targetVersion: state.targetVersion }]);
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+
+      await click(screen, "Update now");
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+      await answer("Update now anyway");
+      expect(inputs().at(-1)).toEqual({ targetVersion: state.targetVersion, force: true });
       expect(testState.updateWhenIdle).not.toHaveBeenCalled();
     });
   });
