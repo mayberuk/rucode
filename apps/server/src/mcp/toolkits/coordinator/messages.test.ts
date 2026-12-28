@@ -701,9 +701,36 @@ describe("sendCoordinatorMessage", () => {
   });
 
   describe("answer to a status question", () => {
-    it.effect("sends the answer with auto and the answer prefix", () =>
+    it.effect("steers a thread that said it needs one, or starts its turn when it is idle", () =>
       Effect.gen(function* () {
-        const test = harness({ messages: [message("user", BEFORE_STATUS)] });
+        const call = { threadId: target, kind: "answer", text: "Use v2." } as const;
+        const running = harness({ records: [record({ needs: "decision" })] });
+        expect(yield* running.run(call)).toMatchObject({
+          delivery: "steered",
+          steerFellBack: false,
+        });
+        expect(running.sends.map((send) => send.mode)).toEqual(["steer"]);
+
+        const idle = harness({
+          records: [record({ needs: "decision" })],
+          failSend: (input) =>
+            input.mode === "steer"
+              ? new OrchestratorMcpFailure({ code: "thread_not_sendable", message: "idle" })
+              : undefined,
+        });
+        expect(yield* idle.run(call)).toMatchObject({ delivery: "started", steerFellBack: true });
+        expect(idle.delivered.map((send) => send.message)).toEqual([
+          "Coordinator answer:\nUse v2.",
+        ]);
+      }),
+    );
+
+    it.effect("sends the answer with auto to a thread that said it needs nothing", () =>
+      Effect.gen(function* () {
+        const test = harness({
+          messages: [message("user", BEFORE_STATUS)],
+          records: [record({ needs: "nothing" })],
+        });
         const result = yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
         expect(result).toEqual({
           kind: "answer",
@@ -724,7 +751,7 @@ describe("sendCoordinatorMessage", () => {
       Effect.gen(function* () {
         const test = harness({ messages: [message("user", AFTER_STATUS)], openQuestions });
         const result = yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
-        expect(result.delivery).toBe("started");
+        expect(result.delivery).toBe("steered");
         expect(test.sends).toHaveLength(1);
         expect(test.dispatched).toEqual([]);
       }),
