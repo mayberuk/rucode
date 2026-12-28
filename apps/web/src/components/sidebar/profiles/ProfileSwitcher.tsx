@@ -43,6 +43,7 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
   const [editor] = useState(() => PopoverCreateHandle());
   const compact = items.length >= 3;
   const anyLost = items.some(({ lostSince }) => lostSince !== null);
+  const longestName = Math.max(...items.map(({ profile }) => profile.name.length));
   const hasActive = items.some(({ profile }) => profile.id === activeId);
 
   return (
@@ -96,8 +97,9 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                 compact ? (active ? "min-w-17 flex-auto" : "shrink-0") : "flex-auto",
                 !compact && (anyLost ? "min-w-14" : "min-w-16"),
                 !compact && anyLost && !time && "shrink-[999999]",
+                // A shorter name and its count stay whole; the half cap leaves a long pair room.
+                !compact && !anyLost && name.length < longestName && "max-w-1/2 shrink-0",
               )}
-              style={!compact && !anyLost ? { flex: `${name.length + 7} 1 0` } : undefined}
             >
               <Tooltip>
                 <TooltipTrigger
@@ -114,7 +116,7 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                   <span
                     className={cn("flex min-w-0 items-center", compact ? "gap-0.5" : "gap-1.5")}
                   >
-                    {compact && !active && time ? (
+                    {compact && time ? (
                       // Over the icon's corner, so a crowded row gives up no width to it.
                       <span className="relative flex">
                         {icon}

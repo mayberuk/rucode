@@ -119,19 +119,39 @@ describe("Chief push worker", () => {
   });
 
   it.each([
-    { name: "another app page", url: origin + "/", navigated: true },
-    { name: "the requested page", url: origin + payload.path, navigated: false },
-  ])("focuses an existing window on $name", async ({ url, navigated }) => {
+    { name: "still on another page", loadedPath: "/", shownPath: "/" },
+    { name: "still on the requested page", loadedPath: payload.path, shownPath: payload.path },
+    { name: "moved away in-app", loadedPath: payload.path, shownPath: "/local/thread-1" },
+  ])("focuses and navigates an existing window $name", async ({ loadedPath, shownPath }) => {
+    // Like WindowClient, url keeps the loaded address while in-app routing changes what is shown.
     const window = {
-      url,
+      url: origin + loadedPath,
+      shownPath,
       focus: vi.fn(async () => window),
-      navigate: vi.fn(async (_path: string) => window),
+      navigate: vi.fn(async (path: string) => {
+        window.url = origin + path;
+        window.shownPath = path;
+        return window;
+      }),
     };
     const worker = setup([window]);
     await worker.click({ path: payload.path });
     expect(window.focus).toHaveBeenCalledExactlyOnceWith();
-    expect(window.navigate.mock.calls).toEqual(navigated ? [[payload.path]] : []);
+    expect(window.navigate).toHaveBeenCalledExactlyOnceWith(payload.path);
+    expect(window.shownPath).toBe(payload.path);
     expect(worker.openWindow).not.toHaveBeenCalled();
+  });
+
+  it("opens the route if navigating the existing window gives no window back", async () => {
+    const window = {
+      url: origin + "/",
+      focus: vi.fn(async () => window),
+      navigate: vi.fn(async (_path: string) => null),
+    };
+    const worker = setup([window]);
+    await worker.click({ path: payload.path });
+    expect(window.navigate).toHaveBeenCalledExactlyOnceWith(payload.path);
+    expect(worker.openWindow).toHaveBeenCalledExactlyOnceWith(payload.path);
   });
 
   it.each(["focus", "navigate"] as const)(

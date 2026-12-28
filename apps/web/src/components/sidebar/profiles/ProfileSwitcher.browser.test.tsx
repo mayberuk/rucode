@@ -265,6 +265,60 @@ describe("ProfileSwitcher", () => {
     );
   });
 
+  // 240px has no room for "Personal projects" beside Work and its count; 280px has.
+  it.each([
+    { selected: "Personal projects", width: 240, whole: false },
+    { selected: "Personal projects", width: 280, whole: true },
+    { selected: "A workspace with a very long name", width: 240, whole: false },
+  ])(
+    "keeps a short name and its count whole beside '$selected' in $width px",
+    async ({ selected, width, whole }) => {
+      await using _window = await resizeViewport(1280, 800);
+      await using _screen = await openSwitcher(
+        [item({ ...PERSONAL, name: selected }), item(WORK, { waitingCount: 3 })],
+        { width },
+      );
+      await expect.element(tab(selected)).toHaveAttribute("aria-pressed", "true");
+      expect(isWhole(nameOf("Work"))).toBe(true);
+      expect(isWhole(nameOf(selected))).toBe(whole);
+      const badge = tab("Work").element().querySelector("[data-slot=badge]")!;
+      expect(badge.getBoundingClientRect().right).toBeLessThanOrEqual(
+        tab("Work").element().getBoundingClientRect().right,
+      );
+      expectItemsInsideRow();
+    },
+  );
+
+  it("wraps three workspaces before a long selected name is cut off", async () => {
+    const name = "Personal side projects";
+    const lab: SidebarProfile = { ...PERSONAL, id: "lab", name: "Lab", icon: "cpu" };
+    await using _window = await resizeViewport(1280, 800);
+    await using _screen = await openSwitcher(
+      [item({ ...PERSONAL, name }), item(WORK, { waitingCount: 3 }), item(lab)],
+      { width: 240 },
+    );
+    expect(isWhole(nameOf(name))).toBe(true);
+    const tabs = expectItemsInsideRow();
+    expect(new Set(tabs.map((button) => button.getBoundingClientRect().top)).size).toBe(2);
+  });
+
+  it("draws a clock over only the out-of-contact workspace's compact tab", async () => {
+    const lab: SidebarProfile = { ...PERSONAL, id: "lab", name: "Lab", icon: "cpu" };
+    await using _screen = await openSwitcher(
+      [item(PERSONAL), item(WORK, { lostSince: HEARD }), item(lab)],
+      { width: 240 },
+    );
+    const lost = workspace("Work, last heard 12:03").element();
+    const clock = lost.querySelector<SVGElement>("svg.lucide-clock")!;
+    await expect.element(clock).toBeVisible();
+    const box = lost.getBoundingClientRect();
+    expect(clock.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
+    expect(clock.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+    for (const name of ["Personal", "Lab"]) {
+      expect(workspace(name).element().querySelector("svg.lucide-clock")).toBeNull();
+    }
+  });
+
   /** No item's content leaves it, and no item or button covers its neighbour. */
   function expectItemsInsideRow() {
     const row = page.getByRole("group", { name: "Workspace" }).element();
@@ -323,6 +377,17 @@ describe("ProfileSwitcher", () => {
     expect(workspace(personalLabel).element().textContent).toBe("Personal");
     expect(workspace(workLabel).element().textContent).toBe("3");
     expect(workspace("Lab, 3 waiting").element().textContent).toBe("3");
+    const open = page.getByRole("button", { pressed: true }).element();
+    const box = open.getBoundingClientRect();
+    const parts = open.querySelectorAll("svg, [data-slot=badge], span.tabular-nums > span");
+    // The icon, plus the out-of-contact clock when the open one is lost; D2 leaves it no count.
+    expect(parts).toHaveLength(lost === "personal" ? 2 : 1);
+    for (const part of parts) {
+      expect(part.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(part.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+      expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
+    }
     await userEvent.hover(workspace(workLabel));
     await expect.element(page.getByText(workLabel, { exact: true })).toBeVisible();
 

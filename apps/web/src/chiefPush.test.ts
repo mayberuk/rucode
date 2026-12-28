@@ -6,6 +6,12 @@ const iPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebK
 const endpoint = "https://push.example/subscription";
 const applicationServerKey =
   "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+const serverKey = Uint8Array.from(Buffer.from(applicationServerKey, "base64url"));
+
+interface HeldSubscription {
+  options: { applicationServerKey: ArrayBuffer | null };
+  unsubscribe: () => Promise<boolean>;
+}
 
 function setup({
   userAgent = "Desktop",
@@ -36,12 +42,13 @@ function setup({
     }
   });
   const subscribe = vi.fn(async (_options: PushSubscriptionOptionsInit) => ({ endpoint, getKey }));
+  const getSubscription = vi.fn(async (): Promise<HeldSubscription | null> => null);
   const worker = Object.assign(new EventTarget(), { state: workerState });
   const registration = {
     active: workerState === "activated" ? worker : null,
     installing: workerState === "installing" ? worker : null,
     waiting: null,
-    pushManager: { subscribe },
+    pushManager: { subscribe, getSubscription },
   };
   const register = vi.fn(async (_scriptURL: string) => registration);
   const matchMedia = vi.fn((query: string) => {
@@ -63,7 +70,7 @@ function setup({
       async () => {},
     ),
   };
-  return { input, requestPermission, subscribe, getKey, register, worker };
+  return { input, requestPermission, subscribe, getSubscription, getKey, register, worker };
 }
 
 afterEach(() => {
@@ -203,6 +210,71 @@ describe("subscribeToPush", () => {
       "Push subscription is missing encryption keys",
     );
     expect(getKey.mock.calls).toEqual([["p256dh"], ["auth"]]);
+    expect(input.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "a key differing in its last byte",
+      heldKey: serverKey.map((byte, index) => (index === serverKey.length - 1 ? byte ^ 1 : byte))
+        .buffer,
+    },
+    { name: "a shorter key", heldKey: serverKey.slice(0, -1).buffer },
+    { name: "no key", heldKey: null },
+  ])("replaces a subscription made with $name", async ({ heldKey }) => {
+    const { input, subscribe, getSubscription, getKey } = setup({ permission: "granted" });
+    let held = true;
+    const unsubscribe = vi.fn(async () => {
+      held = false;
+      return true;
+    });
+    subscribe.mockImplementation(async () => {
+      if (held) throw new DOMException("Another key is subscribed", "InvalidStateError");
+      return { endpoint, getKey };
+    });
+    getSubscription.mockResolvedValue({
+      options: { applicationServerKey: heldKey },
+      unsubscribe,
+    });
+
+    expect(await subscribeToPush(input)).toBe("subscribed");
+    expect(unsubscribe).toHaveBeenCalledExactlyOnceWith();
+    const options = { userVisibleOnly: true, applicationServerKey: serverKey };
+    expect(subscribe.mock.calls).toEqual([[options], [options]]);
+    expect(input.save).toHaveBeenCalledExactlyOnceWith({ endpoint, p256dh: "BPv_", auth: "_w" });
+  });
+
+  it.each([
+    {
+      name: "the existing subscription already has this key",
+      errorName: "InvalidStateError",
+      heldKey: serverKey.slice().buffer,
+    },
+    {
+      name: "there is no existing subscription",
+      errorName: "InvalidStateError",
+      heldKey: undefined,
+    },
+    {
+      name: "the failure is not about an existing subscription",
+      errorName: "NotAllowedError",
+      heldKey: serverKey.slice(0, -1).buffer,
+    },
+  ])("keeps the subscription and fails when $name", async ({ errorName, heldKey }) => {
+    const { input, subscribe, getSubscription } = setup({ permission: "granted" });
+    const error = new DOMException("Subscribe failed", errorName);
+    const unsubscribe = vi.fn(async () => true);
+    subscribe.mockRejectedValueOnce(error);
+    if (heldKey) {
+      getSubscription.mockResolvedValue({
+        options: { applicationServerKey: heldKey },
+        unsubscribe,
+      });
+    }
+
+    await expect(subscribeToPush(input)).rejects.toBe(error);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(subscribe).toHaveBeenCalledTimes(1);
     expect(input.save).not.toHaveBeenCalled();
   });
 
