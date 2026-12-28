@@ -90,8 +90,8 @@ function fitOrders(header: string, orders: ReadonlyArray<StandingOrder>) {
   const render = (count: number) =>
     count === 0 ? header : [header, "Standing orders:", ...lines.slice(0, count)].join("\n");
   const all = render(orders.length);
-  if (byteLength(all) <= OVERSEEN_CONTEXT_MAX_BYTES)
-    return { included: orders, leftOut: [], text: all };
+  const bytesLeft = OVERSEEN_CONTEXT_MAX_BYTES - byteLength(all);
+  if (bytesLeft >= 0) return { included: orders, leftOut: [], text: all, bytesLeft };
   const room = OVERSEEN_CONTEXT_MAX_BYTES - byteLength(leftOutNotice(orders.length)) - 1;
   let count = 0;
   while (count < orders.length && byteLength(render(count + 1)) <= room) count++;
@@ -99,15 +99,17 @@ function fitOrders(header: string, orders: ReadonlyArray<StandingOrder>) {
     included: orders.slice(0, count),
     leftOut: orders.slice(count),
     text: `${render(count)}\n${leftOutNotice(orders.length - count)}`,
+    bytesLeft,
   };
 }
 
 /**
- * Names the orders that stop reaching some thread because `id` joined `orders`, itself included.
- * Null when there are none. The coordinator's own thread is not counted: its mandate lists every
- * order.
+ * How `id` joining `orders` changes what threads see. `bytesLeft` is the room in the fullest
+ * thread's context, below zero by what is too much. `warning` names the orders that stop reaching
+ * some thread, `id` included, or is null. The coordinator's own thread is not counted: its mandate
+ * lists every order.
  */
-export function unreachedOrdersWarning(
+export function standingOrdersFit(
   orders: ReadonlyArray<StandingOrder>,
   id: StandingOrderId,
   overseer: { readonly name: string; readonly environmentLabel: string },
@@ -124,22 +126,28 @@ export function unreachedOrdersWarning(
   const named = scope?.kind === "threads" ? scope.threadIds : [];
   const audiences = new Set([null, ...overseen, ...named]);
   if (coordinatorThreadId !== null) audiences.delete(coordinatorThreadId);
+  let bytesLeft = OVERSEEN_CONTEXT_MAX_BYTES;
   for (const threadId of audiences) {
-    const leftOut = (from: ReadonlyArray<StandingOrder>) =>
-      fitOrders(header, applicableOrders(from, threadId)).leftOut;
-    const already = new Set(leftOut(others).map((order) => order.id));
-    for (const order of leftOut(orders)) {
+    const fit = (from: ReadonlyArray<StandingOrder>) =>
+      fitOrders(header, applicableOrders(from, threadId));
+    const already = new Set(fit(others).leftOut.map((order) => order.id));
+    const now = fit(orders);
+    bytesLeft = Math.min(bytesLeft, now.bytesLeft);
+    for (const order of now.leftOut) {
       if (order.id === id || !already.has(order.id)) cut.add(order.id);
     }
   }
-  if (cut.size === 0) return null;
+  if (cut.size === 0) return { bytesLeft, warning: null };
   const names = orders
     .filter((order) => cut.has(order.id))
     .map((order) => {
       const added = order.id === id ? " (the one you just set)" : "";
       return `${order.id}${added} "${order.text.replace(/\s+/g, " ").slice(0, 60)}"`;
     });
-  return `No room left in the turn context. Not shown to every thread it applies to: ${names.join("; ")}. Those threads are told only how many were left out until they report status, so retire or shorten orders to fit.`;
+  return {
+    bytesLeft,
+    warning: `No room left in the turn context. Not shown to every thread it applies to: ${names.join("; ")}. Those threads are told only how many were left out until they report status, so retire or shorten orders to fit.`,
+  };
 }
 
 export function coordinatorTurnContext(
@@ -259,7 +267,8 @@ export class StandingOrders extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
     /**
      * Editing keeps the order's creator and date; an unknown id fails `not_found`. `retire` ends
-     * another active order in the same transaction, and nothing is saved when it names none.
+     * another active order in the same transaction, and nothing is saved when it names none. A new
+     * order takes the date of the one it retires, and with it its place when room runs out.
      */
     readonly upsert: (
       caller: GrantCaller,
@@ -351,7 +360,10 @@ const make = Effect.gen(function* () {
         text: input.text,
         scope,
         ...(input.codexShare === undefined ? {} : { codexShare: input.codexShare }),
-        createdAt: now,
+        createdAt: Option.match(replaced, {
+          onNone: () => now,
+          onSome: (order) => order.body.createdAt,
+        }),
         createdBy: caller.kind === "person" ? ("person" as const) : ("coordinator" as const),
         ...(caller.kind !== "person" && input.forPerson === true ? { forPerson: true } : {}),
         retiredAt: null,

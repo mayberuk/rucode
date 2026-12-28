@@ -3343,11 +3343,19 @@ it.effect("takes the routing target from the newest order that carries a Codex s
     });
     yield* refresh;
     assert.strictEqual(target()?.codexShare, 0.8);
+    yield* TestClock.adjust("1 second");
+    const replacement = yield* service.upsertStandingOrder(person, {
+      text: "Codex takes half.",
+      codexShare: 0.5,
+      retire: order.id,
+    });
+    yield* refresh;
+    assert.strictEqual(target()?.codexShare, 0.5);
     yield* service.setSettings(person, { routingTarget: { codexShare: 0.3, tolerance: 0.05 } });
     assert.deepStrictEqual(target(), { codexShare: 0.3, tolerance: 0.05 });
     yield* (yield* CoordinatorStore.CoordinatorStore).putSetting("routingTarget", null, at(60));
     yield* service.retireStandingOrder(person, newer.id);
-    yield* service.retireStandingOrder(person, order.id);
+    yield* service.retireStandingOrder(person, replacement.id);
     yield* refresh;
     assert.isNull(target());
   }).pipe(Effect.provide(contextLayer([]))),
