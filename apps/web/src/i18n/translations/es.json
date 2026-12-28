@@ -5118,6 +5118,7 @@
   "6e213186f9f6f071": "Abrir el principal",
   "660cc8dae49b790d": "No se pudo enviar el mensaje en cola",
   "c2d2854c41d42826": [["count", "plural", { "one": [["count"], " mensaje en cola"], "other": [["count"], " mensajes en cola"] }]],
+  "1ad32dd202fe3624": [["count", "plural", { "one": "RuCode se reinició. Este mensaje espera hasta que lo envíes.", "other": "RuCode se reinició. Estos mensajes esperan hasta que los envíes." }]],
   "8799ea283638dea3": ["Mensaje en cola ", ["position"], " de ", ["total"]],
   "6b837ae5c11a4055": ["Mensaje en cola ", ["position"], " de ", ["total"], ", sin enviar"],
   "6c0182b471cc57c5": ["Iniciar un turno con este mensaje (", ["shortcut"], ")"],

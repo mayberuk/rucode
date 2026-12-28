@@ -4622,6 +4622,7 @@
   "6e213186f9f6f071": "Open parent",
   "660cc8dae49b790d": "Could not send queued message",
   "c2d2854c41d42826": [["count", "plural", { "one": [["count"], " queued message"], "other": [["count"], " queued messages"] }]],
+  "1ad32dd202fe3624": [["count", "plural", { "one": "RuCode restarted. This message waits until you send it.", "other": "RuCode restarted. These messages wait until you send them." }]],
   "8799ea283638dea3": ["Queued message ", ["position"], " of ", ["total"]],
   "6b837ae5c11a4055": ["Queued message ", ["position"], " of ", ["total"], ", not sent"],
   "6c0182b471cc57c5": ["Start a turn with this message (", ["shortcut"], ")"],

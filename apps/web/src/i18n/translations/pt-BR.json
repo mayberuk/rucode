@@ -5078,6 +5078,7 @@
   "6e213186f9f6f071": "Abrir thread pai",
   "660cc8dae49b790d": "Não foi possível enviar a mensagem na fila",
   "c2d2854c41d42826": [["count", "plural", { "one": [["count"], " mensagem na fila"], "other": [["count"], " mensagens na fila"] }]],
+  "1ad32dd202fe3624": [["count", "plural", { "one": "O RuCode reiniciou. Esta mensagem espera até você enviá-la.", "other": "O RuCode reiniciou. Estas mensagens esperam até você enviá-las." }]],
   "8799ea283638dea3": ["Mensagem na fila ", ["position"], " de ", ["total"]],
   "6b837ae5c11a4055": ["Mensagem ", ["position"], " de ", ["total"], " na fila, não enviada"],
   "6c0182b471cc57c5": ["Iniciar um turno com esta mensagem (", ["shortcut"], ")"],

@@ -198,7 +198,7 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 
-After a restart, a message that was on its way says **RuCode restarted. The agent may not have got this.** RuCode does not resend it, because the agent may already have it. Check the last reply, then choose **Send now**, edit it, or remove it.
+After a restart, a message that was on its way says **RuCode restarted. The agent may not have got this.** RuCode does not resend it, because the agent may already have it. Check the last reply, then choose **Send now**, edit it, or remove it. A message that was still waiting its turn cannot have arrived; a line above the queue says it waits until you send it.
 
 ## Commands and skills
 

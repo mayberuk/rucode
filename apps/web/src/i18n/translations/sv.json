@@ -4864,6 +4864,7 @@
   "6e213186f9f6f071": "Öppna överordnad",
   "660cc8dae49b790d": "Kunde inte skicka köat meddelande",
   "c2d2854c41d42826": [["count", "plural", { "one": [["count"], " köat meddelande"], "other": [["count"], " köade meddelanden"] }]],
+  "1ad32dd202fe3624": [["count", "plural", { "one": "RuCode startade om. Det här meddelandet väntar tills du skickar det.", "other": "RuCode startade om. De här meddelandena väntar tills du skickar dem." }]],
   "8799ea283638dea3": ["Köat meddelande ", ["position"], " av ", ["total"]],
   "6b837ae5c11a4055": ["Köat meddelande ", ["position"], " av ", ["total"], ", inte skickat"],
   "6c0182b471cc57c5": ["Starta en omgång med det här meddelandet (", ["shortcut"], ")"],

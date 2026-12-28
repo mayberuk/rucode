@@ -5620,6 +5620,18 @@
   "6e213186f9f6f071": "Otwórz element nadrzędny",
   "660cc8dae49b790d": "Nie udało się wysłać wiadomości z kolejki",
   "c2d2854c41d42826": [["count", "plural", { "few": [["count"], " wiadomości w kolejce"], "many": [["count"], " wiadomości w kolejce"], "one": [["count"], " wiadomość w kolejce"], "other": [["count"], " wiadomości w kolejce"] }]],
+  "1ad32dd202fe3624": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "RuCode uruchomił się ponownie. Ta wiadomość czeka, aż ją wyślesz.",
+        "other": "RuCode uruchomił się ponownie. Te wiadomości czekają, aż je wyślesz.",
+        "few": "RuCode uruchomił się ponownie. Te wiadomości czekają, aż je wyślesz.",
+        "many": "RuCode uruchomił się ponownie. Te wiadomości czekają, aż je wyślesz."
+      }
+    ]
+  ],
   "8799ea283638dea3": ["Wiadomość w kolejce ", ["position"], " z ", ["total"]],
   "6b837ae5c11a4055": ["Wiadomość w kolejce ", ["position"], " z ", ["total"], ", niewysłana"],
   "6c0182b471cc57c5": ["Rozpocznij turę tą wiadomością (", ["shortcut"], ")"],

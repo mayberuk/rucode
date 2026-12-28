@@ -602,6 +602,15 @@ export const make = Effect.gen(function* () {
       const bufferedMessageIds = new Set(
         queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
       );
+      // No chat shows these in its queue, so none can explain or send one.
+      const automaticMessageIds = new Set(
+        queuedMessages
+          .filter(
+            (message) =>
+              message.notification !== undefined || message.delegatedCompletion !== undefined,
+          )
+          .map((message) => message.id),
+      );
       const retryableMessageIds = new Set(
         queuedMessages.filter(isPersonPrompt).map((message) => message.id),
       );
@@ -792,7 +801,7 @@ export const make = Effect.gen(function* () {
             // A hold already in place keeps its own reason, whoever placed it.
             ...(retryableRuns.includes(run)
               ? { queueHeldByRestart: "maybe-sent" as const }
-              : run.queueHeld === true
+              : run.queueHeld === true || automaticMessageIds.has(run.userMessageId)
                 ? {}
                 : { queueHeldByRestart: "unsent" as const }),
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),

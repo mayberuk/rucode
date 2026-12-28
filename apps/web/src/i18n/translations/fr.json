@@ -5145,6 +5145,7 @@
   "6e213186f9f6f071": "Ouvrir le parent",
   "660cc8dae49b790d": "Impossible d’envoyer le message en file d’attente",
   "c2d2854c41d42826": [["count", "plural", { "one": [["count"], " message en file d’attente"], "other": [["count"], " messages en file d’attente"] }]],
+  "1ad32dd202fe3624": [["count", "plural", { "one": "RuCode a redémarré. Ce message attend que vous l’envoyiez.", "other": "RuCode a redémarré. Ces messages attendent que vous les envoyiez." }]],
   "8799ea283638dea3": ["Message en file d’attente ", ["position"], " sur ", ["total"]],
   "6b837ae5c11a4055": ["Message en file d’attente ", ["position"], " sur ", ["total"], ", non envoyé"],
   "6c0182b471cc57c5": ["Démarrer un tour avec ce message (", ["shortcut"], ")"],

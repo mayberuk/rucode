@@ -297,6 +297,13 @@ export function QueuedRunsControl({
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
   const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
 
+  const heldByRestart = queued.filter(
+    ({ run }) => run.queueHeld === true && run.queueHeldByRestart !== undefined,
+  ).length;
+  const rowSaysWhy = visibleItems.some(
+    (item) => item.mayHaveArrived && item.runId !== props.editingRunId,
+  );
+
   const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
     if (expand) setShowAll(true);
     setBusyRunId(runId);
@@ -337,6 +344,17 @@ export function QueuedRunsControl({
           },
         )}`}
       </span>
+      {heldByRestart > 0 && !rowSaysWhy ? (
+        <p role="status" className="self-end pe-1 text-xs font-medium text-warning-foreground">
+          {gt`${plural(
+            { count: heldByRestart },
+            {
+              one: part`RuCode restarted. This message waits until you send it.`,
+              other: part`RuCode restarted. These messages wait until you send them.`,
+            },
+          )}`}
+        </p>
+      ) : null}
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
@@ -373,7 +391,6 @@ export function QueuedRunsControl({
                 previewText={previewText}
                 thumbnails={item.thumbnails}
                 isEditing={isEditing}
-                hideTimeOnPhone={item.mayHaveArrived}
                 timestampFormat={props.timestampFormat}
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
@@ -412,7 +429,10 @@ export function QueuedRunsControl({
                   </span>
                 ) : null}
                 {item.mayHaveArrived && !isEditing ? (
-                  <span role="status" className="min-w-0 px-1 font-medium text-warning-foreground">
+                  <span
+                    role="status"
+                    className="min-w-0 px-1 font-medium text-warning-foreground max-sm:order-first max-sm:basis-full max-sm:text-end"
+                  >
                     <T>RuCode restarted. The agent may not have got this.</T>
                   </span>
                 ) : null}
@@ -634,8 +654,6 @@ function QueuedMessage(props: {
   readonly previewText: string;
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
   readonly isEditing: boolean;
-  /** Gives a line beside the buttons the room the time takes on a phone. */
-  readonly hideTimeOnPhone: boolean;
   readonly timestampFormat: TimestampFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly children: ReactNode;
@@ -755,14 +773,9 @@ function QueuedMessage(props: {
           </div>
         ) : null}
       </div>
-      <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-end gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
-          <span
-            className={cn(
-              "me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100",
-              props.hideTimeOnPhone && "max-sm:hidden",
-            )}
-          >
+          <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
             {scheduledTaskId ? (
               <InlineButton
                 tone="muted"

@@ -5276,6 +5276,7 @@
   "6e213186f9f6f071": "Übergeordnetes Element öffnen",
   "660cc8dae49b790d": "Eingereihte Nachricht konnte nicht gesendet werden",
   "c2d2854c41d42826": [["count", "plural", { "one": [["count"], " Nachricht in der Warteschlange"], "other": [["count"], " Nachrichten in der Warteschlange"] }]],
+  "1ad32dd202fe3624": [["count", "plural", { "one": "RuCode wurde neu gestartet. Diese Nachricht wartet, bis du sie sendest.", "other": "RuCode wurde neu gestartet. Diese Nachrichten warten, bis du sie sendest." }]],
   "8799ea283638dea3": ["Eingereihte Nachricht ", ["position"], " von ", ["total"]],
   "6b837ae5c11a4055": ["Eingereihte Nachricht ", ["position"], " von ", ["total"], ", nicht gesendet"],
   "6c0182b471cc57c5": ["Eine Runde mit dieser Nachricht starten (", ["shortcut"], ")"],
