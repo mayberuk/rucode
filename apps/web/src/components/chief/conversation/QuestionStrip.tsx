@@ -312,9 +312,11 @@ export function QuestionStrip({
             {card.text}
           </p>
           <p className="text-muted-foreground text-sm leading-normal wrap-anywhere">{card.why}</p>
-          <span role="status" className="sr-only">
-            {confirmsTyped && typedAnswer && !pending ? confirmLabel(labelOf(typedAnswer)) : null}
-          </span>
+          {pending ? null : (
+            <span role="status" className="sr-only">
+              {confirmsTyped && typedAnswer ? confirmLabel(labelOf(typedAnswer)) : null}
+            </span>
+          )}
           {pending ? (
             <p role="status" className="flex items-center gap-1.5 pt-2 text-foreground text-sm">
               {pending.kind === "answer" ? (

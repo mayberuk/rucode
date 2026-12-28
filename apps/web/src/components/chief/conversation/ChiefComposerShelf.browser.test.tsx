@@ -481,7 +481,7 @@ describe("Chief's message box", () => {
     vi.setSystemTime(Date.now());
     await chat.push([card()]);
     await expect.element(strip()).toBeVisible();
-    await button("Send message").click();
+    await button("Submit message").click();
 
     expect(chat.answers).toEqual([]);
     expect(button("Expand composer").elements()).toHaveLength(0);
