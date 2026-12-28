@@ -1328,7 +1328,15 @@ const gitStatus = ({ setup }: McpToolUseCase) => {
 
 const findTool = (base: Base, bare: string) =>
   [...base.nativeTools, ...base.deferred].find((tool) => normalizeToolName(tool.name) === bare) ??
-  (base.codex ? { name: bare } : undefined);
+  (base.codex
+    ? { name: bare }
+    : bare.startsWith("mcp__")
+      ? {
+          name: bare,
+          description: "A tool of another MCP server.",
+          input_schema: { type: "object" },
+        }
+      : undefined);
 
 /** Adds deferred schemas to `tools` and returns the ToolSearch result Claude Code sends. */
 const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTool>): Block => {
