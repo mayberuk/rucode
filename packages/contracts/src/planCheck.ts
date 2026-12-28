@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
@@ -7,6 +8,7 @@ import {
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import {
+  ForwardCompatibleNullable,
   ForwardCompatibleOptional,
   IsoDateTime,
   NonNegativeInt,
@@ -22,6 +24,21 @@ const Id = Text(256).check(isNonBlank);
 
 const estimateField = <S extends Schema.Top>(schema: S) =>
   ForwardCompatibleOptional(Schema.NullOr(schema));
+
+const estimateList = <S extends Schema.Top>(item: S, maxLength: number) =>
+  estimateField(
+    Schema.Array(ForwardCompatibleNullable(item))
+      .check(Schema.isMaxLength(maxLength))
+      .pipe(
+        Schema.decodeTo(
+          Schema.Array(Schema.toType(item)),
+          SchemaTransformation.transform({
+            decode: (items): readonly S["Type"][] => items.filter((entry) => entry !== null),
+            encode: (items) => items,
+          }),
+        ),
+      ),
+  );
 
 const EstimateDollars = Schema.Struct({
   low: Amount,
@@ -128,8 +145,8 @@ export const PlanEstimate = Schema.Struct({
   highMinutes: estimateField(Amount),
   dollars: estimateField(EstimateDollars),
   finish: estimateField(EstimateFinish),
-  parts: estimateField(Schema.Array(EstimatePart).check(Schema.isMaxLength(50))),
-  needs: estimateField(Schema.Array(EstimateNeed).check(Schema.isMaxLength(100))),
+  parts: estimateList(EstimatePart, 50),
+  needs: estimateList(EstimateNeed, 100),
   similar: estimateField(Schema.Array(SimilarPlan).check(Schema.isMaxLength(3))),
   check: estimateField(RecordedEstimateCheck),
 });
