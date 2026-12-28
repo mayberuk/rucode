@@ -1287,6 +1287,7 @@ describe("usageToolAnswer spend", () => {
         ],
       );
       assert.strictEqual(result.spend!.totals.costUsd, 16);
+      assert.include(result.hint, "dispatch's workers and reviews");
     }),
   );
 });

@@ -165,8 +165,28 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
       const sameName = yield* transcript("same-name", childTree("tabs-fba1f174"));
       const repoRoot = yield* transcript("repo-root", childTree("repo-ddc5e473"));
 
-      expect(yield* attributeSessionsToInitiatives(root, [registered, sameName, repoRoot])).toEqual(
-        new Map([["registered", { slug: "tabbed", rule: "registry-worktree" }]]),
+      // printf '/work/tabs\n/work/tabs/.claude/work/.dp-cache' | git hash-object --stdin | cut -c1-12
+      const codex = yield* transcript("codex", childTree("tabs-fee84de92691"));
+      const fixCopy = (folder: string) => cwdLine(path.join(temp, folder, "repo"));
+      const fixer = yield* transcript("fixer", fixCopy("dp-fix-copy-tabs-42e78233-3219011364"));
+      const olderFixer = yield* transcript("older-fixer", fixCopy("dp-fix-copy-3219011364"));
+
+      expect(
+        yield* attributeSessionsToInitiatives(root, [
+          registered,
+          sameName,
+          repoRoot,
+          codex,
+          fixer,
+          olderFixer,
+        ]),
+      ).toEqual(
+        new Map(
+          ["registered", "codex", "fixer"].map((id) => [
+            id,
+            { slug: "tabbed", rule: "registry-worktree" },
+          ]),
+        ),
       );
     }),
   );

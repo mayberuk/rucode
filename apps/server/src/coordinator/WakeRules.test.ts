@@ -2207,6 +2207,67 @@ describe("the machine view", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("load that dips and returns stays quiet for an hour unless it is clearly higher", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const burst = Effect.fnUntraced(function* (load1: number, overrides: Partial<HostView> = {}) {
+        yield* Ref.set(rig.machine, host({ load1, ...overrides }));
+        yield* ticks(5);
+        yield* Ref.set(rig.machine, host());
+        yield* ticks(1);
+        const lines: Array<string> = [];
+        while ((yield* Queue.size(rig.sent)) > 0) {
+          lines.push(linesOf((yield* nextMessage).text)[0]!.split(" [")[0]!);
+        }
+        return lines;
+      });
+      const short = { memory: { totalBytes: 100, usedBytes: 95, agentsBytes: null } };
+      assert.deepStrictEqual(yield* burst(12), ["- host: load 12 on 8 cores for 2 min"]);
+      assert.deepStrictEqual(yield* burst(14), []);
+      assert.deepStrictEqual(yield* burst(10), [
+        "- host: overloaded 3 times in an hour, hold new parallel work until it clears; load 10 on 8 cores for 2 min",
+      ]);
+      assert.deepStrictEqual(yield* burst(12), []);
+      assert.deepStrictEqual(yield* burst(13), ["- host: load 13 on 8 cores for 2 min"]);
+      assert.deepStrictEqual(yield* burst(9, short), ["- host: memory 95% used"]);
+      yield* ticks(120);
+      assert.deepStrictEqual(yield* burst(9), ["- host: load 9 on 8 cores for 2 min"]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an overload held back as already known wakes once it gets worse", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const reading = Effect.fnUntraced(function* (overrides: Partial<HostView>, count: number) {
+        yield* Ref.set(rig.machine, host(overrides));
+        yield* ticks(count);
+        const lines: Array<string> = [];
+        while ((yield* Queue.size(rig.sent)) > 0) {
+          lines.push(linesOf((yield* nextMessage).text)[0]!.split(" [")[0]!);
+        }
+        return lines;
+      });
+      const memory = { totalBytes: 100, usedBytes: 99, agentsBytes: null };
+      assert.deepStrictEqual(yield* reading({ load1: 12 }, 6), [
+        "- host: load 12 on 8 cores for 2 min",
+      ]);
+      yield* reading({}, 1);
+      assert.deepStrictEqual(yield* reading({ load1: 12 }, 6), []);
+      assert.deepStrictEqual(yield* reading({ load1: 40 }, 3), [
+        "- host: load 40 on 8 cores for 2 min",
+      ]);
+      yield* reading({}, 130);
+      assert.deepStrictEqual(yield* reading({ load1: 12 }, 6), [
+        "- host: load 12 on 8 cores for 2 min",
+      ]);
+      yield* reading({}, 1);
+      assert.deepStrictEqual(yield* reading({ load1: 12 }, 6), []);
+      assert.deepStrictEqual(yield* reading({ load1: 12, memory }, 3), [
+        "- host: load 12 on 8 cores for 2 min, memory 99% used",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("overload that lasts or keeps coming back asks to hold new work, once an hour", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;

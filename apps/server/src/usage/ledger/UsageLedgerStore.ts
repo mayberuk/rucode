@@ -235,7 +235,7 @@ export class UsageLedgerStore extends Context.Service<
       initiative: string,
       since: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<string>, Failure>;
-    /** Folders of child-tree rows with no initiative. */
+    /** Folders of child-tree and fixer-copy rows with no initiative. */
     readonly unlabelledChildTreeFolders: () => Effect.Effect<ReadonlyArray<string>, Failure>;
     /** Labels only rows with no initiative. */
     readonly fillFolderInitiative: (input: {
@@ -1020,7 +1020,8 @@ const make = Effect.gen(function* () {
         "unlabelledChildTreeFolders",
         (sql) => sql<{ readonly folder: string }>`
           SELECT DISTINCT folder FROM usage_records
-          WHERE initiative IS NULL AND folder LIKE '%dispatch_child-trees_%'
+          WHERE initiative IS NULL
+            AND (folder LIKE '%dispatch_child-trees_%' OR folder LIKE '%dp-fix-copy-%')
         `,
       );
       return rows.map((row) => row.folder);
