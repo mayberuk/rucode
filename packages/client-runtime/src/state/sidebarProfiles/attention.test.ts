@@ -18,6 +18,7 @@ import {
   askBesidesListed,
   resolveThreadAsk,
   resolveWaitingAsk,
+  withoutQuestions,
   type ThreadAsk,
 } from "./attention.ts";
 import type { SidebarThreadStatus } from "./status.ts";
@@ -446,5 +447,81 @@ describe("askBesidesListed", () => {
     const ask = resolveWaitingAsk(thread, status)!;
     const besides = askBesidesListed(thread, ask, listed);
     expect(besides === null ? "all listed" : besides.text).toBe(expected);
+  });
+});
+
+describe("withoutQuestions", () => {
+  const askWithout = (
+    held: ReadonlyArray<string>,
+    source: Partial<OrchestrationV2ThreadShell>,
+    subagent: PendingSubagentRequest | null = null,
+  ) => {
+    const thread = withoutQuestions(
+      presentThreadShell(environmentId, { ...v2ThreadShell, ...source }, subagent),
+      (key) => held.includes(key),
+    );
+    return resolveThreadAsk({
+      thread,
+      status: resolveThreadListRowStatus({ ...thread, remoteWorking: false }),
+      record: waitingOn("person"),
+    });
+  };
+
+  it("asks nothing once every question is held elsewhere", () => {
+    expect(askWithout(["a", "b"], recorded)).toBeNull();
+  });
+
+  it("does not offer a held question again as a possible one", () => {
+    expect(askWithout(["a", "b"], { ...possible, ...recorded })).toBeNull();
+  });
+
+  it("keeps the questions that are not held", () => {
+    expect(askWithout(["a"], recorded)).toEqual({
+      kind: "question",
+      text: "Which name?",
+      more: 0,
+      askedAt: "2026-06-20T09:30:00.000Z",
+    });
+    expect(askWithout([], recorded)).toEqual(oldestOf(1));
+  });
+
+  it("still asks while the shell counts questions it does not list", () => {
+    expect(askWithout(["a", "b"], { ...recorded, openQuestionCount: 3 })?.kind).toBe("question");
+  });
+
+  it.each<
+    [
+      ThreadAsk["kind"],
+      string,
+      Partial<OrchestrationV2ThreadShell>,
+      (PendingSubagentRequest | null)?,
+    ]
+  >([
+    [
+      "approval",
+      "the thread's own approval",
+      { pendingRuntimeRequest: request("request-1", "command", "10:00") },
+    ],
+    ["approval", "a subagent's approval", {}, "approval"],
+    ["question", "a subagent's question", {}, "user_input"],
+    ["request", "a guest's message", { pendingGuestMessageCount: 1 }],
+    ["failed", "a failed run", { latestRunId: RunId.make("run-1"), status: "failed" }],
+    [
+      "action",
+      "work only the person can finish",
+      {
+        pendingBackgroundTasks: [
+          {
+            taskId: "login",
+            kind: "command",
+            description: "Sign in",
+            awaited: true,
+            needsUserAction: true,
+          },
+        ],
+      },
+    ],
+  ])("keeps the %s for %s", (kind, _name, source, subagent) => {
+    expect(askWithout(["a", "b"], { ...recorded, ...source }, subagent)?.kind).toBe(kind);
   });
 });

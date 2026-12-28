@@ -30,7 +30,6 @@ export interface ArrangeWorkspaceInput extends Pick<
   readonly coordinator: EnvironmentThreadShell | null;
   readonly askOf: (thread: EnvironmentThreadShell) => ThreadAsk | null;
   readonly recordOf?: (thread: EnvironmentThreadShell) => CoordinatorThreadRecord | null;
-  readonly chiefOn?: boolean;
   readonly projectKeyOf: (thread: EnvironmentThreadShell) => string;
   readonly now: string;
 }
@@ -54,7 +53,7 @@ export interface WorkspaceArrangement {
   readonly inProgress: ReadonlyArray<EnvironmentThreadShell>;
   readonly snoozed: ReadonlyArray<EnvironmentThreadShell>;
   readonly settled: ReadonlyArray<EnvironmentThreadShell>;
-  /** The waiting rows, plus the coordinator's ask when there is no Chief. */
+  /** The waiting rows, plus the asks of the drivers and the coordinator. */
   readonly waitingCount: number;
 }
 
@@ -146,19 +145,20 @@ export function arrangeWorkspace(input: ArrangeWorkspaceInput): WorkspaceArrange
         compareTimes(right.latest, left.latest) ||
         compareKeys(left.thread, right.thread),
     );
+  const driverAsks = new Map(
+    sortedDrivers.flatMap(({ thread, ask }) => (ask === null ? [] : [[thread, ask]])),
+  );
   const coordinatorAsk = coordinator === null ? null : askOf(coordinator);
   return {
     coordinator: coordinator === null ? null : { thread: coordinator, ask: coordinatorAsk },
     waiting,
     drivers: sortedDrivers.map(({ thread }) => thread),
-    driverAsks: new Map(
-      sortedDrivers.flatMap(({ thread, ask }) => (ask === null ? [] : [[thread, ask]])),
-    ),
+    driverAsks,
     quiet: [...inPlace("pinned"), ...quietThreadOrder(inPlace("quiet"), input.projectKeyOf)],
     inProgress: sortWorkingThreadsBySend(inPlace("inProgress")),
     snoozed: adjacentGroupMembers(inPlace("snoozed").sort(byWakeTime), true),
     settled: sortSettledThreads(inPlace("settled")),
-    waitingCount: waiting.length + (input.chiefOn || coordinatorAsk === null ? 0 : 1),
+    waitingCount: waiting.length + driverAsks.size + (coordinatorAsk === null ? 0 : 1),
   };
 }
 

@@ -76,6 +76,13 @@ export function useChiefOn(): boolean {
   return useAtomValue(chiefStateAtom, ({ chief }) => chief?.profile.on === true && chief.connected);
 }
 
+/** Chief itself, while `useChiefOn` holds. */
+export function useReachableChief(): ResolvedChief | null {
+  return useAtomValue(chiefStateAtom, ({ chief }) =>
+    chief?.profile.on === true && chief.connected ? chief : null,
+  );
+}
+
 const NO_CARDS: ReadonlyArray<ChiefCard> = [];
 
 export function useSwitchedOffChiefCards(): ReadonlyArray<ChiefCard> {

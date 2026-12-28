@@ -901,6 +901,54 @@ describe("chats waiting for you", () => {
   });
 });
 
+describe("with Chief on", () => {
+  const CHIEF = ThreadId.make("chief");
+  const chiefOn = async () => {
+    const answer = answerRpc(WS_METHODS.chiefSubscribe, () =>
+      Stream.concat(
+        Stream.make({
+          chiefThreadId: CHIEF,
+          profile: { on: true, createdAt: fromNow(-HOUR), maySettings: true, notify: "questions" },
+          cards: [],
+          comingUp: [],
+          done: [],
+          finished: [],
+          handedOn: [],
+          memories: [],
+        }),
+        Stream.never,
+      ),
+    );
+    return { [Symbol.asyncDispose]: async () => answer[Symbol.dispose]() };
+  };
+  const chiefCard = question("chief:card-1", { source: "call", question: "Shall I restart it?" });
+
+  it("lists what Chief does not hold, and goes to Chief once only its own cards are left", async () => {
+    await using app = await openPage(
+      inbox({ chiefThreadId: CHIEF, questions: [question("q1"), chiefCard] }),
+      { beforeOpen: chiefOn },
+    );
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+    await expect.element(text("Shall I restart it?")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("link", { name: "Needs you 1", exact: true }))
+      .toBeVisible();
+    expect(app.router.state.location.pathname).toBe("/needs-you");
+
+    await app.push(inbox({ chiefThreadId: CHIEF, questions: [chiefCard] }));
+    await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
+    await expect.element(page.getByRole("link", { name: /^Needs you/ })).not.toBeInTheDocument();
+  });
+
+  it("sends the finished work to Chief's page", async () => {
+    await using app = await openPage(inbox({ chiefThreadId: CHIEF, questions: [question("q1")] }), {
+      beforeOpen: chiefOn,
+      path: READY_PATH,
+    });
+    await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
+  });
+});
+
 describe("ready to try", () => {
   it("says in its place that an item works, and Undo brings it back", async () => {
     await using app = await openReady(inbox({ ready: [ready("thread-work")] }));

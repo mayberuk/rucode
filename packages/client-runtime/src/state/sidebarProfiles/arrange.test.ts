@@ -76,12 +76,10 @@ const projectKeyOf = (thread: EnvironmentThreadShell) => thread.projectId;
 function arrange(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   coordinator: EnvironmentThreadShell | null = null,
-  chiefOn = false,
 ) {
   return arrangeWorkspace({
     ...partitionThreadList({ threads, now, workingShelfEnabled: true }),
     coordinator,
-    chiefOn,
     askOf: (thread) =>
       resolveThreadAsk({
         thread,
@@ -116,7 +114,7 @@ const empty = {
 };
 
 describe("arrangeWorkspace", () => {
-  it("puts every thread in one list and counts exactly the rows that ask", () => {
+  it("puts every thread in one list and counts exactly the rows that ask, drivers included", () => {
     const sections: Record<string, Source> = {
       plain: {},
       pinned: { pinnedAt: at("01:00") },
@@ -164,7 +162,9 @@ describe("arrangeWorkspace", () => {
       ].toSorted(),
     ).toEqual(ids([...threads, coordinator]).toSorted());
     expect(result.waiting).toHaveLength(12 + 4);
-    expect(result.waitingCount).toBe(12 + 4 + 1);
+    // Six drivers ask for an approval, which also ends a snooze: plain, pinned and snoozed, each idle
+    // or working. Driver questions go to the coordinator, and settled threads stay put away.
+    expect(result.waitingCount).toBe(12 + 4 + 6 + 1);
   });
 
   it("orders waiting threads by their oldest question, with unknown times last by key", () => {
@@ -234,21 +234,18 @@ describe("arrangeWorkspace", () => {
         drivers: ["failed", "needs-person", "newest", "answerable"],
         snoozed: ["later"],
         settled: ["done"],
-        waitingCount: 1,
+        waitingCount: 2,
       });
     });
 
-    it.each([
-      { chiefOn: false, count: 2 },
-      { chiefOn: true, count: 1 },
-    ])("counts $count asks with Chief on = $chiefOn", ({ chiefOn, count }) => {
+    it("counts the coordinator's ask", () => {
       const asking = shell("coordinator", asked("07:00", "08:00"));
-      const result = arrange([asking, shell("mine", asked("09:00"))], asking, chiefOn);
+      const result = arrange([asking, shell("mine", asked("09:00"))], asking);
       expect(places(result)).toEqual({
         ...empty,
         coordinator: "coordinator",
         waiting: ["mine"],
-        waitingCount: count,
+        waitingCount: 2,
       });
       expect(result.coordinator?.ask).toEqual({
         kind: "question",

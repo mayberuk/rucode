@@ -3,8 +3,8 @@ import { listedQuestionsOf } from "@t3tools/client-runtime/state/question-inbox-
 import {
   askBesidesListed,
   resolveWaitingAsk,
+  withoutQuestions,
 } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import { isRecordedQuestion } from "@t3tools/client-runtime/state/threads";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 import {
@@ -48,32 +48,15 @@ export function useWaitingChats(view: InboxView) {
     ]),
     isListed: (key) => rowKeys.has(key),
   });
-  const waiting = rows.flatMap(({ thread, key }) => {
+  const waiting = rows.flatMap(({ thread: shell, key }) => {
+    const thread = withoutQuestions(shell, (question) =>
+      withChief.has(JSON.stringify([shell.environmentId, shell.id, question])),
+    );
     const status = resolveSidebarRowStatus({
       ...thread,
       lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]),
       hasDispatchDecision: decisionRowKeys.has(key),
     });
-    const { openQuestions, openQuestionCount, pendingRuntimeRequest } = thread.source;
-    if (
-      status === "input" &&
-      withChief.size &&
-      openQuestions?.length &&
-      (pendingRuntimeRequest
-        ? isRecordedQuestion(pendingRuntimeRequest.id)
-        : !thread.pendingSubagentRequest)
-    ) {
-      const visible = openQuestions.filter(
-        (q) => !withChief.has(JSON.stringify([thread.environmentId, thread.id, q.key])),
-      );
-      const count =
-        (openQuestionCount ?? openQuestions.length) - openQuestions.length + visible.length;
-      if (!count) return [];
-      thread = {
-        ...thread,
-        source: { ...thread.source, openQuestions: visible, openQuestionCount: count },
-      };
-    }
     const ask = resolveWaitingAsk(thread, status);
     if (ask === null) return [];
     const listed = listedQuestionsOf(view, thread);

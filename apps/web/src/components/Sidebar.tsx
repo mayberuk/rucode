@@ -4324,11 +4324,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 switchTo={workspace.switchTo}
               />
             )}
-            {chiefOn ? null : (
-              <div className="pt-1">
-                <SidebarNeedsYou />
-              </div>
-            )}
+            <div className="pt-1 empty:hidden">
+              <SidebarNeedsYou />
+            </div>
           </SidebarGroup>
         }
       >

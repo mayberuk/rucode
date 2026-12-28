@@ -10,7 +10,10 @@ import {
   type WaitingThread,
   type WorkspaceArrangement,
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
-import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import {
+  resolveThreadAsk,
+  withoutQuestions,
+} from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import {
   sameRowFacts,
   type SettledGroup,
@@ -63,6 +66,7 @@ import { environmentShell } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../../state/use-orchestration-command";
+import { chiefRoutingAtom } from "../../../threadNotifications";
 import { useThreadSelectionStore } from "../../../threadSelectionStore";
 import { useUiStateStore } from "../../../uiStateStore";
 import { isOpenRecord } from "../../coordinator/coordinatorView.logic";
@@ -96,7 +100,7 @@ interface WorkspaceArrangementInput {
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly contentRef: RefObject<HTMLElement | null>;
   readonly routeReveal: SidebarRouteReveal;
-  /** Set up, on and reachable: questions are asked there instead of on the sidebar's rows. */
+  /** Set up, on and reachable: the questions Chief holds are asked there, not on these rows. */
   readonly chiefOn: boolean;
 }
 
@@ -152,7 +156,6 @@ export interface WorkspaceArrangementState {
   /** The same, or null where the open workspace has only one login and naming it says nothing. */
   readonly rowLogin: (environmentId: EnvironmentId) => string | null;
   readonly dismissQuestion: (thread: EnvironmentThreadShell) => Promise<void>;
-  readonly chiefOn: boolean;
   readonly driversOpen: boolean;
   readonly toggleDrivers: () => void;
   readonly openShelves: ReadonlyArray<string>;
@@ -340,10 +343,20 @@ export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS =
   Atom.withLabel("web-sidebar-coordinator-rows"),
 );
 
+/** Apart from the routing, so that only a change to these questions arranges the rows again. */
+const questionsWithChiefAtom = Atom.make(
+  (get): ReadonlySet<string> =>
+    new Set(
+      get(chiefRoutingAtom).questions.map(({ environmentId, threadId, key }) =>
+        JSON.stringify([environmentId, threadId, key]),
+      ),
+    ),
+).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-questions-with-chief"));
+
 export function useWorkspaceArrangement(
   input: WorkspaceArrangementInput,
 ): WorkspaceArrangementState {
-  const { allThreads, chiefOn, contentRef, excludedEnvironmentIds, routeReveal } = input;
+  const { allThreads, contentRef, excludedEnvironmentIds, routeReveal } = input;
   const gt = useGT();
   const messages = useMessages();
   const { profiles, active, threadProfiles, continuations, ...sidebar } = useSidebarProfiles();
@@ -351,6 +364,7 @@ export function useWorkspaceArrangement(
   const listStates = useAtomValue(loginListStatesAtom);
   const serverConfigs = useServerConfigEnvironmentIds();
   const { records, readableLogins } = useAtomValue(coordinatorRowsAtom);
+  const questionsWithChief = useAtomValue(questionsWithChiefAtom);
   const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const snoozeClock = useSnoozeWakeClock(profiles.length === 0 ? NO_THREADS : allThreads);
   const loginLabels = useAtomValue(loginLabelsAtom);
@@ -419,6 +433,7 @@ export function useWorkspaceArrangement(
     serverConfigs,
     records,
     readableLogins,
+    questionsWithChief,
     lastVisitedAtById,
     clockKey: snoozeClock,
   });
@@ -551,7 +566,6 @@ export function useWorkspaceArrangement(
         await setTag({ environmentId, input: { threadId, tag: older, tagged: false } });
       }
     },
-    chiefOn,
     driversOpen: activeId !== null && unfoldedIds.includes(activeId),
     toggleDrivers: () => {
       if (activeId === null) return;
@@ -752,7 +766,7 @@ interface ArrangeWorkspacesInput extends WorkspaceArrangementInput {
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly records: ReadonlyMap<string, CoordinatorThreadRecord>;
   readonly readableLogins: ReadonlySet<EnvironmentId>;
-  readonly chiefOn: boolean;
+  readonly questionsWithChief: ReadonlySet<string>;
   readonly lastVisitedAtById: Readonly<Record<string, string>>;
   /** Changes when a snooze ends, which is when the time read below must be read again. */
   readonly clockKey: number;
@@ -819,8 +833,15 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
     decisionThreadKeys: input.decisionThreadKeys,
     isListed: (key) => rowKeys.has(key),
   });
-  const askOf = (thread: EnvironmentThreadShell) => {
-    const key = keyOf(thread);
+  const askOf = (shell: EnvironmentThreadShell) => {
+    const key = keyOf(shell);
+    // A question from one of the person's own chats stays on that chat too.
+    const thread =
+      input.chiefOn && (isCoordinator(shell) || shell.source.overseenByThreadId != null)
+        ? withoutQuestions(shell, (question) =>
+            input.questionsWithChief.has(JSON.stringify([shell.environmentId, shell.id, question])),
+          )
+        : shell;
     const record = records.get(key);
     return resolveThreadAsk({
       thread,
@@ -854,15 +875,12 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
     const arranged = arrangeWorkspace({
       pinnedThreads: own(partition.pinnedThreads),
       activeThreads:
-        unread && !input.chiefOn && askOf(coordinator) !== null
-          ? [...activeThreads, coordinator]
-          : activeThreads,
+        unread && askOf(coordinator) !== null ? [...activeThreads, coordinator] : activeThreads,
       workingThreads: own(partition.workingThreads),
       snoozedThreads: [...own(partition.snoozedThreads), ...coordinated.filter(heldSnoozed)],
       settledThreads: own(partition.settledThreads),
       coordinatedThreads: coordinated.filter((thread) => !heldSnoozed(thread)),
       coordinator: unread ? null : coordinator,
-      chiefOn: input.chiefOn,
       askOf,
       recordOf: (thread) => records.get(keyOf(thread)) ?? null,
       projectKeyOf: ({ environmentId, projectId }) => `${environmentId}:${projectId}`,

@@ -61,7 +61,7 @@ interface WorkspaceListProps {
   readonly arrangement: WorkspaceArrangement;
   readonly workspace: Pick<
     WorkspaceArrangementState,
-    "recordOf" | "lostSince" | "dismissQuestion" | "chiefOn" | "driversOpen" | "toggleDrivers"
+    "recordOf" | "lostSince" | "dismissQuestion" | "driversOpen" | "toggleDrivers"
   >;
   readonly waiting: ReadonlyArray<WaitingThread>;
   /** Unsent drafts, then the quiet threads with their group or project headings. */
@@ -117,9 +117,9 @@ export function WorkspaceList({
     waiting.map(({ thread }) => thread),
     AuthOrchestrationOperateScope,
   );
-  const { chiefOn, driversOpen, lostSince, recordOf } = workspace;
+  const { driversOpen, lostSince, recordOf } = workspace;
   const { coordinator, drivers, driverAsks } = arrangement;
-  const coordinatorAsk = chiefOn ? null : (coordinator?.ask ?? null);
+  const coordinatorAsk = coordinator?.ask ?? null;
 
   const nowIn = (id: EnvironmentId) => serverNow(id, nowMs);
   const pillOf = (thread: EnvironmentThreadShell): LivePill | null => {
@@ -148,7 +148,7 @@ export function WorkspaceList({
   };
   const driverItems = drivers.map((thread) => {
     const lastAsk = driverAsks.get(thread) ?? null;
-    const ask = feed.kind === "live" && !chiefOn ? lastAsk : null;
+    const ask = feed.kind === "live" ? lastAsk : null;
     const openQuestion = ask === null ? undefined : openAsk(thread, ask);
     const input = {
       record: recordOf(thread),

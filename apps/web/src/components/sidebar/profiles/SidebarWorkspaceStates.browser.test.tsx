@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
+  type QuestionInboxState,
   RunId,
   RuntimeRequestId,
   type SidebarProfile,
@@ -52,6 +53,7 @@ await installFakeDriver();
 await import("~/components/ChatView");
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
 const { chiefSnapshotAtomFamily } = await import("~/rpc/chief");
+const { questionInboxEnvironment } = await import("~/state/questionInbox");
 const { finishTestAfter, openApp } = await import("../../../../test/openApp");
 const { coordinatorRowsAtom, OPEN_DRIVER_FOLDS_KEY } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
@@ -447,6 +449,9 @@ async function openScene(
   await page.viewport(options.viewportWidth ?? 1400, options.height ?? 900);
   // Subscriptions outlive a test, and would still hold the last one's snapshot.
   appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }));
+  appAtomRegistry.refresh(
+    questionInboxEnvironment.stateAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
   refreshCoordinatorFeed(ENVIRONMENT_ID);
   if (options.macbookHostsCoordinator) refreshCoordinatorFeed(MACBOOK);
   const app = stack.use(
@@ -525,7 +530,7 @@ it.each(WIDTHS)("Back after 2 hours, at $width px", async ({ width }) => {
   const scene = await openScene(BACK, { width });
   await using _scene = scene.disposal;
   await expectRows(["coordinator", ...QUIET, ...SHELVES]);
-  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
   await expect.element(workspace("Work")).toBeVisible();
   expect(words(tile())).toEqual(["Coordinator", "4 drivers", "Merge the 1.5.0 release?"]);
   expect(rowWords("probe")).toEqual([
@@ -550,13 +555,13 @@ it.each(WIDTHS)("Back after 2 hours, at $width px", async ({ width }) => {
 it.each(WIDTHS)("Answered, at $width px", async ({ width, compact }) => {
   const scene = await openScene(BACK, { width });
   await using _scene = scene.disposal;
-  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
   const composer = page.getByRole("textbox").element();
   (composer as HTMLElement).focus();
   const path = scene.path();
 
   scene.publish(ANSWERED);
-  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
   await expectRows(["coordinator", ...QUIET, ...SHELVES]);
   const fold = button("4 drivers");
   await expect.element(fold).toHaveAttribute("aria-expanded", "false");
@@ -664,8 +669,8 @@ it.each([256, 240].flatMap((width) => [4, 5, 8].map((total) => ({ width, total }
     }));
     const scene = await openScene(BACK, { width, profiles: [PERSONAL, WORK, ...others] });
     await using _scene = scene.disposal;
-    await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
-    const item = workspace("Personal, 1 waiting").element();
+    await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
+    const item = workspace("Personal, 3 waiting").element();
     const box = item.getBoundingClientRect();
     expect(item.querySelector("[data-slot=badge]")).toBeNull();
     const icon = item.querySelector("svg")!.getBoundingClientRect();
@@ -750,7 +755,7 @@ it("keeps a chosen coordinator, its question and its drivers on a login listed f
     },
   );
   await using _scene = scene.disposal;
-  await expect.element(workspace("Work, 1 waiting")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(workspace("Work, 2 waiting")).toHaveAttribute("aria-pressed", "true");
   await button("1 driver").click();
   await expectRows(["coordinator", "sync"]);
   expect(words(tile())).toContain("Merge the 1.5.0 release?");
@@ -924,7 +929,7 @@ it("workspaces keep their switcher, coordinator, waiting rows and docked shelves
   await expect.element(row("spend")).not.toBeInViewport();
   // The list ends where the first shelf starts, so no row runs behind the shelves.
   expect(viewport().getBoundingClientRect().bottom).toBeLessThanOrEqual(topOf("shelf:working"));
-  await expect.element(workspace("Personal, 1 waiting")).toBeInViewport();
+  await expect.element(workspace("Personal, 3 waiting")).toBeInViewport();
 
   // Going back up, no row the keyboard reaches stops behind the pinned tile.
   row("filler-6").focus();
@@ -953,11 +958,11 @@ it("counts exactly the rows that ask, with everything folded", async () => {
     { macbook: [asks(router, ["Which channel?", 40])] },
   );
   await using _scene = scene.disposal;
-  // The coordinator and the three ordinary chats ask. The drivers stay folded.
+  // The coordinator, the three ordinary chats and two folded drivers ask.
   await vi.waitFor(() =>
     expect(listed().slice(0, 5)).toEqual(["coordinator", "router", "broken", "deploy", "spend"]),
   );
-  await expect.element(workspace("Personal, 4 waiting")).toBeVisible();
+  await expect.element(workspace("Personal, 6 waiting")).toBeVisible();
 });
 
 it("shows a running coordinator with no drivers or question on one line", async () => {
@@ -1084,16 +1089,70 @@ it("keeps the open fold per workspace across an app restart", async () => {
   expect(localStorage.getItem(OPEN_DRIVER_FOLDS_KEY)).toBe("[]");
 });
 
+const withChiefQuestions = (...held: ReadonlyArray<readonly [thread: string, key: string]>) =>
+  held.map(([thread, key]) => ({ threadId: ThreadId.make(thread), key }));
+const EVERY_QUESTION = withChiefQuestions(
+  ["coordinator", "q0"],
+  ["scheduler", "q0"],
+  ["scheduler", "q1"],
+  ["sync", "q0"],
+);
+const plantApproval = withShell(plant, {
+  pendingRuntimeRequest: {
+    id: RuntimeRequestId.make("plant-approval"),
+    kind: "command",
+    createdAt: at(5),
+  },
+});
+
 it.each([
-  { state: "on", on: true },
-  { state: "switched off", on: false },
-])("keeps the coordinator's question with Chief only while Chief is on: $state", async ({ on }) => {
+  {
+    state: "holding every question",
+    on: true,
+    withChief: EVERY_QUESTION,
+    approval: false,
+    name: "Personal",
+    tileWords: 2,
+  },
+  {
+    state: "holding only the coordinator's",
+    on: true,
+    withChief: withChiefQuestions(["coordinator", "q0"]),
+    approval: false,
+    name: "Personal, 2 waiting",
+    tileWords: 2,
+  },
+  {
+    state: "holding every question but not a driver's approval",
+    on: true,
+    withChief: EVERY_QUESTION,
+    approval: true,
+    name: "Personal, 1 waiting",
+    tileWords: 2,
+  },
+  {
+    state: "holding nothing",
+    on: true,
+    withChief: [],
+    approval: false,
+    name: "Personal, 3 waiting",
+    tileWords: 3,
+  },
+  {
+    state: "switched off",
+    on: false,
+    withChief: EVERY_QUESTION,
+    approval: false,
+    name: "Personal, 3 waiting",
+    tileWords: 3,
+  },
+])("hides only the questions Chief holds: $state", async (expected) => {
   using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
     Stream.concat(
       Stream.make({
         chiefThreadId: ThreadId.make("chief"),
         profile: {
-          on,
+          on: expected.on,
           createdAt: "2026-12-01T00:00:00.000Z",
           maySettings: true,
           notify: "questions",
@@ -1108,14 +1167,40 @@ it.each([
       Stream.never,
     ),
   );
-  const scene = await openScene(BACK, { settings: { chiefThreadId: ThreadId.make("chief") } });
+  using _inbox = answerRpc(WS_METHODS.questionInboxSubscribe, () =>
+    Stream.concat(
+      Stream.make({
+        status: "ok",
+        asOf: iso(0),
+        chiefThreadId: ThreadId.make("chief"),
+        questions: [],
+        questionTotal: 0,
+        parked: [],
+        notCounted: { coordinator: 0, agents: 0 },
+        ready: [],
+        olderTotal: 0,
+        lastRefusal: null,
+        withChief: expected.withChief,
+      } satisfies QuestionInboxState),
+      Stream.never,
+    ),
+  );
+  const threads = expected.approval
+    ? BACK.threads.map((thread) => (thread.id === plant.id ? plantApproval : thread))
+    : BACK.threads;
+  const scene = await openScene(
+    { ...BACK, threads },
+    { settings: { chiefThreadId: ThreadId.make("chief") } },
+  );
   await using _scene = scene.disposal;
   await expect
     .poll(() => page.getByRole("button", { name: /^Chief/ }).element().textContent)
-    .toContain(on ? "under way" : "Switched off");
-  // Without a Chief to ask it, the coordinator's question waits on Personal.
-  await expect.element(workspace(on ? "Personal" : "Personal, 1 waiting")).toBeVisible();
-  await expect.poll(() => words(tile())?.length).toBe(on ? 2 : 3);
+    .toContain(expected.on ? "under way" : "Switched off");
+  await expect.element(workspace(expected.name)).toBeVisible();
+  await expect.poll(() => words(tile())?.length).toBe(expected.tileWords);
+  const needsYou = page.getByRole("link", { name: /^Needs you/ });
+  if (expected.name === "Personal") await expect.element(needsYou).not.toBeInTheDocument();
+  else await expect.element(needsYou).toBeVisible();
 });
 
 it("moves with the arrow keys through the tile, the rows and the shelves as drawn", async () => {
@@ -1598,7 +1683,7 @@ it("keeps the folders for quiet threads in project-folder mode", async () => {
   );
   expect(listed()[0]).toBe("coordinator");
   expect(listed().slice(-3)).toEqual(SHELVES);
-  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
 });
 
 it("keeps a group's heading for its quiet members and lifts out the one that asks", async () => {
