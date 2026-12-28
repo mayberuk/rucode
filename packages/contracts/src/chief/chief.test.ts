@@ -212,11 +212,11 @@ it("round-trips the Chief snapshot through its JSON codec", () => {
     memories: [{ id: "memory-1", text: "m".repeat(500), at, workspaceId: "work", always: true }],
   };
   const codec = Schema.toCodecJson(ChiefSnapshot);
-  const decoded = Schema.decodeUnknownSync(codec)(snapshot);
+  const decoded = Schema.decodeSync(codec)(snapshot);
   expect(decoded).toStrictEqual(snapshot);
   expect(Schema.encodeSync(codec)(decoded)).toStrictEqual(snapshot);
   expect(() =>
-    Schema.decodeUnknownSync(codec)({
+    Schema.decodeSync(codec)({
       ...snapshot,
       memories: [{ ...snapshot.memories[0], text: "m".repeat(501) }],
     }),

@@ -7,6 +7,7 @@ import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -21,6 +22,7 @@ const runId = RunId.make("tool-gate-run");
 const toolInput = { file_path: "/workspace/notes.md" };
 const checkInput = { threadId, runId, toolName: "Read", toolInput, fromHelper: false };
 const allow = { allow: true } as const;
+const settings = Schema.decodeSync(ClaudeSettings)({});
 
 const openThread = Effect.fn("ClaudeAdapter.toolGateTest.openThread")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -31,7 +33,7 @@ const openThread = Effect.fn("ClaudeAdapter.toolGateTest.openThread")(function* 
   const fake = yield* makeFakeClaudeQueryRunner({ manual: true });
   const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
     instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
-    settings: Schema.decodeSync(ClaudeSettings)({}),
+    settings,
     environment: {},
     attachmentsDir: cwd,
     fileSystem,
@@ -228,7 +230,7 @@ it.effect.each([
       ungated ? {} : denial("RuCode could not check this tool call. Try again."),
     );
     expect(warnings).toEqual([{ threadId, operation, cause: gateFailure }]);
-  }).pipe(Effect.provide(testLayer), Effect.provide(logger));
+  }).pipe(Effect.provide(Layer.merge(testLayer, logger)));
 });
 
 it.effect.each([

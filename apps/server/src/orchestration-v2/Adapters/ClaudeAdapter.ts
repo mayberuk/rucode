@@ -16900,23 +16900,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       }
 
                       if (!hasToolCallGate) return {};
-                      const gated = yield* Effect.suspend(() =>
-                        toolCallGate.gates(turnInput.threadId),
-                      ).pipe(
+                      const gated = yield* Effect.succeed(turnInput.threadId).pipe(
+                        Effect.flatMap(toolCallGate.gates),
                         Effect.catchCause((cause) =>
                           logToolGateFailure("gates", cause).pipe(Effect.as(null)),
                         ),
                       );
                       if (gated === null) return CLAUDE_TOOL_GATE_UNAVAILABLE_DENIAL;
-                      return yield* Effect.suspend(() =>
-                        toolCallGate.check({
-                          threadId: turnInput.threadId,
-                          runId: turn?.input.runId ?? null,
-                          toolName: hookInput.tool_name,
-                          toolInput: hookInput.tool_input,
-                          fromHelper: hookInput.agent_id !== undefined,
-                        }),
-                      ).pipe(
+                      return yield* Effect.succeed({
+                        threadId: turnInput.threadId,
+                        runId: turn?.input.runId ?? null,
+                        toolName: hookInput.tool_name,
+                        toolInput: hookInput.tool_input,
+                        fromHelper: hookInput.agent_id !== undefined,
+                      }).pipe(
+                        Effect.flatMap(toolCallGate.check),
                         Effect.map((decision) =>
                           decision.allow ? {} : denyClaudeToolCall(decision.reason),
                         ),

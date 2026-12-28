@@ -102,6 +102,7 @@ const estimate = {
 
 const codec = Schema.toCodecJson(PlanEstimate);
 const decode = Schema.decodeUnknownSync(codec);
+const decodeState = Schema.decodeSync(Schema.toCodecJson(PlanCheckState));
 
 it("round-trips the dispatch estimate with all fields filled in", () => {
   const decoded = decode(estimate);
@@ -197,7 +198,7 @@ it("keeps a held start and a usable estimate when streamed as plan state", () =>
     start: { state: "held", choices: [{ text: "Billing cadence", label: "Monthly" }] },
   };
   expect(
-    Schema.decodeUnknownSync(Schema.toCodecJson(PlanCheckState))({
+    decodeState({
       ...state,
       estimate: { ...state.estimate, lowMinutes: "broken" },
     }),
