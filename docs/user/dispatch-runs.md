@@ -2,7 +2,7 @@
 
 The Board is where you follow, triage and close the initiatives dispatch is working on.
 
-Questions recorded for you are also listed in [Needs you](./needs-you.md), where you can answer them.
+With Chief on, look in [Chief](./chief.md#how-a-question-reaches-you) for questions passed on to it. With Chief off, open [Needs you](./needs-you.md) for questions recorded for you.
 
 On web and desktop, select **Board** in the sidebar (or run **Open board** from the command
 palette). The Board holds the initiatives you choose to keep on it across your connected
@@ -63,6 +63,12 @@ If RuCode can't confirm whether dispatch closed it, the card moves only when dis
 close, so check the Board before trying again. If the initiative's checkout changed while the
 dialog was open, close the dialog and review the refreshed card.
 
+## Review a plan before starting
+
+When a plan includes an estimate, its card can show the expected time, finish window and cost. Use the timeline to see which steps can overlap. A plan with several steps or parts can get a single time and cost check. Expand **Checked for time and cost** when it has details to see what changed and why the plan kept other parts as they were.
+
+Make any choices the card needs and choose **Start** to approve the plan. If its check is in progress, the start waits for it. RuCode sends your approval and choices to the planning chat and uses the estimate to track the driver's time and cost. If the plan changes before it starts, review the new version before choosing **Start** again.
+
 ## Follow a run in the chat
 
 A branch's plan is split into steps, and each step holds one or more tasks. When a chat starts a
@@ -91,9 +97,9 @@ A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer c
 
 When the tries end without a fix, the last line says who acts next:
 
-- **Waiting for your answer: …**: the line ends with what is being asked. Select **Answer** to open that question in [Needs you](./needs-you.md). It is answered there, not on the card.
+- **Waiting for your answer** shows what's being asked. Select **Answer** to open the question in [Needs you](./needs-you.md) when Chief is off. With Chief on, the link opens Chief.
 - **You chose: …**: your answer, followed by who does what with it: the fixer (the agent making the tries) or the main agent (the one running the whole job).
-- **The fix is waiting for a decision**: the card can't tell who holds it. Check [Needs you](./needs-you.md) if the line stays.
+- **The fix is waiting for a decision** means the card can't tell who holds it. Check Chief or [Needs you](./needs-you.md) if the line stays.
 - **The fix is stuck**: no question was raised. The main agent has to decide what happens next.
 - **The fix stopped**: the main agent has to start it again.
 - **Fixed, but … failed**: the bug is fixed, but the step's checks failed. The card names them where they were recorded, and the main agent looks into it.
@@ -117,4 +123,4 @@ instructions and whether the driver accepted them.
 
 ## On the phone
 
-The web app on a phone shows the same card. Tap **Answer** to open the question, or the folded line to see the tries. The native apps do not show the card. The Board has no phone version yet, so triage and close initiatives on a computer.
+In the Home Screen web app, tap **Answer** to follow the question from the run card, or tap the folded line to see the tries. The Board's column names help you jump between columns on a narrow screen.

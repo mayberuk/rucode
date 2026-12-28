@@ -92,7 +92,9 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ### See what is waiting for you
 
-**Needs you** at the top of the sidebar counts everything that waits for you and opens it as [one list](./needs-you.md). It includes approvals, questions, [guest requests](./guest-links.md), [dispatch](./dispatch-runs.md) decisions, and failures you have yet to open. Each thread also says on its own row what it needs. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the count because they clear on their own.
+Open [Chief](./chief.md) from the row above the workspace switcher to see the questions it has for you or what's ready to try. Its row can show a question, ready work or work under way. On Chief's desk, **Under way** also includes work that has no driver yet.
+
+When Chief is off, the sidebar shows [Needs you](./needs-you.md) for questions and work ready to try. Your own threads still show what they need, including approvals, [guest requests](./guest-links.md) and failures you have yet to open. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the waiting count because they clear on their own.
 
 **Message held** means a restart left a message in that thread unsent or unconfirmed. Open the thread to [send, edit, or remove it](./composer.md#queued-messages).
 
@@ -102,7 +104,7 @@ On web and desktop, select **Board** in the sidebar to see open dispatch initiat
 
 ## Workspaces
 
-Workspaces split the sidebar into groups, such as **Personal** and **Work**. Each has its own look, its own coordinator, and its own machines. Workspaces are on web and desktop only. The iPhone and Android apps don't have them yet, so their thread list stays one list.
+Workspaces split the sidebar into groups such as **Personal** and **Work**. Each can have its own look, coordinator and machines. Use the switcher to change workspaces and expand the coordinator row to see the drivers it oversees. Workspaces are available on web, desktop and the web app installed on a phone. The native iPhone and Android apps keep a single thread list.
 
 - **Set up** (web/desktop): Open **Settings → General → Sidebar → Workspaces** and choose **Set up workspaces**. RuCode makes **Personal** for your primary machine and the logins that match it, and **Work** for the rest. Your primary machine must be connected first. You can have up to 8 workspaces; the first one is the default.
 - **Change one**: Choose **Edit workspace** in the switcher or on the settings page to change its name, icon, or look.

@@ -30,7 +30,9 @@ reports. Streaming one server's events to another was rejected as a second sync 
   server. Its status reports are recorded there and forwarded to the peer, which keeps them as
   `remote-thread` records for the desk.
 - A remote thread is report-only. The coordinator's server has none of its events, so it gets no
-  health tracking, grant facts or hygiene from that side.
+  health tracking, grant facts or hygiene from that side. Keep an unreadable, missing, or timed-out
+  result unknown in [Chief's work-state reader](../../../apps/server/src/chief/WorkState.ts). Treating
+  it as finished would close a question or mark work done when a peer was simply out of reach.
 - An unreachable coordinator is said to be unreachable, in the thread's turn context and in the
   report's result. It is never treated as absent and replaced by the local one.
 
@@ -137,10 +139,24 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
 - A direction call must name the grant action it needs or say why it falls outside the grant. An
   action the grant allows becomes a call to review, not one that waits for the person. Without
   this, the coordinator asked for permission it already had.
+- Chief makes every card displayed as its own. A forwarded question gives Chief a reference and
+  context so it can resolve the question or decide what the person needs to see. Copying each source
+  call into a new card would expose duplicate questions and give the source and Chief independent
+  ways to answer the same request. A call that can't be forwarded stays with its source.
 - A raise about the same thread with the same question as an open call merges into it and counts
   the repeat.
 - A call the person answered in chat is closed by the coordinator, so its turn context lists the
   calls still waiting.
+
+## Compatibility across versions
+
+Use optional fields or separately named records for Chief and coordinator additions. Keep new names
+out of values older readers decode against a closed set. Adding a literal to such a field can make
+an older peer or client reject the entire record before it gets to the parts it understands.
+
+Chief's look-up limit is stronger in Claude because its adapter can refuse tool calls before they
+run, including provider tools. Other providers can be stopped at RuCode's tool boundary, but Chief
+has to count their own reads and shell calls from its instructions.
 
 ## Grant enforcement
 
