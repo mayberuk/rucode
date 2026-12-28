@@ -33,17 +33,18 @@ import {
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useCoordinatorThreadIds } from "../coordinator/useCoordinator";
+import { useCoordinatorFeed, useCoordinatorThreadIds } from "../coordinator/useCoordinator";
 import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
-import { ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
+import { ChatsFailed, ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
 import { setupAccounts, setupMachines, type SetupMachine } from "./chiefSetup.logic";
 import { awaitsChiefSnapshot } from "./useChief";
 import { useChiefChats } from "./useChiefChats";
+import { useMachineOwner } from "./useMachineOwner";
 
 interface UnreadServer {
   readonly environmentId: EnvironmentId;
@@ -150,20 +151,28 @@ function LoadFailed({ server, named }: { server: UnreadServer | null; named: boo
   );
 }
 
-function SetupOn({ environmentId, workspace }: SetupMachine) {
+function SetupOn({
+  environmentId,
+  workspace,
+  onBusy,
+}: SetupMachine & { onBusy: (busy: boolean) => void }) {
+  const feed = useCoordinatorFeed(environmentId);
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
   const create = useAtomCommand(createChief, { reportFailure: false });
   const adopt = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const chats = useChiefChats(environmentId, providers, workspace);
   const pools = useAtomValue(accountPools.fleetAtom);
+  const owner = useMachineOwner(environmentId, workspace);
+  if (feed.kind === "failed") return <ChatsFailed detail={feed.detail} retry={feed.retry} />;
   if (providers === undefined || chats === null) return <Placeholder />;
   return (
     <ChiefSetupOn
+      onBusy={onBusy}
       chats={chats}
       accounts={setupAccounts(
         environmentPoolBook(pools, environmentId),
         environmentId,
-        workspace,
+        owner,
         deriveProviderInstanceEntries(providers),
       )}
       onAdopt={async (chatId) => {
@@ -189,6 +198,7 @@ function Setup({ servers }: { servers: ChiefPageState["setupOn"] }) {
   const coordinators = useCoordinatorThreadIds();
   const workspaces = useAtomValue(sidebarProfilesAtom);
   const [pickedId, setPickedId] = useState<EnvironmentId | null>(null);
+  const [busy, setBusy] = useState(false);
   const machines = setupMachines(
     servers.map(({ environmentId, label }) => ({
       environmentId,
@@ -205,8 +215,20 @@ function Setup({ servers }: { servers: ChiefPageState["setupOn"] }) {
     machines.find(({ suggested }) => suggested);
   if (machine === undefined) return null;
   return (
-    <ChiefSetup machines={machines} machineId={machine.environmentId} onMachine={setPickedId}>
-      <SetupOn key={machine.environmentId} {...machine} />
+    <ChiefSetup
+      machines={machines}
+      machineId={machine.environmentId}
+      onMachine={setPickedId}
+      busy={busy}
+    >
+      {/* Once anything here is touched, a late suggestion must not switch the machine under it. */}
+      <div
+        className="contents"
+        onPointerDownCapture={() => setPickedId(machine.environmentId)}
+        onKeyDownCapture={() => setPickedId(machine.environmentId)}
+      >
+        <SetupOn key={machine.environmentId} {...machine} onBusy={setBusy} />
+      </div>
     </ChiefSetup>
   );
 }

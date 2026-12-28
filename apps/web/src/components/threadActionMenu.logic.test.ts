@@ -403,6 +403,11 @@ describe("Chief menu items", () => {
       state: { chief: { ...chief, isOn: false } },
       offered: its.slice(0, 1),
     },
+    {
+      name: "Chief that may not be switched off",
+      state: { chief: { ...chief, canSwitchOff: false } },
+      offered: its.slice(0, 1),
+    },
     { name: "no settings permission", state: { chief: null }, offered: [] },
     {
       name: "a child thread",

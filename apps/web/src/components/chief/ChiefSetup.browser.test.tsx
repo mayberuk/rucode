@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { EnvironmentId } from "@t3tools/contracts";
 import type { ComponentProps } from "react";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { coarsePointer } from "../settings/accountPools/testkit/phone";
-import { ChiefSetupOn } from "./ChiefSetup";
+import { ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
 import type { SetupAccount, SetupChat } from "./chiefSetup.logic";
 
 const claude: SetupAccount = {
@@ -52,6 +53,54 @@ const createButton = () => page.getByRole("button", { name: "Set up Chief" });
 const change = () => page.getByRole("button", { name: "Change" });
 
 describe("ChiefSetupOn", () => {
+  const machine = (id: string) => ({
+    environmentId: EnvironmentId.make(id),
+    name: id,
+    workspace: null,
+    suggested: false,
+  });
+  const where = (names: string[], busy = false) => (
+    <ChiefSetup
+      machines={names.map(machine)}
+      machineId={EnvironmentId.make(names[0]!)}
+      onMachine={() => {}}
+      busy={busy}
+    >
+      {null}
+    </ChiefSetup>
+  );
+
+  it("asks which machine only when there is more than one", async () => {
+    await using screen = await render(where(["Desk"]));
+    await expect.element(page.getByRole("radio")).not.toBeInTheDocument();
+    await screen.rerender(where(["Desk", "Studio"]));
+    await expect.element(page.getByRole("radio", { name: "Studio" })).toBeVisible();
+  });
+
+  it("holds the machine while a request is on its way", async () => {
+    await using _screen = await render(where(["Desk", "Studio"], true));
+    await expect.element(page.getByRole("radio", { name: "Studio" })).toBeDisabled();
+  });
+
+  it("says when a request is on its way", async () => {
+    const onBusy = vi.fn();
+    await using _screen = await render(
+      <ChiefSetupOn {...empty} onBusy={onBusy} onCreate={() => new Promise<void>(() => {})} />,
+    );
+    await userEvent.click(createButton());
+    expect(onBusy.mock.calls).toEqual([[true]]);
+  });
+
+  it("searches chats by what is typed, not added to the picked name", async () => {
+    await using _screen = await render(
+      <ChiefSetupOn {...empty} chats={[chat("a", "Chief"), chat("b", "cleanup")]} />,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Change" }).first());
+    await userEvent.click(page.getByRole("combobox", { name: "Chat" }));
+    await userEvent.keyboard("clean");
+    await expect.element(page.getByRole("option", { name: "cleanup" })).toBeVisible();
+  });
+
   it("shows the picked account and model on one line and the choices only on Change", async () => {
     await using _screen = await render(<ChiefSetupOn {...empty} />);
 

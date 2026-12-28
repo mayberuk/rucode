@@ -93,11 +93,14 @@ export function ChiefSetup({
   machines,
   machineId,
   onMachine,
+  busy = false,
   children,
 }: {
   machines: ReadonlyArray<SetupMachine>;
   machineId: EnvironmentId;
   onMachine: (environmentId: EnvironmentId) => void;
+  /** A request is on its way, so a second machine must not be able to send another. */
+  busy?: boolean;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -105,24 +108,29 @@ export function ChiefSetup({
     <div className="flex w-full max-w-md flex-col gap-5">
       <div className="flex flex-col gap-2">
         <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
-        <h1 className="text-lg font-semibold">{gt`Where should Chief run?`}</h1>
+        <h1 className="text-lg font-semibold">
+          {machines.length > 1 ? gt`Where should Chief run?` : gt`Set up Chief`}
+        </h1>
       </div>
-      <Choices
-        label={gt`Machine`}
-        value={machineId}
-        options={machines.map(({ environmentId, name }) => ({
-          id: environmentId,
-          name: name ?? gt`Laptop`,
-        }))}
-        onChange={(id) => onMachine(id as EnvironmentId)}
-      />
+      {machines.length > 1 ? (
+        <Choices
+          label={gt`Machine`}
+          value={machineId}
+          options={machines.map(({ environmentId, name }) => ({
+            id: environmentId,
+            name: name ?? gt`Laptop`,
+          }))}
+          disabled={busy}
+          onChange={(id) => onMachine(id as EnvironmentId)}
+        />
+      ) : null}
       {children}
     </div>
   );
 }
 
 /** Sends one request at a time, and keeps the reason when it fails. */
-function useRequest() {
+function useRequest(onBusy?: (busy: boolean) => void) {
   const gt = useGT();
   const m = useMessages();
   const [pending, setPending] = useState(false);
@@ -133,12 +141,14 @@ function useRequest() {
     if (sending.current) return;
     sending.current = true;
     setPending(true);
+    onBusy?.(true);
     setFailure(null);
     try {
       await request();
     } catch (error) {
       sending.current = false;
       setPending(false);
+      onBusy?.(false);
       setFailure(
         errorDisplayMessage(error, m) ?? (typeof error === "string" ? error : gt`Setup failed`),
       );
@@ -153,7 +163,7 @@ function ChatPicker({
   disabled,
   onChange,
 }: {
-  chats: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  chats: ReadonlyArray<{ readonly id: string; readonly name: string; readonly detail?: string }>;
   value: string;
   disabled: boolean;
   onChange: (id: string) => void;
@@ -170,6 +180,7 @@ function ChatPicker({
       disabled={disabled}
       showIds={false}
       touchRows
+      fitInput
     />
   );
 }
@@ -188,6 +199,21 @@ function BeforeSending({ watched, failure }: { watched: boolean; failure: string
         </p>
       )}
     </>
+  );
+}
+
+/** The coordinator's list failed to load, so which chats can be offered is unknown. */
+export function ChatsFailed({ detail, retry }: { detail: string; retry: () => void }) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p role="alert" className="wrap-anywhere text-sm text-destructive-foreground">
+        {detail}
+      </p>
+      <Button size="sm" variant="outline" onClick={retry}>
+        {gt`Try again`}
+      </Button>
+    </div>
   );
 }
 
@@ -223,7 +249,9 @@ export function ChiefSetupOn({
   accounts,
   onAdopt,
   onCreate,
+  onBusy,
 }: {
+  onBusy?: (busy: boolean) => void;
   /** The chats that can become Chief, in the order offered. */
   chats: ReadonlyArray<SetupChat>;
   /** The account that suits the machine comes first. */
@@ -235,7 +263,7 @@ export function ChiefSetupOn({
   const [chatId, setChatId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [modelSlug, setModelSlug] = useState<string | null>(null);
-  const { pending, failure, send } = useRequest();
+  const { pending, failure, send } = useRequest(onBusy);
   const nameOf = ({ name, personal, product }: SetupAccount) =>
     name ?? (personal ? gt`Personal ${{ product }}` : gt`Work ${{ product }}`);
   const first = chats[0];

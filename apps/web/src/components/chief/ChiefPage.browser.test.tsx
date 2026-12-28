@@ -209,6 +209,10 @@ async function openChief(
       return scripted[calls.subscribe - 1] ?? live;
     },
     [WS_METHODS.accountsPoolsSubscribe]: () => poolsOf(emptyPoolBook()),
+    [WS_METHODS.chiefCreate]: (input: never) => {
+      calls.create.push(input);
+      return Effect.never;
+    },
     ...options.answers,
   };
   for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));

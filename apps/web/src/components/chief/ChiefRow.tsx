@@ -3,7 +3,7 @@ import { T } from "gt-react";
 import { ConciergeBellIcon } from "lucide-react";
 import { useRef } from "react";
 
-import { contextMenuSourceOf } from "~/contextMenuSource";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useLongPress } from "~/hooks/useLongPress";
 import { cn } from "~/lib/utils";
 
@@ -31,6 +31,7 @@ export function ChiefRow({
       type="button"
       aria-current={active ? "page" : undefined}
       onClick={onOpen}
+      onKeyDown={openContextMenuFromKeyboard}
       onContextMenu={(event) => {
         event.preventDefault();
         onMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));

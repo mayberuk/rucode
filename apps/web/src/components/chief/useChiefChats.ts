@@ -9,12 +9,13 @@ import {
 } from "@t3tools/contracts";
 
 import { accountPools } from "../../state/accountPools";
-import { useQuietThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { isClaudeThread } from "../cliSession.logic";
 import { useCoordinatorFeed, useCoordinatorThreadIds } from "../coordinator/useCoordinator";
 import { canBecomeChief, coordinatorMenuState, isTopLevelThread } from "../threadActionMenu.logic";
 import { setupChats, type SetupChat } from "./chiefSetup.logic";
+import { useMachineOwner } from "./useMachineOwner";
 
 /** The chats offered to become Chief, in the order offered. Null while that is not known yet. */
 export function useChiefChats(
@@ -23,10 +24,12 @@ export function useChiefChats(
   workspace: SidebarProfile | null,
 ): ReadonlyArray<SetupChat> | null {
   const threads = useQuietThreadShells();
+  const projects = useProjects();
   const feed = useCoordinatorFeed(environmentId);
   const coordinatorThreadId = useCoordinatorThreadIds().get(environmentId);
   const mayChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const pools = useAtomValue(accountPools.fleetAtom);
+  const owner = useMachineOwner(environmentId, workspace);
   const read = pools.machines.find((row) => row.environmentId === environmentId)?.snapshot;
   if (providers === undefined || read === undefined || read === "loading") return null;
   if (!mayChange) return [];
@@ -48,10 +51,17 @@ export function useChiefChats(
     );
     return offered ? [{ ...thread, watched: state?.isCoordinated === true }] : [];
   });
+  const shared = new Set(
+    open.map(({ title }) => title).filter((title, at, all) => all.indexOf(title) !== at),
+  );
+  const projectName = (projectId: string) =>
+    projects.find((project) => project.environmentId === environmentId && project.id === projectId)
+      ?.title;
   const newestFirst = sortThreads(open, "updated_at").map(
-    ({ id, title, modelSelection, accountPool, pinnedAt, watched }) => ({
+    ({ id, title, projectId, modelSelection, accountPool, pinnedAt, watched }) => ({
       id,
       name: title,
+      ...(shared.has(title) && projectName(projectId) ? { detail: projectName(projectId)! } : {}),
       model: modelSelection.model,
       instanceId: modelSelection.instanceId,
       poolId: accountPool?.poolId ?? null,
@@ -59,10 +69,5 @@ export function useChiefChats(
       watched,
     }),
   );
-  return setupChats(
-    newestFirst,
-    environmentPoolBook(pools, environmentId),
-    environmentId,
-    workspace,
-  );
+  return setupChats(newestFirst, environmentPoolBook(pools, environmentId), environmentId, owner);
 }

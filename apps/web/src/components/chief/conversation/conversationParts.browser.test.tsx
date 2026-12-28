@@ -281,13 +281,13 @@ describe("ReadyCard", () => {
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it("says when there is no picture", async () => {
+  it("takes no room for a picture it does not have", async () => {
     const { picture: _picture, ...withoutPicture } = ready;
     await using screen = await render(
       <ReadyCard item={withoutPicture} onOpen={() => {}} onAnswer={async () => {}} />,
     );
 
-    await expect.element(screen.getByText("No picture")).toBeVisible();
+    await expect.element(screen.getByText("No picture")).not.toBeInTheDocument();
     await expect.element(screen.getByRole("img")).not.toBeInTheDocument();
   });
 

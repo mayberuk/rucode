@@ -37,6 +37,7 @@ import {
   undoChiefAction,
 } from "../../rpc/chief";
 import { questionInboxEnvironment } from "../../state/questionInbox";
+import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -72,6 +73,8 @@ const readyRow = (item: InboxReadyItem): ChiefPanelReady => ({
   title: item.name ?? plainWorkName(item.what ?? item.threadTitle),
   firstStep: item.firstStep?.trim() || null,
   how: item.how,
+  picture: item.picture ?? null,
+  reportedAt: item.reportedAt,
 });
 
 export function useIsChiefThread(environmentId: EnvironmentId, threadId: ThreadId): boolean {
@@ -110,6 +113,7 @@ function ChiefStatus({
   const answerReady = useAtomCommand(answerChiefReady, { reportFailure: false });
   const readyDone = useAtomCommand(questionInboxEnvironment.readyDone, { reportFailure: false });
   const bringBack = useAtomCommand(bringBackChiefCard);
+  const connections = useEnvironments().environments;
   const undo = useAtomCommand(undoChiefAction, { reportFailure: false });
 
   const records = new Map<string, CoordinatorThreadRecord>();
@@ -170,7 +174,10 @@ function ChiefStatus({
     showQuestion(cardId);
     // A put-off question goes back onto the message box, where it is answered.
     if (snapshot?.cards.find(({ id }) => id === cardId)?.status === "later") {
-      void bringBack({ environmentId, input: { cardId } });
+      void bringBack({ environmentId, input: { cardId } }).then((outcome) => {
+        // A question that comes back on its own later must not take the keyboard.
+        if (outcome._tag === "Failure") showQuestion(null);
+      });
     }
   };
   // Chief's server knows only its own work, so work on another machine is answered there.
@@ -179,7 +186,12 @@ function ChiefStatus({
     const item = ready.get(key);
     if (item === undefined) return;
     // A command issued while offline would wait and run later.
-    if (!connected) throw new Error(gt`Chief is offline.`);
+    if (onAnotherMachine(item)) {
+      const there = connections.find((entry) => entry.environmentId === item.environmentId);
+      if (there?.connection.phase !== "connected") {
+        throw new Error(gt`That machine is offline.`);
+      }
+    } else if (!connected) throw new Error(gt`Chief is offline.`);
     const { threadId } = item;
     const outcome = onAnotherMachine(item)
       ? await readyDone({ environmentId: item.environmentId, input: { threadId } })

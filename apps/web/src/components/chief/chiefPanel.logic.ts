@@ -41,6 +41,12 @@ export function stepToTry({
   return firstStep?.trim() || opening?.segment.trim() || null;
 }
 
+/** The whole of an older report, when its opening sentence is not all of it. */
+export function allSteps(item: Parameters<typeof stepToTry>[0]): string | null {
+  const how = item.how?.trim() ?? "";
+  return item.firstStep?.trim() || how === (stepToTry(item) ?? "") ? null : how;
+}
+
 const LAUNCH_WORDS = /^(?:(?:[\p{L}]+\s+)?driver|coordinator|laptop)\s*:\s*/iu;
 const PART_NOTE = /\s*\((?:[^()]*\bpart\b[^()]*|![\d]+)\)\s*$/iu;
 const STEP_SUFFIX = /\s*:\s*(?:build|plan|prepare|brainstorm(?: and design)?)$/iu;

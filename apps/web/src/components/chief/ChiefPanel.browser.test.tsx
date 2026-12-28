@@ -39,7 +39,9 @@ const empty: Props = {
   onSayWhatIsWrong: () => undefined,
 };
 
+const report = { picture: null, reportedAt: "2026-12-28T10:00:00.000Z" };
 const notes = {
+  ...report,
   key: "notes",
   title: "Edit your notes",
   firstStep: "Choose Notes in the sidebar",
@@ -98,6 +100,7 @@ describe("ChiefPanel", () => {
     const onOpenReady = vi.fn();
     const onAnswerReady = vi.fn(async () => {});
     const other = {
+      ...report,
       key: "old",
       title: "Older work",
       firstStep: null,
@@ -138,6 +141,43 @@ describe("ChiefPanel", () => {
       ["notes", false, "It lost a line"],
       ["old", true, undefined],
     ]);
+  });
+
+  it("shows the picture and lets older work's whole test be read", async () => {
+    const older = {
+      ...report,
+      key: "old",
+      title: "Older work",
+      firstStep: null,
+      how: "Open the board. Then press Send.",
+      picture: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    };
+    await using _screen = await render(<ChiefPanel {...empty} ready={[older]} />);
+    await userEvent.click(page.getByRole("button", { name: /^Older work/ }));
+    await expect.element(page.getByRole("button", { name: "Look at the picture" })).toBeVisible();
+    await expect.element(page.getByText(/press Send/)).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Show all steps" }));
+    await expect.element(page.getByText(/press Send/)).toBeVisible();
+  });
+
+  it("asks again about a later report of work that was sent back", async () => {
+    await using screen = await render(<ChiefPanel {...empty} ready={[notes]} />);
+    await userEvent.click(page.getByRole("button", { name: /^Edit your notes/ }));
+    await userEvent.click(page.getByRole("button", { name: "Not quite" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "What went wrong?" }), "Lost a line");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.element(page.getByRole("status")).toHaveTextContent("Not quite");
+
+    const again = { ...notes, reportedAt: "2026-12-28T11:00:00.000Z" };
+    await screen.rerender(<ChiefPanel {...empty} ready={[again]} />);
+    await expect.element(page.getByRole("button", { name: "It works" })).toBeVisible();
+  });
+
+  it("dates kept values when only closed lines are left", async () => {
+    await using _screen = await render(
+      <ChiefPanel {...empty} stale asOf="2:31 PM" done={[done("one")]} />,
+    );
+    await expect.element(page.getByText("at 2:31 PM")).toBeVisible();
   });
 
   it("keeps the answers and offers another try when one is not sent", async () => {

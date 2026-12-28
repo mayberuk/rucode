@@ -4,9 +4,9 @@
 
 Talk to **Chief** above the workspace switcher. One Chief looks after your work across all your workspaces and linked machines. Tell it what you want, change a priority or ask what's ready to try.
 
-To set Chief up, open it and choose the machine it runs on. If that machine has a chat called Chief, Chief continues it. Otherwise it starts a new one. A machine in your Work workspace offers only company accounts.
+Update every linked machine first. To set Chief up, open it and choose the machine it runs on. If that machine has a chat called Chief, Chief continues it. Otherwise it starts a new one. A machine set to work accounts, or in the Work workspace made for you, offers only company accounts.
 
-The panel beside the chat starts with the questions waiting for your answer, then up to three things to try. Press one for its steps and to say whether it works. Everything else stays closed behind a count.
+The panel beside the chat starts with the questions waiting for your answer, then up to three things to try. Press one for its first step and to say whether it works. Everything else stays closed behind a count.
 
 Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
 

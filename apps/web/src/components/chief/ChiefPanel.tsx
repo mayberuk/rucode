@@ -15,8 +15,9 @@ import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW } from "../chat/threadDeta
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { ChiefFold } from "./ChiefFold";
-import { stepToTry } from "./chiefPanel.logic";
 import { ReadyActions, useReadyVerdict } from "./conversation/ReadyActions";
+import { ReadyPicture } from "./ReadyPicture";
+import { ReadySteps } from "./ReadySteps";
 import { timeOrDay } from "./usageLimits.logic";
 import { UsageLimits } from "./UsageLimits";
 
@@ -41,6 +42,9 @@ export interface ChiefPanelReady {
   readonly firstStep: string | null;
   /** The report's whole text, which can explain more than this one thing. */
   readonly how: string | null;
+  readonly picture: string | null;
+  /** A later report of the same work starts unanswered. */
+  readonly reportedAt: string;
 }
 
 interface ReadyHandlers {
@@ -92,7 +96,6 @@ function ReadyItem({
   const verdict = useReadyVerdict((works, text) => onAnswerReady(item.key, works, text));
   const onNotQuite = onSayWhatIsWrong(item.key);
   const id = useId();
-  const step = stepToTry(item);
   return (
     <div className="flex flex-col">
       <ThreadDetailsControl
@@ -123,11 +126,10 @@ function ReadyItem({
       </ThreadDetailsControl>
       {open ? (
         <div id={id} className="flex flex-col gap-2.5 px-2.5 pt-0.5 pb-3">
-          {step ? (
-            <p dir="auto" className="wrap-anywhere text-sm leading-relaxed">
-              {step}
-            </p>
+          {item.picture ? (
+            <ReadyPicture src={item.picture} title={item.title} className="h-32 w-24" />
           ) : null}
+          <ReadySteps item={item} />
           <div className="-ms-px flex flex-col">
             <ReadyActions
               {...verdict}
@@ -212,7 +214,7 @@ export function ChiefPanel({
   const doneNewest = (done ?? []).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const readyRow = (item: ChiefPanelReady) => (
     <ReadyItem
-      key={item.key}
+      key={`${item.key}:${item.reportedAt}`}
       item={item}
       open={openReady === item.key}
       onToggle={() => setOpenReady(openReady === item.key ? null : item.key)}
@@ -280,6 +282,9 @@ export function ChiefPanel({
         </ThreadDetailsSection>
       ) : null}
       <div className="border-border/65 px-2 py-2 empty:hidden [section~&]:border-t">
+        {readAt && !questions?.length && !ready?.length ? (
+          <p className="px-2.5 pb-1">{readAt}</p>
+        ) : null}
         {more?.length ? (
           <ChiefFold title={gt`More to try`} count={more.length}>
             {more.map(readyRow)}

@@ -2,6 +2,7 @@ import type {
   AccountPoolBook,
   EnvironmentId,
   EnvironmentMachineKind,
+  MachineAccountScope,
   SidebarProfile,
 } from "@t3tools/contracts";
 
@@ -11,7 +12,7 @@ export interface SetupMachine {
   readonly environmentId: EnvironmentId;
   /** Null for the only laptop, which needs no other name. */
   readonly name: string | null;
-  /** The workspace the person sorted this machine into; the only sign of whose it is. */
+  /** The workspace the person sorted this machine into. */
   readonly workspace: SidebarProfile | null;
   readonly suggested: boolean;
 }
@@ -84,8 +85,19 @@ const accountOf = (entry: ProviderInstanceEntry) => ({
   models: entry.models.map(({ slug, name }) => ({ slug, name: plainModel(name) })),
 });
 
-/** Whether company work runs here. It never runs on a personal account. */
-const isCompanyMachine = (workspace: SidebarProfile | null) => workspace?.id === "work";
+export type MachineOwner = "personal" | "work" | null;
+
+/**
+ * Whose machine this is. Only the built-in workspaces have these ids, so a hand-made one says
+ * nothing. Company work never runs on a personal account.
+ */
+export function machineOwner(
+  workspace: SidebarProfile | null,
+  scope: MachineAccountScope | undefined,
+): MachineOwner {
+  if (scope === "personal" || scope === "work") return scope;
+  return workspace?.id === "personal" || workspace?.id === "work" ? workspace.id : null;
+}
 
 /**
  * The accounts signed in on a machine, the one that suits the machine first. An instance that
@@ -94,7 +106,7 @@ const isCompanyMachine = (workspace: SidebarProfile | null) => workspace?.id ===
 export function setupAccounts(
   book: AccountPoolBook | null,
   environmentId: EnvironmentId,
-  workspace: SidebarProfile | null,
+  owner: MachineOwner,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): ReadonlyArray<SetupAccount> {
   const usable = entries.filter(
@@ -135,9 +147,9 @@ export function setupAccounts(
             personal: null,
           }));
   const suits = ({ personal }: SetupAccount) =>
-    workspace === null || personal === (workspace.id === "personal");
+    owner === null || personal === (owner === "personal");
   return accounts
-    .filter(({ personal }) => !(isCompanyMachine(workspace) && personal === true))
+    .filter(({ personal }) => !(owner === "work" && personal === true))
     .toSorted(
       (left, right) =>
         Number(right.capped) - Number(left.capped) || Number(suits(right)) - Number(suits(left)),
@@ -147,6 +159,8 @@ export function setupAccounts(
 export interface SetupChat {
   readonly id: string;
   readonly name: string;
+  /** Set when another chat has the same name. */
+  readonly detail?: string;
   readonly model: string;
   readonly instanceId: string;
   readonly poolId: string | null;
@@ -163,7 +177,7 @@ export function setupChats(
   chats: ReadonlyArray<SetupChat>,
   book: AccountPoolBook | null,
   environmentId: EnvironmentId,
-  workspace: SidebarProfile | null,
+  owner: MachineOwner,
 ): ReadonlyArray<SetupChat> {
   const rank = (chat: SetupChat) => (isActingChief(chat) ? (chat.pinned ? 0 : 1) : 2);
   return chats
@@ -176,8 +190,6 @@ export function setupChats(
         )?.poolId ??
         null,
     }))
-    .filter(
-      ({ poolId }) => !(isCompanyMachine(workspace) && poolId && isPersonalPool(book, poolId)),
-    )
+    .filter(({ poolId }) => !(owner === "work" && poolId && isPersonalPool(book, poolId)))
     .toSorted((left, right) => rank(left) - rank(right));
 }

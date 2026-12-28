@@ -170,8 +170,9 @@ describe("chiefRow", () => {
     });
   });
 
-  it("says nothing when the only ready work has no plain name", () => {
-    expect(row({ ready: [unnamed] })).toEqual({ line: null, count: 0 });
+  it("offers older work while none has a plain name, and not once some has", () => {
+    expect(row({ ready: [unnamed] })).toEqual({ line: "ready", count: 1 });
+    expect(row({ ready: [unnamed, unnamed, ready] })).toEqual({ line: "ready", count: 1 });
   });
 
   it("says offline whatever was waiting", () => {

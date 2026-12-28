@@ -9,7 +9,13 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { setupAccounts, type SetupChat, setupChats } from "./chiefSetup.logic";
+import {
+  machineOwner,
+  setupAccounts,
+  type SetupChat,
+  setupChats,
+  setupMachines,
+} from "./chiefSetup.logic";
 
 const devbox = EnvironmentId.make("devbox");
 const stamp = { at: 10, by: devbox };
@@ -70,7 +76,9 @@ const entries = ["driver", "home", "mine", "acme"].map(entry);
 const workspace = (id: string) => ({ id, name: id }) as SidebarProfile;
 
 const picked = (id: string) =>
-  setupAccounts(book, devbox, workspace(id), entries).map((account) => account.providerInstanceId);
+  setupAccounts(book, devbox, machineOwner(workspace(id), "any"), entries).map(
+    (account) => account.providerInstanceId,
+  );
 
 describe("setupAccounts", () => {
   it("offers a work machine only its company account, whatever its saved default is", () => {
@@ -79,6 +87,18 @@ describe("setupAccounts", () => {
 
   it("puts a personal machine's own accounts first", () => {
     expect(picked("personal")).toEqual(["home", "mine", "acme"]);
+  });
+
+  it("keeps personal accounts off a machine set to work, whatever its workspace is called", () => {
+    const owner = machineOwner(workspace("3f2a"), "work");
+    expect(
+      setupAccounts(book, devbox, owner, entries).map((account) => account.providerInstanceId),
+    ).toEqual(["acme"]);
+  });
+
+  it("prefers no one's account on a machine nothing says anything about", () => {
+    // The order the account book lists them in.
+    expect(picked("3f2a")).toEqual(["home", "acme", "mine"]);
   });
 
   it("falls back to the signed-in providers on a server without account pools", () => {
@@ -99,7 +119,7 @@ describe("setupChats", () => {
     ...fields,
   });
   const offered = (chats: ReadonlyArray<SetupChat>, id = "personal") =>
-    setupChats(chats, book, devbox, workspace(id)).map((entry_) => entry_.id);
+    setupChats(chats, book, devbox, machineOwner(workspace(id), "any")).map((entry_) => entry_.id);
 
   it("leads with the pinned chat called Chief, then the newest one", () => {
     const chats = [
@@ -115,5 +135,31 @@ describe("setupChats", () => {
     const chats = [chat("home", { instanceId: "home" }), chat("driver", { instanceId: "driver" })];
     expect(offered(chats, "work")).toEqual(["driver"]);
     expect(offered(chats)).toEqual(["home", "driver"]);
+  });
+});
+
+describe("setupMachines", () => {
+  const server = (id: string, kind: "laptop" | "server", hasCoordinator = false) => ({
+    environmentId: EnvironmentId.make(id),
+    label: `${id}-work`,
+    kind,
+    hasCoordinator,
+  });
+  const work = {
+    ...workspace("work"),
+    name: "Work",
+    environmentIds: [EnvironmentId.make("box")],
+  };
+
+  it("suggests the always-on machine with a coordinator and names each plainly", () => {
+    const machines = setupMachines(
+      [server("air", "laptop"), server("mini", "server"), server("box", "server", true)],
+      [work],
+    );
+    expect(machines.map(({ name, suggested }) => [name, suggested])).toEqual([
+      ["Box (work)", true],
+      ["Mini-work", false],
+      [null, false],
+    ]);
   });
 });

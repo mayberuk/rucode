@@ -12,7 +12,8 @@ import { DialogWindow } from "../DialogWindow";
 import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Skeleton } from "../ui/skeleton";
-import { ChiefChatChooser } from "./ChiefSetup";
+import { useCoordinatorFeed } from "../coordinator/useCoordinator";
+import { ChatsFailed, ChiefChatChooser } from "./ChiefSetup";
 import { useChiefChats } from "./useChiefChats";
 
 const useRequest = create<{ request: { readonly environmentId: EnvironmentId } | null }>(() => ({
@@ -26,7 +27,9 @@ export function openChiefChooser(environmentId: EnvironmentId) {
 export function ChiefChooserDialogHost() {
   const request = useRequest((state) => state.request);
   if (!request) return null;
-  const close = () => useRequest.setState({ request: null });
+  // A slow choice can finish after its chooser was closed and another opened.
+  const close = () =>
+    useRequest.setState((state) => (state.request === request ? { request: null } : state));
   return (
     <DialogWindow onWindowClosed={close}>
       <ChiefChooserDialog environmentId={request.environmentId} close={close} />
@@ -49,6 +52,7 @@ function ChiefChooserDialog({
     environmentIds.includes(environmentId),
   );
   const chats = useChiefChats(environmentId, providers, workspace ?? null);
+  const feed = useCoordinatorFeed(environmentId);
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <DialogPopup>
@@ -56,7 +60,9 @@ function ChiefChooserDialog({
           <DialogTitle>{gt`Use another chat`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          {chats === null ? (
+          {feed.kind === "failed" ? (
+            <ChatsFailed detail={feed.detail} retry={feed.retry} />
+          ) : chats === null ? (
             <Skeleton className="h-9 w-full" />
           ) : (
             <ChiefChatChooser

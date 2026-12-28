@@ -23,17 +23,17 @@ const MINUTE_MS = 60_000;
 const READY_FIRST = 3;
 
 /**
- * Work the person can still try. Only work saved with a plain name and a first step comes first;
- * the rest, older reports included, is `more`.
+ * Work the person can still try. Work saved with a plain name and a first step comes first and the
+ * rest is `more`. While none has both, older reports are what is offered.
  */
 export function readyToTry<Item extends ReadyToTryItem>(
   ready: ReadonlyArray<Item>,
 ): { readonly first: ReadonlyArray<Item>; readonly more: ReadonlyArray<Item> } {
   const open = ready.filter((item) => item.doneAt === null && item.agedOutAt === null);
   const told = open.filter((item) => item.name?.trim() && item.firstStep?.trim());
-  const first = told.slice(0, READY_FIRST);
-  const rest = open.filter((item) => !told.includes(item));
-  return { first, more: [...told.slice(READY_FIRST), ...rest] };
+  const ordered = [...told, ...open.filter((item) => !told.includes(item))];
+  const offered = Math.min(told.length || open.length, READY_FIRST);
+  return { first: ordered.slice(0, offered), more: ordered.slice(offered) };
 }
 
 export interface ChiefRow {
