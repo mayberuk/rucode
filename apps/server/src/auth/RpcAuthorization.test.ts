@@ -33,6 +33,8 @@ import {
   WsRpcGroup,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import { describe, expect, it } from "@effect/vitest";
 
 import * as DateTime from "effect/DateTime";
@@ -43,10 +45,18 @@ import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as ChiefLive from "../chief/ChiefLive.ts";
 import * as ChiefRpc from "../chief/ChiefRpc.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
-import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import * as ChiefTurn from "../chief/ChiefTurn.ts";
+import { ServerEnvironment, ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import * as Projects from "../orchestration-v2/ProjectStore.ts";
+import * as Projections from "../orchestration-v2/ProjectionStore.ts";
+import * as Events from "../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectCommandsForScopes } from "../ws.ts";
@@ -104,13 +114,26 @@ describe("RPC authorization scopes", () => {
           ChiefLive.layerChief.pipe(
             Layer.provide(
               Layer.mergeAll(
-                NodeCrypto.layer,
-                Sqlite.layerMemory,
+                ServerSecretStore.layer.pipe(
+                  Layer.provide(ServerConfig.layerTest("/repo", { prefix: "t3-reader-" })),
+                ),
+                Projects.layer,
+                Projections.layer,
+                Events.layer,
+                ProcessRunner.layer,
+                Layer.succeed(
+                  TextGeneration,
+                  fromRunner("reader", () => Effect.die("No plan to check")),
+                ),
                 ServerSettings.ServerSettingsService.layerTest(),
                 Layer.succeed(CoordinatorDirectory, {
                   peers: Effect.succeed([]),
                   chiefs: Effect.succeed([]),
                   resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
+                }),
+                ChiefTurn.toolGateLayer,
+                Layer.succeed(ServerEnvironmentIdentity, {
+                  getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
                 }),
                 Layer.succeed(ServerEnvironment, {
                   getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
@@ -120,6 +143,10 @@ describe("RPC authorization scopes", () => {
                 Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
                 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server, and there is no Chief chat to read.
                 Layer.mock(ThreadManagementService)({ streamReactorEvents: () => Stream.never }),
+              ).pipe(
+                Layer.provideMerge(
+                  Layer.mergeAll(NodeCrypto.layer, Sqlite.layerMemory, NodeServices.layer),
+                ),
               ),
             ),
           ),
