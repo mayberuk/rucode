@@ -536,6 +536,7 @@ const doubles = Layer.unwrap(
         reviewedToday: Effect.succeed([]),
         implementationToday: Effect.succeed([]),
         changes: Stream.empty,
+        routeQuestions: () => {},
         raise: (caller) =>
           reach(`raise:${caller.kind === "thread" ? caller.threadId : caller.kind}`),
         complete: (callId) => reach(`complete:${callId}`),
@@ -3207,6 +3208,7 @@ const contextLayer = (
                 reviewedToday: Effect.succeed([]),
                 implementationToday: Effect.succeed([]),
                 changes: Stream.empty,
+                routeQuestions: () => {},
               }),
             ),
           ),
