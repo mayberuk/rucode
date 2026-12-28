@@ -180,7 +180,6 @@ const placeOf = (note: Note) => ({
   brokeAgain: note.brokeAgain,
   closedAt: note.closedAt,
   trustedClose: note.trustedClose === true,
-  repeatOf: note.repeatOf,
 });
 const lastChangeOf = (note: Note) => note.history.at(-1)?.at ?? null;
 
@@ -308,6 +307,8 @@ const make = Effect.gen(function* () {
       readonly key: string;
       readonly before: ReturnType<typeof placeOf>;
       readonly after: ReturnType<typeof placeOf>;
+      /** Set only when the change cleared it: a repeat check may end while Undo is on offer. */
+      readonly repeatOf: Note["repeatOf"];
       readonly changedAt: string | null;
     }
   >();
@@ -326,17 +327,13 @@ const make = Effect.gen(function* () {
     });
     const [before] = replaced;
     if (before === undefined) return { ...note, undo: null };
-    const { repeatOf } = before;
+    const cleared = note.repeatOf === null ? before.repeatOf : null;
     undos.set(id, {
       key: note.key,
-      before: {
-        ...placeOf(before),
-        // Clearing it gave up the running check, so nothing would ever end a restored one.
-        ...(repeatOf?.state === "checking" && note.repeatOf === null
-          ? { repeatOf: { ...repeatOf, state: "unclear" as const } }
-          : {}),
-      },
+      before: placeOf(before),
       after: placeOf(note),
+      // Clearing it gave up the running check, so nothing would ever end a restored one.
+      repeatOf: cleared?.state === "checking" ? { ...cleared, state: "unclear" } : cleared,
       changedAt: lastChangeOf(note),
     });
     for (const oldest of undos.keys()) {
@@ -927,7 +924,7 @@ const make = Effect.gen(function* () {
       // A second try after a lost answer finds its own work done.
       if (Equal.equals(place, made.before)) return null;
       return Equal.equals(place, made.after) && lastChangeOf(note) === made.changedAt
-        ? made.before
+        ? { ...made.before, ...(made.repeatOf === null ? {} : { repeatOf: made.repeatOf }) }
         : invalid("This note has changed since, so it was left as it is.");
     });
   });

@@ -715,7 +715,7 @@ describe("the list", () => {
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("done")).toBeVisible();
     await expect
-      .element(page.getByText("1 note has changed since and was left as it is."))
+      .element(page.getByText("Undo no longer works for 1 note, so it was left as it is."))
       .toBeVisible();
     expect(page.getByRole("button", { name: "Retry" }).query()).toBeNull();
     expect(title("started").query()).toBeNull();

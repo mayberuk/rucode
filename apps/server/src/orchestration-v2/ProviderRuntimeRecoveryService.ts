@@ -35,7 +35,11 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { isBufferedProviderNotification, isUnreadSteer } from "./NotificationMailbox.ts";
+import {
+  isAutomaticMessage,
+  isBufferedProviderNotification,
+  isUnreadSteer,
+} from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
@@ -602,14 +606,8 @@ export const make = Effect.gen(function* () {
       const bufferedMessageIds = new Set(
         queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
       );
-      // No chat shows these in its queue, so none can explain or send one.
       const automaticMessageIds = new Set(
-        queuedMessages
-          .filter(
-            (message) =>
-              message.notification !== undefined || message.delegatedCompletion !== undefined,
-          )
-          .map((message) => message.id),
+        queuedMessages.filter(isAutomaticMessage).map((message) => message.id),
       );
       const retryableMessageIds = new Set(
         queuedMessages.filter(isPersonPrompt).map((message) => message.id),

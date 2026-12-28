@@ -7890,15 +7890,15 @@
   "904affcf53f7fea7": "Zaktualizuj serwer RuCode tego środowiska, aby korzystać z notatek.",
   "7b8c3fce35220927": "Zmiany mogły już zostać wprowadzone. Sprawdź notatki przed kolejną próbą.",
   "32cd22a97903512c": [["count", "plural", { "one": ["Nie udało się zmienić ", ["count"], " notatki."], "other": ["Nie udało się zmienić ", ["count"], " notatki."], "few": ["Nie udało się zmienić ", ["count"], " notatek."], "many": ["Nie udało się zmienić ", ["count"], " notatek."] }]],
-  "d263099ea97211ad": [
+  "dad1726ac0759ea4": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " notatka zmieniła się od tego czasu i pozostała bez zmian."],
-        "other": [["count"], " notatki zmieniło się od tego czasu i pozostało bez zmian."],
-        "few": [["count"], " notatki zmieniły się od tego czasu i pozostały bez zmian."],
-        "many": [["count"], " notatek zmieniło się od tego czasu i pozostało bez zmian."]
+        "one": ["Nie można już cofnąć zmiany w ", ["count"], " notatce, więc pozostała bez zmian."],
+        "other": ["Nie można już cofnąć zmiany w ", ["count"], " notatki, więc pozostały bez zmian."],
+        "few": ["Nie można już cofnąć zmiany w ", ["count"], " notatkach, więc pozostały bez zmian."],
+        "many": ["Nie można już cofnąć zmiany w ", ["count"], " notatkach, więc pozostały bez zmian."]
       }
     ]
   ],

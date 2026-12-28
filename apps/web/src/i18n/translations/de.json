@@ -7469,7 +7469,7 @@
   "904affcf53f7fea7": "Aktualisiere den RuCode-Server dieser Umgebung, um Notizen zu nutzen.",
   "7b8c3fce35220927": "Die Änderungen wurden möglicherweise übernommen. Prüfe die Notizen vor dem nächsten Versuch.",
   "32cd22a97903512c": [["count", "plural", { "one": [["count"], " Notiz konnte nicht geändert werden."], "other": [["count"], " Notizen konnten nicht geändert werden."] }]],
-  "d263099ea97211ad": [["count", "plural", { "one": [["count"], " Notiz wurde seitdem geändert und blieb, wie sie ist."], "other": [["count"], " Notizen wurden seitdem geändert und blieben, wie sie sind."] }]],
+  "dad1726ac0759ea4": [["count", "plural", { "one": ["Rückgängig ist für ", ["count"], " Notiz nicht mehr möglich. Sie blieb, wie sie ist."], "other": ["Rückgängig ist für ", ["count"], " Notizen nicht mehr möglich. Sie blieben, wie sie sind."] }]],
   "75eb0e5b255dd5e2": [["count", "plural", { "one": [["count"], " Notiz geschlossen"], "other": [["count"], " Notizen geschlossen"] }]],
   "6beddd09c1317854": [["count", "plural", { "one": [["count"], " Notiz wieder geöffnet"], "other": [["count"], " Notizen wieder geöffnet"] }]],
   "0e5ffa891457a9ec": "Nach „Offen“ verschoben",

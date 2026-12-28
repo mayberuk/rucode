@@ -586,7 +586,7 @@ function useUndoAction() {
     const refused = results.filter((result) => result === "refused").length;
     const notes = [
       refused > 0
-        ? gt`${plural({ count: refused }, { one: part`${{ count: refused }} note has changed since and was left as it is.`, other: part`${{ count: refused }} notes have changed since and were left as they are.` })}`
+        ? gt`${plural({ count: refused }, { one: part`Undo no longer works for ${{ count: refused }} note, so it was left as it is.`, other: part`Undo no longer works for ${{ count: refused }} notes, so they were left as they are.` })}`
         : null,
       results.includes("unknown") ? unconfirmed : null,
     ].filter((value) => value !== null);

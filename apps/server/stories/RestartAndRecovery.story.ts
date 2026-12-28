@@ -398,6 +398,34 @@ describe("Spec: Provider Runtime Recovery", () => {
     );
   });
 
+  it.effect("holds a launch notice cut by a restart without a mark, as no chat shows it", () => {
+    const t1 = Thread.ref("recovery-cut-notice");
+    return Story.make({
+      name: "runtime-recovery-receipts",
+      continueThreadsAfterServerUpdate: false,
+      providers: { codex: { driver: "codex", reportsSteerAcceptance: true } },
+    })(
+      Story.runningTurn(t1, "coordinate"),
+      Story.when(
+        Thread.queue(t1, "launch completed", {
+          createdBy: "agent",
+          creationSource: "server",
+          notification: {
+            source: { kind: "system", launchedThreadId: Thread.ref("launched") },
+            outcome: "completed",
+            summary: "Launched thread completed",
+          },
+        }),
+      ),
+      Story.call(Provider.steerTurn, { threadId: t1 }),
+      Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+      Story.succeed(Provider.steerTurn),
+      Story.reconcile("startup"),
+      Story.runs(t1, ["cancelled", "queued:held"]),
+      restartHolds(t1, [undefined, undefined]),
+    );
+  });
+
   it.effect(
     "closes the long-chat notice once, without counting as activity or reaching a fork",
     () => {

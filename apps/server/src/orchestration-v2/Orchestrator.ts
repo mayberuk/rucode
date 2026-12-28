@@ -228,6 +228,7 @@ import {
   runOutcome,
 } from "./RestartBackgroundNote.ts";
 import {
+  isAutomaticMessage,
   isBufferedProviderNotification,
   isLaunchCompletion,
   isUnreadSteer,
@@ -11240,6 +11241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const steerCutByRestart =
         accountWait === undefined &&
         !stoppedFollowUp &&
+        !isAutomaticMessage(command) &&
         steerFollowUpSource?.status === "cancelled" &&
         (yield* projectionStore
           .getTurnItem({

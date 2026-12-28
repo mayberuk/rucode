@@ -1141,15 +1141,16 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
-    it.effect("leaves a running repeat check alone when a move to Someday is undone", () =>
+    it.effect("undoes a move to Someday though a repeat check ended meanwhile", () =>
       Effect.gen(function* () {
         const app = yield* setup();
         const { key } = yield* app.add("Fix the widget");
-        const repeatOf = { key: "fixed", state: "checking" } as const;
-        yield* app.notes.update(key, () => ({ repeatOf }));
+        yield* app.notes.update(key, () => ({ repeatOf: { key: "fixed", state: "checking" } }));
         const undo = undoOf(
           yield* app.actions.setComesBack({ key, comesBack: null, someday: true }),
         );
+        const repeatOf = { key: "fixed", state: "unclear" } as const;
+        yield* app.notes.update(key, () => ({ repeatOf }));
         expect(yield* app.actions.undo(undo)).toMatchObject({ someday: false, repeatOf });
       }),
     );
