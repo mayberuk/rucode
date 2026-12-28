@@ -1,4 +1,3 @@
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
@@ -7,7 +6,13 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import { IsoDateTime, NonNegativeInt, ThreadId, isNonBlank } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleOptional,
+  IsoDateTime,
+  NonNegativeInt,
+  ThreadId,
+  isNonBlank,
+} from "./baseSchemas.ts";
 import { ChiefError } from "./chief/rpc.ts";
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
@@ -15,8 +20,8 @@ const Amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const At = IsoDateTime.check(isNonBlank, Schema.isMaxLength(64));
 const Id = Text(256).check(isNonBlank);
 
-const estimateField = <S extends Schema.Constraint>(schema: S) =>
-  Schema.optionalKey(Schema.NullOr(schema)).pipe(Schema.catchDecoding(() => Effect.succeedNone));
+const estimateField = <S extends Schema.Top>(schema: S) =>
+  ForwardCompatibleOptional(Schema.NullOr(schema));
 
 const EstimateDollars = Schema.Struct({
   low: Amount,
