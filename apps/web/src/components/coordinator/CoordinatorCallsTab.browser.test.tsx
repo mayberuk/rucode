@@ -21,11 +21,14 @@ import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
 
 const ENV = EnvironmentId.make("environment-1");
+vi.mock("../chief/useChief", () => ({ useChiefOn: () => false }));
 
 const rpc = vi.hoisted(() => ({ decide: vi.fn(), ask: vi.fn() }));
 vi.mock("../../rpc/coordinator", () => ({
   decideCoordinatorCall: { tag: "decide" },
   askCoordinatorWhy: { tag: "ask" },
+  releaseThread: { tag: "release" },
+  overseeThread: { tag: "oversee" },
 }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: { tag: "decide" | "ask" }) => (value: unknown) =>
@@ -203,10 +206,8 @@ const decideWith = (
     return Promise.resolve(reply(value));
   });
 
-const sectionOf = (screen: Screen, heading: string) =>
-  Array.from(screen.container.querySelectorAll("section")).find((section) =>
-    section.textContent?.startsWith(heading),
-  );
+const sectionOf = (screen: Screen, label: string) =>
+  screen.container.querySelector(`section[aria-label="${label}"]`) ?? undefined;
 const idsIn = (section: Element | undefined) =>
   Array.from(section?.querySelectorAll("article[data-call-id]") ?? [], (el) =>
     el.getAttribute("data-call-id"),
@@ -392,7 +393,7 @@ describe("Desk call card encodings", () => {
       ),
     );
     await using screen = await render(<Calls />);
-    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Done without asking/);
     expect(screen.container.querySelector("[data-call-reverse]")).toBeNull();
     await screen.getByRole("button", { name: "Ask why" }).click();
     const chip = screen.container.querySelector<HTMLElement>('[data-call-reverse="irreversible"]')!;
@@ -507,7 +508,7 @@ describe("Desk call decisions", () => {
       AsyncResult.success({ call: call(value.input.callId.slice(5)) }),
     );
     await using screen = await renderTab();
-    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Done without asking/);
     const within = (id: string) => {
       const article = screen.container.querySelector(`[data-call-id="call_${id}"]`)!;
       return (name: string) =>
@@ -672,7 +673,7 @@ describe("Desk call decisions", () => {
 
     await vi.waitFor(() => expect(screen.container.querySelector("article")).toBeNull());
     expect(screen.container.textContent).not.toContain("Not confirmed");
-    await openGroup(screen, /Reviewed today/);
+    await openGroup(screen, /Done without asking/);
     expect(screen.container.querySelector('[data-reviewed-call="call_w1"]')).toMatchTextContent(
       /Approved at (2:30|14:30)/,
     );
@@ -680,7 +681,7 @@ describe("Desk call decisions", () => {
   });
 });
 
-describe("Desk reviewed today", () => {
+describe("Desk done without asking", () => {
   it("shows action and time for each reviewed call, Undo only for today's, and why one was superseded", async () => {
     setup();
     await setFeed(
@@ -699,7 +700,7 @@ describe("Desk reviewed today", () => {
     );
     await using screen = await render(<Calls />);
 
-    await openGroup(screen, /Reviewed today/);
+    await openGroup(screen, /Done without asking/);
     const today = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
     const earlier = screen.container.querySelector('[data-reviewed-call="call_d1"]')!;
 
@@ -722,7 +723,7 @@ describe("Desk reviewed today", () => {
     decideWith(["call_k1"], () => AsyncResult.success({ call: review("k1") }));
     await using screen = await render(<Calls />);
 
-    await openGroup(screen, /Reviewed today/);
+    await openGroup(screen, /Done without asking/);
     await screen.getByRole("button", { name: "Undo" }).click();
 
     expect(rpc.decide).toHaveBeenCalledExactlyOnceWith({
@@ -731,8 +732,7 @@ describe("Desk reviewed today", () => {
     });
     await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     await setFeed(liveFeed(snapshot({ open: [review("k1")] })));
-    expect(screen.container.textContent).not.toContain("Reviewed today");
-    await openGroup(screen, /Decided for you/);
+    expect(screen.container.querySelector("[data-reviewed-call]")).toBeNull();
     await expect.element(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
   });
 
@@ -744,26 +744,35 @@ describe("Desk reviewed today", () => {
     decideWith(["call_k1"], () => refusal("Too late to undo"));
     await using screen = await render(<Calls />);
 
-    await openGroup(screen, /Reviewed today/);
+    await openGroup(screen, /Done without asking/);
     await screen.getByRole("button", { name: "Undo" }).click();
 
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Too late to undo");
   });
 
-  it("keeps Reviewed today collapsed until opened", async () => {
+  it("keeps Done without asking closed until opened, counting everything in it", async () => {
     setup();
     await setFeed(
-      liveFeed(snapshot({ reviewedToday: [summary("k1", "kept", localIso(14, 13, 49))] })),
+      liveFeed(
+        snapshot({
+          open: [review("r1")],
+          reviewedToday: [summary("k1", "kept", localIso(14, 13, 49))],
+          implementationToday: [summary("l1", "logged", localIso(14, 13, 10), "Logged one?")],
+        }),
+      ),
     );
     await using screen = await render(<Calls />);
 
-    expect(screen.container.textContent).not.toContain("Nothing to coordinate");
     await expect
-      .element(screen.getByRole("button", { name: /Reviewed today.*1/ }))
+      .element(screen.getByRole("button", { name: /Done without asking.*3/ }))
       .toHaveAttribute("aria-expanded", "false");
-    expect(screen.container.querySelector('[data-reviewed-call="call_k1"]')).toBeNull();
-    await openGroup(screen, /Reviewed today/);
+    expect(screen.container.querySelector("[data-reviewed-call],article")).toBeNull();
+    await openGroup(screen, /Done without asking/);
+    expect(screen.container.querySelector('[data-call-id="call_r1"]')).not.toBeNull();
     expect(screen.container.querySelector('[data-reviewed-call="call_k1"]')).not.toBeNull();
+    const logged = screen.container.querySelector('[data-reviewed-call="call_l1"]')!;
+    expect(logged.textContent).toContain("Logged one?");
+    expect(logged.textContent).not.toContain("Undo");
   });
 
   it("disables Undo on a reviewed call and says Reconnecting on its tooltip", async () => {
@@ -777,7 +786,7 @@ describe("Desk reviewed today", () => {
     );
     await using screen = await render(<Calls />);
 
-    await openGroup(screen, /Reviewed today/);
+    await openGroup(screen, /Done without asking/);
     await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     const row = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
     await userEvent.hover(page.elementLocator(row));
@@ -800,7 +809,7 @@ describe("Desk call ask why", () => {
       Promise.resolve(AsyncResult.success({ call: review("w1", { askWhy: [asked] }) })),
     );
     await using screen = await renderTab();
-    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Done without asking/);
 
     // The group slides open and can carry the button away between mouse down and mouse up.
     const askWhy = screen.getByRole("button", { name: "Ask why" });
@@ -845,7 +854,7 @@ describe("Desk call ask why", () => {
     setup();
     await setFeed(liveFeed(snapshot({ open: [review("w1")] })));
     await using screen = await renderTab();
-    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Done without asking/);
 
     await screen.getByRole("button", { name: "Ask why" }).click();
     await expect.element(screen.getByRole("button", { name: "Send question" })).toBeDisabled();
@@ -861,7 +870,7 @@ describe("Desk call ask why", () => {
       ),
     );
     await using screen = await renderTab();
-    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Done without asking/);
 
     await screen.getByRole("button", { name: "Ask why" }).click();
     await screen.getByRole("textbox", { name: "Ask about this call" }).fill("Why?");
@@ -898,7 +907,7 @@ describe("Desk call ask why", () => {
       ),
     );
     await using screen = await renderTab();
-    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Done without asking/);
 
     await expect.element(screen.getByText("Is it safe?")).toBeVisible();
     await expect.element(screen.getByText("Yes, reversible.")).toBeVisible();
@@ -922,8 +931,7 @@ describe("Desk call read-only access", () => {
         <Calls />
       </CoordinatorReadOnlyProvider>,
     );
-    await openGroup(screen, /Decided for you/);
-    await openGroup(screen, /Reviewed today/);
+    await openGroup(screen, /Done without asking/);
     for (const name of ["Approve", "Not now", "Keep", "Reverse", "Undo"]) {
       await expect.element(screen.getByRole("button", { name })).toBeDisabled();
     }
@@ -951,7 +959,7 @@ it("prevents stale decisions until the connection recovers", async () => {
   const snap = snapshot({ open: [waiting("w1"), review("r1")] });
   await setFeed(lostFeed(snap));
   await using screen = await renderTab();
-  await openGroup(screen, /Decided for you/);
+  await openGroup(screen, /Done without asking/);
   for (const name of ["Approve", "Not now", "Keep", "Reverse", "Ask why"]) {
     const action = screen.getByRole("button", { name, exact: true });
     await expect.element(action).toBeDisabled();

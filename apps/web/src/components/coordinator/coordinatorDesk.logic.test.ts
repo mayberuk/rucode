@@ -1,22 +1,19 @@
 import {
-  CoordinatorCallId,
   EnvironmentId,
   ThreadId,
-  type CoordinatorCall,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
-  type CoordinatorPullRequest,
-  type DispatchRunView,
   type Fact,
   type RemoteThread,
 } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
-import { groupDesk } from "./coordinatorDesk.logic";
+import { underWay } from "@t3tools/client-runtime/state/chief/view";
+import { describe, expect, it } from "vite-plus/test";
 
-const now = new Date(2026, 11, 14, 13, 48);
-const at = now.toISOString();
-const midnight = new Date(2026, 11, 14).getTime();
-const COORDINATOR = ThreadId.make("coordinator");
+import { deskDrivers, driverStop, todaysSpend } from "./coordinatorDesk.logic";
+
+const ENV = EnvironmentId.make("desk");
+const at = "2026-12-14T13:48:00.000Z";
+const launched = "2026-12-14T09:00:00.000Z";
 const fact = <A>(value: A, observedAt = at): Fact<A> => ({
   value,
   observedAt,
@@ -27,12 +24,45 @@ const noFact: Fact<never> = {
   value: null,
   source: "rucode-events",
   observedAt: at,
-  budgetSeconds: 60,
+  budgetSeconds: null,
 };
+
+const record = (
+  id: string,
+  over: Partial<CoordinatorThreadRecord> = {},
+): CoordinatorThreadRecord => ({
+  threadId: ThreadId.make(id),
+  projectId: "project-1" as CoordinatorThreadRecord["projectId"],
+  title: `Title ${id}`,
+  link: {
+    threadId: ThreadId.make(id),
+    overseerThreadId: ThreadId.make("coordinator"),
+    reason: "launched-by-coordinator",
+    createdAt: launched,
+    createdBy: "auto",
+    releasedAt: null,
+  },
+  provider: noFact,
+  helpers: noFact,
+  status: fact({ threadStatus: "running", update: null, needs: "nothing" as const }),
+  stage: fact({ stage: "building" as const, step: null, stageSource: "dispatch" as const }),
+  health: "ok",
+  group: "on-track",
+  waitingOn: noFact,
+  nextExpected: noFact,
+  spend: noFact,
+  run: noFact,
+  progress: fact([]),
+  pullRequests: fact([]),
+  stageClaim: null,
+  hold: null,
+  lastHeardAt: at,
+  ...over,
+});
 
 const snapshot = (over: Partial<CoordinatorSnapshot> = {}): CoordinatorSnapshot => ({
   generatedAt: at,
-  coordinatorThreadId: COORDINATOR,
+  coordinatorThreadId: ThreadId.make("coordinator"),
   sources: [],
   threads: [],
   calls: {
@@ -57,444 +87,147 @@ const snapshot = (over: Partial<CoordinatorSnapshot> = {}): CoordinatorSnapshot 
   ...over,
 });
 
-const call = (suffix: string, over: Partial<CoordinatorCall> = {}): CoordinatorCall => ({
-  id: CoordinatorCallId.make(`call_${suffix}`),
-  createdAt: at,
-  threadId: null,
-  class: "direction",
-  status: "waits-for-you",
-  question: `Question ${suffix}?`,
-  options: [
-    { key: "shared-db", label: "Shared DB" },
-    { key: "docker", label: "Docker" },
-  ],
-  recommended: "shared-db",
-  chosen: null,
-  why: [
-    { text: "Reason one", source: { kind: "repo", ref: "src/db.ts", label: "db.ts" } },
-    { text: "Reason two", source: { kind: "memory", ref: "mem-1", label: "Test infra note" } },
-  ],
-  rejected: [{ option: "docker", text: "Slower to start" }],
-  reverse: {
-    reversible: true,
-    how: "Flip the env var",
-    cost: "Re-run 14 jobs",
-    undoEstimate: "5 min",
-  },
-  evidence: [],
-  evidenceNote: "none",
-  grantEntryId: null,
-  outsideGrant: false,
-  comparison: null,
-  actedAt: null,
-  reviewedAt: null,
-  previousStatus: null,
-  askWhy: [],
-  dispatchDecision: null,
-  helperThreadId: null,
-  ...over,
+const plan = {
+  highMinutes: 540,
+  highUsd: 300,
+  activeMinutes: 660,
+  spentUsd: 279,
+  finishedShare: 0.75,
+};
+
+describe("deskDrivers", () => {
+  it("lists the unfinished drivers in the order underWay ranks them", () => {
+    const data = snapshot({
+      threads: [record("on-track"), record("over", { budget: plan }), record("waits")],
+    });
+    const [ranked] = underWay({
+      workspaces: [{ workspaceId: "desk", environmentId: ENV, snapshot: data }],
+      now: at,
+    });
+    const drivers = deskDrivers(ENV, data, at);
+    expect(drivers.map((driver) => driver.threadId)).toEqual(
+      ranked!.items.map((item) => item.threadId),
+    );
+    for (const driver of drivers) {
+      expect(driver.record).toBe(data.threads.find((t) => t.threadId === driver.threadId));
+    }
+  });
+
+  it("carries each driver's own plan, what is left of it and by how much it is over", () => {
+    const [driver] = deskDrivers(ENV, snapshot({ threads: [record("a", { budget: plan })] }), at);
+    expect(driver!.budget).toEqual({
+      time: { used: 660, planned: 540, left: 0, over: 120 },
+      cost: { used: 279, planned: 300, left: expect.closeTo(0.07, 10), over: 0 },
+      workLeft: 0.25,
+    });
+    expect(driver!.ranMinutes).toBeNull();
+    expect(driver!.spentUsd).toBe(279);
+  });
+
+  it("gives a driver without a plan its running time and no plan", () => {
+    const budget = { ...plan, highMinutes: null, highUsd: null, activeMinutes: 180 };
+    const [driver] = deskDrivers(ENV, snapshot({ threads: [record("a", { budget })] }), at);
+    expect(driver!.budget).toBeNull();
+    expect(driver!.ranMinutes).toBe(180);
+  });
+
+  it("keeps a linked machine's thread apart from a local one with the same id", () => {
+    const remote: RemoteThread = {
+      environmentId: EnvironmentId.make("peer"),
+      environmentLabel: "Work",
+      threadId: ThreadId.make("a"),
+      title: "Remote job",
+      stage: "planning",
+      waitingOn: null,
+      question: null,
+      pullRequests: [],
+      spendUsd: 4,
+      reportedAt: at,
+    };
+    const drivers = deskDrivers(
+      ENV,
+      snapshot({ threads: [record("a", { budget: plan })], remoteThreads: [remote] }),
+      at,
+    );
+    const peer = drivers.find((driver) => driver.environmentId === "peer")!;
+    expect(drivers).toHaveLength(2);
+    expect(peer.record).toBeNull();
+    expect(peer.remote).toBe(remote);
+    expect(peer.budget).toBeNull();
+    expect(peer.ranMinutes).toBeNull();
+    expect(peer.spentUsd).toBe(4);
+  });
 });
 
-const pullRequest = (over: Partial<CoordinatorPullRequest>): CoordinatorPullRequest => ({
-  number: 231,
-  title: "Foundation",
-  repository: "rucode",
-  state: "open",
-  checks: "passing",
-  url: "https://example.test/pull/231",
-  ...over,
+describe("driverStop", () => {
+  const held = {
+    until: "9999-12-31T23:59:59.000Z",
+    reason: "Paused by the coordinator switch.",
+    setBy: "coordinator" as const,
+  };
+  const of = (over: Partial<CoordinatorThreadRecord> = {}) =>
+    deskDrivers(ENV, snapshot({ threads: [record("a", over)] }), at)[0]!;
+
+  it("says nothing while the coordinator is on or does not report a state", () => {
+    expect(driverStop(of(), "on", at)).toBeNull();
+    expect(driverStop(of(), undefined, at)).toBeNull();
+  });
+
+  it("is finishing while stopping until the switch holds the driver", () => {
+    expect(driverStop(of(), "stopping", at)).toEqual({ finishing: true, step: null });
+    expect(driverStop(of({ hold: held }), "stopping", at)).toEqual({
+      finishing: false,
+      step: null,
+    });
+    expect(driverStop(of({ hold: { ...held, setBy: "person" } }), "stopping", at)?.finishing).toBe(
+      true,
+    );
+  });
+
+  it.each(["limit", "off"] as const)("is stopped at %s", (runState) => {
+    expect(driverStop(of(), runState, at)).toEqual({ finishing: false, step: null });
+  });
+
+  it("leaves a driver that waits on a person to say so itself", () => {
+    const waiting = of({
+      waitingOn: fact({ kind: "person" as const, label: "Pick one", since: at }),
+    });
+    expect(driverStop(waiting, "stopping", at)).toBeNull();
+  });
 });
 
-const record = (over: Partial<CoordinatorThreadRecord> = {}): CoordinatorThreadRecord => ({
-  threadId: ThreadId.make("local"),
-  projectId: "project-1" as CoordinatorThreadRecord["projectId"],
-  title: "Worker",
-  link: {
-    threadId: ThreadId.make("local"),
-    overseerThreadId: COORDINATOR,
-    reason: "launched-by-coordinator",
+describe("todaysSpend", () => {
+  const spend = { day: "2026-12-14", usd: 24, dailyBudgetUsd: 45, calls: 4, unpricedTurns: 0 };
+  const profile = {
+    name: "Personal",
+    scope: { patterns: [], unmatched: true },
+    model: "model",
+    providerInstanceId: "instance",
+    dailyBudgetUsd: 150,
     createdAt: at,
-    createdBy: "auto",
-    releasedAt: null,
-  },
-  provider: noFact,
-  helpers: noFact,
-  status: fact({ threadStatus: "running", update: null, needs: "nothing" as const }),
-  stage: fact({ stage: "building" as const, step: null, stageSource: "dispatch" as const }),
-  health: "ok",
-  group: "on-track",
-  waitingOn: noFact,
-  nextExpected: noFact,
-  spend: noFact,
-  run: noFact,
-  progress: fact([]),
-  pullRequests: fact([]),
-  stageClaim: null,
-  hold: null,
-  lastHeardAt: at,
-  ...over,
-});
-
-const remote: RemoteThread = {
-  environmentId: EnvironmentId.make("peer"),
-  environmentLabel: "Work",
-  threadId: ThreadId.make("local"),
-  title: "Remote job",
-  stage: "planning",
-  waitingOn: null,
-  question: null,
-  pullRequests: [],
-  spendUsd: null,
-  reportedAt: at,
-};
-const runView: DispatchRunView = {
-  run: "run-1",
-  part: "part-1",
-  initiative: null,
-  wave: 1,
-  dir: "/runs/run-1",
-  role: "wave-run",
-  state: "open",
-  phases: { total: 2, passed: 1, failed: 0 },
-  lastRowAt: at,
-  everySeconds: 60,
-  outcome: null,
-  gate: null,
-  openDecisions: [],
-  resolvedDecisions: [],
-  silenceConfirmed: null,
-};
-const empty = {
-  lineage: [],
-  needsYou: [],
-  decided: [],
-  shipping: [],
-  building: [],
-  parked: [],
-  done: [],
-  reviewed: [],
-};
-const row = (
-  thread: CoordinatorThreadRecord | RemoteThread,
-  pullRequest: CoordinatorPullRequest | null = null,
-  helpers: ReadonlyArray<CoordinatorThreadRecord> = [],
-) => ({ thread, pullRequest, helpers });
-const named = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
-  record({ threadId: ThreadId.make(id), title: id, ...over });
-const helperOf = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
-  named(id, {
-    helper: { parentThreadId: ThreadId.make(parent), running: true },
-    stage: noFact,
-    ...over,
+  };
+  const now = new Date(at);
+  const feed = (kind: "live" | "lost", over: Partial<CoordinatorSnapshot>) => ({
+    kind,
+    snapshot: snapshot(over),
+    receivedAt: now,
   });
 
-it("ignores historical and resolved calls even with stale aggregate counts", () => {
-  const waits = call("a", { repeats: 3 });
-  const review = call("b", { status: "to-review" });
-  const open = [
-    review,
-    call("past", { status: "approved" }),
-    waits,
-    call("log", { status: "logged" }),
-    call("gone", { status: "superseded" }),
-  ];
-  expect(groupDesk(snapshot({ calls: { ...snapshot().calls, open } }), now)).toEqual({
-    ...empty,
-    needsYou: [waits],
-    decided: [review],
+  it("sets today's spend against the coordinator's own limit", () => {
+    expect(
+      todaysSpend(feed("live", { profile, spend: fact(spend), spentTodayUsd: 25 }), now),
+    ).toEqual({ kind: "known", usd: 25, budgetUsd: 150 });
   });
-});
-it("accepts an empty legacy snapshot", () => expect(groupDesk(snapshot(), now)).toEqual(empty));
-it("retains the last of 50 calls and 100 active threads", () => {
-  const open = Array.from({ length: 50 }, (_, i) => call(String(i)));
-  const threads = Array.from({ length: 100 }, (_, i) =>
-    record({ threadId: ThreadId.make(String(i)) }),
-  );
-  const result = groupDesk(snapshot({ threads, calls: { ...snapshot().calls, open } }), now);
-  expect(result.needsYou).toEqual(open);
-  expect(result.building).toEqual(threads.map((thread) => row(thread)));
-});
-it("ships all open requests before holds or merges including matching thread ids across servers", () => {
-  const first = pullRequest({ number: 0 }),
-    second = pullRequest({ number: 2 });
-  const merged = pullRequest({ state: "merged", mergedAt: at });
-  const local = record({
-    hold: { until: new Date(now.getTime() + 1).toISOString(), reason: "wait", setBy: "person" },
-    pullRequests: fact([first, merged, second]),
-  });
-  const peer = { ...remote, stage: null, pullRequests: [second, pullRequest({ state: "closed" })] };
-  expect(groupDesk(snapshot({ threads: [local], remoteThreads: [peer] }), now)).toEqual({
-    ...empty,
-    shipping: [row(local, first), row(local, second), row(peer, second)],
-  });
-});
-it("ships one thread row for an open request from a silent source", () => {
-  const request = pullRequest({});
-  const thread = record({ pullRequests: fact([request]) });
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [thread],
-        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
-      }),
-      now,
-    ),
-  ).toEqual({
-    ...empty,
-    shipping: [row(thread)],
-  });
-});
-it("ships one thread row for two open requests from a silent source", () => {
-  const thread = record({
-    pullRequests: fact([
-      pullRequest({}),
-      pullRequest({ number: 232, checks: "failing", url: "https://example.test/pull/232" }),
-    ]),
-  });
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [thread],
-        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
-      }),
-      now,
-    ),
-  ).toEqual({
-    ...empty,
-    shipping: [row(thread)],
-  });
-});
-it.each([
-  "exploring",
-  "planning",
-  "building",
-  "testing",
-  "fixing",
-  "in-review",
-  "ready-to-merge",
-  "shipping",
-] as const)("builds %s without an open request", (stage) => {
-  const thread = record({
-    stage: fact({ stage, step: null, stageSource: "dispatch" }),
-    pullRequests: fact([pullRequest({ state: "closed" })]),
-  });
-  expect(groupDesk(snapshot({ threads: [thread], remoteThreads: [remote] }), now)).toEqual({
-    ...empty,
-    building: [row(thread), row(remote)],
-  });
-});
-it.each(["paused", "blocked"] as const)("parks %s here and on peers", (stage) => {
-  const thread = record({ stage: fact({ stage, step: null, stageSource: "dispatch" }) });
-  const peer = { ...remote, stage };
-  expect(groupDesk(snapshot({ threads: [thread], remoteThreads: [peer] }), now)).toEqual({
-    ...empty,
-    parked: [row(thread), row(peer)],
-  });
-});
-it.each([
-  [1, "parked"],
-  [0, "building"],
-  [-1, "building"],
-] as const)("checks holds at now plus %i ms", (offset, key) => {
-  const thread = record({
-    hold: {
-      until: new Date(now.getTime() + offset).toISOString(),
-      reason: "wait",
-      setBy: "person",
-    },
-  });
-  expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
-    ...empty,
-    [key]: [row(thread)],
-  });
-});
-it.each([
-  [-1, false],
-  [0, true],
-  [1, true],
-] as const)("uses local midnight for runs finished at offset %i", (offset, today) => {
-  const date = new Date(midnight + offset).toISOString();
-  const reported = named("reported", {
-    stage: fact({ stage: "done", step: null, stageSource: "coordinator" }, date),
-  });
-  const settled = named("settled", { settledAt: date });
-  const peer = { ...remote, stage: "done" as const, reportedAt: date };
-  expect(groupDesk(snapshot({ threads: [reported, settled], remoteThreads: [peer] }), now)).toEqual(
-    {
-      ...empty,
-      done: today ? [row(reported), row(settled), row(peer)] : [],
-    },
-  );
-});
-it("dates a settled run by when it settled, not by its stage", () => {
-  const settled = named("settled", {
-    settledAt: new Date(midnight - 1).toISOString(),
-    stage: fact({ stage: "done", step: null, stageSource: "coordinator" }, at),
-  });
-  expect(groupDesk(snapshot({ threads: [settled] }), now)).toEqual(empty);
-});
-it("lists a run that finished today under Done today only, even with an open pull request", () => {
-  const closed = named("closed", { settledAt: at, pullRequests: fact([pullRequest({})]) });
-  expect(groupDesk(snapshot({ threads: [closed] }), now)).toEqual({
-    ...empty,
-    done: [row(closed)],
-  });
-});
-it("never lists a helper or a released thread under Done today", () => {
-  const released = named("released", { settledAt: at });
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [
-          helperOf("helper", "gone", { settledAt: at }),
-          { ...released, link: { ...released.link, releasedAt: at } },
-        ],
-      }),
-      now,
-    ),
-  ).toEqual(empty);
-});
-it("keeps a run whose dispatch part merged building", () => {
-  const thread = record({ stage: fact({ stage: "done", step: null, stageSource: "dispatch" }) });
-  expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
-    ...empty,
-    building: [row(thread)],
-  });
-});
-it.each([
-  new Date(midnight - 1).toISOString(),
-  new Date(midnight).toISOString(),
-  at,
-  null,
-  "invalid",
-] as const)("keeps a live run with a pull request merged at %s in its live group", (mergedAt) => {
-  const prs = [pullRequest({ state: "merged", mergedAt })];
-  const thread = record({ pullRequests: fact(prs) });
-  const held = named("held", {
-    pullRequests: fact(prs),
-    hold: { until: new Date(now.getTime() + 1).toISOString(), reason: "wait", setBy: "person" },
-  });
-  const peer = { ...remote, pullRequests: prs };
-  expect(groupDesk(snapshot({ threads: [thread, held], remoteThreads: [peer] }), now)).toEqual({
-    ...empty,
-    building: [row(thread), row(peer)],
-    parked: [row(held)],
-  });
-});
-it("shows a run's helpers on its first open pull request only", () => {
-  const first = pullRequest({ number: 1 });
-  const second = pullRequest({ number: 2 });
-  const run = named("run", { pullRequests: fact([first, second]) });
-  const helper = helperOf("helper", "run");
-  expect(groupDesk(snapshot({ threads: [run, helper] }), now)).toEqual({
-    ...empty,
-    shipping: [row(run, first, [helper]), row(run, second)],
-  });
-});
-it("keeps a run's helpers on its one row while its pull requests are unknown", () => {
-  const run = named("run", { pullRequests: fact([pullRequest({}), pullRequest({ number: 2 })]) });
-  const helper = helperOf("helper", "run");
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [run, helper],
-        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
-      }),
-      now,
-    ),
-  ).toEqual({ ...empty, shipping: [row(run, null, [helper])] });
-});
-it.each([
-  ["done", "coordinator", "done"],
-  ["blocked", "dispatch", "parked"],
-] as const)("keeps a lapsed %s stage from %s in %s", (stage, stageSource, group) => {
-  const thread = record({
-    stage: {
-      ...fact({ stage, step: null, stageSource }, new Date(midnight).toISOString()),
-      budgetSeconds: 60,
-    },
-  });
-  expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
-    ...empty,
-    [group]: [row(thread)],
-  });
-});
-it("lists a run that settled after the clock last ticked, up to the snapshot's time", () => {
-  const generatedAt = new Date(now.getTime() + 20_000).toISOString();
-  const settled = named("settled", { settledAt: generatedAt });
-  const peer = { ...remote, stage: "done" as const, reportedAt: generatedAt };
-  expect(
-    groupDesk(snapshot({ generatedAt, threads: [settled], remoteThreads: [peer] }), now),
-  ).toEqual({ ...empty, done: [row(settled), row(peer)] });
-});
 
-const driver = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
-  named(id, { run: fact(runView), ...over });
+  it("keeps the last reading when the server is offline", () => {
+    expect(todaysSpend(feed("lost", { profile, spend: fact(spend) }), now)).toEqual({
+      kind: "known",
+      usd: 24,
+      budgetUsd: 150,
+    });
+  });
 
-it("moves supervised drivers out of Shipping and Building into Lineage, once each", () => {
-  const request = pullRequest({ number: 1 });
-  const building = driver("building");
-  const shipping = driver("shipping", {
-    pullRequests: fact([request, pullRequest({ state: "merged", mergedAt: at })]),
-    hold: { until: new Date(now.getTime() + 1).toISOString(), reason: "wait", setBy: "person" },
-  });
-  const several = driver("several", {
-    pullRequests: fact([pullRequest({ number: 2 }), pullRequest({ number: 3 })]),
-  });
-  const helper = helperOf("helper", "several");
-  const plainShipping = named("plain-shipping", { pullRequests: fact([request]) });
-  const plainBuilding = named("plain-building");
-  const peer = { ...remote, pullRequests: [request] };
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [building, shipping, several, helper, plainShipping, plainBuilding],
-        remoteThreads: [peer, remote],
-      }),
-      now,
-    ),
-  ).toEqual({
-    ...empty,
-    lineage: [row(building), row(shipping, request), row(several, null, [helper])],
-    shipping: [row(plainShipping, request), row(peer, request)],
-    building: [row(plainBuilding), row(remote)],
-  });
-});
-it("lists a driver with an open request from a silent source without the request", () => {
-  const thread = driver("silent", { pullRequests: fact([pullRequest({})]) });
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [thread],
-        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
-      }),
-      now,
-    ),
-  ).toEqual({ ...empty, lineage: [row(thread)] });
-});
-it.each([
-  [
-    "paused",
-    { stage: fact({ stage: "paused" as const, step: null, stageSource: "dispatch" as const }) },
-    "parked",
-  ],
-  [
-    "blocked",
-    { stage: fact({ stage: "blocked" as const, step: null, stageSource: "dispatch" as const }) },
-    "parked",
-  ],
-  [
-    "held",
-    {
-      hold: { until: new Date(now.getTime() + 1).toISOString(), reason: "wait", setBy: "person" },
-    },
-    "parked",
-  ],
-  ["settled today", { settledAt: at }, "done"],
-] as const)("leaves a %s driver in its group", (_name, over, group) => {
-  const thread = driver("still", over);
-  expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
-    ...empty,
-    [group]: [row(thread)],
+  it.each(["live", "lost"] as const)("is unknown on a %s feed that never read one", (kind) => {
+    expect(todaysSpend(feed(kind, { profile }), now).kind).toBe("unknown");
   });
 });

@@ -437,6 +437,26 @@ function AskWhy({
   );
 }
 
+export function ReconnectingGate({
+  lost,
+  children,
+}: {
+  readonly lost: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const readOnly = useCoordinatorReadOnly();
+  if (!lost && !readOnly) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={200} render={<span tabIndex={0} className="inline-flex" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{lost ? gt`Reconnecting` : gt`Read-only access`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 export type CallGroup = "waits" | "review";
 
 export function CoordinatorCallCard({

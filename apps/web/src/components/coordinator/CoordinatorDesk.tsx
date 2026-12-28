@@ -3,83 +3,50 @@ import {
   type CallSummary,
   type CoordinatorCall,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
-import {
-  ChartGanttIcon,
-  ChevronRightIcon,
-  CircleCheckIcon,
-  HistoryIcon,
-  KeyRoundIcon,
-  ListChecksIcon,
-  PauseIcon,
-  Undo2Icon,
-  type LucideIcon,
-} from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { ChevronRightIcon, SettingsIcon } from "lucide-react";
+import { useId, useState } from "react";
+
 import { usePrimarySettings } from "~/hooks/useSettings";
-import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { formatDayAwareTimestamp, formatShortTimestamp } from "~/timestampFormat";
+import { overseeThread } from "../../rpc/coordinator";
+import { formatEnvironmentQueryError } from "../../state/query";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { ScrollArea } from "../ui/scroll-area";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { useChiefOn } from "../chief/useChief";
+import { THREAD_DETAILS_PANEL_META_ACTION_CLASS } from "../chat/threadDetailsPanelStyles";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
-import { CoordinatorCallCard, DecisionNotice, useCallDecision } from "./CoordinatorCallCard";
-import { ReconnectingGate } from "./CoordinatorRulesTab";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { ScrollArea } from "../ui/scroll-area";
+import {
+  CoordinatorCallCard,
+  DecisionNotice,
+  ReconnectingGate,
+  useCallDecision,
+} from "./CoordinatorCallCard";
 import { CoordinatorThreadRow } from "./CoordinatorThreadRow";
-import { groupDesk, type DeskRow } from "./coordinatorDesk.logic";
+import { deskDrivers, todaysSpend } from "./coordinatorDesk.logic";
 import { CoordinatorReadOnlyProvider, useCoordinatorReadOnly } from "./coordinatorReadOnly";
-import { CALL_STATUS_LABELS, showFact, type SettledFeed } from "./coordinatorView.logic";
+import { CALL_STATUS_LABELS, type SettledFeed } from "./coordinatorView.logic";
 import { UnknownSince } from "./UnknownSince";
 import { useCoordinatorNow } from "./useCoordinator";
 
-function Group({
-  label,
-  count,
-  icon: Icon,
-  attention,
-  children,
-}: {
-  label: string;
-  count: number;
-  icon?: LucideIcon;
-  attention?: boolean;
-  children: ReactNode;
-}) {
-  if (!count) return null;
-  const heading = (
-    <>
-      {attention ? <span aria-hidden className="size-1.5 rounded-full bg-warning" /> : null}
-      <span>{label}</span>
-      <span className="font-normal tabular-nums">{count}</span>
-    </>
-  );
-  return Icon ? (
-    <Collapsible>
-      <h3>
-        <CollapsibleTrigger
-          render={
-            <Button size="compact" variant="ghost-muted" className="group w-full justify-start" />
-          }
-        >
-          <Icon aria-hidden />
-          {heading}
-          <ChevronRightIcon aria-hidden className="ms-auto group-data-panel-open:rotate-90" />
-        </CollapsibleTrigger>
-      </h3>
-      <CollapsiblePanel>{children}</CollapsiblePanel>
-    </Collapsible>
-  ) : (
-    <section>
-      <h3 className="flex h-7 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground">
-        {heading}
-      </h3>
-      {children}
-    </section>
-  );
+function useDollars() {
+  const locale = useLocale();
+  const format = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+  return (usd: number) => format.format(usd);
 }
 
-function ReviewedRow({
+function SettledRow({
   environmentId,
   summary,
   feed,
@@ -105,23 +72,26 @@ function ReviewedRow({
   const time = formatDayAwareTimestamp(summary.at, timestampFormat, now.getTime(), undefined, m);
   const action = m(CALL_STATUS_LABELS[summary.status]);
   const today = new Date(summary.at).toDateString() === now.toDateString();
-  const superseded = summary.status === "superseded";
+  // A logged or superseded call was never decided on, so there is nothing to take back.
+  const undoable = today && summary.status !== "superseded" && summary.status !== "logged";
 
   return (
-    <div data-reviewed-call={summary.id} className="rounded-lg px-2.5 py-1.5 hover:bg-foreground/5">
-      <div className="flex items-center gap-2">
+    <div data-reviewed-call={summary.id} className="rounded-lg px-2.5 py-1.5">
+      <div className="flex items-start gap-2">
         <div id={detailsId} className="min-w-0 flex-1">
-          <p className="wrap-anywhere text-sm text-foreground/85">{summary.question}</p>
-          <p className="text-xs text-muted-foreground tabular-nums">{gt`${{ action }} at ${{ time }}`}</p>
-          {superseded && summary.note !== undefined ? (
+          <p className="wrap-anywhere text-sm leading-4.5 text-foreground/90">{summary.question}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {summary.status === "logged" ? time : gt`${{ action }} at ${{ time }}`}
+          </p>
+          {summary.status === "superseded" && summary.note !== undefined ? (
             <p className="wrap-anywhere text-xs text-muted-foreground">{summary.note}</p>
           ) : null}
         </div>
-        {today && !superseded ? (
+        {undoable ? (
           <ReconnectingGate lost={reconnecting}>
             <Button
-              size="compact"
-              variant="ghost"
+              size="xs"
+              variant="ghost-muted"
               aria-describedby={detailsId}
               disabled={disabled || outcome?.kind === "unconfirmed"}
               onClick={() => void send({ action: "undo" })}
@@ -136,41 +106,59 @@ function ReviewedRow({
   );
 }
 
-function Spend({ feed, now }: { feed: SettledFeed; now: Date }) {
+interface Moved {
+  readonly threadId: ThreadId;
+  readonly name: string;
+}
+
+function MovedRow({
+  environmentId,
+  moved,
+  disabled,
+  onBack,
+}: {
+  environmentId: EnvironmentId;
+  moved: Moved;
+  disabled: boolean;
+  onBack: () => void;
+}) {
   const gt = useGT();
-  const locale = useLocale();
-  const spend = showFact(feed.snapshot.spend, feed, now);
-  if (spend.kind === "unknown") return <UnknownSince {...spend} />;
-  const { usd, dailyBudgetUsd } = spend.value;
-  const budget = feed.snapshot.profile?.dailyBudgetUsd ?? dailyBudgetUsd;
-  const dollars = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+  const m = useMessages();
+  const oversee = useAtomCommand(overseeThread, { reportFailure: false });
+  const [state, setState] = useState<{ pending: boolean; failure: string | null }>({
+    pending: false,
+    failure: null,
   });
-  const label = gt`${{ spent: dollars.format(usd) }} of ${{ budget: dollars.format(budget) }}`;
-  const value = Math.min(budget, Math.max(0, usd));
+  const undo = async () => {
+    setState({ pending: true, failure: null });
+    const result = await oversee({ environmentId, input: { threadId: moved.threadId } });
+    if (result._tag === "Success") onBack();
+    else setState({ pending: false, failure: formatEnvironmentQueryError(result.cause, m) });
+  };
   return (
-    <>
-      {budget > 0 ? (
-        <span
-          role="meter"
-          aria-label={gt`Today's spend`}
-          aria-valuemin={0}
-          aria-valuemax={budget}
-          aria-valuenow={value}
-          aria-valuetext={label}
-          className="h-1 flex-1 overflow-hidden rounded-xs bg-foreground/12"
+    <div data-moved-driver={moved.threadId} className="px-2.5 py-1.5">
+      <div className="flex min-w-0 items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm leading-4.5 font-medium text-foreground/90">
+            {moved.name}
+          </p>
+          <p className="text-xs text-muted-foreground">{gt`In your chats, still working`}</p>
+        </div>
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={disabled || state.pending}
+          onClick={() => void undo()}
         >
-          <span
-            className={usd > budget ? "block h-full bg-warning" : "block h-full bg-foreground/55"}
-            style={{ width: `${(value / budget) * 100}%` }}
-          />
-        </span>
-      ) : null}
-      <span className="tabular-nums">{label}</span>
-    </>
+          {gt`Undo`}
+        </Button>
+      </div>
+      {state.failure === null ? null : (
+        <p role="alert" className="text-xs text-error-foreground">
+          {state.failure}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -182,125 +170,149 @@ export function CoordinatorDesk({
   feed: SettledFeed;
 }) {
   const gt = useGT();
-  const now = useCoordinatorNow(environmentId);
+  const dollars = useDollars();
+  const clock = useCoordinatorNow(environmentId);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
-  const readOnly = useCoordinatorReadOnly();
-  const groups = groupDesk(feed.snapshot, now);
-  const { lineage, needsYou, decided, shipping, building, parked, done, reviewed } = groups;
-  const callCard = (call: CoordinatorCall) => (
+  const readOnly = useCoordinatorReadOnly() || denied;
+  // A Chief that is switched on takes the questions from here.
+  const chiefAsks = useChiefOn();
+  const [moved, setMoved] = useState<ReadonlyArray<Moved>>([]);
+  const { snapshot } = feed;
+  const lost = feed.kind === "lost";
+  // A lost server's drivers stay as they were last read.
+  const now = lost ? new Date(snapshot.generatedAt) : clock;
+  const drivers = deskDrivers(environmentId, snapshot, now.toISOString()).filter(
+    (driver) =>
+      driver.environmentId !== environmentId ||
+      moved.every((entry) => entry.threadId !== driver.threadId),
+  );
+  const questions = chiefAsks
+    ? []
+    : snapshot.calls.open.filter((call) => call.status === "waits-for-you");
+  const toReview = snapshot.calls.open.filter((call) => call.status === "to-review");
+  const settled = [...snapshot.calls.reviewedToday, ...snapshot.calls.implementationToday].sort(
+    (a, b) => Date.parse(b.at) - Date.parse(a.at),
+  );
+  const spend = todaysSpend(feed, clock);
+  const callCard = (call: CoordinatorCall, group: "waits" | "review") => (
     <CoordinatorCallCard
       key={call.id}
       environmentId={environmentId}
       call={call}
-      group={call.status === "waits-for-you" ? "waits" : "review"}
-      snapshotAt={feed.snapshot.generatedAt}
-      reconnecting={feed.kind === "lost"}
-    />
-  );
-  const threadRow = (row: DeskRow) => (
-    <CoordinatorThreadRow
-      key={JSON.stringify([
-        "environmentId" in row.thread ? row.thread.environmentId : environmentId,
-        row.thread.threadId,
-        row.pullRequest?.repository,
-        row.pullRequest?.number,
-      ])}
-      row={row}
-      environmentId={environmentId}
-      feed={feed}
-      now={now}
+      group={group}
+      snapshotAt={snapshot.generatedAt}
+      reconnecting={lost}
     />
   );
   return (
-    <CoordinatorReadOnlyProvider value={denied || readOnly}>
-      <section
-        aria-label={gt`Desk`}
-        className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
-      >
+    <CoordinatorReadOnlyProvider value={readOnly}>
+      <section aria-label={gt`Desk`} className="flex min-h-0 min-w-0 flex-col">
         <ScrollArea scrollFade>
-          <div className="flex flex-col gap-1 px-1.5 pt-2 pb-1">
-            {[lineage, needsYou, decided, shipping, building, parked, reviewed].every(
-              (group) => group.length === 0,
-            ) ? (
-              <p className="p-4 text-center text-sm text-muted-foreground">{gt`Nothing to coordinate`}</p>
-            ) : null}
-            <Group
-              label={gt({ context: "thread details section: parent and child agents" })`Lineage`}
-              count={lineage.length}
+          {questions.length === 0 ? null : (
+            <ThreadDetailsSection
+              headingId="coordinator-question"
+              title={gt`Needs you`}
+              showHeading={false}
             >
-              {lineage.map(threadRow)}
-            </Group>
-            <Group label={gt`Needs you`} count={needsYou.length} attention>
-              {needsYou.map(callCard)}
-            </Group>
-            <Group label={gt`Decided for you`} count={decided.length} icon={Undo2Icon}>
-              {decided.map(callCard)}
-            </Group>
-            <Group label={gt`Shipping`} count={shipping.length}>
-              {shipping.map(threadRow)}
-            </Group>
-            <Group label={gt`Building`} count={building.length}>
-              {building.map(threadRow)}
-            </Group>
-            <Group label={gt`Parked`} count={parked.length} icon={PauseIcon}>
-              {parked.map(threadRow)}
-            </Group>
-            <Group label={gt`Done today`} count={done.length} icon={CircleCheckIcon}>
-              {done.map(threadRow)}
-            </Group>
-            <Group label={gt`Reviewed today`} count={reviewed.length} icon={HistoryIcon}>
-              {reviewed.map((summary) => (
-                <ReviewedRow
-                  key={summary.id}
+              <div>{questions.map((call) => callCard(call, "waits"))}</div>
+            </ThreadDetailsSection>
+          )}
+          <ThreadDetailsSection
+            headingId="coordinator-drivers"
+            title={
+              lost
+                ? gt`Drivers at ${{ time: formatShortTimestamp(snapshot.generatedAt, timestampFormat) }}`
+                : gt`Drivers`
+            }
+          >
+            <div className="flex flex-col">
+              {drivers.length === 0 && moved.length === 0 ? (
+                <p className="px-2.5 py-1.5 text-sm text-muted-foreground">{gt`No drivers`}</p>
+              ) : null}
+              {drivers.map((driver) => (
+                <CoordinatorThreadRow
+                  key={driver.key}
+                  driver={driver}
                   environmentId={environmentId}
-                  summary={summary}
                   feed={feed}
                   now={now}
+                  runState={snapshot.runState}
+                  onReleased={() =>
+                    setMoved((entries) => [
+                      ...entries,
+                      { threadId: driver.threadId, name: driver.name },
+                    ])
+                  }
                 />
               ))}
-            </Group>
-          </div>
-        </ScrollArea>
-        <footer className="border-t border-border p-1.5">
-          <div className="flex min-h-7 items-center gap-2 px-2.5 text-xs text-muted-foreground">
-            {gt`Today`}
-            <Spend feed={feed} now={now} />
-          </div>
-          <div className="flex flex-wrap items-center">
-            <Button
-              size="compact"
-              variant="ghost"
-              render={<Link to="/settings/coordinators" search={{ environment: environmentId }} />}
-            >
-              <ListChecksIcon />
-              {gt`Rules`}
-            </Button>
-            <Button
-              size="compact"
-              variant="ghost"
-              render={
-                <Link
-                  to="/settings/coordinators"
-                  search={{ environment: environmentId }}
-                  hash="coordinator-permissions"
-                  hashScrollIntoView={false}
+              {moved.map((entry) => (
+                <MovedRow
+                  key={entry.threadId}
+                  environmentId={environmentId}
+                  moved={entry}
+                  disabled={lost || readOnly}
+                  onBack={() =>
+                    setMoved((entries) =>
+                      entries.filter((other) => other.threadId !== entry.threadId),
+                    )
+                  }
                 />
-              }
-            >
-              <KeyRoundIcon />
-              {gt`Permissions`}
-            </Button>
-            <Button
-              size="compact"
-              variant="ghost"
-              className="ms-auto"
-              render={<Link to="/coordinator/board" search={{ environment: environmentId }} />}
-            >
-              <ChartGanttIcon />
-              {gt`Board`}
-            </Button>
-          </div>
-        </footer>
+              ))}
+            </div>
+          </ThreadDetailsSection>
+          <ThreadDetailsSection
+            headingId="coordinator-done"
+            title={gt`Done without asking`}
+            showHeading={false}
+          >
+            <Collapsible>
+              <CollapsibleTrigger
+                render={<Button size="sm" variant="ghost" className="group w-full justify-start" />}
+              >
+                <span className="min-w-0 flex-1 truncate text-start">{gt`Done without asking`}</span>
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                  {toReview.length + settled.length}
+                </span>
+                <ChevronRightIcon aria-hidden className="group-data-panel-open:rotate-90" />
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                {toReview.map((call) => callCard(call, "review"))}
+                {settled.map((summary) => (
+                  <SettledRow
+                    key={summary.id}
+                    environmentId={environmentId}
+                    summary={summary}
+                    feed={feed}
+                    now={clock}
+                  />
+                ))}
+              </CollapsiblePanel>
+            </Collapsible>
+          </ThreadDetailsSection>
+          <ThreadDetailsSection headingId="coordinator-today" title={gt`Today`} showHeading={false}>
+            <div className="flex min-h-8 items-center gap-2 ps-2.5 pe-1 text-sm text-foreground/80">
+              <span data-today-spend="" className="min-w-0 flex-1 truncate tabular-nums">
+                {spend.kind === "unknown" ? (
+                  <UnknownSince since={spend.since} source={spend.source} />
+                ) : (
+                  gt`${{ spent: dollars(spend.usd) }} of ${{ budget: dollars(spend.budgetUsd) }} today`
+                )}
+              </span>
+              <Button
+                size="compact"
+                variant="ghost"
+                className={THREAD_DETAILS_PANEL_META_ACTION_CLASS}
+                render={
+                  <Link to="/settings/coordinators" search={{ environment: environmentId }} />
+                }
+              >
+                <SettingsIcon />
+                {gt`Settings`}
+              </Button>
+            </div>
+          </ThreadDetailsSection>
+        </ScrollArea>
       </section>
     </CoordinatorReadOnlyProvider>
   );
