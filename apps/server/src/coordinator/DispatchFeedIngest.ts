@@ -38,14 +38,20 @@ import {
 } from "./runFeed/RunFeedReader.ts";
 import type { RunFeedRow } from "./runFeed/runFeedRows.ts";
 
-/** A part can have many waves and retries. Only its newest result counts. */
-export function finishedShare(runs: ReadonlyArray<DispatchRunView>): number {
-  const parts = new Map<string, boolean>();
+export function finishedShare(
+  runs: ReadonlyArray<DispatchRunView>,
+  planned: readonly string[] = [],
+): number {
+  const parts = new Set(planned);
+  const finished = new Set<string>();
+  let phases = 0;
   for (const view of runs) {
-    if (parts.has(view.part)) continue;
-    parts.set(view.part, view.outcome === "part-merged" || view.gate?.outcome === "passed");
+    parts.add(view.part);
+    if (view.outcome === "part-merged" || view.gate?.outcome === "passed") finished.add(view.part);
+    if (view.phases.total > 0) phases = Math.max(phases, view.phases.passed / view.phases.total);
   }
-  return parts.size === 0 ? 0 : [...parts.values()].filter(Boolean).length / parts.size;
+  if (parts.size === 1 && finished.size === 0) return Math.min(1, phases);
+  return parts.size === 0 ? 0 : finished.size / parts.size;
 }
 
 export type DispatchFeedChange =

@@ -943,6 +943,7 @@ const make = Effect.gen(function* () {
   const ingest = yield* DispatchFeedIngest;
   const reads = yield* CoordinatorReads;
   const stopSwitch = yield* Effect.serviceOption(StopSwitch);
+  const wakeInputs = yield* Effect.serviceOption(WakeInputs);
 
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -1171,7 +1172,11 @@ const make = Effect.gen(function* () {
           : body,
       ),
     );
-    const records = yield* registry.records;
+    const records = yield* registry.budgetRecords && Option.isSome(wakeInputs)
+      ? registry
+          .budgetRecords(wakeInputs.value.initiativeParts)
+          .pipe(Effect.map((rows) => rows.map(({ partsKnown: _, ...row }) => row)))
+      : registry.records;
     const recovered = yield* expiredStages(records);
     const threads = records
       .map((record): CoordinatorThreadRecord => {
@@ -1499,15 +1504,20 @@ const make = Effect.gen(function* () {
   type PendingRemoval = NonNullable<Effect.Success<typeof pendingRemoval>>;
   const refreshRegistration = reads.refreshDelegate.pipe(Effect.andThen(reads.refreshSlow));
 
+  const withDriversReleased = <A>(change: Effect.Effect<A, CoordinatorError>) =>
+    Option.isSome(control) ? control.value.withDriversReleased(change) : change;
+
   const register = Effect.fn("CoordinatorService.register")(function* (
     threadId: ThreadId | null,
     value: CoordinatorProfile | null,
   ) {
     const at = yield* nowIso;
-    yield* registry.setCoordinatorThread(
+    const change = registry.setCoordinatorThread(
       threadId,
       store.putSetting("coordinatorProfile", value, at).pipe(Effect.mapError(storeFailed)),
     );
+    const previous = yield* registry.coordinatorThreadId;
+    yield* previous !== null && previous !== threadId ? withDriversReleased(change) : change;
     yield* refreshRegistration;
   });
 
@@ -1705,23 +1715,25 @@ const make = Effect.gen(function* () {
       const threadId = yield* registry.coordinatorThreadId;
       if (threadId === null) return yield* notConfigured();
       const commandId = CommandId.make(`coordinator-settle:${yield* randomUuidV4}`);
-      const removal = yield* registry.removeCoordinator((released) =>
-        Effect.gen(function* () {
-          const supersededCalls = yield* supersedeOpenCalls;
-          const removal = { threadId, commandId, released, supersededCalls };
-          const at = yield* nowIso;
-          const remotes = yield* store.listRecords({
-            kind: "remote-thread",
-            status: "active",
-            limit: -1,
-          });
-          for (const remote of remotes)
-            yield* store.putRecord({ ...remote, status: "released", updatedAt: at });
-          yield* store.putSetting("coordinatorProfile", null, at);
-          yield* store.putSetting("coordinatorRemoval", removal, at);
-          return removal;
-        }).pipe(Effect.mapError(storeFailed)),
-      );
+      const removal = yield* registry
+        .removeCoordinator((released) =>
+          Effect.gen(function* () {
+            const supersededCalls = yield* supersedeOpenCalls;
+            const removal = { threadId, commandId, released, supersededCalls };
+            const at = yield* nowIso;
+            const remotes = yield* store.listRecords({
+              kind: "remote-thread",
+              status: "active",
+              limit: -1,
+            });
+            for (const remote of remotes)
+              yield* store.putRecord({ ...remote, status: "released", updatedAt: at });
+            yield* store.putSetting("coordinatorProfile", null, at);
+            yield* store.putSetting("coordinatorRemoval", removal, at);
+            return removal;
+          }).pipe(Effect.mapError(storeFailed)),
+        )
+        .pipe(withDriversReleased);
       yield* scheduler.dropPending;
       yield* refreshRegistration;
       yield* touch;
@@ -2447,14 +2459,22 @@ export const inputsLayer = Layer.effect(
           let calls = 0;
           let unpricedTurns = 0;
           for (const threadId of threadIds) {
-            const { providerTurns } = yield* projections.getThreadRecords(threadId, [
-              "providerTurns",
-            ]);
+            const { providerTurns, attempts, runs } = yield* projections.getThreadRecords(
+              threadId,
+              ["providerTurns", "attempts", "runs"],
+            );
+            const runsById = new Map(runs.map((run) => [run.id, run]));
+            const runByAttempt = new Map(
+              attempts.map((attempt) => [attempt.id, runsById.get(attempt.runId)]),
+            );
             for (const turn of providerTurns) {
               const startedAt =
                 turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
               if (startedAt === null || startedAt < startOfDay || startedAt > nowMs) continue;
-              const input = turnPricingInput(turn);
+              const input = turnPricingInput(
+                turn,
+                turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId),
+              );
               if (input === null) continue;
               calls++;
               if (input.model === undefined) {

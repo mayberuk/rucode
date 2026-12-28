@@ -1382,7 +1382,6 @@ const make = Effect.gen(function* () {
     records: ReadonlyArray<CoordinatorThreadRecord>,
     nowMs: number,
   ) {
-    const changes = Map.groupBy(budgetChanges([], records, nowMs), ({ threadId }) => threadId);
     const facts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
     const said = new Map(
       facts.filter((row) => row.factKey === "budgetSaid").map((row) => [row.threadId, row.value]),
@@ -1390,7 +1389,16 @@ const make = Effect.gen(function* () {
     for (const record of records) {
       if (holdActive(record, nowMs)) continue;
       const { threadId, link } = record;
-      const active = changes.get(threadId) ?? [];
+      const state = yield* inputs.threadState(threadId);
+      const idleSince =
+        state &&
+        !state.turnRunning &&
+        !state.backgroundTasks &&
+        !state.commandRunning &&
+        !state.settled
+          ? state.lastRunEndedAt
+          : null;
+      const active = budgetChanges([], [{ ...record, idleSince }], nowMs);
       const previous = said.get(threadId);
       if (!previous && active.length === 0) continue;
       const keys = Array.isArray(previous)
@@ -1423,7 +1431,6 @@ const make = Effect.gen(function* () {
           observedAt: now,
           count: 1,
         };
-        kept.push(key);
         yield* scheduler.enqueueByRule(
           item,
           Effect.gen(function* () {
@@ -1434,6 +1441,7 @@ const make = Effect.gen(function* () {
               nowMs,
             );
             if (outcome !== "now" && outcome !== "batch") return "queued" as const;
+            kept.push(key);
             yield* save();
             return outcome;
           }).pipe(Effect.mapError(storeFailed)),
@@ -1443,7 +1451,7 @@ const make = Effect.gen(function* () {
   });
 
   const checkRecords = Effect.fnUntraced(function* (nowMs: number) {
-    const records = yield* registry.records;
+    const records = yield* registry.budgetRecords?.(inputs.initiativeParts) ?? registry.records;
     yield* checkBudgets(records, nowMs).pipe(guarded("budgets"));
     for (const record of records) {
       yield* checkSpend(record);

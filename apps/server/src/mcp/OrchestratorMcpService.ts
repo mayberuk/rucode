@@ -148,6 +148,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
+import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import {
   type CheckedAccountRequest,
   checkAccountRequest,
@@ -1944,6 +1945,7 @@ const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const launchRefusal = yield* makeLaunchCheck;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
@@ -4386,6 +4388,9 @@ const make = Effect.gen(function* () {
           );
         }
         const parentNodeId = parentRun.rootNodeId;
+        const refusal = yield* launchRefusal(parent.thread.id).pipe(
+          Effect.mapError((error) => failure("orchestration_error", error.detail)),
+        );
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
@@ -4399,6 +4404,7 @@ const make = Effect.gen(function* () {
         > = [];
         for (const [index, request] of input.threads.entries()) {
           const isRetry = yield* threadManagement.hasReceipt(createCommandId(index));
+          if (!isRetry && refusal !== null) return yield* failure("invalid_request", refusal);
           const committedThread = isRetry
             ? yield* threadManagement
                 .getThreadShell(createThreadId(index))
@@ -4528,6 +4534,14 @@ const make = Effect.gen(function* () {
                 initialMessage !== undefined &&
                 !created.storedEvents.some(({ event }) => event.type === "run.created")
               ) {
+                const promptCommand = stableCommandId({
+                  scope,
+                  requestKey: key,
+                  operation: "dispatch-thread",
+                  index,
+                });
+                if (refusal !== null && !(yield* threadManagement.hasReceipt(promptCommand)))
+                  return yield* failure("invalid_request", refusal);
                 const currentParent = (yield* loadThreadRecords(scope.thread.threadId, [])).thread;
                 const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
                 yield* threadManagement
@@ -4536,12 +4550,7 @@ const make = Effect.gen(function* () {
                     type: "message.dispatch",
                     createdBy: "agent",
                     creationSource: "mcp",
-                    commandId: stableCommandId({
-                      scope,
-                      requestKey: key,
-                      operation: "dispatch-thread",
-                      index,
-                    }),
+                    commandId: promptCommand,
                     threadId,
                     modelSelection: resolvedModelSelection,
                     dispatchMode: { type: "start_immediately" },

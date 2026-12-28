@@ -26,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Stream from "effect/Stream";
 import { DriverBudgets } from "../chief/services.ts";
 import * as Budgets from "./DriverBudgets.ts";
+import { budgetChanges } from "./budgetWatch.ts";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -275,6 +276,18 @@ it.effect(
         spentUsd: 6,
         finishedShare: 0.5,
       });
+      const planned = yield* registry.budgetRecords!((slug) => {
+        assert.strictEqual(slug, "coordinator");
+        return Effect.succeed({
+          ids: ["coord-core", "review", "three", "four", "five", "six"],
+          ready: [],
+        });
+      });
+      assert.strictEqual(planned[0]?.budget?.finishedShare, 1 / 6);
+      assert.deepStrictEqual(
+        budgetChanges([], planned, now.epochMilliseconds).map((change) => change.detail),
+        ["50% of budget spent with 17% of parts finished"],
+      );
       const next = turnEvent("next", 0, 0);
       yield* (yield* EventSink.EventSinkV2).write({
         events: [

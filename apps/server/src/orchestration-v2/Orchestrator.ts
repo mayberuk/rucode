@@ -615,7 +615,26 @@ export interface OrchestratorV2DispatchResult {
   readonly replayed?: true;
 }
 
+export const AutomaticTurnHolds = Context.Reference<{ threadIds: ReadonlySet<ThreadId> }>(
+  "t3/orchestration-v2/Orchestrator/AutomaticTurnHolds",
+  { defaultValue: () => ({ threadIds: new Set<ThreadId>() }) },
+);
+
+function automaticTurn(
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "notification" | "delegatedCompletion" | "scheduledTaskId"
+  >,
+) {
+  return (
+    message.createdBy !== "user" ||
+    isAutomaticMessage(message) ||
+    message.scheduledTaskId !== undefined
+  );
+}
+
 export interface OrchestratorV2Shape {
+  readonly resumeQueuedThread: (threadId: ThreadId) => Effect.Effect<void, OrchestratorV2Error>;
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly resumeAccountWait: (
     threadId: ThreadId,
@@ -2245,6 +2264,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
   const coordinatorThread = yield* CoordinatorThread;
+  const turnHolds = yield* AutomaticTurnHolds;
   const accountPlanner = yield* AccountTurnPlannerSlot;
   // Removing the coordinator clears this id before it settles the thread, so only Remove can put it away.
   const refuseCoordinatorThread = Effect.fnUntraced(function* (
@@ -3512,6 +3532,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
+      if (
+        !options?.userStarted &&
+        turnHolds.threadIds.has(threadId) &&
+        (!queuedMessage || automaticTurn(queuedMessage))
+      )
+        return;
       const resolvedSelection = queuedRunModelSelection(projection, storedQueuedRun);
       // Before the limit check, which would otherwise hold the queue on the account being left.
       const accountDecision = yield* planAccountTurn(
@@ -10277,11 +10303,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // Wakes, scheduled runs and other agents' messages continue work the user already snoozed,
     // so only a message a person sent ends the snooze.
-    const automaticWake =
-      command.createdBy !== "user" ||
-      command.notification !== undefined ||
-      command.delegatedCompletion !== undefined ||
-      command.scheduledTaskId !== undefined;
+    const automaticWake = automaticTurn(command);
     if (projection.thread.snoozedUntil != null && !automaticWake) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
@@ -10910,7 +10932,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchMode.type === "defer_start" ||
       dispatchMode.type === "start_immediately" ||
       dispatchMode.type === "queue_after_active";
-    const shouldQueue = queueBehindRun !== undefined && startsOrQueuesRun;
+    const shouldQueue =
+      startsOrQueuesRun &&
+      (queueBehindRun !== undefined ||
+        (automaticWake && turnHolds.threadIds.has(command.threadId)));
     // An explicit pick queued ahead reaches the thread only when its run starts. A goal or
     // restart command that stops the active run goes first, so nothing queued applies before it.
     // Buffered provider wakes drain output their own provider already produced.
@@ -22502,6 +22527,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   return OrchestratorV2.of({
+    resumeQueuedThread: Effect.fn("Orchestrator.resumeQueuedThread")((threadId) =>
+      threadDispatch.withLock(threadId, startNextQueuedRun(threadId)).pipe(
+        mapDispatchError({
+          type: "queue.resume",
+          commandId: CommandId.make(`command:system:resume-queued:${threadId}`),
+        }),
+        Effect.asVoid,
+      ),
+    ),
     resumeQueuedRuns,
     resumeAccountWait,
     recoverDelegatedTasks,

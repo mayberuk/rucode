@@ -17,6 +17,7 @@ import {
   EventId,
   ProjectId,
   RunId,
+  RunAttemptId,
   ThreadId,
   type CallDraft,
   type CoordinatorThreadRecord,
@@ -57,7 +58,12 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
-import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
+import {
+  makeRun,
+  runEvent,
+  makeThread,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { switchLive } from "./CoordinatorLive.ts";
 import { cacheWindowLayer } from "./WakeScheduler.ts";
@@ -72,7 +78,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
+import { OrchestratorProjectionError, OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import * as Folders from "../project/ManagedProjectFolders.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -489,6 +495,7 @@ const doubles = Layer.unwrap(
       Layer.mock(CoordinatorRegistry)({
         start: () => Effect.void,
         records: Ref.get(rig.records),
+        budgetRecords: () => Ref.get(rig.records),
         record: (threadId) =>
           Effect.flatMap(Ref.get(rig.records), (records) => {
             const found = records.find((entry) => entry.threadId === threadId);
@@ -2083,6 +2090,35 @@ describe("coordinator profiles", () => {
             releasedAt: threadId === stranger ? at(-1) : null,
           });
         }
+        const run = makeRun(worker, RunId.make("driver-run"), DateTime.makeUnsafe(midnight), {
+          modelSelection: { instanceId: instance, model: "model-a" },
+        });
+        const attempt = RunAttemptId.make("driver-attempt");
+        yield* sink.write({
+          events: [
+            runEvent("driver-run", "run.created", run),
+            {
+              id: EventId.make("driver-attempt"),
+              type: "run-attempt.created",
+              threadId: worker,
+              runId: run.id,
+              occurredAt: run.requestedAt,
+              payload: {
+                id: attempt,
+                runId: run.id,
+                attemptOrdinal: 1,
+                rootNodeId: NodeId.make("node:" + worker),
+                providerInstanceId: run.providerInstanceId,
+                providerThreadId: ProviderThreadId.make("provider:" + worker),
+                providerTurnId: null,
+                reason: "initial",
+                status: "completed",
+                startedAt: run.requestedAt,
+                completedAt: run.requestedAt,
+              },
+            },
+          ],
+        });
         for (const [index, threadId] of [...ids, worker].entries()) {
           const startedAt = DateTime.makeUnsafe(index === 4 ? midnight - 1 : midnight);
           yield* sink.write({
@@ -2096,13 +2132,13 @@ describe("coordinator profiles", () => {
                   id: ProviderTurnId.make("turn:" + index),
                   providerThreadId: ProviderThreadId.make("provider:" + threadId),
                   nodeId: NodeId.make("node:" + threadId),
-                  runAttemptId: null,
+                  runAttemptId: index === 1 ? attempt : null,
                   nativeTurnRef: null,
                   ordinal: index + 1,
                   status: "completed",
                   startedAt,
                   completedAt: startedAt,
-                  model: "model-a",
+                  ...(index === 1 ? {} : { model: "model-a" }),
                   turnTokenUsage: {
                     usageScope: "main_agent",
                     usageStatus: "complete",
@@ -2883,13 +2919,13 @@ const pendingItem: WakeItem = {
 };
 
 describe("removing a coordinator through the real orchestrator", () => {
-  const orchestrated = Effect.gen(function* () {
+  const prepare = Effect.gen(function* () {
     const started = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterTurnInput>();
     const holder: { read: Effect.Effect<ThreadId | null> } = { read: Effect.succeed(null) };
     const context = yield* Layer.build(
       serviceLayer.pipe(
         Layer.provideMerge(readsLayer),
-        Layer.provideMerge(realScheduler),
+        Layer.provideMerge(switchLive),
         Layer.provideMerge(registryLayer),
         Layer.provideMerge(deliveryLayer),
         Layer.provideMerge(ThreadManagement.layer),
@@ -2903,6 +2939,7 @@ describe("removing a coordinator through the real orchestrator", () => {
         Layer.provideMerge(
           Layer.mergeAll(
             CommandReceiptStore.layer,
+            Runner.layer,
             Layer.mock(CacheWindowSource)({
               read: () =>
                 Effect.succeed(
@@ -2935,6 +2972,93 @@ describe("removing a coordinator through the real orchestrator", () => {
         createdBy: "user",
         creationSource: "web",
       });
+    const control = Context.get(context, StopSwitch);
+    const registry = Context.get(context, CoordinatorRegistry);
+    return {
+      service,
+      context,
+      threadId,
+      threads,
+      scheduler,
+      send,
+      started,
+      delivery,
+      control,
+      registry,
+    };
+  });
+
+  const pausedDriver = Effect.gen(function* () {
+    const setup = yield* prepare;
+    const { threads, registry, control } = setup;
+    for (const id of [worker, other]) {
+      yield* threads.dispatch({
+        type: "thread.create",
+        threadId: id,
+        commandId: CommandId.make("create:" + id),
+        projectId: scratch,
+        title: "Driver",
+        modelSelection: { instanceId: claudeInput.providerInstanceId, model: claudeInput.model },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "agent",
+        creationSource: "server",
+      });
+    }
+    yield* registry.oversee({
+      threadId: worker,
+      reason: "launched-by-coordinator",
+      createdBy: "coordinator",
+    });
+    yield* control.set(false);
+    return setup;
+  });
+
+  it.effect(
+    "queues automatic messages on both the coordinator and a stopped driver until switched on",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const { threadId, threads, delivery, control, context, started } = yield* pausedDriver;
+        for (const id of [threadId, worker]) {
+          yield* delivery.deliver({
+            threadId: id,
+            messageId: MessageId.make("automatic:" + id),
+            text: "A task finished",
+          });
+          assert.deepStrictEqual(
+            (yield* threads.getThreadRecords(id, ["runs"])).runs.map((run) => run.status),
+            ["queued"],
+          );
+        }
+        yield* Context.get(context, OrchestratorV2).resumeQueuedRuns;
+        for (const id of [threadId, worker])
+          assert.isNull((yield* threads.getThreadShell(id))?.activeRunId);
+        yield* control.set(true);
+        yield* Queue.take(started);
+        yield* Queue.take(started);
+        for (const id of [threadId, worker])
+          assert.isNotNull((yield* threads.getThreadShell(id))?.activeRunId);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(["remove", "replace"] as const)("releases switch holds before %s", (action) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { service, registry, context } = yield* pausedDriver;
+      assert.isNotNull((yield* registry.hygieneFor(worker))?.hold);
+      if (action === "remove") yield* service.remove(person);
+      else yield* service.setCoordinatorThread(person, other);
+      const facts = yield* Context.get(context, CoordinatorStore.CoordinatorStore).getFacts(worker);
+      assert.isNull(facts.find((row) => row.factKey === "hold")?.value);
+    }).pipe(Effect.scoped),
+  );
+
+  const orchestrated = Effect.gen(function* () {
+    const { service, context, threadId, threads, scheduler, send, started, delivery } =
+      yield* prepare;
     yield* send("What is going on?", "start_immediately");
     yield* Queue.take(started);
     for (const id of ["first", "second"])

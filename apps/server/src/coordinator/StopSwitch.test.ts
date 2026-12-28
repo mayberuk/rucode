@@ -161,6 +161,38 @@ const fixture = Effect.gen(function* () {
   return { live, store, held, add, finish, registry, delivered, observe };
 });
 
+it.effect("returns to stopping if a held driver starts another turn", () =>
+  Effect.gen(function* () {
+    const { live, add, held, observe } = yield* fixture;
+    yield* add(plain, "completed");
+    yield* Effect.gen(function* () {
+      const control = yield* StopSwitch;
+      yield* control.set(false);
+      assert.strictEqual(yield* control.state, "off");
+      const sink = yield* EventSink.EventSinkV2;
+      const run = makeRun(plain, RunId.make("manual"), yield* DateTime.now, {
+        ordinal: 2,
+        status: "running",
+      });
+      yield* sink.write({ events: [runEvent("manual-start", "run.created", run)] });
+      yield* observe(0);
+      assert.strictEqual(yield* control.state, "stopping");
+      yield* sink.write({
+        events: [
+          runEvent("manual-end", "run.updated", {
+            ...run,
+            status: "completed",
+            completedAt: yield* DateTime.now,
+          }),
+        ],
+      });
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(yield* control.state, "off");
+      assert.isNotNull(yield* held(plain));
+    }).pipe(Effect.provide(live));
+  }).pipe(Effect.provide(infra)),
+);
+
 it.effect("finishes the same steps across a restart and resumes only its own holds", () =>
   Effect.gen(function* () {
     const { live, held, add, finish, registry, delivered, store } = yield* fixture;
@@ -224,6 +256,7 @@ it.effect("finishes the same steps across a restart and resumes only its own hol
       assert.isNull(yield* held(late));
       assert.isNull(yield* held(stopped));
       yield* registry.setHold(plain, personHold);
+      yield* registry.setHold(dispatch, null);
       yield* control.set(true);
       assert.strictEqual(yield* control.state, "on");
       assert.deepStrictEqual(delivered, ["hold", "resume"]);

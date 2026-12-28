@@ -1,5 +1,6 @@
 import {
   ChiefError,
+  CoordinatorError,
   type CoordinatorSpend,
   type DispatchInstructionEntry,
   type Hold,
@@ -19,6 +20,8 @@ import * as Semaphore from "effect/Semaphore";
 import { StopSwitch, notAvailable } from "../chief/services.ts";
 import * as Dispatch from "../dispatchInstruction/DispatchInstructions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
+import { AutomaticTurnHolds, OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { nowIso as now, storeFailed } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
@@ -37,6 +40,17 @@ export class SwitchSlot extends Context.Reference<{ current: StopSwitch["Service
   { defaultValue: () => ({ current: unavailable }) },
 ) {}
 
+export const makeLaunchCheck = Effect.gen(function* () {
+  const coordinator = yield* CoordinatorThread;
+  const slot = yield* SwitchSlot;
+  const control = yield* Effect.serviceOption(StopSwitch);
+  return Effect.fn("StopSwitch.launchRefusal")(function* (sender: ThreadId) {
+    if (sender !== (yield* coordinator.read)) return null;
+    const decision = yield* Option.getOrElse(control, () => slot.current).mayStart;
+    return decision.allowed ? null : decision.reason;
+  });
+});
+
 export const layer = Layer.effect(
   StopSwitch,
   Effect.gen(function* () {
@@ -53,6 +67,9 @@ export class StopControl extends Context.Service<
   StopControl,
   {
     readonly lifecycle: Semaphore.Semaphore;
+    readonly withDriversReleased: <A>(
+      change: Effect.Effect<A, CoordinatorError>,
+    ) => Effect.Effect<A, CoordinatorError>;
     readonly observe: (
       id: ThreadId | null,
       spend: CoordinatorSpend | null,
@@ -104,6 +121,14 @@ const make = Effect.gen(function* () {
   const dispatch = yield* Dispatch.DispatchInstructions;
   const scheduler = yield* WakeScheduler;
   const slot = yield* SwitchSlot;
+  const turnHolds = yield* AutomaticTurnHolds;
+  const paused = new Set<ThreadId>();
+  const orchestrator = yield* Effect.serviceOption(OrchestratorV2);
+  const resumeQueue = Effect.fn("StopSwitch.resumeQueue")(function* (id: ThreadId) {
+    paused.delete(id);
+    if (Option.isSome(orchestrator))
+      yield* orchestrator.value.resumeQueuedThread(id).pipe(Effect.mapError(failure));
+  });
   const lifecycle = yield* Semaphore.make(1);
   const lock = yield* Semaphore.make(1);
   let reason: "off" | "limit" | null = null;
@@ -174,13 +199,16 @@ const make = Effect.gen(function* () {
         DateTime.formatIso(shell.snoozedUntil) !== hold.until &&
         DateTime.toEpochMillis(shell.snoozedUntil) > Date.parse(yield* now));
     if (resume) {
-      if (driver.phase === "held" && !ours(facts.hold)) return null;
       if (!stopped && slug !== null)
         yield* instruct(driver, slug, "resume").pipe(Effect.mapError(failure));
       if (ours(facts.hold)) yield* registry.setHold(threadId, null).pipe(Effect.mapError(failure));
+      if (!stopped) yield* resumeQueue(threadId);
       return null;
     }
-    if (stopped) return null;
+    if (stopped)
+      return ours(facts.hold)
+        ? { ...driver, phase: shell?.activeRunId == null ? "held" : "waiting" }
+        : null;
     if (driver.phase === "pending" && slug !== null) {
       if (!(yield* instruct(driver, slug, "hold").pipe(Effect.mapError(failure)))) return null;
     }
@@ -190,10 +218,11 @@ const make = Effect.gen(function* () {
   });
 
   const reconcile = Effect.fn("StopSwitch.reconcile")(
-    function* (on: boolean | undefined) {
+    function* (on: boolean | undefined, leaving = false) {
       const id = yield* registry.coordinatorThreadId;
       const profile = Option.getOrNull(yield* store.getSetting("coordinatorProfile"));
       if (id === null || profile === null) {
+        paused.clear();
         reason = null;
         stopping = false;
         if (on !== undefined) return yield* notAvailable();
@@ -208,11 +237,12 @@ const make = Effect.gen(function* () {
         : { warned: null, limited: null, drivers: null };
       const usd = Math.max(spend?.usd ?? 0, prior.limited?.day === day ? prior.limited.usd : 0);
       const limit = profile.dailyBudgetUsd;
-      const limited = profile.limitStops && usd >= limit ? { day, usd } : null;
-      const off = on === undefined ? profile.switchedOffAt != null : !on;
+      const limited = !leaving && profile.limitStops && usd >= limit ? { day, usd } : null;
+      const off = !leaving && (on === undefined ? profile.switchedOffAt != null : !on);
       const next = off ? "off" : limited ? "limit" : null;
       const previous = reason;
       if (next !== null) {
+        paused.add(id);
         reason = next;
         stopping = true;
       }
@@ -242,8 +272,16 @@ const make = Effect.gen(function* () {
         }
         drivers = selected;
       }
+      if (next !== null && drivers !== null) {
+        for (const driver of drivers) paused.add(driver.threadId);
+      }
       const warn =
-        profile.limitStops && !off && !limited && usd >= limit * 0.8 && prior.warned !== day;
+        !leaving &&
+        profile.limitStops &&
+        !off &&
+        !limited &&
+        usd >= limit * 0.8 &&
+        prior.warned !== day;
       const value = { drivers, limited, warned: warn ? day : prior.warned };
       const save = (data: Saved) =>
         store.putFact({
@@ -284,10 +322,6 @@ const make = Effect.gen(function* () {
       if (drivers !== null) {
         const remaining: Driver[] = [];
         for (const driver of drivers) {
-          if (next !== null && driver.phase === "held") {
-            remaining.push(driver);
-            continue;
-          }
           const result = yield* advance(driver, next === null).pipe(
             Effect.catch(() =>
               Effect.logWarning("Could not change a coordinator hold", {
@@ -296,16 +330,20 @@ const make = Effect.gen(function* () {
             ),
           );
           if (result) remaining.push(result);
+          else paused.delete(driver.threadId);
         }
         const updated = next === null && remaining.length === 0 ? null : remaining;
+        if (leaving && remaining.length > 0) return yield* failure();
+        const shell = yield* projections.getThreadShell(id);
+        if (next === null && !leaving && shell !== null) yield* resumeQueue(id);
         if (!sameDrivers(updated, drivers)) yield* save({ ...value, drivers: updated });
         stopping =
           next !== null &&
-          (remaining.some((driver) => driver.phase !== "held") ||
-            (yield* projections.getThreadShell(id))?.activeRunId != null);
+          (remaining.some((driver) => driver.phase !== "held") || shell?.activeRunId != null);
       } else stopping = false;
       reason = next;
-      if (previous !== next) yield* scheduler.replan;
+      if (next === null) paused.delete(id);
+      if (!leaving && previous !== next) yield* scheduler.replan;
     },
     Effect.mapError((error) => (error._tag === "ChiefError" ? error : failure())),
   );
@@ -327,18 +365,20 @@ const make = Effect.gen(function* () {
   });
   yield* Effect.acquireRelease(
     Effect.sync(() => {
-      const previous = slot.current;
+      const previous = { service: slot.current, holds: turnHolds.threadIds };
       slot.current = service;
+      turnHolds.threadIds = paused;
       return previous;
     }),
     (previous) =>
       Effect.sync(() => {
-        slot.current = previous;
+        slot.current = previous.service;
+        turnHolds.threadIds = previous.holds;
       }),
   );
   yield* lock.withPermit(reconcile(undefined)).pipe(Effect.ignore({ log: true }));
   yield* Effect.suspend(() =>
-    stopping ? lock.withPermit(reconcile(undefined)) : Effect.void,
+    reason !== null || paused.size > 0 ? lock.withPermit(reconcile(undefined)) : Effect.void,
   ).pipe(
     Effect.ignore({ log: true }),
     Effect.repeat(Schedule.spaced("5 seconds")),
@@ -346,6 +386,18 @@ const make = Effect.gen(function* () {
   );
   return StopControl.of({
     lifecycle,
+    withDriversReleased: Effect.fn("StopControl.withDriversReleased")(
+      function* <A>(change: Effect.Effect<A, CoordinatorError>) {
+        yield* reconcile(undefined, true).pipe(
+          Effect.mapError(
+            (error) => new CoordinatorError({ reason: "store_failed", detail: error.detail }),
+          ),
+        );
+        return yield* change;
+      },
+      Effect.onError(() => reconcile(undefined).pipe(Effect.ignore({ log: true }))),
+      lock.withPermit,
+    ),
     observe: Effect.fn("StopSwitch.observe")((id, spend) =>
       lock.withPermit(
         Effect.gen(function* () {

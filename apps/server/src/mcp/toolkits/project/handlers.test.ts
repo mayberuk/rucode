@@ -39,6 +39,8 @@ import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attac
 import * as ServerConfig from "../../../config.ts";
 import { DriverBudgets } from "../../../chief/services.ts";
 import * as Budgets from "../../../coordinator/DriverBudgets.ts";
+import { SwitchSlot, unavailable } from "../../../coordinator/StopSwitch.ts";
+import { CoordinatorThread } from "../../../orchestration-v2/IdleCompaction.ts";
 import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
@@ -395,6 +397,17 @@ const clientLaunchHarness = (input: {
     layerWrappedImport,
     layerWrappedForwarding,
     layerLaunchRecords,
+    Layer.succeed(CoordinatorThread, {
+      read: Effect.succeed(input.coordinatorStopped ? (input.callerThread?.id ?? null) : null),
+    }),
+    Layer.succeed(SwitchSlot, {
+      current: input.coordinatorStopped
+        ? {
+            ...unavailable,
+            mayStart: Effect.succeed({ allowed: false as const, reason: input.coordinatorStopped }),
+          }
+        : unavailable,
+    }),
     Layer.succeed(LauncherTidying.LauncherTidying, {
       launched: (driverId, record) =>
         Effect.sync(() => {
@@ -1004,6 +1017,19 @@ it.effect("reports why the coordinator could not launch a driver and saves no la
     );
     expect(refused.result).toMatchObject({ code: "invalid_request", message: reason });
     expect(refused.fact).toBeNull();
+  }),
+);
+
+it.effect("refuses a stopped coordinator before forwarding a linked launch", () =>
+  Effect.gen(function* () {
+    const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+    const reason = "This coordinator reached today's limit.";
+    const refused = yield* launchForInitiative(
+      { callerThread: launcherThread, peerCalls, coordinatorStopped: reason },
+      { environmentId: EnvironmentId.make("environment:remote") },
+    );
+    expect(peerCalls).toEqual([]);
+    expect(refused.result).toMatchObject({ code: "invalid_request", message: reason });
   }),
 );
 

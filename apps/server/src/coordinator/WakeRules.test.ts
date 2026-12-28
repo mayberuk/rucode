@@ -257,6 +257,7 @@ const doubles = Layer.unwrap(
       Layer.mock(CoordinatorRegistry)({
         coordinatorThreadId: Effect.succeed(coordinator),
         records: Effect.map(Ref.get(rig.records), (records) => [...records.values()]),
+        budgetRecords: () => Effect.map(Ref.get(rig.records), (records) => [...records.values()]),
         record: (threadId) =>
           Effect.flatMap(Ref.get(rig.records), (records) => {
             const found = records.get(threadId);
@@ -1665,7 +1666,12 @@ describe("dispatch runs", () => {
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
       yield* ticks(1);
       yield* sentinel;
-      assert.include((yield* nextLines)[0], "Fix the sidebar: no run or gate for 30 min;");
+      const lines = yield* nextLines;
+      assert.include(
+        lines[0],
+        "Fix the sidebar: nobody has worked on this for at least 10 minutes",
+      );
+      assert.include(lines[1], "Fix the sidebar: no run or gate for 30 min;");
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1731,6 +1737,75 @@ describe("dispatch runs", () => {
         "- Fix the sidebar: gate failed 3 times in a row on lint in part-3 [thread-failed; dispatch-feed at 10:29Z]",
         "- Fix the sidebar: gate failed 3 times in a row on unit in part-2 [thread-failed; dispatch-feed at 10:29Z]",
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "uses the live turn end for ten minutes without work even without a status report",
+    () =>
+      Effect.gen(function* () {
+        const { scheduler } = yield* begin;
+        yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+        yield* setState(worker, { lastRunEndedAt: at(-540) });
+        yield* setState(parent, { lastRunEndedAt: at(-900), backgroundTasks: true });
+        yield* setState(other, { lastRunEndedAt: at(-900), turnRunning: true });
+        yield* ticks(1);
+        assert.isEmpty(yield* scheduler.pending);
+        yield* ticks(2);
+        assert.deepStrictEqual(
+          (yield* scheduler.pending).map((item) => [item.threadId, item.fact.text, item.count]),
+          [[worker, "nobody has worked on this for at least 10 minutes", 1]],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a spend wake does not silence a snoozed unmerged wake", () =>
+    Effect.gen(function* () {
+      const { rules, scheduler } = yield* begin;
+      yield* rules.snooze(person, "idle-nothing-to-wait-on", at(55));
+      yield* setRecord(worker, {
+        stage: {
+          ...fact({
+            stage: "ready-to-merge" as const,
+            step: null,
+            stageSource: "dispatch" as const,
+          }),
+          observedAt: at(-1800),
+        },
+        budget: {
+          highMinutes: 10,
+          activeMinutes: 11,
+          highUsd: null,
+          spentUsd: 0,
+          finishedShare: 0,
+        },
+      });
+      yield* ticks(1);
+      assert.deepStrictEqual(
+        (yield* scheduler.pending).map((item) => item.fact.text),
+        ["over plan by 1 min"],
+      );
+      yield* ticks(2);
+      assert.deepStrictEqual(
+        (yield* scheduler.pending).map((item) => item.fact.text),
+        ["over plan by 1 min", "ready to merge for at least 30 minutes and still unmerged"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("skips the spending comparison when a driver has no known parts", () =>
+    Effect.gen(function* () {
+      const { scheduler } = yield* begin;
+      const budget = {
+        highMinutes: null,
+        activeMinutes: 0,
+        highUsd: 10,
+        spentUsd: 5,
+        finishedShare: 0,
+      };
+      yield* setRecord(parent, { budget });
+      yield* ticks(1);
+      assert.isEmpty(yield* scheduler.pending);
     }).pipe(Effect.provide(testLayer)),
   );
 

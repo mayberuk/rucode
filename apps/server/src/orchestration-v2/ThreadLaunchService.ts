@@ -3,9 +3,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { LaunchFence, refuseLaunch } from "../launchFence/LaunchFence.ts";
-import { StopSwitch } from "../chief/services.ts";
-import { SwitchSlot } from "../coordinator/StopSwitch.ts";
-import { CoordinatorThread } from "./IdleCompaction.ts";
+import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -388,9 +386,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const launchFence = yield* LaunchFence;
-  const coordinator = yield* CoordinatorThread;
-  const switchSlot = yield* SwitchSlot;
-  const stopSwitch = yield* Effect.serviceOption(StopSwitch);
+  const launchRefusal = yield* makeLaunchCheck;
   const refuseFencedLaunch = refuseLaunch.pipe(Effect.provideService(LaunchFence, launchFence));
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
@@ -1648,15 +1644,12 @@ const make = Effect.gen(function* () {
         input.createdBy === "agent" &&
         input.launchedFrom?.environmentId === undefined &&
         sender !== undefined &&
-        Option.isNone(launchReceipt) &&
-        sender === (yield* coordinator.read)
+        Option.isNone(launchReceipt)
       ) {
-        const control = Option.getOrElse(stopSwitch, () => switchSlot.current);
-        const decision = yield* control.mayStart.pipe(
+        const refusal = yield* launchRefusal(sender).pipe(
           Effect.mapError(mapError(input, "create-thread")),
         );
-        if (!decision.allowed)
-          return yield* mapError(input, "coordinator-stopped")(decision.reason);
+        if (refusal !== null) return yield* mapError(input, "coordinator-stopped")(refusal);
       }
       if (input.initialMessage !== undefined && Option.isNone(launchReceipt)) {
         yield* refuseFencedLaunch.pipe(

@@ -74,6 +74,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as Gate from "../coordinator/AgentMessageGate.ts";
+import { SwitchSlot, unavailable } from "../coordinator/StopSwitch.ts";
+import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
@@ -4138,6 +4140,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const driver = ProviderDriverKind.make("codex");
         const cwd = yield* checkpointWorkspace("mcp-create-retry");
+        const slot = { current: unavailable };
         const layerTest = layerIsolatedMcpEnvironment({
           name: "mcp-create-retry",
           runtimePolicyOverride: { cwd },
@@ -4216,6 +4219,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             ...request,
             threads: [{ ...request.threads[0]!, prompt: "Start work." }],
           };
+          slot.current = {
+            ...unavailable,
+            mayStart: Effect.succeed({
+              allowed: false,
+              reason: "This coordinator is switched off.",
+            }),
+          };
+          const blocked = yield* service
+            .createThreads(scope, { ...withPrompt, clientRequestId: "blocked" })
+            .pipe(Effect.flip);
+          assert.equal(blocked.message, "This coordinator is switched off.");
+          assert.deepEqual(yield* service.createThreads(scope, request), first);
+          const blockedRetry = yield* service.createThreads(scope, withPrompt).pipe(Effect.flip);
+          assert.equal(blockedRetry.message, "This coordinator is switched off.");
+          slot.current = unavailable;
           const started = yield* service.createThreads(scope, withPrompt);
           assert.equal(started.threads[0]?.threadId, child.threadId);
           const before = yield* orchestrator.getThreadProjection(child.threadId);
@@ -4329,7 +4347,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const untouched = yield* orchestrator.getThreadProjection(empty.threads[0]!.threadId);
           assert.equal(untouched.messages.length, 0);
           assert.equal(untouched.runs.length, 0);
-        }).pipe(Effect.provide(layerTest));
+        }).pipe(
+          Effect.provide(layerTest),
+          Effect.provideService(CoordinatorThread, { read: Effect.succeed(parentThreadId) }),
+          Effect.provideService(SwitchSlot, slot),
+        );
       }),
   );
 

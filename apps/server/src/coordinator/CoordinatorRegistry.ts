@@ -58,6 +58,7 @@ import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts
 import { autoLink } from "./autoOversee.ts";
 import * as DriverBudgets from "./DriverBudgets.ts";
 import { finishedShare } from "./DispatchFeedIngest.ts";
+import type { WakeInputs } from "./WakeRules.ts";
 import { LaunchRecord } from "./launchRecord.ts";
 import { CoordinatorRunThreadsSlot, isCoordinatorRunThread } from "./CoordinatorRunThreads.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
@@ -146,6 +147,9 @@ export const readRotation = (threadId: ThreadId) =>
 
 type StageRefusal = "done-needs-evidence" | "passed-needs-evidence";
 
+type ReadParts = WakeInputs["Service"]["initiativeParts"];
+type BudgetRecord = CoordinatorThreadRecord & { readonly partsKnown?: boolean };
+
 export class CoordinatorRegistry extends Context.Service<
   CoordinatorRegistry,
   {
@@ -153,6 +157,9 @@ export class CoordinatorRegistry extends Context.Service<
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     /** Overseen threads, needs-you first. */
     readonly records: Effect.Effect<ReadonlyArray<CoordinatorThreadRecord>, CoordinatorError>;
+    readonly budgetRecords?: (
+      readParts: ReadParts,
+    ) => Effect.Effect<ReadonlyArray<BudgetRecord>, CoordinatorError>;
     /** Fails `not_found` unless the thread is overseen. */
     readonly record: (
       threadId: ThreadId,
@@ -1138,6 +1145,7 @@ const make = Effect.gen(function* () {
     readonly facts: ReadonlyMap<string, StoredFact>;
     readonly runs: ReadonlyArray<StoredRun>;
     readonly allRuns: ReadonlyArray<StoredRun>;
+    readonly readParts: ReadParts | undefined;
     readonly sources: ReadonlyArray<SourceHealth>;
     readonly now: Date;
   }) {
@@ -1198,6 +1206,7 @@ const make = Effect.gen(function* () {
     const plan = decodeFact(DriverBudgets.factKey, facts.get(DriverBudgets.factKey))?.value;
     const launch = decodeFact("launch", facts.get("launch"))?.value;
     let budget: CoordinatorThreadRecord["budget"];
+    let partsKnown = false;
     if (plan !== undefined || launch !== undefined || spend.value !== null) {
       const initiative =
         launch?.initiativeId ??
@@ -1209,6 +1218,11 @@ const make = Effect.gen(function* () {
           view.threadId === thread.id || (link.workdir !== null && sameDir(view.dir, link.workdir));
         return own && view.initiative === null ? [view] : [];
       });
+      const planned =
+        initiative != null && input.readParts
+          ? yield* input.readParts(initiative, link.workdir === null ? [] : [link.workdir])
+          : null;
+      partsKnown = parts.length > 0 || (planned?.ids.length ?? 0) > 0;
       let activeMinutes = decodeFact("activeMinutes", facts.get("activeMinutes"))?.value ?? 0;
       if (plan?.highMinutes != null) {
         const { providerTurns } = yield* projections.getThreadRecords(
@@ -1226,7 +1240,7 @@ const make = Effect.gen(function* () {
         highUsd: plan?.highUsd ?? null,
         activeMinutes,
         spentUsd: spend.value?.usd ?? 0,
-        finishedShare: finishedShare(parts),
+        finishedShare: finishedShare(parts, planned?.ids),
       };
     }
     const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
@@ -1295,16 +1309,16 @@ const make = Effect.gen(function* () {
       hold,
       lastHeardAt: decodeFact("lastHeardAt", facts.get("lastHeardAt"))?.value ?? null,
     };
-    return { ...built, group: threadGroup(built, now) };
+    return { ...built, group: threadGroup(built, now), ...(input.readParts && { partsKnown }) };
   }, Effect.mapError(unreadable));
 
-  const buildRecords = Effect.fnUntraced(function* (only?: ThreadId) {
+  const buildRecords = Effect.fnUntraced(function* (only?: ThreadId, readParts?: ReadParts) {
     const nowDate = yield* DateTime.nowAsDate;
     const sources = [yield* Ref.get(health)];
     const allFacts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
     const open = yield* openStagesByThread();
-    const records: Array<CoordinatorThreadRecord> = [];
+    const records: Array<BudgetRecord> = [];
     const selected = yield* chiefId;
     for (const link of links.values()) {
       if (
@@ -1324,6 +1338,7 @@ const make = Effect.gen(function* () {
         facts,
         runs: runsFor(link, runs),
         allRuns: runs,
+        readParts,
         sources,
         now: nowDate,
       });
@@ -1410,6 +1425,9 @@ const make = Effect.gen(function* () {
       yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
     }),
     records: buildRecords(),
+    budgetRecords: Effect.fn("CoordinatorRegistry.budgetRecords")((readParts) =>
+      buildRecords(undefined, readParts),
+    ),
     record: Effect.fn("CoordinatorRegistry.record")(function* (threadId) {
       if (activeLink(threadId) === undefined) return yield* notFound(threadId);
       const [found] = yield* buildRecords(threadId);

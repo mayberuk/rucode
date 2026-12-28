@@ -1557,6 +1557,12 @@ describe("DispatchFeedIngest thread mapping", () => {
         const parts = (yield* h.store.listDispatchRuns()).map(({ view }) => view);
         assert.strictEqual(finishedShare(parts), 0.5);
         assert.strictEqual(finishedShare([...parts, ...parts.slice(0, 1)]), 0.5);
+        const retry = { ...parts.find((part) => part.part === "other")!, part: "core" };
+        assert.strictEqual(finishedShare([retry, ...parts]), 0.5);
+        assert.strictEqual(
+          finishedShare([{ ...retry, phases: { total: 4, passed: 2, failed: 0 } }]),
+          0.5,
+        );
         assert.strictEqual((yield* h.store.listFacts()).length, 0);
       }),
     ),

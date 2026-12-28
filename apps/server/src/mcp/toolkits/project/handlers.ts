@@ -32,6 +32,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { makeLaunchCheck } from "../../../coordinator/StopSwitch.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -832,13 +833,24 @@ const launchesThread = McpToolAccess.startsThreads(
   "stamped",
   // That machine can hold another account under any sign-in id, this thread's own included.
   ({ caller }, { account, pool, modelSelection }) =>
-    caller && threadAccountChoice(caller)._tag === "pinned" && (account ?? pool ?? modelSelection)
-      ? new OrchestratorMcpFailure({
+    Effect.gen(function* () {
+      if (!caller) return;
+      const launchRefusal = yield* makeLaunchCheck;
+      const refusal = yield* launchRefusal(caller.id).pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail }),
+        ),
+      );
+      if (refusal !== null)
+        return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
+      if (threadAccountChoice(caller)._tag === "pinned" && (account ?? pool ?? modelSelection))
+        return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
             "personRequired: This thread's account is pinned, and the pin does not reach another machine. Leave out account, pool and modelSelection to start there on that machine's defaults, or ask a person to choose.",
-        })
-      : Effect.void,
+        });
+    }),
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {

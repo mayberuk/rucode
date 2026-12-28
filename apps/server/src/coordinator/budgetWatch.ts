@@ -13,7 +13,12 @@ export const NOBODY_MS = 10 * 60_000;
 const UNMERGED_MS = 30 * 60_000;
 const stopped = new Set(["idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
-function conditions(record: CoordinatorThreadRecord, now: number) {
+type BudgetRecord = CoordinatorThreadRecord & {
+  readonly idleSince?: string | null;
+  readonly partsKnown?: boolean;
+};
+
+function conditions(record: BudgetRecord, now: number) {
   const result = new Map<Condition, string>();
   const { status, stage, budget, hold } = record;
   const run = record.run.value;
@@ -28,12 +33,16 @@ function conditions(record: CoordinatorThreadRecord, now: number) {
     record.waitingOn.value === null &&
     record.group !== "needs-you" &&
     (status.value === null || status.value.needs === "nothing") &&
-    (record.health === "failed" ||
-      (run?.state === "silent" && run.silenceConfirmed === "gone") ||
-      (run?.state !== "open" && status.value !== null && stopped.has(status.value.threadStatus)))
+    run?.state !== "open" &&
+    (record.idleSince !== undefined
+      ? record.idleSince !== null
+      : record.health === "failed" ||
+        (run?.state === "silent" && run.silenceConfirmed === "gone") ||
+        (status.value !== null && stopped.has(status.value.threadStatus)))
   ) {
     const since = Math.max(
       ...[
+        record.idleSince,
         record.link.createdAt,
         record.lastHeardAt,
         run?.lastRowAt,
@@ -52,7 +61,11 @@ function conditions(record: CoordinatorThreadRecord, now: number) {
       if (state.overUsd > 0) by.push(`$${state.overUsd.toFixed(2)}`);
       result.set("past-plan", `over plan by ${by.join(" and ")}`);
     }
-    if (state.spendingFaster && budget.highUsd !== null) {
+    if (
+      state.spendingFaster &&
+      budget.highUsd !== null &&
+      (record.partsKnown ?? (run !== null || budget.finishedShare > 0))
+    ) {
       result.set(
         "spending-faster",
         `${Math.round((100 * budget.spentUsd) / budget.highUsd)}% of budget spent with ${Math.round(100 * budget.finishedShare)}% of parts finished`,
@@ -82,8 +95,8 @@ export function repeatedChecks(previous: DispatchRunView, current: DispatchRunVi
 }
 
 export function budgetChanges(
-  before: ReadonlyArray<CoordinatorThreadRecord>,
-  after: ReadonlyArray<CoordinatorThreadRecord>,
+  before: ReadonlyArray<BudgetRecord>,
+  after: ReadonlyArray<BudgetRecord>,
   now: number,
 ): ReadonlyArray<Change> {
   const prior = new Map(before.map((record) => [record.threadId, record]));
