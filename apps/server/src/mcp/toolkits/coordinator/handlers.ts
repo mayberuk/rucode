@@ -5,9 +5,11 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import { ChiefDirectory } from "../../../chief/services.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
 import { McpInvocationContext, isFullAccessLink } from "../../McpInvocationContext.ts";
@@ -81,6 +83,14 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
   };
 });
 
+const chiefHere = Effect.serviceOption(ChiefDirectory).pipe(
+  Effect.flatMap((directory) =>
+    Option.isNone(directory) ? Effect.succeed(null) : directory.value.here,
+  ),
+  Effect.map((chief) => chief?.profile ?? null),
+  Effect.orElseSucceed(() => null),
+);
+
 const handlers = {
   coordinator_directory: McpToolAccess.reads(() =>
     Effect.gen(function* () {
@@ -88,9 +98,11 @@ const handlers = {
       if (scope.client?.linked !== true)
         return yield* refuseGrant("Only a linked environment may read the coordinator directory.");
       const service = yield* coordinatorService;
-      return yield* isFullAccessLink(scope)
+      const directory = yield* isFullAccessLink(scope)
         ? service.directory({ includeSnapshot: true })
         : service.directory();
+      const chief = yield* chiefHere;
+      return chief?.on ? { ...directory, chief: { createdAt: chief.createdAt } } : directory;
     }),
   ),
   coordinator_peer_report: McpToolAccess.writes(

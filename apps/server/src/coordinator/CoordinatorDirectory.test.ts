@@ -301,3 +301,24 @@ it.effect("marks a directory that never answers unreachable so a turn can start"
     assert.deepStrictEqual(calls, [work]);
   }).pipe(Effect.provide(live));
 });
+
+it.effect(
+  "lists the Chiefs on servers linked with full access and remembers one that is down",
+  () => {
+    let down = false;
+    const chief = { createdAt: "2026-12-01T00:00:00.000Z" };
+    const { live } = fixture({
+      links: [{ ...link(), access: "full-access" }, link(other)],
+      reply: (environmentId) =>
+        down ? failure : { ...answer, environmentId, profile: null, threadId: null, chief },
+    });
+    return Effect.gen(function* () {
+      const directory = yield* CoordinatorDirectory;
+      const listed = [{ environmentId: work, ...chief }];
+      assert.deepStrictEqual(yield* directory.chiefs, listed);
+      down = true;
+      yield* TestClock.adjust("60 seconds");
+      assert.deepStrictEqual(yield* directory.chiefs, listed);
+    }).pipe(Effect.provide(live));
+  },
+);

@@ -1,26 +1,56 @@
-import { ChiefError, CoordinatorDirectoryResult, type ThreadId } from "@t3tools/contracts";
+import {
+  ChiefError,
+  ChiefSnapshot,
+  CommandId,
+  CoordinatorDirectoryResult,
+  DEFAULT_RUNTIME_MODE,
+  MessageId,
+  ThreadId,
+  type ChiefCreateInput,
+  type ChiefProfile,
+  type ChiefUpdateInput,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as Coordinator from "../coordinator/CoordinatorService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
-import { ChiefService, notAvailable } from "./services.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import {
+  ChiefCards,
+  ChiefDirectory,
+  ChiefRecords,
+  ChiefService,
+  notAvailable,
+} from "./services.ts";
+
+const emptySnapshot: ChiefSnapshot = {
+  chiefThreadId: null,
+  profile: null,
+  cards: [],
+  comingUp: [],
+  done: [],
+  finished: [],
+  handedOn: [],
+  memories: [],
+};
+const sameSnapshot = Schema.toEquivalence(ChiefSnapshot);
 
 export const unavailable = ChiefService.of({
   current: Effect.succeed(null),
-  snapshot: Stream.succeed({
-    chiefThreadId: null,
-    profile: null,
-    cards: [],
-    comingUp: [],
-    done: [],
-    finished: [],
-    handedOn: [],
-    memories: [],
-  }),
+  snapshot: Stream.succeed(emptySnapshot),
   create: notAvailable,
   update: notAvailable,
   tell: notAvailable,
@@ -92,4 +122,196 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
   };
 });
 
-export const layer = Layer.succeed(ChiefService, unavailable);
+const failure = (reason: string, detail: string) => new ChiefError({ reason, detail });
+const notSetUp = () => failure("not-set-up", "Chief is not set up.");
+
+const make = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const directory = yield* ChiefDirectory;
+  const cards = yield* ChiefCards;
+  const records = yield* ChiefRecords;
+  const random = yield* SecureRandom.SecureRandom;
+  const lifecycle = yield* Semaphore.make(1);
+  const profileChanges = yield* PubSub.unbounded<void>();
+
+  const save = Effect.fnUntraced(function* (threadId: ThreadId, profile: ChiefProfile) {
+    const at = DateTime.formatIso(yield* DateTime.now);
+    yield* store
+      .inTransaction(
+        store
+          .putSetting("chiefThreadId", threadId, at)
+          .pipe(Effect.andThen(store.putSetting("chiefProfile", profile, at))),
+      )
+      .pipe(Effect.mapError(() => failure("store-failed", "Could not save Chief's settings.")));
+    yield* PubSub.publish(profileChanges, undefined);
+    return profile;
+  });
+
+  const newProfile = Effect.map(DateTime.now, (now): ChiefProfile => ({
+    on: true,
+    createdAt: DateTime.formatIso(now),
+    maySettings: true,
+    notify: "questions-and-ready",
+  }));
+
+  /** Run it holding `lifecycle`, so two callers cannot both adopt. */
+  const adopted = Effect.gen(function* () {
+    const here = yield* directory.here;
+    if (here === null) return null;
+    const profile = here.profile ?? (yield* save(here.thread.id, yield* newProfile));
+    return { thread: here.thread, profile };
+  });
+
+  const located = Effect.gen(function* () {
+    const here = yield* directory.here;
+    if (here === null) return null;
+    if (here.profile !== null) return { thread: here.thread, profile: here.profile };
+    return yield* lifecycle.withPermit(adopted);
+  });
+
+  const current = Effect.gen(function* () {
+    const chief = yield* located;
+    if (chief === null) return null;
+    return {
+      environmentId: yield* environment.getEnvironmentId,
+      threadId: chief.thread.id,
+      on: chief.profile.on,
+    };
+  }).pipe(Effect.withSpan("ChiefService.current"));
+
+  const create = Effect.fn("ChiefService.create")(function* (input: ChiefCreateInput) {
+    const existing = yield* adopted;
+    if (existing !== null) return { threadId: existing.thread.id, profile: existing.profile };
+    const { projectId } = yield* folders.ensureScratchProject.pipe(
+      Effect.mapError(() => failure("not-created", "Cannot prepare a folder for Chief.")),
+    );
+    const threadId = ThreadId.make(yield* random.uuidV4());
+    yield* threads
+      .dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`chief-create:${threadId}`),
+        projectId,
+        threadId,
+        title: "Chief",
+        titleRenamed: true,
+        modelSelection: { instanceId: input.providerInstanceId, model: input.model },
+        runtimeMode: DEFAULT_RUNTIME_MODE,
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(Effect.mapError(() => failure("not-created", "Cannot create Chief's chat.")));
+    yield* settings
+      .updateSettings({ chiefThreadId: threadId })
+      .pipe(Effect.mapError(() => failure("not-created", "Cannot make the new chat Chief.")));
+    return { threadId, profile: yield* save(threadId, yield* newProfile) };
+  }, lifecycle.withPermit);
+
+  const update = Effect.fn("ChiefService.update")(function* (input: ChiefUpdateInput) {
+    const chief = yield* adopted;
+    if (chief === null) return yield* notSetUp();
+    return yield* save(chief.thread.id, { ...chief.profile, ...input });
+  }, lifecycle.withPermit);
+
+  const tell = Effect.fn("ChiefService.tell")(function* (text: string, key: string) {
+    const chief = yield* located;
+    if (chief === null) return yield* notSetUp();
+    if (!chief.profile.on) return yield* failure("off", "Chief is off.");
+    const { id: threadId, projectId } = chief.thread;
+    // The chat is part of the id, so a new Chief is still told what an earlier one was.
+    const id = `chief-tell:${threadId}:${key}`;
+    yield* threads
+      .sendToThread({
+        projectId,
+        threadId,
+        messageId: MessageId.make(id),
+        commandId: CommandId.make(id),
+        text,
+        mode: "queue",
+        attachments: [],
+        createdBy: "agent",
+        creationSource: "server",
+      })
+      .pipe(Effect.mapError(() => failure("not-sent", "Could not send the message to Chief.")));
+  });
+
+  const folder = Effect.gen(function* () {
+    const chief = yield* located;
+    // An adopted chat can work in a real project, and that folder is not Chief's own.
+    if (chief === null || !(yield* folders.isScratchProject(chief.thread.projectId))) return null;
+    return chief.thread.worktreePath;
+  }).pipe(Effect.withSpan("ChiefService.folder"));
+
+  const recorded = <K extends "chief-finished" | "chief-handed-on">(kind: K) =>
+    store.listRecords({ kind, limit: 100 }).pipe(
+      Effect.map((rows) => rows.map((row) => row.body)),
+      Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+    );
+
+  const read = Effect.gen(function* () {
+    const chief = yield* located;
+    if (chief === null) return emptySnapshot;
+    return {
+      chiefThreadId: chief.thread.id,
+      profile: chief.profile,
+      cards: (yield* cards.open).slice(0, 100),
+      comingUp: yield* records.comingUp.list,
+      done: yield* records.done.list,
+      finished: yield* recorded("chief-finished"),
+      handedOn: yield* recorded("chief-handed-on"),
+      memories: yield* records.memories.list,
+    } satisfies ChiefSnapshot;
+  }).pipe(Effect.withSpan("ChiefService.read"));
+
+  const snapshot = Stream.unwrap(
+    Effect.gen(function* () {
+      const settingsChanges = yield* settings.subscribeChanges;
+      const recordChanges = yield* store.subscribeRecordChanges;
+      const profiles = yield* PubSub.subscribe(profileChanges);
+      const threadChanges = threads.streamReactorEvents("lifecycle").pipe(
+        Stream.filter(
+          ({ type }) =>
+            type === "thread.archived" || type === "thread.unarchived" || type === "thread.deleted",
+        ),
+        Stream.mapError(() => failure("unreadable", "Could not follow Chief's chat.")),
+      );
+      const changes = Stream.mergeAll(
+        [
+          settingsChanges.pipe(
+            Stream.map(({ chiefThreadId }) => chiefThreadId),
+            Stream.changes,
+            Stream.map(() => undefined),
+          ),
+          recordChanges.pipe(
+            Stream.filter((kind) => kind.startsWith("chief-")),
+            Stream.map(() => undefined),
+          ),
+          Stream.fromSubscription(profiles).pipe(Stream.map(() => undefined)),
+          cards.changes.pipe(Stream.map(() => undefined)),
+          threadChanges.pipe(Stream.map(() => undefined)),
+        ],
+        { concurrency: "unbounded" },
+      );
+      return Stream.make(undefined).pipe(
+        Stream.concat(changes),
+        Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        Stream.mapEffect(() => read),
+        Stream.changesWith(sameSnapshot),
+      );
+    }),
+  );
+
+  yield* located.pipe(
+    Effect.catch((error) => Effect.logWarning("Could not set up the chat named Chief.", { error })),
+  );
+
+  return ChiefService.of({ current, snapshot, create, update, tell, folder });
+});
+
+export const layer = Layer.effect(ChiefService, make);

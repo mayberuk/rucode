@@ -43,7 +43,12 @@ import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as ChiefLive from "../chief/ChiefLive.ts";
 import * as ChiefRpc from "../chief/ChiefRpc.ts";
+import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -97,7 +102,26 @@ describe("RPC authorization scopes", () => {
       const handlers = yield* ChiefRpc.makeHandlers.pipe(
         Effect.provide(
           ChiefLive.layerChief.pipe(
-            Layer.provide(Layer.merge(NodeCrypto.layer, Sqlite.layerMemory)),
+            Layer.provide(
+              Layer.mergeAll(
+                NodeCrypto.layer,
+                Sqlite.layerMemory,
+                ServerSettings.ServerSettingsService.layerTest(),
+                Layer.succeed(CoordinatorDirectory, {
+                  peers: Effect.succeed([]),
+                  chiefs: Effect.succeed([]),
+                  resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
+                }),
+                Layer.succeed(ServerEnvironment, {
+                  getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
+                  getDescriptor: Effect.never,
+                }),
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- no folder is made until a Chief is.
+                Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server, and there is no Chief chat to read.
+                Layer.mock(ThreadManagementService)({ streamReactorEvents: () => Stream.never }),
+              ),
+            ),
           ),
         ),
       );

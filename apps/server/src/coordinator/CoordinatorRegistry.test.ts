@@ -1464,6 +1464,7 @@ it.effect.each([
         Layer.provide(
           Layer.succeed(CoordinatorDirectory.CoordinatorDirectory, {
             peers: Effect.succeed([]),
+            chiefs: Effect.succeed([]),
             resolveFor: () => Effect.succeed({ kind: "local" }),
           }),
         ),

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -8,6 +9,7 @@ import {
   ProjectId,
   ThreadId,
 } from "../baseSchemas.ts";
+import { ChiefProfile } from "../chief/entities.ts";
 import {
   CallDraft,
   CallOption,
@@ -47,6 +49,8 @@ export const CoordinatorDirectoryResult = Schema.Struct({
   profile: Schema.NullOr(CoordinatorProfile),
   threadId: Schema.NullOr(ThreadId),
   snapshot: Schema.optionalKey(CoordinatorSnapshot),
+  /** Present while this server has a Chief that is on. */
+  chief: Schema.optionalKey(ChiefProfile.mapFields(Struct.pick(["createdAt"]))),
 });
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 

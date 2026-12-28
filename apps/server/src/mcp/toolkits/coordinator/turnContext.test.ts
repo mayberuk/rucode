@@ -3,18 +3,23 @@ import {
   EnvironmentId,
   CoordinatorError,
   ThreadId,
+  type OrchestrationV2ThreadShell,
   type TurnContext,
 } from "@t3tools/contracts";
 import {
   COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
   byteLength,
+  coordinatorRoleInstructions,
 } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 
+import * as ChiefRecords from "../../../chief/ChiefRecords.ts";
+import * as Chief from "../../../chief/services.ts";
 import {
   StandingOrders,
   coordinatorTurnContext,
@@ -410,4 +415,70 @@ it.effect("delivers every order it reports as sent, and the count of those it co
       ),
     ),
   ),
+);
+
+const CHIEF = ThreadId.make("thread:chief");
+
+const withChief = (on: boolean) =>
+  Layer.mergeAll(
+    Layer.mock(CoordinatorService.CoordinatorService)({
+      isCoordinatorThread: (threadId) => Effect.succeed(threadId === COORDINATOR),
+      turnContextFor: (threadId, options) =>
+        Effect.succeed(
+          threadId === COORDINATOR
+            ? {
+                ...turnContext(
+                  coordinatorRoleInstructions({ hasChief: options?.hasChief ?? false }),
+                ),
+                overseer: null,
+              }
+            : null,
+        ),
+    }),
+    Layer.mock(Chief.ChiefService)({
+      current: Effect.succeed({ environmentId: EnvironmentId.make("desk"), threadId: CHIEF, on }),
+    }),
+    Layer.mock(Chief.ChiefDirectory)({
+      here: Effect.succeed({
+        thread: { id: CHIEF, providerInstanceId: "claudeAgent" } as OrchestrationV2ThreadShell,
+        profile: {
+          on,
+          createdAt: "2026-12-28T09:00:00.000Z",
+          maySettings: true,
+          notify: "questions",
+        },
+      }),
+      find: Effect.succeed(on ? { place: "here" } : null),
+    }),
+    Layer.mock(Chief.ChiefCards)({ open: Effect.succeed([]) }),
+    ChiefRecords.layer.pipe(
+      Layer.provide(
+        Layer.merge(
+          CoordinatorStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          NodeCrypto.layer,
+        ),
+      ),
+      Layer.orDie,
+    ),
+  );
+
+it.effect("Chief gets its role text and coordinators get the Chief form when there is one", () =>
+  Effect.gen(function* () {
+    const read = (on: boolean, threadId: ThreadId) =>
+      installed(withChief(on), TurnContextModule.forProvider(threadId));
+
+    const chief = yield* read(true, CHIEF);
+    assert.deepEqual(
+      chief.map(({ key }) => key),
+      ["rucode_chief", "rucode_chief_state"],
+    );
+    assert.match(chief[0]!.text, /^You are Chief\b/);
+    assert.deepEqual(yield* read(false, CHIEF), []);
+
+    const [under] = yield* read(true, COORDINATOR);
+    assert.include(under!.text, "raise the call to Chief");
+    const [alone] = yield* read(false, COORDINATOR);
+    assert.include(alone!.text, "raise a call card");
+    assert.notInclude(alone!.text, "Chief");
+  }),
 );

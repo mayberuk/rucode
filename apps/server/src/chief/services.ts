@@ -33,6 +33,7 @@ import type {
   ChiefWorkRef,
   CoordinatorThreadBudget,
   EnvironmentId,
+  OrchestrationV2ThreadShell,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -109,6 +110,11 @@ export class WorkState extends Context.Service<
 export class ChiefDirectory extends Context.Service<
   ChiefDirectory,
   {
+    /** This server's Chief, on or off. A null profile means the chat was named but never set up. */
+    readonly here: Result<{
+      readonly thread: OrchestrationV2ThreadShell;
+      readonly profile: ChiefProfile | null;
+    } | null>;
     readonly find: Result<
       | { readonly place: "here" }
       | { readonly place: "linked"; readonly environmentId: EnvironmentId }

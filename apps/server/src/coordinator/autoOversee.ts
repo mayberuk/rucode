@@ -12,16 +12,22 @@ import {
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import type { Resolution } from "./CoordinatorDirectory.ts";
 
+/**
+ * The `dp initiative` verbs are the ones a driver runs; the rest only read or are a coordinator's.
+ * The second group is the rest of that shell command, where a help flag can sit.
+ */
 const DISPATCH_COMMAND =
-  /(?:^|[\s;&|(`/])(?:dp\s+(?:wave\s+(?:run|gate)|initiative)\b|\/dispatch:(?:(plan)|initiative|execute)\b)/;
+  /(?:^|[\s;&|(`/])(?:dp\s+(?:wave\s+(?:run|gate)|initiative\s+(?:init|from-spec|resume|reopen|append|probe|sweep|close))|\/dispatch:(?:(plan)|initiative|execute))(?![\w-])([^;&|)\n]*)/g;
+const HELP_FLAG = /(?:^|\s)(?:--help|-h)(?![\w-])/;
 
 /** Whether a command or message starts a dispatch run (driver) or a dispatch plan (planner). */
 export function dispatchCommandReason(
   text: string,
 ): Extract<OverseenReason, "dispatch-driver" | "dispatch-planner"> | null {
-  const match = DISPATCH_COMMAND.exec(text);
-  if (match === null) return null;
-  return match[1] === undefined ? "dispatch-driver" : "dispatch-planner";
+  for (const [, plan, rest = ""] of text.matchAll(DISPATCH_COMMAND)) {
+    if (!HELP_FLAG.test(rest)) return plan === undefined ? "dispatch-driver" : "dispatch-planner";
+  }
+  return null;
 }
 
 export interface OverseeCandidate {
@@ -99,19 +105,20 @@ export function lineageReason(
 }
 
 /**
- * The link an automatic trigger adds, or null when the thread already has one, released or not, or
- * when the coordinator its scope names is unreachable: a later event on the thread tries again.
+ * The link an automatic trigger adds, or null for Chief, when the thread already has one, released
+ * or not, or when the coordinator its scope names is unreachable: a later event on the thread tries again.
  */
 export function autoLink(
   threadId: ThreadId,
   reason: OverseenReason,
-  state: OverseeState,
+  state: OverseeState & { readonly chiefThreadId: ThreadId | null },
   now: IsoDateTime,
   resolution: Resolution,
 ): OverseenLink | RemoteOversight | null {
   const coordinator = state.coordinatorThreadId;
   if (
     threadId === coordinator ||
+    threadId === state.chiefThreadId ||
     state.linkOf(threadId) !== undefined ||
     resolution.kind === "unreachable" ||
     (resolution.kind === "none" && reason !== "launched-by-coordinator")

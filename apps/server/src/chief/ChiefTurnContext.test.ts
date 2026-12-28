@@ -1,0 +1,232 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { expect, it } from "@effect/vitest";
+import {
+  ChiefError,
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+  type ChiefCard,
+  type ChiefComingUp,
+  type ChiefMemory,
+  type OrchestrationV2ThreadShell,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import {
+  COORDINATOR_CONTEXT_MAX_BYTES,
+  byteLength,
+} from "@t3tools/provider-core/server/runtimeInstructions";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ChiefCards from "./ChiefCards.ts";
+import * as ChiefRecords from "./ChiefRecords.ts";
+import * as ChiefService from "./ChiefService.ts";
+import * as ChiefTurnContext from "./ChiefTurnContext.ts";
+import * as Services from "./services.ts";
+
+const chiefThread = ThreadId.make("thread:chief");
+const at = "2026-12-28T09:00:00.000Z";
+const now = Date.parse(at);
+const card = (id: string, short: string, status: ChiefCard["status"] = "open") => ({
+  id,
+  short,
+  status,
+});
+const reminder = (title: string, due: string): ChiefComingUp => ({
+  id: title,
+  at: due,
+  title,
+  kind: "reminder",
+  cardId: null,
+  workspaceId: null,
+});
+const memory = (text: string, workspaceId: string | null = null): ChiefMemory => ({
+  id: text,
+  text,
+  at,
+  workspaceId,
+  always: false,
+});
+
+it("lists open cards, reminders already due, memories and the look-ups left", () => {
+  const text = ChiefTurnContext.chiefStateText({
+    cards: [card("card-1", "Ship today?"), card("card-2", "Old question", "answered")],
+    comingUp: [
+      reminder("Check the alerts", at),
+      reminder("Plan the week", "2026-12-28T09:00:00.001Z"),
+      { ...reminder("Sign in again", at), kind: "sign-in" },
+    ],
+    memories: [memory("Keep it short"), memory("Use the staging account", "workspace-a")],
+    now,
+  });
+  expect(text).toMatch(/look-ups left this turn: 5\b/i);
+  expect(text).toContain("card-1: Ship today?");
+  expect(text).toContain("Check the alerts");
+  expect(text).toContain("Keep it short");
+  expect(text).toMatch(/workspace-a.*Use the staging account/);
+  for (const absent of ["Old question", "Plan the week", "Sign in again"])
+    expect(text).not.toContain(absent);
+});
+
+it("names no empty list", () => {
+  const text = ChiefTurnContext.chiefStateText({ cards: [], comingUp: [], memories: [], now });
+  expect(text.split("\n")).toHaveLength(1);
+});
+
+it("stays within the coordinator's size, showing some of every list and counting the rest", () => {
+  const text = ChiefTurnContext.chiefStateText({
+    cards: Array.from({ length: 100 }, (_, index) => card(`card-${index}`, "é".repeat(60))),
+    comingUp: Array.from({ length: 100 }, (_, index) =>
+      reminder(`due ${index} ${"ü".repeat(80)}`, at),
+    ),
+    memories: Array.from({ length: 200 }, (_, index) => memory(`fact ${index} ${"ö".repeat(480)}`)),
+    now,
+  });
+  expect(byteLength(text)).toBeLessThanOrEqual(COORDINATOR_CONTEXT_MAX_BYTES);
+  for (const [shownLine, total] of [
+    [/^- card-\d+:/gm, 100],
+    [/^- due \d+ /gm, 100],
+    [/^- fact \d+ /gm, 200],
+  ] as const) {
+    const shown = text.match(shownLine)?.length ?? 0;
+    expect(shown).toBeGreaterThan(0);
+    expect(text).toContain(`- ${total - shown} more in`);
+  }
+});
+
+const services = (
+  options: {
+    readonly on?: boolean;
+    readonly maySettings?: boolean;
+    readonly driver?: string;
+    readonly find?: Services.ChiefDirectory["Service"]["find"];
+    readonly open?: Services.ChiefCards["Service"]["open"];
+  } = {},
+) => {
+  const instance = ProviderInstanceId.make("work-account");
+  const on = options.on ?? true;
+  return Layer.mergeAll(
+    Layer.succeed(Services.ChiefService, {
+      ...ChiefService.unavailable,
+      current: Effect.succeed({
+        environmentId: EnvironmentId.make("desk"),
+        threadId: chiefThread,
+        on,
+      }),
+    }),
+    Layer.succeed(Services.ChiefDirectory, {
+      here: Effect.succeed({
+        thread: { id: chiefThread, providerInstanceId: instance } as OrchestrationV2ThreadShell,
+        profile: {
+          on,
+          createdAt: at,
+          maySettings: options.maySettings ?? true,
+          notify: "questions" as const,
+        },
+      }),
+      find: options.find ?? Effect.succeed(null),
+    }),
+    Layer.succeed(Services.ChiefCards, {
+      ...ChiefCards.unavailable,
+      open: options.open ?? Effect.succeed([]),
+    }),
+    ChiefRecords.layer.pipe(
+      Layer.provide(
+        Layer.merge(
+          CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+    Layer.effect(
+      ProviderRegistry.ProviderRegistry,
+      Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
+        ...registry,
+        getProviders: Effect.succeed([
+          {
+            instanceId: instance,
+            driver: ProviderDriverKind.make(options.driver ?? "claudeAgent"),
+          } as ServerProvider,
+        ]),
+      })),
+    ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+  );
+};
+const context = ChiefTurnContext.make.pipe(Effect.map((made) => made!));
+const unreadable = new ChiefError({ reason: "unreadable", detail: "No answer" });
+
+it.effect("offers Chief its role and state on every turn, so compaction gets them sent again", () =>
+  Effect.gen(function* () {
+    const { entriesFor } = yield* context;
+    yield* (yield* Services.ChiefRecords).memories.put({
+      text: "Keep it short",
+      workspaceId: null,
+    });
+    for (let turn = 0; turn < 2; turn++) {
+      const entries = (yield* entriesFor(chiefThread))!;
+      expect(entries.map(({ key }) => key)).toEqual(["rucode_chief", "rucode_chief_state"]);
+      expect(entries[0]!.text).toMatch(/^You are Chief\b/);
+      expect(entries[1]!.text).toContain("Keep it short");
+    }
+    expect(yield* entriesFor(ThreadId.make("thread:other"))).toBeNull();
+  }).pipe(Effect.provide(services())),
+);
+
+it.effect("gives a Chief that is off nothing", () =>
+  Effect.gen(function* () {
+    expect(yield* (yield* context).entriesFor(chiefThread)).toBeNull();
+  }).pipe(Effect.provide(services({ on: false }))),
+);
+
+it.effect.each([
+  ["claudeAgent", "RuCode enforces the limit on every tool."],
+  ["codex", "RuCode enforces the limit only on its own tools."],
+] as const)("tells a Chief on %s how far its limit is enforced", ([driver, line]) =>
+  Effect.gen(function* () {
+    const [role] = (yield* (yield* context).entriesFor(chiefThread))!;
+    expect(role!.text).toContain(line);
+    expect(role!.text).toContain("Do not change settings or connections.");
+  }).pipe(Effect.provide(services({ driver, maySettings: false }))),
+);
+
+it.effect("still sends the role when cards cannot be read", () =>
+  Effect.gen(function* () {
+    const entries = yield* (yield* context).entriesFor(chiefThread);
+    expect(entries?.map(({ key }) => key)).toEqual(["rucode_chief"]);
+  }).pipe(Effect.provide(services({ open: Effect.fail(unreadable) }))),
+);
+
+it.effect.each([
+  ["one here", Effect.succeed({ place: "here" as const }), true],
+  [
+    "one on a linked server",
+    Effect.succeed({ place: "linked" as const, environmentId: EnvironmentId.make("vps") }),
+    true,
+  ],
+  ["none", Effect.succeed(null), false],
+  ["a failed look-up", Effect.fail(unreadable), false],
+] as const)("tells whether a Chief is on: %s", ([_, find, expected]) =>
+  Effect.gen(function* () {
+    expect(yield* (yield* context).hasChief).toBe(expected);
+  }).pipe(Effect.provide(services({ find }))),
+);
+
+it.effect("does not hold a coordinator's turn for a linked server that never answers", () =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild((yield* context).hasChief, { startImmediately: true });
+    yield* TestClock.adjust("1 second");
+    expect(yield* Fiber.join(asked)).toBe(false);
+  }).pipe(Effect.provide(services({ find: Effect.never }))),
+);
+
+it.effect("is absent on a server without Chief's services", () =>
+  Effect.gen(function* () {
+    expect(yield* ChiefTurnContext.make).toBeNull();
+  }),
+);

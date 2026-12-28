@@ -37,7 +37,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
@@ -328,6 +331,12 @@ export class CoordinatorStore extends Context.Service<
       kind: CoordinatorRecordKind,
       id: string,
     ) => Effect.Effect<void, CoordinatorStoreError>;
+    /** The kind of each record written or removed, sent before an enclosing transaction commits. */
+    readonly subscribeRecordChanges: Effect.Effect<
+      Stream.Stream<CoordinatorRecordKind>,
+      never,
+      Scope.Scope
+    >;
     /** Newest `createdAt` first. */
     readonly listRecords: <Kind extends CoordinatorRecordKind>(
       input: ListRecordsInput<Kind>,
@@ -408,6 +417,7 @@ function sqlOrDecodeError(operation: string) {
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const recordChanges = yield* PubSub.unbounded<CoordinatorRecordKind>();
 
   const findKv = SqlSchema.findOneOption({
     Request: Schema.String,
@@ -770,6 +780,9 @@ const make = Effect.gen(function* () {
       Effect.mapError(sqlOrDecodeError("listCoordinatorPhaseDurations")),
     ),
 
+    subscribeRecordChanges: PubSub.subscribe(recordChanges).pipe(
+      Effect.map(Stream.fromSubscription),
+    ),
     putRecord: Effect.fn("CoordinatorStore.putRecord")(function* (record) {
       const encodeBody = Schema.encodeEffect(Schema.fromJsonString(recordBodySchemas[record.kind]));
       const bodyJson = yield* encodeBody(record.body).pipe(
@@ -789,6 +802,7 @@ const make = Effect.gen(function* () {
           created_at = excluded.created_at, updated_at = excluded.updated_at,
           body_json = excluded.body_json
       `.pipe(Effect.mapError(sqlOnly(`putCoordinatorRecord:${record.kind}`)));
+      yield* PubSub.publish(recordChanges, record.kind);
     }),
     getRecord: Effect.fn("CoordinatorStore.getRecord")(function* (kind, id) {
       const row = yield* recordRow({ kind, id }).pipe(
@@ -803,6 +817,7 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM coordinator_records WHERE kind = ${kind} AND id = ${id}`.pipe(
         Effect.mapError(sqlOnly(`removeCoordinatorRecord:${kind}`)),
       );
+      yield* PubSub.publish(recordChanges, kind);
     }),
     listRecords: Effect.fn("CoordinatorStore.listRecords")(function* (input) {
       const rows = yield* recordRows({

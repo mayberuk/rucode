@@ -45,6 +45,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { TEST_RATES, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1500,6 +1501,27 @@ describe("automatic oversight", () => {
       assert.strictEqual((yield* registry.record(driver)).link.reason, "dispatch-driver");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("Chief is never overseen, whatever it runs", () => {
+    const chief = ThreadId.make("thread:chief");
+    return Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* write(
+        threadCreated(chief),
+        commandItem(chief, "dp wave run --part coord-core"),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      assert.isFalse((yield* registry.records).some((record) => record.threadId === chief));
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(Layer.provide(ServerSettings.layerTest({ chiefThreadId: chief }))),
+      ),
+    );
+  });
 
   it.effect("a released thread is not overseen again automatically, only by the person", () =>
     Effect.gen(function* () {

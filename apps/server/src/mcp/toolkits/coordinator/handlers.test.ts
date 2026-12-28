@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { ChiefDirectory } from "../../../chief/services.ts";
 import { requireRole } from "./callerRole.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -1163,6 +1164,33 @@ it.effect.each([
     }),
   );
 });
+it.effect.each([
+  ["on", true, { chief: { createdAt: dueAt } }],
+  ["off", false, {}],
+] as const)(
+  "tells a linked server about a Chief here only while it is on: %s",
+  ([_, on, extra]) => {
+    const entry = {
+      environmentId: linkedScope.environmentId,
+      environmentLabel: "Work server",
+      threadId: null,
+      profile: null,
+    };
+    const { service, withoutCoordinator } = makeHarness({ directory: () => Effect.succeed(entry) });
+    const directory = Layer.mock(ChiefDirectory)({
+      here: Effect.succeed({
+        thread: McpToolAccessTestkit.liveThreadShell(otherThread),
+        profile: { on, createdAt: dueAt, maySettings: true, notify: "never" },
+      }),
+    });
+    return Effect.gen(function* () {
+      const result = yield* call("coordinator_directory", {}, linkedScope);
+      expect(result.structuredContent).toStrictEqual({ ...entry, ...extra });
+    }).pipe(
+      Effect.provide(withoutCoordinator.pipe(Layer.provide(Layer.merge(service, directory)))),
+    );
+  },
+);
 it.effect.each(Object.entries(callers))("hides and refuses directory reads by %s", ([_, scope]) =>
   withHarness({}, ({ calls }) =>
     Effect.gen(function* () {

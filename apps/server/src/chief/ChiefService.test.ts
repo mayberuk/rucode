@@ -1,0 +1,325 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type ChiefSnapshot,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+
+import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ChiefCards from "./ChiefCards.ts";
+import * as ChiefDirectory from "./ChiefDirectory.ts";
+import * as ChiefRecords from "./ChiefRecords.ts";
+import * as ChiefService from "./ChiefService.ts";
+import * as Services from "./services.ts";
+
+const desk = EnvironmentId.make("desk");
+const scratch = ProjectId.make("project:scratch");
+const repository = ProjectId.make("project:repository");
+const named = ThreadId.make("thread:named");
+const input = { providerInstanceId: ProviderInstanceId.make("claudeAgent"), model: "model-a" };
+const freshProfile = {
+  on: true,
+  createdAt: "1970-01-01T00:00:00.000Z",
+  maySettings: true,
+  notify: "questions-and-ready",
+};
+
+const chat = (id: ThreadId, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+  ({
+    id,
+    projectId: repository,
+    worktreePath: "/work/repository",
+    archivedAt: null,
+    deletedAt: null,
+    ...overrides,
+  }) as OrchestrationV2ThreadShell;
+
+const fixture = (
+  options: {
+    readonly chiefThreadId?: ThreadId;
+    readonly chats?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly linked?: ReadonlyArray<{ environmentId: EnvironmentId; createdAt: string }>;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const chats = new Map(options.chats?.map((entry) => [entry.id, entry]));
+    const commands: OrchestrationV2ServerCommand[] = [];
+    const sent: ThreadManagement.ThreadManagementSendInput[] = [];
+    const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const live = ChiefService.layer.pipe(
+      Layer.provideMerge(ChiefDirectory.layer),
+      Layer.provideMerge(ChiefRecords.layer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(Services.ChiefCards, ChiefCards.unavailable),
+          Layer.succeed(CoordinatorDirectory, {
+            peers: Effect.succeed([]),
+            chiefs: Effect.succeed(options.linked ?? []),
+            resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
+          }),
+          Layer.succeed(ServerEnvironment, {
+            getEnvironmentId: Effect.succeed(desk),
+            getDescriptor: Effect.never,
+          }),
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real folders need Git and a home directory; Chief only asks which project is the scratch one.
+          Layer.mock(ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            ensureScratchProject: Effect.succeed({ projectId: scratch }),
+            isScratchProject: (id) => Effect.succeed(id === scratch),
+          }),
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server; the commands Chief sends them are under test.
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            dispatch: (command) =>
+              Effect.gen(function* () {
+                commands.push(command);
+                if (command.type !== "thread.create") return yield* Effect.die(command.type);
+                // Lets a second caller run while the chat is being created.
+                yield* Effect.yieldNow;
+                const { threadId, projectId, worktreePath } = command;
+                chats.set(threadId, chat(threadId, { projectId, worktreePath }));
+                return {} as never;
+              }),
+            getThreadShell: (id) => Effect.sync(() => chats.get(id) ?? null),
+            sendToThread: (message) =>
+              Effect.sync(() => {
+                sent.push(message);
+                return {} as never;
+              }),
+            streamReactorEvents: () => Stream.fromQueue(events),
+          }),
+          ServerSettings.layerTest({ chiefThreadId: options.chiefThreadId ?? null }),
+          CoordinatorStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+          NodeCrypto.layer,
+        ),
+      ),
+    );
+    return { live, chats, commands, sent, events };
+  });
+
+const gone = {
+  archived: { archivedAt: DateTime.makeUnsafe(0) },
+  deleted: { deletedAt: DateTime.makeUnsafe(0) },
+  missing: null,
+};
+const goneKinds = ["archived", "deleted", "missing"] as const;
+
+it.effect("creates one chat in Chief's own folder, however often it is asked", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      expect(yield* chief.current).toBeNull();
+      const [first, second] = yield* Effect.all([chief.create(input), chief.create(input)], {
+        concurrency: 2,
+      });
+      const later = yield* chief.create({ ...input, model: "model-b" });
+
+      expect(first.profile).toEqual(freshProfile);
+      expect(second).toEqual(first);
+      expect(later).toEqual(first);
+      expect(f.commands).toHaveLength(1);
+      expect(f.commands[0]).toMatchObject({
+        type: "thread.create",
+        threadId: first.threadId,
+        projectId: scratch,
+        modelSelection: { instanceId: "claudeAgent", model: "model-a" },
+      });
+      const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+      expect(settings.chiefThreadId).toBe(first.threadId);
+      expect(yield* chief.current).toEqual({
+        environmentId: desk,
+        threadId: first.threadId,
+        on: true,
+      });
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("adopts a chat already named as Chief at start, without touching its messages", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chiefThreadId: named, chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect(Option.getOrNull(yield* store.getSetting("chiefProfile"))).toEqual(freshProfile);
+      const chief = yield* Services.ChiefService;
+      expect(yield* chief.create(input)).toEqual({ threadId: named, profile: freshProfile });
+      expect(yield* chief.current).toMatchObject({ threadId: named, on: true });
+      expect(f.commands).toEqual([]);
+      expect(f.sent).toEqual([]);
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("does not give a newly named chat the last Chief's profile", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      yield* chief.create(input);
+      yield* chief.update({ on: false, maySettings: false, notify: "never" });
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({ chiefThreadId: named });
+      expect(yield* chief.current).toMatchObject({ threadId: named, on: true });
+      expect((yield* chief.create(input)).profile).toEqual(freshProfile);
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("queues what it tells Chief, under the same id when the same thing is told again", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const { threadId } = yield* chief.create(input);
+      yield* chief.tell("You asked to ship. The person said yes.", "answer:1");
+      yield* chief.tell("You asked to ship. The person said yes.", "answer:1");
+      yield* chief.tell("Check the alerts.", "reminder:1");
+      expect(f.sent.map(({ mode }) => mode)).toEqual(["queue", "queue", "queue"]);
+      expect(f.sent[0]).toMatchObject({
+        threadId,
+        projectId: scratch,
+        text: "You asked to ship. The person said yes.",
+      });
+      const [first, again, other] = f.sent;
+      expect([again!.messageId, again!.commandId]).toEqual([first!.messageId, first!.commandId]);
+      expect(other!.messageId).not.toBe(first!.messageId);
+      expect(other!.commandId).not.toBe(first!.commandId);
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("sends no wake while Chief is off, and deletes nothing", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const records = yield* Services.ChiefRecords;
+      const directory = yield* Services.ChiefDirectory;
+      const { threadId } = yield* chief.create(input);
+      const memory = yield* records.memories.put({ text: "Keep it short", workspaceId: null });
+
+      expect(yield* chief.update({ on: false })).toEqual({ ...freshProfile, on: false });
+      expect(yield* chief.current).toMatchObject({ threadId, on: false });
+      expect(yield* Effect.flip(chief.tell("Wake up", "wake:1"))).toMatchObject({ reason: "off" });
+      expect(yield* directory.find).toBeNull();
+      expect(f.sent).toEqual([]);
+
+      expect(yield* chief.create(input)).toMatchObject({ threadId, profile: { on: false } });
+      yield* chief.update({ on: true });
+      yield* chief.tell("Wake up", "wake:1");
+      expect(f.sent).toHaveLength(1);
+      expect(yield* records.memories.list).toEqual([memory]);
+      expect(f.commands).toHaveLength(1);
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect.each(goneKinds)(
+  "reports no Chief once its chat is %s, and can set up a new one",
+  (kind) =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      yield* Effect.gen(function* () {
+        const chief = yield* Services.ChiefService;
+        const { threadId } = yield* chief.create(input);
+        yield* chief.update({ on: false });
+        const change = gone[kind];
+        if (change === null) f.chats.delete(threadId);
+        else f.chats.set(threadId, chat(threadId, change));
+
+        expect(yield* chief.current).toBeNull();
+        expect(yield* chief.folder).toBeNull();
+        expect(yield* Stream.runHead(chief.snapshot)).toMatchObject(
+          Option.some({ chiefThreadId: null, profile: null }),
+        );
+        for (const refused of [
+          chief.tell("Hello", "hello"),
+          chief.update({ on: true }).pipe(Effect.asVoid),
+        ])
+          expect(yield* Effect.flip(refused)).toMatchObject({ reason: "not-set-up" });
+        const next = yield* chief.create(input);
+        expect(next.threadId).not.toBe(threadId);
+        expect(next.profile).toEqual(freshProfile);
+      }).pipe(Effect.provide(f.live));
+    }),
+);
+
+it.effect("keeps the snapshot up to date with records, the profile and the chat", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const records = yield* Services.ChiefRecords;
+      const seen = yield* Queue.unbounded<ChiefSnapshot>();
+      yield* chief.snapshot.pipe(
+        Stream.runForEach((snapshot) => Queue.offer(seen, snapshot)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const until = (matches: (snapshot: ChiefSnapshot) => boolean) =>
+        Stream.fromQueue(seen).pipe(Stream.filter(matches), Stream.runHead);
+
+      expect(yield* Queue.take(seen)).toMatchObject({ chiefThreadId: null, profile: null });
+      const { threadId } = yield* chief.create(input);
+      yield* until((snapshot) => snapshot.chiefThreadId === threadId);
+      const memory = yield* records.memories.put({ text: "Keep it short", workspaceId: null });
+      const remembered = yield* until(({ memories }) => memories.length > 0);
+      expect(Option.getOrThrow(remembered).memories).toEqual([memory]);
+      yield* chief.update({ on: false });
+      const off = yield* until(({ profile }) => profile?.on === false);
+      expect(Option.getOrThrow(off).memories).toEqual([memory]);
+      f.chats.set(threadId, chat(threadId, gone.archived));
+      yield* Queue.offer(f.events, { type: "thread.archived" } as OrchestrationV2DomainEvent);
+      const archived = yield* until((snapshot) => snapshot.chiefThreadId === null);
+      expect(Option.getOrThrow(archived)).toMatchObject({ profile: null, memories: [] });
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("names a folder only when it is Chief's own", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chiefThreadId: named, chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      expect(yield* chief.folder).toBeNull();
+      f.chats.set(named, chat(named, { projectId: scratch, worktreePath: "/scratch/chief" }));
+      expect(yield* chief.folder).toBe("/scratch/chief");
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("finds the Chief here first, else the oldest one on a linked server", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({
+      linked: [
+        { environmentId: EnvironmentId.make("younger"), createdAt: "2026-12-02T00:00:00.000Z" },
+        { environmentId: EnvironmentId.make("oldest"), createdAt: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const directory = yield* Services.ChiefDirectory;
+      expect(yield* directory.find).toEqual({ place: "linked", environmentId: "oldest" });
+      yield* chief.create(input);
+      expect(yield* directory.find).toEqual({ place: "here" });
+      yield* chief.update({ on: false });
+      expect(yield* directory.find).toEqual({ place: "linked", environmentId: "oldest" });
+    }).pipe(Effect.provide(f.live));
+  }),
+);

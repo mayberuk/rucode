@@ -51,6 +51,7 @@ import { normalizeThreadPullRequestKey } from "../sourceControl/threadPullReques
 import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
@@ -494,6 +495,7 @@ const make = Effect.gen(function* () {
   const directory = yield* Effect.serviceOption(CoordinatorDirectory);
   const projects = yield* Effect.serviceOption(ProjectService);
   const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
   const pullRequestService = yield* Effect.serviceOption(PullRequestService);
   const ingestContext = yield* Effect.context<
     EventSink.EventSinkV2 | ProjectionStore.ProjectionStoreV2 | CoordinatorStore.CoordinatorStore
@@ -750,6 +752,9 @@ const make = Effect.gen(function* () {
         threadId === coordinatorThreadId
       )
         return;
+      const chiefThreadId = Option.isNone(settings)
+        ? null
+        : (yield* settings.value.getSettings.pipe(Effect.mapError(unreadable))).chiefThreadId;
       const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
       if (thread === null) return;
       const project = Option.isSome(projects)
@@ -784,7 +789,12 @@ const make = Effect.gen(function* () {
             const link = autoLink(
               threadId,
               reason,
-              { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
+              {
+                coordinatorThreadId,
+                coordinatorSince,
+                chiefThreadId,
+                linkOf: (id) => links.get(id),
+              },
               now,
               resolution,
             );

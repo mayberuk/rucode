@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import * as ChiefTurnContext from "../../../chief/ChiefTurnContext.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 
 type ContextEntries = ReadonlyArray<{ readonly key: string; readonly text: string }>;
@@ -45,10 +46,17 @@ export const forProvider = Effect.fn("CoordinatorTurnContext.forProvider")(funct
 });
 
 const providerFor =
-  (service: CoordinatorService.CoordinatorService["Service"]): TurnContextHolder["provider"] =>
+  (
+    service: CoordinatorService.CoordinatorService["Service"],
+    chief: Effect.Success<typeof ChiefTurnContext.make>,
+  ): TurnContextHolder["provider"] =>
   (threadId) =>
     Effect.gen(function* () {
-      const turnContext = yield* service.turnContextFor(threadId);
+      const chiefEntries = chief === null ? null : yield* chief.entriesFor(threadId);
+      if (chiefEntries !== null) return chiefEntries;
+      const hasChief =
+        chief !== null && (yield* service.isCoordinatorThread(threadId)) && (yield* chief.hasChief);
+      const turnContext = yield* service.turnContextFor(threadId, { hasChief });
       if (turnContext === null) return [];
       if (turnContext.overseer === null) {
         return [
@@ -76,10 +84,11 @@ export const layerInstall = Layer.effectDiscard(
   Effect.gen(function* () {
     const service = yield* Effect.serviceOption(CoordinatorService.CoordinatorService);
     if (Option.isNone(service)) return;
+    const chief = yield* ChiefTurnContext.make;
     const holder = yield* CoordinatorTurnContext;
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        holder.provider = providerFor(service.value);
+        holder.provider = providerFor(service.value, chief);
       }),
       () =>
         Effect.sync(() => {
