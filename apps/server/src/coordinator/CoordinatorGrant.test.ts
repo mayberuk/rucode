@@ -14,6 +14,7 @@ import {
   ThreadId,
   type DispatchRunView,
   type GrantRequest,
+  type IsoDateTime,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OverseenReason,
@@ -246,13 +247,15 @@ describe("CoordinatorGrant seed", () => {
           limits: byAction("merge").limits,
         },
         {
-          words: "make it such that they are merged in without me… same thing for publishing",
-          saidOn: "2026-12-11",
-          limits: {
-            repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"],
-          },
+          words:
+            "Yes to: may the coordinators merge finished, reviewed work in all your own GitHub repositories?",
+          saidOn: "2026-12-28",
+          limits: { repositories: ["github.com/mayberuk/*"] },
         },
       );
+      assert.deepStrictEqual(byAction("publish").limits, {
+        repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"],
+      });
       assert.strictEqual(byAction("publish").saidOn, "2026-12-11");
       assert.deepStrictEqual(byAction("restart-rucode").limits, {
         requireIdle: "no-pending-wait-or-subagent",
@@ -313,6 +316,80 @@ describe("CoordinatorGrant seed", () => {
       assert.strictEqual(after.length, 15);
       assert.strictEqual(after.filter((entry) => entry.retiredAt === null).length, 1);
       assert.strictEqual(after.find((entry) => entry.id === before[0]!.id)?.words, "edited words");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("CoordinatorGrant merge scope stored before it covered every own repository", () => {
+  const mergeId = GrantEntryId.make("grant_seed-01-merge");
+  const firstEntry = {
+    id: mergeId,
+    section: "without-asking",
+    action: "merge",
+    label: "Merge dispatch and RuCode pull requests",
+    words: "make it such that they are merged in without me… same thing for publishing",
+    saidOn: "2026-12-11",
+    limits: { repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"] },
+    enabled: true,
+  } as const;
+  const storeFirstEntry = Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    const seededAt = "2026-12-12T09:00:00.000Z" as IsoDateTime;
+    yield* store.putRecord({
+      kind: "grant-entry",
+      id: mergeId,
+      status: "active",
+      threadId: null,
+      createdAt: seededAt,
+      updatedAt: seededAt,
+      body: { ...firstEntry, updatedAt: seededAt, retiredAt: null, usedToday: 0 },
+    });
+  });
+  const restarted = Layer.build(Layer.fresh(grantLayer)).pipe(
+    Effect.map((context) => Context.get(context, CoordinatorGrant)),
+  );
+  const mergeEntry = (grant: CoordinatorGrant["Service"]) =>
+    grant.entries.pipe(Effect.map((all) => all.find((entry) => entry.id === mergeId)!));
+
+  it.effect("widens an unedited entry once and leaves the rest of the grant alone", () =>
+    Effect.gen(function* () {
+      const before = yield* (yield* setup).entries;
+      yield* storeFirstEntry;
+
+      const grant = yield* restarted;
+      assert.isTrue(
+        (yield* grant.check(person, merge("github.com/mayberuk/airspace"), false)).allowed,
+      );
+      assert.deepStrictEqual((yield* mergeEntry(grant)).limits, {
+        repositories: ["github.com/mayberuk/*"],
+      });
+      const others = (all: ReadonlyArray<{ readonly id: string }>) =>
+        all.filter((entry) => entry.id !== mergeId);
+      assert.deepStrictEqual(others(yield* grant.entries), others(before));
+
+      yield* grant.upsert(person, firstEntry);
+      assert.deepStrictEqual((yield* mergeEntry(yield* restarted)).limits, firstEntry.limits);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps an entry the person edited, switched off or retired", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      for (const edit of [
+        { ...firstEntry, label: "My merges" },
+        { ...firstEntry, enabled: false },
+        { ...firstEntry, limits: { repositories: ["github.com/mayberuk/rucode"] } },
+      ]) {
+        yield* storeFirstEntry;
+        const saved = yield* grant.upsert(person, edit);
+        assert.deepStrictEqual(yield* mergeEntry(yield* restarted), saved);
+      }
+
+      yield* storeFirstEntry;
+      yield* grant.retire(person, mergeId);
+      const retired = yield* mergeEntry(yield* restarted);
+      assert.isNotNull(retired.retiredAt);
+      assert.deepStrictEqual(retired.limits, firstEntry.limits);
     }).pipe(Effect.provide(testLayer)),
   );
 });
@@ -464,8 +541,41 @@ describe("CoordinatorGrant verdicts", () => {
         reason: "outside-grant",
         entryId: null,
         needsCallCard: true,
-        repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"],
+        repositories: ["github.com/mayberuk/*"],
       });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("allows merging any github.com/mayberuk repository and no look-alike", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const allowed = (repository: string) =>
+        grant
+          .check(person, merge(repository), false)
+          .pipe(Effect.map((verdict) => verdict.allowed));
+      for (const repository of [
+        "github.com/mayberuk/airspace",
+        "mayberuk/airspace",
+        "https://github.com/mayberuk/airspace.git",
+      ]) {
+        assert.isTrue(yield* allowed(repository), repository);
+      }
+      for (const repository of [
+        "github.com/mayberuk-x/repo",
+        "mayberuk-x/repo",
+        "github.com/x-mayberuk/repo",
+        "github.com/x/mayberuk",
+        "x/mayberuk",
+        "github.com/x/mayberuk/repo",
+        "github.com/mayberuk/repo/extra",
+        "github.com/mayberuk",
+        "gitlab.com/mayberuk/airspace",
+        "https://gitlab.com/mayberuk/airspace",
+        "github.com.evil.com/mayberuk/airspace",
+        "evil.com/github.com/mayberuk/airspace",
+      ]) {
+        assert.isFalse(yield* allowed(repository), repository);
+      }
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -824,7 +934,7 @@ describe("CoordinatorGrant edits", () => {
     label: "Merge docs",
     words: "merge the docs repo",
     saidOn: "2026-12-13",
-    limits: { repositories: ["github.com/mayberuk/docs"] },
+    limits: { repositories: ["github.com/someone-else/docs"] },
     enabled: true,
   } as const;
 
@@ -851,7 +961,7 @@ describe("CoordinatorGrant edits", () => {
   it.effect("lets the person add, disable and retire entries, and the verdicts follow", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      const docs = merge("github.com/mayberuk/docs");
+      const docs = merge("github.com/someone-else/docs");
       assert.strictEqual((yield* grant.check(person, docs, false)).allowed, false);
 
       const added = yield* grant.upsert(person, input);

@@ -36,7 +36,7 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import { candidateOf, isLaunchedAlone, lineageReason } from "./autoOversee.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
-import { GRANT_SEED } from "./grantSeed.ts";
+import { FIRST_MERGE_REPOSITORIES, GRANT_SEED, MERGE_SEED } from "./grantSeed.ts";
 
 export type GrantCaller =
   | { readonly kind: "person" }
@@ -162,9 +162,28 @@ const make = Effect.gen(function* () {
   const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
     new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
 
+  const widenUneditedMerge = Effect.gen(function* () {
+    const stored = yield* store.getRecord("grant-entry", MERGE_SEED.id);
+    if (Option.isNone(stored)) return;
+    const { body, createdAt } = stored.value;
+    const repositories = body.limits.repositories ?? [];
+    // Every edit, retirement and this update moves updatedAt, so none of them is overwritten later.
+    const unedited = body.updatedAt === createdAt;
+    const firstScope =
+      repositories.length === FIRST_MERGE_REPOSITORIES.length &&
+      FIRST_MERGE_REPOSITORIES.every((repository) => repositories.includes(repository));
+    if (!unedited || !firstScope) return;
+    const now = yield* nowIso;
+    yield* store.putRecord({
+      ...stored.value,
+      updatedAt: now,
+      body: { ...body, ...MERGE_SEED, updatedAt: now },
+    });
+  });
+
   const seed = Effect.gen(function* () {
     const existing = yield* store.listRecords({ kind: "grant-entry", limit: 1 });
-    if (existing.length > 0) return;
+    if (existing.length > 0) return yield* widenUneditedMerge;
     const now = yield* nowIso;
     for (const entry of GRANT_SEED) {
       yield* store.putRecord({
