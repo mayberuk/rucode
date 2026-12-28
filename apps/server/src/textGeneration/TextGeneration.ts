@@ -37,6 +37,8 @@ export type {
   NoteRepeatCheckGenerationResult,
   NoteWriteUpGenerationInput,
   NoteWriteUpGenerationResult,
+  PlanCheckGenerationInput,
+  PlanCheckGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
   ThreadRecapGenerationInput,
@@ -60,6 +62,7 @@ type TextGenerationOp =
   | "generateThreadRecap"
   | "generateNoteWriteUp"
   | "checkNoteRepeat"
+  | "checkPlan"
   | "generateHandoffSummary"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
@@ -286,6 +289,26 @@ export const make = Effect.gen(function* () {
               detail: `This model's provider cannot write up notes (provider '${modelSelection.instanceId}'). Choose another model.`,
             }),
           ),
+      );
+    }),
+    checkPlan: Effect.fn("TextGeneration.checkPlan")(function (input) {
+      return generate(
+        "checkPlan",
+        input.modelSelection,
+        null,
+        (service, modelSelection) =>
+          service.checkPlan?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "checkPlan",
+              detail: `Plan checks are not supported by this model's provider ('${modelSelection.instanceId}'). Choose another model.`,
+            }),
+          ),
+      ).pipe(
+        TextGenerationOperations.timeoutResponse({
+          operation: "checkPlan",
+          responseTimeout: TextGenerationOperations.PLAN_CHECK_TIMEOUT,
+        }),
       );
     }),
     generateHandoffSummary: Effect.fn("TextGeneration.generateHandoffSummary")(function (input) {

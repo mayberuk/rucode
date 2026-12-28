@@ -161,11 +161,10 @@ describe("arrangeWorkspace", () => {
         ...result.settled,
       ].toSorted(),
     ).toEqual(ids([...threads, coordinator]).toSorted());
-    // An approval always needs the person and ends a snooze: 3 unsettled sections x 2 activities
-    // x 3 overseers. A question asked before the snooze shows in 2 sections x 2 activities, and
-    // only on a thread no coordinator oversees.
-    expect(result.waiting).toHaveLength(18 + 4);
-    expect(result.waitingCount).toBe(18 + 4 + 1);
+    expect(result.waiting).toHaveLength(12 + 4);
+    // Six drivers ask for an approval, which also ends a snooze: plain, pinned and snoozed, each idle
+    // or working. Driver questions go to the coordinator, and settled threads stay put away.
+    expect(result.waitingCount).toBe(12 + 4 + 6 + 1);
   });
 
   it("orders waiting threads by their oldest question, with unknown times last by key", () => {
@@ -221,19 +220,25 @@ describe("arrangeWorkspace", () => {
       shell("done", { ...driver, settledOverride: "settled", settledAt: at("10:00") }),
     ];
 
-    it("folds the drivers it can answer and lifts out the one that needs the person", () => {
-      expect(places(arrange([coordinator, ...drivers], coordinator))).toEqual({
+    it("keeps troubled and asking drivers ahead of the most recent drivers", () => {
+      const failed = shell("failed", {
+        ...driver,
+        status: "failed",
+        latestUserMessageAt: at("07:00"),
+      });
+      const question = shell("mine", asked("11:00"));
+      expect(places(arrange([coordinator, ...drivers, failed, question], coordinator))).toEqual({
         ...empty,
         coordinator: "coordinator",
-        waiting: ["needs-person"],
-        drivers: ["newest", "answerable"],
+        waiting: ["mine"],
+        drivers: ["failed", "needs-person", "newest", "answerable"],
         snoozed: ["later"],
         settled: ["done"],
-        waitingCount: 1,
+        waitingCount: 2,
       });
     });
 
-    it("counts the coordinator's own ask as one row outside the waiting list", () => {
+    it("counts the coordinator's ask", () => {
       const asking = shell("coordinator", asked("07:00", "08:00"));
       const result = arrange([asking, shell("mine", asked("09:00"))], asking);
       expect(places(result)).toEqual({

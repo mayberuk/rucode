@@ -119,7 +119,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("lists Coordinators and machines under Connections and finds it by coordinator or machines", () => {
+  it("lists Chief and coordinators under Connections and finds it by chief, coordinator or machines", () => {
     const connections = settingsNavGroups(false, false).find(
       (group) => group.heading === "Connections",
     );
@@ -129,21 +129,24 @@ describe("searchSettings", () => {
       "/settings/access",
     ]);
     expect(mSource(SETTINGS_SECTION_LABELS["/settings/coordinators"])).toBe(
-      "Coordinators and machines",
+      "Chief and coordinators",
     );
     for (const [query, id] of [
+      ["chief", "chief"],
       ["coordinator", "coordinators"],
+      ["daily limit", "coordinators"],
       ["machines", "machines"],
       ["create a coordinator", "coordinator-create"],
       ["remove a coordinator", "coordinator-remove"],
       ["start fresh", "coordinator-start-fresh"],
-      ["coordinator rules", "coordinator-rules"],
-      ["coordinator permissions", "coordinator-permissions"],
       ["link logins", "machine-link"],
     ] as const) {
       expect(searchSettings(query)[0], query).toMatchObject({ id, to: "/settings/coordinators" });
     }
     expect(getSettingsSearchTargetScope("coordinators")?.scope).toBe("connections");
+    const ids = searchSettings("coordinator").map((item) => item.id);
+    expect(ids).not.toContain("coordinator-rules");
+    expect(ids).not.toContain("coordinator-permissions");
   });
 
   it("lists Accounts under Agents right after Providers and finds it without a scope", () => {

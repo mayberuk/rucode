@@ -102,6 +102,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.iter8SubscribeReview
   | typeof WS_METHODS.jarvisSubscribeToday
   | typeof WS_METHODS.coordinatorSubscribe
+  | typeof WS_METHODS.chiefSubscribe
+  | typeof WS_METHODS.plansSubscribe
   | typeof WS_METHODS.refereeSubscribe
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve;

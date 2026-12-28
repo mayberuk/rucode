@@ -1,4 +1,17 @@
 import {
+  ChiefCard,
+  ChiefCardAnswer,
+  ChiefReceiveAnswerParameters,
+  ChiefComingUp,
+  ChiefCreateInput,
+  ChiefDone,
+  ChiefFinished,
+  ChiefHandedOn,
+  ChiefMemory,
+  ChiefProfile,
+  ChiefPushSubscribeInput,
+  PlanCheckState,
+  ProjectId,
   CommandId,
   CoordinatorCall,
   CoordinatorProfile,
@@ -28,7 +41,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
@@ -103,6 +119,19 @@ const RecordKindSchema = Schema.Literals([
   "dead-letter",
   "remote-oversight",
   "remote-thread",
+  "chief-card",
+  "chief-delivery",
+  "question-reply",
+  "question-source",
+  "question-route",
+  "chief-done",
+  "chief-coming-up",
+  "chief-finished",
+  "chief-handed-on",
+  "chief-memory",
+  "chief-push",
+  "chief-push-pending",
+  "plan-check",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
@@ -121,6 +150,65 @@ const recordBodySchemas = {
   "dead-letter": DeadLetter,
   "remote-oversight": RemoteOversight,
   "remote-thread": RemoteThread,
+  "chief-card": ChiefCard.mapFields(
+    (fields) => ({
+      ...fields,
+      fingerprints: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+      settingChange: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            setting: Schema.String,
+            from: Schema.String,
+            to: Schema.String,
+            claimed: Schema.Boolean,
+            /** False from the claim until the change is recorded or Chief knows it was not made. */
+            settled: Schema.optionalKey(Schema.Boolean),
+          }),
+        ),
+      ),
+    }),
+    { unsafePreserveChecks: true },
+  ),
+  "question-reply": Schema.Struct({
+    ...ChiefReceiveAnswerParameters.fields,
+    checked: Schema.optionalKey(Schema.Boolean),
+    refusal: Schema.optionalKey(Schema.String),
+  }),
+  "question-source": Schema.Struct({
+    options: ChiefCard.fields.options,
+    irreversible: Schema.Boolean,
+  }),
+  "question-route": Schema.Struct({
+    target: EnvironmentId,
+    unreachableAt: Schema.optionalKey(IsoDateTime),
+    ref: Schema.optionalKey(ChiefReceiveAnswerParameters.fields.ref),
+    answer: Schema.optionalKey(ChiefCardAnswer),
+  }),
+  "chief-delivery": Schema.Struct({
+    text: Schema.String,
+    coordinator: Schema.optionalKey(Schema.String),
+    chiefSent: Schema.optionalKey(Schema.Boolean),
+    reminder: Schema.optionalKey(ChiefComingUp),
+    ready: Schema.optionalKey(
+      Schema.Struct({ threadId: ThreadId, reportedAt: IsoDateTime, works: Schema.Boolean }),
+    ),
+  }),
+  "chief-done": ChiefDone,
+  "chief-coming-up": ChiefComingUp,
+  "chief-finished": ChiefFinished,
+  "chief-handed-on": ChiefHandedOn,
+  "chief-memory": ChiefMemory,
+  "chief-push": ChiefPushSubscribeInput,
+  "chief-push-pending": Schema.Struct({
+    notice: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("card"), id: Schema.String }),
+      Schema.Struct({ kind: Schema.Literal("ready"), threadId: ThreadId, reportedAt: IsoDateTime }),
+    ]),
+    subscriptionId: Schema.String,
+    attempt: Schema.Int,
+    retryAt: Schema.Int,
+  }),
+  "plan-check": PlanCheckState,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
@@ -137,6 +225,25 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 }
 
 const settingSchemas = {
+  chiefThreadId: Schema.NullOr(ThreadId),
+  chiefProfile: Schema.NullOr(ChiefProfile),
+  chiefWatch: Schema.Struct({
+    said: Schema.Record(Schema.String, Schema.String),
+    pending: Schema.NullOr(
+      Schema.Struct({
+        id: Schema.String,
+        text: Schema.String,
+      }),
+    ),
+  }),
+  chiefSetup: Schema.NullOr(
+    Schema.Struct({
+      threadId: ThreadId,
+      projectId: ProjectId,
+      worktreePath: Schema.String,
+      input: ChiefCreateInput,
+    }),
+  ),
   coordinatorThreadId: Schema.NullOr(ThreadId),
   coordinatorProfile: Schema.NullOr(CoordinatorProfile),
   coordinatorRemoval: Schema.NullOr(
@@ -209,6 +316,8 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   readonly createdFrom?: IsoDateTime;
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
+  readonly remindersDueBy?: IsoDateTime;
+  readonly oldestFirst?: boolean;
   readonly limit: number;
 }
 
@@ -282,7 +391,17 @@ export class CoordinatorStore extends Context.Service<
       kind: Kind,
       id: string,
     ) => Effect.Effect<Option.Option<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
-    /** Newest `createdAt` first. */
+    readonly removeRecord: (
+      kind: CoordinatorRecordKind,
+      id: string,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
+    /** The kind of each record written or removed, sent before an enclosing transaction commits. */
+    readonly subscribeRecordChanges: Effect.Effect<
+      Stream.Stream<CoordinatorRecordKind>,
+      never,
+      Scope.Scope
+    >;
+    /** Newest `createdAt` first by default. */
     readonly listRecords: <Kind extends CoordinatorRecordKind>(
       input: ListRecordsInput<Kind>,
     ) => Effect.Effect<ReadonlyArray<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
@@ -362,6 +481,7 @@ function sqlOrDecodeError(operation: string) {
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const recordChanges = yield* PubSub.unbounded<CoordinatorRecordKind>();
 
   const findKv = SqlSchema.findOneOption({
     Request: Schema.String,
@@ -499,6 +619,8 @@ const make = Effect.gen(function* () {
       threadId: Schema.NullOr(ThreadId),
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
+      remindersDueBy: Schema.NullOr(IsoDateTime),
+      oldestFirst: Schema.Boolean,
       limit: Schema.Number,
     }),
     Result: RecordRow,
@@ -509,7 +631,14 @@ const make = Effect.gen(function* () {
         AND ${input.threadId === null ? sql`1 = 1` : sql`thread_id = ${input.threadId}`}
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
-      ORDER BY created_at DESC, id DESC
+      ORDER BY ${
+        input.remindersDueBy === null
+          ? sql``
+          : sql`
+        (julianday(created_at) <= julianday(${input.remindersDueBy})
+          AND json_extract(body_json, '$.kind') = 'reminder') DESC,`
+      }
+        ${input.oldestFirst ? sql`created_at ASC, id ASC` : sql`created_at DESC, id DESC`}
       LIMIT ${input.limit}
     `,
   });
@@ -724,6 +853,9 @@ const make = Effect.gen(function* () {
       Effect.mapError(sqlOrDecodeError("listCoordinatorPhaseDurations")),
     ),
 
+    subscribeRecordChanges: PubSub.subscribe(recordChanges).pipe(
+      Effect.map(Stream.fromSubscription),
+    ),
     putRecord: Effect.fn("CoordinatorStore.putRecord")(function* (record) {
       const encodeBody = Schema.encodeEffect(Schema.fromJsonString(recordBodySchemas[record.kind]));
       const bodyJson = yield* encodeBody(record.body).pipe(
@@ -743,6 +875,7 @@ const make = Effect.gen(function* () {
           created_at = excluded.created_at, updated_at = excluded.updated_at,
           body_json = excluded.body_json
       `.pipe(Effect.mapError(sqlOnly(`putCoordinatorRecord:${record.kind}`)));
+      yield* PubSub.publish(recordChanges, record.kind);
     }),
     getRecord: Effect.fn("CoordinatorStore.getRecord")(function* (kind, id) {
       const row = yield* recordRow({ kind, id }).pipe(
@@ -753,6 +886,12 @@ const make = Effect.gen(function* () {
         onSome: (value) => decodeRecord(value, kind).pipe(Effect.asSome),
       });
     }),
+    removeRecord: Effect.fn("CoordinatorStore.removeRecord")(function* (kind, id) {
+      yield* sql`DELETE FROM coordinator_records WHERE kind = ${kind} AND id = ${id}`.pipe(
+        Effect.mapError(sqlOnly(`removeCoordinatorRecord:${kind}`)),
+      );
+      yield* PubSub.publish(recordChanges, kind);
+    }),
     listRecords: Effect.fn("CoordinatorStore.listRecords")(function* (input) {
       const rows = yield* recordRows({
         kind: input.kind,
@@ -760,6 +899,8 @@ const make = Effect.gen(function* () {
         threadId: input.threadId ?? null,
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
+        remindersDueBy: input.remindersDueBy ?? null,
+        oldestFirst: input.oldestFirst ?? false,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
       return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));

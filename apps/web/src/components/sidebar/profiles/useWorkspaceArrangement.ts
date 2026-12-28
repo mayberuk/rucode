@@ -10,7 +10,10 @@ import {
   type WaitingThread,
   type WorkspaceArrangement,
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
-import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import {
+  resolveThreadAsk,
+  withoutQuestions,
+} from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import {
   sameRowFacts,
   type SettledGroup,
@@ -41,6 +44,7 @@ import {
 } from "@t3tools/contracts";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -54,6 +58,7 @@ import {
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../../../connection/catalog";
+import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useServerConfigEnvironmentIds } from "../../../state/entities";
 import { environmentPresentations } from "../../../state/presentation";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "../../../state/session";
@@ -61,6 +66,7 @@ import { environmentShell } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../../state/use-orchestration-command";
+import { chiefRoutingAtom } from "../../../threadNotifications";
 import { useThreadSelectionStore } from "../../../threadSelectionStore";
 import { useUiStateStore } from "../../../uiStateStore";
 import { isOpenRecord } from "../../coordinator/coordinatorView.logic";
@@ -94,6 +100,10 @@ interface WorkspaceArrangementInput {
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly contentRef: RefObject<HTMLElement | null>;
   readonly routeReveal: SidebarRouteReveal;
+  /** Set up, on and reachable: the questions Chief holds are asked there, not on these rows. */
+  readonly chiefOn: boolean;
+  /** Chief's chat, which no workspace lists because it has its own row. */
+  readonly chiefThreadKey: string | undefined;
 }
 
 type WorkspaceMoveId = `workspace:${string}`;
@@ -189,6 +199,9 @@ const NO_GROUPS: Record<SettledGroup, ThreadShells> = {
   earlier: [],
 };
 const MOVE_PREFIX = "workspace:";
+export const OPEN_DRIVER_FOLDS_KEY = "t3code:sidebar:driver-folds-open";
+const OpenDriverFolds = Schema.Array(Schema.String);
+const NO_OPEN_DRIVER_FOLDS: ReadonlyArray<string> = [];
 
 export const isWorkspaceMoveId = (id: string | null): id is WorkspaceMoveId =>
   id?.startsWith(MOVE_PREFIX) === true;
@@ -297,17 +310,25 @@ const writableLoginsAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
 export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS => {
   if (get(sidebarProfilesAtom).length === 0) return NO_COORDINATOR_ROWS;
   const homes = get(coordinatorHomesAtom);
+  const previous = Option.getOrNull(get.self<typeof NO_COORDINATOR_ROWS>());
+  const records = new Map<string, CoordinatorThreadRecord>();
+  const loading = new Set<EnvironmentId>();
+  for (const { environmentId, feed } of homes) {
+    if (feed.kind === "loading") loading.add(environmentId);
+    if (feed.kind !== "live" && feed.kind !== "lost") continue;
+    for (const record of feed.snapshot.threads) {
+      records.set(keyOf({ environmentId, id: record.threadId }), record);
+    }
+  }
+  if (previous !== null && loading.size > 0) {
+    for (const environmentId of loading) {
+      for (const [key, record] of previous.records) {
+        if (key === keyOf({ environmentId, id: record.threadId })) records.set(key, record);
+      }
+    }
+  }
   return {
-    records: new Map(
-      homes.flatMap(({ environmentId, feed }) =>
-        feed.kind === "live" || feed.kind === "lost"
-          ? feed.snapshot.threads.map(
-              (record) => [keyOf({ environmentId, id: record.threadId }), record] as const,
-            )
-          : [],
-      ),
-    ),
-    // A feed that failed or lost permission is no longer among the homes.
+    records,
     readableLogins: new Set(homes.map(({ environmentId }) => environmentId)),
   };
 }).pipe(
@@ -318,11 +339,21 @@ export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS =
       left.records.size === right.records.size &&
       [...left.records].every(([key, record]) => {
         const other = right.records.get(key);
-        return other !== undefined && sameRowFacts(record, other);
+        return other !== undefined && other.health === record.health && sameRowFacts(record, other);
       }),
   ),
   Atom.withLabel("web-sidebar-coordinator-rows"),
 );
+
+/** Apart from the routing, so that only a change to these questions arranges the rows again. */
+const questionsWithChiefAtom = Atom.make(
+  (get): ReadonlySet<string> =>
+    new Set(
+      get(chiefRoutingAtom).questions.map(({ environmentId, threadId, key }) =>
+        JSON.stringify([environmentId, threadId, key]),
+      ),
+    ),
+).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-questions-with-chief"));
 
 export function useWorkspaceArrangement(
   input: WorkspaceArrangementInput,
@@ -335,12 +366,17 @@ export function useWorkspaceArrangement(
   const listStates = useAtomValue(loginListStatesAtom);
   const serverConfigs = useServerConfigEnvironmentIds();
   const { records, readableLogins } = useAtomValue(coordinatorRowsAtom);
+  const questionsWithChief = useAtomValue(questionsWithChiefAtom);
   const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const snoozeClock = useSnoozeWakeClock(profiles.length === 0 ? NO_THREADS : allThreads);
   const loginLabels = useAtomValue(loginLabelsAtom);
   const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
   const [openShelves] = useOpenShelves();
-  const [unfoldedIds, setUnfoldedIds] = useState<ReadonlyArray<string>>([]);
+  const [unfoldedIds, setUnfoldedIds] = useLocalStorage(
+    OPEN_DRIVER_FOLDS_KEY,
+    NO_OPEN_DRIVER_FOLDS,
+    OpenDriverFolds,
+  );
   const retryNow = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const [returning, setReturning] = useState<{
     readonly from: string | null;
@@ -399,6 +435,7 @@ export function useWorkspaceArrangement(
     serverConfigs,
     records,
     readableLogins,
+    questionsWithChief,
     lastVisitedAtById,
     clockKey: snoozeClock,
   });
@@ -731,6 +768,7 @@ interface ArrangeWorkspacesInput extends WorkspaceArrangementInput {
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly records: ReadonlyMap<string, CoordinatorThreadRecord>;
   readonly readableLogins: ReadonlySet<EnvironmentId>;
+  readonly questionsWithChief: ReadonlySet<string>;
   readonly lastVisitedAtById: Readonly<Record<string, string>>;
   /** Changes when a snooze ends, which is when the time read below must be read again. */
   readonly clockKey: number;
@@ -797,8 +835,15 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
     decisionThreadKeys: input.decisionThreadKeys,
     isListed: (key) => rowKeys.has(key),
   });
-  const askOf = (thread: EnvironmentThreadShell) => {
-    const key = keyOf(thread);
+  const askOf = (shell: EnvironmentThreadShell) => {
+    const key = keyOf(shell);
+    // A question from one of the person's own chats stays on that chat too.
+    const thread =
+      input.chiefOn && (isCoordinator(shell) || shell.source.overseenByThreadId != null)
+        ? withoutQuestions(shell, (question) =>
+            input.questionsWithChief.has(JSON.stringify([shell.environmentId, shell.id, question])),
+          )
+        : shell;
     const record = records.get(key);
     return resolveThreadAsk({
       thread,
@@ -815,7 +860,8 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
   };
 
   return profiles.map((profile) => {
-    const own = (list: ThreadShells) => list.filter((thread) => profileOf(thread) === profile.id);
+    const own = (list: ThreadShells) =>
+      list.filter((t) => profileOf(t) === profile.id && keyOf(t) !== input.chiefThreadKey);
     const coordinator =
       own(coordinators).find(
         ({ environmentId }) => environmentId === profile.coordinatorEnvironmentId,
@@ -839,6 +885,7 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
       coordinatedThreads: coordinated.filter((thread) => !heldSnoozed(thread)),
       coordinator: unread ? null : coordinator,
       askOf,
+      recordOf: (thread) => records.get(keyOf(thread)) ?? null,
       projectKeyOf: ({ environmentId, projectId }) => `${environmentId}:${projectId}`,
       now,
     });

@@ -170,7 +170,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   // Annotated outside `optional`: the advertised schema drops a description on a trimmed string.
   profile: Schema.optional(TrimmedNonEmptyString).annotate({
     description:
-      "Delegate profile from the user's settings. Supplies provider and model. Not with `environmentId`.",
+      "Delegate profile from settings. Supplies provider and model. Not with `environmentId`.",
   }),
 });
 export type OrchestratorMcpTarget = typeof OrchestratorMcpTarget.Type;
@@ -218,7 +218,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit. Uncommitted edits stay out.",
     }),
   ),
   mode: Schema.optional(
@@ -818,7 +818,7 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   outputSchema: Schema.optional(
     Schema.Record(Schema.String, Schema.Json).annotate({
       description:
-        "JSON Schema for a result the turn must return as data, read back as `output` from `t3_thread_wait`. Never steers.",
+        "JSON Schema for data the turn must return, read back as `output` from `t3_thread_wait`. Never steers.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

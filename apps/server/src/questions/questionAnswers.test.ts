@@ -5,6 +5,7 @@ import {
   type CallDecision,
   type CoordinatorCall,
   CoordinatorError,
+  EnvironmentId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type OrchestrationV2RunStatus,
@@ -25,6 +26,8 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Chief from "../chief/ChiefService.ts";
+import { ChiefService } from "../chief/services.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorService, unavailable } from "../coordinator/CoordinatorService.ts";
 import { ExternalSessionHolds } from "../orchestration-v2/ExternalSessionHolds.ts";
@@ -86,6 +89,7 @@ interface Options {
   readonly question?: Record<string, unknown>;
   readonly threads?: Readonly<Record<string, ThreadSetup>>;
   readonly chief?: ThreadId;
+  readonly chiefOff?: boolean;
   readonly coordinatorThread?: ThreadId;
   /** Whether a sent message reaches the transcript, as Claude writes it. */
   readonly writesTranscript?: boolean;
@@ -243,6 +247,18 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       },
     } satisfies Pick<Calls, "decide"> as unknown as Calls),
     ServerSettings.ServerSettingsService.layerTest({ chiefThreadId: options.chief ?? null }),
+    Layer.succeed(ChiefService, {
+      ...Chief.unavailable,
+      current: Effect.succeed(
+        options.chief
+          ? {
+              environmentId: EnvironmentId.make("desk"),
+              threadId: options.chief,
+              on: !options.chiefOff,
+            }
+          : null,
+      ),
+    }),
     ProcessRunner.layer,
     watchingFileSystem,
     Layer.succeed(HostProcess.HomeDirectory, root),
@@ -514,20 +530,23 @@ it.effect("fails with nowhere-to-answer when a Codex thread asked and there is n
   }),
 );
 
-it.effect.each([...UNQUOTABLE, { name: "an archived thread", setup: { archived: true } }])(
-  "fails with nowhere-to-answer when Chief is $name",
-  ({ setup, ...rest }) =>
-    Effect.gen(function* () {
-      const h = yield* harness({
-        threads: { [ASKER]: { engine: "codex" }, [CHIEF]: setup },
-        chief: CHIEF,
-        ...("coordinator" in rest ? { coordinatorThread: CHIEF } : {}),
-      });
-      expect(yield* reasonOf(h.answers.answer(ID, "blue"))).toBe("nowhere-to-answer");
-      expect(yield* reasonOf(h.answers.notNeeded(ID))).toBe("nowhere-to-answer");
-      expect(h.sends).toEqual([]);
-      expect(yield* h.recorded).toEqual([]);
-    }),
+it.effect.each([
+  ...UNQUOTABLE,
+  { name: "an archived thread", setup: { archived: true } },
+  { name: "switched off", setup: {}, off: true },
+])("fails with nowhere-to-answer when Chief is $name", ({ setup, ...rest }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      threads: { [ASKER]: { engine: "codex" }, [CHIEF]: setup },
+      chief: CHIEF,
+      ...("coordinator" in rest ? { coordinatorThread: CHIEF } : {}),
+      chiefOff: "off" in rest,
+    });
+    expect(yield* reasonOf(h.answers.answer(ID, "blue"))).toBe("nowhere-to-answer");
+    expect(yield* reasonOf(h.answers.notNeeded(ID))).toBe("nowhere-to-answer");
+    expect(h.sends).toEqual([]);
+    expect(yield* h.recorded).toEqual([]);
+  }),
 );
 
 it.effect("posts and records once when the person clicks twice", () =>

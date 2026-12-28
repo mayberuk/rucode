@@ -67,7 +67,6 @@ const ask = (kind: ThreadAsk["kind"], more = 0): ThreadAsk => ({
 function tile(overrides: Partial<CoordinatorTileProps>) {
   return (
     <CoordinatorTile
-      login="devbox · biruk"
       environmentId={HOME}
       name="Jarvis"
       feed={{
@@ -76,14 +75,12 @@ function tile(overrides: Partial<CoordinatorTileProps>) {
         receivedAt: new Date(NOW),
       }}
       connection={{ phase: "connected", error: null }}
-      arrangement={{ coordinator: null, drivers: [], waiting: [] }}
-      pill={null}
+      ask={null}
+      driverCount={0}
       nowMs={NOW}
-      compact={false}
       expanded={false}
       driverListId="drivers"
       onToggleDrivers={() => {}}
-      onOpenWorkspaceSettings={() => {}}
       {...overrides}
     />
   );
@@ -171,40 +168,11 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
   (locale) => {
     it("in the coordinator tile", async () => {
       await using text = await useLocale(locale);
-      const time = formatDayAwareTimestamp(
-        HEARD.toISOString(),
-        DEFAULT_CLIENT_SETTINGS.timestampFormat,
-        NOW,
-        undefined,
-        text.local,
-      );
       const count = 2;
-      await using screen = await render(
-        <>
-          {tile({ environmentId: null })}
-          {tile({ feed: { kind: "loading" }, connection: null })}
-          {tile({
-            arrangement: {
-              coordinator: { thread: thread("coordinator"), ask: ask("decision") },
-              drivers: [thread("one"), thread("two")],
-              waiting: [],
-            },
-            pill: { kind: "gate", startedAtMs: null, sourceThreadKey: "key" },
-          })}
-          {tile({
-            feed: {
-              kind: "lost",
-              snapshot: { coordinatorThreadId: COORDINATOR } as never,
-              receivedAt: HEARD,
-              lostSince: HEARD,
-            },
-          })}
-        </>,
-        { locale },
-      );
+      await using screen = await render(tile({ ask: ask("decision"), driverCount: count }), {
+        locale,
+      });
 
-      await names(screen, text.translated(msg`Open workspace settings`));
-      await shows(screen, text.translated(msg`Waiting for first report`));
       await shows(screen, text.translated(msg`Needs a decision`));
       await names(
         screen,
@@ -212,8 +180,6 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
           msg`${plural({ count }, { one: part`${{ count }} driver`, other: part`${{ count }} drivers` })}`,
         ),
       );
-      await shows(screen, text.translated(msg`Gate`));
-      await shows(screen, text.translated(msg`as of ${{ time }}`));
     });
 
     it("in the ask line", async () => {
@@ -297,8 +263,7 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
           id="drivers"
           open
           drivers={drivers}
-          environmentId={HOME}
-          coordinatorThreadId={COORDINATOR}
+
           nowMs={NOW}
           compact={false}
         />,
@@ -309,7 +274,6 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
         screen,
         text.translated(msg`Draft · idle ${{ duration: formatDuration(idle, text.local) }}`),
       );
-      await shows(screen, text.translated(msg`+${{ count: 2 }} more`));
     });
 
     it("on the workspace switcher", async () => {

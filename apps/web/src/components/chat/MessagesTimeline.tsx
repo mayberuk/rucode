@@ -151,6 +151,7 @@ import {
   type TimelineRowActivityState,
   TimelineRowCtx,
   TimelineRowActivityCtx,
+  AfterTimelineMessageCtx,
   type WorkGroupViewState,
   type TimelineRow,
 } from "./timelineRowContext";
@@ -1914,6 +1915,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           <AudioPreviewUnmountContext value={onAudioUnmount}>
             <TranscriptMarkersContext value={transcriptMarkers}>
               <TimelineRowContent row={item} />
+              {item.kind === "message" ? <AfterMessage messageId={item.message.id} /> : null}
             </TranscriptMarkersContext>
           </AudioPreviewUnmountContext>
         </div>
@@ -2231,6 +2233,10 @@ function getItemType(item: MessagesTimelineRow) {
   return lengthBucket < 2
     ? `message:${item.message.role}:${lengthBucket}`
     : `message:${item.message.id}`;
+}
+
+function AfterMessage({ messageId }: { messageId: string }) {
+  return use(AfterTimelineMessageCtx)?.(messageId) ?? null;
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {

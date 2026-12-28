@@ -39,7 +39,7 @@ const inboxAtom = Atom.family((key: string) =>
       })),
     );
     // An older server keeps the questions whose time ran out apart. They still need an answer.
-    const view = {
+    const view: InboxView = {
       ...combined,
       questions: [...combined.questions, ...combined.parked],
       needsYou: combined.needsYou + combined.parked.length,

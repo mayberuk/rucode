@@ -1,9 +1,42 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ChiefProfile, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
+import { Atom } from "effect/reactivity";
 import { msg, type Msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
+
+interface ChiefRouting {
+  chief: {
+    environmentId: EnvironmentId;
+    threadId: ThreadId;
+    connected: boolean;
+    profile: Pick<ChiefProfile, "notify">;
+  } | null;
+  coordinators: ReadonlyMap<EnvironmentId, ThreadId>;
+  questions: readonly { environmentId: EnvironmentId; threadId: ThreadId; key: string }[];
+}
+
+export const chiefRoutingAtom = Atom.make<ChiefRouting>({
+  chief: null,
+  coordinators: new Map(),
+  questions: [],
+});
+
+/** Only for finished turns: Chief has no notice of its own for an approval, failure or limit. */
+export function chiefReplacesThread(
+  routing: ChiefRouting,
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+) {
+  return (
+    routing.chief !== null &&
+    routing.chief.connected &&
+    routing.chief.profile.notify !== "never" &&
+    ((routing.chief.environmentId === environmentId && routing.chief.threadId === threadId) ||
+      routing.coordinators.get(environmentId) === threadId)
+  );
+}
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {

@@ -115,6 +115,7 @@ export const ReadyToTryItem = Schema.Struct({
   what: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),
   how: Schema.NullOr(Schema.String.check(Schema.isMaxLength(280))),
   link: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
+  picture: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048))),
   installedOn: Schema.Array(InstalledCopy).check(Schema.isMaxLength(8)),
   reportedAt: IsoDateTime,
   doneAt: Schema.NullOr(IsoDateTime),
@@ -133,6 +134,9 @@ export const QuestionInboxState = Schema.Struct({
   /** When the lists were last read successfully; null before the first time. */
   asOf: Schema.NullOr(IsoDateTime),
   chiefThreadId: Schema.NullOr(ThreadId),
+  withChief: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ threadId: ThreadId, key: Schema.String })),
+  ),
   questions: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(200)),
   /** Every open question for the user, including those past the listed ones. */
   questionTotal: NonNegativeInt,

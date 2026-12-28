@@ -34,6 +34,30 @@ describe("resolveT3McpToolPresentation", () => {
   });
 });
 
+describe("Chief tools", () => {
+  it.each([
+    ["chief_overview", "Read Chief’s overview"],
+    ["chief_ask", "Ask a question"],
+    ["chief_confirm_card", "Confirm a question"],
+    ["chief_withdraw_card", "Withdraw a question"],
+    ["chief_draft_message", "Draft a message"],
+    ["chief_ready_to_try", "Share work to try"],
+    ["chief_remind", "Set a reminder"],
+    ["chief_remember", "Save a preference"],
+    ["chief_answer_coordinator", "Answer a coordinator"],
+    ["chief_change_setting", "Request a settings change"],
+    ["chief_receive_question", "Receive a linked question"],
+    ["chief_receive_answer", "Receive a linked answer"],
+    ["chief_work_state", "Check linked work"],
+    ["chief_apply_setting", "Apply a linked settings change"],
+  ])("names %s in the work log", (name, displayName) => {
+    expect(resolveT3McpToolPresentation(`mcp__t3-code__${name}`)).toEqual({
+      displayName,
+      logo: "t3-code",
+    });
+  });
+});
+
 describe("server upkeep tools", () => {
   it.each([
     ["t3_environment_diagnose", "Diagnose a linked environment"],

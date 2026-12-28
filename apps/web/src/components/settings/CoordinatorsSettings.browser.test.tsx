@@ -6,28 +6,23 @@ import {
   EnvironmentId,
   ThreadId,
   type CoordinatorProfile,
+  type ChiefMemory,
   type CoordinatorSnapshot,
+  type GrantAction,
+  type GrantEntry,
   type ServerProvider,
   type StandingOrder,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { act, render, type Screen } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import type { CoordinatorFeed } from "../coordinator/coordinatorView.logic";
 import { CoordinatorsSettings } from "./CoordinatorsSettings";
-import { Route } from "../../routes/_chat.settings.coordinators";
 
 const harness = vi.hoisted(() => ({
   environments: [] as Array<EnvironmentPresentation>,
@@ -46,7 +41,16 @@ const harness = vi.hoisted(() => ({
   update: vi.fn(),
   startFresh: vi.fn(),
   remove: vi.fn(),
-  ruleCommand: vi.fn(),
+  switchOn: vi.fn(),
+  grant: vi.fn(),
+  upsertOrder: vi.fn(),
+  retire: vi.fn(),
+  updateChief: vi.fn(),
+  remember: vi.fn(),
+  forget: vi.fn(),
+  writeSettings: vi.fn(),
+  chief: null as unknown,
+  homes: [] as Array<unknown>,
 }));
 
 vi.mock(import("~/state/environments"), async (original) => ({
@@ -79,6 +83,7 @@ vi.mock("../coordinator/useCoordinator", async () => {
   return {
     useCoordinatorFeed: (id: string | null) =>
       useSyncExternalStore(subscribe, () => harness.feeds.get(id ?? "") ?? harness.loading),
+    useCoordinatorHomes: () => harness.homes,
     useCoordinatorNow: () => harness.now,
     refreshCoordinatorFeed: harness.refresh,
   };
@@ -89,13 +94,34 @@ vi.mock("../../rpc/coordinator", () => ({
   updateCoordinator: harness.update,
   startCoordinatorFresh: harness.startFresh,
   removeCoordinator: harness.remove,
-  setCoordinatorRuleEffect: harness.ruleCommand,
-  snoozeCoordinatorRule: harness.ruleCommand,
-  removeCoordinatorWatch: harness.ruleCommand,
-  upsertCoordinatorStandingOrder: harness.ruleCommand,
-  retireCoordinatorStandingOrder: harness.ruleCommand,
-  upsertCoordinatorGrantEntry: harness.ruleCommand,
+  switchCoordinator: harness.switchOn,
+  upsertCoordinatorStandingOrder: harness.upsertOrder,
+  retireCoordinatorStandingOrder: harness.retire,
+  upsertCoordinatorGrantEntry: harness.grant,
 }));
+
+vi.mock("../../rpc/chief", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  return {
+    updateChief: Object.assign(harness.updateChief, { permissionAtom: () => allowed }),
+    rememberForChief: harness.remember,
+    forgetChiefMemory: harness.forget,
+  };
+});
+
+vi.mock("../chief/useChief", () => ({ useChief: () => harness.chief }));
+
+vi.mock(import("~/state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      updateSettings: harness.writeSettings as never,
+    },
+  };
+});
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => command,
@@ -190,8 +216,31 @@ const live = (over: Partial<CoordinatorSnapshot> = {}): CoordinatorFeed => ({
   receivedAt: NOW,
 });
 
-const withProfile = (profile: CoordinatorProfile, spentUsd = 38) =>
+const entry = (
+  action: GrantAction,
+  enabled: boolean,
+  limits: GrantEntry["limits"] = {},
+): GrantEntry => ({
+  id: `grant_${action}` as GrantEntry["id"],
+  section: "without-asking",
+  action,
+  label: action,
+  words: "as said",
+  saidOn: "2026-12-12",
+  limits,
+  enabled,
+  updatedAt: GENERATED_AT,
+  retiredAt: null,
+  usedToday: 0,
+});
+
+const withProfile = (
+  profile: CoordinatorProfile,
+  spentUsd = 38,
+  over: Partial<CoordinatorSnapshot> = {},
+) =>
   live({
+    runState: "on",
     coordinatorThreadId: ThreadId.make(`thread-${profile.name}`),
     profile,
     spend: {
@@ -206,6 +255,7 @@ const withProfile = (profile: CoordinatorProfile, spentUsd = 38) =>
       observedAt: GENERATED_AT,
       budgetSeconds: 600,
     },
+    ...over,
   });
 
 const environment = (
@@ -224,6 +274,11 @@ const environment = (
         host: { machineKey: "machine", machineLabel: "devbox" },
       },
       host: { login },
+      settings: {
+        phoneQuietHoursEnabled: true,
+        phoneQuietHoursFrom: "22:00",
+        phoneQuietHoursTo: "07:00",
+      },
     },
     connection: { phase },
   }) as unknown as EnvironmentPresentation;
@@ -235,11 +290,42 @@ function arrange({
     [WORK, live()],
   ],
   isReady = true,
+  chief = {},
+  homes = [],
 }: {
   environments?: Array<EnvironmentPresentation>;
   feeds?: Array<readonly [EnvironmentId, CoordinatorFeed]>;
   isReady?: boolean;
+  chief?: {
+    connected?: boolean;
+    memories?: ReadonlyArray<ChiefMemory>;
+    notify?: "questions" | "questions-and-ready";
+  } | null;
+  homes?: ReadonlyArray<EnvironmentId>;
 } = {}) {
+  harness.homes = homes.map((environmentId) => ({
+    environmentId,
+    profile: null,
+    feed: { kind: "loading" },
+  }));
+  harness.chief = {
+    status: "ready",
+    chief:
+      chief === null
+        ? null
+        : {
+            environmentId: PERSONAL,
+            threadId: ThreadId.make("thread-chief"),
+            connected: chief.connected ?? true,
+            profile: {
+              on: true,
+              createdAt: GENERATED_AT,
+              maySettings: true,
+              notify: chief.notify ?? "questions",
+            },
+          },
+    snapshot: { memories: chief?.memories ?? [] },
+  };
   harness.environments = environments;
   harness.isReady = isReady;
   harness.now = NOW;
@@ -260,8 +346,8 @@ function arrange({
 }
 
 const within = (element: Element) => page.elementLocator(element);
-const rowOf = (screen: Screen, environmentId: EnvironmentId) => {
-  const row = screen.container.querySelector(`[data-coordinator-row="${environmentId}"]`);
+const rowOf = (environmentId: EnvironmentId) => {
+  const row = document.querySelector(`[data-coordinator-row="${environmentId}"]`);
   if (row === null) throw new Error(`no row for ${environmentId}`);
   return within(row);
 };
@@ -290,33 +376,58 @@ async function addPattern(pattern: string) {
 
 describe("CoordinatorsSettings", () => {
   describe("the coordinator rows", () => {
-    it("shows a profile's name, machine · login, model, scope chips and today's spend against its budget", async () => {
+    it("shows a profile's name, machine · login, model, scope chips and daily limit", async () => {
       using arranged = arrange();
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      const row = rowOf(screen, PERSONAL);
+      const row = rowOf(PERSONAL);
       await expect.element(row.getByText("Personal", { exact: true })).toBeVisible();
       await expect.element(row.getByText("devbox · biruk · Opus 5.5")).toBeVisible();
       expect(listItems("Scope")).toEqual(["github.com/mayberuk/*", "anything unmatched"]);
-      const meter = row.getByRole("meter", { name: "Today's spend" });
-      await expect.element(meter).toHaveAttribute("aria-valuenow", "38");
-      await expect.element(meter).toHaveAttribute("aria-valuemax", "60");
-      await expect.element(row.getByText("$38 of $60 today")).toBeVisible();
-      for (const action of ["Edit", "Start fresh", "Remove"]) {
+      await expect
+        .element(row.getByRole("textbox", { name: "Daily limit in dollars" }))
+        .toHaveValue("$60");
+      for (const action of ["Edit", "Start fresh", "Remove…"]) {
         await expect.element(row.getByRole("button", { name: action, exact: true })).toBeEnabled();
       }
     });
 
     it("offers Create on an environment without a coordinator", async () => {
       using arranged = arrange();
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      const row = rowOf(screen, WORK);
+      const row = rowOf(WORK);
       await expect.element(row.getByText("No coordinator")).toBeVisible();
       await expect.element(row.getByText("devbox · work")).toBeVisible();
       await expect.element(row.getByRole("button", { name: "Create" })).toBeEnabled();
-      expect(row.getByRole("button", { name: "Remove" }).elements()).toHaveLength(0);
+      expect(row.getByRole("button", { name: "Remove…" }).elements()).toHaveLength(0);
     });
+  });
+
+  it.each([
+    { width: 390, place: "above" },
+    { width: 1280, place: "beside" },
+  ])("shows where it runs $place its buttons in a $width px window", async ({ width, place }) => {
+    using arranged = arrange();
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(width, 844);
+    try {
+      await using _screen = await render(arranged.ui);
+      const row = rowOf(PERSONAL);
+      const value = row.getByText("devbox · biruk · Opus 5.5");
+      await expect.element(value).toBeVisible();
+      const text = value.element();
+      const edit = row.getByRole("button", { name: "Edit" }).element().getBoundingClientRect();
+
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      if (place === "above") {
+        expect(edit.top).toBeGreaterThanOrEqual(text.getBoundingClientRect().bottom);
+      } else {
+        expect(edit.left).toBeGreaterThanOrEqual(text.getBoundingClientRect().right);
+      }
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
   });
 
   describe("creating a coordinator", () => {
@@ -336,9 +447,9 @@ describe("CoordinatorsSettings", () => {
         );
         return accepted();
       });
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, WORK).getByRole("button", { name: "Create" }));
+      await userEvent.click(rowOf(WORK).getByRole("button", { name: "Create" }));
       await fillCreateDialog({ name: "  Work  " });
       await userEvent.click(page.getByRole("combobox", { name: "Provider" }));
       await userEvent.click(page.getByRole("option", { name: "Codex" }));
@@ -360,7 +471,7 @@ describe("CoordinatorsSettings", () => {
         },
       });
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-      const row = rowOf(screen, WORK);
+      const row = rowOf(WORK);
       await expect.element(row.getByText("Work", { exact: true })).toBeVisible();
       await expect.element(row.getByText("devbox · work · GPT-6 mini")).toBeVisible();
       expect(harness.refresh).not.toHaveBeenCalled();
@@ -369,9 +480,9 @@ describe("CoordinatorsSettings", () => {
     it("defaults to the first provider's default model with anything unmatched on", async () => {
       using arranged = arrange();
       harness.create.mockResolvedValue(accepted());
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, WORK).getByRole("button", { name: "Create" }));
+      await userEvent.click(rowOf(WORK).getByRole("button", { name: "Create" }));
       await fillCreateDialog();
       await userEvent.click(page.getByRole("button", { name: "Create", exact: true }).last());
 
@@ -390,9 +501,9 @@ describe("CoordinatorsSettings", () => {
     it("keeps the dialog open with the server's error and the typed values when create fails", async () => {
       using arranged = arrange();
       harness.create.mockResolvedValue(refused("A coordinator already exists on this login."));
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, WORK).getByRole("button", { name: "Create" }));
+      await userEvent.click(rowOf(WORK).getByRole("button", { name: "Create" }));
       const dialog = await fillCreateDialog();
       await userEvent.click(dialog.getByRole("button", { name: "Create", exact: true }));
 
@@ -409,9 +520,9 @@ describe("CoordinatorsSettings", () => {
     it("re-reads the feed and closes when the create reply is lost", async () => {
       using arranged = arrange();
       harness.create.mockResolvedValue(lostReply);
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, WORK).getByRole("button", { name: "Create" }));
+      await userEvent.click(rowOf(WORK).getByRole("button", { name: "Create" }));
       const dialog = await fillCreateDialog();
       await userEvent.click(dialog.getByRole("button", { name: "Create", exact: true }));
 
@@ -421,9 +532,9 @@ describe("CoordinatorsSettings", () => {
 
     it("will not create without a name or with a budget of zero", async () => {
       using arranged = arrange();
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, WORK).getByRole("button", { name: "Create" }));
+      await userEvent.click(rowOf(WORK).getByRole("button", { name: "Create" }));
       const dialog = await fillCreateDialog({ name: "   ", budget: "10" });
       const create = dialog.getByRole("button", { name: "Create", exact: true });
       await expect.element(create).toBeDisabled();
@@ -440,9 +551,9 @@ describe("CoordinatorsSettings", () => {
     it("adds patterns, removes one by its chip, refuses a malformed one and sends what is left", async () => {
       using arranged = arrange();
       harness.create.mockResolvedValue(accepted());
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, WORK).getByRole("button", { name: "Create" }));
+      await userEvent.click(rowOf(WORK).getByRole("button", { name: "Create" }));
       await fillCreateDialog();
       await addPattern("github.com/mayberuk/*");
       await page.getByRole("textbox", { name: "Scope pattern" }).fill("MOBILE-*");
@@ -469,26 +580,25 @@ describe("CoordinatorsSettings", () => {
   });
 
   describe("editing a coordinator", () => {
-    it("opens with the profile's values, offers no provider or model, and saves name, scope and budget", async () => {
+    it("opens with the profile's values, offers no provider, model or limit, and saves name and scope", async () => {
       using arranged = arrange();
       harness.update.mockResolvedValue(accepted(PERSONAL_PROFILE));
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Edit" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Edit" }));
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByRole("heading", { name: "Edit Personal" })).toBeVisible();
       await expect.element(dialog.getByLabelText("Name", { exact: true })).toHaveValue("Personal");
-      await expect.element(dialog.getByLabelText("Daily budget (USD)")).toHaveValue(60);
       expect(dialog.getByRole("combobox").elements()).toHaveLength(0);
-      await dialog.getByLabelText("Daily budget (USD)").fill("80");
+      expect(dialog.getByLabelText("Daily budget (USD)").elements()).toHaveLength(0);
+      await dialog.getByLabelText("Name", { exact: true }).fill("Home");
       await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 
       expect(harness.update).toHaveBeenCalledExactlyOnceWith({
         environmentId: PERSONAL,
         input: {
-          name: "Personal",
+          name: "Home",
           scope: { patterns: ["github.com/mayberuk/*"], unmatched: true },
-          dailyBudgetUsd: 80,
         },
       });
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -502,9 +612,9 @@ describe("CoordinatorsSettings", () => {
         harness.publish(PERSONAL, live());
         return accepted({ released: 3, supersededCalls: 1 });
       });
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       const dialog = page.getByRole("alertdialog");
       await expect.element(dialog.getByRole("heading", { name: "Remove Personal?" })).toBeVisible();
       expect(
@@ -515,7 +625,7 @@ describe("CoordinatorsSettings", () => {
       ).toEqual([
         "Its threads are released and its open calls close.",
         "Its chat moves to Settled.",
-        "Permissions and rules stay. You can create a coordinator here again.",
+        "Permissions and what it remembers stay. You can create a coordinator here again.",
       ]);
       expect(harness.remove).not.toHaveBeenCalled();
       await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
@@ -525,31 +635,29 @@ describe("CoordinatorsSettings", () => {
         input: {},
       });
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-      const row = rowOf(screen, PERSONAL);
+      const row = rowOf(PERSONAL);
       await expect.element(row.getByText("No coordinator")).toBeVisible();
       await expect.element(row.getByRole("button", { name: "Create" })).toBeEnabled();
     });
 
     it("sends nothing when the confirmation is cancelled", async () => {
       using arranged = arrange();
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }));
 
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
       expect(harness.remove).not.toHaveBeenCalled();
-      await expect
-        .element(rowOf(screen, PERSONAL).getByText("Personal", { exact: true }))
-        .toBeVisible();
+      await expect.element(rowOf(PERSONAL).getByText("Personal", { exact: true })).toBeVisible();
     });
 
     it("keeps the confirmation open with the error when remove fails", async () => {
       using arranged = arrange();
       harness.remove.mockResolvedValue(refused("The coordinator run is still active."));
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       const dialog = page.getByRole("alertdialog");
       await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
 
@@ -564,14 +672,14 @@ describe("CoordinatorsSettings", () => {
       using arranged = arrange();
       harness.remove.mockResolvedValue(lostReply);
       harness.refresh.mockImplementation((id: EnvironmentId) => harness.publish(id, live()));
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }));
 
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
       expect(harness.refresh).toHaveBeenCalledExactlyOnceWith(PERSONAL);
-      await expect.element(rowOf(screen, PERSONAL).getByText("No coordinator")).toBeVisible();
+      await expect.element(rowOf(PERSONAL).getByText("No coordinator")).toBeVisible();
     });
   });
 
@@ -579,9 +687,9 @@ describe("CoordinatorsSettings", () => {
     it("confirms in one line, calls start fresh and keeps the row", async () => {
       using arranged = arrange();
       harness.startFresh.mockResolvedValue(accepted({ threadId: "thread-Personal" }));
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Start fresh" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Start fresh" }));
       const dialog = page.getByRole("alertdialog");
       await expect
         .element(dialog.getByRole("heading", { name: "Start Personal fresh?" }))
@@ -594,24 +702,22 @@ describe("CoordinatorsSettings", () => {
         input: {},
       });
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-      await expect
-        .element(rowOf(screen, PERSONAL).getByText("Personal", { exact: true }))
-        .toBeVisible();
-      expect(rowOf(screen, PERSONAL).getByRole("alert").elements()).toHaveLength(0);
+      await expect.element(rowOf(PERSONAL).getByText("Personal", { exact: true })).toBeVisible();
+      expect(rowOf(PERSONAL).getByRole("alert").elements()).toHaveLength(0);
     });
 
     it("shows the refusal on the row when start fresh fails", async () => {
       using arranged = arrange();
       harness.startFresh.mockResolvedValue(refused("The coordinator thread is missing."));
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Start fresh" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Start fresh" }));
       await userEvent.click(
         page.getByRole("alertdialog").getByRole("button", { name: "Start fresh" }),
       );
 
       await expect
-        .element(rowOf(screen, PERSONAL).getByRole("alert"))
+        .element(rowOf(PERSONAL).getByRole("alert"))
         .toHaveTextContent("The coordinator thread is missing.");
       expect(harness.refresh).not.toHaveBeenCalled();
     });
@@ -619,16 +725,16 @@ describe("CoordinatorsSettings", () => {
     it("re-reads the feed when the start fresh reply is lost", async () => {
       using arranged = arrange();
       harness.startFresh.mockResolvedValue(lostReply);
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(screen, PERSONAL).getByRole("button", { name: "Start fresh" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Start fresh" }));
       await userEvent.click(
         page.getByRole("alertdialog").getByRole("button", { name: "Start fresh" }),
       );
 
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
       expect(harness.refresh).toHaveBeenCalledExactlyOnceWith(PERSONAL);
-      expect(rowOf(screen, PERSONAL).getByRole("alert").elements()).toHaveLength(0);
+      expect(rowOf(PERSONAL).getByRole("alert").elements()).toHaveLength(0);
     });
   });
 
@@ -656,7 +762,7 @@ describe("CoordinatorsSettings", () => {
       expect(screen.container.querySelectorAll("#coordinators [data-skeleton-row]")).toHaveLength(
         0,
       );
-      const row = rowOf(screen, PERSONAL);
+      const row = rowOf(PERSONAL);
       await expect.element(row.getByRole("alert")).toHaveTextContent("Socket closed");
       await userEvent.click(row.getByRole("button", { name: "Retry" }));
       expect(retry).toHaveBeenCalledOnce();
@@ -682,9 +788,9 @@ describe("CoordinatorsSettings", () => {
         environments: [environment(PERSONAL, "biruk")],
         feeds: [[PERSONAL, { kind: "unavailable", reason: "not-supported", retry }]],
       });
-      await using screen = await render(arranged.ui);
+      await using _screen = await render(arranged.ui);
 
-      const row = rowOf(screen, PERSONAL);
+      const row = rowOf(PERSONAL);
       await expect
         .element(row.getByRole("alert"))
         .toHaveTextContent("This server has no coordinator.");
@@ -704,87 +810,483 @@ describe("CoordinatorsSettings", () => {
         .element(page.getByRole("link", { name: "Connect a server" }))
         .toHaveAttribute("href", "/settings/connections");
       expect(screen.container.querySelectorAll("[data-coordinator-row]")).toHaveLength(0);
-      expect(page.getByRole("heading", { name: "Rules" }).elements()).toHaveLength(0);
     });
   });
 
-  describe("rules and permissions", () => {
-    it("shows the local environment's rules first and switches to another environment's", async () => {
-      using arranged = arrange({
-        feeds: [
-          [
-            PERSONAL,
-            live({
-              coordinatorThreadId: ThreadId.make("thread-Personal"),
-              profile: PERSONAL_PROFILE,
-              standingOrders: [order("Personal order")],
-            }),
-          ],
-          [WORK, live({ standingOrders: [order("Work order")] })],
-        ],
+  describe("the page", () => {
+    it("shows Chief first and then each workspace's coordinator", async () => {
+      using arranged = arrange();
+      await using _screen = await render(arranged.ui);
+
+      await expect.element(page.getByRole("heading", { level: 2, name: "Chief" })).toBeVisible();
+      expect(
+        page
+          .getByRole("heading", { level: 2 })
+          .elements()
+          .map((heading) => heading.textContent),
+      ).toEqual(["Chief", "Personal", "Coordinator"]);
+      for (const name of [
+        "Use Chief",
+        "May change settings and connections",
+        "Coordinate this workspace",
+        "Start and stop its own drivers",
+        "Answer its drivers' questions",
+        "Open draft pull requests",
+        "Merge when checks pass",
+        "Go 25% over a plan's cost",
+        "Restart RuCode and stop stuck jobs",
+      ]) {
+        await expect.element(page.getByRole("switch", { name })).toBeInTheDocument();
+      }
+      await expect
+        .element(
+          page.getByText(
+            "Secrets, posts in your name, making a repository public, merges anywhere else",
+          ),
+        )
+        .toBeVisible();
+    });
+
+    it("offers to set Chief up when there is none", async () => {
+      using arranged = arrange({ chief: null });
+      await using _screen = await render(arranged.ui);
+
+      await expect
+        .element(page.getByRole("link", { name: "Set up" }))
+        .toHaveAttribute("href", "/chief");
+      expect(page.getByRole("switch", { name: "Use Chief" }).elements()).toHaveLength(0);
+    });
+  });
+
+  describe("Chief", () => {
+    it("saves each switch at once and keeps the pressed position", async () => {
+      using arranged = arrange();
+      harness.updateChief.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      const may = page.getByRole("switch", { name: "May change settings and connections" });
+      await userEvent.click(may);
+
+      expect(harness.updateChief).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { maySettings: false },
+      });
+      await expect.element(may).not.toBeChecked();
+    });
+
+    it("returns a switch to where it was, with the reason, when saving fails", async () => {
+      using arranged = arrange();
+      harness.updateChief.mockResolvedValue(refused("Chief could not be saved."));
+      await using _screen = await render(arranged.ui);
+
+      const use = page.getByRole("switch", { name: "Use Chief" });
+      await userEvent.click(use);
+
+      await expect.element(page.getByRole("alert")).toHaveTextContent("Chief could not be saved.");
+      await expect.element(use).toBeChecked();
+    });
+
+    it("saves when it notifies", async () => {
+      using arranged = arrange();
+      harness.updateChief.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      await userEvent.click(page.getByRole("combobox", { name: "Notifications" }));
+      await userEvent.click(page.getByRole("option", { name: "Never" }));
+
+      expect(harness.updateChief).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { notify: "never" },
+      });
+    });
+
+    it.each([1280, 280])(
+      "shows the whole notification choice in a %ipx window, however long it is",
+      async (width) => {
+        using arranged = arrange({ chief: { notify: "questions-and-ready" } });
+        const { innerWidth, innerHeight } = window;
+        await page.viewport(width, 844);
+        try {
+          await using _screen = await render(arranged.ui);
+          const choice = page.getByText("For questions and ready work", { exact: true });
+          await expect.element(choice).toBeVisible();
+          const value = choice.element();
+          expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
+
+          value.textContent = "For questions, and for finished work that is ready for you to try";
+          expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
+        } finally {
+          await page.viewport(innerWidth, innerHeight);
+        }
+      },
+    );
+
+    it.each([
+      [
+        "11 PM to 8 AM",
+        {
+          phoneQuietHoursEnabled: true,
+          phoneQuietHoursFrom: "23:00",
+          phoneQuietHoursTo: "08:00",
+        },
+      ],
+      ["Off", { phoneQuietHoursEnabled: false }],
+    ])("writes quiet hours %s to Chief's server", async (option, patch) => {
+      using arranged = arrange();
+      harness.writeSettings.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      const hours = page.getByRole("combobox", { name: "Quiet hours" });
+      await expect.element(hours).toHaveTextContent("10 PM to 7 AM");
+      await userEvent.click(hours);
+      await userEvent.click(page.getByRole("option", { name: option }));
+
+      expect(harness.writeSettings).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { patch },
+      });
+    });
+
+    it("disables its switches and keeps its values while its server is offline", async () => {
+      using arranged = arrange({ chief: { connected: false } });
+      await using _screen = await render(arranged.ui);
+
+      for (const name of ["Use Chief", "May change settings and connections"]) {
+        const control = page.getByRole("switch", { name });
+        await expect.element(control).toBeChecked();
+        await expect.element(control).toBeDisabled();
+      }
+    });
+  });
+
+  describe("turning a coordinator off and on", () => {
+    it("sends the switch at once", async () => {
+      using arranged = arrange();
+      harness.switchOn.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      const coordinate = page.getByRole("switch", { name: "Coordinate this workspace" });
+      await userEvent.click(coordinate);
+
+      expect(harness.switchOn).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { on: false },
+      });
+      await expect.element(coordinate).not.toBeChecked();
+    });
+
+    it("shows the next snapshot's value when the outcome is unknown", async () => {
+      using arranged = arrange();
+      harness.switchOn.mockResolvedValue(lostReply);
+      await using _screen = await render(arranged.ui);
+
+      const coordinate = page.getByRole("switch", { name: "Coordinate this workspace" });
+      await userEvent.click(coordinate);
+      expect(harness.refresh).toHaveBeenCalledExactlyOnceWith(PERSONAL);
+      expect(page.getByRole("alert").elements()).toHaveLength(0);
+
+      await act(() => {
+        harness.publish(PERSONAL, withProfile(PERSONAL_PROFILE));
+      });
+
+      await expect.element(coordinate).toBeChecked();
+      await expect.element(coordinate).toBeEnabled();
+    });
+  });
+
+  describe("what it may do without asking", () => {
+    const press = async (name: string) => {
+      await userEvent.click(page.getByRole("switch", { name }));
+    };
+    const sent = () =>
+      harness.grant.mock.calls.map(([call]) => [call.input.action, call.input.enabled]);
+    const arrangeGrant = (grant: ReadonlyArray<GrantEntry>) => {
+      const arranged = arrange({
+        feeds: [[PERSONAL, withProfile(PERSONAL_PROFILE, 38, { grant })]],
+        environments: [environment(PERSONAL, "biruk")],
+      });
+      harness.grant.mockResolvedValue(accepted());
+      return arranged;
+    };
+
+    it("names the release while merging is off, and turns both back on", async () => {
+      using arranged = arrangeGrant([
+        entry("merge", false, { repositories: ["github.com/mayberuk/cc-plugins"] }),
+        entry("publish", false, { repositories: ["github.com/mayberuk/rucode"] }),
+      ]);
+      await using _screen = await render(arranged.ui);
+
+      await expect.element(page.getByText("cc-plugins · also releases rucode")).toBeVisible();
+      await press("Merge when checks pass");
+
+      expect(sent()).toEqual([
+        ["merge", true],
+        ["publish", true],
+      ]);
+    });
+
+    it("turns releasing off together with merging", async () => {
+      using arranged = arrangeGrant([
+        entry("merge", true, { repositories: ["github.com/mayberuk/cc-plugins"] }),
+        entry("publish", true, { repositories: ["github.com/mayberuk/rucode"] }),
+      ]);
+      await using _screen = await render(arranged.ui);
+
+      await expect.element(page.getByText("cc-plugins · also releases rucode")).toBeVisible();
+      await press("Merge when checks pass");
+
+      expect(sent()).toEqual([
+        ["merge", false],
+        ["publish", false],
+      ]);
+    });
+
+    it("covers both restarting and stopping stuck jobs with their one switch", async () => {
+      using arranged = arrangeGrant([
+        entry("restart-rucode", false),
+        entry("stop-process", false),
+        entry("start-driver", false),
+      ]);
+      await using _screen = await render(arranged.ui);
+
+      await press("Restart RuCode and stop stuck jobs");
+
+      expect(sent()).toEqual([
+        ["restart-rucode", true],
+        ["stop-process", true],
+      ]);
+    });
+
+    it("sends the entry unchanged but for the switch, and goes back with the reason if refused", async () => {
+      using arranged = arrangeGrant([entry("start-driver", true)]);
+      harness.grant.mockResolvedValue(refused("Only you can change the grant."));
+      await using _screen = await render(arranged.ui);
+
+      await press("Start and stop its own drivers");
+
+      expect(harness.grant).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: {
+          id: "grant_start-driver",
+          section: "without-asking",
+          action: "start-driver",
+          label: "start-driver",
+          words: "as said",
+          saidOn: "2026-12-12",
+          limits: {},
+          enabled: false,
+        },
+      });
+      await expect
+        .element(page.getByRole("alert"))
+        .toHaveTextContent("Only you can change the grant.");
+      await expect
+        .element(page.getByRole("switch", { name: "Start and stop its own drivers" }))
+        .toBeChecked();
+    });
+  });
+
+  describe("the daily limit", () => {
+    const limit = () => page.getByRole("textbox", { name: "Daily limit in dollars" });
+
+    it("says an old limit does not stop work, and leaving its box sends nothing", async () => {
+      using arranged = arrange();
+      await using _screen = await render(arranged.ui);
+
+      await expect.element(page.getByText("$60 a day, not stopping work")).toBeVisible();
+      await userEvent.click(limit());
+      await userEvent.tab();
+
+      expect(harness.update).not.toHaveBeenCalled();
+    });
+
+    it("saves an old limit as it is, then reads as today's use", async () => {
+      using arranged = arrange();
+      harness.update.mockImplementation(async () => {
+        harness.publish(PERSONAL, withProfile({ ...PERSONAL_PROFILE, limitStops: true }));
+        return accepted();
       });
       await using _screen = await render(arranged.ui);
 
-      await expect.element(page.getByRole("heading", { level: 2, name: "Rules" })).toBeVisible();
-      await expect
-        .element(page.getByRole("heading", { level: 2, name: "Permissions" }))
-        .toBeVisible();
-      await expect.element(page.getByText("Personal order")).toBeVisible();
-      expect(page.getByText("Work order").elements()).toHaveLength(0);
+      await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
 
-      await userEvent.click(page.getByRole("combobox", { name: "Environment" }));
-      await userEvent.click(page.getByRole("option", { name: "devbox · work" }));
-
-      await expect.element(page.getByText("Work order")).toBeVisible();
-      expect(page.getByText("Personal order").elements()).toHaveLength(0);
+      expect(harness.update).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { dailyBudgetUsd: 60 },
+      });
+      await expect.element(page.getByText("$38 used today")).toBeVisible();
+      expect(page.getByText("$60 a day, not stopping work").elements()).toHaveLength(0);
     });
 
-    it("opens on the linked environment's permissions, and a later link or the picker moves it", async () => {
+    it("saves a new amount on Enter and keeps the old one with the reason if refused", async () => {
       using arranged = arrange({
-        feeds: [
-          [PERSONAL, live({ standingOrders: [order("Personal order")] })],
-          [WORK, live({ standingOrders: [order("Work order")] })],
-        ],
+        feeds: [[PERSONAL, withProfile({ ...PERSONAL_PROFILE, limitStops: true })]],
       });
-      // The real route options: they keep the server across the section hash being cleared.
-      const root = createRootRoute();
-      const router = createRouter({
-        routeTree: root.addChildren([
-          createRoute({
-            getParentRoute: () => root,
-            path: "/settings/coordinators",
-            validateSearch: Route.options.validateSearch!,
-            search: Route.options.search!,
-            component: () => arranged.ui,
-          }),
-        ]),
-        history: createMemoryHistory({
-          initialEntries: [`/settings/coordinators?environment=${WORK}#coordinator-permissions`],
-        }),
+      harness.update.mockResolvedValue(refused("The limit was not saved."));
+      await using _screen = await render(arranged.ui);
+
+      await limit().fill("150");
+      await userEvent.keyboard("{Enter}");
+
+      expect(harness.update).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { dailyBudgetUsd: 150 },
       });
-      await using _screen = await render(<RouterProvider router={router} />, { router: false });
-
-      await expect.element(page.getByText("Work order")).toBeVisible();
-      await vi.waitFor(() => expect(document.activeElement?.id).toBe("coordinator-permissions"));
-      await vi.waitFor(() => expect(router.state.location.hash).toBe(""));
-      expect(router.state.location.search).toEqual({ environment: WORK });
-
-      await act(() => router.navigate({ to: ".", search: { environment: PERSONAL } as never }));
-      await expect.element(page.getByText("Personal order")).toBeVisible();
-
-      await userEvent.click(page.getByRole("combobox", { name: "Environment" }));
-      await userEvent.click(page.getByRole("option", { name: "devbox · work" }));
-      await expect.element(page.getByText("Work order")).toBeVisible();
+      await expect.element(page.getByRole("alert")).toHaveTextContent("The limit was not saved.");
+      await expect.element(limit()).toHaveValue("$60");
     });
 
-    it("shows no other environment's permissions when the linked one is not connected", async () => {
+    it("ignores zero", async () => {
       using arranged = arrange();
-      await using _screen = await render(arranged.ui, {
-        router: "/settings/coordinators?environment=environment-gone",
-      });
+      await using _screen = await render(arranged.ui);
 
-      await expect.element(page.getByRole("combobox", { name: "Environment" })).toBeVisible();
-      expect(page.getByRole("heading", { name: "Permissions" }).elements()).toHaveLength(0);
+      await limit().fill("0");
+      await userEvent.keyboard("{Enter}");
+
+      expect(harness.update).not.toHaveBeenCalled();
+      await expect.element(limit()).toHaveValue("$60");
+    });
+  });
+
+  describe("what they remember", () => {
+    const remembering = (standingOrders: ReadonlyArray<StandingOrder>) =>
+      arrange({
+        environments: [environment(PERSONAL, "biruk")],
+        feeds: [[PERSONAL, withProfile(PERSONAL_PROFILE, 38, { standingOrders })]],
+      });
+    const coordinator = () => rowOf(PERSONAL);
+
+    it("shows only Add when nothing is remembered", async () => {
+      using arranged = remembering([]);
+      await using _screen = await render(arranged.ui);
+
+      await expect.element(coordinator().getByRole("button", { name: "Add" })).toBeVisible();
+      expect(page.getByRole("list", { name: "Remembered" }).elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: "Forget" }).elements()).toHaveLength(0);
+    });
+
+    it("forgets a coordinator's order and brings the same one back with Undo", async () => {
+      using arranged = remembering([order("Ask in one message")]);
+      harness.retire.mockImplementation(async () => {
+        harness.publish(PERSONAL, withProfile(PERSONAL_PROFILE));
+        return accepted();
+      });
+      harness.upsertOrder.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      await userEvent.click(coordinator().getByRole("button", { name: "Forget" }));
+
+      expect(harness.retire).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { id: "order_Ask in one message" },
+      });
+      await expect.element(coordinator().getByRole("button", { name: "Undo" })).toBeVisible();
+      await userEvent.click(coordinator().getByRole("button", { name: "Undo" }));
+
+      expect(harness.upsertOrder).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: {
+          id: "order_Ask in one message",
+          text: "Ask in one message",
+          scope: { kind: "all-overseen" },
+        },
+      });
+    });
+
+    it("adds what was typed", async () => {
+      using arranged = remembering([]);
+      harness.upsertOrder.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      await userEvent.click(coordinator().getByRole("button", { name: "Add" }));
+      await page.getByRole("textbox", { name: "Something to remember" }).fill("  Use helpers  ");
+      await userEvent.keyboard("{Enter}");
+
+      expect(harness.upsertOrder).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { text: "Use helpers", scope: { kind: "all-overseen" } },
+      });
+    });
+
+    it("forgets one of Chief's memories and remembers it again for the same workspace", async () => {
+      using arranged = arrange({
+        chief: {
+          memories: [
+            {
+              id: "memory-1",
+              text: "No messages at night",
+              at: GENERATED_AT,
+              workspaceId: WORK,
+              always: false,
+            },
+          ],
+        },
+      });
+      harness.forget.mockResolvedValue(accepted());
+      harness.remember.mockResolvedValue(accepted());
+      await using _screen = await render(arranged.ui);
+
+      await expect.element(page.getByText("Only in devbox · work")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Forget" }));
+      expect(harness.forget).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { memoryId: "memory-1" },
+      });
+      await userEvent.click(page.getByRole("button", { name: "Undo" }));
+
+      expect(harness.remember).toHaveBeenCalledExactlyOnceWith({
+        environmentId: PERSONAL,
+        input: { text: "No messages at night", workspaceId: WORK },
+      });
+    });
+
+    it.each([
+      { width: 390, place: "under" },
+      { width: 1280, place: "beside" },
+    ])("puts the date $place the text in a $width px window", async ({ width, place }) => {
+      const text =
+        "Tidepool ships on Wednesdays, so never start anything risky there on a Tuesday.";
+      using arranged = remembering([{ ...order(text), createdAt: "2026-03-04T12:00:00.000Z" }]);
+      const { innerWidth, innerHeight } = window;
+      await page.viewport(width, 844);
+      try {
+        await using _screen = await render(arranged.ui);
+        await expect.element(page.getByText(text)).toBeVisible();
+        const words = page.getByText(text).element().getBoundingClientRect();
+        const date = page.getByText("Mar 4", { exact: true }).element().getBoundingClientRect();
+        const list = page.getByRole("list", { name: "Remembered" }).element();
+
+        if (place === "under") {
+          expect(date.top).toBeGreaterThanOrEqual(words.bottom);
+          expect(words.width).toBeCloseTo(list.clientWidth, 0);
+        } else {
+          expect(date.left).toBeGreaterThanOrEqual(words.right);
+          expect(date.top).toBeLessThan(words.bottom);
+        }
+      } finally {
+        await page.viewport(innerWidth, innerHeight);
+      }
+    });
+  });
+
+  describe("an offline server", () => {
+    it("shows its last values and disables its switches", async () => {
+      const lost = withProfile(PERSONAL_PROFILE, 38, { grant: [entry("start-driver", true)] });
+      using arranged = arrange({
+        environments: [environment(PERSONAL, "biruk", "offline")],
+        feeds: [[PERSONAL, { ...lost, kind: "lost" } as CoordinatorFeed]],
+        homes: [PERSONAL],
+      });
+      await using _screen = await render(arranged.ui);
+
+      for (const name of ["Coordinate this workspace", "Start and stop its own drivers"]) {
+        const control = page.getByRole("switch", { name });
+        await expect.element(control).toBeChecked();
+        await expect.element(control).toBeDisabled();
+      }
+      await expect
+        .element(page.getByRole("textbox", { name: "Daily limit in dollars" }))
+        .toBeDisabled();
     });
   });
 });

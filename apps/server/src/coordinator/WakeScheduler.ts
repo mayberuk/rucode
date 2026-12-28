@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { StopSwitch } from "../chief/services.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -54,6 +55,7 @@ export class WakeDelivery extends Context.Service<
       readonly threadId: ThreadId;
       readonly messageId: MessageId;
       readonly text: string;
+      readonly retryRejected?: boolean;
     }) => Effect.Effect<void, WakeDeliveryError>;
   }
 >()("t3/coordinator/WakeScheduler/WakeDelivery") {}
@@ -63,20 +65,41 @@ export const deliveryLayer = Layer.effect(
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
     return WakeDelivery.of({
-      deliver: Effect.fn("WakeDelivery.deliver")(function* ({ threadId, messageId, text }) {
-        yield* threads
-          .dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`coordinator-wake:${messageId}`),
-            threadId,
-            messageId,
-            text,
-            attachments: [],
-            dispatchMode: { type: "queue_after_active" },
-            createdBy: "agent",
-            creationSource: "server",
-          })
-          .pipe(Effect.mapError((error) => new WakeDeliveryError({ detail: error.message })));
+      deliver: Effect.fn("WakeDelivery.deliver")(function* ({
+        threadId,
+        messageId,
+        text,
+        retryRejected,
+      }) {
+        const key = `coordinator-wake:${messageId}`;
+        // Reuse every uncertain attempt across restarts. Only a rejected receipt permits a new id.
+        for (let attempt = 0; ; attempt++) {
+          const commandId = CommandId.make(attempt === 0 ? key : `${key}:retry:${attempt}`);
+          const result = yield* Effect.result(
+            threads.dispatch({
+              type: "message.dispatch",
+              commandId,
+              threadId,
+              messageId,
+              text,
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "server",
+            }),
+          );
+          if (result._tag === "Success") return;
+          const error = result.failure;
+          if (retryRejected && error._tag === "OrchestratorCommandPreviouslyRejectedError")
+            continue;
+          if (
+            retryRejected &&
+            error._tag === "OrchestratorCommandIdConflictError" &&
+            (yield* threads.hasAcceptedReceipt(commandId))
+          )
+            return;
+          return yield* new WakeDeliveryError({ detail: error.message });
+        }
       }),
     });
   }),
@@ -212,6 +235,13 @@ const make = Effect.gen(function* () {
   const delivery = yield* WakeDelivery;
   const windows = yield* CacheWindowSource;
   const activity = yield* PersonActivity;
+  const stopSwitch = yield* Effect.serviceOption(StopSwitch);
+  const mayWake = Option.isSome(stopSwitch)
+    ? stopSwitch.value.mayStart.pipe(
+        Effect.map((decision) => decision.allowed),
+        Effect.orElseSucceed(() => false),
+      )
+    : Effect.succeed(true);
   const lock = yield* Semaphore.make(1);
   const signal = yield* Queue.sliding<void>(1);
 
@@ -270,7 +300,7 @@ const make = Effect.gen(function* () {
 
   const plan = Effect.gen(function* () {
     nextAt = null;
-    if (pending.length === 0) return;
+    if (pending.length === 0 || !(yield* mayWake)) return;
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null) return;
     window = yield* windows.read(coordinator);
@@ -288,15 +318,14 @@ const make = Effect.gen(function* () {
       return;
     }
     nextAt = Math.max(at.getTime(), urgentAt ?? 0, retryAt ?? 0);
-    // Snoozed or panel messages can ride along with another wake, but cannot trigger one themselves.
+    // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
     if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
       const rule = Option.getOrNull(
         yield* store
           .getRecord("rule-state", "agent-message")
           .pipe(Effect.orElseSucceed(Option.none)),
       );
-      if (rule?.body.effect === "panel") nextAt = null;
-      else if (rule?.body.snoozedUntil != null)
+      if (rule?.body.snoozedUntil != null)
         nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
     }
     if (nextAt !== null && spokeAt !== null)
@@ -305,7 +334,7 @@ const make = Effect.gen(function* () {
 
   const flush = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
-    if (coordinator === null || pending.length === 0) return;
+    if (coordinator === null || pending.length === 0 || !(yield* mayWake)) return;
     const startedMs = yield* Clock.currentTimeMillis;
     const createdAt = isoOf(startedMs);
     const id = WakeId.make(`wake_${NodeCrypto.randomUUID()}`);

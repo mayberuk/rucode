@@ -172,6 +172,38 @@ export class DesktopWindow extends Context.Service<
   }
 >()("@t3tools/desktop/window/DesktopWindow") {}
 
+const windowsKeptOpenForNotices = new WeakSet<Electron.BrowserWindow>();
+
+export function keepOpenForNotices(window: Electron.BrowserWindow, on: boolean): void {
+  if (on) windowsKeptOpenForNotices.add(window);
+  else windowsKeptOpenForNotices.delete(window);
+}
+
+export function isKeptOpenForNotices(window: Electron.BrowserWindow): boolean {
+  return windowsKeptOpenForNotices.has(window);
+}
+
+export const sendRendererEvent = Effect.fn("desktop.window.sendRendererEvent")(function* (
+  window: Electron.BrowserWindow,
+  channel: string,
+  payload: unknown,
+  afterSend: Effect.Effect<void> = Effect.void,
+) {
+  if (window.isDestroyed()) return;
+  const contents = window.webContents;
+  const dispatch = Effect.gen(function* () {
+    if (window.isDestroyed()) return;
+    contents.send(channel, payload);
+    yield* afterSend;
+  });
+  if (contents.isLoadingMainFrame() || contents.isCrashed()) {
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+    contents.once("did-finish-load", () => void runPromise(dispatch));
+    return;
+  }
+  yield* dispatch;
+});
+
 const { logInfo: logWindowInfo, logWarning: logWindowWarning } =
   makeComponentLogger("desktop-window");
 
@@ -519,6 +551,7 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -1029,7 +1062,11 @@ export const make = Effect.gen(function* () {
       for (const popout of threadPopouts.values()) popout.destroy();
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
-    window.webContents.on("did-navigate", closeThreadPopouts);
+    window.webContents.on("did-navigate", () => {
+      closeThreadPopouts();
+      // The new page has not asked to stay open.
+      keepOpenForNotices(window, false);
+    });
     const altMenuTap =
       environment.platform === "darwin"
         ? undefined
@@ -1108,8 +1145,31 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    let hiddenForNotices = false;
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      if (
+        environment.platform !== "darwin" ||
+        !isKeptOpenForNotices(window) ||
+        runSync(Ref.get(desktopState.quitting))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      hiddenForNotices = true;
+      holdBackgroundThrottlingOff(window.webContents, "notices", true);
+      if (window.isFullScreen()) {
+        // Hiding a full screen window on macOS leaves an empty black Space behind.
+        window.once("leave-full-screen", () => window.hide());
+        window.setFullScreen(false);
+      } else {
+        window.hide();
+      }
+    });
+    window.on("show", () => {
+      if (!hiddenForNotices) return;
+      hiddenForNotices = false;
+      holdBackgroundThrottlingOff(window.webContents, "notices", false);
     });
     // While a pop-out holds throttling off, this page reads as visible even when minimized or hidden.
     const sendHiddenState = () => {
@@ -1457,20 +1517,14 @@ export const make = Effect.gen(function* () {
     const existingWindow = yield* electronWindow.main;
     if (Option.isNone(existingWindow) && (!reveal || (yield* waitingForBackend))) return;
     const window = Option.isSome(existingWindow) ? existingWindow : yield* ensureMain;
-    if (Option.isNone(window) || window.value.isDestroyed()) return;
-    const targetWindow = window.value;
-    const send = Effect.sync(() => {
-      if (!targetWindow.isDestroyed()) targetWindow.webContents.send(channel, payload);
-    });
+    if (Option.isNone(window)) return;
     // Send before best-effort reveal; another process may refuse to yield foreground focus.
-    const dispatch = reveal
-      ? send.pipe(Effect.andThen(revealMain(targetWindow).pipe(Effect.ignoreCause)))
-      : send;
-    if (targetWindow.webContents.isLoadingMainFrame()) {
-      targetWindow.webContents.once("did-finish-load", () => void runPromise(dispatch));
-      return;
-    }
-    yield* dispatch;
+    yield* sendRendererEvent(
+      window.value,
+      channel,
+      payload,
+      reveal ? revealMain(window.value).pipe(Effect.ignoreCause) : Effect.void,
+    );
   });
 
   return DesktopWindow.of({

@@ -14,11 +14,11 @@ import {
 } from "@t3tools/contracts";
 import {
   COORDINATOR_CONTEXT_MAX_BYTES,
-  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
-  COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
   RUCODE_FLAG_RESERVE_BYTES,
   coordinatorContextText,
+  coordinatorOversightInstructions,
+  coordinatorRoleInstructions,
   byteLength,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as NodeCrypto from "node:crypto";
@@ -54,7 +54,7 @@ type Overseer = { readonly name: string; readonly environmentLabel: string } & (
   | { readonly reachable: boolean }
 );
 
-const singleLine = (value: string, limit = 120) =>
+export const singleLine = (value: string, limit = 120) =>
   coordinatorContextText(value.replace(/\s+/g, " ").trim(), COORDINATOR_CONTEXT_MAX_BYTES - limit);
 
 const isPersons = (order: StandingOrder) =>
@@ -145,6 +145,7 @@ export function unreachedOrdersWarning(
 export function coordinatorTurnContext(
   calls: readonly Pick<CoordinatorCall, "id" | "status" | "question">[],
   peers: readonly CoordinatorPeer[],
+  hasChief = false,
 ) {
   const waiting = calls.filter((call) => call.status === "waits-for-you").slice(0, 8);
   const destinations = peers
@@ -156,7 +157,7 @@ export function coordinatorTurnContext(
         ) || "no threads";
       return `Other coordinators: ${singleLine(peer.name, 160)} on ${singleLine(peer.environmentLabel)} covers ${singleLine(patterns, 320)}. Send it threads outside your scope with t3_thread_send (environmentId ${singleLine(peer.environmentId)}).`;
     });
-  const lines = [COORDINATOR_ROLE_INSTRUCTIONS];
+  const lines = [coordinatorRoleInstructions({ hasChief })];
   if (waiting.length > 0) {
     lines.push("Waiting for the person:");
     const close =
@@ -184,6 +185,7 @@ export function coordinatorMandate(
   grant: ReadonlyArray<GrantEntry>,
   orders: ReadonlyArray<StandingOrder>,
   hasCodexTarget: boolean,
+  hasChief = false,
 ) {
   const active = grant.filter((entry) => entry.enabled && entry.retiredAt === null);
   const labels = (section: GrantEntry["section"]) =>
@@ -208,7 +210,7 @@ export function coordinatorMandate(
     return notes.length === 0 ? "- " : `- (${notes.join("; ")}) `;
   };
   const lines = [
-    COORDINATOR_OVERSIGHT_INSTRUCTIONS,
+    coordinatorOversightInstructions({ hasChief }),
     singleLine(`You may do without asking: ${labels("without-asking")}.`, 900),
     singleLine(`Only the person may decide: ${labels("still-yours")}.`, 500),
     "Standing orders, yours to see followed (full wording in `coordinator_overview`):",

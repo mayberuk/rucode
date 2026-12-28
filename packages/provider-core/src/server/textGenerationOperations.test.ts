@@ -1,7 +1,10 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -660,5 +663,159 @@ it.effect.each([
 
     assert.instanceOf(error, TextGenerationError);
     assert.strictEqual(error.operation, "checkNoteRepeat");
+  }),
+);
+
+const planInput = {
+  plan: "Invoice list, after Copy changes",
+  estimate: { v: 1, type: "plan-estimate", planDigest: "9f2c4e1ab03d", likelyMinutes: 290 },
+  otherWork: "Move billing to its own database",
+  modelSelection: { instanceId: ProviderInstanceId.make("acme-provider"), model: "acme-model" },
+} as const;
+
+const finding = {
+  question: 2,
+  found: "Invoice list waits for Copy changes.",
+  change: "Start Invoice list first.",
+  saves: { minutes: 40, dollars: 2.5 },
+};
+
+const planCheckFrom = (reply: string) =>
+  fromRunner("Stub", (request) => {
+    assert.strictEqual(request.operation, "checkPlan");
+    assert.strictEqual(request.responseTimeout, "3 minutes");
+    assert.deepEqual(request.modelSelection, planInput.modelSelection);
+    assert.include(request.prompt, planInput.plan);
+    assert.include(request.prompt, JSON.stringify(planInput.estimate));
+    assert.include(request.prompt, planInput.otherWork);
+    return decodeJsonReply(request, "Stub", reply);
+  }).checkPlan(planInput);
+
+it.effect("runs a plan check without a cwd in a fresh directory and removes it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    let cwd: string | undefined;
+    const textGeneration = fromRunner("Stub", (request) =>
+      Effect.gen(function* () {
+        cwd = request.cwd;
+        assert.notStrictEqual(cwd, process.cwd());
+        assert.deepEqual(yield* fs.readDirectory(cwd).pipe(Effect.orDie), []);
+        return yield* decodeJsonReply(request, "Stub", '{"findings":[]}');
+      }),
+    );
+
+    yield* textGeneration.checkPlan(planInput);
+
+    assert.isDefined(cwd);
+    assert.isFalse(yield* fs.exists(cwd));
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect.each([
+  { name: "has no findings when nothing should change", findings: [], expected: [] },
+  { name: "keeps a whole finding", findings: [finding], expected: [finding] },
+  {
+    name: "drops only the finding whose change is missing",
+    findings: [
+      { ...finding, question: 1 },
+      { ...finding, change: undefined },
+      { ...finding, question: 5 },
+    ],
+    expected: [
+      { ...finding, question: 1 },
+      { ...finding, question: 5 },
+    ],
+  },
+  {
+    name: "drops only the finding whose change is null",
+    findings: [finding, { ...finding, change: null }],
+    expected: [finding],
+  },
+  {
+    name: "drops only the finding whose change is blank",
+    findings: [{ ...finding, change: " \n " }, finding],
+    expected: [finding],
+  },
+  {
+    name: "has null for savings that were not guessed",
+    findings: [
+      { ...finding, saves: { minutes: null, dollars: 3 } },
+      { ...finding, saves: { minutes: 15 } },
+      { ...finding, saves: undefined },
+    ],
+    expected: [
+      { ...finding, saves: { minutes: null, dollars: 3 } },
+      { ...finding, saves: { minutes: 15, dollars: null } },
+      { ...finding, saves: { minutes: null, dollars: null } },
+    ],
+  },
+  {
+    name: "puts each text on one line that a recorded check can hold",
+    findings: [{ ...finding, found: " It waits.\nIt need not. ", change: "c".repeat(1_001) }],
+    expected: [{ ...finding, found: "It waits. It need not.", change: "c".repeat(1_000) }],
+  },
+])("a plan check $name", ({ findings, expected }) =>
+  Effect.gen(function* () {
+    const check = yield* planCheckFrom(JSON.stringify({ findings }));
+
+    assert.deepEqual<unknown>(check, { findings: expected });
+  }),
+);
+
+it.effect.each([
+  { name: "no JSON", reply: "The plan looks fine." },
+  { name: "no findings field", reply: "{}" },
+  { name: "a non-list findings field", reply: '{"findings":null}' },
+  { name: "a zero question", reply: JSON.stringify({ findings: [{ ...finding, question: 0 }] }) },
+  {
+    name: "a sixth question",
+    reply: JSON.stringify({ findings: [{ ...finding, question: 6 }] }),
+  },
+  {
+    name: "a saving in words",
+    reply: JSON.stringify({ findings: [{ ...finding, saves: { minutes: "an hour" } }] }),
+  },
+])("fails a plan check reply with $name", ({ reply }) =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(planCheckFrom(reply));
+
+    assert.instanceOf(error, TextGenerationError);
+    assert.strictEqual(error.operation, "checkPlan");
+    assert.strictEqual(error.detail, "Stub returned invalid structured output.");
+  }),
+);
+
+it.effect.each([
+  { name: "accepts a reply just before three minutes", replies: true },
+  { name: "times out at three minutes", replies: false },
+])("a plan check $name", ({ replies }) =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>();
+    const input = { ...planInput, cwd: "/home/user/acme/app" };
+    const textGeneration = fromRunner("Stub", (request) => {
+      assert.strictEqual(request.operation, "checkPlan");
+      assert.strictEqual(request.cwd, input.cwd);
+      assert.deepEqual(request.modelSelection, input.modelSelection);
+      return Deferred.await(release).pipe(
+        Effect.andThen(decodeJsonReply(request, "Stub", '{"findings":[]}')),
+      );
+    });
+    const fiber = yield* Effect.forkChild(textGeneration.checkPlan(input).pipe(Effect.result));
+    yield* TestClock.adjust(179_999);
+    assert.isUndefined(fiber.pollUnsafe());
+    if (replies) {
+      yield* Deferred.succeed(release, undefined);
+      const result = yield* Fiber.join(fiber);
+      assert(result._tag === "Success");
+      assert.deepEqual(result.success, { findings: [] });
+    } else {
+      yield* TestClock.adjust(1);
+      assert.isDefined(fiber.pollUnsafe());
+      const result = yield* Fiber.join(fiber);
+      assert(result._tag === "Failure");
+      assert.instanceOf(result.failure, TextGenerationError);
+      assert.strictEqual(result.failure.operation, "checkPlan");
+      assert.strictEqual(result.failure.detail, "Timed out after 3 minutes.");
+    }
   }),
 );

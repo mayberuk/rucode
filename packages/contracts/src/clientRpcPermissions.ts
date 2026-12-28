@@ -17,6 +17,8 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { COORDINATOR_RPC_SCOPES } from "./coordinator/rpc.ts";
+import { CHIEF_RPC_SCOPES } from "./chief/rpc.ts";
+import { PLAN_RPC_SCOPES } from "./planCheck.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -199,6 +201,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.readyToTryOlder]: AuthOrchestrationReadScope,
   [WS_METHODS.threadKeptSummary]: AuthOrchestrationReadScope,
   ...COORDINATOR_RPC_SCOPES,
+  ...CHIEF_RPC_SCOPES,
+  ...PLAN_RPC_SCOPES,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

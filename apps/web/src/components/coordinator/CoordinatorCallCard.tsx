@@ -158,7 +158,7 @@ export function DecisionNotice({
   return null;
 }
 
-export const isUrl = (ref: string) => /^https?:\/\//.test(ref);
+const isUrl = (ref: string) => /^https?:\/\//.test(ref);
 
 function EvidenceChip({
   source,
@@ -434,6 +434,26 @@ function AskWhy({
         </form>
       )}
     </div>
+  );
+}
+
+export function ReconnectingGate({
+  lost,
+  children,
+}: {
+  readonly lost: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const readOnly = useCoordinatorReadOnly();
+  if (!lost && !readOnly) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={200} render={<span tabIndex={0} className="inline-flex" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{lost ? gt`Reconnecting` : gt`Read-only access`}</TooltipPopup>
+    </Tooltip>
   );
 }
 

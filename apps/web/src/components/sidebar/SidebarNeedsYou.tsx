@@ -14,7 +14,9 @@ export function SidebarNeedsYou() {
     if (isMobile) setOpenMobile(false);
   };
   const {
+    chief,
     count,
+    holdsAny,
     inbox: { failed, view },
   } = useNeedsYouCount();
   const label = [gt`Needs you`, count, failed ? gt`Couldn't read every question` : null];
@@ -22,6 +24,7 @@ export function SidebarNeedsYou() {
     select: ({ pathname, hash }) =>
       pathname !== "/needs-you" ? null : hash === READY_HASH ? "ready" : "needs-you",
   });
+  if (chief !== null && !holdsAny) return null;
   return (
     <SidebarMenu className="pointer-coarse:mt-2">
       <SidebarMenuItem>
@@ -43,7 +46,7 @@ export function SidebarNeedsYou() {
           )}
         </SidebarMenuButton>
       </SidebarMenuItem>
-      {place === "ready" || view.readyCount + view.olderTotal > 0 ? (
+      {chief === null && (place === "ready" || view.readyCount + view.olderTotal > 0) ? (
         <SidebarMenuItem>
           <SidebarMenuButton
             isActive={place === "ready"}

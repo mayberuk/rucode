@@ -7,12 +7,14 @@ import {
   SidebarProfileIcon,
   SidebarProfileIconColor,
 } from "@t3tools/contracts";
-import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+import { BUILT_IN_THEMES, type ThemeDefinition } from "@t3tools/shared/themePalettes";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { useCustomThemes } from "~/hooks/useCustomThemes";
+import { useEnvironmentThemeDefinitions } from "~/hooks/useEnvironmentTheme";
 import { getThemeSnapshot } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { appAtomRegistry, subscribeAtomChanges } from "~/rpc/atomRegistry";
@@ -23,6 +25,7 @@ import {
   usePrimaryEnvironment,
 } from "~/state/environments";
 import { primaryServerSettingsAtom } from "~/state/server";
+import { canonicalThemePreference, isKnownThemePreference } from "~/themePalette";
 
 import { connectionPhaseDotClassName, ConnectionStatusDot } from "../../ConnectionStatusDot";
 import { applyPendingScopedWrites, pendingScopedWritesAtom } from "../../settings/scopedSettings";
@@ -30,7 +33,15 @@ import { useUpdateEveryEnvironmentSettings } from "../../settings/useScopedSetti
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
 import { DraftInput } from "../../ui/draft-input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../../ui/select";
 import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { readActiveProfileState, useActiveProfileState } from "./activeProfile";
@@ -38,7 +49,9 @@ import { PROFILE_ICON_COLORS, PROFILE_ICONS } from "./profileLook";
 import { switchTheme } from "./switchTheme";
 
 const THEME_ORDER = ["t3-chat", "iris", "ocean", "grove", "ember"];
-const THEMES = THEME_ORDER.flatMap((id) => BUILT_IN_THEMES.filter((theme) => theme.id === id));
+const BUILT_IN_THEME_CHOICES = THEME_ORDER.flatMap((id) =>
+  BUILT_IN_THEMES.filter((theme) => theme.id === id),
+);
 const MAX_NAME_LENGTH = 40;
 // An environment id is never empty, so this cannot be mistaken for one.
 const NO_COORDINATOR = "";
@@ -107,6 +120,98 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span className="text-muted-foreground text-xs">{label}</span>
       {children}
     </div>
+  );
+}
+
+function ThemeChoice({ theme }: { theme: ThemeDefinition }) {
+  const { canvas, sidebar, accent } = theme.colors;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span
+        aria-hidden
+        className="flex h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-foreground/15"
+        style={{ backgroundColor: canvas }}
+      >
+        <span className="h-full w-2.5" style={{ backgroundColor: sidebar }} />
+        <span className="m-auto size-1.5 rounded-full" style={{ backgroundColor: accent }} />
+      </span>
+      <span className="min-w-0 wrap-anywhere whitespace-normal" dir="auto">
+        {theme.label}
+      </span>
+    </span>
+  );
+}
+
+function WorkspaceThemeSelect({
+  value,
+  onChange,
+}: {
+  value: SidebarProfile["theme"];
+  onChange: (theme: string) => void;
+}) {
+  const gt = useGT();
+  const customThemes = useCustomThemes();
+  const environmentThemes = useEnvironmentThemeDefinitions();
+  const themesById = new Map<string, ThemeDefinition>();
+  const groups = [
+    { label: gt`Built in`, themes: BUILT_IN_THEME_CHOICES },
+    { label: gt`Yours`, themes: customThemes },
+    { label: gt`From servers`, themes: environmentThemes },
+  ].map(({ label, themes }) => ({
+    label,
+    themes: themes.filter((theme) => {
+      if (themesById.has(theme.id)) return false;
+      themesById.set(theme.id, theme);
+      return true;
+    }),
+  }));
+  const selected = value === null ? undefined : themesById.get(canonicalThemePreference(value));
+  const missing =
+    value !== null && !selected && !isKnownThemePreference(value) ? (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 wrap-anywhere whitespace-normal" dir="auto">
+          {value}
+        </span>{" "}
+        <span className="shrink-0 text-muted-foreground">{gt`Not found`}</span>
+      </span>
+    ) : null;
+
+  return (
+    <Select
+      value={value}
+      onValueChange={(theme) => {
+        if (theme !== null) onChange(theme);
+      }}
+    >
+      <SelectTrigger aria-label={gt`Theme`} className="pointer-coarse:min-h-11">
+        <SelectValue>
+          {selected ? (
+            <ThemeChoice theme={selected} />
+          ) : (
+            (missing ?? value ?? gt`Keep current theme`)
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false}>
+        {groups.map(({ label, themes }) =>
+          themes.length === 0 ? null : (
+            <SelectGroup key={label}>
+              <SelectGroupLabel>{label}</SelectGroupLabel>
+              {themes.map((theme) => (
+                <SelectItem key={theme.id} value={theme.id} className="pointer-coarse:min-h-11">
+                  <ThemeChoice theme={theme} />
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ),
+        )}
+        {missing ? (
+          <SelectItem value={value} disabled>
+            {missing}
+          </SelectItem>
+        ) : null}
+      </SelectPopup>
+    </Select>
   );
 }
 
@@ -216,6 +321,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
         <DraftInput
           aria-label={gt`Name`}
           aria-invalid={nameError !== null}
+          className="pointer-coarse:[&_input]:min-h-11"
           value={profile.name}
           onCommit={saveName}
           onFocusCapture={() => setNameError(null)}
@@ -229,7 +335,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
       <Field label={gt`Icon`}>
         <ToggleGroup
           aria-label={gt`Icon`}
-          className="flex-wrap"
+          className="flex-wrap pointer-coarse:*:min-h-11 pointer-coarse:*:min-w-11"
           size="sm"
           value={[profile.icon]}
           onValueChange={(next) => {
@@ -250,6 +356,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
       <Field label={gt`Icon colour`}>
         <ToggleGroup
           aria-label={gt`Icon colour`}
+          className="flex-wrap pointer-coarse:*:min-h-11 pointer-coarse:*:min-w-11"
           value={[profile.iconColor]}
           onValueChange={(next) => {
             const iconColor = SidebarProfileIconColor.literals.find((value) => value === next[0]);
@@ -264,27 +371,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
         </ToggleGroup>
       </Field>
       <Field label={gt`Theme`}>
-        <Select
-          value={profile.theme}
-          onValueChange={(theme) => {
-            if (theme !== null) saveTheme(theme);
-          }}
-        >
-          <SelectTrigger aria-label={gt`Theme`}>
-            <SelectValue>
-              {profile.theme === null
-                ? gt`Keep current theme`
-                : (THEMES.find(({ id }) => id === profile.theme)?.label ?? profile.theme)}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {THEMES.map(({ id, label }) => (
-              <SelectItem key={id} value={id}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+        <WorkspaceThemeSelect value={profile.theme} onChange={saveTheme} />
       </Field>
       <Field label={gt`Coordinator runs on`}>
         <Select
@@ -294,15 +381,22 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
             save({ coordinatorEnvironmentId: chosen?.environmentId ?? null });
           }}
         >
-          <SelectTrigger aria-label={gt`Coordinator runs on`}>
+          <SelectTrigger aria-label={gt`Coordinator runs on`} className="pointer-coarse:min-h-11">
             <SelectValue>{coordinatorLabel}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            <SelectItem value={NO_COORDINATOR}>{gt`No coordinator`}</SelectItem>
+            <SelectItem value={NO_COORDINATOR} className="pointer-coarse:min-h-11">
+              {gt`No coordinator`}
+            </SelectItem>
             {coordinatorChoices.map(({ environmentId, label }) => {
               const takenBy = coordinatorLoginTakenBy(profiles, profileId, environmentId);
               return (
-                <SelectItem key={environmentId} value={environmentId} disabled={!!takenBy}>
+                <SelectItem
+                  key={environmentId}
+                  value={environmentId}
+                  disabled={!!takenBy}
+                  className="pointer-coarse:min-h-11"
+                >
                   {label}{" "}
                   {takenBy ? (
                     <span className="ms-1 text-muted-foreground">
@@ -321,7 +415,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
             const status = connection ? connectionStatusText(connection, m) : null;
             return (
               <li key={environmentId}>
-                <label className="flex min-w-0 items-center gap-2 text-sm">
+                <label className="flex min-w-0 items-center gap-2 text-sm pointer-coarse:min-h-11">
                   <Checkbox
                     aria-label={label}
                     checked={profile.environmentIds.includes(environmentId)}

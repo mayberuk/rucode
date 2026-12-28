@@ -175,6 +175,9 @@ import * as DispatchInstructions from "./dispatchInstruction/DispatchInstruction
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as Iter8SessionKeepAlive from "./iter8/Iter8SessionKeepAlive.ts";
 import * as JarvisCli from "./jarvis/JarvisCli.ts";
+import { layerChief, layerCoordinatorInputs } from "./chief/ChiefLive.ts";
+import * as ChiefWatch from "./chief/ChiefWatch.ts";
+import * as ChiefTurn from "./chief/ChiefTurn.ts";
 import { CoordinatorLive } from "./coordinator/CoordinatorLive.ts";
 import * as JarvisToday from "./jarvis/JarvisToday.ts";
 import * as ClaudeSessionRegistry from "./cliSessions/ClaudeSessionRegistry.ts";
@@ -1037,11 +1040,13 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Starts the coordinator's ingest, wake rules and scheduler; they read threads and launch through the runtime merged in below.
   layerQuestions.pipe(
     Layer.provideMerge(PluginThreadIndex.layer),
+    Layer.provideMerge(layerChief),
     // ReadyToTry and the session holds are references: without these, their defaults apply.
     Layer.provide(ReadyToTry.layer),
     Layer.provide(CliSessionSync.layerHolds),
     Layer.provideMerge(
       CoordinatorLive.pipe(
+        Layer.provide(layerCoordinatorInputs),
         Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         // A ready-to-merge report reads the host; the registry finds the service only if given here.
         Layer.provide(layerPullRequestService),
@@ -1169,6 +1174,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     // provider drivers hydration builds make the text generation that records its runs.
     Layer.provideMerge(
       Layer.mergeAll(
+        ChiefTurn.toolGateLayer,
         ProviderInstallationGate.layer,
         UsageLedgerRecorder.layer.pipe(Layer.provideMerge(UsageLedgerStore.layer)),
       ),
@@ -1208,7 +1214,8 @@ const layerAccountSwitching = AccountSwitchReactor.layer.pipe(
   Layer.provideMerge(layerUsageLedger),
 );
 
-const layerRuntimeCoreDependencies = layerAccountSwitching.pipe(
+const layerRuntimeCoreDependencies = ChiefWatch.layer.pipe(
+  Layer.provideMerge(layerAccountSwitching),
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(

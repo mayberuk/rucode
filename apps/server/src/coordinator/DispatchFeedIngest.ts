@@ -38,6 +38,22 @@ import {
 } from "./runFeed/RunFeedReader.ts";
 import type { RunFeedRow } from "./runFeed/runFeedRows.ts";
 
+export function finishedShare(
+  runs: ReadonlyArray<DispatchRunView>,
+  planned: readonly string[] = [],
+): number {
+  const parts = new Set(planned);
+  const finished = new Set<string>();
+  let phases = 0;
+  for (const view of runs) {
+    parts.add(view.part);
+    if (view.outcome === "part-merged" || view.gate?.outcome === "passed") finished.add(view.part);
+    if (view.phases.total > 0) phases = Math.max(phases, view.phases.passed / view.phases.total);
+  }
+  if (parts.size === 1 && finished.size === 0) return Math.min(1, phases);
+  return parts.size === 0 ? 0 : finished.size / parts.size;
+}
+
 export type DispatchFeedChange =
   | {
       readonly kind:

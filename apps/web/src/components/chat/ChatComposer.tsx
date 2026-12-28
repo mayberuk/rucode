@@ -539,6 +539,8 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   onEditComment: (comment: HeldComment) => void;
   revealAssistantMessage: (messageId: string) => Promise<HTMLElement | null>;
+  /** Content attached above the text. It takes the place of the model controls. */
+  shelf?: { readonly content: React.ReactNode; readonly placeholder: string } | undefined;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -653,7 +655,7 @@ export interface ChatComposerProps {
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-  ) => void;
+  ) => boolean;
   onSteerNextQueuedMessage: () => boolean;
   captureDetachedSend?: () => ((
     e?: { preventDefault: () => void },
@@ -3276,7 +3278,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
-        onSend(
+        const taken = onSend(
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({
@@ -3287,7 +3289,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             }),
           submissionIntent,
         );
-        return !providerInputRejectedRef.current;
+        return taken && !providerInputRejectedRef.current;
       },
     });
     setComposerSubmissionError(submission.validationMessage);
@@ -3632,7 +3634,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const showInlineRestingControls = isComposerCollapsedMobile;
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
-  const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
+  const composerMenusClosed =
+    composerControlsHidden ||
+    hiddenThread ||
+    speechInput.freezesEditor ||
+    props.shelf !== undefined;
   if (composerMenusClosed && isComposerModelPickerOpen) {
     setIsComposerModelPickerOpen(false);
   }
@@ -3667,7 +3673,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const composerControls = (
+  const composerControls = props.shelf ? null : (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         environmentId={environmentId}
@@ -5282,6 +5288,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (isInsideCollapsedComposerControls(activeElement)) {
           return;
         }
+        // Unfolding on the press would move the shelf's button away before its click lands.
+        if (
+          props.shelf &&
+          composerControlsCollapsed &&
+          !activeElement.closest('[data-chat-composer-main-surface="true"]')
+        ) {
+          return;
+        }
         if (composerBlurFrameRef.current !== null) {
           window.cancelAnimationFrame(composerBlurFrameRef.current);
           composerBlurFrameRef.current = null;
@@ -5361,7 +5375,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 ) : null}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
-          ) : null}
+          ) : (
+            props.shelf?.content
+          )}
           <ThreadRecapCard threadRef={routeThreadRef} gitCwd={gitCwd} />
           <ReviewAskPanel threadRef={routeThreadRef} threadPullRequests={threadPullRequests} />
         </ComposerBanner.Column>
@@ -5434,7 +5450,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    (answersPlaceholder ?? gt`Ask anything...`)
+                    (answersPlaceholder ?? props.shelf?.placeholder ?? gt`Ask anything...`)
                   )}
                 </button>
                 {answersPill}
@@ -5653,6 +5669,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? gt`Enable a provider in Settings to send a message`
                               : (answersPlaceholder ??
                                 offeredPromptSuggestion ??
+                                props.shelf?.placeholder ??
                                 m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={

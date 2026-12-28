@@ -3,6 +3,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -27,6 +28,8 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Chief from "../chief/ChiefService.ts";
+import { ChiefService } from "../chief/services.ts";
 import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -155,6 +158,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   ).pipe(Layer.provide(NodeFileSystem.layer));
 
   const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+  const processed = yield* Queue.unbounded<void>();
   let sequence = 7;
   /** One entry per read of Chief's shell, run before it; later reads see an idle shell. */
   const shellReads: Array<{ readonly before?: Step; readonly shell?: Record<string, unknown> }> =
@@ -200,7 +204,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
           ),
     })),
   ).pipe(Layer.provide(ProcessRunner.layer));
+  const selection = { on: true, threadId: CHIEF, environmentId: EnvironmentId.make("desk") };
   const doubles = Layer.mergeAll(
+    Layer.succeed(ChiefService, {
+      ...Chief.unavailable,
+      current: Effect.sync(() => ({ ...selection })),
+    }),
     Layer.succeed(ThreadManagementService.ThreadManagementService, {
       getThreadShell: () =>
         Effect.succeed({
@@ -218,7 +227,15 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       latestSequence: () => Effect.succeed(sequence),
       stream: (input) =>
         input?.eventType === "message.updated" && input.afterSequence === 7
-          ? Stream.fromQueue(events)
+          ? Stream.fromQueue(events).pipe(
+              Stream.flatMap((event) =>
+                Stream.make(event).pipe(
+                  Stream.concat(
+                    Stream.fromEffect(Queue.offer(processed, undefined)).pipe(Stream.drain),
+                  ),
+                ),
+              ),
+            )
           : Stream.die("unexpected event stream"),
     } satisfies Pick<
       EventSink.EventSinkV2["Service"],
@@ -284,6 +301,8 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   );
 
   return {
+    selection,
+    processed: Queue.take(processed),
     lastRefusal: typedYes.lastRefusal,
     send: (sent: Message) =>
       Effect.suspend(() => {
@@ -402,6 +421,28 @@ it.effect("never answers a guarded decision in the person's name for a typed yes
     yield* TestClock.adjust("10 minutes");
     expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
     expect(yield* Queue.size(h.sent)).toBe(0);
+  }),
+);
+
+it.effect("ignores a casual yes while Chief is off", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    h.selection.on = false;
+    yield* h.send(message());
+    yield* h.processed;
+    expect(yield* h.calls).toEqual([]);
+  }),
+);
+
+it.effect("does not apply a queued yes after Chief switches off", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ transcript: "" });
+    yield* h.send(message());
+    yield* h.watched;
+    h.selection.on = false;
+    yield* h.append(userLine("u-queued", "yes"));
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual([LIST_CALL, LIST_CALL]);
   }),
 );
 

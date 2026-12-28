@@ -288,6 +288,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       operation === "generateThreadRecap" ||
       operation === "generateNoteWriteUp" ||
       operation === "checkNoteRepeat" ||
+      operation === "checkPlan" ||
       operation === "generateHandoffSummary"
         ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
             Effect.as(titleDirectory),
@@ -344,11 +345,12 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
       ),
     );
-    // A note call without this reads the person's CLAUDE.md and puts its details in the note.
+    // A call without this reads the person's CLAUDE.md and puts its details in the note or finding.
     const isolated =
       investigate !== undefined ||
       operation === "generateNoteWriteUp" ||
-      operation === "checkNoteRepeat";
+      operation === "checkNoteRepeat" ||
+      operation === "checkPlan";
     const handoff = operation === "generateHandoffSummary";
     const env = handoff
       ? { ...claudeEnvironment, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }

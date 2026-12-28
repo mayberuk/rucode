@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
+  type QuestionInboxState,
   RunId,
   RuntimeRequestId,
   type SidebarProfile,
@@ -25,6 +26,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
+
 import { assistantCitationFromLocation } from "~/lib/assistantCitationNavigation";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
@@ -50,10 +52,13 @@ await installFakeDriver();
 // The route loads ChatView lazily; importing it here keeps its first load out of the timeout.
 await import("~/components/ChatView");
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
+const { chiefSnapshotAtomFamily } = await import("~/rpc/chief");
+const { questionInboxEnvironment } = await import("~/state/questionInbox");
 const { finishTestAfter, openApp } = await import("../../../../test/openApp");
-const { coordinatorRowsAtom } = await import("./useWorkspaceArrangement");
+const { coordinatorRowsAtom, OPEN_DRIVER_FOLDS_KEY } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { __setClientSettingsForTests, getClientSettings } = await import("~/hooks/useSettings");
+const { getThemeSnapshot, setAppearanceMode, setTheme } = await import("~/hooks/useTheme");
 const { coordinatorThreadIdsAtom, refreshCoordinatorFeed } =
   await import("../../coordinator/useCoordinator");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
@@ -370,7 +375,9 @@ async function openScene(
     readonly macbook?: ReadonlyArray<FakeThread>;
     /** The second login also reports the thread called `coordinator` as its coordinator. */
     readonly macbookHostsCoordinator?: boolean;
+    readonly retainDriverFolds?: boolean;
     readonly openShelves?: ReadonlyArray<string>;
+    readonly viewportWidth?: number;
     readonly holdCommand?: (command: { readonly type: string }) => boolean;
     readonly settings?: Record<string, unknown>;
     readonly clientSettings?: Partial<ClientSettings>;
@@ -384,9 +391,11 @@ async function openScene(
   });
   vi.setSystemTime(NOW);
   localStorage.removeItem(ACTIVE_PROFILE_STORAGE_KEY);
+  if (!options.retainDriverFolds) localStorage.removeItem(OPEN_DRIVER_FOLDS_KEY);
   localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(options.width ?? 300));
   localStorage.setItem(OPEN_SHELVES_KEY, JSON.stringify(options.openShelves ?? []));
   stack.defer(() => {
+    if (!options.retainDriverFolds) localStorage.removeItem(OPEN_DRIVER_FOLDS_KEY);
     localStorage.removeItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
     localStorage.removeItem(OPEN_SHELVES_KEY);
   });
@@ -401,12 +410,19 @@ async function openScene(
 
   const subscribers = new Set<Queue.Queue<CoordinatorSnapshot, FeedError>>();
   let records = scene.records;
+  let nextSubscription: (() => void) | undefined;
   const subscribeFeed = () =>
     Stream.unwrap(
       Effect.gen(function* () {
         const queue = yield* Queue.unbounded<CoordinatorSnapshot, FeedError>();
-        yield* Queue.offer(queue, snapshot(records));
         subscribers.add(queue);
+        if (nextSubscription === undefined) {
+          yield* Queue.offer(queue, snapshot(records));
+        } else {
+          const started = nextSubscription;
+          nextSubscription = undefined;
+          started();
+        }
         yield* Effect.addFinalizer(() => Effect.sync(() => subscribers.delete(queue)));
         return Stream.fromQueue(queue);
       }),
@@ -430,8 +446,12 @@ async function openScene(
         : {}),
     }),
   );
-  await page.viewport(1400, options.height ?? 900);
-  // The subscription outlives a test, and would still hold the last one's snapshot.
+  await page.viewport(options.viewportWidth ?? 1400, options.height ?? 900);
+  // Subscriptions outlive a test, and would still hold the last one's snapshot.
+  appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }));
+  appAtomRegistry.refresh(
+    questionInboxEnvironment.stateAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
   refreshCoordinatorFeed(ENVIRONMENT_ID);
   if (options.macbookHostsCoordinator) refreshCoordinatorFeed(MACBOOK);
   const app = stack.use(
@@ -443,9 +463,15 @@ async function openScene(
   );
   // With no workspace the pinned row stands in for the tile, and names its state in its own words.
   const shown = options.profiles?.length === 0 ? "runs" : (options.tile ?? "live");
-  await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow).toBe(shown));
+  await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow ?? "none").toBe(shown));
   return {
     disposal: stack.move(),
+    holdRefresh: () => {
+      const subscribed = Promise.withResolvers<void>();
+      nextSubscription = subscribed.resolve;
+      refreshCoordinatorFeed(ENVIRONMENT_ID);
+      return subscribed.promise;
+    },
     failFeed: (error: FeedError) => {
       for (const queue of subscribers) Queue.failCauseUnsafe(queue, Cause.fail(error));
     },
@@ -500,38 +526,13 @@ const WIDTHS = [
   { width: 248, compact: true },
 ];
 
-it.each(WIDTHS)("Back after 2 hours, at $width px", async ({ width, compact }) => {
+it.each(WIDTHS)("Back after 2 hours, at $width px", async ({ width }) => {
   const scene = await openScene(BACK, { width });
   await using _scene = scene.disposal;
-  await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
+  await expectRows(["coordinator", ...QUIET, ...SHELVES]);
   await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
   await expect.element(workspace("Work")).toBeVisible();
-  expect(words(tile())).toEqual([
-    "Render scenarios",
-    "Gate",
-    "Coordinator",
-    compact ? "2 drivers" : "2 more drivers",
-    "Merge the 1.5.0 release?",
-    "25m",
-  ]);
-  expect(rowWords("scheduler")).toEqual([
-    "cc-plugins",
-    "·",
-    "Driver",
-    compact ? "CI" : "CI · 14m",
-    "Build airspace scheduler",
-    "2 or 4 cores per job?",
-    compact ? "+1" : "+1 more",
-    "1h",
-  ]);
-  expect(rowWords("sync")).toEqual([
-    "rucode",
-    "·",
-    "Driver",
-    "Sync with upstream",
-    "Renumber our migrations?",
-    "22m",
-  ]);
+  expect(words(tile())).toEqual(["Coordinator", "4 drivers", "Merge the 1.5.0 release?"]);
   expect(rowWords("probe")).toEqual([
     "cc-plugins",
     "3h",
@@ -561,8 +562,8 @@ it.each(WIDTHS)("Answered, at $width px", async ({ width, compact }) => {
 
   scene.publish(ANSWERED);
   await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
-  await expectRows(["coordinator", "sync", ...QUIET, ...SHELVES]);
-  const fold = button(compact ? "3 drivers" : "3 more drivers");
+  await expectRows(["coordinator", ...QUIET, ...SHELVES]);
+  const fold = button("4 drivers");
   await expect.element(fold).toHaveAttribute("aria-expanded", "false");
   expect(document.activeElement).toBe(composer);
   expect(scene.path()).toBe(path);
@@ -571,7 +572,8 @@ it.each(WIDTHS)("Answered, at $width px", async ({ width, compact }) => {
   await vi.waitFor(() =>
     expect(rowWords("scheduler")).toEqual([
       "Build airspace scheduler",
-      ...(compact ? ["CI", "2 of 5 parts merged"] : ["CI · 14m", "2 of 5 parts merged", "~$8.40"]),
+      "2 of 5 parts merged",
+      compact ? "CI" : "CI · 14m",
     ]),
   );
 });
@@ -590,35 +592,55 @@ it.each(WIDTHS)("Live, one gate pill where a gate and CI both run, at $width px"
     { width: at.width },
   );
   await using _scene = scene.disposal;
+  await button("4 drivers").click();
   await vi.waitFor(() => expect(pills(row("scheduler"))).toEqual(["Gate"]));
-  // Its own gate has passed and no folded driver has one, so the tile is back to its age.
-  expect(words(tile())!.slice(0, 2)).toEqual(["Render scenarios", "2m"]);
+  expect(pills(tile())).toEqual([]);
 });
 
-it.each(WIDTHS)("Coordinator open, at $width px", async ({ width, compact }) => {
-  const scene = await openScene(BACK, { width });
-  await using _scene = scene.disposal;
-  const fold = button(compact ? "2 drivers" : "2 more drivers");
-  await fold.click();
-  await expect.element(fold).toHaveAttribute("aria-expanded", "true");
-  await expectRows(["coordinator", "scheduler", "sync", "groups", "plant", ...QUIET, ...SHELVES]);
-  // A driver shows the icon that the other rows of its repository show.
-  const iconOf = (id: string) => row(id).querySelector("[data-slot=project-monogram]")?.textContent;
-  expect(iconOf("sync")).toBeDefined();
-  expect(iconOf("groups")).toBe(iconOf("sync"));
-  expect(iconOf("scheduler")).toBeDefined();
-  expect(iconOf("plant")).toBe(iconOf("scheduler"));
-  expect(rowWords("groups")).toEqual([
-    "Build sidebar thread groups",
-    "Draft · idle 38m",
-    ...(compact ? [] : ["~$3.10"]),
-  ]);
-  expect(rowWords("plant")).toEqual([
-    "Ship planted-bug check",
-    "Install pending · MacBook",
-    ...(compact ? [] : ["~$12.80"]),
-  ]);
-});
+it.each([...WIDTHS, { width: 390, compact: false }])(
+  "Coordinator open, at $width px",
+  async ({ width, compact }) => {
+    const phone = width === 390;
+    using theme = new DisposableStack();
+    const before = getThemeSnapshot();
+    theme.defer(() => {
+      setTheme(before.theme);
+      setAppearanceMode(before.appearanceMode);
+    });
+    setTheme(phone ? "grove" : "t3-chat");
+    setAppearanceMode(compact ? "dark" : "light");
+
+    const scene = await openScene(BACK, phone ? { viewportWidth: width, height: 844 } : { width });
+    await using _scene = scene.disposal;
+    if (phone) await button("Toggle main sidebar").click();
+    const fold = button("4 drivers");
+    await fold.click();
+    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+    await expectRows(["coordinator", "sync", "scheduler", "groups", "plant", ...QUIET, ...SHELVES]);
+    // A driver shows the icon that the other rows of its repository show.
+    const iconOf = (id: string) =>
+      row(id).querySelector("[data-slot=project-monogram]")?.textContent;
+    expect(iconOf("sync")).toBeDefined();
+    expect(iconOf("groups")).toBe(iconOf("sync"));
+    expect(iconOf("scheduler")).toBeDefined();
+    expect(iconOf("plant")).toBe(iconOf("scheduler"));
+    expect(rowWords("groups")).toEqual([
+      "Build sidebar thread groups",
+      "Draft · idle 38m",
+      ...(compact ? [] : ["~$3.10"]),
+    ]);
+    expect(rowWords("plant")).toEqual([
+      "Ship planted-bug check",
+      "Install pending · MacBook",
+      ...(compact ? [] : ["~$12.80"]),
+    ]);
+    if (phone) {
+      await page.elementLocator(row("plant")).click();
+      await vi.waitFor(() => expect(scene.path()).toBe(`/${ENVIRONMENT_ID}/plant`));
+      await expect.element(button("Toggle main sidebar")).toHaveAttribute("aria-pressed", "false");
+    }
+  },
+);
 
 it.each(WIDTHS)("Edit workspace, at $width px", async ({ width }) => {
   const scene = await openScene(BACK, { width });
@@ -633,12 +655,12 @@ it.each(WIDTHS)("Edit workspace, at $width px", async ({ width }) => {
     await expect.element(editor.getByRole("combobox", { name: label })).toBeVisible();
   }
   await expect.element(editor.getByRole("button", { name: "Add machine" })).toBeVisible();
-  await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
+  await expectRows(["coordinator", ...QUIET, ...SHELVES]);
 });
 
 // Measured against each part, since an item clips whatever does not fit in it.
 it.each([256, 240].flatMap((width) => [4, 5, 8].map((total) => ({ width, total }))))(
-  "keeps the open workspace's icon and count whole among $total at $width px",
+  "keeps the open workspace's icon whole, with no count, among $total at $width px",
   async ({ width, total }) => {
     const others = Array.from({ length: total - 2 }, (_, index) => ({
       ...WORK,
@@ -650,12 +672,11 @@ it.each([256, 240].flatMap((width) => [4, 5, 8].map((total) => ({ width, total }
     await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
     const item = workspace("Personal, 3 waiting").element();
     const box = item.getBoundingClientRect();
-    for (const part of [item.querySelector("svg")!, item.querySelector("[data-slot=badge]")!]) {
-      const inner = part.getBoundingClientRect();
-      expect(inner.width).toBeGreaterThan(0);
-      expect(inner.left).toBeGreaterThanOrEqual(box.left - 0.5);
-      expect(inner.right).toBeLessThanOrEqual(box.right + 0.5);
-    }
+    expect(item.querySelector("[data-slot=badge]")).toBeNull();
+    const icon = item.querySelector("svg")!.getBoundingClientRect();
+    expect(icon.width).toBeGreaterThan(0);
+    expect(icon.left).toBeGreaterThanOrEqual(box.left - 0.5);
+    expect(icon.right).toBeLessThanOrEqual(box.right + 0.5);
     const group = page.getByRole("group", { name: "Workspace" }).element().getBoundingClientRect();
     expect(box.right).toBeLessThanOrEqual(group.right + 0.5);
     expect(group.right).toBeLessThanOrEqual(width);
@@ -680,7 +701,7 @@ const WORK_SCENE: Scene = {
     ),
   ],
   records: [
-    record("shepherd", { step: "2 approvals left", usd: 5.7 }),
+    record("shepherd", { step: "2 approvals left", usd: 5.7, gate: true }),
     record("wdocs", {
       waitingOn: { kind: "background-work", label: "Waiting on GitLab review", since: iso(90) },
     }),
@@ -735,6 +756,7 @@ it("keeps a chosen coordinator, its question and its drivers on a login listed f
   );
   await using _scene = scene.disposal;
   await expect.element(workspace("Work, 2 waiting")).toHaveAttribute("aria-pressed", "true");
+  await button("1 driver").click();
   await expectRows(["coordinator", "sync"]);
   expect(words(tile())).toContain("Merge the 1.5.0 release?");
 });
@@ -819,7 +841,13 @@ it.each([
 );
 
 it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
-  const scene = await openScene(WORK_SCENE, {
+  const failedDriver = driver("older", "Fix the notifier build", "reviewdesk", 72);
+  const failedRecord = { ...record("older", {}), health: "failed" } as const;
+  const work = {
+    threads: [...WORK_SCENE.threads, failedDriver],
+    records: [...WORK_SCENE.records, failedRecord],
+  };
+  const scene = await openScene(work, {
     width,
     path: `/${ENVIRONMENT_ID}/copy`,
     openShelves: ["snoozed"],
@@ -831,6 +859,11 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   await using _scene = scene.disposal;
   const rows = ["coordinator", "copy", "wdocs", "shelf:snoozed", "shelf:settled"];
   await expectRows(rows);
+  await button("2 drivers").click();
+  const expanded = ["coordinator", "older", "shepherd", ...rows.slice(1)];
+  await expectRows(expanded);
+  expect(rowWords("older")).toContain("Run failed");
+  expect(pills(row("shepherd"))).toEqual(["Gate"]);
   // 12:03 in the viewer's time zone.
   vi.setSystemTime(NOW - 47 * MINUTE);
   using connection = await dropConnection();
@@ -846,13 +879,10 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   );
   await expect.element(workspace(`Work, last heard ${time}`)).toBeVisible();
   await vi.waitFor(() => expect(tile()!.dataset.coordinatorRow).toBe("lost"));
-  expect(words(tile())!.slice(0, 4)).toEqual([
-    "Render scenarios",
-    `as of ${time}`,
-    "Coordinator",
-    "1 driver",
-  ]);
-  await expectRows(rows);
+  await expectRows(expanded);
+  expect(words(tile())?.slice(0, 2)).toEqual(["Coordinator", "2 drivers"]);
+  expect(rowWords("older")).not.toContain("Run failed");
+  for (const id of ["older", "shepherd"]) expect(pills(row(id))).toEqual([]);
   expect(rowWords("copy")).toContain("Notifier copy review");
   const copyRow = () => page.elementLocator(row("copy"));
   await vi.waitFor(() => expect(rowWords("copy")).toContain(time));
@@ -869,14 +899,14 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   await vi.waitFor(() => expect(rowWords("copy")).not.toContain(time));
   await expect.element(copyRow()).not.toHaveAccessibleDescription(`as of ${time}`);
   scene.publish({
-    ...WORK_SCENE,
-    threads: WORK_SCENE.threads.map((thread) =>
+    threads: work.threads.map((thread) =>
       thread.id === shepherd.id ? asks(shepherd, ["Post it to the channel?", 1]) : thread,
     ),
-    records: [record("shepherd", forPerson("Post it to the channel?", 1))],
+    records: [failedRecord, record("shepherd", forPerson("Post it to the channel?", 1))],
   });
-  await expect.element(workspace("Work, 1 waiting")).toBeVisible();
-  await vi.waitFor(() => expect(listed().slice(0, 3)).toEqual(["coordinator", "shepherd", "copy"]));
+  await expect.element(workspace("Work")).toBeVisible();
+  await vi.waitFor(() => expect(rowWords("shepherd")).toContain("Post it to the channel?"));
+  await expectRows(expanded);
 });
 
 const filler = Array.from({ length: 20 }, (_, index) =>
@@ -889,21 +919,14 @@ const topOf = (id: string) => row(id).getBoundingClientRect().top;
 it("workspaces keep their switcher, coordinator, waiting rows and docked shelves", async () => {
   const scene = await openScene({ ...BACK, threads: [...BACK.threads, ...filler] });
   await using _scene = scene.disposal;
-  await expectRows([
-    "coordinator",
-    "scheduler",
-    "sync",
-    ...QUIET,
-    ...filler.map(({ id }) => id),
-    ...SHELVES,
-  ]);
+  await expectRows(["coordinator", ...QUIET, ...filler.map(({ id }) => id), ...SHELVES]);
   const held = ["coordinator", ...SHELVES];
   const tops = held.map(topOf);
   viewport().scrollTop = 700;
   await vi.waitFor(() => expect(viewport().scrollTop).toBe(700));
   expect(held.map(topOf)).toEqual(tops);
   for (const id of held) await expect.element(row(id)).toBeInViewport();
-  await expect.element(row("scheduler")).not.toBeInViewport();
+  await expect.element(row("spend")).not.toBeInViewport();
   // The list ends where the first shelf starts, so no row runs behind the shelves.
   expect(viewport().getBoundingClientRect().bottom).toBeLessThanOrEqual(topOf("shelf:working"));
   await expect.element(workspace("Personal, 3 waiting")).toBeInViewport();
@@ -935,96 +958,259 @@ it("counts exactly the rows that ask, with everything folded", async () => {
     { macbook: [asks(router, ["Which channel?", 40])] },
   );
   await using _scene = scene.disposal;
-  // The coordinator's own question, then oldest first: 72, 40, 22, 9 and 5 minutes ago.
+  // The coordinator, the three ordinary chats and two folded drivers ask.
   await vi.waitFor(() =>
-    expect(listed().slice(0, 7)).toEqual([
-      "coordinator",
-      "scheduler",
-      "router",
-      "sync",
-      "broken",
-      "deploy",
-      "spend",
-    ]),
+    expect(listed().slice(0, 5)).toEqual(["coordinator", "router", "broken", "deploy", "spend"]),
   );
   await expect.element(workspace("Personal, 6 waiting")).toBeVisible();
 });
 
-it("keeps nine of ten drivers folded and counts the one that asks", async () => {
-  const drivers = Array.from({ length: 10 }, (_, index) =>
-    driver(`driver-${index}`, `Driver ${index}`, "rucode", 10 + index),
+it("shows a running coordinator with no drivers or question on one line", async () => {
+  const scene = await openScene(
+    {
+      threads: [running(chat("coordinator", "Coordinator", "rucode", 2)), spendChat],
+      records: [
+        {
+          ...record("coordinator", {}),
+          status: fact({ threadStatus: "running", update: null, needs: "nothing" as const }),
+        },
+      ],
+    },
+    { macbook: [] },
   );
-  const quiet = {
-    threads: [chat("coordinator", "Coordinator", "rucode", 2), spendChat, ...drivers],
-    records: [],
-  };
-  const scene = await openScene(quiet);
   await using _scene = scene.disposal;
-  await expect.element(button("10 drivers")).toBeVisible();
-  await expectRows(["coordinator", "spend", "router"]);
-
-  scene.publish({
-    threads: quiet.threads.map((thread) =>
-      thread.id === "driver-7" ? asks(drivers[7]!, ["Keep the old index?", 1]) : thread,
-    ),
-    records: [record("driver-7", forPerson("Keep the old index?", 1))],
-  });
-  await expect.element(button("9 more drivers")).toBeVisible();
-  await expectRows(["coordinator", "driver-7", "spend", "router"]);
-  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
-
-  await button("9 more drivers").click();
-  await expectRows([
-    "coordinator",
-    "driver-7",
-    "driver-0",
-    "driver-1",
-    "driver-2",
-    "driver-3",
-    "driver-4",
-    "coordinator-drivers-more",
-    "spend",
-    "router",
-  ]);
-  expect(rowWords("coordinator-drivers-more")).toEqual(["+4 more"]);
+  await expectRows(["coordinator", "spend"]);
+  expect(words(tile())).toEqual(["Coordinator"]);
+  expect(tile()?.querySelector("button")).toBeNull();
 });
 
-it("names the folded driver a live check belongs to on hover and on focus", async () => {
-  const scene = await openScene({
-    threads: BACK.threads,
-    records: [
-      record("scheduler", forPerson("2 or 4 cores per job?", 72)),
-      syncRecord,
-      groupsRecord,
-      record("plant", { gate: true }),
-    ],
-  });
-  await using _scene = scene.disposal;
-  await vi.waitFor(() => expect(pills(tile())).toEqual(["Gate"]));
-  const source = page.getByText("Gate running on Ship planted-bug check");
-  await userEvent.hover(tile()!);
-  await expect.element(source).toBeVisible();
-  await userEvent.unhover(tile()!);
-  await expect.element(source).not.toBeInTheDocument();
-  row("scheduler").focus();
-  await userEvent.keyboard("{ArrowUp}");
-  expect(idOf(document.activeElement)).toBe("coordinator");
-  await expect.element(source).toBeVisible();
+it.each(["arrives", "fails"] as const)(
+  "keeps driver order while a refresh is pending, then %s",
+  async (result) => {
+    const unknown = { ...record("plant", {}), status: fact(null), run: fact(null) };
+    const failed = { ...record("groups", {}), health: "failed" } as const;
+    const scene = await openScene(
+      {
+        threads: [
+          coordinator,
+          groups,
+          sync,
+          {
+            ...withShell(plant, { latestRunId: null, latestRunCompletedAt: null }),
+            runs: [],
+            items: [],
+          },
+          spendChat,
+        ],
+        records: [unknown, failed],
+      },
+      { macbook: [] },
+    );
+    await using _scene = scene.disposal;
+    await button("3 drivers").click();
+    const expanded = ["coordinator", "groups", "sync", "plant", "spend"];
+    await expectRows(expanded);
+    expect(rowWords("plant")).toEqual(["Ship planted-bug check"]);
+    expect(pills(row("plant"))).toEqual([]);
 
-  // Open, each driver shows its own pill, and the tile only the coordinator's.
-  await button("2 more drivers").click();
-  await vi.waitFor(() => expect(pills(row("plant"))).toEqual(["Gate"]));
-  expect(pills(tile())).toEqual([]);
+    await scene.holdRefresh();
+    await expectRows(expanded);
+    if (result === "arrives") {
+      const nextFailure = { ...record("sync", {}), health: "failed" } as const;
+      await scene.report({ ...snapshot([unknown, nextFailure]), generatedAt: iso(-1) });
+      await vi.waitFor(() => expect(rowWords("sync")).toContain("Run failed"));
+      await button("3 drivers").click();
+      await expectRows(["coordinator", "spend"]);
+      await button("3 drivers").click();
+      await expectRows(["coordinator", "sync", "groups", "plant", "spend"]);
+    } else {
+      scene.failFeed(new CoordinatorError({ reason: "store_failed", detail: "The store failed." }));
+      await expect.element(button("3 drivers")).not.toBeInTheDocument();
+    }
+  },
+);
+
+it("keeps the open fold per workspace across an app restart", async () => {
+  const quiet = [
+    {
+      ...driver("latest", "Round 4 — Fix scans", "rucode", 1, {
+        latestRunId: null,
+        latestRunCompletedAt: null,
+      }),
+      runs: [],
+      items: [],
+    },
+    driver("waiting", "Waiting driver", "rucode", 10),
+    withShell(driver("failed-driver", "Failed driver", "rucode", 20), { status: "failed" }),
+  ];
+  const scene = {
+    threads: [
+      chat("coordinator", "Coordinator", "rucode", 2),
+      ...quiet,
+      asks(chat("waiting-chat", "Waiting chat", "rucode", 4), ["Merge this?", 4]),
+      spendChat,
+    ],
+    records: [record("waiting", forPerson("Review the build?", 10))],
+  };
+  const options = {
+    retainDriverFolds: true,
+    profiles: [
+      { ...PERSONAL, environmentIds: [ENVIRONMENT_ID] },
+      { ...WORK, environmentIds: [MACBOOK], coordinatorEnvironmentId: MACBOOK },
+    ],
+    macbook: [laptopCoordinator, driver("laptop-driver", "Laptop driver", "rucode", 8), router],
+    macbookHostsCoordinator: true,
+  };
+  const folded = ["coordinator", "waiting-chat", "spend"];
+  const expanded = ["coordinator", "failed-driver", "waiting", "latest", ...folded.slice(1)];
+  {
+    const first = await openScene(scene, options);
+    await using _first = first.disposal;
+    await expectRows(folded);
+    await button("3 drivers").click();
+    await expectRows(expanded);
+    expect(rowWords("latest")).toEqual(["Fix scans"]);
+    expect(pills(row("latest"))).toEqual([]);
+    expect(localStorage.getItem(OPEN_DRIVER_FOLDS_KEY)).toBe(JSON.stringify([PERSONAL.id]));
+  }
+  const restarted = await openScene(scene, options);
+  await using _restarted = restarted.disposal;
+  await expectRows(expanded);
+  await expect.element(button("3 drivers")).toHaveAttribute("aria-expanded", "true");
+
+  await workspace("Work").click();
+  await expect.element(button("1 driver")).toHaveAttribute("aria-expanded", "false");
+  await expectRows(["coordinator", "router"]);
+  await workspace("Personal, 1 waiting").click();
+  await expectRows(expanded);
+
+  await button("3 drivers").click();
+  await expectRows(folded);
+  expect(localStorage.getItem(OPEN_DRIVER_FOLDS_KEY)).toBe("[]");
+});
+
+const withChiefQuestions = (...held: ReadonlyArray<readonly [thread: string, key: string]>) =>
+  held.map(([thread, key]) => ({ threadId: ThreadId.make(thread), key }));
+const EVERY_QUESTION = withChiefQuestions(
+  ["coordinator", "q0"],
+  ["scheduler", "q0"],
+  ["scheduler", "q1"],
+  ["sync", "q0"],
+);
+const plantApproval = withShell(plant, {
+  pendingRuntimeRequest: {
+    id: RuntimeRequestId.make("plant-approval"),
+    kind: "command",
+    createdAt: at(5),
+  },
+});
+
+it.each([
+  {
+    state: "holding every question",
+    on: true,
+    withChief: EVERY_QUESTION,
+    approval: false,
+    name: "Personal",
+    tileWords: 2,
+  },
+  {
+    state: "holding only the coordinator's",
+    on: true,
+    withChief: withChiefQuestions(["coordinator", "q0"]),
+    approval: false,
+    name: "Personal, 2 waiting",
+    tileWords: 2,
+  },
+  {
+    state: "holding every question but not a driver's approval",
+    on: true,
+    withChief: EVERY_QUESTION,
+    approval: true,
+    name: "Personal, 1 waiting",
+    tileWords: 2,
+  },
+  {
+    state: "holding nothing",
+    on: true,
+    withChief: [],
+    approval: false,
+    name: "Personal, 3 waiting",
+    tileWords: 3,
+  },
+  {
+    state: "switched off",
+    on: false,
+    withChief: EVERY_QUESTION,
+    approval: false,
+    name: "Personal, 3 waiting",
+    tileWords: 3,
+  },
+])("hides only the questions Chief holds: $state", async (expected) => {
+  using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
+    Stream.concat(
+      Stream.make({
+        chiefThreadId: ThreadId.make("chief"),
+        profile: {
+          on: expected.on,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          maySettings: true,
+          notify: "questions",
+        },
+        cards: [],
+        comingUp: [],
+        done: [],
+        finished: [],
+        handedOn: [],
+        memories: [],
+      }),
+      Stream.never,
+    ),
+  );
+  using _inbox = answerRpc(WS_METHODS.questionInboxSubscribe, () =>
+    Stream.concat(
+      Stream.make({
+        status: "ok",
+        asOf: iso(0),
+        chiefThreadId: ThreadId.make("chief"),
+        questions: [],
+        questionTotal: 0,
+        parked: [],
+        notCounted: { coordinator: 0, agents: 0 },
+        ready: [],
+        olderTotal: 0,
+        lastRefusal: null,
+        withChief: expected.withChief,
+      } satisfies QuestionInboxState),
+      Stream.never,
+    ),
+  );
+  const threads = expected.approval
+    ? BACK.threads.map((thread) => (thread.id === plant.id ? plantApproval : thread))
+    : BACK.threads;
+  const scene = await openScene(
+    { ...BACK, threads },
+    { settings: { chiefThreadId: ThreadId.make("chief") } },
+  );
+  await using _scene = scene.disposal;
+  await expect
+    .poll(() => page.getByRole("button", { name: /^Chief/ }).element().textContent)
+    .toContain(expected.on ? "under way" : "Switched off");
+  await expect.element(workspace(expected.name)).toBeVisible();
+  await expect.poll(() => words(tile())?.length).toBe(expected.tileWords);
+  const needsYou = page.getByRole("link", { name: /^Needs you/ });
+  if (expected.name === "Personal") await expect.element(needsYou).not.toBeInTheDocument();
+  else await expect.element(needsYou).toBeVisible();
 });
 
 it("moves with the arrow keys through the tile, the rows and the shelves as drawn", async () => {
   const scene = await openScene(BACK, { openShelves: ["snoozed"] });
   await using _scene = scene.disposal;
-  await button("2 more drivers").click();
+  await button("4 drivers").click();
   const order = [
     "coordinator",
-    "scheduler",
     "sync",
+    "scheduler",
     "groups",
     "plant",
     ...QUIET,
@@ -1232,7 +1418,7 @@ it("stops a sweep at the last row a docked shelf shows", async () => {
 it("draws the shelves after the quiet rows where a short window cannot dock them", async () => {
   const scene = await openScene(BACK, { height: 420 });
   await using _scene = scene.disposal;
-  await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
+  await expectRows(["coordinator", ...QUIET, ...SHELVES]);
   await vi.waitFor(() => expect(viewport().contains(row("shelf:settled"))).toBe(true));
   await expect.element(row("shelf:settled")).not.toBeInViewport();
   row("coordinator").focus();
@@ -1290,16 +1476,7 @@ it.each([
     threads: BACK.threads.map((thread) => (thread.id === probe.id ? question : thread)),
   });
   stack.use(scene.disposal);
-  await expectRows([
-    "coordinator",
-    "scheduler",
-    "sync",
-    "probe",
-    "spend",
-    "sort",
-    "router",
-    ...SHELVES,
-  ]);
+  await expectRows(["coordinator", "probe", "spend", "sort", "router", ...SHELVES]);
   const element = row("probe");
   element.focus();
   const motion = () => element.closest("li")!.getAnimations();
@@ -1307,11 +1484,9 @@ it.each([
 
   scene.publish(BACK);
   // The motion starts with the move and lasts 150 ms, so it is read as soon as the order changes.
-  await vi.waitFor(
-    () =>
-      expect(listed().slice(0, 5)).toEqual(["coordinator", "scheduler", "sync", "spend", "probe"]),
-    { interval: 5 },
-  );
+  await vi.waitFor(() => expect(listed().slice(0, 3)).toEqual(["coordinator", "spend", "probe"]), {
+    interval: 5,
+  });
   expect(motion()).toHaveLength(reduced ? 0 : 1);
   expect(row("probe")).toBe(element);
   expect(document.activeElement).toBe(element);
@@ -1401,12 +1576,12 @@ it.each([
   {
     state: "no coordinator",
     error: new CoordinatorError({ reason: "not_configured", detail: "No coordinator." }),
-    words: "No coordinator",
+    row: "absent",
   },
   {
     state: "a failed feed",
     error: new CoordinatorError({ reason: "store_failed", detail: "The store failed." }),
-    words: "Waiting for first report",
+    row: "waiting",
   },
   {
     state: "lost permission",
@@ -1414,14 +1589,15 @@ it.each([
       message: "Needs the read scope.",
       requiredScope: "orchestration:read",
     }),
-    words: "Waiting for first report",
+    row: "waiting",
   },
-])("lists the drivers as threads labelled Driver on $state", async ({ error, words: shown }) => {
+])("lists the drivers as threads labelled Driver on $state", async ({ error, row: shown }) => {
   const scene = await openScene(BACK);
   await using _scene = scene.disposal;
-  await expect.element(button("2 more drivers")).toBeVisible();
+  await expect.element(button("4 drivers")).toBeVisible();
   scene.failFeed(error);
-  await expect.element(page.getByText(shown)).toBeVisible();
+  await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow ?? "absent").toBe(shown));
+  await expect.element(button("4 drivers")).not.toBeInTheDocument();
   // A row that leaves stays behind as an inert copy while it animates out.
   const staying = (id: string) =>
     rowElements().find((element) => idOf(element) === id && !element.closest("[inert]"));
@@ -1440,6 +1616,10 @@ it.each([
     );
     expect(asking.map(idOf)).toEqual(["coordinator"]);
   });
+  if (shown === "waiting") {
+    await userEvent.click(page.elementLocator(row("coordinator")));
+    await vi.waitFor(() => expect(scene.path()).toBe(`/coordinator/${ENVIRONMENT_ID}`));
+  }
 });
 
 it.each([
@@ -1501,7 +1681,7 @@ it("keeps the folders for quiet threads in project-folder mode", async () => {
       "MacBook · biruk": ["router"],
     }),
   );
-  expect(listed().slice(0, 3)).toEqual(["coordinator", "scheduler", "sync"]);
+  expect(listed()[0]).toBe("coordinator");
   expect(listed().slice(-3)).toEqual(SHELVES);
   await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
 });
@@ -1523,8 +1703,6 @@ it("keeps a group's heading for its quiet members and lifts out the one that ask
   await using _scene = scene.disposal;
   await expectRows([
     "coordinator",
-    "scheduler",
-    "sync",
     "asker",
     "spend",
     "group:active:probes",
@@ -1543,7 +1721,7 @@ it("does not sort rows by dragging, and still drops one into the composer", asyn
     threads: BACK.threads.map((thread) => (thread.id === pinned.id ? pinned : thread)),
   });
   await using _scene = scene.disposal;
-  const order = ["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES];
+  const order = ["coordinator", ...QUIET, ...SHELVES];
   await expectRows(order);
   await expect.element(page.getByText("Answer 0 for spend.")).toBeVisible();
   await userEvent.dragAndDrop(row("sort"), row("spend"), { steps: 12 });

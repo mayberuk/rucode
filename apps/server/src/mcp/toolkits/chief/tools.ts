@@ -1,0 +1,198 @@
+import {
+  ChiefOverviewResult,
+  ChiefAskParameters,
+  ChiefAskResult,
+  ChiefConfirmCardParameters,
+  ChiefConfirmCardResult,
+  ChiefWithdrawCardParameters,
+  ChiefWithdrawCardResult,
+  ChiefDraftMessageParameters,
+  ChiefDraftMessageResult,
+  ChiefReadyToTryParameters,
+  ChiefReadyToTryResult,
+  ChiefRemindParameters,
+  ChiefRemindResult,
+  ChiefRememberParameters,
+  ChiefRememberResult,
+  ChiefAnswerCoordinatorParameters,
+  ChiefAnswerCoordinatorResult,
+  ChiefChangeSettingParameters,
+  ChiefChangeSettingResult,
+  ChiefReceiveQuestionParameters,
+  ChiefReceiveQuestionResult,
+  ChiefReceiveAnswerParameters,
+  ChiefReceiveAnswerResult,
+  ChiefWorkStateParameters,
+  ChiefWorkStateResult,
+  ChiefApplySettingParameters,
+  ChiefApplySettingResult,
+  ChiefError,
+  CoordinatorSnapshot,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { Tool, Toolkit } from "effect/ai";
+
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+const shared = {
+  failure: Schema.Union([ChiefError, OrchestratorMcpFailure]),
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+  ],
+};
+
+const named = <T extends Tool.Any>(tool: T, title: string, readOnly = false): T =>
+  tool
+    .annotate(Tool.Title, title)
+    .annotate(Tool.Readonly, readOnly)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.OpenWorld, false) as T;
+
+const chiefTools = [
+  named(
+    Tool.make("chief_overview", {
+      ...shared,
+      description: "Read questions, reminders, recent actions and coordinator status together.",
+      success: ChiefOverviewResult.mapFields((fields) => ({
+        ...fields,
+        coordinators: Schema.Array(CoordinatorSnapshot),
+      })),
+    }),
+    "Read Chief’s overview",
+    true,
+  ),
+  named(
+    Tool.make("chief_ask", {
+      ...shared,
+      description:
+        "Ask the person a question with two to four choices and a reason. Each option shows its `means` under it, so say there what choosing it leads to. Irreversible actions must wait for an answer.",
+      parameters: ChiefAskParameters,
+      success: ChiefAskResult,
+    }),
+    "Ask a question",
+  ),
+  named(
+    Tool.make("chief_confirm_card", {
+      ...shared,
+      description: "Confirm that a question still applies to its work.",
+      parameters: ChiefConfirmCardParameters,
+      success: ChiefConfirmCardResult,
+    }),
+    "Confirm a question",
+  ),
+  named(
+    Tool.make("chief_withdraw_card", {
+      ...shared,
+      description: "Withdraw a question that no longer applies and say why.",
+      parameters: ChiefWithdrawCardParameters,
+      success: ChiefWithdrawCardResult,
+    }),
+    "Withdraw a question",
+  ),
+  named(
+    Tool.make("chief_draft_message", {
+      ...shared,
+      description: "Draft a message for the person to review and send.",
+      parameters: ChiefDraftMessageParameters,
+      success: ChiefDraftMessageResult,
+    }),
+    "Draft a message",
+  ),
+  named(
+    Tool.make("chief_ready_to_try", {
+      ...shared,
+      description: "Show the person what is ready to try, with a picture and steps.",
+      parameters: ChiefReadyToTryParameters,
+      success: ChiefReadyToTryResult,
+    }),
+    "Share work to try",
+  ),
+  named(
+    Tool.make("chief_remind", {
+      ...shared,
+      description: "Set a reminder for the person.",
+      parameters: ChiefRemindParameters,
+      success: ChiefRemindResult,
+    }),
+    "Set a reminder",
+  ),
+  named(
+    Tool.make("chief_remember", {
+      ...shared,
+      description: "Remember a preference for this workspace or all workspaces.",
+      parameters: ChiefRememberParameters,
+      success: ChiefRememberResult,
+    }),
+    "Save a preference",
+  ),
+  named(
+    Tool.make("chief_answer_coordinator", {
+      ...shared,
+      description: "Send an answer to a coordinator’s question.",
+      parameters: ChiefAnswerCoordinatorParameters,
+      success: ChiefAnswerCoordinatorResult,
+    }),
+    "Answer a coordinator",
+  ),
+  named(
+    Tool.make("chief_change_setting", {
+      ...shared,
+      description: "Request a settings change and explain why.",
+      parameters: ChiefChangeSettingParameters,
+      success: ChiefChangeSettingResult,
+    }),
+    "Request a settings change",
+  ),
+] as const;
+
+const linkedTools = [
+  named(
+    Tool.make("chief_receive_question", {
+      ...shared,
+      description: "Deliver a question from a linked server.",
+      parameters: ChiefReceiveQuestionParameters,
+      success: ChiefReceiveQuestionResult,
+    }),
+    "Receive a linked question",
+  ),
+  named(
+    Tool.make("chief_receive_answer", {
+      ...shared,
+      description: "Deliver an answer from a linked server.",
+      parameters: ChiefReceiveAnswerParameters,
+      success: ChiefReceiveAnswerResult,
+    }),
+    "Receive a linked answer",
+  ),
+  named(
+    Tool.make("chief_work_state", {
+      ...shared,
+      description: "Read the current fingerprint of linked work.",
+      parameters: ChiefWorkStateParameters,
+      success: ChiefWorkStateResult,
+    }),
+    "Check linked work",
+    true,
+  ),
+  named(
+    Tool.make("chief_apply_setting", {
+      ...shared,
+      description: "Apply a settings change requested by a linked server.",
+      parameters: ChiefApplySettingParameters,
+      success: ChiefApplySettingResult,
+    }),
+    "Apply a linked settings change",
+  ),
+] as const;
+
+export const ChiefToolkit = Toolkit.make(...chiefTools, ...linkedTools);
+
+const linkedNames: ReadonlySet<string> = new Set(linkedTools.map((tool) => tool.name));
+
+export const isListed = (name: string): boolean =>
+  !Object.hasOwn(ChiefToolkit.tools, name) ||
+  McpInvocationContext.chiefToolVisible(linkedNames.has(name), name === "chief_receive_question");

@@ -8,6 +8,7 @@ import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { ChiefQuestionsWaiting } from "~/components/chief/ChiefQuestionsWaiting";
 import { PageEmptyState } from "~/components/PageEmptyState";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
@@ -562,6 +563,11 @@ function QuestionsView() {
           <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
         </div>
       ) : null}
+      <ChiefQuestionsWaiting>
+        <Button size="xs" variant="outline" render={<Link to="/chief" />}>
+          {gt`Open Chief`}
+        </Button>
+      </ChiefQuestionsWaiting>
       <MissingQuestions view={view} />
       {groups.map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">

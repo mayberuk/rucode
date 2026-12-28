@@ -168,7 +168,7 @@ it("navigates from a section label in the compact search overlay and closes on b
   expect(documentEscapes).toBe(1);
 });
 
-it("lists Coordinators and machines under Connections and opens it", async () => {
+it("lists Chief and coordinators under Connections and opens it", async () => {
   setup();
   await using screen = await render(
     <SidebarProvider defaultOpen>
@@ -183,11 +183,11 @@ it("lists Coordinators and machines under Connections and opens it", async () =>
   );
   expect(sections).toEqual([
     ["/settings/connections", "Environments"],
-    ["/settings/coordinators", "Coordinators and machines"],
+    ["/settings/coordinators", "Chief and coordinators"],
     ["/settings/access", "Sharing & access"],
   ]);
 
-  await userEvent.click(connections.getByRole("button", { name: "Coordinators and machines" }));
+  await userEvent.click(connections.getByRole("button", { name: "Chief and coordinators" }));
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe("/settings/coordinators"),
   );

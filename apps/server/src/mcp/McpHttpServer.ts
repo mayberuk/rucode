@@ -25,6 +25,7 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
+  EnvironmentId,
   managedCapabilityDenial,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -41,7 +42,11 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { captureHandoff } from "../chief/ChiefTurn.ts";
+import { chatHandoffTools } from "../chief/lookups.ts";
+import { ChiefService, ChiefTurn } from "../chief/services.ts";
 import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
+import * as ToolCallGate from "../orchestration-v2/ToolCallGate.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
@@ -131,6 +136,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import * as ChiefHandlers from "./toolkits/chief/handlers.ts";
+import * as ChiefTools from "./toolkits/chief/tools.ts";
 import * as CoordinatorHandlers from "./toolkits/coordinator/handlers.ts";
 import * as CoordinatorHandover from "./toolkits/coordinator/handover.ts";
 import * as CoordinatorTurnContext from "./toolkits/coordinator/turnContext.ts";
@@ -368,6 +375,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const chief = yield* Effect.serviceOption(ChiefService);
   const coordinator = yield* Effect.serviceOption(CoordinatorService.CoordinatorService);
   const coordinatorRoleOf = (
     threadId: ThreadId,
@@ -549,6 +557,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+    const currentChief =
+      (limited.thread === undefined && !McpInvocationContext.isFullAccessLink(limited)) ||
+      Option.isNone(chief)
+        ? null
+        : yield* chief.value.current.pipe(Effect.orElseSucceed(() => null));
     const coordinatorRole =
       limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
     const mayReport =
@@ -567,6 +580,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(currentChief?.on && currentChief.environmentId === limited.environmentId
+        ? { chiefThreadId: currentChief.threadId }
+        : {}),
       ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
       ...(mayReport ? { delegateMayReport: true } : {}),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1531,15 +1547,121 @@ const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(f
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, capturingServer));
 });
 
+const toolCheckUnavailable = "Tool access could not be checked.";
+
+const makeToolCheck = Effect.gen(function* () {
+  const gate = yield* ToolCallGate.ToolCallGate;
+  if (gate === ToolCallGate.defaultGate) return undefined;
+  const registry = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+  );
+  const threads = Option.getOrUndefined(
+    yield* Effect.serviceOption(ThreadManagementService.ThreadManagementService),
+  );
+  return Effect.fn("McpHttpServer.checkTool")(
+    function* (toolName: string, toolInput: unknown) {
+      const thread = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      )?.thread;
+      if (!thread) return;
+      const providers = registry ? yield* registry.getProviders : [];
+      const driver = providers.find(
+        (entry) => entry.instanceId === thread.providerInstanceId,
+      )?.driver;
+      // Claude's pre-tool hook has already counted this call, including on named instances.
+      if ((driver ?? thread.providerInstanceId) === "claudeAgent") return;
+      const gated = yield* Effect.succeed(thread.threadId).pipe(
+        Effect.flatMap(gate.gates),
+        Effect.orElseSucceed(() => null),
+      );
+      if (gated === null) return toolCheckUnavailable;
+      if (!gated) return;
+      const shell = threads ? yield* threads.getThreadShell(thread.threadId) : null;
+      return yield* Effect.succeed({
+        threadId: thread.threadId,
+        runId: shell?.activeRunId ?? null,
+        toolName,
+        toolInput,
+        fromHelper: thread.subagent === true,
+      }).pipe(
+        Effect.flatMap(gate.check),
+        Effect.map((decision) => (decision.allow ? undefined : decision.reason)),
+        Effect.orElseSucceed(() => toolCheckUnavailable),
+      );
+    },
+    Effect.orElseSucceed(() => toolCheckUnavailable),
+  );
+});
+
+const isEnvironmentId = Schema.is(EnvironmentId);
+
+const makeChiefHandoff = Effect.gen(function* () {
+  const turn = Option.getOrUndefined(yield* Effect.serviceOption(ChiefTurn));
+  const threads = Option.getOrUndefined(
+    yield* Effect.serviceOption(ThreadManagementService.ThreadManagementService),
+  );
+  if (turn === undefined || threads === undefined) return undefined;
+  const gate = yield* ToolCallGate.ToolCallGate;
+  return Effect.fnUntraced(
+    function* (payload: unknown) {
+      const scope = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      );
+      if (
+        scope?.thread === undefined ||
+        scope.thread.subagent === true ||
+        scope.client !== undefined
+      )
+        return undefined;
+      const { threadId } = scope.thread;
+      const record = yield* captureHandoff(gate, threads, turn, threadId);
+      if (record === undefined) return undefined;
+      const requested = Predicate.isObject(payload) ? payload.environmentId : undefined;
+      const environmentId = isEnvironmentId(requested) ? requested : scope.environmentId;
+
+      return (result: unknown) =>
+        Effect.gen(function* () {
+          if (!isCallToolResult(result) || toolOutcome(result).outcome !== "ok") return;
+          const targets = resultThreadIds(result.structuredContent)
+            .filter((target) => target !== threadId || environmentId !== scope.environmentId)
+            .map((target) => ({ environmentId, threadId: ThreadId.make(target) }));
+          yield* record(targets);
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Chief could not record a chat handoff.", { cause }),
+          ),
+        );
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("Chief could not find the handoff's message.", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+});
+
 /** Each tool call gets a span named for its tool; arguments stay out, as they carry prompts and IDs. */
 const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, R>(
   registration: Effect.Effect<A, E, R>,
 ) {
   const server = yield* McpServer.McpServer;
+  const checkTool = yield* makeToolCheck;
+  const chiefHandoff = yield* makeChiefHandoff;
   const tracingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const name = options.tool.name;
+      const handle =
+        chiefHandoff !== undefined && chatHandoffTools.has(name)
+          ? (payload: unknown) =>
+              chiefHandoff(payload).pipe(
+                Effect.flatMap((record) =>
+                  record === undefined
+                    ? options.handle(payload)
+                    : options.handle(payload).pipe(Effect.tap(record)),
+                ),
+              )
+          : options.handle;
       return server.addTool({
         ...options,
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
@@ -1553,7 +1675,21 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
                 "mcp.tool.name": name,
               },
             },
-            () => options.handle(payload),
+            () =>
+              checkTool === undefined
+                ? handle(payload)
+                : checkTool(name, payload).pipe(
+                    Effect.flatMap((reason) =>
+                      reason === undefined
+                        ? handle(payload)
+                        : Effect.succeed(
+                            new McpSchema.CallToolResult({
+                              isError: true,
+                              content: [{ type: "text", text: reason }],
+                            }),
+                          ),
+                    ),
+                  ),
           ),
       });
     }),
@@ -1722,6 +1858,18 @@ const layerCoordinatorToolkit = Layer.mergeAll(
   CoordinatorTurnContext.layerInstall,
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
 
+// EnabledWhen also blocks direct calls, which must reach the handler for the role-specific refusal.
+export const layerChiefToolkit = servedToolkitRegistration(
+  ChiefTools.ChiefToolkit,
+  ChiefHandlers.layer,
+).pipe(
+  Layer.provide(
+    McpServer.visibility(({ method, target }) =>
+      Effect.sync(() => method !== "tools/list" || ChiefTools.isListed(target)),
+    ).layer,
+  ),
+);
+
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1848,6 +1996,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerCoordinatorToolkit,
+  layerChiefToolkit,
   layerUsageToolkit,
 );
 
@@ -1881,7 +2030,7 @@ const layerToolExposure = Layer.effect(
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
-          isEnabled: () => isToolRegistrationEnabled(annotations),
+          isEnabled: () => ChiefTools.isListed(tool.name) && isToolRegistrationEnabled(annotations),
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
@@ -2020,6 +2169,7 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
                   const entry = server.tools.find(
                     (candidate) =>
                       candidate.tool.name === name &&
+                      ChiefTools.isListed(name) &&
                       isToolRegistrationEnabled(candidate.annotations, client.initializePayload),
                   );
                   if (entry !== undefined) {

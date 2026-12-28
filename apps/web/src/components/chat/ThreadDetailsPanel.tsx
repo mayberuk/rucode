@@ -44,6 +44,7 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { ChiefSidePanel, useIsChiefThread } from "../chief/ChiefSidePanel";
 import { CoordinatorDesk } from "../coordinator/CoordinatorDesk";
 import { useCoordinatorFeed } from "../coordinator/useCoordinator";
 import { InitiativeDetailsSection } from "../../pluginCards/live/InitiativeDetailsSection";
@@ -123,6 +124,18 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const feed = useCoordinatorFeed(props.environmentId);
+  const isChief = useIsChiefThread(props.environmentId, props.threadId);
+  if (props.isServerThread && isChief) {
+    return (
+      <ChiefSidePanel
+        key={`${props.environmentId}:${props.threadId}`}
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        anchor={props.anchor}
+        handle={props.handle}
+      />
+    );
+  }
   if (
     props.isServerThread &&
     (feed.kind === "live" || feed.kind === "lost") &&

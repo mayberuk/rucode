@@ -1,0 +1,217 @@
+import { ChiefError } from "@t3tools/contracts";
+import type {
+  ChiefAnswerCoordinatorParameters,
+  ChiefAnswerInput,
+  ChiefAnswerReadyInput,
+  ChiefApplySettingParameters,
+  ChiefAskParameters,
+  ChiefCard,
+  ChiefCardInput,
+  ChiefChangeSettingParameters,
+  ChiefChangeSettingResult,
+  ChiefComingUp,
+  ChiefCreateInput,
+  ChiefDone,
+  ChiefDraftMessageParameters,
+  ChiefFinished,
+  ChiefHandedOn,
+  ChiefLaterInput,
+  ChiefMemory,
+  ChiefProfile,
+  ChiefPushKeyResult,
+  ChiefPushSubscribeInput,
+  ChiefPushUnsubscribeInput,
+  ChiefReadyToTryParameters,
+  ChiefReadyToTryResult,
+  ChiefReceiveAnswerParameters,
+  ChiefReceiveQuestionParameters,
+  ChiefRememberInput,
+  ChiefRemindParameters,
+  ChiefSnapshot,
+  ChiefUpdateInput,
+  ChiefWithdrawCardParameters,
+  ChiefWorkRef,
+  CoordinatorThreadBudget,
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+
+import type { ToolCallGate } from "../orchestration-v2/ToolCallGate.ts";
+
+type Result<A> = Effect.Effect<A, ChiefError>;
+type Operation<I, A> = (input: I) => Result<A>;
+
+export const notAvailable = Effect.fn("Chief.notAvailable")(() =>
+  Effect.fail(new ChiefError({ reason: "not-available", detail: "Chief is not available here." })),
+);
+
+export class ChiefService extends Context.Service<
+  ChiefService,
+  {
+    readonly current: Result<{
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly on: boolean;
+    } | null>;
+    readonly snapshot: Stream.Stream<ChiefSnapshot, ChiefError>;
+    readonly create: Operation<ChiefCreateInput, { threadId: ThreadId; profile: ChiefProfile }>;
+    readonly update: Operation<ChiefUpdateInput, ChiefProfile>;
+    readonly tell: (text: string, key: string) => Result<void>;
+    readonly folder: Result<string | null>;
+  }
+>()("t3/chief/services/ChiefService") {}
+
+export interface SettingProposal {
+  readonly setting: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+export class ChiefCards extends Context.Service<
+  ChiefCards,
+  {
+    readonly ask: Operation<typeof ChiefAskParameters.Type, ChiefCard>;
+    readonly askSetting: (
+      input: typeof ChiefAskParameters.Type,
+      proposal: SettingProposal,
+    ) => Result<ChiefCard>;
+    readonly claimSetting: (
+      cardId: string,
+      answeredAt: string,
+    ) => Result<{ card: ChiefCard; proposal: SettingProposal } | null>;
+    readonly unsettledSettings: Result<
+      ReadonlyArray<{ card: ChiefCard; proposal: SettingProposal; claimed: boolean }>
+    >;
+    readonly settleSetting: (cardId: string) => Result<void>;
+    readonly confirm: Operation<ChiefCardInput, ChiefCard>;
+    readonly withdraw: Operation<typeof ChiefWithdrawCardParameters.Type, ChiefCard>;
+    readonly answer: Operation<ChiefAnswerInput, ChiefCard>;
+    readonly changeAnswer: Operation<ChiefCardInput, ChiefCard>;
+    readonly later: Operation<ChiefLaterInput, ChiefCard>;
+    readonly bringBack: Operation<ChiefCardInput, ChiefCard>;
+    readonly acceptAlways: Operation<ChiefCardInput, ChiefMemory>;
+    readonly answerReady: Operation<ChiefAnswerReadyInput, void>;
+    readonly draft: Operation<typeof ChiefDraftMessageParameters.Type, ChiefCard>;
+    readonly sendDraft: Operation<ChiefCardInput, ChiefCard>;
+    readonly readyToTry: Operation<
+      typeof ChiefReadyToTryParameters.Type,
+      typeof ChiefReadyToTryResult.Type
+    >;
+    readonly answerCoordinator: Operation<typeof ChiefAnswerCoordinatorParameters.Type, void>;
+    readonly receiveQuestion: Operation<typeof ChiefReceiveQuestionParameters.Type, void>;
+    readonly receiveAnswer: Operation<typeof ChiefReceiveAnswerParameters.Type, void>;
+    readonly open: Result<ReadonlyArray<ChiefCard>>;
+    readonly changes: Stream.Stream<ChiefCard>;
+  }
+>()("t3/chief/services/ChiefCards") {}
+
+export class WorkState extends Context.Service<
+  WorkState,
+  {
+    readonly read: Operation<
+      ReadonlyArray<ChiefWorkRef>,
+      ReadonlyArray<{
+        readonly ref: ChiefWorkRef;
+        readonly fingerprint: string;
+        readonly ended: "merged" | "closed" | "answered" | "dropped" | null;
+        readonly known: boolean;
+      }>
+    >;
+    readonly changes: Stream.Stream<ChiefWorkRef>;
+  }
+>()("t3/chief/services/WorkState") {}
+
+export class ChiefDirectory extends Context.Service<
+  ChiefDirectory,
+  {
+    /** This server's Chief, on or off. A null profile means the chat was named but never set up. */
+    readonly here: Result<{
+      readonly thread: OrchestrationV2ThreadShell;
+      readonly profile: ChiefProfile | null;
+    } | null>;
+    readonly find: Result<
+      | { readonly place: "here" }
+      | { readonly place: "linked"; readonly environmentId: EnvironmentId }
+      | null
+    >;
+  }
+>()("t3/chief/services/ChiefDirectory") {}
+
+export class ChiefTurn extends Context.Service<
+  ChiefTurn,
+  {
+    readonly beforeTool: (typeof ToolCallGate)["Service"]["check"];
+    readonly handedOn: Operation<ChiefHandedOn, void>;
+    readonly finished: Operation<ChiefFinished, void>;
+  }
+>()("t3/chief/services/ChiefTurn") {}
+
+export class ChiefRecords extends Context.Service<
+  ChiefRecords,
+  {
+    readonly done: {
+      readonly append: Operation<ChiefDone, ChiefDone>;
+      readonly undo: Operation<string, ChiefDone>;
+      readonly list: Result<ReadonlyArray<ChiefDone>>;
+    };
+    readonly comingUp: {
+      readonly put: Operation<ChiefComingUp, ChiefComingUp>;
+      readonly remind: Operation<typeof ChiefRemindParameters.Type, ChiefComingUp>;
+      readonly remove: Operation<string, void>;
+      readonly list: Result<ReadonlyArray<ChiefComingUp>>;
+    };
+    readonly memories: {
+      readonly put: Operation<ChiefRememberInput & { readonly always?: boolean }, ChiefMemory>;
+      readonly forget: Operation<string, void>;
+      readonly list: Result<ReadonlyArray<ChiefMemory>>;
+    };
+  }
+>()("t3/chief/services/ChiefRecords") {}
+
+export class ChiefSettings extends Context.Service<
+  ChiefSettings,
+  {
+    readonly change: Operation<
+      typeof ChiefChangeSettingParameters.Type,
+      typeof ChiefChangeSettingResult.Type
+    >;
+    readonly apply: Operation<typeof ChiefApplySettingParameters.Type, ChiefDone>;
+    readonly undo: Operation<string, ChiefDone>;
+  }
+>()("t3/chief/services/ChiefSettings") {}
+
+export class ChiefNotify extends Context.Service<
+  ChiefNotify,
+  {
+    readonly subscribe: Operation<ChiefPushSubscribeInput, void>;
+    readonly unsubscribe: Operation<ChiefPushUnsubscribeInput, void>;
+    readonly publicKey: Result<ChiefPushKeyResult>;
+  }
+>()("t3/chief/services/ChiefNotify") {}
+
+export class StopSwitch extends Context.Service<
+  StopSwitch,
+  {
+    readonly state: Result<"on" | "limit" | "stopping" | "off">;
+    readonly set: Operation<boolean, void>;
+    readonly mayStart: Result<
+      { readonly allowed: true } | { readonly allowed: false; readonly reason: string }
+    >;
+  }
+>()("t3/chief/services/StopSwitch") {}
+
+type Planned = Pick<CoordinatorThreadBudget, "highMinutes" | "highUsd"> & {
+  readonly finishBy: string | null;
+};
+
+export class DriverBudgets extends Context.Service<
+  DriverBudgets,
+  {
+    readonly attach: (threadId: ThreadId, planned: Planned) => Result<void>;
+    readonly planned: Operation<ThreadId, Planned | null>;
+  }
+>()("t3/chief/services/DriverBudgets") {}

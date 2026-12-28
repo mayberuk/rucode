@@ -27,7 +27,6 @@ import {
   groupThreadRecords,
   loadTone,
   resolvedDecisionChips,
-  RULE_LABELS,
   runMark,
   runStageLabel,
   serverNow,
@@ -50,10 +49,6 @@ const ENV = EnvironmentId.make("environment-1");
 const OTHER_ENV = EnvironmentId.make("environment-2");
 const COORDINATOR = ThreadId.make("thread-coordinator");
 const WORKER = ThreadId.make("thread-worker");
-
-it("labels the agent-message rule Agent messages", () => {
-  expect(mSource(RULE_LABELS["agent-message"])).toBe("Agent messages");
-});
 
 const secondsAgo = (seconds: number): string =>
   new Date(NOW.getTime() - seconds * 1000).toISOString();

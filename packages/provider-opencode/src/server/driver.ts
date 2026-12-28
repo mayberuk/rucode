@@ -261,6 +261,17 @@ function selectOpenCodeRuntimeTextGeneration(
           })
       : undefined;
 
+  const { checkPlan: checkV1Plan } = v1;
+  const { checkPlan: checkV2Plan } = v2;
+  const checkPlan: ProviderTextGeneration["checkPlan"] =
+    checkV1Plan && checkV2Plan
+      ? (input) =>
+          byOpenCodeRuntime(resolve, {
+            v1: checkV1Plan(input),
+            v2: checkV2Plan(input),
+          })
+      : undefined;
+
   return {
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
@@ -281,6 +292,7 @@ function selectOpenCodeRuntimeTextGeneration(
     ...(generateThreadRecap && { generateThreadRecap }),
     ...(generateNoteWriteUp && { generateNoteWriteUp }),
     ...(checkNoteRepeat && { checkNoteRepeat }),
+    ...(checkPlan && { checkPlan }),
     generateThreadTitle: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateThreadTitle(input),

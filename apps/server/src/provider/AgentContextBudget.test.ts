@@ -36,6 +36,7 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ChiefTools from "../mcp/toolkits/chief/tools.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import {
   CLAUDE_PROVIDER,
@@ -429,9 +430,10 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           JSON.stringify(
             mcp.tools
               // No ordinary agent in a thread is offered these, so they cost it no context.
-              .filter(({ annotations }) => {
+              .filter(({ tool, annotations }) => {
                 const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
                 return (
+                  ChiefTools.isListed(tool.name) &&
                   enabledWhen !== McpInvocationContext.hiddenFromThreads &&
                   enabledWhen !== McpInvocationContext.linkedCallersOnly &&
                   enabledWhen !== McpInvocationContext.linkedOutsideCallersOnly &&

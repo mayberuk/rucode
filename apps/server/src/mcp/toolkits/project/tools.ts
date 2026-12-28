@@ -235,10 +235,15 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     driverDoneBy: Schema.optional(DriverDoneBy),
+    driverBudgetUsd: Schema.optional(
+      Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description: "Approved spend limit, helpers included.",
+      }),
+    ),
     initiative: Schema.optional(
       Schema.Struct({
         initiativeId: InitiativeId.annotate({
-          description: "The initiative's slug.",
+          description: "Its slug.",
         }),
         launcherThreadId: Schema.optional(
           ThreadId.annotate({
@@ -252,7 +257,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         ),
       }).annotate({
         description:
-          "For an initiative's driver: records its launcher and files it under the initiative, not with your threads. `launchRecord` reports both.",
+          "Initiative driver: records its launcher and files it under the initiative, not your threads. `launchRecord` reports both.",
       }),
     ),
     // Made optional here: upstream edits the lines around `title` above, so changing it there conflicts.

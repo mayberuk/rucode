@@ -20,6 +20,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { ChiefDirectory } from "../../../chief/services.ts";
 import { requireRole } from "./callerRole.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -551,6 +552,42 @@ it.effect(
           }),
       );
     }),
+);
+
+it.effect(
+  "tells the coordinator that Chief received a question without granting permission to act",
+  () => {
+    const { grantRequest: _, ...fields } = draft;
+    const waiting = {
+      ...fields,
+      id: "call_chief",
+      createdAt: dueAt,
+      status: "waits-for-you",
+      waitsForChief: true,
+      chosen: null,
+      grantEntryId: null,
+      outsideGrant: true,
+      actedAt: null,
+      reviewedAt: null,
+      previousStatus: null,
+      askWhy: [],
+      helperThreadId: null,
+    };
+    return withHarness(
+      {
+        raiseCall: () =>
+          Effect.succeed({ call: waiting, mayAct: false, merged: false, repeats: 1 }),
+      },
+      () =>
+        Effect.gen(function* () {
+          const result = yield* call("coordinator_raise_call", draft, callers.coordinator);
+          expect(result.structuredContent).toMatchObject({
+            call: { waitsForChief: true },
+            mayAct: false,
+          });
+        }),
+    );
+  },
 );
 
 it.effect("round-trips a merged call and an answer given in chat", () => {
@@ -1293,6 +1330,33 @@ it.effect.each([
     }),
   );
 });
+it.effect.each([
+  ["on", true, { chief: { createdAt: dueAt } }],
+  ["off", false, {}],
+] as const)(
+  "tells a linked server about a Chief here only while it is on: %s",
+  ([_, on, extra]) => {
+    const entry = {
+      environmentId: linkedScope.environmentId,
+      environmentLabel: "Work server",
+      threadId: null,
+      profile: null,
+    };
+    const { service, withoutCoordinator } = makeHarness({ directory: () => Effect.succeed(entry) });
+    const directory = Layer.mock(ChiefDirectory)({
+      here: Effect.succeed({
+        thread: McpToolAccessTestkit.liveThreadShell(otherThread),
+        profile: { on, createdAt: dueAt, maySettings: true, notify: "never" },
+      }),
+    });
+    return Effect.gen(function* () {
+      const result = yield* call("coordinator_directory", {}, linkedScope);
+      expect(result.structuredContent).toStrictEqual({ ...entry, ...extra });
+    }).pipe(
+      Effect.provide(withoutCoordinator.pipe(Layer.provide(Layer.merge(service, directory)))),
+    );
+  },
+);
 it.effect.each(Object.entries(callers))("hides and refuses directory reads by %s", ([_, scope]) =>
   withHarness({}, ({ calls }) =>
     Effect.gen(function* () {

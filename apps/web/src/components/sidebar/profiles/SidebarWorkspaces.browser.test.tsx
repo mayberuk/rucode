@@ -456,6 +456,7 @@ it("says an empty workspace has no threads yet and offers a new one", async () =
   await expect
     .element(page.getByRole("status").filter({ hasText: "No threads yet" }))
     .toBeVisible();
+  await expect.element(page.getByRole("button", { name: /\d+ drivers?$/ })).not.toBeInTheDocument();
   await page.getByRole("button", { name: "New thread" }).filter({ hasText: "New thread" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
 });

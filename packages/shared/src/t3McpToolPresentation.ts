@@ -140,6 +140,35 @@ const PULL_REQUEST_SEARCH = tool(
 );
 
 const T3_MCP_TOOL_DEFINITIONS = {
+  chief_overview: tool(["Read", "Reading", "Read", "Chief’s overview"], "capabilities"),
+  chief_ask: tool(["Ask", "Asking", "Asked", "a question"], "capabilities"),
+  chief_confirm_card: tool(["Confirm", "Confirming", "Confirmed", "a question"], "capabilities"),
+  chief_withdraw_card: tool(["Withdraw", "Withdrawing", "Withdrew", "a question"], "capabilities"),
+  chief_draft_message: tool(["Draft", "Drafting", "Drafted", "a message"], "capabilities"),
+  chief_ready_to_try: tool(["Share", "Sharing", "Shared", "work to try"], "capabilities"),
+  chief_remind: tool(["Set", "Setting", "Set", "a reminder"], "capabilities"),
+  chief_remember: tool(["Save", "Saving", "Saved", "a preference"], "capabilities"),
+  chief_answer_coordinator: tool(
+    ["Answer", "Answering", "Answered", "a coordinator"],
+    "capabilities",
+  ),
+  chief_change_setting: tool(
+    ["Request", "Requesting", "Requested", "a settings change"],
+    "capabilities",
+  ),
+  chief_receive_question: tool(
+    ["Receive", "Receiving", "Received", "a linked question"],
+    "capabilities",
+  ),
+  chief_receive_answer: tool(
+    ["Receive", "Receiving", "Received", "a linked answer"],
+    "capabilities",
+  ),
+  chief_work_state: tool(["Check", "Checking", "Checked", "linked work"], "capabilities"),
+  chief_apply_setting: tool(
+    ["Apply", "Applying", "Applied", "a linked settings change"],
+    "capabilities",
+  ),
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",

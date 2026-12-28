@@ -9,6 +9,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "../baseSchemas.ts";
+import { ChiefProfile, ChiefWorkRef } from "../chief/entities.ts";
 import {
   CallDraft,
   CallOption,
@@ -49,10 +50,20 @@ export const CoordinatorDirectoryResult = Schema.Struct({
   environmentLabel: Schema.String,
   profile: Schema.NullOr(CoordinatorProfile),
   threadId: Schema.NullOr(ThreadId),
+  snapshot: Schema.optionalKey(CoordinatorSnapshot),
+  /** Present while this server has a Chief that is on. */
+  chief: Schema.optionalKey(
+    Schema.Struct({
+      createdAt: ChiefProfile.fields.createdAt,
+      failed: Schema.optionalKey(Schema.Boolean),
+      openQuestions: Schema.optionalKey(Schema.Array(ChiefWorkRef)),
+    }),
+  ),
 });
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
 export const ReadyToTryReport = Schema.Struct({
+  picture: Schema.optionalKey(Text(2048)),
   what: Text(120),
   how: Text(280),
   link: Schema.optionalKey(Text(2048).check(Schema.isPattern(/^https?:\/\/\S+$/))),

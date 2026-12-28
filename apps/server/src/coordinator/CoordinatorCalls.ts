@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Ids are minted with node:crypto's synchronous randomUUID.
 import {
+  type ChiefCardAnswer,
   CoordinatorCallId,
   CoordinatorError,
   type CompleteCallParameters,
@@ -68,6 +69,17 @@ export class CoordinatorCalls extends Context.Service<
       caller: GrantCaller,
       draft: RaiseCallParameters,
     ) => Effect.Effect<RaiseCallResult, CoordinatorError>;
+    readonly routeQuestions: (
+      send: (call: CoordinatorCall) => Effect.Effect<CoordinatorCall>,
+    ) => void;
+    readonly setWaitingForChief: (
+      id: CoordinatorCallId,
+      waiting: boolean,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    readonly answerFromChief: (
+      id: CoordinatorCallId,
+      answer: ChiefCardAnswer,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
     /** Person only. */
     readonly decide: (
       caller: GrantCaller,
@@ -117,6 +129,7 @@ const refused = (detail: string) =>
 export const superseded = (call: CoordinatorCall, now: IsoDateTime): CoordinatorCall => ({
   ...call,
   status: "superseded",
+  ...(call.waitsForChief ? { waitsForChief: false } : {}),
   previousStatus: call.status,
   reviewedAt: now,
 });
@@ -209,6 +222,51 @@ const make = Effect.gen(function* () {
           normalizeQuestion(call.question) === question,
       ) ?? null
     );
+  });
+
+  let route = (call: CoordinatorCall) => Effect.succeed(call);
+  const setWaitingForChief = Effect.fn("CoordinatorCalls.setWaitingForChief")(function* (
+    id: CoordinatorCallId,
+    waiting: boolean,
+  ) {
+    const call = yield* modify(id, (current) =>
+      Effect.succeed(
+        current.status === "waits-for-you" ? { ...current, waitsForChief: waiting } : current,
+      ),
+    );
+    yield* emit({ kind: "call-changed", callId: id });
+    return call;
+  });
+
+  const answerFromChief = Effect.fn("CoordinatorCalls.answerFromChief")(function* (
+    id: CoordinatorCallId,
+    answer: ChiefCardAnswer,
+  ) {
+    const call = yield* modify(id, (current, now) => {
+      if (current.dispatchDecision || !current.reverse.reversible)
+        return Effect.fail(refused("Only the person can decide this on the original call."));
+      if (current.status !== "waits-for-you" || !current.waitsForChief) {
+        return Effect.fail(refused("This question is no longer with Chief."));
+      }
+      if (
+        answer.kind === "option" &&
+        !current.options.some((option) => option.key === answer.optionKey)
+      ) {
+        return Effect.fail(refused("Choose an option of this call."));
+      }
+      return Effect.succeed({
+        ...current,
+        waitsForChief: false,
+        status: "approved" as const,
+        previousStatus: current.status,
+        chosen: answer.optionKey,
+        reviewedAt: now,
+        answeredIn: "chat" as const,
+        ...(answer.text?.trim() ? { note: truncate(answer.text, NOTE_MAX) } : {}),
+      });
+    });
+    yield* emit({ kind: "call-changed", callId: id });
+    return call;
   });
 
   const raise = Effect.fn("CoordinatorCalls.raise")(function* (
@@ -318,7 +376,12 @@ const make = Effect.gen(function* () {
           error._tag === "CoordinatorError" ? error : storeFailed(error),
         ),
       );
-    const { call, merged } = result;
+    const { merged } = result;
+    let { call } = result;
+    if (!merged && call.status === "waits-for-you") {
+      call = yield* route(call);
+      if (call.waitsForChief) return { ...result, call };
+    }
     yield* emit(
       !merged && call.status !== "logged"
         ? {
@@ -329,7 +392,7 @@ const make = Effect.gen(function* () {
           }
         : { kind: "call-changed", callId: call.id },
     );
-    return result;
+    return { ...result, call };
   });
 
   const sameLocalDay = (at: IsoDateTime, now: Date) =>
@@ -346,6 +409,7 @@ const make = Effect.gen(function* () {
       ...call,
       status,
       chosen,
+      ...(call.waitsForChief ? { waitsForChief: false } : {}),
       previousStatus: call.status,
       reviewedAt: at,
     });
@@ -492,6 +556,7 @@ const make = Effect.gen(function* () {
           ...current,
           status: "approved" as const,
           chosen: input.optionId ?? null,
+          ...(current.waitsForChief ? { waitsForChief: false } : {}),
           answeredIn: "chat" as const,
           ...note,
           previousStatus: current.status,
@@ -594,6 +659,11 @@ const make = Effect.gen(function* () {
 
   return {
     raise,
+    routeQuestions: (send: typeof route) => {
+      route = send;
+    },
+    setWaitingForChief,
+    answerFromChief,
     decide,
     askWhy,
     complete,

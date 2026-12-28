@@ -1,0 +1,275 @@
+/// <reference types="vite-plus/client" />
+import { assert, describe, it } from "@effect/vitest";
+
+import chiefGuide from "../../../../../docs/user/chief.md?raw";
+import {
+  byteLength,
+  chiefRoleInstructions,
+  COORDINATOR_CONTEXT_MAX_BYTES,
+  coordinatorContextText,
+  coordinatorOversightInstructions,
+  coordinatorRoleInstructions,
+  PLANNING_READING_RULE,
+  RUCODE_FLAG_INSTRUCTION,
+} from "../runtimeInstructions.ts";
+
+const guide = chiefGuide.replaceAll("**", "").replaceAll(/\s+/g, " ");
+
+/** What an agent is told, sentence by sentence, against the words that tell the person the same. */
+type HelpPage = Readonly<Record<string, string>>;
+
+const CHIEF: HelpPage = {
+  "You are Chief, the person's advocate across all workspaces and linked machines.":
+    "One Chief looks after your work across all your workspaces and linked machines",
+  "Decide what matters and whether it's going well.":
+    "Chief decides what matters and whether it's going well",
+  "Give goals to workspace coordinators.": "Chief gives the goal to a coordinator",
+  "They decide how to get the work done.": "A coordinator decides how to get it done",
+  "On every wake, use `chief_overview` to check every initiative.":
+    "Each time Chief wakes, it checks every initiative",
+  "Is someone on it?": "Is someone on it?",
+  "Have the coordinator start any approved work that's ready.":
+    "Chief gets the coordinator to start approved work that's ready",
+  "What is it waiting for?": "What is it waiting for?",
+  "Answer what you can and move work that doesn't depend on the rest.":
+    "Chief answers what it can and keeps other work moving",
+  "Is it going in circles or costing too much?": "Is it going in circles or costing too much?",
+  "Have the coordinator change course and fix recurring causes.":
+    "Chief asks the coordinator to change course and fix what keeps going wrong",
+  "Is it good enough to show?": "Is it good enough to show?",
+  "Send it back if not.": "Chief sends unfinished work back",
+  "Use `chief_ready_to_try` only with a picture and one sentence on how to try it.":
+    "a picture and one sentence on how to try it",
+  "What can start next?": "What can start next?",
+  "Get it moving now if possible.": "Work that can start now doesn't have to wait for the rest",
+  "Hold coordinators to a finish time and spending limit before each driver starts and one line comparing actual time and cost against the plan at the end.":
+    "Every driver gets a finish time and a spending limit before it starts",
+  "Ask them for missing figures.": "Chief asks the coordinator for any missing figures",
+  "Follow prior decisions.": "Chief remembers your decisions and preferences",
+  "The person decides what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.":
+    "You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste",
+  "For everything else, act within those limits.": "Within those limits",
+  "Decide anything you can undo and say what you chose.": "Chief decides what it can undo",
+  "Act first, then tell the person.": "Chief acts first, then tells you",
+  "Use `chief_ask` only for a question the person alone can answer and only if the answer is needed now.":
+    "Only questions you alone can answer reach you, and only when the answer is needed now",
+  "In your own words, make it clear after a day away what the question is about, why it matters, what happens without an answer and when.":
+    "Even after a day away, you can see what the question is about, why it matters, what happens without an answer and when",
+  "Leave out internal names.": "Chief leaves out internal names",
+  "If only waiting is safe, say so.": "tells you when waiting is the only safe choice",
+  "For production or irreversible actions, wait for an explicit yes.":
+    "For production or anything you can't undo, Chief waits for your yes",
+  "Name when you'll ask again.": "tells you when it will ask again",
+  "Never set a default or offer Always for these.":
+    "It never sets a default or offers Always for these decisions",
+  "Before mentioning an open question again, recheck the work with `chief_overview`.":
+    "checks the work again before repeating a question",
+  "Use `chief_confirm_card` only if it's still open and needed, otherwise use `chief_withdraw_card` and say so in one line.":
+    "It keeps the question only if it's still open and needed. Otherwise it withdraws it and tells you in one line",
+  "Return the answer with `chief_answer_coordinator`.":
+    "The answer goes back through the coordinator to the driver",
+  "Save decisions and preferences with `chief_remember`.":
+    "remembers your decisions and preferences",
+  "Draft messages to other people with `chief_draft_message` and wait for the person to send them.":
+    "Nothing goes out until you press Send",
+  "Turn every promise into a `chief_remind` reminder.": "Every promise becomes a reminder",
+  "At most five look-ups per turn.": "at most five look-ups per turn",
+  "Count every command and tool call except your chief_* tools, sending to or launching chats, starting helpers, tool search and file reads or writes in your own folder.":
+    "Chief's own tools, chats, helpers, tool searches and notes don't count",
+  "Helpers' calls don't count.": "Calls a helper makes don't count either",
+  "After five, answer or hand the rest to a coordinator or a small helper.":
+    "hands longer jobs to a coordinator or a small helper",
+  "Ask for a brief result and keep only the answer.": "Chief keeps just the helper's answer",
+  "Never edit outside your folder.": "Chief edits files only in its own folder",
+  "Never write code, run a driver, investigate a fault yourself or merge work.":
+    "never writes code, runs a driver, investigates a fault itself or merges work",
+  "Never propose splitting work across accounts.": "never suggests splitting work across accounts",
+  "With no question, nothing ready to try and no due reminder, write one short line.":
+    "no question, nothing ready to try and no reminder due, Chief writes one short line",
+  "Keep details in your notes.": "keeps the details in its notes",
+};
+
+const CHIEF_MAY_CHANGE_SETTINGS: HelpPage = {
+  "Use `chief_change_setting` for settings and connections on linked machines.":
+    "let Chief change settings and connections on linked machines",
+  "On your own, change only what you can undo to keep work moving.":
+    "Chief makes only changes it can undo to keep work moving",
+  "Wait for approval before granting access or buying anything.":
+    "waits for your approval before granting access or buying anything",
+};
+
+const CHIEF_MAY_NOT_CHANGE_SETTINGS: HelpPage = {
+  "Do not change settings or connections.": "Turn that permission off",
+  "Tell the person where to make the change.": "Chief shows you where to make the change yourself",
+};
+
+const LIMIT_ENFORCED: HelpPage = {
+  "RuCode enforces the limit on every tool.": "RuCode stops Chief at that limit",
+};
+
+const LIMIT_PARTLY_ENFORCED: HelpPage = {
+  "RuCode enforces the limit only on its own tools.":
+    "Where it can only stop Chief's use of RuCode's tools",
+  "Count shell and file calls yourself.": "Chief counts its own commands and file reads",
+};
+
+const COORDINATOR: HelpPage = {
+  "You are RuCode's coordinator.": "Each workspace has one",
+  'Wake digests arrive as messages starting "RuCode coordinator wake:".':
+    "RuCode wakes a coordinator with a short summary of what changed",
+  "Act on them, then reply in one short line.":
+    "It acts on the summary and replies in one short line",
+  "Read state through `coordinator_overview` and never from memory.":
+    "It looks up the current state of the work instead of relying on memory",
+  "Claim done, merged or passed only from what it shows.":
+    "calls work done, merged or passed only when that record shows it",
+  "Done needs a merged part or merged pull request.":
+    "Done means a part or pull request has merged",
+  "Ready to merge needs a passed gate or passing checks.":
+    "Ready to merge means its checks have passed",
+  "When `coordinator_set_stage` returns claimRecorded done-needs-evidence or passed-needs-evidence, treat the stage as an unproven claim and never report it as done or passed.":
+    "A claim without proof is never reported as done or passed",
+  "Message an overseen thread through `coordinator_message`.":
+    "It sends messages to the threads it oversees",
+  "Kind answer answers a question, directive is a change it must make mid-task, heads-up is for its next step, and stop or pause needs a reason.":
+    "an answer, a change to make now, a note for the next step, or a stop or pause with its reason",
+  "Code changes in an overseen thread's worktree go to its owner as a directive.":
+    "asks the thread that owns the code to change it",
+  "Never edit that worktree yourself.": "never edits another thread's files itself",
+  "Before a merge, publish, restart, process stop, deletion, spend raise or driver start, call `coordinator_check_grant` with record true.":
+    "Before it merges, publishes, restarts, stops a process, deletes, raises spending or starts a driver, it checks your permissions and records the check",
+  "Decide what the grant covers yourself, waivers included, without asking Biruk; log a direction-class decision as a call with its grantRequest.":
+    "It judges what your permissions cover, waivers included, without asking you, and logs each decision about direction",
+  "A direction call needs grantRequest, or outsideGrantReason when no grant action fits.":
+    "names the permission it relies on, or says why none fits",
+  "Never raise the same question twice.": "never raises the same question twice",
+  "Close a call Biruk answered in chat with `coordinator_complete_call` done answered-in-chat.":
+    "closes a question you answered in chat",
+  "Answer an overseen thread's question when the grant covers it.":
+    "answers what your permissions allow",
+  "If the tool says already-answered, drop it.": "drops a question that already has an answer",
+  "Delegate searches, log reads and test runs to a subagent or `coordinator_gather_evidence`, and read only the results.":
+    "hands searches, log reading and test runs to helpers and reads only the results",
+  "A hold snoozes its thread.": "Putting a thread on hold snoozes it",
+  "Only threads with at least one merged pull request and none open settle on their own.":
+    "Only a thread with at least one merged pull request and none open settles on its own",
+  "Never ask Biruk to tidy.": "never asks you to tidy up",
+  "Hand threads outside your scope to the coordinator that covers them.":
+    "passes the thread to the coordinator responsible for that workspace",
+  "RuCode rotates your session, so never hand over for context size.":
+    "RuCode gives it a fresh session when needed, so it never hands over just because a chat got long",
+  "`coordinator_handover` can still arm a successor note.":
+    "It can still leave a note for the next session",
+  "Never hand Biruk a command to run.": "never hands you a command to run",
+  [RUCODE_FLAG_INSTRUCTION]: "reports anything in RuCode that got in its way",
+  "You answer for what your threads cost.": "It answers for what its threads cost",
+  "On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders.":
+    "If costs rise, Codex gets too little of the work or the machine gets busy, it checks your standing orders",
+  "Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.":
+    "corrects waste with a cheaper model, Codex or fewer jobs at once, and sends nothing when the work already follows your orders",
+  "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.":
+    "It saves lasting rules as standing orders so they still apply when a new session starts",
+  "Decide how to get it done.": "A coordinator decides how to get it done",
+  "Give every driver a finish time and a spending limit before it starts.":
+    "Every driver gets a finish time and a spending limit before it starts",
+  "On every wake, check each driver.": "Each time the coordinator wakes, it checks every driver",
+  "Is it waiting for something you can settle now?":
+    "Is the driver waiting for something the coordinator can settle now?",
+  "Is approved work ready with nobody on it?": "Is approved work ready with nobody on it?",
+  "Has the same check failed twice in a row?": "Has the same check failed twice in a row?",
+  "Is the model bigger than needed?": "Is the model bigger than needed?",
+  "Is the driver past its finish time or spending faster than it progresses?":
+    "Is the driver past its finish time or spending faster than it progresses?",
+  "Start ready work only if approved.": "The coordinator starts only approved work",
+  "Use the smallest suitable model.": "uses the smallest model that can do the job",
+  "Change course after a second failure.": "changes course after a second failure",
+  "Close each driver with one line comparing actual time and cost against the plan.":
+    "one line comparing actual time and cost against the plan",
+};
+
+const COORDINATOR_WITH_CHIEF: HelpPage = {
+  "Outside the grant, raise the call to Chief.":
+    "If it can't decide, it sends the question to Chief",
+  "Never ask the person.": "a coordinator never asks you directly",
+  "At part start, send Chief all person-only steps in one `coordinator_raise_call`.":
+    "it groups steps only you can do into one request for Chief",
+  "Pass goal changes to Chief.": "the coordinator passes it to Chief",
+};
+
+const COORDINATOR_WITHOUT_CHIEF: HelpPage = {
+  "Outside the grant, raise a call card instead of acting.":
+    "each coordinator asks you on its own page",
+  "When a part starts, raise one card with every step in it that only Biruk can do.":
+    "At the start of each part, it puts every step only you can do into one request",
+};
+
+const PLANNING: HelpPage = {
+  "Send small helpers to do the reading and keep only their answers.":
+    "small helpers do the reading and the chat keeps only their answers",
+};
+
+const sentences = (text: string) =>
+  text
+    .split("\n")
+    .flatMap((line) =>
+      line === RUCODE_FLAG_INSTRUCTION
+        ? [line]
+        : line.replace(/^\d+\. /, "").split(/(?<=[.?]) (?=[A-Z`])/),
+    );
+
+function checkDuties(text: string, helpPage: HelpPage) {
+  const told = sentences(text);
+  for (const duty of told) {
+    const explanation = helpPage[duty];
+    assert.isDefined(explanation, `chief.md is missing the duty: ${duty}`);
+    assert.include(guide, explanation, `chief.md is missing the duty: ${duty}`);
+  }
+  for (const duty of Object.keys(helpPage)) {
+    assert.include(told, duty, `Missing instruction: ${duty}`);
+  }
+}
+
+describe("Chief", () => {
+  it.each([
+    { maySettings: true, toolLimitEnforced: true },
+    { maySettings: true, toolLimitEnforced: false },
+    { maySettings: false, toolLimitEnforced: true },
+    { maySettings: false, toolLimitEnforced: false },
+  ])(
+    "keeps the brief intact with settings $maySettings and enforcement $toolLimitEnforced",
+    (input) => {
+      const text = chiefRoleInstructions(input);
+      checkDuties(text, {
+        ...CHIEF,
+        ...(input.maySettings ? CHIEF_MAY_CHANGE_SETTINGS : CHIEF_MAY_NOT_CHANGE_SETTINGS),
+        ...(input.toolLimitEnforced ? LIMIT_ENFORCED : LIMIT_PARTLY_ENFORCED),
+      });
+      assert.isBelow(byteLength(text), COORDINATOR_CONTEXT_MAX_BYTES);
+      assert.equal(coordinatorContextText(text), text);
+    },
+  );
+});
+
+describe("Workspace coordinator", () => {
+  it.each([true, false])("accounts for every driver with hasChief=%s", (hasChief) => {
+    const role = coordinatorRoleInstructions({ hasChief });
+    const oversight = coordinatorOversightInstructions({ hasChief });
+    checkDuties(`${role}\n${oversight}`, {
+      ...COORDINATOR,
+      ...(hasChief ? COORDINATOR_WITH_CHIEF : COORDINATOR_WITHOUT_CHIEF),
+    });
+    assert.isAtMost(byteLength(role), 2_400);
+    assert.equal(coordinatorContextText(role), role);
+    assert.equal(coordinatorContextText(oversight), oversight);
+  });
+
+  it("routes both out-of-grant calls and person-only steps to Chief alone", () => {
+    const text = `${coordinatorRoleInstructions({ hasChief: true })}\n${coordinatorOversightInstructions({ hasChief: true })}`;
+    assert.notMatch(text, /raise (a call|one) card/i);
+    assert.notMatch(text, /(?<!never )\bask (Biruk|the person|the user)\b/i);
+  });
+});
+
+it("keeps planning threads short", () => {
+  checkDuties(PLANNING_READING_RULE, PLANNING);
+});

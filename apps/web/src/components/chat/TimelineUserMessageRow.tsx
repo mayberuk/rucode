@@ -124,6 +124,7 @@ import {
   LONE_IMAGE_MIN_SIDE_PX,
   loneImageFrameSize,
   resolvePreviewAnnotationImage,
+  serverMessageText,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -737,7 +738,13 @@ function UserTimelineRow({
     sender?.title?.trim();
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
-  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const resolvedContext = resolveUserMessageContext({
+    ...row.message,
+    text:
+      userMessage.attribution === "t3code"
+        ? serverMessageText(userMessage.text, m)
+        : userMessage.text,
+  });
   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
   const citations = collectAssistantCitations(body.text);
   const sentAnswers = useSentAnswers(ctx.threadRef, row.message.id, body.text, citations);

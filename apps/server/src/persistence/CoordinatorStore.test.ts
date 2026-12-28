@@ -5,6 +5,7 @@ import {
   DispatchRunView,
   EnvironmentId,
   GrantEntry,
+  MessageId,
   StandingOrder,
   ThreadId,
   WakeDigest,
@@ -257,6 +258,79 @@ test("round-trips a remote thread record through get and list", () =>
 
 test("round-trips a record of every kind equal to the one written", () =>
   Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("desk-env");
+    const threadId = thread("driver");
+    yield* roundTripsRecord("chief-card", {
+      id: "card",
+      kind: "message",
+      workspaceId: null,
+      from: "Build",
+      short: "Ready",
+      text: "Ready to try",
+      why: "",
+      options: [],
+      otherwise: null,
+      askAgainAt: null,
+      irreversible: false,
+      refs: [],
+      askedAt: T0,
+      status: "open",
+      laterUntil: null,
+      answer: null,
+      always: null,
+      draft: null,
+    });
+    yield* roundTripsRecord("chief-done", {
+      id: "done",
+      at: T0,
+      title: "Renamed",
+      why: "Clarity",
+      from: "Old",
+      to: "New",
+      environmentId,
+      undo: "available",
+    });
+    yield* roundTripsRecord("chief-coming-up", {
+      id: "reminder",
+      at: T1,
+      title: "Review",
+      kind: "reminder",
+      cardId: null,
+      workspaceId: null,
+    });
+    yield* roundTripsRecord("chief-finished", {
+      id: "finished",
+      at: T1,
+      title: "Built",
+      environmentId,
+      threadId,
+    });
+    yield* roundTripsRecord("chief-handed-on", {
+      messageId: MessageId.make("message"),
+      at: T0,
+      threads: [{ environmentId, threadId }],
+    });
+    yield* roundTripsRecord("chief-memory", {
+      id: "memory",
+      text: "Prefer monthly",
+      at: T0,
+      workspaceId: "work",
+      always: true,
+    });
+    yield* roundTripsRecord("chief-push", {
+      endpoint: "https://example.com/push",
+      p256dh: "public",
+      auth: "test",
+    });
+    yield* roundTripsRecord("plan-check", {
+      threadId,
+      planKey: "plan",
+      title: "Build",
+      stale: false,
+      estimate: null,
+      check: { id: "check", state: "running", startedAt: T1, endedAt: null },
+      start: { state: "held", choices: [{ text: "Interval", label: "Monthly" }] },
+    });
     yield* roundTripsRecord("call", call);
     yield* roundTripsRecord("standing-order", standingOrder);
     yield* roundTripsRecord("grant-entry", grantEntry);

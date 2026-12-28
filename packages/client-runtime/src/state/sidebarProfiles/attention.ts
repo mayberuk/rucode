@@ -3,7 +3,7 @@ import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
 import type { EnvironmentThreadShell } from "../models.ts";
-import { isLeftToCoordinator, isRecordedQuestion } from "../threadShell.ts";
+import { isHeldForInput, isLeftToCoordinator, isRecordedQuestion } from "../threadShell.ts";
 import { toSortableTimestamp } from "../threadSort.ts";
 import type { SidebarThreadStatus } from "./status.ts";
 
@@ -40,6 +40,24 @@ export function resolveThreadAsk(input: ThreadAskInput): ThreadAsk | null {
   const { thread, status, record } = input;
   if (isLeftToCoordinator(thread) && record?.waitingOn.value?.kind !== "person") return null;
   return resolveWaitingAsk(thread, status) ?? possibleQuestionAsk(thread.source);
+}
+
+/** The thread as it reads without the recorded questions that `isHeld` says are asked elsewhere. */
+export function withoutQuestions(
+  thread: EnvironmentThreadShell,
+  isHeld: (key: string) => boolean,
+): EnvironmentThreadShell {
+  const { openQuestions = [], openQuestionCount, pendingRuntimeRequest } = thread.source;
+  const kept = openQuestions.filter(({ key }) => !isHeld(key));
+  if (kept.length === openQuestions.length) return thread;
+  const count = (openQuestionCount ?? openQuestions.length) - openQuestions.length + kept.length;
+  const source = { ...thread.source, openQuestions: kept, openQuestionCount: count };
+  if (count > 0) return { ...thread, source };
+  const request = isRecordedQuestion(pendingRuntimeRequest?.id ?? null)
+    ? null
+    : pendingRuntimeRequest;
+  const rest = { ...source, pendingRuntimeRequest: request, possibleQuestionAt: null };
+  return { ...thread, hasPendingUserInput: isHeldForInput(rest), source: rest };
 }
 
 /** What a waiting row status waits for, also on a thread left to its coordinator. */

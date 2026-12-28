@@ -24,6 +24,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
+import { StopSwitch } from "../chief/services.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -193,6 +194,31 @@ const expectSent = (sent: Sent, wakeId: string, lines: ReadonlyArray<string>) =>
 };
 
 describe("pacing a batch to the cache window", () => {
+  it.effect("keeps a planned wake pending while stopping or stopped, then delivers it once", () =>
+    Effect.gen(function* () {
+      const allowed = yield* Ref.make(true);
+      const gate = Layer.mock(StopSwitch)({
+        mayStart: Ref.get(allowed).pipe(
+          Effect.map((on) => (on ? { allowed: true } : { allowed: false, reason: "off" })),
+        ),
+      });
+      yield* Effect.gen(function* () {
+        const { scheduler, rig } = yield* begin;
+        yield* scheduler.enqueue(deadline, true);
+        yield* Ref.set(allowed, false);
+        yield* TestClock.adjust("6 seconds");
+        yield* scheduler.enqueue(idle, true);
+        yield* TestClock.adjust("1 minute");
+        assert.isNull(yield* scheduler.nextBatchAt);
+        assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+        assert.lengthOf(yield* scheduler.pending, 2);
+        yield* Ref.set(allowed, true);
+        yield* scheduler.replan;
+        yield* Queue.take(rig.sent);
+        assert.strictEqual(yield* Queue.size(rig.attempts), 1);
+      }).pipe(Effect.provide(testLayer.pipe(Layer.provide(gate))));
+    }),
+  );
   it.effect("with a one-hour window, batch fires go out together 60 s before it lapses", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;

@@ -9,12 +9,12 @@ import {
   dispatchCommandReason,
   lineageReason,
   type OverseeCandidate,
-  type OverseeState,
 } from "./autoOversee.ts";
 
 const coordinator = ThreadId.make("thread:coordinator");
 const child = ThreadId.make("thread:child");
 const other = ThreadId.make("thread:other");
+const chief = ThreadId.make("thread:chief");
 const NOW = IsoDateTime.make("2026-12-13T10:00:00.000Z");
 const SINCE = IsoDateTime.make("2026-12-13T08:00:00.000Z");
 
@@ -32,7 +32,8 @@ const state = (
   links: ReadonlyArray<OverseenLink> = [],
   coordinatorThreadId: ThreadId | null = coordinator,
   coordinatorSince: IsoDateTime | null = SINCE,
-): OverseeState => ({
+): Parameters<typeof autoLink>[2] => ({
+  chiefThreadId: chief,
   coordinatorThreadId,
   coordinatorSince,
   linkOf: (threadId) => links.find((entry) => entry.threadId === threadId),
@@ -54,7 +55,13 @@ describe("dispatchCommandReason", () => {
   it.each([
     ["dp wave run --part coord-core", "dispatch-driver"],
     ["cd /work/rucode && dp wave gate", "dispatch-driver"],
-    ["dp initiative status coord", "dispatch-driver"],
+    ["dp initiative init coord", "dispatch-driver"],
+    ["dp initiative from-spec docs/spec.md", "dispatch-driver"],
+    ["dp initiative resume coord", "dispatch-driver"],
+    ["dp initiative --help; dp initiative resume coord", "dispatch-driver"],
+    ["dp wave run --help && dp wave run", "dispatch-driver"],
+    ["dp wave run\ngrep --help", "dispatch-driver"],
+    ["dp wave run --part help-page", "dispatch-driver"],
     ["dp   wave   run", "dispatch-driver"],
     ["(dp wave run)", "dispatch-driver"],
     ["/home/biruk/.local/bin/dp wave run", "dispatch-driver"],
@@ -71,6 +78,14 @@ describe("dispatchCommandReason", () => {
     "dp waves run",
     "dp wave status",
     "dp initiatives",
+    "dp initiative",
+    "dp initiative --help",
+    "dp initiative -h",
+    "dp initiative resume --help",
+    "dp initiative resume coord -h",
+    "dp wave run --help",
+    "dp initiative status coord",
+    "dp initiative list",
     "mydp wave run",
     "dispatch:plan without a slash",
     "/dispatch:planner",
@@ -316,6 +331,14 @@ describe("autoLink", () => {
       createdBy: "auto",
       releasedAt: null,
     });
+  });
+
+  it.each([
+    ["this server's coordinator", local],
+    ["a linked coordinator", remote],
+  ] as const)("never puts Chief under %s", (_, resolution) => {
+    for (const reason of ["dispatch-driver", "launched-by-coordinator"] as const)
+      assert.isNull(autoLink(chief, reason, state(), NOW, resolution));
   });
 
   it("never re-adds a released link", () => {

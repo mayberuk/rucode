@@ -2,6 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
+  type ChiefCard,
+  EnvironmentId,
   type CoordinatorCall,
   CoordinatorCallId,
   EventId,
@@ -31,6 +33,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ChiefCards from "../chief/ChiefCards.ts";
+import * as Chief from "../chief/ChiefService.ts";
+import * as Services from "../chief/services.ts";
 import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
 import { callQuestion, detectAsks, recordAsks } from "../orchestration-v2/needsYouQuestions.ts";
@@ -192,6 +197,7 @@ interface Options {
   readonly installed?: boolean;
   readonly threads?: ReadonlyArray<OrchestrationV2AppThread>;
   readonly cards?: ReadonlyArray<CoordinatorCall>;
+  readonly chiefCards?: ReadonlyArray<ChiefCard>;
   readonly ready?: ReadonlyArray<StoredReady>;
   readonly overseen?: ReadonlyArray<ThreadId>;
   readonly settings?: Partial<ServerSettings>;
@@ -277,6 +283,22 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     Layer.provideMerge(
       QuestionInbox.layer,
       Layer.mergeAll(
+        options.chiefCards
+          ? Layer.merge(
+              Layer.succeed(Services.ChiefService, {
+                ...Chief.unavailable,
+                current: Effect.succeed({
+                  threadId: BOAT,
+                  environmentId: EnvironmentId.make("desk"),
+                  on: true,
+                }),
+              }),
+              Layer.succeed(Services.ChiefCards, {
+                ...ChiefCards.unavailable,
+                open: Effect.succeed(options.chiefCards),
+              }),
+            )
+          : Layer.empty,
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
         Layer.succeed(ThreadManagementService.ThreadManagementService, {
           dispatch: (command: OrchestrationV2Command) =>
@@ -401,6 +423,50 @@ type Harness = Effect.Success<ReturnType<typeof harness>>;
 const encodeState = Schema.encodeEffect(Schema.toCodecJson(QuestionInboxState));
 
 const idsOf = (state: QuestionInboxState) => state.questions.map(({ id }) => id);
+
+it.effect(
+  "lists Chief's open cards without expiring them or duplicating their original calls",
+  () =>
+    Effect.gen(function* () {
+      const open: ChiefCard = {
+        id: "paint",
+        kind: "question",
+        workspaceId: null,
+        from: "Fence",
+        short: "Colour",
+        text: "Which colour?",
+        why: "The painter needs to order.",
+        options: [
+          { key: "blue", label: "Blue", means: ["Blue paint"] },
+          { key: "red", label: "Red", means: ["Red paint"] },
+        ],
+        otherwise: { optionKey: "blue", at: after(MINUTE) },
+        askAgainAt: null,
+        irreversible: false,
+        refs: [],
+        askedAt: START,
+        status: "open",
+        laterUntil: null,
+        answer: null,
+        always: null,
+        draft: null,
+      };
+      const h = yield* harness({
+        settings: { chiefThreadId: BOAT },
+        cards: [card("call_hidden", { waitsForChief: true }), card("call_visible")],
+        chiefCards: [open, { ...open, id: "later", status: "later" }],
+      });
+      const state = yield* h.inbox.state;
+      expect(idsOf(state)).toEqual(["chief:paint", "call:call_visible"]);
+      expect(state.questions[0]).toMatchObject({
+        source: "call",
+        endsAt: null,
+        options: [{ key: "blue" }, { key: "red" }],
+      });
+      expect(state.questionTotal).toBe(2);
+      yield* encodeState(state);
+    }),
+);
 
 const heldBy = (h: Harness) =>
   Effect.map(h.inbox.holds.read, ({ withOpenQuestion, awaitingReady }) => ({

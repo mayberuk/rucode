@@ -109,6 +109,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
 }));
 
 import { useUiStateStore } from "../uiStateStore";
+import { chiefRoutingAtom } from "../threadNotifications";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
@@ -544,6 +545,83 @@ it("stays quiet about a thread a coordinator runs, except for a request only the
   driver(question);
   driver({ ...question, overseenByThreadId: null });
   await vi.waitFor(() => expect(titles()).toEqual(["Approval needed", "Input needed"]));
+});
+
+function chiefOversees(questions: { threadId: string; key: string }[] = []) {
+  const environmentId = EnvironmentId.make("one");
+  registry.set(chiefRoutingAtom, {
+    chief: {
+      environmentId,
+      threadId: ThreadId.make("chief"),
+      connected: true,
+      profile: { notify: "questions" },
+    },
+    coordinators: new Map([[environmentId, ThreadId.make("thread")]]),
+    questions: questions.map(({ threadId, key }) => ({
+      environmentId,
+      threadId: ThreadId.make(threadId),
+      key,
+    })),
+  });
+}
+
+it.each([
+  ["an approval", { hasPendingApprovals: true }, "Approval needed"],
+  [
+    "a failure",
+    { latestTurn: { turnId: "turn", state: "error", completedAt: null } },
+    "Thread failed",
+  ],
+  [
+    "a call Chief returned",
+    { hasPendingUserInput: true, pendingRequestId: "question:call-1:1", callCardsOnly: true },
+    "Input needed",
+  ],
+  [
+    "a question Chief does not hold",
+    { hasPendingUserInput: true, pendingRequestId: "question:pilot:1" },
+    "Input needed",
+  ],
+])("still alerts for %s of a coordinator while Chief is on", async (_name, change, title) => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  chiefOversees();
+  app.start();
+  state.shells.set("one", shell(change));
+  await vi.waitFor(() => expect(TestNotification.sent.map((sent) => sent.title)).toEqual([title]));
+  chiefOversees([{ threadId: "other", key: "pilot" }]);
+  expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+});
+
+it("alerts for a coordinator's usage limit and withdraws only the question Chief takes", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  chiefOversees();
+  app.start();
+  const limited = shell({ latestTurn: { turnId: "turn", state: "error", completedAt: null } });
+  state.shells.set("one", {
+    ...limited,
+    snapshot: Option.map(limited.snapshot, ({ threads }) => ({
+      threads: threads.map((row) => ({ ...row, lastErrorClass: "usage_limit" })),
+    })),
+  });
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+  await vi.waitFor(() => expect(titles()).toEqual(["Usage limit reached"]));
+  const card = {
+    hasPendingUserInput: true,
+    pendingRequestId: "question:call-1:1",
+    callCardsOnly: true,
+  };
+  state.shells.set("one", shell(card));
+  await vi.waitFor(() => expect(titles()).toHaveLength(2));
+  state.shells.set(
+    "one",
+    shell({ hasPendingUserInput: true, pendingRequestId: "question:pilot:1" }),
+  );
+  await vi.waitFor(() => expect(titles()).toHaveLength(3));
+  chiefOversees([{ threadId: "thread", key: "pilot" }]);
+  expect(TestNotification.sent[1]!.close).not.toHaveBeenCalled();
+  expect(TestNotification.sent[2]!.close).toHaveBeenCalled();
 });
 
 it("announces a call card once and still announces how the runs beside it end", async () => {

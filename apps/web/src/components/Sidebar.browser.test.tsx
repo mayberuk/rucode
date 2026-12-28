@@ -20,8 +20,10 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   type ServerSettings,
   type CoordinatorProfile,
+  type ChiefSnapshot,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
+  DEFAULT_SERVER_SETTINGS,
   type Fact,
   type LocalApi,
   EnvironmentId,
@@ -62,9 +64,11 @@ import { projectFaviconUrlAtom } from "../state/assets";
 import {
   readEnvironmentProviders,
   useConnectedEnvironmentIds,
+  useEnvironment,
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { Route as needsYouRoute } from "../routes/_chat.needs-you";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -142,15 +146,35 @@ const inbox = vi.hoisted(() => {
     needsYou: 0,
     readyCount: 0,
     olderTotal: 0,
-    questions: [],
-    loading: [],
+    questionTotal: 0,
+    unreadable: 0,
+    questions: [] as ReadonlyArray<{ environmentId: string; id: string; threadId: string }>,
+    ready: [],
     problems: [],
   };
-  return { empty, view: empty, failed: false, incomplete: false, skeleton: false };
+  return { empty, view: empty, loading: [], failed: false, incomplete: false, skeleton: false };
 });
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
+// Only the needs-you route renders the page, and that test is about which page it picks.
+vi.mock("./needsYou/NeedsYouPage", () => ({ NeedsYouPage: () => <h1>Needs you page</h1> }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
+type ChiefSnapshotResult = AsyncResult.AsyncResult<ChiefSnapshot, unknown>;
+const chiefTest = vi.hoisted(() => ({
+  snapshotAtom: null! as (id: EnvironmentId) => Atom.Writable<ChiefSnapshotResult>,
+}));
+vi.mock("../rpc/chief", async (original) => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const snapshotAtom = Atom.family((_id: EnvironmentId) =>
+    Atom.make<ChiefSnapshotResult>(AsyncResult.initial(true)).pipe(Atom.keepAlive),
+  );
+  chiefTest.snapshotAtom = snapshotAtom;
+  return {
+    ...(await original<typeof import("../rpc/chief")>()),
+    chiefSnapshotAtomFamily: (input: { environmentId: EnvironmentId }) =>
+      snapshotAtom(input.environmentId),
+  };
+});
 type CoordinatorSnapshotResult = AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>;
 type CoordinatorConnectionResult = AsyncResult.AsyncResult<
   readonly [{ readonly phase: "connected" | "offline" }, Option.Option<never>]
@@ -3079,5 +3103,333 @@ describe("sidebar needs you", () => {
     expect(readyRow.map((link) => link.ariaLabel)).toEqual(
       view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
     );
+  });
+});
+
+describe("sidebar Chief", () => {
+  const environmentId = EnvironmentId.make("local");
+  const chiefSnapshot = (profile: { on: boolean } | null): ChiefSnapshot => ({
+    chiefThreadId: profile === null ? null : ThreadId.make("chief-chat"),
+    profile:
+      profile === null
+        ? null
+        : {
+            on: profile.on,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            maySettings: true,
+            notify: "questions",
+          },
+    cards: [],
+    comingUp: [],
+    done: [],
+    finished: [],
+    handedOn: [],
+    memories: [],
+  });
+  const answered = (profile: { on: boolean } | null) => AsyncResult.success(chiefSnapshot(profile));
+  const connection = (phase: "connected" | "offline") =>
+    AsyncResult.success([{ phase }, Option.none()] as const);
+
+  function setup(
+    result: ChiefSnapshotResult,
+    environments: ReadonlyArray<EnvironmentId> = [environmentId],
+  ) {
+    const stack = new DisposableStack();
+    const web = project("web");
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(web.id, 0)]);
+    const chiefCards = ["chief:card-1", "chief:card-2", "chief:card-3"].map((id) => ({
+      environmentId,
+      id,
+      threadId: "chief-chat",
+    }));
+    inbox.view = {
+      ...inbox.empty,
+      needsYou: 3,
+      questionTotal: 3,
+      questions: chiefCards,
+      readyCount: 2,
+    };
+    appAtomRegistry.set(coordinatorTest.environments, environments);
+    appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection("connected"));
+    appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), result);
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+      appAtomRegistry.set(coordinatorTest.environments, null);
+      appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), AsyncResult.initial());
+      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), AsyncResult.initial(true));
+      vi.mocked(useProjects).mockRestore();
+      vi.mocked(useQuietThreadShells).mockRestore();
+    });
+    return stack;
+  }
+
+  const ui = () => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    </RegistryContext.Provider>
+  );
+  const chiefRow = (screen: Awaited<ReturnType<typeof render>>) =>
+    screen.getByRole("button", { name: /^Chief/ });
+  const rowsBelow = (screen: Awaited<ReturnType<typeof render>>) =>
+    screen
+      .getByRole("link", { name: /^(Needs you|Ready to try)/ })
+      .elements()
+      .map((link) => link.ariaLabel);
+
+  it("leaves out Needs you and Ready to try while Chief is on", async () => {
+    using _stack = setup(answered({ on: true }));
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(rowsBelow(screen)).toEqual([]);
+  });
+
+  it.each([
+    { name: "without workspaces", workspaces: false },
+    { name: "in a workspace", workspaces: true },
+  ])("lists Chief's open chat only at the top, and finds it by search, $name", async (view) => {
+    using stack = setup(answered({ on: true }));
+    const web = project("web");
+    const chief = { ...threadShell(web.id, 0), id: ThreadId.make("chief-chat"), title: "Chief" };
+    vi.mocked(useQuietThreadShells).mockReturnValue([chief, threadShell(web.id, 1)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(environmentId, chief.id),
+    });
+    if (view.workspaces)
+      appAtomRegistry.set(coordinatorTest.serverSettings, {
+        ...DEFAULT_SERVER_SETTINGS,
+        sidebarProfiles: [
+          {
+            id: "personal",
+            name: "Personal",
+            icon: "house",
+            iconColor: "violet",
+            theme: null,
+            environmentIds: [environmentId],
+            coordinatorEnvironmentId: null,
+          },
+        ],
+      });
+    stack.defer(() => {
+      appAtomRegistry.set(coordinatorTest.serverSettings, null);
+      vi.mocked(useThreadRouteTarget).mockReset();
+    });
+    await using screen = await render(ui());
+    const listed = () =>
+      screen.container.querySelector(`[data-sidebar-row="${environmentId}:${chief.id}"]`);
+
+    await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(listed()).toBeNull();
+
+    await userEvent.fill(screen.getByRole("combobox", { name: "Search threads" }), "Chief");
+    await expect
+      .poll(() => screen.getByRole("option", { name: /Chief/ }).elements())
+      .toHaveLength(1);
+  });
+
+  it("keeps the project filter when the open chat is Chief's", async () => {
+    using stack = setup(answered({ on: true }));
+    const web = project("web");
+    const api = project("api");
+    vi.mocked(useProjects).mockReturnValue([web, api]);
+    const chief = { ...threadShell(web.id, 0), id: ThreadId.make("chief-chat") };
+    vi.mocked(useQuietThreadShells).mockReturnValue([chief, threadShell(api.id, 1)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(environmentId, chief.id),
+    });
+    const ui_ = useUiStateStore.getState();
+    stack.defer(() => {
+      useUiStateStore.setState(ui_, true);
+      vi.mocked(useThreadRouteTarget).mockReset();
+    });
+    const filter = ["local:/projects/api"];
+    useUiStateStore.setState({
+      sidebarProjectScopeKeys: filter,
+      sidebarExcludedEnvironmentIds: [],
+    });
+
+    await using screen = await render(ui());
+
+    await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(filter);
+  });
+
+  it.each([
+    { name: "there is no Chief", profile: null, line: "Set up" },
+    { name: "Chief is switched off", profile: { on: false }, line: "Switched off" },
+  ])("keeps Needs you and Ready to try when $name", async ({ profile, line }) => {
+    using _stack = setup(answered(profile));
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent(`Chief${line}`);
+    expect(rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+  });
+
+  it("shows no second line, and keeps both rows, until the server answers", async () => {
+    using _stack = setup(AsyncResult.initial(true));
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toBeVisible();
+    expect(chiefRow(screen).element().textContent).toBe("Chief");
+    expect(rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+
+    await act(() =>
+      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), answered({ on: true })),
+    );
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(rowsBelow(screen)).toEqual([]);
+  });
+
+  it("does not go back to loading while a server that never answered is retried", async () => {
+    using _stack = setup(AsyncResult.initial(true));
+    const failed = { reason: "network", message: "Unreachable" };
+    const report = (phase: "connecting" | "backoff", attempt: number, lastFailure: unknown) =>
+      act(() =>
+        appAtomRegistry.set(
+          coordinatorTest.connectionAtom(environmentId),
+          AsyncResult.success([{ phase, attempt, lastFailure }, Option.none()] as never),
+        ),
+      );
+    await using screen = await render(ui());
+    const text = () => chiefRow(screen).element().textContent;
+
+    await report("connecting", 1, null);
+    await expect.poll(text).toBe("Chief");
+
+    await report("backoff", 1, failed);
+    await expect.poll(text).toBe("ChiefSet up");
+
+    await report("connecting", 2, failed);
+    expect(text()).toBe("ChiefSet up");
+  });
+
+  it("gives Needs you and Ready to try back while Chief's server is offline", async () => {
+    using _stack = setup(answered({ on: true }));
+    await using screen = await render(ui());
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(rowsBelow(screen)).toEqual([]);
+    const report = (phase: "connected" | "offline") =>
+      act(() =>
+        appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection(phase)),
+      );
+
+    await report("offline");
+    await expect.poll(() => rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+    expect(chiefRow(screen).element().textContent).toMatch(/offline/i);
+
+    await report("connected");
+    await expect.poll(() => rowsBelow(screen)).toEqual([]);
+  });
+
+  it("says Chief's server is offline and still opens Chief", async () => {
+    using stack = setup(answered({ on: true }));
+    vi.mocked(useEnvironment).mockImplementation(
+      (id) => (id === environmentId ? { label: "devbox" } : null) as never,
+    );
+    stack.defer(() => void vi.mocked(useEnvironment).mockRestore());
+    await using screen = await render(ui());
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+
+    await act(() =>
+      appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection("offline")),
+    );
+
+    await expect
+      .poll(() => chiefRow(screen).element().textContent)
+      .toMatch(/devbox offline since \d{1,2}:\d{2}/);
+    await chiefRow(screen).click();
+    expect(screen.router?.state.location.pathname).toBe("/chief");
+  });
+
+  it("offers setup when there are no servers", async () => {
+    using _stack = setup(AsyncResult.initial(true), []);
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefSet up");
+    await chiefRow(screen).click();
+    expect(screen.router?.state.location.pathname).toBe("/chief");
+  });
+
+  it("puts Chief above the workspace switcher", async () => {
+    using stack = setup(answered({ on: true }));
+    appAtomRegistry.set(coordinatorTest.serverSettings, {
+      ...DEFAULT_SERVER_SETTINGS,
+      sidebarProfiles: [
+        {
+          id: "personal",
+          name: "Personal",
+          icon: "house",
+          iconColor: "violet",
+          theme: null,
+          environmentIds: [environmentId],
+          coordinatorEnvironmentId: null,
+        },
+      ],
+    });
+    stack.defer(() => appAtomRegistry.set(coordinatorTest.serverSettings, null));
+    await using screen = await render(ui());
+
+    const switcher = screen.getByRole("group", { name: "Workspace" });
+    await expect.element(switcher).toBeVisible();
+    expect(chiefRow(screen).element().compareDocumentPosition(switcher.element())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  const oldLink = () => {
+    const root = createRootRoute();
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({
+          getParentRoute: () => root,
+          path: "/needs-you",
+          component: needsYouRoute.options.component!,
+        }),
+        createRoute({ getParentRoute: () => root, path: "/chief", component: () => "Chief page" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/needs-you"] }),
+      disableGlobalCatchBoundary: true,
+    });
+    const tree = (
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </RegistryContext.Provider>
+    );
+    return { router, tree };
+  };
+
+  it("opens an old needs-you link at Chief once Chief is known to be on", async () => {
+    using _stack = setup(AsyncResult.initial(true));
+    const { router, tree } = oldLink();
+    await using _screen = await render(tree, { router: false });
+
+    await act(() =>
+      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), answered({ on: true })),
+    );
+
+    await expect.poll(() => router.state.location.pathname).toBe("/chief");
+  });
+
+  it.each([
+    { name: "Chief is switched off", on: false, phase: "connected" as const },
+    { name: "Chief's server is offline", on: true, phase: "offline" as const },
+  ])("keeps an old needs-you link on its page when $name", async ({ on, phase }) => {
+    using _stack = setup(answered({ on }));
+    appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection(phase));
+    const { router, tree } = oldLink();
+    await using screen = await render(tree, { router: false });
+
+    await expect.element(screen.getByRole("heading", { name: "Needs you page" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/needs-you");
   });
 });

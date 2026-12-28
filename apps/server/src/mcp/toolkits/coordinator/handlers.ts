@@ -9,10 +9,11 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import { ChiefCards, ChiefDirectory } from "../../../chief/services.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { WakeRules } from "../../../coordinator/WakeRules.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
-import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import { McpInvocationContext, isFullAccessLink } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   coordinatorService,
@@ -90,12 +91,48 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
   };
 });
 
+const chiefHere = Effect.serviceOption(ChiefDirectory).pipe(
+  Effect.flatMap((directory) =>
+    Option.isNone(directory) ? Effect.succeed(null) : directory.value.here,
+  ),
+  Effect.orElseSucceed(() => null),
+);
+
 const handlers = {
   coordinator_directory: McpToolAccess.reads(() =>
     Effect.gen(function* () {
-      if ((yield* McpInvocationContext).client?.linked !== true)
+      const scope = yield* McpInvocationContext;
+      if (scope.client?.linked !== true)
         return yield* refuseGrant("Only a linked environment may read the coordinator directory.");
-      return yield* (yield* coordinatorService).directory();
+      const service = yield* coordinatorService;
+      const directory = yield* isFullAccessLink(scope)
+        ? service.directory({ includeSnapshot: true })
+        : service.directory();
+      const chief = yield* chiefHere;
+      if (!chief?.profile?.on) return directory;
+      const origin =
+        scope.client.access === "full-access" ? scope.client.linkedEnvironmentId : undefined;
+      const cards = Option.getOrUndefined(yield* Effect.serviceOption(ChiefCards));
+      const openQuestions =
+        cards && origin
+          ? (yield* cards.open.pipe(Effect.orElseSucceed(() => []))).flatMap((card) =>
+              card.refs.filter(
+                (ref) =>
+                  ref.environmentId === origin &&
+                  (ref.kind === "coordinator-call" ||
+                    ref.kind === "dispatch-question" ||
+                    (ref.kind === "thread" && ref.url?.startsWith("question:"))),
+              ),
+            )
+          : [];
+      return {
+        ...directory,
+        chief: {
+          createdAt: chief.profile.createdAt,
+          ...(chief.thread.status === "failed" && { failed: true }),
+          ...(openQuestions.length && { openQuestions }),
+        },
+      };
     }),
   ),
   coordinator_peer_report: McpToolAccess.writes(

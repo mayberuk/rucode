@@ -37,6 +37,10 @@ import * as LaunchFence from "../../../launchFence/LaunchFence.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import { DriverBudgets } from "../../../chief/services.ts";
+import * as Budgets from "../../../coordinator/DriverBudgets.ts";
+import { SwitchSlot, unavailable } from "../../../coordinator/StopSwitch.ts";
+import { CoordinatorThread } from "../../../orchestration-v2/IdleCompaction.ts";
 import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
@@ -85,6 +89,7 @@ const clientLaunchHarness = (input: {
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
   readonly fenceHold?: LaunchFenceHold;
+  readonly coordinatorStopped?: string;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
@@ -227,6 +232,16 @@ const clientLaunchHarness = (input: {
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
         launch: (launch) => {
           input.launched.push(launch);
+          if (input.coordinatorStopped !== undefined) {
+            return Effect.fail(
+              new ThreadLaunch.ThreadLaunchError({
+                operation: "coordinator-stopped",
+                commandId: launch.commandId,
+                projectId: launch.projectId,
+                cause: input.coordinatorStopped,
+              }),
+            );
+          }
           if (input.fenceHold !== undefined) {
             return Effect.fail(
               new ThreadLaunch.ThreadLaunchError({
@@ -350,7 +365,7 @@ const clientLaunchHarness = (input: {
     input.coordinatorStore === undefined
       ? Layer.empty
       : input.coordinatorStore === true
-        ? layerCoordinatorStore
+        ? Budgets.layer.pipe(Layer.provideMerge(layerCoordinatorStore))
         : Layer.effect(
             CoordinatorStore.CoordinatorStore,
             Effect.map(CoordinatorStore.CoordinatorStore, (real) =>
@@ -383,6 +398,17 @@ const clientLaunchHarness = (input: {
     layerWrappedImport,
     layerWrappedForwarding,
     layerLaunchRecords,
+    Layer.succeed(CoordinatorThread, {
+      read: Effect.succeed(input.coordinatorStopped ? (input.callerThread?.id ?? null) : null),
+    }),
+    Layer.succeed(SwitchSlot, {
+      current: input.coordinatorStopped
+        ? {
+            ...unavailable,
+            mayStart: Effect.succeed({ allowed: false as const, reason: input.coordinatorStopped }),
+          }
+        : unavailable,
+    }),
     Layer.succeed(LauncherTidying.LauncherTidying, {
       launched: (driverId, record) =>
         Effect.sync(() => {
@@ -986,7 +1012,46 @@ it.effect(
     }),
 );
 
+it.effect("reports why the coordinator could not launch a driver and saves no launch record", () =>
+  Effect.gen(function* () {
+    const reason = "The coordinator reached its daily limit.";
+    const refused = yield* launchForInitiative(
+      { callerThread: launcherThread, coordinatorStore: true, coordinatorStopped: reason },
+      { driverBudgetUsd: 12 },
+    );
+    expect(refused.result).toMatchObject({ code: "invalid_request", message: reason });
+    expect(refused.fact).toBeNull();
+  }),
+);
+
+it.effect("refuses a stopped coordinator before forwarding a linked launch", () =>
+  Effect.gen(function* () {
+    const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+    const reason = "This coordinator reached today's limit.";
+    const refused = yield* launchForInitiative(
+      { callerThread: launcherThread, peerCalls, coordinatorStopped: reason },
+      { environmentId: EnvironmentId.make("environment:remote") },
+    );
+    expect(peerCalls).toEqual([]);
+    expect(refused.result).toMatchObject({ code: "invalid_request", message: reason });
+  }),
+);
+
 const expectedTime = "1970-01-01T02:00:00.000Z";
+
+it.effect(
+  "allows a driver with only a spending limit and refuses a negative limit before launching",
+  () =>
+    Effect.gen(function* () {
+      const harness = { callerThread: launcherThread, coordinatorStore: true } as const;
+      const free = yield* launchForInitiative(harness, { driverBudgetUsd: 0 });
+      expect(free.fact).toMatchObject({ budgetUsd: 0 });
+      expect(free.result?.launchRecord).toMatchObject({ budgetUsd: 0, recorded: true });
+      const refused = yield* launchForInitiative(harness, { driverBudgetUsd: -1 });
+      expect(refused.launched).toHaveLength(0);
+      expect(refused.result).toMatchObject({ reason: { _tag: "ToolParameterValidationError" } });
+    }),
+);
 
 it("advertises the expected time and what setting it does", () => {
   expect(advertisedJsonSchema(ProjectToolkit.tools.t3_thread_launch).properties).toHaveProperty(
@@ -1012,6 +1077,7 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
         title: "Driver",
         projectId,
         clientRequestId: "driver-retry",
+        driverBudgetUsd: driverDoneBy === expectedTime ? 12.5 : 50,
         modelSelection: launcherThread.modelSelection,
         driverDoneBy,
       });
@@ -1027,6 +1093,7 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
         orchestratorSession: null,
         providerInstance: "claudeAgent",
         doneBy: expectedTime,
+        budgetUsd: 12.5,
       };
       expect(first).toMatchObject({ threadId: driverId });
       expect(first).toHaveProperty("launchRecord", {
@@ -1048,6 +1115,12 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
         notDoneReason: "This call repeated an earlier launch, whose record stays as it was.",
       });
       const store = yield* CoordinatorStore.CoordinatorStore;
+      const budgets = Option.getOrThrow(yield* Effect.serviceOption(DriverBudgets));
+      expect(yield* budgets.planned(driverId)).toEqual({
+        finishBy: expectedTime,
+        highMinutes: 120,
+        highUsd: 12.5,
+      });
       expect(yield* readLaunch(store, driverId)).toEqual({
         ...record,
         recordedAt: "1970-01-01T00:00:00.000Z",

@@ -255,7 +255,10 @@
     "./threadFindBlockTags": "./src/threadFindBlockTags.ts",
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
-    "./turnFoldReplies": "./src/turnFoldReplies.ts"
+    "./turnFoldReplies": "./src/turnFoldReplies.ts",
+    "./chief/answerMatch": "./src/chief/answerMatch.ts",
+    "./chief/cardTimes": "./src/chief/cardTimes.ts",
+    "./chief/budget": "./src/chief/budget.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

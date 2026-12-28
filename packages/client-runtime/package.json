@@ -226,6 +226,9 @@
     "./state/sidebar-profiles/arrange": "./src/state/sidebarProfiles/arrange.ts",
     "./state/sidebar-profiles/live-facts": "./src/state/sidebarProfiles/liveFacts.ts",
     "./state/sidebar-profiles/membership": "./src/state/sidebarProfiles/membership.ts",
+    "./state/sidebarProfiles/driverName": "./src/state/sidebarProfiles/driverName.ts",
+    "./state/chief/view": "./src/state/chief/view.ts",
+    "./state/chief/resolve": "./src/state/chief/resolve.ts",
     "./state/thread-recap": {
       "types": "./src/state/threadRecap.ts",
       "default": "./src/state/threadRecap.ts"

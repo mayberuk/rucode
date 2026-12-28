@@ -1,3 +1,4 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -26,6 +27,16 @@ vi.mock(import("../coordinator/useCoordinator"), async (importOriginal) => ({
   ...(await importOriginal()),
   useCoordinatorHomes: (() => coordinatorHomes.current) as never,
 }));
+
+vi.mock(import("../../state/server"), async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const original = await importOriginal();
+  const config = Atom.make({ settings: { chiefThreadId: "chief-thread" } });
+  return {
+    ...original,
+    serverEnvironment: { ...original.serverEnvironment, configValueAtom: () => config as never },
+  };
+});
 
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
@@ -62,6 +73,41 @@ it("heads a coordinator's thread with its name instead of a project and title", 
   expect(openMenu).toHaveBeenCalledOnce();
   coordinatorHomes.current = [];
   openMenu.mockClear();
+});
+
+it("heads Chief's chat with its name and no repository, branch, parent or title", async () => {
+  const project = {
+    environmentId: EnvironmentId.make("environment"),
+    id: "project",
+    title: "plain-repository",
+    workspaceRoot: "/work/plain-repository",
+    scripts: [],
+  } as unknown as EnvironmentProject;
+  const chat = (threadId: string) => (
+    <ChatHeader
+      activeThreadEnvironmentId={EnvironmentId.make("environment")}
+      activeThreadId={ThreadId.make(threadId)}
+      activeThreadTitle="A generated title"
+      isServerThread
+      activeProject={project}
+      originTitle="Parent chat"
+      originDescription={null}
+      onOpenOrigin={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={() => {}}
+    />
+  );
+  await using screen = await render(chat("chief-thread"));
+
+  await expect.element(screen.getByRole("heading", { name: "Chief", exact: true })).toBeVisible();
+  expect(screen.container.textContent).toBe("Chief");
+  await screen.getByRole("button", { name: "Thread actions for Chief" }).click();
+  expect(openMenu).toHaveBeenCalledOnce();
+  openMenu.mockClear();
+
+  await screen.rerender(chat("thread"));
+  await expect.element(screen.getByText("plain-repository")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "A generated title" })).toBeVisible();
 });
 
 it.each(["blur", "Enter"] as const)(

@@ -163,6 +163,27 @@ const watchActed = (calls: CoordinatorCalls["Service"]) =>
     return queue;
   });
 
+it.effect("hands a new question to Chief once, and keeps it answerable when handed back", () =>
+  Effect.gen(function* () {
+    const { calls } = yield* begin;
+    const sent: string[] = [];
+    calls.routeQuestions((call) => {
+      sent.push(call.question);
+      return calls.setWaitingForChief(call.id, true).pipe(Effect.orDie);
+    });
+    const call = yield* raised(calls, outside);
+    assert.strictEqual(call.waitsForChief, true);
+    assert.strictEqual((yield* raised(calls, outside)).waitsForChief, true);
+    assert.deepStrictEqual(sent, [outside.question]);
+    yield* calls.setWaitingForChief(call.id, false);
+    assert.strictEqual((yield* calls.open)[0]?.waitsForChief, false);
+    assert.strictEqual(
+      (yield* calls.decide(person, call.id, { action: "approve", option: "wait" })).chosen,
+      "wait",
+    );
+  }).pipe(Effect.provide(testLayer)),
+);
+
 const approveMerge: CallDecision = { action: "approve", option: "merge" };
 
 const FIRST = EnvironmentId.make("environment-first");

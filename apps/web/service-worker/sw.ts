@@ -1,3 +1,5 @@
+import { registerPushHandlers } from "./push";
+
 // Opens the app from this device when its server can't be reached. Served as /sw.js, with
 // OFFLINE_BUILD filled in by vite/offlineApp.ts.
 declare const OFFLINE_BUILD: {
@@ -86,6 +88,8 @@ async function loadFile(event: FetchEvent) {
 
 const isServerPath = (pathname: string) =>
   serverPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+
+registerPushHandlers(worker, isServerPath);
 
 worker.addEventListener("install", (event) => event.waitUntil(install()));
 worker.addEventListener("activate", (event) => event.waitUntil(activate()));

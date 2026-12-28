@@ -32,6 +32,9 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import { describe, expect, it } from "@effect/vitest";
 
 import * as DateTime from "effect/DateTime";
@@ -40,6 +43,22 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import * as ChiefLive from "../chief/ChiefLive.ts";
+import * as ChiefRpc from "../chief/ChiefRpc.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSecretStore from "./ServerSecretStore.ts";
+import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
+import * as ChiefTurn from "../chief/ChiefTurn.ts";
+import { ServerEnvironment, ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import * as Projects from "../orchestration-v2/ProjectStore.ts";
+import * as Projections from "../orchestration-v2/ProjectionStore.ts";
+import * as Events from "../persistence/OrchestrationEventStore.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { TextGeneration } from "../textGeneration/TextGeneration.ts";
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -52,6 +71,111 @@ describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
+
+  it("reserves changes to Chief, plan starts and the coordinator switch for operators", () => {
+    for (const method of ["chief.subscribe", "chief.pushKey", "plans.subscribe"]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    for (const method of [
+      "chief.create",
+      "chief.update",
+      "chief.answer",
+      "chief.changeAnswer",
+      "chief.later",
+      "chief.bringBack",
+      "chief.acceptAlways",
+      "chief.sendDraft",
+      "chief.answerReady",
+      "chief.undo",
+      "chief.remember",
+      "chief.forget",
+      "chief.pushSubscribe",
+      "chief.pushUnsubscribe",
+      "coordinator.switch",
+      "plans.start",
+      "plans.stop",
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
+  it.effect("sends an empty snapshot to a reader when no Chief is set up", () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.chiefSubscribe> =>
+            tag !== WS_METHODS.chiefSubscribe,
+        ),
+      );
+      const handlers = yield* ChiefRpc.makeHandlers.pipe(
+        Effect.provide(
+          ChiefLive.layerChief.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                ServerSecretStore.layer.pipe(
+                  Layer.provide(ServerConfig.layerTest("/repo", { prefix: "t3-reader-" })),
+                ),
+                Projects.layer,
+                Projections.layer,
+                Events.layer,
+                ProcessRunner.layer,
+                Layer.succeed(
+                  TextGeneration,
+                  fromRunner("reader", () => Effect.die("No plan to check")),
+                ),
+                ServerSettings.ServerSettingsService.layerTest(),
+                Layer.succeed(CoordinatorDirectory, {
+                  peers: Effect.succeed([]),
+                  chiefs: Effect.succeed([]),
+                  resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
+                }),
+                ChiefTurn.toolGateLayer,
+                Layer.succeed(ServerEnvironmentIdentity, {
+                  getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
+                }),
+                Layer.succeed(ServerEnvironment, {
+                  getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
+                  getDescriptor: Effect.never,
+                }),
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- no folder is made until a Chief is.
+                Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server, and there is no Chief chat to read.
+                Layer.mock(ThreadManagementService)({ streamReactorEvents: () => Stream.never }),
+              ).pipe(
+                Layer.provideMerge(
+                  Layer.mergeAll(NodeCrypto.layer, Sqlite.layerMemory, NodeServices.layer),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            group.toLayerHandler(WS_METHODS.chiefSubscribe, handlers[WS_METHODS.chiefSubscribe]),
+            RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      expect(
+        yield* reader[WS_METHODS.chiefSubscribe]({}).pipe(Stream.take(1), Stream.runCollect),
+      ).toEqual([
+        {
+          chiefThreadId: null,
+          profile: null,
+          cards: [],
+          comingUp: [],
+          done: [],
+          finished: [],
+          handedOn: [],
+          memories: [],
+        },
+      ]);
+    }).pipe(Effect.scoped),
+  );
 
   it("separates account observation from provider management", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.accountsSubscribe)).toBe(

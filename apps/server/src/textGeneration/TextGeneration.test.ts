@@ -17,9 +17,11 @@ import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
 import type { HandoffSummaryGenerationInput } from "@t3tools/provider-core/server/textGeneration";
@@ -393,9 +395,47 @@ it.effect.each(["openrouter", "opencode"] as const)(
     }),
 );
 
-const noteOperations = [
+it.effect("counts provider selection toward the three-minute plan check limit", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("acme-provider");
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry([]),
+          layerEmptySourceControlRegistry,
+          Layer.succeed(TextGenerators.TextGenerators, {
+            listModels: () => Effect.die("Unexpected model listing"),
+            runner: (id) => {
+              expect(id).toBe(instanceId);
+              return Effect.never;
+            },
+          }),
+          ProviderInstallationGate.layer,
+        ).pipe(Layer.provideMerge(ServerSettings.layerTest())),
+      ),
+    );
+    const check = service.checkPlan!({
+      plan: "# Billing page",
+      estimate: { v: 1, type: "plan-estimate" },
+      otherWork: "",
+      modelSelection: { instanceId, model: "acme-model" },
+    });
+    const fiber = yield* Effect.forkChild(check.pipe(Effect.flip));
+    yield* TestClock.adjust(179_999);
+    expect(fiber.pollUnsafe()).toBeUndefined();
+    yield* TestClock.adjust(1);
+    expect(fiber.pollUnsafe()).toBeDefined();
+    const error = yield* Fiber.join(fiber);
+    expect(error._tag).toBe("TextGenerationError");
+    expect(error.operation).toBe("checkPlan");
+    expect(error.detail).toBe("Timed out after 3 minutes.");
+  }),
+);
+
+const optionalOperations = [
   {
     operation: "generateNoteWriteUp",
+    unsupported: "cannot write up notes",
     reply: {
       title: "Sidebar flickers",
       kind: "problem",
@@ -425,6 +465,7 @@ const noteOperations = [
   },
   {
     operation: "checkNoteRepeat",
+    unsupported: "cannot write up notes",
     reply: { verdict: "different", reason: "It is another fault.", tryIt: null },
     run: (
       service: TextGeneration.TextGeneration["Service"],
@@ -446,75 +487,103 @@ const noteOperations = [
         modelSelection,
       }),
   },
+  {
+    operation: "checkPlan",
+    unsupported: "not supported",
+    reply: {
+      findings: [
+        {
+          question: 4,
+          found: "Copy changes runs on the largest model.",
+          change: "Use a smaller model for Copy changes.",
+          saves: { minutes: null, dollars: 3 },
+        },
+      ],
+    },
+    run: (
+      service: TextGeneration.TextGeneration["Service"],
+      modelSelection: ModelSelection,
+    ): Effect.Effect<object, TextGenerationError> =>
+      service.checkPlan!({
+        cwd: process.cwd(),
+        plan: "# Billing page",
+        estimate: { v: 1, type: "plan-estimate" },
+        otherWork: "",
+        modelSelection,
+      }),
+  },
 ] as const;
 
 it.effect.each(
-  noteOperations.flatMap((row) => [false, true].map((supported) => ({ ...row, supported }))),
-)("server $operation with provider support $supported", ({ operation, reply, run, supported }) =>
-  Effect.gen(function* () {
-    const instanceId = ProviderInstanceId.make("acme-provider");
-    const modelSelection = { instanceId, model: "acme-model" };
-    const calls: ModelSelection[] = [];
-    const { [operation]: compared, ...otherOperations } = makeRecordingTextGeneration(
-      calls,
-      JSON.stringify(reply),
-    );
-    const driver = ProviderDriverKind.make("codex");
-    const instance: ProviderInstance = {
-      instanceId,
-      driverKind: driver,
-      continuationIdentity: { driverKind: driver, continuationKey: instanceId },
-      displayName: undefined,
-      enabled: true,
-      snapshot: makeStaticSnapshot({
+  optionalOperations.flatMap((row) => [false, true].map((supported) => ({ ...row, supported }))),
+)(
+  "server $operation with provider support $supported",
+  ({ operation, reply, run, supported, unsupported }) =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("acme-provider");
+      const modelSelection = { instanceId, model: "acme-model" };
+      const calls: ModelSelection[] = [];
+      const { [operation]: compared, ...otherOperations } = makeRecordingTextGeneration(
+        calls,
+        JSON.stringify(reply),
+      );
+      const driver = ProviderDriverKind.make("codex");
+      const instance: ProviderInstance = {
         instanceId,
-        driver,
+        driverKind: driver,
+        continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+        displayName: undefined,
         enabled: true,
-        installed: true,
-        status: "ready",
-        auth: { status: "authenticated" },
-        version: null,
-        checkedAt: "1970-01-01T00:00:00Z",
-        models: [],
-        slashCommands: [],
-        skills: [],
-      }),
-      orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
-      textGeneration: {
-        ...(otherOperations as ProviderInstance["textGeneration"]),
-        ...(supported ? { [operation]: compared } : {}),
-      },
-    };
-    const service = yield* TextGeneration.make.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerProviderInstanceRegistry([instance]),
-          TextGenerators.layer.pipe(
-            Layer.provide(
-              Layer.succeed(
-                HttpClient.HttpClient,
-                HttpClient.make(() => Effect.die("unexpected http request")),
+        snapshot: makeStaticSnapshot({
+          instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          version: null,
+          checkedAt: "1970-01-01T00:00:00Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        }),
+        orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+        textGeneration: {
+          ...(otherOperations as ProviderInstance["textGeneration"]),
+          ...(supported ? { [operation]: compared } : {}),
+        },
+      };
+      const service = yield* TextGeneration.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerProviderInstanceRegistry([instance]),
+            TextGenerators.layer.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  HttpClient.HttpClient,
+                  HttpClient.make(() => Effect.die("unexpected http request")),
+                ),
               ),
+              Layer.provide(NodeServices.layer),
+              Layer.provide(NodeCrypto.layer),
             ),
-            Layer.provide(NodeServices.layer),
-            Layer.provide(NodeCrypto.layer),
-          ),
-          layerEmptySourceControlRegistry,
-          ProviderInstallationGate.layer,
-        ).pipe(Layer.provideMerge(ServerSettings.layerTest())),
-      ),
-    );
-    const result = run(service, modelSelection);
+            layerEmptySourceControlRegistry,
+            ProviderInstallationGate.layer,
+          ).pipe(Layer.provideMerge(ServerSettings.layerTest())),
+        ),
+      );
+      const result = run(service, modelSelection);
 
-    if (supported) {
-      expect(yield* result).toEqual(reply);
-      expect(calls).toEqual([modelSelection]);
-    } else {
-      const error = yield* Effect.flip(result);
-      expect(error._tag).toBe("TextGenerationError");
-      expect(error.operation).toBe(operation);
-      expect(error.detail).toContain("'acme-provider'");
-      expect(calls).toEqual([]);
-    }
-  }),
+      if (supported) {
+        expect(yield* result).toEqual(reply);
+        expect(calls).toEqual([modelSelection]);
+      } else {
+        const error = yield* Effect.flip(result);
+        expect(error._tag).toBe("TextGenerationError");
+        expect(error.operation).toBe(operation);
+        expect(error.detail).toContain("'acme-provider'");
+        expect(error.detail).toContain(unsupported);
+        expect(calls).toEqual([]);
+      }
+    }),
 );

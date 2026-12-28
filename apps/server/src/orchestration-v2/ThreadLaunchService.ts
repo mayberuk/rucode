@@ -3,6 +3,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { LaunchFence, refuseLaunch } from "../launchFence/LaunchFence.ts";
+import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -194,6 +195,7 @@ export class ThreadLaunchError extends Schema.TaggedError<ThreadLaunchError>()(
   {
     operation: Schema.Literals([
       "resolve-project",
+      "coordinator-stopped",
       "read-receipt",
       "generate-metadata",
       "provision-worktree",
@@ -212,6 +214,8 @@ export class ThreadLaunchError extends Schema.TaggedError<ThreadLaunchError>()(
   },
 ) {
   override get message(): string {
+    if (this.operation === "coordinator-stopped" && typeof this.cause === "string")
+      return this.cause;
     return `Thread launch ${this.commandId} failed during ${this.operation}.`;
   }
 }
@@ -382,6 +386,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const launchFence = yield* LaunchFence;
+  const launchRefusal = yield* makeLaunchCheck;
   const refuseFencedLaunch = refuseLaunch.pipe(Effect.provideService(LaunchFence, launchFence));
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
@@ -1631,6 +1636,21 @@ const make = Effect.gen(function* () {
       }
 
       const launchReceipt = yield* readReceipt(input, input.commandId);
+      const sender =
+        input.launchedFrom?.threadId ??
+        input.initialMessage?.senderThreadId ??
+        input.parentThreadId;
+      if (
+        input.createdBy === "agent" &&
+        input.launchedFrom?.environmentId === undefined &&
+        sender !== undefined &&
+        Option.isNone(launchReceipt)
+      ) {
+        const refusal = yield* launchRefusal(sender).pipe(
+          Effect.mapError(mapError(input, "create-thread")),
+        );
+        if (refusal !== null) return yield* mapError(input, "coordinator-stopped")(refusal);
+      }
       if (input.initialMessage !== undefined && Option.isNone(launchReceipt)) {
         yield* refuseFencedLaunch.pipe(
           Effect.mapError(mapError(input, "dispatch-message", input.threadId)),

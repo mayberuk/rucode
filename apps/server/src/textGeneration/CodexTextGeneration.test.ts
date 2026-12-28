@@ -452,6 +452,46 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     );
   });
 
+  it.effect("checks a plan out of reach of the home's AGENTS.md", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-home-" });
+      yield* fs.writeFileString(path.join(homePath, "AGENTS.md"), "Always mention RuCode.");
+      yield* fs.writeFileString(path.join(homePath, "auth.json"), "{}");
+      const reply = {
+        findings: [
+          {
+            question: 2,
+            found: "Invoice list waits for Copy changes.",
+            change: "Start Invoice list first.",
+            saves: { minutes: 40, dollars: null },
+          },
+        ],
+      };
+      yield* withFakeCodexEnv(
+        {
+          output: JSON.stringify(reply),
+          homePath,
+          requireHomeWithoutInstructions: true,
+          cliVersion: "0.166.0",
+          requireArg: "--thread-source plan_check",
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const check = yield* textGeneration.checkPlan!({
+              cwd: process.cwd(),
+              plan: "Invoice list, after Copy changes",
+              estimate: { v: 1, type: "plan-estimate" },
+              otherWork: "",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            });
+            expect(check).toEqual(reply);
+          }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("does not generate when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(
       {

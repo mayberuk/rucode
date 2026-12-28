@@ -194,6 +194,7 @@ export interface McpInvocationScope {
   readonly forge?: boolean;
   /** Whether the calling thread is the coordinator or one it oversees; `/mcp` reads it per request. */
   readonly coordinatorRole?: "coordinator" | "overseen";
+  readonly chiefThreadId?: ThreadId;
   /**
    * A delegated thread offered status reporting: it is overseen, or its parent coordinates or is
    * overseen. Listing only; the call still needs the thread's own link.
@@ -317,6 +318,34 @@ export const hiddenWithoutForge = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.forge !== false;
+};
+
+export const isChief = (scope: McpInvocationScope, chiefThreadId: ThreadId | undefined) =>
+  scope.thread !== undefined &&
+  scope.thread.subagent !== true &&
+  scope.client === undefined &&
+  scope.thread.threadId === chiefThreadId;
+
+export const isFullAccessLink = (scope: McpInvocationScope) => {
+  if (
+    scope.thread !== undefined ||
+    scope.client?.linked !== true ||
+    scope.client.senderThread !== undefined ||
+    scope.linkedEnvironments === false ||
+    (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access")
+  )
+    return false;
+  const modes = clientModeCeiling(scope.client);
+  return modes.runtimeMode === "full-access" && modes.interactionMode === "default";
+};
+
+export const chiefToolVisible = (linked: boolean, needsLocalChief: boolean): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  if (!scope) return false;
+  return linked
+    ? isFullAccessLink(scope) && (!needsLocalChief || scope.chiefThreadId !== undefined)
+    : isChief(scope, scope.chiefThreadId);
 };
 
 const hasCoordinatorRole = (...roles: ReadonlyArray<"coordinator" | "overseen">): boolean => {

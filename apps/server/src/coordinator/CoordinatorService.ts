@@ -83,6 +83,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -92,7 +93,10 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
-import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./CoordinatorGrant.ts";
+import { CoordinatorGrant, nowIso, storeFailed } from "./CoordinatorGrant.ts";
+import { StopSwitch } from "../chief/services.ts";
+import { StopControl } from "./StopSwitch.ts";
+import { RUN_BY_COORDINATOR } from "./CoordinatorRunThreads.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
@@ -172,7 +176,7 @@ export class CoordinatorInputs extends Context.Service<
     }>;
     readonly modelMix: (target: RoutingTarget | null) => Effect.Effect<Fact<ModelMix>>;
     readonly spend: (input: {
-      readonly threadId: ThreadId | null;
+      readonly threadIds: ReadonlyArray<ThreadId>;
       readonly dailyBudgetUsd: number;
     }) => Effect.Effect<Fact<CoordinatorSpend>>;
     readonly delegate: (threadId: ThreadId | null) => Effect.Effect<Measured<DelegateRegistration>>;
@@ -214,6 +218,8 @@ export class CoordinatorService extends Context.Service<
     readonly subscribe: (
       caller: CoordinatorCaller,
     ) => Stream.Stream<CoordinatorSnapshot, CoordinatorError>;
+    /** Follows the cached snapshots without activating host sampling. */
+    readonly snapshotChanges: Stream.Stream<CoordinatorSnapshot>;
     readonly board: (
       caller: CoordinatorCaller,
       input: { readonly since: IsoDateTime },
@@ -233,7 +239,9 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: { readonly limit?: number },
     ) => Effect.Effect<ReadonlyArray<WakeDigest>, CoordinatorError>;
-    readonly directory: () => Effect.Effect<CoordinatorDirectoryResult, CoordinatorError>;
+    readonly directory: (options?: {
+      readonly includeSnapshot: boolean;
+    }) => Effect.Effect<CoordinatorDirectoryResult, CoordinatorError>;
     readonly profile: Effect.Effect<CoordinatorProfile | null, CoordinatorError>;
     readonly create: (
       caller: CoordinatorCaller,
@@ -410,6 +418,7 @@ export class CoordinatorService extends Context.Service<
     ) => Effect.Effect<{ readonly text: string }, CoordinatorError>;
     readonly turnContextFor: (
       threadId: ThreadId,
+      options?: { readonly hasChief: boolean },
     ) => Effect.Effect<TurnContext | null, CoordinatorError>;
     readonly isCoordinatorThread: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly overseerOf: (
@@ -431,6 +440,7 @@ const refuseUnconfigured = () => Effect.fail(notConfigured());
 export const unavailable: CoordinatorService["Service"] = {
   snapshot: refuseUnconfigured,
   subscribe: () => Stream.fail(notConfigured()),
+  snapshotChanges: Stream.empty,
   board: refuseUnconfigured,
   listCalls: refuseUnconfigured,
   listWakes: refuseUnconfigured,
@@ -804,31 +814,58 @@ const makeReads = Effect.gen(function* () {
     return codexShare === undefined ? null : { codexShare, tolerance: ORDER_CODEX_TOLERANCE };
   });
 
-  const refreshSpendAndMix = Effect.gen(function* () {
-    const dailyBudgetUsd =
-      (yield* setting("coordinatorProfile"))?.dailyBudgetUsd ?? DEFAULT_DAILY_BUDGET_USD;
-    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* routingTarget));
-    yield* Ref.set(
-      spend,
-      yield* inputs.spend({ threadId: yield* registry.coordinatorThreadId, dailyBudgetUsd }),
-    );
+  const control = yield* Effect.serviceOption(StopControl);
+  const dailyThreads = Effect.fn("CoordinatorReads.dailyThreads")(function* (id: ThreadId | null) {
+    if (id === null) return [];
+    const ids = new Set([id]);
+    for (const link of yield* store.listLinks()) {
+      if (
+        link.overseerThreadId === id &&
+        link.releasedAt === null &&
+        RUN_BY_COORDINATOR.has(link.reason)
+      )
+        ids.add(link.threadId);
+    }
+    return [...ids];
   });
 
-  const refreshSlow = Effect.all([refreshFlags, refreshSpendAndMix], { discard: true });
+  const spendLock = yield* Semaphore.make(1);
+  const refreshSpend = spendLock.withPermit(
+    Effect.gen(function* () {
+      const id = yield* registry.coordinatorThreadId;
+      const dailyBudgetUsd =
+        (yield* setting("coordinatorProfile"))?.dailyBudgetUsd ?? DEFAULT_DAILY_BUDGET_USD;
+      const threadIds = yield* dailyThreads(id);
+      const reading = yield* inputs.spend({ threadIds, dailyBudgetUsd });
+      if (id !== (yield* registry.coordinatorThreadId)) return;
+      yield* Ref.set(spend, reading);
+      if (Option.isSome(control)) yield* control.value.observe(id, reading.value);
+    }).pipe(Effect.ignore({ log: true })),
+  );
+
+  const refreshFlagsAndMix = Effect.gen(function* () {
+    yield* refreshFlags;
+    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* routingTarget));
+  });
+
+  const refreshSlow = Effect.andThen(refreshSpend, refreshFlagsAndMix);
 
   const refreshDelegate = Effect.gen(function* () {
     yield* Ref.set(delegate, yield* inputs.delegate(yield* registry.coordinatorThreadId));
   });
 
   const start = Effect.fn("CoordinatorReads.start")(function* () {
+    yield* refreshSpend;
     yield* sampleIfWatched.pipe(
       Effect.ignoreCause({ log: true, message: "The coordinator machine sampling loop failed." }),
       Effect.repeat(Schedule.spaced(MACHINE_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
-    yield* refreshSlow.pipe(
+    yield* refreshFlagsAndMix.pipe(
       Effect.ignoreCause({ log: true, message: "The coordinator slow reads loop failed." }),
-      Effect.repeat(Schedule.spaced(SLOW_READS_EVERY)),
+      Effect.andThen(Effect.sleep(SLOW_READS_EVERY)),
+      Effect.andThen(refreshSpend),
+      Effect.forever,
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* refreshDelegate.pipe(
@@ -909,10 +946,14 @@ const make = Effect.gen(function* () {
   const evidence = yield* EvidenceHelper;
   const ingest = yield* DispatchFeedIngest;
   const reads = yield* CoordinatorReads;
+  const stopSwitch = yield* Effect.serviceOption(StopSwitch);
+  const wakeInputs = yield* Effect.serviceOption(WakeInputs);
 
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const lifecycle = yield* Semaphore.make(1);
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+  const control = yield* Effect.serviceOption(StopControl);
+  const lifecycle = Option.isSome(control) ? control.value.lifecycle : yield* Semaphore.make(1);
   const profile = store
     .getSetting("coordinatorProfile")
     .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
@@ -921,15 +962,19 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerStatusForward;
   const linked = yield* Effect.serviceOption(CoordinatorDirectory);
   const peers = Option.isSome(linked) ? linked.value.peers : Effect.succeed([]);
-  // Reading a snapshot here would ask the caller for its own directory again.
-  const directory = Effect.fn("CoordinatorService.directory")(function* () {
+  // Ordinary directory reads must stay shallow because a snapshot also reads peer directories.
+  const directory = Effect.fn("CoordinatorService.directory")(function* (options?: {
+    readonly includeSnapshot: boolean;
+  }) {
     if (Option.isNone(environment)) return yield* notConfigured();
     const { environmentId, label } = yield* environment.value.getDescriptor;
+    const threadId = yield* registry.coordinatorThreadId;
     return {
       environmentId,
       environmentLabel: label,
       profile: yield* profile,
-      threadId: yield* registry.coordinatorThreadId,
+      threadId,
+      ...(options?.includeSnapshot && threadId !== null ? { snapshot: yield* view() } : {}),
     };
   });
 
@@ -1132,7 +1177,11 @@ const make = Effect.gen(function* () {
           : body,
       ),
     );
-    const records = yield* registry.records;
+    const records = yield* registry.budgetRecords && Option.isSome(wakeInputs)
+      ? registry
+          .budgetRecords(wakeInputs.value.initiativeParts)
+          .pipe(Effect.map((rows) => rows.map(({ partsKnown: _, ...row }) => row)))
+      : registry.records;
     const recovered = yield* expiredStages(records);
     const threads = records
       .map((record): CoordinatorThreadRecord => {
@@ -1193,8 +1242,32 @@ const make = Effect.gen(function* () {
     const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
 
     const coordinatorThreadId = yield* registry.coordinatorThreadId;
+    const spend = fresh(yield* reads.spend, sources, now);
+    const budgetWatch =
+      coordinatorThreadId === null ? { drivers: [], checks: [] } : yield* rules.budgetWatch;
+    const projectIds = [
+      ...new Set([
+        ...(budgetWatch.drivers ?? []).map(({ projectId }) => projectId),
+        ...(budgetWatch.checks ?? []).map(({ projectId }) => projectId),
+        ...threads
+          .filter(({ threadId }) => waitingByThread.has(threadId))
+          .map(({ projectId }) => projectId),
+      ]),
+    ];
+    const workspaces =
+      projectIds.length > 0 && Option.isSome(projects)
+        ? yield* projects.value.list({ projectIds }).pipe(Effect.orElseSucceed(() => []))
+        : [];
     const snapshot: CoordinatorSnapshot = {
       generatedAt,
+      ...(Option.isSome(stopSwitch)
+        ? {
+            runState: yield* stopSwitch.value.state.pipe(
+              sourceFailure("Could not read the coordinator switch."),
+            ),
+          }
+        : {}),
+      ...(spend.value === null ? {} : { spentTodayUsd: spend.value.usd }),
       coordinatorThreadId,
       profile: yield* profile,
       peers: yield* peers,
@@ -1203,6 +1276,14 @@ const make = Effect.gen(function* () {
       sources,
       threads: threads.filter((thread) => listed.has(thread)),
       threadTotal: threads.length,
+      budgetWatch,
+      ...(workspaces.length > 0
+        ? {
+            workspaceNames: Object.fromEntries(
+              workspaces.map(({ projectId, title }) => [projectId, title]),
+            ),
+          }
+        : {}),
       calls: {
         open: open.slice(0, OPEN_CALL_CAP),
         reviewedToday: yield* calls.reviewedToday,
@@ -1224,7 +1305,7 @@ const make = Effect.gen(function* () {
       grant: yield* grant.entries,
       standingOrders: yield* orders.list,
       host: fresh(yield* reads.machine, sources, now),
-      spend: fresh(yield* reads.spend, sources, now),
+      spend,
       modelMix: fresh(yield* reads.modelMix, sources, now),
       flags: { open: openFlags.length, latest: openFlags.slice(-LATEST_FLAGS) },
       lastWake: wakeSummary(yield* scheduler.lastWake),
@@ -1273,12 +1354,13 @@ const make = Effect.gen(function* () {
   const snapshotFor = (caller: CoordinatorCaller) =>
     personOrCoordinator(caller, "The overview").pipe(Effect.andThen(view()));
 
+  const snapshotChanges = SubscriptionRef.changes(current);
   const subscribe = (_caller: CoordinatorCaller) =>
     Stream.unwrap(
       Ref.update(reads.subscribers, (count) => count + 1).pipe(
         Effect.andThen(touch),
         Effect.as(
-          SubscriptionRef.changes(current).pipe(
+          snapshotChanges.pipe(
             Stream.ensuring(Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
           ),
         ),
@@ -1462,15 +1544,20 @@ const make = Effect.gen(function* () {
   type PendingRemoval = NonNullable<Effect.Success<typeof pendingRemoval>>;
   const refreshRegistration = reads.refreshDelegate.pipe(Effect.andThen(reads.refreshSlow));
 
+  const withDriversReleased = <A>(change: Effect.Effect<A, CoordinatorError>) =>
+    Option.isSome(control) ? control.value.withDriversReleased(change) : change;
+
   const register = Effect.fn("CoordinatorService.register")(function* (
     threadId: ThreadId | null,
     value: CoordinatorProfile | null,
   ) {
     const at = yield* nowIso;
-    yield* registry.setCoordinatorThread(
+    const change = registry.setCoordinatorThread(
       threadId,
       store.putSetting("coordinatorProfile", value, at).pipe(Effect.mapError(storeFailed)),
     );
+    const previous = yield* registry.coordinatorThreadId;
+    yield* previous !== null && previous !== threadId ? withDriversReleased(change) : change;
     yield* refreshRegistration;
   });
 
@@ -1571,7 +1658,7 @@ const make = Effect.gen(function* () {
           creationSource: "server",
         })
         .pipe(sourceFailure("Cannot create the coordinator thread."));
-      const created = { ...input, createdAt: yield* nowIso };
+      const created = { ...input, limitStops: true, createdAt: yield* nowIso };
       yield* register(threadId, created);
       return { profile: created, threadId };
     },
@@ -1589,11 +1676,12 @@ const make = Effect.gen(function* () {
         name: input.name ?? previous.name,
         scope: input.scope ?? previous.scope,
         dailyBudgetUsd: input.dailyBudgetUsd ?? previous.dailyBudgetUsd,
+        ...(input.dailyBudgetUsd === undefined ? {} : { limitStops: true }),
       };
       yield* store
         .putSetting("coordinatorProfile", next, yield* nowIso)
         .pipe(Effect.mapError(storeFailed));
-      if (previous.dailyBudgetUsd !== next.dailyBudgetUsd) yield* reads.refreshSlow;
+      if (input.dailyBudgetUsd !== undefined) yield* reads.refreshSlow;
       return next;
     },
     lifecycle.withPermit,
@@ -1667,23 +1755,25 @@ const make = Effect.gen(function* () {
       const threadId = yield* registry.coordinatorThreadId;
       if (threadId === null) return yield* notConfigured();
       const commandId = CommandId.make(`coordinator-settle:${yield* randomUuidV4}`);
-      const removal = yield* registry.removeCoordinator((released) =>
-        Effect.gen(function* () {
-          const supersededCalls = yield* supersedeOpenCalls;
-          const removal = { threadId, commandId, released, supersededCalls };
-          const at = yield* nowIso;
-          const remotes = yield* store.listRecords({
-            kind: "remote-thread",
-            status: "active",
-            limit: -1,
-          });
-          for (const remote of remotes)
-            yield* store.putRecord({ ...remote, status: "released", updatedAt: at });
-          yield* store.putSetting("coordinatorProfile", null, at);
-          yield* store.putSetting("coordinatorRemoval", removal, at);
-          return removal;
-        }).pipe(Effect.mapError(storeFailed)),
-      );
+      const removal = yield* registry
+        .removeCoordinator((released) =>
+          Effect.gen(function* () {
+            const supersededCalls = yield* supersedeOpenCalls;
+            const removal = { threadId, commandId, released, supersededCalls };
+            const at = yield* nowIso;
+            const remotes = yield* store.listRecords({
+              kind: "remote-thread",
+              status: "active",
+              limit: -1,
+            });
+            for (const remote of remotes)
+              yield* store.putRecord({ ...remote, status: "released", updatedAt: at });
+            yield* store.putSetting("coordinatorProfile", null, at);
+            yield* store.putSetting("coordinatorRemoval", removal, at);
+            return removal;
+          }).pipe(Effect.mapError(storeFailed)),
+        )
+        .pipe(withDriversReleased);
       yield* scheduler.dropPending;
       yield* refreshRegistration;
       yield* touch;
@@ -1732,7 +1822,7 @@ const make = Effect.gen(function* () {
           if (input.dailyBudgetUsd !== undefined && currentProfile !== null) {
             yield* store.putSetting(
               "coordinatorProfile",
-              { ...currentProfile, dailyBudgetUsd: input.dailyBudgetUsd },
+              { ...currentProfile, dailyBudgetUsd: input.dailyBudgetUsd, limitStops: true },
               at,
             );
           }
@@ -2106,13 +2196,16 @@ const make = Effect.gen(function* () {
     return yield* evidence.attach(caller.threadId, input);
   });
 
-  const mandate = Effect.gen(function* () {
-    const active = yield* orders.list;
-    const chosen = yield* store.getSetting("routingTarget").pipe(Effect.mapError(storeFailed));
-    const hasCodexTarget =
-      Option.getOrNull(chosen) !== null || active.some((order) => order.codexShare !== undefined);
-    return { mandate: coordinatorMandate(yield* grant.entries, active, hasCodexTarget) };
-  }).pipe(
+  const mandate = Effect.fnUntraced(
+    function* (hasChief: boolean) {
+      const active = yield* orders.list;
+      const chosen = yield* store.getSetting("routingTarget").pipe(Effect.mapError(storeFailed));
+      const hasCodexTarget =
+        Option.getOrNull(chosen) !== null || active.some((order) => order.codexShare !== undefined);
+      return {
+        mandate: coordinatorMandate(yield* grant.entries, active, hasCodexTarget, hasChief),
+      };
+    },
     Effect.catch((error) =>
       Effect.logWarning("Failed to read the coordinator's permissions and orders.", {
         error,
@@ -2122,14 +2215,16 @@ const make = Effect.gen(function* () {
 
   const turnContextFor = Effect.fn("CoordinatorService.turnContextFor")(function* (
     threadId: ThreadId,
+    { hasChief }: { readonly hasChief: boolean } = { hasChief: false },
   ) {
     if (threadId === (yield* registry.coordinatorThreadId)) {
       return {
-        ...(yield* mandate),
+        ...(yield* mandate(hasChief)),
         key: "rucode_coordinator",
         text: coordinatorTurnContext(
           yield* calls.open.pipe(Effect.orElseSucceed(() => [])),
           yield* peers,
+          hasChief,
         ),
         overseer: null,
         standingOrders: [],
@@ -2160,6 +2255,7 @@ const make = Effect.gen(function* () {
   return CoordinatorService.of({
     snapshot: snapshotFor,
     subscribe,
+    snapshotChanges,
     board,
     listCalls,
     listWakes,
@@ -2220,9 +2316,10 @@ export const layer = Layer.effect(
     const scheduler = yield* WakeScheduler;
     yield* ingest.start;
     yield* registry.start();
+    const service = yield* make;
     yield* scheduler.start();
     yield* rules.start();
-    return yield* make;
+    return service;
   }),
 );
 
@@ -2391,7 +2488,7 @@ export const inputsLayer = Layer.effect(
         );
       }),
       spend: Effect.fn("CoordinatorInputs.spend")(function* ({
-        threadId,
+        threadIds,
         dailyBudgetUsd,
       }: Parameters<CoordinatorInputs["Service"]["spend"]>[0]) {
         return yield* Effect.gen(function* () {
@@ -2401,32 +2498,43 @@ export const inputsLayer = Layer.effect(
             ...nullFact<CoordinatorSpend>("usage-pricing", observedAt),
             budgetSeconds: SPEND_BUDGET_SECONDS,
           };
-          if (threadId === null) return unknown;
-          const startOfDay = startOfLocalDay(DateTime.toDate(DateTime.makeUnsafe(nowMs)));
-          const { providerTurns } = yield* projections.getThreadRecords(threadId, [
-            "providerTurns",
-          ]);
+          if (threadIds.length === 0) return unknown;
+          const local = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
+          const startOfDay = DateTime.toEpochMillis(DateTime.startOf(local, "day"));
           let usd = 0;
           let calls = 0;
           let unpricedTurns = 0;
-          for (const turn of providerTurns) {
-            const startedAt =
-              turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
-            if (startedAt === null || startedAt < startOfDay.getTime()) continue;
-            const input = turnPricingInput(turn);
-            if (input === null) continue;
-            calls++;
-            if (input.model === undefined) {
-              unpricedTurns++;
-              continue;
+          for (const threadId of threadIds) {
+            const { providerTurns, attempts, runs } = yield* projections.getThreadRecords(
+              threadId,
+              ["providerTurns", "attempts", "runs"],
+            );
+            const runsById = new Map(runs.map((run) => [run.id, run]));
+            const runByAttempt = new Map(
+              attempts.map((attempt) => [attempt.id, runsById.get(attempt.runId)]),
+            );
+            for (const turn of providerTurns) {
+              const startedAt =
+                turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
+              if (startedAt === null || startedAt < startOfDay || startedAt > nowMs) continue;
+              const input = turnPricingInput(
+                turn,
+                turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId),
+              );
+              if (input === null) continue;
+              calls++;
+              if (input.model === undefined) {
+                unpricedTurns++;
+                continue;
+              }
+              const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
+              if (priced.costSource === "unpriced") unpricedTurns++;
+              else usd += priced.costUsd;
             }
-            const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
-            if (priced.costSource === "unpriced") unpricedTurns++;
-            else usd += priced.costUsd;
           }
           return {
             value: {
-              day: isoOf(startOfDay.getTime()).slice(0, 10),
+              day: DateTime.formatIsoDate(local),
               usd,
               dailyBudgetUsd,
               calls,

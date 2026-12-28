@@ -1,0 +1,133 @@
+import type { CoordinatorThreadRecord, DispatchRunView, ThreadId } from "@t3tools/contracts";
+import { budgetState } from "@t3tools/shared/chief/budget";
+import { isRunFinished } from "@t3tools/shared/coordinator";
+
+type Condition = "nobody" | "unmerged" | "check-twice" | "past-plan" | "spending-faster";
+interface Change {
+  readonly threadId: ThreadId;
+  readonly what: Condition;
+  readonly detail: string;
+}
+
+export const NOBODY_MS = 10 * 60_000;
+const UNMERGED_MS = 30 * 60_000;
+const stopped = new Set(["idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"]);
+
+type BudgetRecord = CoordinatorThreadRecord & {
+  readonly idleSince?: string | null;
+  readonly partsKnown?: boolean;
+};
+
+function conditions(record: BudgetRecord, now: number) {
+  const result = new Map<Condition, string>();
+  const { status, stage, budget, hold } = record;
+  const run = record.run.value;
+  if (stage.value?.stage === "ready-to-merge") {
+    const requests = record.pullRequests.value ?? [];
+    const merged =
+      requests.some((pr) => pr.state === "merged") && !requests.some((pr) => pr.state === "open");
+    if (!merged && now - Date.parse(stage.observedAt) >= UNMERGED_MS) {
+      result.set("unmerged", "ready to merge for at least 30 minutes and still unmerged");
+    }
+  } else if (
+    stage.value?.stage !== "paused" &&
+    record.waitingOn.value === null &&
+    record.group !== "needs-you" &&
+    (status.value === null || status.value.needs === "nothing") &&
+    run?.state !== "open" &&
+    (record.idleSince !== undefined
+      ? record.idleSince !== null
+      : record.health === "failed" ||
+        (run?.state === "silent" && run.silenceConfirmed === "gone") ||
+        (status.value !== null && stopped.has(status.value.threadStatus)))
+  ) {
+    const since = Math.max(
+      ...[
+        record.idleSince,
+        record.link.createdAt,
+        record.lastHeardAt,
+        run?.lastRowAt,
+        status.value && status.observedAt,
+        hold?.until,
+      ].flatMap((at) => (at == null ? [] : [Date.parse(at)])),
+    );
+    if (now - since >= NOBODY_MS)
+      result.set("nobody", "nobody has worked on this for at least 10 minutes");
+  }
+  if (budget !== undefined) {
+    const state = budgetState({ ...budget, usedMinutes: budget.activeMinutes });
+    if (state.pastPlan) {
+      const by = [];
+      if (state.overMinutes > 0) by.push(`${Math.ceil(state.overMinutes)} min`);
+      if (state.overUsd > 0) by.push(`$${state.overUsd.toFixed(2)}`);
+      result.set("past-plan", `over plan by ${by.join(" and ")}`);
+    }
+    if (
+      state.spendingFaster &&
+      budget.highUsd !== null &&
+      (record.partsKnown ?? (run !== null || budget.finishedShare > 0))
+    ) {
+      result.set(
+        "spending-faster",
+        `${Math.round((100 * budget.spentUsd) / budget.highUsd)}% of budget spent with ${Math.round(100 * budget.finishedShare)}% of parts finished`,
+      );
+    }
+  }
+  return result;
+}
+
+export function repeatedChecks(previous: DispatchRunView, current: DispatchRunView) {
+  if (
+    previous.gate?.outcome !== "failed" ||
+    current.gate?.outcome !== "failed" ||
+    previous.gate.reused ||
+    current.gate.reused ||
+    previous.outcome === "part-merged" ||
+    current.outcome === "part-merged" ||
+    previous.part !== current.part ||
+    (previous.initiative ?? previous.dir) !== (current.initiative ?? current.dir) ||
+    (previous.run === current.run &&
+      previous.wave === current.wave &&
+      previous.lastRowAt === current.lastRowAt)
+  )
+    return [];
+  const failed = new Set(previous.gate.failed);
+  return [...new Set(current.gate.failed)].filter((check) => failed.has(check));
+}
+
+export function budgetChanges(
+  before: ReadonlyArray<BudgetRecord>,
+  after: ReadonlyArray<BudgetRecord>,
+  now: number,
+): ReadonlyArray<Change> {
+  const prior = new Map(before.map((record) => [record.threadId, record]));
+  const changes: Change[] = [];
+  for (const record of after) {
+    if (
+      record.helper != null ||
+      record.link.reason === "evidence-helper" ||
+      record.link.releasedAt !== null ||
+      isRunFinished(record) ||
+      (record.hold !== null && Date.parse(record.hold.until) > now)
+    )
+      continue;
+    const { threadId } = record;
+    const previous = prior.get(threadId);
+    const was = previous && conditions(previous, now);
+    for (const [what, detail] of conditions(record, now)) {
+      if (!was?.has(what)) changes.push({ threadId, what, detail });
+    }
+    const earlier = previous?.run.value;
+    const current = record.run.value;
+    if (earlier && current) {
+      const checks = repeatedChecks(earlier, current);
+      if (checks.length > 0)
+        changes.push({
+          threadId,
+          what: "check-twice",
+          detail: `${checks.join(", ")} failed twice in a row in ${current.part}`,
+        });
+    }
+  }
+  return changes;
+}

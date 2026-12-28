@@ -23,15 +23,23 @@ A feature works well on a phone when someone can finish the same task there with
 
 `apps/mobile` (React Native) and `apps/mobile-nitro` (Nitro UI) are upstream T3 Code's. RuCode adds no new features to them, because each one would be built twice more for apps we don't ship. They keep what they have:
 
-- Don't break them. Contract changes stay readable by an app that doesn't know the new field, and both still build.
-- A fix in `packages/client-runtime` reaches them, and that is enough.
-- Fixing a bug in a native app is welcome but never required.
+| Client                                   | Where Chief and coordinator changes go                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Web, desktop and the Home Screen web app | Chief's conversation and desk, workspace drivers, and plan estimates share the web client.        |
+| `apps/mobile` (React Native)             | Keep the existing thread list, Needs you and Ready to try views, and native thread notifications. |
+| `apps/mobile-nitro` (Nitro UI)           | Keep the existing thread list, Needs you and Ready to try views, and native thread notifications. |
+
+Keep both native apps building and able to read shared contracts. Optional fields let an older client
+keep the values it already understands. Shared logic fixes reach both apps through
+`packages/client-runtime`.
 
 ## What may stay on one client
 
 Leaving web, desktop or the phone out needs a reason in the PR's **Surfaces** section, and only these count:
 
-- Desktop only: Electron windows and pop-outs, install and update flows, multi-window drag and drop.
+- Desktop only: Electron windows and pop-outs, install and update flows, multi-window drag and drop. On
+  macOS, closing the main window while Chief notifications are active hides it so the renderer can
+  keep delivering notices. Quitting still exits the app.
 - Not on a phone: keyboard shortcuts, and panels that need a wide screen, when the same task has another way in on the phone. Name that way.
 - Phone only: install and Home Screen behaviour, phone alerts, swipe gestures.
 

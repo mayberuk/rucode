@@ -359,6 +359,60 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   expect(bubble.element().textContent).toBe(fragment);
 });
 
+it.each([
+  {
+    name: "a forwarded question as a sentence",
+    text: JSON.stringify({
+      ref: { kind: "coordinator-call", environmentId: "desk-77aa", id: "call_ship" },
+      from: "Coordinator",
+      text: "Ship today?",
+      why: "Reviews are open.",
+      options: [{ key: "ship", label: "Ship", means: ["Release it"] }],
+      irreversible: false,
+    }),
+    shown: "A question from Coordinator: Ship today?",
+  },
+  {
+    name: "a notice without the ids Chief reads",
+    text: "An answer was not delivered. The person already decided.\n\n[chief-ref]: <desk-77aa>",
+    shown: "An answer was not delivered. The person already decided.",
+  },
+  {
+    name: "other JSON as it is",
+    text: '{"from":"Coordinator","text":"Ship today?"}',
+    shown: '{"from":"Coordinator","text":"Ship today?"}',
+  },
+])("shows $name in a message RuCode queued", async ({ text, shown }) => {
+  setup();
+  const message = {
+    id: "message:told",
+    role: "user",
+    text,
+    createdBy: "agent",
+    creationSource: "server",
+    createdAt: DateTime.makeUnsafe("2026-03-20T12:00:00.000Z"),
+  };
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: false,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:told"), userMessageId: message.id },
+        text,
+        message,
+        attachments: [],
+        stopBlocksPromotion: false,
+      },
+    ],
+  };
+  await using _screen = await renderQueue();
+
+  await expect.element(page.getByText("Sent by RuCode")).toBeVisible();
+  const row = page.getByRole("listitem", { name: /^Queued message/ });
+  await expect.element(row.getByText(shown, { exact: true })).toBeVisible();
+  expect(row.element().textContent).not.toMatch(/desk-77aa|call_ship/);
+});
+
 it("shows model mentions in a queued message as chips", async () => {
   setup();
   state.workflow = {

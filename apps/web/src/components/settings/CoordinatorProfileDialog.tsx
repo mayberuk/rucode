@@ -5,6 +5,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  ChiefError,
   CoordinatorError,
   CoordinatorScope,
   type CoordinatorProfile,
@@ -37,6 +38,7 @@ import { Switch } from "../ui/switch";
 
 const NAME_MAX = 40;
 const isCoordinatorError = Schema.is(CoordinatorError);
+const isChiefError = Schema.is(ChiefError);
 const isScopePatterns = Schema.is(CoordinatorScope.fields.patterns);
 
 export type CommandOutcome =
@@ -51,11 +53,12 @@ export function commandOutcome(result: AtomCommandResult<unknown, unknown>): Com
   const error = squashAtomCommandFailure(result);
   return {
     kind: "refused",
-    detail: isCoordinatorError(error)
-      ? error.detail
-      : error instanceof Error && error.message !== ""
-        ? error.message
-        : null,
+    detail:
+      isCoordinatorError(error) || isChiefError(error)
+        ? error.detail
+        : error instanceof Error && error.message !== ""
+          ? error.message
+          : null,
   };
 }
 
@@ -96,7 +99,7 @@ export function CoordinatorProfileDialog({
   const [unmatched, setUnmatched] = useState(profile?.scope.unmatched ?? true);
   const [draftPattern, setDraftPattern] = useState("");
   const [patternInvalid, setPatternInvalid] = useState(false);
-  const [budget, setBudget] = useState(profile === null ? "" : String(profile.dailyBudgetUsd));
+  const [budget, setBudget] = useState("");
   // The provider list can arrive after the dialog opens, so the default follows it until picked.
   const [pickedProviderId, setProviderId] = useState<ServerProvider["instanceId"] | null>(null);
   const providerId = pickedProviderId ?? choices[0]?.instanceId ?? null;
@@ -108,7 +111,9 @@ export function CoordinatorProfileDialog({
 
   const trimmedName = name.trim();
   const budgetUsd = Number(budget);
-  const budgetValid = budget.trim() !== "" && Number.isFinite(budgetUsd) && budgetUsd > 0;
+  // An existing limit has its own row: sending it from here would make an old one start stopping work.
+  const budgetValid =
+    profile !== null || (budget.trim() !== "" && Number.isFinite(budgetUsd) && budgetUsd > 0);
   const modelValid =
     profile !== null ||
     (provider !== undefined &&
@@ -154,10 +159,7 @@ export function CoordinatorProfileDialog({
               dailyBudgetUsd: budgetUsd,
             },
           })
-        : await update({
-            environmentId,
-            input: { name: trimmedName, scope, dailyBudgetUsd: budgetUsd },
-          });
+        : await update({ environmentId, input: { name: trimmedName, scope } });
     const outcome = commandOutcome(result);
     setBusy(false);
     if (outcome.kind === "refused") {
@@ -322,19 +324,21 @@ export function CoordinatorProfileDialog({
                 <Switch id={`${id}-unmatched`} checked={unmatched} onCheckedChange={setUnmatched} />
               </div>
             </fieldset>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${id}-budget`}>{gt`Daily budget (USD)`}</Label>
-              <Input
-                id={`${id}-budget`}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                className="w-32"
-                value={budget}
-                onChange={(event) => setBudget(event.target.value)}
-              />
-            </div>
+            {profile === null ? (
+              <div className="grid gap-1.5">
+                <Label htmlFor={`${id}-budget`}>{gt`Daily budget (USD)`}</Label>
+                <Input
+                  id={`${id}-budget`}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  className="w-32"
+                  value={budget}
+                  onChange={(event) => setBudget(event.target.value)}
+                />
+              </div>
+            ) : null}
             {error === null ? null : (
               <p
                 role="alert"

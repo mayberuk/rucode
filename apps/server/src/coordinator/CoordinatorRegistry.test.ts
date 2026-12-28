@@ -2,6 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
   EventId,
+  NodeId,
+  ProviderTurnId,
+  ProviderThreadId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -20,12 +23,17 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
+import * as Stream from "effect/Stream";
+import { DriverBudgets } from "../chief/services.ts";
+import * as Budgets from "./DriverBudgets.ts";
+import { budgetChanges } from "./budgetWatch.ts";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -185,6 +193,127 @@ const report = (stage: "building" | "testing" | "done" | "ready-to-merge") => ({
   update: `now ${stage}`,
   needs: "nothing" as const,
 });
+
+const turnEvent = (model: string, input: number, output: number) =>
+  ({
+    type: "provider-turn.updated",
+    id: EventId.make(`event:turn:${model}`),
+    threadId: worker,
+    occurredAt: DateTime.makeUnsafe("2026-12-13T10:15:00Z"),
+    payload: {
+      id: ProviderTurnId.make(`turn:${model}`),
+      providerThreadId: ProviderThreadId.make("provider-thread:worker"),
+      nodeId: NodeId.make("node:worker"),
+      runAttemptId: null,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "completed",
+      startedAt: DateTime.makeUnsafe(START),
+      completedAt: DateTime.makeUnsafe("2026-12-13T10:15:00Z"),
+      model,
+      turnTokenUsage: {
+        usageScope: "main_agent",
+        usageStatus: "complete",
+        hasSubagents: false,
+        inputTokens: input,
+        outputTokens: output,
+      },
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+it.effect(
+  "combines active turn time and priced spend with the current plan and distinct dispatch parts",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const budgets = yield* DriverBudgets;
+      yield* budgets.attach(worker, { highMinutes: 60, highUsd: 12, finishBy: null });
+      yield* registry.start();
+      const marker = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "person-message"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("30 minutes");
+      const now = yield* DateTime.now;
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          turnEvent("model-a", 1_000_000, 200_000),
+          {
+            type: "message.updated",
+            id: EventId.make("event:after-turn"),
+            threadId: worker,
+            occurredAt: now,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: MessageId.make("message:after-turn"),
+              threadId: worker,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text: "Continue",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* Fiber.join(marker);
+      for (const view of [
+        dispatchRun({ state: "settled", outcome: "part-merged" }),
+        dispatchRun({ part: "review", run: "r-review", dir: "/work/review" }),
+        dispatchRun({ part: "other", run: "r-other", initiative: "other", dir: "/work/other" }),
+      ])
+        yield* store.putDispatchRun({ pid: 1, openedAt: START, view });
+      assert.deepStrictEqual((yield* registry.record(worker)).budget, {
+        highMinutes: 60,
+        highUsd: 12,
+        activeMinutes: 15,
+        spentUsd: 6,
+        finishedShare: 0.5,
+      });
+      const planned = yield* registry.budgetRecords!((slug) => {
+        assert.strictEqual(slug, "coordinator");
+        return Effect.succeed({
+          ids: ["coord-core", "review", "three", "four", "five", "six"],
+          ready: [],
+        });
+      });
+      assert.strictEqual(planned[0]?.budget?.finishedShare, 1 / 6);
+      assert.deepStrictEqual(
+        budgetChanges([], planned, now.epochMilliseconds).map((change) => change.detail),
+        ["50% of budget spent with 17% of parts finished"],
+      );
+      const next = turnEvent("next", 0, 0);
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            ...next,
+            occurredAt: now,
+            payload: {
+              ...next.payload,
+              ordinal: 2,
+              status: "running",
+              startedAt: now,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual((yield* registry.record(worker)).budget?.activeMinutes, 17);
+      yield* budgets.attach(worker, { highMinutes: null, highUsd: 18, finishBy: null });
+      assert.strictEqual((yield* registry.record(worker)).budget?.highUsd, 18);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),
+      ),
+    ),
+);
 
 describe("CoordinatorRegistry stage precedence", () => {
   it.effect("a reported stage wins over a coordinator stage and rolls the board segment", () =>
@@ -1122,6 +1251,55 @@ describe("CoordinatorRegistry links", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("drops an existing driver link on Chief adoption and refuses explicit oversight", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.release(worker);
+      yield* registry.oversee({
+        threadId: worker,
+        reason: "dispatch-driver",
+        createdBy: "coordinator",
+      });
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        chiefThreadId: worker,
+      });
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+      assert.strictEqual(yield* registry.overseenReason(worker), null);
+      assert.deepStrictEqual(yield* registry.records, []);
+      const error = yield* Effect.flip(
+        registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" }),
+      );
+      assert.strictEqual(error.reason, "grant_refused");
+    }).pipe(Effect.provide(testLayer.pipe(Layer.provideMerge(ServerSettings.layerTest())))),
+  );
+
+  it.effect("does not restore a driver link for a chat named Chief before restart", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting("coordinatorThreadId", coordinator, START);
+      yield* store.putLink({
+        threadId: worker,
+        overseerThreadId: coordinator,
+        createdAt: START,
+        releasedAt: null,
+        workdir: WORKTREE,
+        reason: "dispatch-driver",
+        createdBy: "auto",
+      });
+      yield* Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+        assert.strictEqual(yield* registry.overseenReason(worker), null);
+        assert.deepStrictEqual(yield* registry.records, []);
+        assert.isNotNull((yield* store.listLinks())[0]?.releasedAt);
+      }).pipe(
+        Effect.provide(
+          registryLayer.pipe(Layer.provide(ServerSettings.layerTest({ chiefThreadId: worker }))),
+        ),
+      );
+    }).pipe(Effect.provide(infra)),
+  );
+
   describe("coordinatorSince at start-up", () => {
     const seededLayer = (settings: {
       readonly threadId: ThreadId | null;
@@ -1366,6 +1544,7 @@ it.effect.each([
         Layer.provide(
           Layer.succeed(CoordinatorDirectory.CoordinatorDirectory, {
             peers: Effect.succeed([]),
+            chiefs: Effect.succeed([]),
             resolveFor: () => Effect.succeed({ kind: "local" }),
           }),
         ),

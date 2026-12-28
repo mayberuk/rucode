@@ -1,0 +1,77 @@
+# Chief and your coordinators
+
+**Chief decides what matters and whether it's going well. A coordinator decides how to get it done.**
+
+Talk to **Chief** above the workspace switcher. One Chief looks after your work across all your workspaces and linked machines. Tell it what you want, change a priority or ask what's ready to try.
+
+Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
+
+## How work gets done
+
+A goal like “Redesign the extension” is an **initiative**. Chief gives the goal to a coordinator. The coordinator gives each piece to a **driver**, an agent that sees it through from start to finish. The driver writes the code and reports back.
+
+If a thread belongs to another workspace, the coordinator passes the thread to the coordinator responsible for that workspace. It saves lasting rules as **standing orders** so they still apply when a new session starts.
+
+Each time Chief wakes, it checks every initiative.
+
+- **Is someone on it?** Chief gets the coordinator to start approved work that's ready.
+- **What is it waiting for?** Chief answers what it can and keeps other work moving.
+- **Is it going in circles or costing too much?** Chief asks the coordinator to change course and fix what keeps going wrong.
+- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** comes with a picture and one sentence on how to try it.
+- **What can start next?** Work that can start now doesn't have to wait for the rest.
+
+Chief makes at most five look-ups per turn and hands longer jobs to a coordinator or a small helper. Chief's own tools, chats, helpers, tool searches and notes don't count. Calls a helper makes don't count either. RuCode stops Chief at that limit. Where it can only stop Chief's use of RuCode's tools, Chief counts its own commands and file reads. Chief keeps just the helper's answer. When planning, small helpers do the reading and the chat keeps only their answers.
+
+Chief edits files only in its own folder. It never writes code, runs a driver, investigates a fault itself or merges work. It never suggests splitting work across accounts.
+
+## Time and cost
+
+When a plan has an estimate and several steps or parts, a fresh helper checks the time and cost once. The chat that wrote the plan makes changes or explains why it kept the plan. Choose **Start** to hand the plan, hours and dollars to the coordinator.
+
+Every driver gets a finish time and a spending limit before it starts. Each time the coordinator wakes, it checks every driver.
+
+- Is the driver waiting for something the coordinator can settle now?
+- Is approved work ready with nobody on it?
+- Has the same check failed twice in a row?
+- Is the model bigger than needed?
+- Is the driver past its finish time or spending faster than it progresses?
+
+The coordinator starts only approved work, clears delays, changes course after a second failure and uses the smallest model that can do the job. It answers for what its threads cost. If costs rise, Codex gets too little of the work or the machine gets busy, it checks your standing orders. It corrects waste with a cheaper model, Codex or fewer jobs at once, and sends nothing when the work already follows your orders. It tells Chief if the work needs more than you agreed to.
+
+When a driver finishes, the coordinator reports one line comparing actual time and cost against the plan. Chief asks the coordinator for any missing figures.
+
+## What else a coordinator does
+
+RuCode wakes a coordinator with a short summary of what changed. It acts on the summary and replies in one short line. It looks up the current state of the work instead of relying on memory, and calls work done, merged or passed only when that record shows it. Done means a part or pull request has merged. Ready to merge means its checks have passed. A claim without proof is never reported as done or passed.
+
+It sends messages to the threads it oversees: an answer, a change to make now, a note for the next step, or a stop or pause with its reason. It asks the thread that owns the code to change it and never edits another thread's files itself. It hands searches, log reading and test runs to helpers and reads only the results.
+
+Before it merges, publishes, restarts, stops a process, deletes, raises spending or starts a driver, it checks your permissions and records the check. It judges what your permissions cover, waivers included, without asking you, and logs each decision about direction. That entry names the permission it relies on, or says why none fits.
+
+It never raises the same question twice. It closes a question you answered in chat and drops a question that already has an answer. It never asks you to tidy up and never hands you a command to run.
+
+Putting a thread on hold snoozes it. Only a thread with at least one merged pull request and none open settles on its own.
+
+RuCode gives it a fresh session when needed, so it never hands over just because a chat got long. It can still leave a note for the next session. It reports anything in RuCode that got in its way.
+
+## How a question reaches you
+
+1. A driver asks its coordinator. The coordinator answers what your permissions allow. If it can't decide, it sends the question to Chief. At the start of each part, it groups steps only you can do into one request for Chief.
+2. Chief remembers your decisions and preferences. Within those limits, Chief decides what it can undo. Chief acts first, then tells you what it chose.
+3. Only questions you alone can answer reach you, and only when the answer is needed now. Chief leaves out internal names and tells you when waiting is the only safe choice. Even after a day away, you can see what the question is about, why it matters, what happens without an answer and when.
+
+The answer goes back through the coordinator to the driver. Chief checks the work again before repeating a question. It keeps the question only if it's still open and needed. Otherwise it withdraws it and tells you in one line. While Chief is on, a coordinator never asks you directly.
+
+**You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. It never sets a default or offers **Always** for these decisions.
+
+Chief drafts messages for you. Nothing goes out until you press **Send**.
+
+Every promise becomes a reminder under **Coming up**. With no question, nothing ready to try and no reminder due, Chief writes one short line and keeps the details in its notes.
+
+You can let Chief change settings and connections on linked machines. On its own, Chief makes only changes it can undo to keep work moving. It waits for your approval before granting access or buying anything. Turn that permission off and Chief shows you where to make the change yourself.
+
+## Without Chief
+
+If you haven't set up Chief or you switch it off, each coordinator asks you on its own page. At the start of each part, it puts every step only you can do into one request. Nobody watches across workspaces. Your chat with Chief stays put. New messages wait until you switch it back on.
+
+Questions from **your own chats** always stay in those chats, even with Chief on.

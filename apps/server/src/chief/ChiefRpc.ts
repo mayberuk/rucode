@@ -1,0 +1,89 @@
+import {
+  type ChiefAnswerReadyInput,
+  type ChiefForgetInput,
+  type ChiefPushSubscribeInput,
+  type ChiefPushUnsubscribeInput,
+  type ChiefRememberInput,
+  type ChiefUndoInput,
+  CoordinatorError,
+  type CoordinatorSwitchInput,
+  type PlanSubscribeInput,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as StopSwitch from "../coordinator/StopSwitch.ts";
+import * as PlanCheck from "../planCheck/PlanCheck.ts";
+import * as Plan from "../planCheck/service.ts";
+import * as ChiefCards from "./ChiefCards.ts";
+import * as ChiefNotify from "./ChiefNotify.ts";
+import * as ChiefService from "./ChiefService.ts";
+import * as ChiefSettings from "./ChiefSettings.ts";
+import * as Services from "./services.ts";
+
+export const makeHandlers = Effect.gen(function* () {
+  const chief = Option.getOrElse(
+    yield* Effect.serviceOption(Services.ChiefService),
+    () => ChiefService.unavailable,
+  );
+  const cards = Option.getOrElse(
+    yield* Effect.serviceOption(Services.ChiefCards),
+    () => ChiefCards.unavailable,
+  );
+  const settings = Option.getOrElse(
+    yield* Effect.serviceOption(Services.ChiefSettings),
+    () => ChiefSettings.unavailable,
+  );
+  const notify = Option.getOrElse(
+    yield* Effect.serviceOption(Services.ChiefNotify),
+    () => ChiefNotify.unavailable,
+  );
+  const stopSwitch = Option.getOrElse(
+    yield* Effect.serviceOption(Services.StopSwitch),
+    () => StopSwitch.unavailable,
+  );
+  const plans = Option.getOrElse(
+    yield* Effect.serviceOption(Plan.PlanCheck),
+    () => PlanCheck.unavailable,
+  );
+  const records = Option.getOrUndefined(yield* Effect.serviceOption(Services.ChiefRecords));
+
+  return {
+    [WS_METHODS.chiefSubscribe]: () => chief.snapshot,
+    [WS_METHODS.chiefCreate]: chief.create,
+    [WS_METHODS.chiefUpdate]: chief.update,
+    [WS_METHODS.chiefAnswer]: cards.answer,
+    [WS_METHODS.chiefChangeAnswer]: cards.changeAnswer,
+    [WS_METHODS.chiefLater]: cards.later,
+    [WS_METHODS.chiefBringBack]: cards.bringBack,
+    [WS_METHODS.chiefAcceptAlways]: cards.acceptAlways,
+    [WS_METHODS.chiefSendDraft]: cards.sendDraft,
+    [WS_METHODS.chiefAnswerReady]: (input: ChiefAnswerReadyInput) =>
+      cards.answerReady(input).pipe(Effect.as({})),
+    [WS_METHODS.chiefUndo]: ({ doneId }: ChiefUndoInput) => settings.undo(doneId),
+    [WS_METHODS.chiefRemember]: (input: ChiefRememberInput) =>
+      records?.memories.put(input) ?? Services.notAvailable(),
+    [WS_METHODS.chiefForget]: ({ memoryId }: ChiefForgetInput) =>
+      (records?.memories.forget(memoryId) ?? Services.notAvailable()).pipe(Effect.as({})),
+    [WS_METHODS.chiefPushKey]: () => notify.publicKey,
+    [WS_METHODS.chiefPushSubscribe]: (input: ChiefPushSubscribeInput) =>
+      notify.subscribe(input).pipe(Effect.as({})),
+    [WS_METHODS.chiefPushUnsubscribe]: (input: ChiefPushUnsubscribeInput) =>
+      notify.unsubscribe(input).pipe(Effect.as({})),
+    [WS_METHODS.coordinatorSwitch]: ({ on }: CoordinatorSwitchInput) =>
+      stopSwitch.set(on).pipe(
+        Effect.mapError(
+          ({ reason, detail }) =>
+            new CoordinatorError({
+              reason: reason === "not-available" ? "not_configured" : "store_failed",
+              detail,
+            }),
+        ),
+        Effect.as({}),
+      ),
+    [WS_METHODS.plansSubscribe]: ({ threadId }: PlanSubscribeInput) => plans.state(threadId),
+    [WS_METHODS.plansStart]: plans.start,
+    [WS_METHODS.plansStop]: plans.stop,
+  };
+});

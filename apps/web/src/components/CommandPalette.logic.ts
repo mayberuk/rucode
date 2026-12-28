@@ -261,6 +261,19 @@ export interface CommandPaletteActionItem extends CommandPaletteItem {
   readonly checked?: boolean;
 }
 
+export function buildChiefActionItem(input: {
+  readonly title: ReactNode;
+  readonly icon: ReactNode;
+  readonly run: () => Promise<void>;
+}): CommandPaletteActionItem {
+  return {
+    ...input,
+    kind: "action",
+    value: "action:chief",
+    searchTerms: ["chief", "assistant", "talk", "ask"],
+  };
+}
+
 export interface CommandPaletteItemPin {
   readonly name: string;
   readonly pinned: boolean;

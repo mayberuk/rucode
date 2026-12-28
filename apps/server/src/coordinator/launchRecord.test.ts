@@ -57,6 +57,10 @@ it.effect.each<{ name: string; fields: Partial<LaunchRecord> }>([
   { name: "an expected time", fields: { doneBy: "2026-12-22T12:00:00.000Z" } },
   { name: "no expected time", fields: { doneBy: null } },
   {
+    name: "a finish time and spending limit",
+    fields: { doneBy: "2026-12-22T12:00:00.000Z", budgetUsd: 12.5 },
+  },
+  {
     name: "a time and no initiative",
     fields: { initiativeId: null, doneBy: "2026-12-22T12:00:00.000Z" },
   },
