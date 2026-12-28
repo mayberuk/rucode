@@ -102,6 +102,8 @@ interface WorkspaceArrangementInput {
   readonly routeReveal: SidebarRouteReveal;
   /** Set up, on and reachable: the questions Chief holds are asked there, not on these rows. */
   readonly chiefOn: boolean;
+  /** Chief's chat, which no workspace lists because it has its own row. */
+  readonly chiefThreadKey: string | undefined;
 }
 
 type WorkspaceMoveId = `workspace:${string}`;
@@ -858,7 +860,8 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
   };
 
   return profiles.map((profile) => {
-    const own = (list: ThreadShells) => list.filter((thread) => profileOf(thread) === profile.id);
+    const own = (list: ThreadShells) =>
+      list.filter((t) => profileOf(t) === profile.id && keyOf(t) !== input.chiefThreadKey);
     const coordinator =
       own(coordinators).find(
         ({ environmentId }) => environmentId === profile.coordinatorEnvironmentId,

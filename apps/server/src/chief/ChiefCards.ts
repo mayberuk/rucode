@@ -93,13 +93,16 @@ const validate = Schema.is(ChiefCard);
 /** Chief acts on these ids. Markdown shows nothing for a link definition, so its chat does not. */
 export const hiddenIds = (ids: ReadonlyArray<readonly [name: string, id: string]>) =>
   `\n\n${ids.map(([name, id]) => `[${name}]: <${id}>`).join("\n")}`;
+const endsWithPunctuation = /[\p{Sentence_Terminal}…,;:][\p{Pe}\p{Pf}"']*$/u;
+const joinNotes = (text: string, note: string) =>
+  [text, note.trim()].filter(Boolean).join(endsWithPunctuation.test(text) ? " " : ", ");
 const question = (card: ChiefCard, { before = "", after = "" }) =>
   [
     before,
     `From ${card.from} · ${card.short}`,
     card.text,
     card.why,
-    ...card.options.map((o) => `${o.key}. ${o.label} (${o.means.join(", ")})`),
+    ...card.options.map((o) => `${o.key}. ${o.label} (${o.means.reduce(joinNotes, "")})`),
     after,
   ]
     .filter(Boolean)

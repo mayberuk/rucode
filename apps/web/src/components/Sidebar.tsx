@@ -1513,6 +1513,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const coordinatorRowIds = useCoordinatorRowEnvironmentIds();
   const chiefMenu = useChiefMenu();
   const chiefOn = useChiefOn();
+  const chiefThreadKey = useAtomValue(chiefServersAtom, ({ chief }) =>
+    chief?.profile.on === true
+      ? scopedThreadKey(scopeThreadRef(chief.environmentId, chief.threadId))
+      : undefined,
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const withLaunchingThreads = (list: readonly EnvironmentThreadShell[]) =>
     promotingDraftThreadKeys.length === 0
@@ -1531,6 +1536,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     contentRef: sidebarContentRef,
     routeReveal,
     chiefOn,
+    chiefThreadKey,
   });
   const coordinatorThreads =
     coordinatorThreadIds.size === 0
@@ -1544,8 +1550,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : threadShells.filter(
           (thread) => coordinatorThreadIds.get(thread.environmentId) !== thread.id,
         );
-  const { here: threads, elsewhere: otherWorkspaceThreads } =
-    workspace.split(everyWorkspaceThreads);
+  const { here, elsewhere } = workspace.split(everyWorkspaceThreads);
+  // Chief has its own row above the list. Search reads these threads, so it keeps Chief's chat.
+  const chiefRow = showThreadList ? here.filter((t) => threadShellKey(t) === chiefThreadKey) : [];
+  const threads = here.filter((thread) => !chiefRow.includes(thread));
+  const otherWorkspaceThreads = [...elsewhere, ...chiefRow];
   const listedThreads = withLaunchingThreads(threads);
   const routeRowThreadKey =
     routeThreadRef === null
@@ -1558,11 +1567,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // still a route, so returning to the previous thread counts as a new route;
   // null is left for Settings' gap.
   // Chief's chat serves every project, so it has no row to reveal and never widens the filter.
-  const chiefThreadKey = useAtomValue(chiefServersAtom, ({ chief }) =>
-    chief?.profile.on === true
-      ? scopedThreadKey(scopeThreadRef(chief.environmentId, chief.threadId))
-      : undefined,
-  );
   const routeRevealKey =
     routeThreadKey === chiefThreadKey
       ? null

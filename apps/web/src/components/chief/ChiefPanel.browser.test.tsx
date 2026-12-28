@@ -79,6 +79,31 @@ describe("ChiefPanel", () => {
     expect(onOpenWork.mock.calls).toEqual([["fix"]]);
   });
 
+  it("gives every coming-up title the same size and weight", async () => {
+    const kinds = ["reminder", "question", "sign-in"] as const;
+    await using _screen = await render(
+      <ChiefPanel
+        {...empty}
+        comingUp={kinds.map((kind) => ({
+          id: kind,
+          at: new Date(2026, 11, 24, 18).toISOString(),
+          title: `A ${kind}`,
+          kind,
+          cardId: null,
+          workspaceId: null,
+        }))}
+      />,
+    );
+
+    const styles = kinds.map((kind) => {
+      const { fontSize, fontWeight, color } = getComputedStyle(
+        page.getByText(`A ${kind}`).element(),
+      );
+      return `${fontSize} ${fontWeight} ${color}`;
+    });
+    expect(new Set(styles).size).toBe(1);
+  });
+
   it("cuts a long driver name short without widening the panel", async () => {
     const title = "Rework the way the extension remembers every choice it has ever been given";
     await using screen = await render(

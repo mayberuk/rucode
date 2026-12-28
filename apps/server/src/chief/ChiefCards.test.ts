@@ -193,6 +193,28 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect.each([
+  { means: ["release", "tell Ops"], line: "yes. Ship (release, tell Ops)" },
+  {
+    means: ["Says “6 January”.", "Fewer people ask."],
+    line: "yes. Ship (Says “6 January”. Fewer people ask.)",
+  },
+  { means: ["Says “soon.”", "Costs more"], line: "yes. Ship (Says “soon.” Costs more)" },
+  { means: ["Is it safe?", "Yes!", "Go"], line: "yes. Ship (Is it safe? Yes! Go)" },
+  { means: ["About $5 (monthly)", "no refund"], line: "yes. Ship (About $5 (monthly), no refund)" },
+])("joins an option's notes as $line", ({ means, line }) =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const [ship, wait] = ask.options;
+      const { id } = yield* cards.ask({ ...ask, options: [{ ...ship!, means }, wait!] });
+      yield* cards.answer({ cardId: id, answer: yes });
+      expect(f.messages[0]?.text.split("\n")).toContain(line);
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("tells Chief while the coordinator is unreachable and retries only its message", () =>
   Effect.gen(function* () {
     const f = yield* fixture;

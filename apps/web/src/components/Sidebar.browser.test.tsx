@@ -3187,6 +3187,51 @@ describe("sidebar Chief", () => {
     expect(rowsBelow(screen)).toEqual([]);
   });
 
+  it.each([
+    { name: "without workspaces", workspaces: false },
+    { name: "in a workspace", workspaces: true },
+  ])("lists Chief's open chat only at the top, and finds it by search, $name", async (view) => {
+    using stack = setup(answered({ on: true }));
+    const web = project("web");
+    const chief = { ...threadShell(web.id, 0), id: ThreadId.make("chief-chat"), title: "Chief" };
+    vi.mocked(useQuietThreadShells).mockReturnValue([chief, threadShell(web.id, 1)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(environmentId, chief.id),
+    });
+    if (view.workspaces)
+      appAtomRegistry.set(coordinatorTest.serverSettings, {
+        ...DEFAULT_SERVER_SETTINGS,
+        sidebarProfiles: [
+          {
+            id: "personal",
+            name: "Personal",
+            icon: "house",
+            iconColor: "violet",
+            theme: null,
+            environmentIds: [environmentId],
+            coordinatorEnvironmentId: null,
+          },
+        ],
+      });
+    stack.defer(() => {
+      appAtomRegistry.set(coordinatorTest.serverSettings, null);
+      vi.mocked(useThreadRouteTarget).mockReset();
+    });
+    await using screen = await render(ui());
+    const listed = () =>
+      screen.container.querySelector(`[data-sidebar-row="${environmentId}:${chief.id}"]`);
+
+    await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(listed()).toBeNull();
+
+    await userEvent.fill(screen.getByRole("combobox", { name: "Search threads" }), "Chief");
+    await expect
+      .poll(() => screen.getByRole("option", { name: /Chief/ }).elements())
+      .toHaveLength(1);
+  });
+
   it("keeps the project filter when the open chat is Chief's", async () => {
     using stack = setup(answered({ on: true }));
     const web = project("web");

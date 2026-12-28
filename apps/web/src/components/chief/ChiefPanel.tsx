@@ -11,6 +11,7 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW } from "../chat/threadDetailsPanelStyles";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { timeOrDay } from "./usageLimits.logic";
@@ -210,10 +211,8 @@ export function ChiefPanel({
                   </span>
                 );
                 return item.kind === "reminder" ? (
-                  <div key={item.id} className="flex h-8 min-w-0 items-center gap-2.5 px-2.5">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/80">
-                      {item.title}
-                    </span>
+                  <div key={item.id} className={cn("flex items-center", ROW)}>
+                    <span className="min-w-0 flex-1 truncate text-foreground/90">{item.title}</span>
                     {time}
                   </div>
                 ) : (
