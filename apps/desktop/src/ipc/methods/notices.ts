@@ -1,5 +1,6 @@
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { DesktopNoticeEvent } from "@t3tools/contracts";
@@ -64,7 +65,7 @@ export const installNotices = Effect.fn("desktop.ipc.installNotices")(function* 
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const desktopWindow = yield* DesktopWindow;
   const platform = yield* HostProcess.Platform;
-  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const runFork = yield* FiberSet.makeRuntime<never>();
   // A Notification that is garbage collected stops delivering its events.
   const notices = new Map<string, Electron.Notification>();
 
@@ -78,11 +79,12 @@ export const installNotices = Effect.fn("desktop.ipc.installNotices")(function* 
     runFork(
       Effect.gen(function* () {
         let window = yield* electronWindow.main;
-        if (Option.isNone(window)) {
+        // No window opens while the local backend restarts, so hold the event until one can.
+        while (Option.isNone(window)) {
           yield* desktopWindow.createMainIfBackendReady;
           window = yield* electronWindow.main;
+          if (Option.isNone(window)) yield* Effect.sleep("1 second");
         }
-        if (Option.isNone(window)) return;
         yield* sendRendererEvent(
           window.value,
           NOTICE_EVENT_CHANNEL,
