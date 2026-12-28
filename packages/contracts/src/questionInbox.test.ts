@@ -85,6 +85,16 @@ describe("InstalledCopy", () => {
   );
 });
 
+it.each([{}, { picture: "/api/assets/billing-preview.png" }])(
+  "round-trips a ready entry with picture fields %j",
+  (fields) => {
+    const item = { ...ready, ...fields };
+    const decoded = decodeReady(item);
+    expect(decoded).toStrictEqual(item);
+    expect(encodeReady(decoded)).toStrictEqual(item);
+  },
+);
+
 describe("question inbox decision", () => {
   it.each([
     { name: "an older question", fields: {} },
@@ -136,6 +146,7 @@ describe("question inbox limits", () => {
     ["what", decodeReadyOption, 120, (n) => ({ ...ready, what: text(n) })],
     ["how", decodeReadyOption, 280, (n) => ({ ...ready, how: text(n) })],
     ["link", decodeReadyOption, 2048, (n) => ({ ...ready, link: text(n) })],
+    ["picture", decodeReadyOption, 2048, (n) => ({ ...ready, picture: text(n) })],
     ["place", decodeCopy, 60, (n) => ({ ...copy, place: text(n) })],
     ["item", decodeCopy, 60, (n) => ({ ...copy, item: text(n) })],
     ["version", decodeCopy, 40, (n) => ({ ...copy, version: text(n) })],

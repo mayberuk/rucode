@@ -256,6 +256,7 @@ import {
 } from "../../process/taskProcesses.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
 import { compactLabel, MAX_NOTE_ENTRIES } from "../RestartBackgroundNote.ts";
+import * as ToolCallGate from "../ToolCallGate.ts";
 import { withoutLoginSettings } from "../../provider/launchSettings.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -3564,14 +3565,20 @@ const CLAUDE_PLAN_LEFTOVER_TOOLS = new Set<string>([
   "ExitPlanMode",
 ]);
 
-const CLAUDE_PLAN_LEFTOVER_DENIAL: HookJSONOutput = {
+const denyClaudeToolCall = (reason: string): HookJSONOutput => ({
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision: "deny",
-    permissionDecisionReason:
-      "This thread is now in Plan mode, so work started before the switch cannot change anything. Report what you found and stop.",
+    permissionDecisionReason: reason,
   },
-};
+});
+
+const CLAUDE_PLAN_LEFTOVER_DENIAL = denyClaudeToolCall(
+  "This thread is now in Plan mode, so work started before the switch cannot change anything. Report what you found and stop.",
+);
+const CLAUDE_TOOL_GATE_UNAVAILABLE_DENIAL = denyClaudeToolCall(
+  "RuCode could not check this tool call. Try again.",
+);
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
@@ -7309,6 +7316,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     );
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const coordinatorRunThreads = yield* CoordinatorRunThreadsSlot;
+  const toolCallGate = yield* ToolCallGate.ToolCallGate;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -16856,9 +16864,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const jarvisThread = isJarvisThread(turnInput.appThread);
           // Claude starts background wakes in the live process before T3 has a turn for them, and
           // bypass never reaches canUseTool. A hook deny holds in every permission mode.
-          const threadMode = mcpSession?.interactionMode;
+          const leftoverThreadMode =
+            jarvisThread || queryPolicy.permissionMode === "plan"
+              ? undefined
+              : mcpSession?.interactionMode;
+          const logToolGateFailure = (operation: "gates" | "check", cause: Cause.Cause<unknown>) =>
+            Effect.logWarning("orchestration-v2.claude-tool-gate-failed", {
+              threadId: turnInput.threadId,
+              operation,
+              cause,
+            });
+          const gated = yield* Effect.suspend(() => toolCallGate.gates(turnInput.threadId)).pipe(
+            Effect.catchCause((cause) => logToolGateFailure("gates", cause).pipe(Effect.as(null))),
+          );
           const onPreToolUse: HookCallback | undefined =
-            threadMode === undefined || jarvisThread || queryPolicy.permissionMode === "plan"
+            leftoverThreadMode === undefined && gated === false
               ? undefined
               : (hookInput) =>
                   runPromise(
@@ -16866,19 +16886,42 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       if (hookInput.hook_event_name !== "PreToolUse") return {};
                       const turn = yield* Ref.get(activeTurn);
                       // A turn T3 started in default mode keeps it, so a switch to Plan applies from the next turn.
-                      if (
+                      const defaultTurn =
                         turn !== null &&
                         !isClaudeProviderContinuationTurn(turn.input) &&
-                        turn.input.runtimePolicy.interactionMode === "default"
+                        turn.input.runtimePolicy.interactionMode === "default";
+                      if (
+                        leftoverThreadMode !== undefined &&
+                        !defaultTurn &&
+                        !CLAUDE_PLAN_LEFTOVER_TOOLS.has(hookInput.tool_name)
                       ) {
-                        return {};
+                        const mode = yield* leftoverThreadMode.pipe(
+                          Effect.catchCause(() => Effect.succeed("plan" as const)),
+                        );
+                        if (mode === "plan") return CLAUDE_PLAN_LEFTOVER_DENIAL;
                       }
-                      if (CLAUDE_PLAN_LEFTOVER_TOOLS.has(hookInput.tool_name)) return {};
-                      return (yield* threadMode) === "plan" ? CLAUDE_PLAN_LEFTOVER_DENIAL : {};
-                    }).pipe(
-                      // A callback that throws lets the call through.
-                      Effect.catchCause(() => Effect.succeed(CLAUDE_PLAN_LEFTOVER_DENIAL)),
-                    ),
+
+                      if (gated === null) return CLAUDE_TOOL_GATE_UNAVAILABLE_DENIAL;
+                      return yield* Effect.suspend(() =>
+                        toolCallGate.check({
+                          threadId: turnInput.threadId,
+                          runId: turn?.input.runId ?? null,
+                          toolName: hookInput.tool_name,
+                          toolInput: hookInput.tool_input,
+                          fromHelper: hookInput.agent_id !== undefined,
+                        }),
+                      ).pipe(
+                        Effect.map((decision) =>
+                          decision.allow ? {} : denyClaudeToolCall(decision.reason),
+                        ),
+                        // A callback that throws lets the call through.
+                        Effect.catchCause((cause) =>
+                          logToolGateFailure("check", cause).pipe(
+                            Effect.as(gated ? CLAUDE_TOOL_GATE_UNAVAILABLE_DENIAL : {}),
+                          ),
+                        ),
+                      );
+                    }),
                   );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,

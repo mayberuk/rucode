@@ -180,17 +180,16 @@ describe("ProfileSwitcher", () => {
   });
 
   const tab = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}\\b`) });
-  const nameOf = (name: string) => tab(name).element().querySelector(":scope > span")!;
+  const nameOf = (name: string) => tab(name).element().querySelector("span.truncate")!;
   // Chrome draws an ellipsis for under a pixel of overflow, which `scrollWidth` rounds away.
   function isWhole(part: Element) {
     const text = document.createRange();
     text.selectNodeContents(part);
     return text.getBoundingClientRect().width <= part.getBoundingClientRect().width + 0.01;
   }
-  // Narrower than this the test browser draws the smaller phone type, which fits more.
-  async function desktopWindow() {
+  async function resizeViewport(width: number, height: number) {
     const { innerWidth, innerHeight } = window;
-    await page.viewport(1280, 800);
+    await page.viewport(width, height);
     return { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
   }
 
@@ -202,7 +201,7 @@ describe("ProfileSwitcher", () => {
   it.each(atSidebarWidths)(
     "shows both names whole in a $sidebar px sidebar with $open open",
     async ({ sidebar, open }) => {
-      await using _window = await desktopWindow();
+      await using _window = await resizeViewport(1280, 800);
       await using _screen = await openSwitcher([item(PERSONAL, { waitingCount: 2 }), item(WORK)], {
         width: sidebar - 16,
       });
@@ -216,7 +215,7 @@ describe("ProfileSwitcher", () => {
   it.each(atSidebarWidths)(
     "keeps the lost workspace's name and time whole in a $sidebar px sidebar with $open open",
     async ({ sidebar, open }) => {
-      await using _window = await desktopWindow();
+      await using _window = await resizeViewport(1280, 800);
       await using _screen = await openSwitcher(
         [item(PERSONAL, { waitingCount: 2 }), item(WORK, { lostSince: HEARD })],
         { width: sidebar - 16, timestampFormat: "12-hour" },
@@ -231,7 +230,7 @@ describe("ProfileSwitcher", () => {
   );
 
   it("cuts an old time off before the lost workspace's name", async () => {
-    await using _window = await desktopWindow();
+    await using _window = await resizeViewport(1280, 800);
     await using _screen = await openSwitcher(
       [
         item(PERSONAL, { waitingCount: 2 }),
@@ -250,17 +249,19 @@ describe("ProfileSwitcher", () => {
       [item({ ...PERSONAL, name }, { waitingCount: 12 }), item(WORK, { waitingCount: 3 })],
       { width: 240 },
     );
-    const open = workspace(`${name}, 12 waiting`).element();
-    const [label, count] = [...open.querySelectorAll(":scope > span")];
-    expect(label!.scrollWidth).toBeGreaterThan(label!.clientWidth);
+    await userEvent.click(workspace("Work, 3 waiting"));
+    const inactive = workspace(`${name}, 12 waiting`).element();
+    const label = nameOf(name);
+    const count = inactive.querySelector("[data-slot=badge]")!;
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
     expect(isWhole(nameOf("Work"))).toBe(true);
-    expect(count!.textContent).toBe("12");
-    expect(count!.getBoundingClientRect().right).toBeLessThanOrEqual(
-      open.getBoundingClientRect().right,
+    expect(count.textContent).toBe("12");
+    expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(
+      inactive.getBoundingClientRect().right,
     );
-    expect(count!.scrollWidth).toBeLessThanOrEqual(count!.clientWidth);
+    expect(count.scrollWidth).toBeLessThanOrEqual(count.clientWidth);
     expect(editButton().element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      open.getBoundingClientRect().right,
+      workspace("Work, 3 waiting").element().getBoundingClientRect().right,
     );
   });
 
@@ -296,7 +297,7 @@ describe("ProfileSwitcher", () => {
       item({ ...PERSONAL, id, name: id }, { waitingCount: 3, lostSince }),
     );
     await using _screen = await openSwitcher(items, { width: 240 });
-    expect(expectItemsInsideRow()).toHaveLength(5);
+    expect(expectItemsInsideRow()).toHaveLength(4);
   });
 
   // 192px is the row inside the sidebar at its 208px minimum width.
@@ -305,35 +306,54 @@ describe("ProfileSwitcher", () => {
     { state: "with another out of contact", lost: "work" },
     { state: "itself out of contact", lost: "personal" },
   ])("keeps the open one of three workspaces whole, $state", async ({ lost }) => {
-    const items = ["personal", "work", "lab"].map((id) =>
-      item(
-        { ...PERSONAL, id, name: id },
-        { waitingCount: 3, lostSince: id === lost ? HEARD : null },
-      ),
+    const lab: SidebarProfile = { ...PERSONAL, id: "lab", name: "Lab", icon: "cpu" };
+    const items = [PERSONAL, WORK, lab].map((profile) =>
+      item(profile, { waitingCount: 3, lostSince: profile.id === lost ? HEARD : null }),
     );
+    await using _window = await resizeViewport(390, 844);
     await using _screen = await openSwitcher(items, { width: 192 });
-    expect(expectItemsInsideRow()).toHaveLength(4);
-    const open = page.getByRole("button", { pressed: true }).element();
-    const box = open.getBoundingClientRect();
-    const parts = open.querySelectorAll("svg, [data-slot=badge], span.tabular-nums > span");
-    expect(parts.length).toBeGreaterThan(1);
-    for (const part of parts) {
-      expect(part.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
-      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
-      expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
-    }
+    const tabs = expectItemsInsideRow();
+    expect(tabs).toHaveLength(3);
+    expect(new Set(tabs.map((button) => button.getBoundingClientRect().top)).size).toBe(1);
+    const workLabel =
+      lost === "work" ? "Work, last heard 12:03, 3 waiting then" : "Work, 3 waiting";
+    const personalLabel =
+      lost === "personal" ? "Personal, last heard 12:03, 3 waiting then" : "Personal, 3 waiting";
+    expect(isWhole(nameOf("Personal"))).toBe(true);
+    expect(workspace(personalLabel).element().textContent).toBe("Personal");
+    expect(workspace(workLabel).element().textContent).toBe("3");
+    expect(workspace("Lab, 3 waiting").element().textContent).toBe("3");
+    await userEvent.hover(workspace(workLabel));
+    await expect.element(page.getByText(workLabel, { exact: true })).toBeVisible();
+
+    await userEvent.click(workspace(workLabel));
+    await expect.element(workspace(workLabel)).toHaveAttribute("aria-pressed", "true");
+    expect(workspace(workLabel).element().textContent).toBe("Work");
+    expect(workspace(personalLabel).element().textContent).toBe("3");
+    expect(workspace("Lab, 3 waiting").element().textContent).toBe("3");
   });
 
-  it("keeps a two-digit count whole on the open one of eight workspaces", async () => {
+  it("keeps the seven inactive two-digit counts whole with eight workspaces", async () => {
     const items = Array.from({ length: 8 }, (_, index) =>
       item(index === 0 ? PERSONAL : { ...PERSONAL, id: `other-${index}` }, { waitingCount: 12 }),
     );
     await using _screen = await openSwitcher(items, { width: 224 });
-    const open = page.getByRole("button", { pressed: true }).element();
-    const box = open.getBoundingClientRect();
-    for (const part of [open.querySelector("svg")!, open.querySelector("[data-slot=badge]")!]) {
-      expect(part.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
-      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+    const buttons = expectItemsInsideRow();
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Personal",
+      "12",
+      "12",
+      "12",
+      "12",
+      "12",
+      "12",
+      "12",
+    ]);
+    for (const button of buttons.slice(1)) {
+      const badge = button.querySelector("[data-slot=badge]")!;
+      const box = button.getBoundingClientRect();
+      expect(badge.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(badge.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
     }
   });
 
@@ -354,9 +374,8 @@ describe("ProfileSwitcher", () => {
       timestampFormat: format as "12-hour" | "24-hour",
     });
     const buttons = expectItemsInsideRow();
-    expect(buttons).toHaveLength(3);
-    // The clock's time, or the other item's count, is the last thing in each item.
-    for (const button of buttons.filter((one) => one !== editButton().element())) {
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
       const tail = button.querySelector(":scope > span:last-of-type")!;
       const text = tail.querySelector("span") ?? tail;
       if (whole) expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
@@ -364,23 +383,42 @@ describe("ProfileSwitcher", () => {
     }
   });
 
-  it("puts one edit button on the open workspace", async () => {
-    await using _screen = await openSwitcher([item(PERSONAL), item(WORK)]);
-    const besideOpen = (name: string) =>
-      workspace(name).element().parentElement!.contains(editButton().element());
-    expect(editButton().elements()).toHaveLength(1);
-    expect(besideOpen("Personal")).toBe(true);
-    await userEvent.click(workspace("Work"));
-    await vi.waitFor(() => expect(besideOpen("Work")).toBe(true));
-    expect(editButton().elements()).toHaveLength(1);
+  it("keeps one edit button at the end and shows the count only on the inactive workspace", async () => {
+    await using _screen = await openSwitcher([
+      item(PERSONAL, { waitingCount: 2 }),
+      item(WORK, { waitingCount: 3 }),
+    ]);
+    const personal = workspace("Personal, 2 waiting");
+    const work = workspace("Work, 3 waiting");
+    const row = page.getByRole("group", { name: "Workspace" }).element().parentElement!;
+    const buttons = () => [...row.querySelectorAll("button")];
+    const expectOrder = () => {
+      expect(buttons()).toEqual([personal.element(), work.element(), editButton().element()]);
+      expect(editButton().element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        work.element().getBoundingClientRect().right,
+      );
+    };
+    expectOrder();
+    expect(buttons().map((button) => button.textContent)).toEqual(["Personal", "Work3", ""]);
+
+    await userEvent.click(work);
+    await expect.element(work).toHaveAttribute("aria-pressed", "true");
+    expectOrder();
+    expect(buttons().map((button) => button.textContent)).toEqual(["Personal2", "Work", ""]);
   });
 
   it("edits the open workspace and gives focus back to the button on Escape", async () => {
     await using _screen = await openSwitcher([item(PERSONAL), item(WORK)]);
+    const name = page.getByRole("textbox", { name: "Name" });
+    await userEvent.click(editButton());
+    await expect.element(editor()).toHaveAccessibleName("Edit workspace");
+    await expect.element(name).toHaveValue("Personal");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(editor()).not.toBeInTheDocument();
+
     await userEvent.click(workspace("Work"));
     await userEvent.click(editButton());
     await expect.element(editor()).toHaveAccessibleName("Edit workspace");
-    const name = page.getByRole("textbox", { name: "Name" });
     await expect.element(name).toHaveValue("Work");
     // Arrow keys belong to the field, not to the workspace toggle behind it.
     await userEvent.click(name);

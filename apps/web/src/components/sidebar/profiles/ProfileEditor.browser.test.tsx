@@ -4,6 +4,7 @@ import { PrimaryConnectionTarget, RelayConnectionTarget } from "@t3tools/client-
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  type EnvironmentTheme,
   type ServerSettingsPatch,
   type SidebarProfile,
 } from "@t3tools/contracts";
@@ -20,6 +21,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { getThemeSnapshot, setTheme } from "../../../hooks/useTheme";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../../rpc/atomRegistry";
 import { serverEnvironment } from "../../../state/server";
+import { installCustomTheme, invalidateCustomThemes } from "../../../themePalette";
 import { ToastProvider } from "../../ui/toast";
 import { ProfileEditor } from "./ProfileEditor";
 
@@ -113,10 +115,12 @@ async function openEditor(
     profiles?: ReadonlyArray<SidebarProfile>;
     onClose?: () => void;
     offline?: boolean;
+    environmentThemes?: ReadonlyArray<EnvironmentTheme>;
   } = {},
 ) {
-  const { profiles = [PERSONAL, WORK], onClose, offline = false } = options;
+  const { profiles = [PERSONAL, WORK], onClose, offline = false, environmentThemes } = options;
   localStorage.clear();
+  invalidateCustomThemes();
   setTheme("t3-chat");
   appAtomRegistry.reset();
   // No connection starts, so the values below are what the servers last sent.
@@ -156,7 +160,10 @@ async function openEditor(
         refusedRouteIds: [],
       }),
     );
-    seed(configs.get(machine.id)!, configOf(machine, profiles));
+    seed(configs.get(machine.id)!, {
+      ...configOf(machine, profiles),
+      ...(machine.id === HOME && environmentThemes ? { environmentThemes } : {}),
+    });
   }
   const configSpy = vi
     .spyOn(serverEnvironment, "configValueAtom")
@@ -165,6 +172,8 @@ async function openEditor(
   await using stack = new AsyncDisposableStack();
   stack.defer(() => {
     for (const release of releases.splice(0)) release();
+    localStorage.clear();
+    invalidateCustomThemes();
   });
   const screen = stack.use(
     await render(
@@ -402,8 +411,20 @@ describe("ProfileEditor", () => {
     expect(getThemeSnapshot().theme).toBe("t3-chat");
   });
 
-  it("offers the five themes in order", async () => {
-    await using _screen = await openEditor();
+  it("offers built-in, personal and published themes in order, once per id", async () => {
+    using saves = server();
+    const published = {
+      id: "workshop",
+      name: "Workshop",
+      appearance: "dark",
+      colors: { canvas: "#22171e", accent: "#a54273" },
+    } as const;
+    await using _screen = await openEditor("personal", {
+      environmentThemes: [published, { ...published, id: "hearth", name: "Published Hearth" }],
+    });
+    await act(() => {
+      installCustomTheme({ ...BUILT_IN_THEMES[0]!, id: "hearth", label: "My Hearth" });
+    });
     await userEvent.click(select("Theme"));
     await vi.waitFor(() =>
       expect(
@@ -411,7 +432,54 @@ describe("ProfileEditor", () => {
           .getByRole("option")
           .elements()
           .map((option) => option.textContent),
-      ).toEqual(["T3 Chat", "Iris", "Ocean", "Grove", "Ember"]),
+      ).toEqual(["T3 Chat", "Iris", "Ocean", "Grove", "Ember", "My Hearth", "Workshop"]),
+    );
+    await userEvent.click(page.getByRole("option", { name: "Workshop", exact: true }));
+    await expect.element(select("Theme")).toHaveTextContent("Workshop");
+    await vi.waitFor(() =>
+      expect(saves.requests).toEqual(
+        savedToEveryServer([{ ...PERSONAL, theme: "workshop" }, WORK]),
+      ),
+    );
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("workshop"));
+
+    await pick("Theme", "My Hearth");
+    await expect.element(select("Theme")).toHaveTextContent("My Hearth");
+    await vi.waitFor(() =>
+      expect(saves.requests).toEqual([
+        ...savedToEveryServer([{ ...PERSONAL, theme: "workshop" }, WORK]),
+        ...savedToEveryServer([{ ...PERSONAL, theme: "hearth" }, WORK]),
+      ]),
+    );
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("hearth"));
+  });
+
+  it("keeps a missing saved theme selected and saves a replacement only when picked", async () => {
+    using saves = server();
+    const profile = { ...PERSONAL, theme: "retired-palette" };
+    await using _screen = await openEditor("personal", { profiles: [profile, WORK] });
+    expect(select("Theme").element().textContent).toBe("retired-palette Not found");
+    await userEvent.click(select("Theme"));
+    await expect
+      .element(page.getByRole("option", { name: "retired-palette Not found", selected: true }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(select("Theme").element().textContent).toBe("retired-palette Not found");
+    expect(saves.requests).toEqual([]);
+
+    await userEvent.click(choice("Green"));
+    await vi.waitFor(() =>
+      expect(saves.requests).toEqual(
+        savedToEveryServer([{ ...profile, iconColor: "green" }, WORK]),
+      ),
+    );
+    await pick("Theme", "Iris");
+    await vi.waitFor(() => expect(select("Theme").element().textContent).toBe("Iris"));
+    await vi.waitFor(() =>
+      expect(saves.requests).toEqual([
+        ...savedToEveryServer([{ ...profile, iconColor: "green" }, WORK]),
+        ...savedToEveryServer([{ ...profile, iconColor: "green", theme: "iris" }, WORK]),
+      ]),
     );
   });
 

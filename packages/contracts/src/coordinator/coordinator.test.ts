@@ -460,7 +460,40 @@ describe("coordinator contracts", () => {
 
   it("decodes a legacy snapshot without adding the optional keys", () => {
     assert.deepStrictEqual<unknown>(decodeSnapshot(snapshotFixture), snapshotFixture);
+    assert.deepStrictEqual<unknown>(decodeSnapshot({ ...snapshotFixture, profile }), {
+      ...snapshotFixture,
+      profile,
+    });
   });
+
+  it.each(["on", "limit", "stopping", "off"] as const)(
+    "round-trips coordinator run state %s and the driver and call extensions",
+    (runState) => {
+      const input = {
+        ...snapshotFixture,
+        profile: { ...profile, switchedOffAt: runState === "off" ? T1 : null, limitStops: true },
+        runState,
+        spentTodayUsd: 10.25,
+        threads: snapshotFixture.threads.map((thread) => ({
+          ...thread,
+          budget: {
+            highMinutes: 520,
+            highUsd: 118,
+            activeMinutes: 290,
+            spentUsd: 46,
+            finishedShare: 0.5,
+          },
+        })),
+        calls: {
+          ...snapshotFixture.calls,
+          open: [{ ...callFixture, waitsForChief: true }],
+        },
+      };
+      const decoded = decodeSnapshot(input);
+      assert.deepStrictEqual<unknown>(decoded, input);
+      assert.deepStrictEqual(roundTrip(CoordinatorSnapshot, decoded), input);
+    },
+  );
 
   it.each(["profile", "session", "remoteThreads", "peers"] as const)(
     "refuses a malformed %s even when the other new keys are omitted",

@@ -1,9 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Vite plugins run outside the Effect runtime.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
+import * as NodeURL from "node:url";
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 import { transformWithOxc, type Plugin } from "vite-plus";
+import { build } from "vite/rolldown";
 
 const WORKER_SOURCE = new URL("../service-worker/sw.ts", import.meta.url);
 
@@ -59,7 +60,15 @@ export function offlineAppPlugin(): Plugin {
       const page = bundle["index.html"];
       if (page?.type !== "asset") return this.error("No index.html to open offline.");
 
-      const code = await NodeFSP.readFile(WORKER_SOURCE, "utf8");
+      const {
+        output: [workerChunk],
+      } = await build({
+        input: NodeURL.fileURLToPath(WORKER_SOURCE),
+        output: { format: "iife" },
+        write: false,
+      });
+      for (const source of workerChunk.moduleIds) this.addWatchFile(source);
+      const { code } = workerChunk;
       const saved = Array.from(files, (file) => `/${file}`).toSorted();
       const id = NodeCrypto.createHash("sha256")
         .update(JSON.stringify([saved, page.source.toString(), code]))

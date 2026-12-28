@@ -1,3 +1,5 @@
+import type { CoordinatorThreadRecord } from "@t3tools/contracts";
+
 import { threadKey } from "../entities.ts";
 import type { EnvironmentThreadShell } from "../models.ts";
 import { adjacentGroupMembers } from "../threadGroups.ts";
@@ -10,6 +12,9 @@ import {
   toSortableTimestamp,
 } from "../threadSort.ts";
 import type { ThreadAsk } from "./attention.ts";
+import { resolveDriverFact } from "./liveFacts.ts";
+
+export { driverName } from "./driverName.ts";
 
 /** One workspace's threads, as `partitionThreadList` split them. */
 export interface ArrangeWorkspaceInput extends Pick<
@@ -24,6 +29,8 @@ export interface ArrangeWorkspaceInput extends Pick<
   /** The workspace coordinator's own thread; null when it has none or it is in another workspace. */
   readonly coordinator: EnvironmentThreadShell | null;
   readonly askOf: (thread: EnvironmentThreadShell) => ThreadAsk | null;
+  readonly recordOf?: (thread: EnvironmentThreadShell) => CoordinatorThreadRecord | null;
+  readonly chiefOn?: boolean;
   readonly projectKeyOf: (thread: EnvironmentThreadShell) => string;
   readonly now: string;
 }
@@ -41,13 +48,13 @@ export interface WorkspaceArrangement {
   } | null;
   /** Oldest ask first; asks of unknown age last. */
   readonly waiting: ReadonlyArray<WaitingThread>;
-  /** Threads the coordinator runs that need nothing from the person, most recently active first. */
   readonly drivers: ReadonlyArray<EnvironmentThreadShell>;
+  readonly driverAsks: ReadonlyMap<EnvironmentThreadShell, ThreadAsk>;
   readonly quiet: ReadonlyArray<EnvironmentThreadShell>;
   readonly inProgress: ReadonlyArray<EnvironmentThreadShell>;
   readonly snoozed: ReadonlyArray<EnvironmentThreadShell>;
   readonly settled: ReadonlyArray<EnvironmentThreadShell>;
-  /** The waiting rows, plus one when the coordinator itself asks. */
+  /** The waiting rows, plus the coordinator's ask when there is no Chief. */
   readonly waitingCount: number;
 }
 
@@ -57,8 +64,8 @@ type Place = "snoozed" | "settled" | "waiting" | "drivers" | "inProgress" | "pin
 const PLACE_RANK: Record<Place, number> = {
   snoozed: 0,
   settled: 1,
-  waiting: 2,
-  drivers: 3,
+  drivers: 2,
+  waiting: 3,
   inProgress: 4,
   pinned: 5,
   quiet: 6,
@@ -83,20 +90,23 @@ export function arrangeWorkspace(input: ArrangeWorkspaceInput): WorkspaceArrange
   };
   const putAwake = (thread: EnvironmentThreadShell, place: Place, ask: ThreadAsk | null) => {
     if (thread.settledOverride === "settled") put(thread, "settled");
+    else if (place === "drivers") put(thread, place, ask);
     else if (ask !== null) put(thread, "waiting", ask);
     else put(thread, place);
   };
 
   for (const thread of input.snoozedThreads) {
     const ask = askOf(thread);
-    if (isNewerThanSnooze(ask, thread)) putAwake(thread, "quiet", ask);
-    else put(thread, "snoozed");
+    if (isNewerThanSnooze(ask, thread)) {
+      putAwake(thread, isRunBy(coordinator, thread) ? "drivers" : "quiet", ask);
+    } else put(thread, "snoozed");
   }
   for (const thread of input.settledThreads) put(thread, "settled");
   const putListed = (threads: ReadonlyArray<EnvironmentThreadShell>, place: Place) => {
     for (const thread of threads) {
       const ask = askOf(thread);
-      put(thread, ask === null ? place : "waiting", ask);
+      if (isRunBy(coordinator, thread)) putAwake(thread, "drivers", ask);
+      else put(thread, ask === null ? place : "waiting", ask);
     }
   };
   putListed(input.pinnedThreads, "pinned");
@@ -115,21 +125,54 @@ export function arrangeWorkspace(input: ArrangeWorkspaceInput): WorkspaceArrange
   const inPlace = (place: Place) =>
     all.flatMap((entry) => (entry.place === place ? [entry.thread] : []));
   const waiting = all
-    .flatMap(({ thread, ask }) => (ask === null ? [] : [{ thread, ask }]))
+    .flatMap(({ thread, place, ask }) =>
+      place === "waiting" && ask !== null ? [{ thread, ask }] : [],
+    )
     .sort(byOldestAsk);
+  const sortedDrivers = all
+    .filter(({ place }) => place === "drivers")
+    .map(({ thread, ask }) => {
+      const record = input.recordOf?.(thread) ?? null;
+      const rank = isDriverTroubled(thread, ask, record)
+        ? 0
+        : ask !== null || record?.waitingOn.value?.kind === "person"
+          ? 1
+          : 2;
+      return { thread, ask, rank, latest: timeOf(resolveThreadActivityTimestamp(thread)) };
+    })
+    .sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        compareTimes(right.latest, left.latest) ||
+        compareKeys(left.thread, right.thread),
+    );
   const coordinatorAsk = coordinator === null ? null : askOf(coordinator);
   return {
     coordinator: coordinator === null ? null : { thread: coordinator, ask: coordinatorAsk },
     waiting,
-    drivers: sortNewestFirst(inPlace("drivers"), (thread) =>
-      timeOf(resolveThreadActivityTimestamp(thread)),
+    drivers: sortedDrivers.map(({ thread }) => thread),
+    driverAsks: new Map(
+      sortedDrivers.flatMap(({ thread, ask }) => (ask === null ? [] : [[thread, ask]])),
     ),
     quiet: [...inPlace("pinned"), ...quietThreadOrder(inPlace("quiet"), input.projectKeyOf)],
     inProgress: sortWorkingThreadsBySend(inPlace("inProgress")),
     snoozed: adjacentGroupMembers(inPlace("snoozed").sort(byWakeTime), true),
     settled: sortSettledThreads(inPlace("settled")),
-    waitingCount: waiting.length + (coordinatorAsk === null ? 0 : 1),
+    waitingCount: waiting.length + (input.chiefOn || coordinatorAsk === null ? 0 : 1),
   };
+}
+
+export function isDriverTroubled(
+  thread: EnvironmentThreadShell,
+  ask: ThreadAsk | null,
+  record: CoordinatorThreadRecord | null,
+): boolean {
+  return (
+    ask?.kind === "failed" ||
+    thread.source.status === "failed" ||
+    record?.health === "failed" ||
+    resolveDriverFact({ record, initiative: null, idleSinceMs: null })?.kind === "blocker"
+  );
 }
 
 /**

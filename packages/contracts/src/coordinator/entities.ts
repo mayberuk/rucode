@@ -250,6 +250,16 @@ export const CoordinatorPullRequest = Schema.Struct({
 });
 export type CoordinatorPullRequest = typeof CoordinatorPullRequest.Type;
 
+const BudgetAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+export const CoordinatorThreadBudget = Schema.Struct({
+  highMinutes: Schema.NullOr(BudgetAmount),
+  highUsd: Schema.NullOr(BudgetAmount),
+  activeMinutes: BudgetAmount,
+  spentUsd: BudgetAmount,
+  finishedShare: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+});
+export type CoordinatorThreadBudget = typeof CoordinatorThreadBudget.Type;
+
 export const CoordinatorThreadRecord = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -276,6 +286,7 @@ export const CoordinatorThreadRecord = Schema.Struct({
   waitingOn: Fact(Schema.NullOr(WaitingOn)),
   nextExpected: Fact(Schema.NullOr(NextExpectedEvent)),
   spend: Fact(Spend),
+  budget: Schema.optionalKey(CoordinatorThreadBudget),
   run: Fact(Schema.NullOr(DispatchRunView)),
   progress: Fact(Schema.Array(ProgressMark)),
   pullRequests: Fact(Schema.Array(CoordinatorPullRequest)),
@@ -522,6 +533,7 @@ const callFields = {
   helperThreadId: Schema.NullOr(ThreadId),
   repeats: Schema.optionalKey(PositiveInt),
   answeredIn: Schema.optionalKey(Schema.Literals(["desk", "chat"])),
+  waitsForChief: Schema.optionalKey(Schema.Boolean),
   note: Schema.optionalKey(Text(280)),
 };
 
@@ -825,6 +837,8 @@ export const CoordinatorProfile = Schema.Struct({
   model: Schema.String,
   dailyBudgetUsd: Schema.Finite.check(Schema.isGreaterThan(0)),
   createdAt: IsoDateTime,
+  switchedOffAt: Schema.optionalKey(Schema.NullOr(IsoDateTime.check(Schema.isMaxLength(64)))),
+  limitStops: Schema.optionalKey(Schema.Boolean),
 });
 export type CoordinatorProfile = typeof CoordinatorProfile.Type;
 
@@ -888,6 +902,8 @@ export const CoordinatorSnapshot = Schema.Struct({
   generatedAt: IsoDateTime,
   coordinatorThreadId: Schema.NullOr(ThreadId),
   profile: Schema.optionalKey(Schema.NullOr(CoordinatorProfile)),
+  runState: Schema.optionalKey(Schema.Literals(["on", "limit", "stopping", "off"])),
+  spentTodayUsd: Schema.optionalKey(BudgetAmount),
   session: Schema.optionalKey(Schema.NullOr(CoordinatorSession)),
   remoteThreads: Schema.optionalKey(Schema.Array(RemoteThread)),
   peers: Schema.optionalKey(Schema.Array(CoordinatorPeer)),

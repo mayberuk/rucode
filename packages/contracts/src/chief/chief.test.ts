@@ -1,0 +1,224 @@
+import * as RpcSchema from "effect/rpc/RpcSchema";
+import * as Schema from "effect/Schema";
+import { expect, it } from "vite-plus/test";
+
+import {
+  CHIEF_RPC_SCOPES,
+  CHIEF_WS_METHODS,
+  ChiefCard,
+  ChiefReadyToTryParameters,
+  ChiefRpcs,
+  ChiefSnapshot,
+  PLAN_RPC_SCOPES,
+  PLAN_WS_METHODS,
+  PlanRpcs,
+} from "../index.ts";
+
+const at = "2026-12-27T16:00:00.000Z";
+const keep = { key: "keep", label: "Keep the limit", means: ["The limit stays at $40."] };
+const raise = { key: "raise", label: "Raise the limit", means: ["The limit rises to $50."] };
+const otherwise = { optionKey: "keep", at };
+const always = { offer: "Always keep the limit", remember: "Keep the $40 limit." };
+
+const question = {
+  id: "card-1",
+  kind: "question",
+  workspaceId: "work",
+  from: "Billing",
+  short: "Raise the daily limit?",
+  text: "The next part will cost $10 more.",
+  why: "It cannot start under the current limit.",
+  options: [keep, raise],
+  otherwise,
+  askAgainAt: null,
+  irreversible: false,
+  refs: [{ environmentId: "devbox", kind: "thread", id: "thread-1" }],
+  askedAt: at,
+  status: "open",
+  laterUntil: null,
+  answer: null,
+  always,
+  draft: null,
+};
+
+const decodeCard = Schema.decodeUnknownSync(Schema.toCodecJson(ChiefCard));
+
+it("assigns every Chief, coordinator switch and plan RPC its wire name and scope", () => {
+  const read = ["chief.subscribe", "chief.pushKey", "plans.subscribe"];
+  const operate = [
+    "chief.create",
+    "chief.update",
+    "chief.answer",
+    "chief.changeAnswer",
+    "chief.later",
+    "chief.bringBack",
+    "chief.acceptAlways",
+    "chief.sendDraft",
+    "chief.answerReady",
+    "chief.undo",
+    "chief.remember",
+    "chief.forget",
+    "chief.pushSubscribe",
+    "chief.pushUnsubscribe",
+    "coordinator.switch",
+    "plans.start",
+    "plans.stop",
+  ];
+  const methods = [...read, ...operate].sort();
+  const rpcs = [...ChiefRpcs, ...PlanRpcs];
+  expect(Object.values({ ...CHIEF_WS_METHODS, ...PLAN_WS_METHODS }).sort()).toStrictEqual(methods);
+  expect(rpcs.map((rpc) => rpc._tag).sort()).toStrictEqual(methods);
+  expect({ ...CHIEF_RPC_SCOPES, ...PLAN_RPC_SCOPES }).toStrictEqual(
+    Object.fromEntries([
+      ...read.map((method) => [method, "orchestration:read"]),
+      ...operate.map((method) => [method, "orchestration:operate"]),
+    ]),
+  );
+  expect(
+    rpcs.filter((rpc) => RpcSchema.isStreamSchema(rpc.successSchema)).map((rpc) => rpc._tag),
+  ).toStrictEqual(["chief.subscribe", "plans.subscribe"]);
+});
+
+it("requires a picture and trial instructions when Chief marks work ready", () => {
+  const decode = Schema.decodeUnknownSync(ChiefReadyToTryParameters);
+  const report = {
+    threadId: "thread-1",
+    what: "Billing",
+    how: "Open Billing and add a card.",
+    picture: "/api/assets/billing.png",
+  };
+  expect(decode(report)).toStrictEqual(report);
+  expect(() => decode({ ...report, picture: undefined })).toThrow(/picture/);
+  expect(() => decode({ ...report, picture: " " })).toThrow(/picture/);
+  expect(() => decode({ ...report, how: " " })).toThrow(/how/);
+});
+
+it.each([
+  ["question", {}],
+  [
+    "confirm at four options",
+    {
+      kind: "confirm",
+      options: [keep, raise, { ...keep, key: "hold" }, { ...keep, key: "review" }],
+      short: "s".repeat(60),
+    },
+  ],
+  [
+    "only a date to ask again",
+    {
+      otherwise: null,
+      askAgainAt: at,
+      options: [keep, { ...raise, label: "l".repeat(40) }],
+    },
+  ],
+  [
+    "irreversible confirmation",
+    {
+      kind: "confirm",
+      irreversible: true,
+      otherwise: null,
+      askAgainAt: at,
+      always: null,
+    },
+  ],
+  [
+    "message without question fields filled in",
+    {
+      kind: "message",
+      why: "",
+      options: [],
+      otherwise: null,
+      always: null,
+    },
+  ],
+])("keeps a valid card with %s", (_name, fields) => {
+  const card = { ...question, ...fields };
+  expect(decodeCard(card)).toStrictEqual(card);
+});
+
+const incompleteCards = [
+  { missing: "a blank reason", fields: { why: " " }, issue: /why/ },
+  { missing: "an absent reason", fields: { why: undefined }, issue: /why/ },
+  { missing: "a second option", fields: { options: [keep] }, issue: /options/ },
+  {
+    missing: "both follow-ups",
+    fields: { otherwise: null, askAgainAt: null },
+    issue: /otherwise.*askAgainAt/,
+  },
+  {
+    missing: "a nonempty ask-again date",
+    fields: { otherwise: null, askAgainAt: "" },
+    issue: /askAgainAt/,
+  },
+];
+
+it.each(
+  ["question", "confirm"].flatMap((kind) => incompleteCards.map((card) => ({ kind, ...card }))),
+)("names the missing field on a $kind card with $missing", ({ kind, fields, issue }) => {
+  expect(() => decodeCard({ ...question, kind, ...fields })).toThrow(issue);
+});
+
+it.each([
+  ["automatic answer", { always: null }, /otherwise/],
+  ["standing offer", { otherwise: null }, /always/],
+] as const)("refuses an irreversible card with a %s", (_name, fields, issue) => {
+  expect(() => decodeCard({ ...question, irreversible: true, askAgainAt: at, ...fields })).toThrow(
+    issue,
+  );
+});
+
+it.each([
+  [{ options: [keep, raise, keep, raise, keep] }, /options/],
+  [{ kind: "message", options: [keep] }, /options/],
+  [{ options: [keep, { ...raise, label: "l".repeat(41) }] }, /label/],
+  [{ short: "s".repeat(61) }, /short/],
+] as const)("refuses a card outside its wire bounds %j", (fields, issue) => {
+  expect(() => decodeCard({ ...question, ...fields })).toThrow(issue);
+});
+
+it("round-trips the Chief snapshot through its JSON codec", () => {
+  const snapshot = {
+    chiefThreadId: "chief-1",
+    profile: { on: true, createdAt: at, maySettings: false, notify: "questions" },
+    cards: [question],
+    comingUp: [
+      {
+        id: "next-1",
+        at,
+        title: "Check again",
+        kind: "question",
+        cardId: "card-1",
+        workspaceId: null,
+      },
+    ],
+    done: [
+      {
+        id: "done-1",
+        at,
+        title: "Changed model",
+        why: "Tests",
+        from: "Opus",
+        to: "Sonnet",
+        environmentId: "devbox",
+        undo: "available",
+      },
+    ],
+    finished: [
+      { id: "finish-1", at, title: "Billing", environmentId: "devbox", threadId: "thread-1" },
+    ],
+    handedOn: [
+      { messageId: "message-1", at, threads: [{ environmentId: "devbox", threadId: "thread-1" }] },
+    ],
+    memories: [{ id: "memory-1", text: "m".repeat(500), at, workspaceId: "work", always: true }],
+  };
+  const codec = Schema.toCodecJson(ChiefSnapshot);
+  const decoded = Schema.decodeUnknownSync(codec)(snapshot);
+  expect(decoded).toStrictEqual(snapshot);
+  expect(Schema.encodeSync(codec)(decoded)).toStrictEqual(snapshot);
+  expect(() =>
+    Schema.decodeUnknownSync(codec)({
+      ...snapshot,
+      memories: [{ ...snapshot.memories[0], text: "m".repeat(501) }],
+    }),
+  ).toThrow(/text/);
+});

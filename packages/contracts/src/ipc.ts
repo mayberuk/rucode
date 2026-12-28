@@ -1184,6 +1184,21 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export interface DesktopNoticeInput {
+  id: string;
+  title: string;
+  subtitle?: string;
+  body: string;
+  actions: ReadonlyArray<{ key: string; label: string }>;
+  replyPlaceholder?: string;
+  imageDataUrl?: string;
+}
+
+export type DesktopNoticeEvent =
+  | { id: string; kind: "action"; key: string }
+  | { id: string; kind: "reply"; text: string }
+  | { id: string; kind: "open" };
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1202,6 +1217,9 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
+  showNotice?: (input: DesktopNoticeInput) => Promise<void>;
+  removeNotice?: (id: string) => Promise<void>;
+  onNoticeEvent?: (listener: (event: DesktopNoticeEvent) => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /** Fires after the operating system resumes from sleep. */

@@ -115,6 +115,7 @@ export const ReadyToTryItem = Schema.Struct({
   what: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),
   how: Schema.NullOr(Schema.String.check(Schema.isMaxLength(280))),
   link: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
+  picture: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048))),
   installedOn: Schema.Array(InstalledCopy).check(Schema.isMaxLength(8)),
   reportedAt: IsoDateTime,
   doneAt: Schema.NullOr(IsoDateTime),

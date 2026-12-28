@@ -4,8 +4,11 @@ import {
   buildRuntimeInstructions,
   byteLength,
   COORDINATOR_CONTEXT_MAX_BYTES,
+  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
   COORDINATOR_ROLE_INSTRUCTIONS,
   coordinatorContextText,
+  coordinatorOversightInstructions,
+  coordinatorRoleInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
 } from "./runtimeInstructions.ts";
@@ -221,6 +224,22 @@ describe("coordinatorContextText", () => {
 });
 
 describe("COORDINATOR_ROLE_INSTRUCTIONS", () => {
+  it("keeps the original asking rules and exports when there is no Chief", () => {
+    const role = coordinatorRoleInstructions({ hasChief: false });
+    const oversight = coordinatorOversightInstructions({ hasChief: false });
+    assert.equal(role, COORDINATOR_ROLE_INSTRUCTIONS);
+    assert.equal(oversight, COORDINATOR_OVERSIGHT_INSTRUCTIONS);
+    assert.include(
+      role.split("\n"),
+      "Before a merge, publish, restart, process stop, deletion, spend raise or driver start, call `coordinator_check_grant` with record true. Outside the grant, raise a call card instead of acting.",
+    );
+    assert.include(
+      oversight.split("\n"),
+      "When a part starts, raise one card with every step in it that only Biruk can do.",
+    );
+    assert.notInclude(role + oversight, "Chief");
+  });
+
   it("fits the cap, holds no angle bracket, and names the coordinator tools", () => {
     assert.isBelow(byteLength(COORDINATOR_ROLE_INSTRUCTIONS), COORDINATOR_CONTEXT_MAX_BYTES);
     assert.notMatch(COORDINATOR_ROLE_INSTRUCTIONS, /[<>]/);

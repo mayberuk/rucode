@@ -1,14 +1,14 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type {
-  WaitingThread,
-  WorkspaceArrangement,
+import {
+  isDriverTroubled,
+  type WaitingThread,
+  type WorkspaceArrangement,
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
 import {
   type LivePill,
   resolveDriverFact,
   resolveDriverSpend,
-  resolveFoldPill,
   resolveLivePill,
   type SettledGroup,
 } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
@@ -18,9 +18,8 @@ import {
   type EnvironmentId,
   type SidebarProfile,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
-import { type ReactNode, useId, useLayoutEffect, useState } from "react";
+
+import { type MouseEvent, type ReactNode, useId, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -34,8 +33,8 @@ import { textDirection } from "~/textDirection";
 import { serverNow } from "../../coordinator/coordinatorView.logic";
 import { useCoordinatorFeed } from "../../coordinator/useCoordinator";
 import type { SidebarSection } from "../../Sidebar.logic";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
-import { splitTitleStatus, watcherLabel } from "../rowLabels.logic";
+import { useSidebarMobile } from "../../ui/sidebar";
+import { watcherLabel } from "../rowLabels.logic";
 import { AskLine } from "./AskLine";
 import { CoordinatorTile } from "./CoordinatorTile";
 import { DockedShelves, type DockedShelvesProps } from "./DockedShelves";
@@ -62,7 +61,7 @@ interface WorkspaceListProps {
   readonly arrangement: WorkspaceArrangement;
   readonly workspace: Pick<
     WorkspaceArrangementState,
-    "recordOf" | "lostSince" | "loginLabel" | "dismissQuestion" | "driversOpen" | "toggleDrivers"
+    "recordOf" | "lostSince" | "dismissQuestion" | "chiefOn" | "driversOpen" | "toggleDrivers"
   >;
   readonly waiting: ReadonlyArray<WaitingThread>;
   /** Unsent drafts, then the quiet threads with their group or project headings. */
@@ -104,9 +103,8 @@ export function WorkspaceList({
   frame,
   dock,
 }: WorkspaceListProps) {
-  const gt = useGT();
-  const navigate = useNavigate();
   const openAsk = useOpenAsk();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   const driverListId = useId();
   const compact = useIsCompact(frame);
@@ -119,9 +117,9 @@ export function WorkspaceList({
     waiting.map(({ thread }) => thread),
     AuthOrchestrationOperateScope,
   );
-  const login = environmentId ?? profile.environmentIds[0];
-  const { driversOpen, lostSince, recordOf } = workspace;
-  const { coordinator, drivers } = arrangement;
+  const { chiefOn, driversOpen, lostSince, recordOf } = workspace;
+  const { coordinator, drivers, driverAsks } = arrangement;
+  const coordinatorAsk = chiefOn ? null : (coordinator?.ask ?? null);
 
   const nowIn = (id: EnvironmentId) => serverNow(id, nowMs);
   const pillOf = (thread: EnvironmentThreadShell): LivePill | null => {
@@ -137,7 +135,21 @@ export function WorkspaceList({
       now: nowIn(thread.environmentId),
     });
   };
+  const openRow = (event: MouseEvent<HTMLAnchorElement>, openQuestion?: () => void) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    if (openQuestion !== undefined) {
+      event.preventDefault();
+      openQuestion();
+    } else if (isMobile) {
+      setOpenMobile(false);
+    }
+  };
   const driverItems = drivers.map((thread) => {
+    const lastAsk = driverAsks.get(thread) ?? null;
+    const ask = feed.kind === "live" && !chiefOn ? lastAsk : null;
+    const openQuestion = ask === null ? undefined : openAsk(thread, ask);
     const input = {
       record: recordOf(thread),
       initiative: initiativeForThread(plugins[0]?.state ?? null, thread.id),
@@ -145,20 +157,15 @@ export function WorkspaceList({
     };
     return {
       thread,
-      pill: pillOf(thread),
+      pill: feed.kind === "live" ? pillOf(thread) : null,
+      ask,
+      onOpen: (event: MouseEvent<HTMLAnchorElement>) => openRow(event, openQuestion),
+      troubled: feed.kind === "live" && isDriverTroubled(thread, lastAsk, input.record),
       fact: resolveDriverFact(input),
       spend: resolveDriverSpend(input),
     };
   });
-  const coordinatorPill = coordinator === null ? null : pillOf(coordinator.thread);
-  const tilePill = driversOpen
-    ? coordinatorPill
-    : resolveFoldPill(
-        coordinatorPill,
-        driverItems.map(({ pill }) => pill),
-      );
-  const pillSource = drivers.find((thread) => keyOf(thread) === tilePill?.sourceThreadKey);
-  const pillTitle = splitTitleStatus((pillSource ?? coordinator?.thread)?.title ?? "").title;
+
   const tileNowMs = environmentId === null ? nowMs : nowIn(environmentId).getTime();
 
   const settledIn = (group: SettledGroup) =>
@@ -190,50 +197,45 @@ export function WorkspaceList({
     />
   );
 
-  // One flat list: a row keeps its element, and with it the focus and the row motion, only while it
-  // moves among siblings of the same array.
+  // Keep the chat rows siblings so moving between sections preserves row identity and focus.
   const rows = [
-    // `contents` keeps the tile's stuck position out of the offsets the row motion compares.
     <li key="workspace-coordinator" className="contents">
-      <Tooltip disabled={tilePill === null}>
-        <TooltipTrigger
-          delay={200}
-          render={<div className="sticky top-0 z-[2] mb-px bg-sidebar surface-grain" />}
-        >
-          <CoordinatorTile
-            login={login === undefined ? profile.name : workspace.loginLabel(login)}
-            environmentId={environmentId}
-            name={
-              feed.kind === "live" || feed.kind === "lost"
-                ? (feed.snapshot.profile?.name ?? null)
-                : null
-            }
-            feed={feed}
-            connection={connection}
-            arrangement={arrangement}
-            pill={tilePill}
-            nowMs={tileNowMs}
-            compact={compact}
-            expanded={driversOpen}
-            driverListId={driverListId}
-            onToggleDrivers={workspace.toggleDrivers}
-            onOpenAsk={
-              coordinator?.ask == null
-                ? undefined
-                : openAsk(coordinator.thread, coordinator.ask, true)
-            }
-            onOpenWorkspaceSettings={() =>
-              void navigate({ to: "/settings/general", hash: "workspaces" })
-            }
-          />
-        </TooltipTrigger>
-        <TooltipPopup side="right">
-          {tilePill?.kind === "gate"
-            ? gt`Gate running on ${{ title: pillTitle }}`
-            : gt`CI running on ${{ title: pillTitle }}`}
-        </TooltipPopup>
-      </Tooltip>
+      <div className="sticky top-0 z-[2] bg-sidebar surface-grain empty:hidden">
+        <CoordinatorTile
+          environmentId={environmentId}
+          name={
+            feed.kind === "live" || feed.kind === "lost"
+              ? (feed.snapshot.profile?.name ?? null)
+              : null
+          }
+          feed={feed}
+          connection={connection}
+          ask={coordinatorAsk}
+          driverCount={drivers.length}
+          nowMs={tileNowMs}
+          expanded={driversOpen}
+          driverListId={driverListId}
+          onToggleDrivers={workspace.toggleDrivers}
+          onOpen={openRow}
+          onOpenAsk={
+            coordinator === null || coordinatorAsk === null
+              ? undefined
+              : openAsk(coordinator.thread, coordinatorAsk, true)
+          }
+        />
+      </div>
     </li>,
+    drivers.length === 0 ? null : (
+      <li key="workspace-drivers" className="list-none">
+        <DriverFoldList
+          id={driverListId}
+          open={driversOpen}
+          drivers={driverItems}
+          nowMs={tileNowMs}
+          compact={compact}
+        />
+      </li>
+    ),
     ...waiting.map(({ thread, ask }) => {
       const pill = pillOf(thread);
       const rowNowMs = nowIn(thread.environmentId).getTime();
@@ -260,19 +262,7 @@ export function WorkspaceList({
           ),
       });
     }),
-    coordinator === null || environmentId === null || drivers.length === 0 ? null : (
-      <li key="workspace-drivers" className="list-none">
-        <DriverFoldList
-          id={driverListId}
-          open={driversOpen}
-          drivers={driverItems}
-          environmentId={environmentId}
-          coordinatorThreadId={coordinator.thread.id}
-          nowMs={tileNowMs}
-          compact={compact}
-        />
-      </li>
-    ),
+
     ...quietRows,
     shelvesInline ? (
       <li key="workspace-shelves" className="mt-auto list-none">
