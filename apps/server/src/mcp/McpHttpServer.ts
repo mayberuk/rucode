@@ -25,6 +25,7 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
+  EnvironmentId,
   managedCapabilityDenial,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -41,7 +42,9 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { ChiefService } from "../chief/services.ts";
+import { captureHandoff } from "../chief/ChiefTurn.ts";
+import { chatHandoffTools } from "../chief/lookups.ts";
+import { ChiefService, ChiefTurn } from "../chief/services.ts";
 import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
 import * as ToolCallGate from "../orchestration-v2/ToolCallGate.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -1589,16 +1592,75 @@ const makeToolCheck = Effect.gen(function* () {
   );
 });
 
+const isEnvironmentId = Schema.is(EnvironmentId);
+
+const makeChiefHandoff = Effect.gen(function* () {
+  const turn = Option.getOrUndefined(yield* Effect.serviceOption(ChiefTurn));
+  const threads = Option.getOrUndefined(
+    yield* Effect.serviceOption(ThreadManagementService.ThreadManagementService),
+  );
+  if (turn === undefined || threads === undefined) return undefined;
+  const gate = yield* ToolCallGate.ToolCallGate;
+  return Effect.fnUntraced(
+    function* (payload: unknown) {
+      const scope = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      );
+      if (
+        scope?.thread === undefined ||
+        scope.thread.subagent === true ||
+        scope.client !== undefined
+      )
+        return undefined;
+      const { threadId } = scope.thread;
+      const record = yield* captureHandoff(gate, threads, turn, threadId);
+      if (record === undefined) return undefined;
+      const requested = Predicate.isObject(payload) ? payload.environmentId : undefined;
+      const environmentId = isEnvironmentId(requested) ? requested : scope.environmentId;
+
+      return (result: unknown) =>
+        Effect.gen(function* () {
+          if (!isCallToolResult(result) || toolOutcome(result).outcome !== "ok") return;
+          const targets = resultThreadIds(result.structuredContent)
+            .filter((target) => target !== threadId || environmentId !== scope.environmentId)
+            .map((target) => ({ environmentId, threadId: ThreadId.make(target) }));
+          yield* record(targets);
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Chief could not record a chat handoff.", { cause }),
+          ),
+        );
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("Chief could not find the handoff's message.", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+});
+
 /** Each tool call gets a span named for its tool; arguments stay out, as they carry prompts and IDs. */
 const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, R>(
   registration: Effect.Effect<A, E, R>,
 ) {
   const server = yield* McpServer.McpServer;
   const checkTool = yield* makeToolCheck;
+  const chiefHandoff = yield* makeChiefHandoff;
   const tracingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const name = options.tool.name;
+      const handle =
+        chiefHandoff !== undefined && chatHandoffTools.has(name)
+          ? (payload: unknown) =>
+              chiefHandoff(payload).pipe(
+                Effect.flatMap((record) =>
+                  record === undefined
+                    ? options.handle(payload)
+                    : options.handle(payload).pipe(Effect.tap(record)),
+                ),
+              )
+          : options.handle;
       return server.addTool({
         ...options,
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
@@ -1614,11 +1676,11 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
             },
             () =>
               checkTool === undefined
-                ? options.handle(payload)
+                ? handle(payload)
                 : checkTool(name, payload).pipe(
                     Effect.flatMap((reason) =>
                       reason === undefined
-                        ? options.handle(payload)
+                        ? handle(payload)
                         : Effect.succeed(
                             new McpSchema.CallToolResult({
                               isError: true,
