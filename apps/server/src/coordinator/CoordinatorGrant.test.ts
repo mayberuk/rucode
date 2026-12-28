@@ -1085,6 +1085,32 @@ describe("CoordinatorGrant creation ledger", () => {
     needsCallCard: true,
   } as const;
 
+  it.effect("never owns a temporary folder that shares files with a person's thread", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const scratch = yield* fileSystem.makeTempDirectoryScoped({ prefix: "coordinator-used-" });
+      const checkout = NodePath.join(scratch, "checkout");
+      const inside = NodePath.join(checkout, "src");
+      const beside = NodePath.join(scratch, "checkout-notes");
+      const shared = [scratch, checkout, inside];
+      for (const path of [...shared, beside])
+        yield* grant.recordCreation(asCoordinator, { kind: "folder", path });
+
+      yield* addThread(ThreadId.make("thread:in-temp"), checkout, null);
+
+      for (const path of shared) {
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "folder", path }), path);
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asCoordinator, { kind: "folder", path })),
+          "grant_refused",
+          path,
+        );
+      }
+      assert.isTrue(yield* grant.isOwnCreation({ kind: "folder", path: beside }));
+    }).pipe(Effect.provide(testLayer), Effect.scoped),
+  );
+
   it.effect("refuses to record the branch of a thread the coordinator did not launch", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
