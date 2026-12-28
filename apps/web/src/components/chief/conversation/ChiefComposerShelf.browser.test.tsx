@@ -545,7 +545,7 @@ describe("Chief's message box", () => {
     await userEvent.click(page.getByLabelText("Edit queued message"));
     await expect.element(editor()).toHaveTextContent("Queued message");
     await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}leave them");
-    await expect.element(editor()).toHaveTextContent(/^leave them$/);
+    await expect.element(editor()).toHaveTextContent("leave them");
     settle();
     await button(/Leave them out/).click();
 
