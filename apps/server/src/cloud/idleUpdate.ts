@@ -132,29 +132,34 @@ export const make = Effect.fn("cloud.idle_update.make")(function* (options: {
     Effect.uninterruptible,
   );
 
-  const request = Effect.fn("IdleUpdate.request")(function* (targetVersion: string) {
-    if (restartHold === undefined) {
-      return yield* new ServerSelfUpdateError({
-        reason: "This server cannot refuse new launches, so it cannot update when idle.",
+  const request = Effect.fn("IdleUpdate.request")(
+    function* (targetVersion: string) {
+      if (restartHold === undefined) {
+        return yield* new ServerSelfUpdateError({
+          reason: "This server cannot refuse new launches, so it cannot update when idle.",
+        });
+      }
+      const current = yield* SubscriptionRef.get(state);
+      if (current?.state === "waiting" && current.targetVersion === targetVersion) return;
+      if (!(yield* stop)) return;
+      yield* SubscriptionRef.set(state, {
+        state: "waiting",
+        fromVersion: options.fromVersion,
+        targetVersion,
+        waitingFor: [],
       });
-    }
-    const current = yield* SubscriptionRef.get(state);
-    if (current?.state === "waiting" && current.targetVersion === targetVersion) return;
-    if (!(yield* stop)) return;
-    yield* SubscriptionRef.set(state, {
-      state: "waiting",
-      fromVersion: options.fromVersion,
-      targetVersion,
-      waitingFor: [],
-    });
-    yield* Effect.logInfo("An update is waiting for running work to end", {
-      targetVersion,
-    });
-    yield* FiberHandle.run(
-      waiter,
-      waitThenUpdate(targetVersion, restartHold).pipe(Effect.catchCause(recordFailure)),
-    );
-  }, lock.withPermit);
+      yield* Effect.logInfo("An update is waiting for running work to end", {
+        targetVersion,
+      });
+      yield* FiberHandle.run(
+        waiter,
+        waitThenUpdate(targetVersion, restartHold).pipe(Effect.catchCause(recordFailure)),
+      );
+    },
+    // An interrupted request must not leave a wait on show with nothing behind it.
+    Effect.uninterruptible,
+    lock.withPermit,
+  );
 
   return {
     request,
