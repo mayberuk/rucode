@@ -476,7 +476,7 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
   }
   const now = yield* DateTime.now;
 
-  const accountsRead = yield* read({ _tag: "accounts" });
+  const accountsRead = yield* read({ _tag: "accounts", refreshStale: true });
   const readings = mergeAccountReadings(accountsRead.answers);
   const burning = input.burning ? yield* burningOn(pools, fleet, readings, now) : null;
   const spend = input.spend ? yield* spendFor(input.spend, now) : null;

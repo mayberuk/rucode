@@ -24,6 +24,7 @@ import { TestClock } from "effect/testing";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import { descriptorOf } from "../../peer/PeerLinks.testkit.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as OtlpUsageReceiver from "./OtlpUsageReceiver.ts";
 import * as UsageFederation from "./UsageFederation.ts";
 import * as UsageInsights from "./UsageInsights.ts";
@@ -186,12 +187,14 @@ const makeFederation = Effect.fn("test.makeFederation")(function* (options: {
   readonly ingest?: UsageLedgerIngest.UsageLedgerIngestStatus;
   readonly ingestNow?: Effect.Effect<void>;
   readonly receiver?: UsageLedgerStatus["otelReceiver"];
+  readonly refreshLimits?: Effect.Effect<void>;
   readonly read?: (
     request: UsageReadRequest,
   ) => Effect.Effect<UsageMachineAnswer, UsageLedgerStore.UsageLedgerStoreError>;
 }) {
   const calls = {
     ingestNow: 0,
+    limitRefreshes: 0,
     reads: [] as Array<UsageReadRequest>,
     listed: 0,
     resolved: [] as Array<EnvironmentId>,
@@ -276,6 +279,12 @@ const makeFederation = Effect.fn("test.makeFederation")(function* (options: {
           recordExpiry: () => Effect.void,
         }),
         Layer.succeed(HttpClient.HttpClient, httpClient),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          refreshUsageLimits: () =>
+            Effect.sync(() => {
+              calls.limitRefreshes += 1;
+            }).pipe(Effect.andThen(options.refreshLimits ?? Effect.void)),
+        }),
         Layer.mock(ServerEnvironment.ServerEnvironment)({
           getDescriptor: Effect.succeed(here),
         }),
@@ -361,6 +370,102 @@ it.effect.each([
     });
     yield* federation.read({ request, reach: "machine" });
     assert.equal(calls.ingestNow, passes);
+  }),
+);
+
+/** One account whose weekly window was observed at `observedAt`. */
+const accountObserved = (observedAt: DateTime.Utc, stale: boolean): UsageMachineAnswer => ({
+  ...answerOf(here.environmentId, accountsRequest, insightsStatus),
+  body: {
+    _tag: "accounts",
+    result: [
+      {
+        accountKey: AccountKey.make("claudeAgent:main:none"),
+        providerInstanceIds: [],
+        windows: [
+          {
+            windowId: "seven_day",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent: 40,
+            resetsAt: null,
+            windowDurationMins: null,
+            observedAt,
+            stale,
+            pointsPerHour: null,
+            pace: null,
+            runsOutAt: null,
+            unusedAtResetPercent: null,
+          },
+        ],
+        limitedUntil: null,
+        activeSessions: 1,
+        lastReadingAt: observedAt,
+      },
+    ],
+  },
+});
+const threeHoursAgo = secondsBeforeNow(3 * 3600);
+const observedIn = (read: { readonly answers: ReadonlyArray<UsageMachineAnswer> }) =>
+  read.answers.flatMap(({ body }) =>
+    body._tag === "accounts" ? body.result.map((account) => account.lastReadingAt) : [],
+  );
+
+it.effect.each([
+  { name: "an agent reads old limits", refreshStale: true, stale: true, refreshes: 1 },
+  { name: "an agent reads recent limits", refreshStale: true, stale: false, refreshes: 0 },
+  { name: "a client reads old limits", refreshStale: undefined, stale: true, refreshes: 0 },
+])("re-reads limits $refreshes times when $name", ({ refreshStale, stale, refreshes }) =>
+  Effect.gen(function* () {
+    yield* atNow;
+    let current = accountObserved(threeHoursAgo, stale);
+    const { federation, calls } = yield* makeFederation({
+      read: () => Effect.sync(() => current),
+      refreshLimits: Effect.sync(() => {
+        current = accountObserved(at(NOW), false);
+      }),
+    });
+    const read = yield* federation.read({
+      request: { _tag: "accounts", ...(refreshStale === undefined ? {} : { refreshStale }) },
+      reach: "machine",
+    });
+    assert.equal(calls.limitRefreshes, refreshes);
+    assert.deepEqual(observedIn(read), [refreshes === 1 ? at(NOW) : threeHoursAgo]);
+  }),
+);
+
+it.effect("tries limits that stay old again only after five minutes", () =>
+  Effect.gen(function* () {
+    yield* atNow;
+    const { federation, calls } = yield* makeFederation({
+      read: () => Effect.succeed(accountObserved(threeHoursAgo, true)),
+    });
+    const read = federation.read({
+      request: { _tag: "accounts", refreshStale: true },
+      reach: "machine",
+    });
+    yield* read;
+    yield* TestClock.adjust(Duration.minutes(5));
+    yield* read;
+    assert.equal(calls.limitRefreshes, 1);
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* read;
+    assert.equal(calls.limitRefreshes, 2);
+  }),
+);
+
+it.effect("answers with old limits when a re-read is slow", () =>
+  Effect.gen(function* () {
+    yield* atNow;
+    const { federation } = yield* makeFederation({
+      read: () => Effect.succeed(accountObserved(threeHoursAgo, true)),
+      refreshLimits: Effect.never,
+    });
+    const reading = yield* federation
+      .read({ request: { _tag: "accounts", refreshStale: true }, reach: "machine" })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(Duration.seconds(3));
+    assert.deepEqual(observedIn(yield* Fiber.join(reading)), [threeHoursAgo]);
   }),
 );
 
