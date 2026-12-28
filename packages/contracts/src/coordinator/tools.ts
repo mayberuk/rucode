@@ -15,8 +15,10 @@ import {
   CoordinatorCall,
   CoordinatorCallId,
   CoordinatorProfile,
+  CoordinatorRuleState,
   CoordinatorSnapshot,
   CoordinatorStage,
+  CoordinatorThreadRecord,
   CoordinatorWatch,
   CreationId,
   CreationTarget,
@@ -65,13 +67,13 @@ export const ReadyToTryReport = Schema.Struct({
 });
 export type ReadyToTryReport = typeof ReadyToTryReport.Type;
 
-export const ReportStatusParameters = Schema.Struct({
-  stage: Schema.optionalKey(CoordinatorStage),
 /** Not null: some clients fill every optional field. */
 const ReadyToTryWithdrawal = Schema.Struct({
   withdrawn: TrimmedNonEmptyString.check(Schema.isMaxLength(280)),
 });
 
+export const ReportStatusParameters = Schema.Struct({
+  stage: Schema.optionalKey(CoordinatorStage),
   step: Schema.optionalKey(Text(120)),
   update: Text(200),
   needs: StatusNeeds,
@@ -100,7 +102,74 @@ export const PeerReportResult = Schema.Struct({ woke: Schema.Boolean });
 export type PeerReportResult = typeof PeerReportResult.Type;
 
 export const OverviewParameters = NoResult;
-export const OverviewResult = Schema.Struct({ snapshot: CoordinatorSnapshot });
+/** A to-review card nobody is asking about, cut to what identifies it. */
+const OverviewCall = Schema.Struct({
+  id: CoordinatorCallId,
+  threadId: CoordinatorCall.fields.threadId,
+  question: CoordinatorCall.fields.question,
+  status: CoordinatorCall.fields.status,
+  chosen: CoordinatorCall.fields.chosen,
+});
+
+export const UnstartedPart = Schema.Struct({
+  initiative: Schema.String,
+  part: Schema.String,
+  /** When it could first start, or was last touched. */
+  since: IsoDateTime,
+  driverThreadId: ThreadId,
+});
+export type UnstartedPart = typeof UnstartedPart.Type;
+
+const { calls } = CoordinatorSnapshot.fields;
+const {
+  provider,
+  helpers,
+  status,
+  stage,
+  waitingOn,
+  nextExpected,
+  spend,
+  run,
+  progress,
+  pullRequests,
+  ...recordFields
+} = CoordinatorThreadRecord.fields;
+/** A fact with nothing in it is left out. */
+const OverviewThread = Schema.Struct({
+  ...recordFields,
+  provider: Schema.optionalKey(provider),
+  helpers: Schema.optionalKey(helpers),
+  status: Schema.optionalKey(status),
+  stage: Schema.optionalKey(stage),
+  waitingOn: Schema.optionalKey(waitingOn),
+  nextExpected: Schema.optionalKey(nextExpected),
+  spend: Schema.optionalKey(spend),
+  run: Schema.optionalKey(run),
+  progress: Schema.optionalKey(progress),
+  pullRequests: Schema.optionalKey(pullRequests),
+});
+export type OverviewThread = typeof OverviewThread.Type;
+const { firesToday: _fires, ...ruleFields } = CoordinatorRuleState.fields;
+
+/** The snapshot cut to fit a tool result. */
+export const OverviewResult = Schema.Struct({
+  snapshot: Schema.Struct({
+    ...CoordinatorSnapshot.fields,
+    threads: Schema.Array(OverviewThread).check(Schema.isMaxLength(100)),
+    calls: Schema.Struct({
+      ...calls.fields,
+      open: Schema.Array(Schema.Union([CoordinatorCall, OverviewCall])).check(
+        Schema.isMaxLength(50),
+      ),
+    }),
+    rules: Schema.Array(Schema.Struct({ ...ruleFields, firesToday: NonNegativeInt })),
+  }),
+  leftOut: Schema.Struct({
+    settledThreads: NonNegativeInt,
+    reviewCardDetails: NonNegativeInt,
+  }),
+  notStarted: Schema.Array(UnstartedPart),
+});
 export type OverviewResult = typeof OverviewResult.Type;
 
 const HANDOVER_CONTEXT_MAX_BYTES = 8000;
@@ -172,6 +241,7 @@ export const CompleteCallParameters = Schema.Union([
     done: Schema.Literals(["reversed", "applied", "answered-in-chat", "withdrawn"]),
     optionId: Schema.optionalKey(CallOption.fields.key),
     note: CoordinatorCall.fields.note,
+    replacedBy: Schema.optionalKey(CoordinatorCallId),
   }).check(
     Schema.makeFilter(
       (input) =>
@@ -247,7 +317,6 @@ export const GatherEvidenceParameters = Schema.Struct({
   workTools: Schema.Boolean,
   projectId: Schema.optionalKey(ProjectId),
 });
-    replacedBy: Schema.optionalKey(CoordinatorCallId),
 export const GatherEvidenceResult = Schema.Struct({ helperThreadId: ThreadId });
 
 const ATTACH_EVIDENCE_MAX_ITEMS = 12;

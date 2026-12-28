@@ -20,6 +20,7 @@ import {
   ThreadId,
   type RemoteThread,
   type PeerReportResult,
+  type UnstartedPart,
   type WakeItem,
 } from "@t3tools/contracts";
 import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
@@ -108,6 +109,8 @@ export class WakeRules extends Context.Service<
     /** Follows every change source and checks the clock-driven rules every 30 s. */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly states: Effect.Effect<ReadonlyArray<CoordinatorRuleState>, CoordinatorError>;
+    /** Approved parts with no thread, as the last clock check found them. */
+    readonly unstartedParts: Effect.Effect<ReadonlyArray<UnstartedPart>>;
     readonly peerReport: (
       report: RemoteThread,
     ) => Effect.Effect<PeerReportResult, CoordinatorError>;
@@ -1023,6 +1026,8 @@ const make = Effect.gen(function* () {
     }
   });
 
+  let unstarted: ReadonlyArray<UnstartedPart> = [];
+
   /**
    * A part that never ran has no run and no thread to stand still, so no rule above sees it. Takes
    * the driver however settled or finished it is: its remaining parts still wait.
@@ -1047,7 +1052,11 @@ const make = Effect.gen(function* () {
       if (record.initiativeId === null || driver === undefined) continue;
       if (!drivers.has(record.initiativeId)) drivers.set(record.initiativeId, driver);
     }
-    if (drivers.size === 0) return;
+    const listed: Array<UnstartedPart> = [];
+    if (drivers.size === 0) {
+      unstarted = listed;
+      return;
+    }
     const checkouts = yield* Effect.forEach(records, ({ threadId, run }) =>
       Effect.map(inputs.thread(threadId), (thread) =>
         [thread?.worktreePath, run.value?.dir].filter((dir) => dir != null),
@@ -1071,9 +1080,9 @@ const make = Effect.gen(function* () {
       if (unplaced) continue;
       for (const { part, since, stamp } of found.ready) {
         const waited = nowMs - Date.parse(since);
-        if (waited < UNSTARTED_MS || occupied.has(part) || own.some((run) => run.part === part)) {
-          continue;
-        }
+        if (occupied.has(part) || own.some((run) => run.part === part)) continue;
+        listed.push({ initiative: slug, part, since, driverThreadId: driver.threadId });
+        if (waited < UNSTARTED_MS) continue;
         yield* fire({
           ruleId: "idle-nothing-to-wait-on",
           threadId: driver.threadId,
@@ -1086,6 +1095,7 @@ const make = Effect.gen(function* () {
         });
       }
     }
+    unstarted = listed;
   });
 
   /** Nobody waits on a settled or finished driver, whatever its runs still show. */
@@ -1489,6 +1499,7 @@ const make = Effect.gen(function* () {
       );
     }),
     states,
+    unstartedParts: Effect.sync(() => unstarted),
     peerReport,
     agentMessage,
     setEffect: Effect.fn("WakeRules.setEffect")((caller, ruleId, effect) =>

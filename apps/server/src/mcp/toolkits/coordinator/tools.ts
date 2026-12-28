@@ -112,7 +112,7 @@ const OverviewTool = visibleTo(
   Tool.make("coordinator_overview", {
     ...shared,
     description:
-      "Read the whole picture: every overseen thread's stage and health, open calls, standing orders, spend, the machine and the cache window. Use it when you wake and before you decide anything.",
+      "Read the whole picture: overseen threads' stage and health, open calls, standing orders, spend, the machine, the cache window and, in notStarted, approved parts nobody has started. To fit, settled threads are left out unless failed or needing attention, a to-review call is cut to its question and choice, empty facts are omitted, and each rule's firesToday is a count; leftOut says how many were cut. Use it when you wake and before you decide anything.",
     success: OverviewResult,
   }),
   McpInvocationContext.coordinatorOnly,
