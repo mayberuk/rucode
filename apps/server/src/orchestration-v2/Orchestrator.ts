@@ -1407,10 +1407,22 @@ function worktreeSetupPending(
 
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
+  skipAutomatic: boolean,
 ): OrchestrationV2Run | undefined {
   return queuedRunsInDeliveryOrder(projection).find(
-    (run) => run.queueHeld !== true && !pullRequestWatchWakeAwaitsRead(projection, run),
+    (run) =>
+      run.queueHeld !== true &&
+      !pullRequestWatchWakeAwaitsRead(projection, run) &&
+      !(skipAutomatic && startsAutomatically(projection, run)),
   );
+}
+
+function startsAutomatically(
+  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
+  run: OrchestrationV2Run,
+): boolean {
+  const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+  return message === undefined || automaticTurn(message);
 }
 
 // Delegated completions, monitor notifications and queued messages that name no model never choose a
@@ -3072,6 +3084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     cause: unknown,
     queuedRunId?: RunId,
     decision?: TurnStartDecision,
+    userStarted?: boolean,
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
@@ -3080,7 +3093,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const queuedRun =
       queuedRunId === undefined
-        ? nextQueuedRun(projection)
+        ? nextQueuedRun(projection, !userStarted && turnHolds.threadIds.has(threadId))
         : projection.runs.find((run) => run.id === queuedRunId && run.status === "queued");
     if (queuedRun === undefined) return;
     // A steer that fell back to the queue keeps its user item, hidden while the
@@ -3479,9 +3492,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return;
       }
+      const skipAutomatic = !options?.userStarted && turnHolds.threadIds.has(threadId);
       let storedQueuedRun =
         options?.queuedRunId === undefined
-          ? nextQueuedRun(projection)
+          ? nextQueuedRun(projection, skipAutomatic)
           : projection.runs.find(
               (run) => run.id === options.queuedRunId && run.status === "queued",
             );
@@ -3493,7 +3507,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           queuedRunCancellationEvents(projection, storedQueuedRun, yield* DateTime.now),
         );
         projection = yield* readCommandProjection(threadId, recentRuns);
-        storedQueuedRun = nextQueuedRun(projection);
+        storedQueuedRun = nextQueuedRun(projection, skipAutomatic);
       }
       // A wake that outlived some of its pull requests tells only the current ones.
       const currentWake =
@@ -3532,12 +3546,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      if (
-        !options?.userStarted &&
-        turnHolds.threadIds.has(threadId) &&
-        (!queuedMessage || automaticTurn(queuedMessage))
-      )
-        return;
+      if (skipAutomatic && (!queuedMessage || automaticTurn(queuedMessage))) return;
       const resolvedSelection = queuedRunModelSelection(projection, storedQueuedRun);
       // Before the limit check, which would otherwise hold the queue on the account being left.
       const accountDecision = yield* planAccountTurn(
@@ -4570,7 +4579,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
     (effect, threadId, options?) =>
       effect.pipe(
-        Effect.catch((cause) => failQueuedRunStart(threadId, cause, options?.queuedRunId)),
+        Effect.catch((cause) =>
+          failQueuedRunStart(
+            threadId,
+            cause,
+            options?.queuedRunId,
+            undefined,
+            options?.userStarted,
+          ),
+        ),
       ),
   );
 

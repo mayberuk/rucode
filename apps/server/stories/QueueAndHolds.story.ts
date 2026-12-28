@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
+import { AutomaticTurnHolds } from "../src/orchestration-v2/Orchestrator.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 const codexModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
@@ -245,6 +247,27 @@ describe("Spec: Queue and Holds", () => {
         Story.emit(Provider.turnCompleted(t1)),
         Story.runs(t1, ["failed", "completed", "queued:held"]),
       );
+    },
+  );
+
+  it.effect(
+    "starts a person's queued message past automatic ones while automatic turns are held",
+    () => {
+      const story = Story.make({ name: "queue-automatic-hold" });
+      const t1 = Thread.ref("automatic-hold");
+      const fromServer = { createdBy: "agent", creationSource: "server" } as const;
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.when(
+          Thread.queue(t1, "wake", fromServer),
+          Thread.queue(t1, "from-person"),
+          Thread.queue(t1, "later-wake", fromServer),
+        ),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.turnStarts(t1, "from-person"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed", "queued", "completed", "queued"]),
+      ).pipe(Effect.provideService(AutomaticTurnHolds, { threadIds: new Set([t1]) }));
     },
   );
 
