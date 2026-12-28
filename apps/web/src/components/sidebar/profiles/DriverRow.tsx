@@ -82,9 +82,7 @@ function DriverRow({
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  // Agent launches that pass a title set `titleRenamed` too, so the flag alone is not the person's.
-  const written = thread.source.titleRenamed === true && thread.source.createdBy === "user";
-  const title = driverName({ title: thread.title, label: written ? thread.title : null });
+  const title = driverName({ title: thread.title });
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(project, groupingSettings);
