@@ -21,7 +21,7 @@ function fitSection(title: string, entries: ReadonlyArray<string>, room: number)
   const lines = entries.map((entry) => `- ${singleLine(entry, ENTRY_MAX_BYTES)}`);
   const fits = (candidate: ReadonlyArray<string>) => byteLength(candidate.join("\n")) + 1 <= room;
   if (fits([title, ...lines])) return [title, ...lines];
-  const more = (count: number) => `- ${count} more in \`chief_overview\`.`;
+  const more = (count: number) => `- ${count} more in \`chief_overview\`, as far as they fit.`;
   let shown = 0;
   while (fits([title, ...lines.slice(0, shown + 1), more(lines.length)])) shown++;
   return [title, ...lines.slice(0, shown), more(lines.length - shown)];

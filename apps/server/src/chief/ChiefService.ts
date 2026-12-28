@@ -2,6 +2,7 @@ import {
   ChiefError,
   ChiefSnapshot,
   CommandId,
+  type CoordinatorError,
   CoordinatorDirectoryResult,
   DEFAULT_RUNTIME_MODE,
   MessageId,
@@ -29,6 +30,12 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  coordinatorDraft,
+  fitChiefOverview,
+  linkedDraft,
+  type CoordinatorDraft,
+} from "./chiefOverview.ts";
 import {
   ChiefCards,
   ChiefDirectory,
@@ -61,37 +68,48 @@ export const unavailable = ChiefService.of({
   folder: Effect.succeed(null),
 });
 
-export const linkedCoordinatorSnapshots = Effect.gen(function* () {
+/** Every linked server Chief may read, with no entry for one that did not answer. */
+const linkedCoordinators = Effect.gen(function* () {
   const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const client = yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient);
   if (Option.isNone(links) || Option.isNone(client) || links.value.disabled !== undefined)
     return [];
   const peers = yield* links.value.list.pipe(Effect.orElseSucceed(() => []));
-  const entries = yield* Effect.forEach(
-    peers.filter((peer) => peer.status === "reachable" && peer.access === "full-access"),
-    ({ environmentId }) =>
-      client.value
-        .call({
+  return yield* Effect.forEach(
+    peers.filter((peer) => peer.access === "full-access"),
+    ({ environmentId, label, status }) =>
+      (status === "reachable"
+        ? client.value
+            .call({
+              environmentId,
+              tool: "coordinator_directory",
+              arguments: {},
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+              success: CoordinatorDirectoryResult,
+            })
+            .pipe(
+              Effect.timeout("10 seconds"),
+              Effect.orElseSucceed(() => null),
+            )
+        : Effect.succeed(null)
+      ).pipe(
+        Effect.map((entry) => ({
           environmentId,
-          tool: "coordinator_directory",
-          arguments: {},
-          limits: { runtimeMode: "full-access", interactionMode: "default" },
-          success: CoordinatorDirectoryResult,
-        })
-        .pipe(
-          Effect.timeout("10 seconds"),
-          Effect.orElseSucceed(() => null),
-          Effect.map((entry) =>
+          machine: label,
+          entry:
             entry?.environmentId === environmentId &&
             (entry.threadId === null || entry.snapshot?.coordinatorThreadId === entry.threadId)
               ? entry
               : null,
-          ),
-        ),
+        })),
+      ),
     { concurrency: "unbounded" },
   );
-  return entries.filter((entry) => entry !== null);
 });
+
+export const linkedCoordinatorSnapshots = Effect.map(linkedCoordinators, (linked) =>
+  linked.flatMap(({ entry }) => (entry === null ? [] : [entry])),
+);
 
 export const overview = Effect.fn("ChiefService.overview")(function* (
   chief: ChiefService["Service"],
@@ -100,9 +118,10 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
   const snapshot = yield* Stream.runHead(chief.snapshot);
   if (Option.isNone(snapshot)) return yield* notAvailable();
   const coordinator = yield* Effect.serviceOption(Coordinator.CoordinatorService);
-  const current = Option.isSome(coordinator)
-    ? yield* coordinator.value.subscribe({ kind: "thread", threadId }).pipe(
-        Stream.runHead,
+  const local: Array<CoordinatorDraft> = [];
+  if (Option.isSome(coordinator)) {
+    const read = <A>(effect: Effect.Effect<A, CoordinatorError>) =>
+      effect.pipe(
         Effect.tapError((error) =>
           Effect.logWarning("Coordinator overview unavailable", { error }),
         ),
@@ -113,22 +132,26 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
               detail: "Coordinator overview unavailable.",
             }),
         ),
-      )
-    : Option.none();
-  const linked = (yield* linkedCoordinatorSnapshots).flatMap(({ threadId, snapshot }) =>
-    threadId !== null && snapshot ? [snapshot] : [],
+      );
+    const current = yield* read(
+      coordinator.value.subscribe({ kind: "thread", threadId }).pipe(Stream.runHead),
+    );
+    if (Option.isSome(current) && current.value.coordinatorThreadId !== null) {
+      const { environmentId, environmentLabel } = yield* read(coordinator.value.directory());
+      local.push(coordinatorDraft({ environmentId, machine: environmentLabel }, current.value));
+    }
+  }
+  const linked = (yield* linkedCoordinators).flatMap(({ entry, ...from }) =>
+    linkedDraft(from, entry),
   );
-  return {
-    snapshot: {
+  return fitChiefOverview(
+    {
       ...snapshot.value,
       // Chief was told each answer when it was given; here they would only take up its context.
       cards: snapshot.value.cards.filter(({ answer }) => answer === null),
     },
-    coordinators:
-      Option.isSome(current) && current.value.coordinatorThreadId !== null
-        ? [current.value, ...linked]
-        : linked,
-  };
+    [...local, ...linked],
+  );
 });
 
 const failure = (reason: string, detail: string) => new ChiefError({ reason, detail });

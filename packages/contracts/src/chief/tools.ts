@@ -1,12 +1,14 @@
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import { isNonBlank } from "../baseSchemas.ts";
+import { EnvironmentId, NonNegativeInt, ThreadId, isNonBlank } from "../baseSchemas.ts";
+import { CoordinatorCall, CoordinatorSnapshot } from "../coordinator/entities.ts";
 import { ReadyToTryReport } from "../coordinator/tools.ts";
 import { ReadyToTryItem } from "../questionInbox.ts";
 import {
   ChiefCard,
   ChiefCardAnswer,
+  ChiefCardOption,
   ChiefComingUp,
   ChiefDone,
   ChiefFinished,
@@ -20,7 +22,68 @@ import { ChiefAnswerInput, ChiefCardInput, ChiefRememberInput } from "./rpc.ts";
 const NoFields = Schema.Struct({});
 
 export const ChiefOverviewParameters = NoFields;
-export const ChiefOverviewResult = Schema.Struct({ snapshot: ChiefSnapshot });
+/** A card sent without its texts, because the whole answer had no room for them. */
+const ChiefShortCard = Schema.Struct({
+  id: ChiefCard.fields.id,
+  short: ChiefCard.fields.short,
+  options: Schema.Array(Schema.Struct(Struct.pick(ChiefCardOption.fields, ["key", "label"]))),
+});
+export const ChiefOverviewResult = Schema.Struct({
+  snapshot: Schema.Struct({
+    ...ChiefSnapshot.fields,
+    cards: Schema.Array(Schema.Union([ChiefCard, ChiefShortCard])).check(Schema.isMaxLength(100)),
+  }),
+});
+
+const ChiefWorkSummary = Schema.Struct({
+  title: Schema.String,
+  threadId: ThreadId,
+  /** Set only for work on a machine other than its coordinator's. */
+  environmentId: Schema.optionalKey(EnvironmentId),
+  state: Schema.String,
+  waitsFor: Schema.optionalKey(Schema.String),
+  finish: Schema.optionalKey(Schema.String),
+  money: Schema.optionalKey(Schema.String),
+  pullRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ChiefWorkSummary = typeof ChiefWorkSummary.Type;
+
+const ChiefOpenQuestion = Schema.Struct({
+  id: CoordinatorCall.fields.id,
+  question: Schema.String,
+  options: Schema.optionalKey(CoordinatorCall.fields.options),
+  recommended: Schema.optionalKey(Schema.String),
+  since: CoordinatorCall.fields.createdAt,
+});
+
+export const ChiefCoordinatorSummary = Schema.Struct({
+  environmentId: EnvironmentId,
+  machine: Schema.String,
+  coordinator: Schema.NullOr(Schema.String),
+  answered: Schema.Boolean,
+  state: Schema.NullOr(CoordinatorSnapshot.fields.runState.schema),
+  spentTodayUsd: Schema.NullOr(Schema.Number),
+  work: Schema.Array(ChiefWorkSummary),
+  questions: Schema.Array(ChiefOpenQuestion),
+  callsToReview: NonNegativeInt,
+  leftOut: Schema.optionalKey(
+    Schema.Struct({
+      work: NonNegativeInt,
+      questions: Schema.optionalKey(NonNegativeInt),
+      readWith: Schema.String,
+    }),
+  ),
+});
+export type ChiefCoordinatorSummary = typeof ChiefCoordinatorSummary.Type;
+
+export const ChiefOverviewLeftOut = Schema.Struct({
+  done: Schema.optionalKey(NonNegativeInt),
+  finished: Schema.optionalKey(NonNegativeInt),
+  handedOn: Schema.optionalKey(NonNegativeInt),
+  memories: Schema.optionalKey(NonNegativeInt),
+  comingUp: Schema.optionalKey(NonNegativeInt),
+  cards: Schema.optionalKey(NonNegativeInt),
+});
 
 export const ChiefAskParameters = Schema.Struct({
   kind: Schema.optionalKey(Schema.Literals(["question", "confirm"])),

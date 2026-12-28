@@ -1,5 +1,18 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  CoordinatorCallId,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  StandingOrderId,
+  ThreadId,
+  MessageId,
+  type ChiefCard,
+  type ChiefSnapshot,
+  type CoordinatorCall,
+  type CoordinatorSnapshot,
+  type CoordinatorThreadRecord,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -10,6 +23,9 @@ import * as Chief from "../../../chief/ChiefService.ts";
 import * as ChiefSettings from "../../../chief/ChiefSettings.ts";
 import * as WorkState from "../../../chief/WorkState.ts";
 import { ChiefService } from "../../../chief/services.ts";
+import * as Coordinator from "../../../coordinator/CoordinatorService.ts";
+import * as PeerLinks from "../../../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { ToolCallGate } from "../../../orchestration-v2/ToolCallGate.ts";
 import * as QuestionInbox from "../../../questions/QuestionInbox.ts";
@@ -56,23 +72,812 @@ const mcpClient = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
-const toolkit = McpHttpServer.layerChiefToolkit.pipe(
-  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-  Layer.provide(Layer.mergeAll(WorkState.layer, ChiefCards.layer, ChiefSettings.layer)),
-  Layer.provide(
-    Layer.succeed(ChiefService, {
-      ...Chief.unavailable,
-      current: Effect.succeed({ environmentId, threadId, on: true }),
-    }),
-  ),
-);
+const toolkitWith = (chief: Partial<ChiefService["Service"]>) =>
+  McpHttpServer.layerChiefToolkit.pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+    Layer.provide(Layer.mergeAll(WorkState.layer, ChiefCards.layer, ChiefSettings.layer)),
+    Layer.provide(
+      Layer.succeed(ChiefService, {
+        ...Chief.unavailable,
+        current: Effect.succeed({ environmentId, threadId, on: true }),
+        ...chief,
+      }),
+    ),
+  );
+const toolkit = toolkitWith({});
 
 const call = (scope: McpInvocationScope, name: string, args: Record<string, unknown>) =>
   Effect.flatMap(McpServer.McpServer, (server) => server.callTool({ name, arguments: args })).pipe(
     Effect.provideService(McpInvocationContext, scope),
     Effect.provideService(McpSchema.McpServerClient, mcpClient),
   );
+
+const at = "2026-12-20T10:00:00.000Z";
+const fact = <A>(value: A) => ({
+  value,
+  source: "rucode-events" as const,
+  observedAt: at,
+  budgetSeconds: null,
+});
+
+const thread_ = (
+  id: string,
+  title: string,
+  overrides: Partial<CoordinatorThreadRecord> = {},
+): CoordinatorThreadRecord => ({
+  threadId: ThreadId.make(id),
+  projectId: ProjectId.make("project:made-up"),
+  title,
+  link: {
+    threadId: ThreadId.make(id),
+    overseerThreadId: ThreadId.make("coordinator"),
+    reason: "launched-by-coordinator",
+    createdAt: at,
+    createdBy: "auto",
+    releasedAt: null,
+  },
+  settledAt: null,
+  provider: fact({ providerKind: "claude", model: "model-a" }),
+  helpers: fact({ claude: 0, codex: 0 }),
+  status: fact({ threadStatus: "running", update: "Working through it", needs: "nothing" }),
+  stage: fact({ stage: "building", step: "Writing the tests first", stageSource: "status-tool" }),
+  health: "ok",
+  group: "on-track",
+  waitingOn: fact({ kind: "pull-request-checks", label: "Checks on the change", since: at }),
+  nextExpected: fact({
+    label: "Draft pull request",
+    dueAt: "2026-12-20T12:30:00.000Z",
+    basis: "reported",
+  }),
+  spend: fact({
+    usd: 3.2,
+    ceilingUsd: 10,
+    ceilingSource: "status-tool",
+    driverUsd: 3,
+    helpersUsd: 0.2,
+    unpricedTurns: 0,
+  }),
+  run: fact(null),
+  progress: fact([]),
+  pullRequests: fact([
+    {
+      number: 41,
+      title: "Made-up change",
+      repository: "made-up/sample",
+      state: "open",
+      checks: "failing",
+      url: "https://example.test/made-up/sample/pull/41",
+    },
+    {
+      number: 40,
+      title: "Older change",
+      repository: "made-up/sample",
+      state: "merged",
+      checks: "passing",
+      url: "https://example.test/made-up/sample/pull/40",
+    },
+  ]),
+  stageClaim: null,
+  hold: null,
+  lastHeardAt: at,
+  ...overrides,
+});
+
+const callCard = (id: string, status: CoordinatorCall["status"], question: string) =>
+  ({
+    id: CoordinatorCallId.make(id),
+    createdAt: at,
+    threadId: null,
+    class: "direction",
+    status,
+    question,
+    options: [
+      { key: "go", label: "Go ahead with it" },
+      { key: "wait", label: "Wait a week" },
+    ],
+    recommended: "go",
+    chosen: null,
+    why: ["It is ready", "It was asked for"].map((text) => ({
+      text,
+      source: { kind: "repo" as const, ref: "made-up", label: "Made-up file" },
+    })),
+    rejected: [{ option: "wait", text: "Nothing is gained by waiting" }],
+    reverse: { reversible: true, how: "Undo", cost: "None", undoEstimate: null },
+    evidence: [],
+    evidenceNote: "none",
+    grantEntryId: null,
+    outsideGrant: false,
+    comparison: null,
+    actedAt: null,
+    reviewedAt: null,
+    previousStatus: null,
+    askWhy: [],
+    dispatchDecision: null,
+    helperThreadId: null,
+  }) satisfies CoordinatorCall;
+
+const settledCount = 60;
+const openCount = 40;
+/** A long-running coordinator: mostly finished work, loud rules and a pile of decided calls. */
+const desk = (
+  name: string,
+  { waiting = 10, question = "Should the made-up export ship" } = {},
+): CoordinatorSnapshot => ({
+  generatedAt: at,
+  coordinatorThreadId: ThreadId.make(`coordinator-${name}`),
+  profile: {
+    name,
+    scope: { patterns: [], unmatched: true },
+    providerInstanceId: "claudeAgent",
+    model: "model-a",
+    dailyBudgetUsd: 100,
+    createdAt: at,
+  },
+  runState: "on",
+  spentTodayUsd: 12.5,
+  sources: [],
+  threadTotal: 400,
+  threads: [
+    ...Array.from({ length: settledCount }, (_, index) =>
+      thread_(`${name}-settled-${index}`, `Settled chore ${index}`, { settledAt: at }),
+    ),
+    ...Array.from({ length: openCount - 2 }, (_, index) =>
+      thread_(`${name}-open-${index}`, `${name} open piece ${index} of made-up work`),
+    ),
+    thread_(`${name}-failed`, `${name} broken import`, {
+      settledAt: at,
+      health: "failed",
+      group: "done",
+    }),
+    thread_(`${name}-waiting`, `${name} needs a sign-off`, {
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label: "Your sign-off", since: at }),
+    }),
+  ],
+  calls: {
+    open: [
+      ...Array.from({ length: 50 - waiting }, (_, index) =>
+        callCard(`call_${name}_decided_${index}`, "to-review", `Decided already ${index}`),
+      ),
+      ...Array.from({ length: waiting }, (_, index) =>
+        callCard(`call_${name}_${index}`, "waits-for-you", `${question} ${index}?`),
+      ),
+    ],
+    reviewedToday: [],
+    implementationToday: [],
+    counts: { waitsForYou: waiting, toReview: 50 - waiting },
+  },
+  rules: Array.from({ length: 17 }, () => ({
+    id: "thread-failed" as const,
+    effect: "now" as const,
+    defaultEffect: "now" as const,
+    snoozedUntil: null,
+    firesToday: Array.from({ length: 100 }, (_, index) => ({
+      at,
+      threadId: null,
+      summary: `Rule fired ${index}`,
+    })),
+    lastFiredAt: at,
+  })),
+  cacheWindow: fact(null),
+  nextBatchAt: null,
+  pendingBatch: 0,
+  watches: [],
+  grant: [],
+  standingOrders: Array.from({ length: 30 }, (_, index) => ({
+    id: StandingOrderId.make(`order_${index}`),
+    text: `Standing order text ${index} `.repeat(10),
+    scope: { kind: "all-overseen" as const },
+    createdAt: at,
+    createdBy: "person" as const,
+    retiredAt: null,
+  })),
+  host: fact(null),
+  spend: fact(null),
+  modelMix: fact(null),
+  flags: { open: 0, latest: [] },
+  lastWake: null,
+  delegate: fact(null),
+});
+
+const workstation = EnvironmentId.make("workstation");
+const laptop = EnvironmentId.make("laptop");
+
+const servers = (local: CoordinatorSnapshot, ...remotes: CoordinatorSnapshot[]) => {
+  const answering = new Map(
+    remotes.map((remote, index) => [
+      index === 0 ? workstation : EnvironmentId.make(`linked-${index}`),
+      remote,
+    ]),
+  );
+  const peer = (id: EnvironmentId, label: string) => ({
+    environmentId: id,
+    label,
+    access: "full-access" as const,
+    status: "reachable" as const,
+  });
+  return Layer.mergeAll(
+    Layer.succeed(Coordinator.CoordinatorService, {
+      ...Coordinator.unavailable,
+      subscribe: () => Stream.succeed(local),
+      directory: () =>
+        Effect.succeed({
+          environmentId,
+          environmentLabel: "devbox",
+          profile: local.profile ?? null,
+          threadId: local.coordinatorThreadId,
+        }),
+    }),
+    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- linked machines need live servers; only their answers are under test.
+    Layer.mock(PeerLinks.PeerLinks)({
+      disabled: undefined,
+      list: Effect.succeed([...answering.keys(), laptop].map((id) => peer(id, id)) as never),
+    }),
+    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- as above.
+    Layer.mock(PeerMcpClient.PeerMcpClient)({
+      call: (input) => {
+        const remote = answering.get(input.environmentId);
+        return remote
+          ? (Effect.succeed({
+              environmentId: input.environmentId,
+              environmentLabel: input.environmentId,
+              profile: remote.profile,
+              threadId: remote.coordinatorThreadId,
+              snapshot: remote,
+            }) as never)
+          : Effect.fail("offline" as never);
+      },
+    }),
+  );
+};
+
+type Answer = {
+  coordinators: Array<{
+    machine: string;
+    coordinator: string | null;
+    answered: boolean;
+    state: string | null;
+    spentTodayUsd: number | null;
+    work: Array<Record<string, unknown> & { title: string }>;
+    questions: Array<Record<string, unknown> & { id: string }>;
+    callsToReview: number;
+    leftOut?: { work: number; questions?: number; readWith: string };
+  }>;
+  leftOut?: Record<string, number>;
+  shortened?: number;
+  snapshot: Omit<ChiefSnapshot, "cards"> & {
+    cards: Array<Pick<ChiefCard, "id" | "short"> & Record<string, unknown>>;
+  };
+};
+
+const ask = Effect.gen(function* () {
+  const result = yield* call(local, "chief_overview", {});
+  expect(result.isError, JSON.stringify(result.content).slice(0, 600)).toBe(false);
+  const [content] = result.content;
+  const text = content?.type === "text" ? content.text : "";
+  return { text, answer: result.structuredContent as unknown as Answer };
+});
+
+const oversized = (local: CoordinatorSnapshot, remote: CoordinatorSnapshot) =>
+  ask.pipe(Effect.provide(Layer.mergeAll(toolkit, servers(local, remote))));
+
+it.effect("keeps the whole overview under 20,000 characters and counts what it cut", () =>
+  Effect.gen(function* () {
+    const home = desk("Home");
+    const office = desk("Office");
+    expect(JSON.stringify([home, office]).length).toBeGreaterThan(500_000);
+    expect(home.threads).toHaveLength(100);
+    const { text, answer } = yield* oversized(home, office);
+
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(20_000);
+    expect(answer.coordinators.map((entry) => [entry.coordinator, entry.machine])).toEqual([
+      ["Home", "devbox"],
+      ["Office", "workstation"],
+      [null, "laptop"],
+    ]);
+    expect(answer.coordinators[2]?.answered).toBe(false);
+    for (const [index, name] of ["Home", "Office"].entries()) {
+      const entry = answer.coordinators[index]!;
+      expect(entry).toMatchObject({ answered: true, state: "on", spentTodayUsd: 12.5 });
+      expect(entry.work.length + (entry.leftOut?.work ?? 0)).toBe(openCount);
+      expect(entry.leftOut!.work).toBeGreaterThan(0);
+      expect(entry.leftOut!.readWith).not.toBe("");
+      const titles = entry.work.map(({ title }) => title);
+      expect(titles).toContain(`${name} broken import`);
+      expect(titles).toContain(`${name} needs a sign-off`);
+      expect(entry.callsToReview).toBe(40);
+      expect(entry.questions.map(({ id }) => id)).toEqual(
+        Array.from({ length: 10 }, (_, at) => `call_${name}_${at}`),
+      );
+      expect(entry.questions[0]).toMatchObject({
+        question: "Should the made-up export ship 0?",
+        options: [
+          { key: "go", label: "Go ahead with it" },
+          { key: "wait", label: "Wait a week" },
+        ],
+        recommended: "go",
+        since: at,
+      });
+    }
+    const signOff = answer.coordinators[0]!.work.find(({ title }) =>
+      title.endsWith("needs a sign-off"),
+    );
+    expect(signOff).toMatchObject({
+      threadId: "Home-waiting",
+      state: "building: Writing the tests first",
+      waitsFor: "Your sign-off",
+      finish: "2026-12-20T12:30:00.000Z Draft pull request",
+      money: "$3.20 of $10",
+      pullRequests: ["sample#41 open, checks failing"],
+    });
+    for (const absent of ["Settled chore", "Rule fired", "Standing order", "Decided already"])
+      expect(text).not.toContain(absent);
+  }),
+);
+
+/** Exactly `length` characters, ending in `end`. */
+const long = (length: number, end = ".") =>
+  `${"made up words ".repeat(length).slice(0, length - end.length)}${end}`;
+const many = <A>(length: number, item: (index: number) => A) =>
+  Array.from({ length }, (_, index) => item(index));
+const uuid = (kind: number, index: number) =>
+  `0000000${kind}-0000-4000-8000-${String(index).padStart(12, "0")}`;
+
+/** Every text of a card at the length its contract allows. */
+const fullCard = (index: number): ChiefCard => {
+  const message = index % 2 === 1;
+  return {
+    id: uuid(1, index),
+    kind: message ? "message" : "question",
+    workspaceId: long(256),
+    from: long(120),
+    short: long(60),
+    text: long(2000),
+    why: long(2000),
+    options: message
+      ? []
+      : many(4, (option) => ({
+          key: `option-${option}`,
+          label: long(40),
+          means: many(8, () => long(280)),
+          remind: { at, title: long(120) },
+          tells: { who: long(120), text: long(2000) },
+        })),
+    otherwise: null,
+    askAgainAt: at,
+    irreversible: false,
+    refs: many(20, () => ({
+      environmentId: EnvironmentId.make(long(256)),
+      kind: "thread" as const,
+      id: long(256),
+      url: long(2048),
+    })),
+    askedAt: at,
+    status: "open",
+    laterUntil: null,
+    answer: null,
+    always: { offer: long(120), remember: long(500) },
+    draft: message ? { to: long(120), text: long(2000) } : null,
+  };
+};
+
+const doneEntry = (index: number, why: string) => ({
+  id: uuid(2, index),
+  at,
+  title: long(120),
+  why,
+  from: why,
+  to: why,
+  environmentId,
+  undo: "none" as const,
+});
+const finishedEntry = (index: number) => ({
+  id: uuid(3, index),
+  at,
+  title: long(120),
+  environmentId,
+  threadId: ThreadId.make(uuid(3, index)),
+});
+const handedOnEntry = (index: number) => ({
+  messageId: MessageId.make(uuid(4, index)),
+  at,
+  threads: many(20, (at) => ({ environmentId, threadId: ThreadId.make(uuid(4, at)) })),
+});
+const memory = (index: number) => ({
+  id: uuid(5, index),
+  text: long(500),
+  at,
+  workspaceId: null,
+  always: false,
+});
+
+const chiefOwn = (overrides: Partial<ChiefSnapshot> = {}): ChiefSnapshot => ({
+  chiefThreadId: threadId,
+  profile: null,
+  cards: [],
+  comingUp: [],
+  done: [],
+  finished: [],
+  handedOn: [],
+  memories: [],
+  ...overrides,
+});
+
+/** A coordinator holding only the given work and calls. */
+const holding = (
+  name: string,
+  threads: CoordinatorThreadRecord[],
+  calls: CoordinatorCall[] = [],
+): CoordinatorSnapshot => ({
+  ...desk(name),
+  threads,
+  threadTotal: threads.length,
+  calls: {
+    open: calls,
+    reviewedToday: [],
+    implementationToday: [],
+    counts: { waitsForYou: calls.length, toReview: 0 },
+  },
+});
+
+const askWith = (
+  own: ChiefSnapshot,
+  ...coordinators: [CoordinatorSnapshot, ...CoordinatorSnapshot[]]
+) =>
+  ask.pipe(
+    Effect.provide(
+      Layer.mergeAll(toolkitWith({ snapshot: Stream.succeed(own) }), servers(...coordinators)),
+    ),
+  );
+
+it.effect("shows the five newest of Chief's history, so it never pushes out running work", () =>
+  Effect.gen(function* () {
+    const own = chiefOwn({
+      done: many(100, (index) => doneEntry(index, "Needed.")),
+      finished: many(100, finishedEntry),
+      handedOn: many(100, handedOnEntry),
+    });
+    const { text, answer } = yield* askWith(
+      own,
+      holding(
+        "Home",
+        many(10, (index) => thread_(`active-${index}`, `Active piece ${index}`)),
+      ),
+    );
+
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    expect(answer.coordinators[0]!.work).toHaveLength(10);
+    expect(answer.snapshot.done).toEqual(own.done.slice(0, 5));
+    expect(answer.snapshot.finished).toEqual(own.finished.slice(0, 5));
+    expect(answer.snapshot.handedOn).toEqual(own.handedOn.slice(0, 5));
+    expect(answer.leftOut).toMatchObject({ done: 95, finished: 95, handedOn: 95 });
+  }),
+);
+
+it.effect("sends waiting questions whole when they fit", () =>
+  Effect.gen(function* () {
+    const restart = long(219, " on the made-up workstation?");
+    const label = long(80);
+    const card = {
+      ...callCard("call_restart", "waits-for-you", restart),
+      options: [
+        { key: "go", label },
+        { key: "wait", label },
+      ],
+    };
+    const fits = yield* oversized(
+      desk("Home", { waiting: 10, question: long(270, " on devbox") }),
+      holding("Office", [], [card]),
+    );
+    expect(fits.text.length).toBeLessThanOrEqual(20_000);
+    expect(fits.answer.coordinators[0]!.questions.map(({ question }) => question)).toEqual(
+      many(10, (index) => `${long(270, " on devbox")} ${index}?`),
+    );
+    expect(fits.answer.coordinators[1]!.questions[0]).toMatchObject({
+      question: restart,
+      options: card.options,
+      recommended: "go",
+    });
+    expect(fits.answer.shortened).toBeUndefined();
+  }),
+);
+
+it.effect("keeps blocked work ahead of work that is on track", () =>
+  Effect.gen(function* () {
+    const stuck = fact({
+      stage: "blocked" as const,
+      step: null,
+      stageSource: "status-tool" as const,
+    });
+    const home = holding("Home", [
+      ...many(90, (index) => thread_(`track-${index}`, `On track piece ${index}`)),
+      thread_("blocked-here", "Blocked here", { stage: stuck }),
+    ]);
+    const { answer } = yield* oversized(
+      {
+        ...home,
+        remoteThreads: [
+          {
+            environmentId: workstation,
+            environmentLabel: "workstation",
+            threadId: ThreadId.make("blocked-there"),
+            title: "Blocked there",
+            stage: "blocked",
+            waitingOn: null,
+            question: null,
+            pullRequests: [],
+            spendUsd: null,
+            reportedAt: at,
+          },
+        ],
+      },
+      desk("Office"),
+    );
+
+    const [first] = answer.coordinators;
+    expect(first!.leftOut!.work).toBeGreaterThan(0);
+    expect(first!.work.map(({ title }) => title)).toEqual(
+      expect.arrayContaining(["Blocked here", "Blocked there"]),
+    );
+  }),
+);
+
+it.effect("counts the work past the hundred threads a snapshot carries", () =>
+  Effect.gen(function* () {
+    const snapshot = holding(
+      "Home",
+      many(100, (index) => thread_(`open-${index}`, `Open piece ${index}`)),
+    );
+    const { answer } = yield* askWith(chiefOwn(), { ...snapshot, threadTotal: 130 });
+
+    const [first] = answer.coordinators;
+    expect(first!.work.length + first!.leftOut!.work).toBe(130);
+  }),
+);
+
+const HISTORY = ["memories", "comingUp", "handedOn", "finished", "done"] as const;
+
+/**
+ * Checks an answer against its input: under the limit, every entry whole or in its short form, the
+ * counts right, and nothing taken by a step while an earlier step still had something to take.
+ */
+const expectCutInOrder = (
+  { text, answer }: { text: string; answer: Answer },
+  own: ChiefSnapshot,
+  coordinators: ReadonlyArray<CoordinatorSnapshot>,
+) => {
+  expect(text.length).toBeLessThanOrEqual(20_000);
+  const entries = answer.coordinators.filter((entry) => entry.answered);
+  expect(entries).toHaveLength(coordinators.length);
+  const urgent = ({ title }: { title: string }) => title.startsWith("Urgent");
+  const cards = { full: 0, short: 0, dropped: own.cards.length - answer.snapshot.cards.length };
+  for (const [index, card] of answer.snapshot.cards.entries()) {
+    const sent = own.cards[index]!;
+    if ("text" in card) {
+      cards.full++;
+      expect(card).toEqual(sent);
+    } else {
+      cards.short++;
+      expect(card).toEqual({
+        id: sent.id,
+        short: sent.short,
+        options: sent.options.map(({ key, label }) => ({ key, label })),
+      });
+    }
+  }
+  expect(answer.leftOut?.cards ?? 0).toBe(cards.dropped);
+
+  const questions = { full: 0, short: 0, sent: 0, dropped: 0 };
+  const work = { calmCut: 0, calmSent: 0, urgentCut: 0, urgentSent: 0 };
+  for (const [index, entry] of entries.entries()) {
+    const input = coordinators[index]!;
+    const waiting = input.calls.open.filter(({ status }) => status === "waits-for-you");
+    for (const [at, question] of entry.questions.entries()) {
+      const { id, question: asked, options, recommended, createdAt: since } = waiting[at]!;
+      if (question.options === undefined) {
+        questions.short++;
+        expect(question).toEqual({ id, question: asked, recommended, since });
+      } else {
+        questions.full++;
+        expect(question).toEqual({ id, question: asked, options, recommended, since });
+      }
+    }
+    const dropped = waiting.length - entry.questions.length;
+    expect(entry.leftOut?.questions ?? 0).toBe(dropped);
+    questions.sent += entry.questions.length;
+    questions.dropped += dropped;
+
+    const titles = [...input.threads, ...(input.remoteThreads ?? [])];
+    const urgentSent = entry.work.filter(urgent).length;
+    expect(entry.work.length + (entry.leftOut?.work ?? 0)).toBe(titles.length);
+    work.urgentSent += urgentSent;
+    work.urgentCut += titles.filter(urgent).length - urgentSent;
+    work.calmSent += entry.work.length - urgentSent;
+    work.calmCut +=
+      titles.filter((thread) => !urgent(thread)).length - (entry.work.length - urgentSent);
+  }
+  const shortened = cards.short + questions.short;
+  expect(answer.shortened ?? 0).toBe(shortened);
+
+  const history = { cut: 0, sent: 0 };
+  for (const key of HISTORY) {
+    const sent = answer.snapshot[key].length;
+    expect(answer.snapshot[key]).toEqual(own[key].slice(0, sent));
+    expect(sent + (answer.leftOut?.[key] ?? 0)).toBe(own[key].length);
+    const shownAtMost =
+      key === "memories" || key === "comingUp" ? own[key].length : Math.min(5, own[key].length);
+    history.sent += sent;
+    history.cut += shownAtMost - sent;
+  }
+
+  const steps = [
+    { took: work.calmCut, left: work.calmSent },
+    { took: history.cut, left: history.sent },
+    { took: work.urgentCut, left: work.urgentSent },
+    { took: cards.short + cards.dropped, left: cards.full },
+    { took: questions.short, left: questions.full },
+    { took: questions.dropped, left: questions.sent },
+    { took: cards.dropped, left: cards.short },
+  ];
+  for (const [index, step] of steps.entries())
+    if (step.took > 0)
+      for (const [earlier, { left }] of steps.slice(0, index).entries())
+        expect({ step: index, earlier, left }).toEqual({ step: index, earlier, left: 0 });
+};
+
+const askAndCheck = (
+  own: ChiefSnapshot,
+  ...coordinators: [CoordinatorSnapshot, ...CoordinatorSnapshot[]]
+) =>
+  Effect.map(askWith(own, ...coordinators), (result) => {
+    expectCutInOrder(result, own, coordinators);
+    return result.answer;
+  });
+
+const everydayCard = (
+  index: number,
+  { text = 700, why = 500, options = 3, means = 3, meaning = 120 } = {},
+): ChiefCard => ({
+  ...fullCard(2 * index),
+  workspaceId: null,
+  from: "Build",
+  short: "Ship the made-up export?",
+  text: long(text),
+  why: long(why),
+  options: many(options, (option) => ({
+    key: `option-${option}`,
+    label: "Ship it",
+    means: many(means, () => long(meaning)),
+  })),
+  refs: [],
+  always: null,
+});
+
+const asking = (name: string, count: number, length = 250) =>
+  many(count, (index) => ({
+    ...callCard(`call_${uuid(7, index)}-${name}`, "waits-for-you", long(length, " on devbox?")),
+    options: many(3, (option) => ({ key: `option-${option}`, label: long(60) })),
+    recommended: "option-0",
+  }));
+const calm = (name: string, count: number) =>
+  many(count, (index) => thread_(`${name}-calm-${index}`, `Calm piece ${index}`));
+const pressing = (name: string, count: number) =>
+  many(count, (index) =>
+    thread_(`${name}-urgent-${index}`, `Urgent piece ${index}`, { health: "failed" }),
+  );
+const shortMemory = (index: number) => ({ ...memory(index), text: long(100) });
+
+it.effect("sends an ordinary day's cards and questions whole or short, never cut", () =>
+  askAndCheck(
+    chiefOwn({
+      cards: many(4, (index) => everydayCard(index)),
+      memories: many(30, shortMemory),
+    }),
+    holding("Home", calm("Home", 20), asking("Home", 18)),
+  ),
+);
+
+it.effect("sends long cards with no questions whole or short, never cut", () =>
+  askAndCheck(
+    chiefOwn({
+      cards: many(5, (index) =>
+        everydayCard(index, { text: 1200, why: 800, options: 4, means: 5, meaning: 200 }),
+      ),
+      memories: many(30, shortMemory),
+    }),
+    holding("Home", calm("Home", 20)),
+  ),
+);
+
+it.effect.each([0, 2, 4, 8, 16, 40, 100])("cuts in the written order with %i cards", (count) =>
+  Effect.gen(function* () {
+    const desk_ = (name: string) =>
+      holding(
+        name,
+        [...pressing(name, 5), ...calm(name, 20)],
+        asking(name, Math.min(50, count * 3)),
+      );
+    yield* askAndCheck(
+      chiefOwn({
+        cards: many(count, (index) => everydayCard(index)),
+        memories: many(30, shortMemory),
+        done: many(10, (index) => doneEntry(index, "Needed.")),
+      }),
+      desk_("Home"),
+      desk_("Office"),
+    );
+  }),
+);
+
+it.effect("counts questions it cannot send when ten coordinators each have fifty", () =>
+  Effect.gen(function* () {
+    const [first, ...rest] = many(10, (index) =>
+      holding(`Desk${index}`, calm(`Desk${index}`, 5), asking(`Desk${index}`, 50, 280)),
+    );
+    const answer = yield* askAndCheck(chiefOwn(), first!, ...rest);
+    expect(answer.coordinators[0]!.leftOut).toMatchObject({ readWith: "ask that coordinator" });
+  }),
+);
+
+it.effect.each([1, 2, 3])("stays under the limit with every list full, coordinators: %i", (count) =>
+  Effect.gen(function* () {
+    const full = (name: string): CoordinatorSnapshot => ({
+      ...holding(
+        name,
+        many(100, (index) =>
+          thread_(`${name}-${index}`, `Urgent ${long(1000)}`, {
+            stage: fact({ stage: "building", step: long(120), stageSource: "status-tool" }),
+            waitingOn: fact({ kind: "person", label: long(120), since: at }),
+            nextExpected: fact({ label: long(120), dueAt: at, basis: "reported" }),
+          }),
+        ),
+        many(50, (index) => ({
+          ...callCard(
+            `call_${uuid(count, index)}-${name}`,
+            "waits-for-you",
+            long(280, " on devbox (work)?"),
+          ),
+          options: many(4, (option) => ({
+            key: `option-${option}-${"k".repeat(23)}`,
+            label: long(80),
+          })),
+          recommended: `option-0-${"k".repeat(23)}`,
+        })),
+      ),
+      remoteThreads: many(100, (index) => ({
+        environmentId: workstation,
+        environmentLabel: "workstation",
+        threadId: ThreadId.make(`${name}-remote-${index}`),
+        title: `Urgent ${long(290)}`,
+        stage: "building" as const,
+        waitingOn: long(280),
+        question: long(280),
+        pullRequests: [],
+        spendUsd: 1,
+        reportedAt: at,
+      })),
+    });
+    const own = chiefOwn({
+      cards: many(100, fullCard),
+      comingUp: many(100, (index) => ({
+        id: uuid(6, index),
+        at,
+        title: long(120),
+        kind: "reminder" as const,
+        cardId: null,
+        workspaceId: null,
+      })),
+      done: many(100, (index) => doneEntry(index, long(2000))),
+      finished: many(100, finishedEntry),
+      handedOn: many(100, handedOnEntry),
+      memories: many(200, memory),
+    });
+    const [first, ...rest] = ["Home", "Office", "Studio"].slice(0, count).map(full);
+    yield* askAndCheck(own, first!, ...rest);
+  }),
+);
 
 it.effect("checks a RuCode tool once before it runs and skips Claude's already counted call", () =>
   Effect.gen(function* () {
