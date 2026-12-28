@@ -15,8 +15,10 @@ export class ToolCallGate extends Context.Reference<{
   >;
   readonly gates: (threadId: ThreadId) => Effect.Effect<boolean, unknown>;
 }>("t3/orchestration-v2/ToolCallGate", {
-  defaultValue: () => ({
-    check: () => Effect.succeed({ allow: true }),
-    gates: () => Effect.succeed(false),
-  }),
+  defaultValue: () => defaultGate,
 }) {}
+
+export const defaultGate = {
+  check: () => Effect.succeed({ allow: true } as const),
+  gates: () => Effect.succeed(false),
+};

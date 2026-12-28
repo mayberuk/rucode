@@ -7317,6 +7317,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const coordinatorRunThreads = yield* CoordinatorRunThreadsSlot;
   const toolCallGate = yield* ToolCallGate.ToolCallGate;
+  const hasToolCallGate = toolCallGate !== ToolCallGate.defaultGate;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -16874,11 +16875,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               operation,
               cause,
             });
-          const gated = yield* Effect.suspend(() => toolCallGate.gates(turnInput.threadId)).pipe(
-            Effect.catchCause((cause) => logToolGateFailure("gates", cause).pipe(Effect.as(null))),
-          );
           const onPreToolUse: HookCallback | undefined =
-            leftoverThreadMode === undefined && gated === false
+            leftoverThreadMode === undefined && !hasToolCallGate
               ? undefined
               : (hookInput) =>
                   runPromise(
@@ -16901,6 +16899,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                         if (mode === "plan") return CLAUDE_PLAN_LEFTOVER_DENIAL;
                       }
 
+                      if (!hasToolCallGate) return {};
+                      const gated = yield* Effect.suspend(() =>
+                        toolCallGate.gates(turnInput.threadId),
+                      ).pipe(
+                        Effect.catchCause((cause) =>
+                          logToolGateFailure("gates", cause).pipe(Effect.as(null)),
+                        ),
+                      );
                       if (gated === null) return CLAUDE_TOOL_GATE_UNAVAILABLE_DENIAL;
                       return yield* Effect.suspend(() =>
                         toolCallGate.check({
