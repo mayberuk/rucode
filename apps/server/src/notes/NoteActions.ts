@@ -83,6 +83,8 @@ export const NOTE_AUTO_RESTART_PER_NOTE_HOURS = 24;
 export const NOTE_AUTO_RESTARTS_PER_DAY = 3;
 
 const HOUR_MS = 60 * 60 * 1_000;
+/** Undo is offered for seconds, so a few large batches are all that must be remembered. */
+const UNDOS_KEPT = 2_000;
 const PAGE_SIZE = 200;
 const SEARCH_LIMIT = 20;
 const SNIPPET_MAX_LENGTH = 160;
@@ -168,14 +170,17 @@ const ListCursor = Schema.fromJsonString(
 const decodeCursor = Schema.decodeEffect(ListCursor);
 const encodeCursor = Schema.encodeEffect(ListCursor);
 
-const placeOf = (note: Note): NoteUndoInput["before"] => ({
+/** What a change of status or place replaces, and so what Undo puts back. */
+const placeOf = (note: Note) => ({
   status: note.status,
   someday: note.someday,
   comesBack: note.comesBack,
   picked: note.picked,
   built: note.built,
   brokeAgain: note.brokeAgain,
+  closedAt: note.closedAt,
   trustedClose: note.trustedClose === true,
+  repeatOf: note.repeatOf,
 });
 const lastChangeOf = (note: Note) => note.history.at(-1)?.at ?? null;
 
@@ -296,11 +301,23 @@ const make = Effect.gen(function* () {
     return refusal === undefined ? note : yield* refusal;
   });
 
-  /** `update` that says how to undo it. `before` comes from the same read as the change. */
+  // Kept here, not sent to the client: a client could otherwise write a state no other call allows.
+  const undos = new Map<
+    string,
+    {
+      readonly key: string;
+      readonly before: ReturnType<typeof placeOf>;
+      readonly after: ReturnType<typeof placeOf>;
+      readonly changedAt: string | null;
+    }
+  >();
+
+  /** `update` that can be undone. */
   const move = Effect.fnUntraced(function* (
     key: string,
     decide: (note: Note) => NotePatch | null,
   ): Effect.fn.Return<NoteChanged, NoteError> {
+    const id = yield* random.uuidV4().pipe(Effect.orDie);
     const replaced: Note[] = [];
     const note = yield* notes.update(key, (current) => {
       const patch = decide(current);
@@ -308,18 +325,25 @@ const make = Effect.gen(function* () {
       return patch;
     });
     const [before] = replaced;
-    return {
-      ...note,
-      undo:
-        before === undefined
-          ? null
-          : {
-              key: note.key,
-              before: placeOf(before),
-              after: placeOf(note),
-              changedAt: lastChangeOf(note),
-            },
-    };
+    if (before === undefined) return { ...note, undo: null };
+    const { repeatOf } = before;
+    undos.set(id, {
+      key: note.key,
+      before: {
+        ...placeOf(before),
+        // Clearing it gave up the running check, so nothing would ever end a restored one.
+        ...(repeatOf?.state === "checking" && note.repeatOf === null
+          ? { repeatOf: { ...repeatOf, state: "unclear" as const } }
+          : {}),
+      },
+      after: placeOf(note),
+      changedAt: lastChangeOf(note),
+    });
+    for (const oldest of undos.keys()) {
+      if (undos.size <= UNDOS_KEPT) break;
+      undos.delete(oldest);
+    }
+    return { ...note, undo: id };
   });
 
   const list: NoteActions["Service"]["list"] = Effect.fn("NoteActions.list")(function* (input) {
@@ -894,16 +918,16 @@ const make = Effect.gen(function* () {
 
   const undo: NoteActions["Service"]["undo"] = Effect.fn("NoteActions.undo")(function* ({
     key,
-    before,
-    after,
-    changedAt,
+    undo: id,
   }) {
+    const made = undos.get(id);
+    if (made?.key !== key) return yield* invalid("This change can no longer be undone.");
     return yield* change(key, (note) => {
       const place = placeOf(note);
       // A second try after a lost answer finds its own work done.
-      if (Equal.equals(place, before)) return null;
-      return Equal.equals(place, after) && lastChangeOf(note) === changedAt
-        ? before
+      if (Equal.equals(place, made.before)) return null;
+      return Equal.equals(place, made.after) && lastChangeOf(note) === made.changedAt
+        ? made.before
         : invalid("This note has changed since, so it was left as it is.");
     });
   });

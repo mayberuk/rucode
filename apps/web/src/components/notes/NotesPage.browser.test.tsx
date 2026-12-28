@@ -120,16 +120,6 @@ const rowOf = (note: Note): NoteRow => ({
   closedAt: note.closedAt,
 });
 
-const placeOf = (note: Note): NoteUndoInput["before"] => ({
-  status: note.status,
-  someday: note.someday,
-  comesBack: note.comesBack,
-  picked: note.picked,
-  built: note.built,
-  brokeAgain: note.brokeAgain,
-  trustedClose: false,
-});
-
 const notFound = (key: string) =>
   Effect.fail(new NoteError({ reason: "not_found", detail: `No note ${key}.` }));
 
@@ -173,12 +163,12 @@ async function openNotes(
     held.set(key, note);
     return note;
   };
+  const undos = new Map<string, { readonly before: Note; readonly after: Note }>();
   const move = (before: Note, fields: Partial<Note>): NoteChanged => {
-    const note = change(before.key, fields);
-    return {
-      ...note,
-      undo: { key: note.key, before: placeOf(before), after: placeOf(note), changedAt: null },
-    };
+    const after = change(before.key, fields);
+    const undo = `undo-${undos.size}`;
+    undos.set(undo, { before, after });
+    return { ...after, undo };
   };
   const onKey = (key: string, answer: (note: Note) => Note) => {
     const note = held.get(key);
@@ -292,15 +282,11 @@ async function openNotes(
         move(note, { someday: input.someday, comesBack: input.comesBack }),
       );
     },
-    [WS_METHODS.notesUndo]: ({ key, before, after }: NoteUndoInput) => {
+    [WS_METHODS.notesUndo]: ({ key, undo }: NoteUndoInput) => {
       calls.undo.push(key);
-      const note = held.get(key);
-      if (note === undefined) return notFound(key);
-      const { trustedClose: _, ...place } = before;
-      return JSON.stringify(placeOf(note)) === JSON.stringify(after)
-        ? Effect.succeed(
-            change(key, { ...place, closedAt: place.status === "closed" ? daysAgo(0) : null }),
-          )
+      const made = undos.get(undo);
+      return made?.after === held.get(key)
+        ? Effect.succeed(change(key, made!.before))
         : Effect.fail(new NoteError({ reason: "invalid", detail: "This note has changed since." }));
     },
   };

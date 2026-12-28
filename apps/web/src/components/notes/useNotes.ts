@@ -677,7 +677,7 @@ export function useNoteActions() {
           type: "success",
           title: gt({ context: "note status" })`Closed`,
           timeout: UNDO_MS,
-          ...undoAction(undo ? [{ environmentId, input: undo }] : [], () =>
+          ...undoAction(undo ? [{ environmentId, input: { key, undo } }] : [], () =>
             toastManager.close(toastId),
           ),
         });
@@ -746,7 +746,7 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
       const { undo } = result.note;
       if (undo === null) return;
       count += 1;
-      if (undo) restore.push({ environmentId, input: undo });
+      if (undo) restore.push({ environmentId, input: { key: row.key, undo } });
     });
     const success =
       action === "close"

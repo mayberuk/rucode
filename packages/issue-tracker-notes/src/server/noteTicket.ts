@@ -66,6 +66,8 @@ export const NotePatch = Schema.Struct({
   joined: optional(Note.fields.joined),
   repeatOf: optional(Note.fields.repeatOf),
   brokeAgain: optional(Note.fields.brokeAgain),
+  /** Counts only beside a change to Closed, which otherwise happens now. */
+  closedAt: optional(Note.fields.closedAt),
   /** Counts only beside a change to Closed or a new `built`, which otherwise take the mark away. */
   trustedClose: Note.fields.trustedClose,
   chosen: Note.fields.chosen,
@@ -264,7 +266,8 @@ const repeatsLeft = (doc: NoteDocument, left: ReadonlyArray<NoteRepeat>) => {
  * words before a first new title, and the closing date a new `updated` stamp would move.
  */
 export function noteChanges(note: StoredNote, patch: NotePatch, at: string): NoteChanges {
-  const { title, status, repository, also, cause, trustedClose, outdated, ...rest } = patch;
+  const { title, status, repository, also, cause, trustedClose, outdated, closedAt, ...rest } =
+    patch;
   const { doc, ticket } = note;
   const before = noteStatus(doc);
   // A YAML node among these values is written as it is, with its comments.
@@ -303,7 +306,7 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     } else if (rest.repeatOf || ticket.repeatOf !== null) {
       set["repeatOf"] = null;
     }
-    set["closedAt"] = status === "closed" ? at : null;
+    set["closedAt"] = status === "closed" ? (closedAt ?? at) : null;
     if (cause === "start-failed") {
       const history = historyUndone(doc);
       if (history !== null) set["history"] = history;

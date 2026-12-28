@@ -497,15 +497,6 @@ it.effect("allows note reads but requires a source-control grant to change a not
     type Call = Effect.Effect<object, NoteError | EnvironmentAuthorizationError>;
     const key = "a";
     const today = "2026-08-01";
-    const place = {
-      status: "open",
-      someday: false,
-      comesBack: null,
-      picked: null,
-      built: null,
-      brokeAgain: null,
-      trustedClose: false,
-    } as const;
     const readCalls = (client: typeof reader): ReadonlyArray<Call> => [
       client[WS_METHODS.notesList]({ tab: "open", today }),
       client[WS_METHODS.notesGet]({ key }),
@@ -519,7 +510,7 @@ it.effect("allows note reads but requires a source-control grant to change a not
       client[WS_METHODS.notesSetStatus]({ key, status: "closed" }),
       client[WS_METHODS.notesLater]({ key, today }),
       client[WS_METHODS.notesSetComesBack]({ key, comesBack: null, someday: true }),
-      client[WS_METHODS.notesUndo]({ key, before: place, after: place, changedAt: null }),
+      client[WS_METHODS.notesUndo]({ key, undo: "change" }),
       client[WS_METHODS.notesAnswer]({ key, question: "Which?", answer: "This one" }),
       client[WS_METHODS.notesEdit]({ key, title: "Tidy" }),
     ];

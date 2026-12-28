@@ -255,31 +255,14 @@ export const NoteComesBackInput = Schema.Struct({
 });
 export type NoteComesBackInput = typeof NoteComesBackInput.Type;
 
-/** What a change of status or place replaces, and so what Undo puts back. */
-const NotePlace = Schema.Struct({
-  status: Note.fields.status,
-  someday: Note.fields.someday,
-  comesBack: Note.fields.comesBack,
-  picked: Note.fields.picked,
-  built: Note.fields.built,
-  brokeAgain: Note.fields.brokeAgain,
-  trustedClose: Schema.Boolean,
-});
-
-/** Refused once the note no longer stands as `after` and `changedAt` say: someone else moved it. */
-export const NoteUndoInput = Schema.Struct({
-  key: NoteKey,
-  before: NotePlace,
-  after: NotePlace,
-  /** The last entry of the note's history. Tells a second close from the one to undo. */
-  changedAt: Schema.NullOr(IsoDateTime),
-});
+/** `undo` as the change returned it. Refused once anyone has moved the note since. */
+export const NoteUndoInput = Schema.Struct({ key: NoteKey, undo: TrimmedNonEmptyString });
 export type NoteUndoInput = typeof NoteUndoInput.Type;
 
 export const NoteChanged = Schema.Struct({
   ...Note.fields,
   /** Null when the request changed nothing; absent on older servers. */
-  undo: Schema.optionalKey(Schema.NullOr(NoteUndoInput)),
+  undo: Schema.optionalKey(Schema.NullOr(NoteUndoInput.fields.undo)),
 });
 export type NoteChanged = typeof NoteChanged.Type;
 

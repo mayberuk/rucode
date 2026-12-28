@@ -1090,7 +1090,10 @@ it.layer(layer)("NoteActions", (it) => {
   });
 
   describe("undo", () => {
-    const undoOf = ({ undo }: NoteChanged) => undo ?? expect.fail("Nothing to undo.");
+    const undoOf = ({ key, undo }: NoteChanged) => ({
+      key,
+      undo: undo ?? expect.fail("Nothing to undo."),
+    });
 
     it.effect("puts back a fix that did not hold, with its thread, and may be asked twice", () =>
       Effect.gen(function* () {
@@ -1111,16 +1114,43 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
-    it.effect("puts back the fix link the note really had when it was reopened", () =>
+    it.effect("puts back the fix link and the closing date the note had when it was reopened", () =>
       Effect.gen(function* () {
         const app = yield* setup();
         const { key } = yield* app.add("Fix the widget");
         yield* app.actions.setStatus({ key, status: "closed", built: pullRequest });
+        yield* TestClock.adjust("48 hours");
         const undo = undoOf(yield* app.actions.setStatus({ key, status: "open", trusted: true }));
         const closed = yield* app.actions.undo(undo);
-        expect(closed).toMatchObject({ status: "closed", built: pullRequest });
+        expect(closed).toMatchObject({ status: "closed", built: pullRequest, closedAt: START });
         // No one with full access closed it, so Undo must not say so.
         expect(closed.trustedClose).not.toBe(true);
+      }),
+    );
+
+    it.effect.each([
+      { state: "held-twice", restored: "held-twice" },
+      { state: "checking", restored: "unclear" },
+    ] as const)("puts back a repeat's $state as $restored", ({ state, restored }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.notes.update(key, () => ({ repeatOf: { key: "fixed", state } }));
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "closed" }));
+        expect((yield* app.actions.undo(undo)).repeatOf).toEqual({ key: "fixed", state: restored });
+      }),
+    );
+
+    it.effect("leaves a running repeat check alone when a move to Someday is undone", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        const repeatOf = { key: "fixed", state: "checking" } as const;
+        yield* app.notes.update(key, () => ({ repeatOf }));
+        const undo = undoOf(
+          yield* app.actions.setComesBack({ key, comesBack: null, someday: true }),
+        );
+        expect(yield* app.actions.undo(undo)).toMatchObject({ someday: false, repeatOf });
       }),
     );
 
