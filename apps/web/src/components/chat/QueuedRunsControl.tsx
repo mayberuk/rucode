@@ -172,6 +172,7 @@ export function QueuedRunsControl({
       message,
       runId: run.id,
       accountWait: run.accountWait,
+      mayHaveArrived: run.queueHeld === true && run.queueHeldByRestart === "maybe-sent",
       messageId: run.userMessageId,
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
@@ -195,6 +196,7 @@ export function QueuedRunsControl({
       message: undefined,
       runId: null,
       accountWait: null,
+      mayHaveArrived: false,
       messageId: null,
       startsOwnTurn: false,
       stopBlocksPromotion: false,
@@ -352,7 +354,11 @@ export function QueuedRunsControl({
           return (
             <li
               key={item.key}
-              aria-label={gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`}
+              aria-label={
+                item.mayHaveArrived
+                  ? gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}`
+                  : gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`
+              }
               aria-posinset={position + 1}
               aria-setsize={items.length}
               aria-current={isEditing ? "true" : undefined}
@@ -367,6 +373,7 @@ export function QueuedRunsControl({
                 previewText={previewText}
                 thumbnails={item.thumbnails}
                 isEditing={isEditing}
+                hideTimeOnPhone={item.mayHaveArrived}
                 timestampFormat={props.timestampFormat}
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
@@ -402,6 +409,11 @@ export function QueuedRunsControl({
                         </SharedTooltipTrigger>
                       ),
                     )}
+                  </span>
+                ) : null}
+                {item.mayHaveArrived && !isEditing ? (
+                  <span role="status" className="min-w-0 px-1 font-medium text-warning-foreground">
+                    <T>RuCode restarted. The agent may not have got this.</T>
                   </span>
                 ) : null}
                 {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
@@ -622,6 +634,8 @@ function QueuedMessage(props: {
   readonly previewText: string;
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
   readonly isEditing: boolean;
+  /** Gives a line beside the buttons the room the time takes on a phone. */
+  readonly hideTimeOnPhone: boolean;
   readonly timestampFormat: TimestampFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly children: ReactNode;
@@ -743,7 +757,12 @@ function QueuedMessage(props: {
       </div>
       <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
-          <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+          <span
+            className={cn(
+              "me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100",
+              props.hideTimeOnPhone && "max-sm:hidden",
+            )}
+          >
             {scheduledTaskId ? (
               <InlineButton
                 tone="muted"

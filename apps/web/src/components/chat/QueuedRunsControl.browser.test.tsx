@@ -289,6 +289,46 @@ it("keeps the send shortcut without sending while editing the first queued messa
   await expect.element(moveDown).not.toBeInTheDocument();
 });
 
+it.each([
+  ["maybe-sent", { queueHeld: true, queueHeldByRestart: "maybe-sent" }, true],
+  ["unsent", { queueHeld: true, queueHeldByRestart: "unsent" }, false],
+  ["held by Stop", { queueHeld: true }, false],
+] as const)("says the agent may have missed a %s message: %#", async (_name, hold, shown) => {
+  setup();
+  await page.viewport(390, 844);
+  state.workflow = {
+    activeRun: null,
+    canSendNow: true,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:held"), userMessageId: "message:held", ...hold },
+        text: "Do the phone page too",
+        attachments: [],
+        stopBlocksPromotion: false,
+      },
+    ],
+  };
+  await using _screen = await renderQueue();
+
+  const remove = page.getByRole("button", { name: "Remove queued message" });
+  for (const name of ["Send now", "Edit queued message"]) {
+    await expect.element(page.getByRole("button", { name })).toBeVisible();
+  }
+  await expect.element(remove).toBeVisible();
+  expect(remove.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  const line = page.getByText("RuCode restarted. The agent may not have got this.");
+  if (!shown) {
+    await expect.element(line).not.toBeInTheDocument();
+    return;
+  }
+  await expect.element(line).toBeVisible();
+  const send = page.getByRole("button", { name: "Send now" }).element().getBoundingClientRect();
+  const text = line.element().getBoundingClientRect();
+  expect(text.right).toBeLessThanOrEqual(send.left);
+  expect(text.top).toBeLessThan(send.bottom);
+  expect(text.bottom).toBeGreaterThan(send.top);
+});
+
 it("shows a queued code fragment with its first line's indentation", async () => {
   setup();
   const fragment = "  retries: 3\n  timeout: 30";

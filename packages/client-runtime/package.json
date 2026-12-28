@@ -219,6 +219,7 @@
     "./state/thread-groups": "./src/state/threadGroups.ts",
     "./state/thread-list": "./src/state/threadList.ts",
     "./state/thread-selection": "./src/state/threadSelection.ts",
+    "./state/long-chat": "./src/state/longChat.ts",
     "./state/thread-status": "./src/state/threadStatus.ts",
     "./state/sidebar-profiles/status": "./src/state/sidebarProfiles/status.ts",
     "./state/sidebar-profiles/attention": "./src/state/sidebarProfiles/attention.ts",

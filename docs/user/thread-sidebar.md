@@ -94,6 +94,8 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 **Needs you** at the top of the sidebar counts everything that waits for you and opens it as [one list](./needs-you.md). It includes approvals, questions, [guest requests](./guest-links.md), [dispatch](./dispatch-runs.md) decisions, and failures you have yet to open. Each thread also says on its own row what it needs. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the count because they clear on their own.
 
+**Message held** means a restart left a message in that thread unsent or unconfirmed. Open the thread to [send, edit, or remove it](./composer.md#queued-messages).
+
 ### Open the Board
 
 On web and desktop, select **Board** in the sidebar to see open dispatch initiatives and their progress. Select an initiative to open its board.

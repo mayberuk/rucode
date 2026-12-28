@@ -507,7 +507,8 @@ function resolveProjectFolderDot(
       status === "action" ||
       status === "approval" ||
       status === "request" ||
-      status === "limited"
+      status === "limited" ||
+      status === "held"
     )
       return "attention";
     if (status === "failed") hasFailed = true;

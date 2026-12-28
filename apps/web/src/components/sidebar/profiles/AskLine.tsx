@@ -20,6 +20,7 @@ export function useAskWords(ask: ThreadAsk): string {
     action: gt`Waiting on you`,
     request: gt`Has a request`,
     decision: gt`Needs a decision`,
+    held: gt`Message held`,
     failed: gt`Run failed`,
   };
   return ask.text ?? fallback[ask.kind];
