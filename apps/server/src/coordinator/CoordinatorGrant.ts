@@ -272,7 +272,7 @@ const make = Effect.gen(function* () {
    * checkout of a thread launched on its own: Retry can bind a folder the person picked.
    */
   const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
-    kind: "branch" | "worktree",
+    kind: CreationTarget["kind"],
     path: string,
   ) {
     const links = new Map(
@@ -302,13 +302,18 @@ const make = Effect.gen(function* () {
     };
     const snapshot = yield* projections.getShellSnapshot().pipe(Effect.mapError(unreadable));
     const wanted =
-      kind === "worktree" ? normalizePath(yield* realLocation(path)) : path.toLowerCase();
+      kind === "branch" ? path.toLowerCase() : normalizePath(yield* realLocation(path));
+    // Deleting a folder also takes a checkout inside it, or a part of one around it.
+    const sharesFiles = (checkout: string) =>
+      checkout === wanted ||
+      (kind === "folder" &&
+        (isStrictlyInside(checkout, wanted) || isStrictlyInside(wanted, checkout)));
     for (const shell of [...snapshot.threads, ...snapshot.archivedThreads]) {
       const opens =
         kind === "branch"
           ? shell.branch?.toLowerCase() === wanted
           : shell.worktreePath !== null &&
-            normalizePath(yield* realLocation(shell.worktreePath)) === wanted;
+            sharesFiles(normalizePath(yield* realLocation(shell.worktreePath)));
       if (!opens) continue;
       if (launchedAlone.has(shell.id) || !launchedByCoordinator(shell)) return true;
     }
@@ -317,7 +322,7 @@ const make = Effect.gen(function* () {
 
   /**
    * Runs on every read as well as on record: a recorded path can later be swapped for a symlink, and
-   * a thread the person owns can later open the same branch or worktree.
+   * a thread the person owns can later open the same branch, worktree or folder.
    */
   const ownership = Effect.fn("CoordinatorGrant.ownership")(function* (
     kind: CreationTarget["kind"],
@@ -326,7 +331,7 @@ const make = Effect.gen(function* () {
     const canonical =
       kind === "branch" ? (acceptableBranch(path) ? path : null) : yield* creatablePath(kind, path);
     if (canonical === null) return { refusal: "unownable" } as const;
-    if (kind !== "folder" && (yield* belongsToPersonThread(kind, canonical))) {
+    if (yield* belongsToPersonThread(kind, canonical)) {
       return { refusal: "person-thread" } as const;
     }
     return { path: canonical } as const;
