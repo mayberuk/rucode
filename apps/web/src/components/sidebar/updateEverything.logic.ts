@@ -122,7 +122,7 @@ export function collectServerUpdateTargets(
     }
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-    const unavailable = unavailableReason(machine, resolve);
+    const unavailable = unavailableReason(machine, resolve, targetVersion);
     if (config === null || unavailable !== null) {
       skip(unavailable ?? resolve(msg("not connected")));
       continue;
@@ -172,6 +172,7 @@ export function collectServerUpdateTargets(
 function unavailableReason(
   machine: UpdateEverythingMachine,
   resolve: MessageResolver,
+  targetVersion?: string,
 ): string | null {
   if (machine.turnedOff === true) {
     return resolve(
@@ -187,6 +188,11 @@ function unavailableReason(
     );
   if (!machine.canMaintain) return resolve(msg("no permission"));
   if (machine.updateState.status === "running") return resolve(msg("already updating"));
+  if (
+    machine.updateState.status === "waiting" &&
+    machine.updateState.targetVersion === targetVersion
+  )
+    return resolve(msg("updates when idle"));
   return null;
 }
 

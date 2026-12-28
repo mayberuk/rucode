@@ -1,6 +1,14 @@
 import { RegistryContext } from "@effect/atom-react";
-import { serverUpdateStateAtom } from "@t3tools/client-runtime/state/server";
-import { AuthSessionState, type EnvironmentId, ServerSelfUpdateError } from "@t3tools/contracts";
+import {
+  type ServerUpdateState,
+  serverUpdateStateAtom,
+} from "@t3tools/client-runtime/state/server";
+import {
+  AuthSessionState,
+  type EnvironmentId,
+  ServerSelfUpdateError,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -12,6 +20,10 @@ import { act, render, type Screen } from "../../test/render";
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const testState = vi.hoisted(() => ({
   updateServer: vi.fn(),
+  updateWhenIdle: vi.fn(),
+  cancelUpdateWhenIdle: vi.fn(),
+  updateState: { status: "idle" } as ServerUpdateState,
+  serverConfigsAtom: null as unknown,
   toast: vi.fn(),
   clipboard: vi.fn(),
   sessionAtom: null as unknown,
@@ -48,10 +60,40 @@ vi.mock(import("~/state/entities"), async (original) => ({
       ]),
     )) as never,
 }));
-vi.mock(import("~/state/use-atom-command"), async (original) => ({
-  ...(await original()),
-  useAtomCommand: (() => testState.updateServer) as never,
-}));
+vi.mock(import("~/state/presentation"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      get serverConfigsAtom() {
+        return testState.serverConfigsAtom as never;
+      },
+    },
+  };
+});
+vi.mock(import("~/state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      updateStateAtom: () => Atom.make(testState.updateState),
+    },
+  };
+});
+vi.mock(import("~/state/use-atom-command"), async (original) => {
+  const { serverEnvironment } = await import("~/state/server");
+  return {
+    ...(await original()),
+    useAtomCommand: ((command: unknown) =>
+      command === serverEnvironment.updateServerWhenIdle
+        ? testState.updateWhenIdle
+        : command === serverEnvironment.cancelUpdateWhenIdle
+          ? testState.cancelUpdateWhenIdle
+          : testState.updateServer) as never,
+  };
+});
 vi.mock(import("./ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: testState.toast } };
@@ -64,6 +106,7 @@ import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
   ServerUpdatesAction,
+  ServerUpdateWaiting,
   type ServerUpdateOutcome,
   type ServerUpdateTarget,
   useServerUpdate,
@@ -98,6 +141,10 @@ function setSession(session: SessionResult) {
 
 function setup(): Disposable {
   testState.updateServer.mockReset();
+  testState.updateWhenIdle.mockReset();
+  testState.cancelUpdateWhenIdle.mockReset();
+  testState.updateState = { status: "idle" };
+  testState.serverConfigsAtom = Atom.make(new Map());
   testState.toast.mockReset();
   testState.clipboard.mockReset();
   testState.serverVersions.clear();
@@ -399,6 +446,88 @@ describe("updating while work is running", () => {
     expect(dialogButtons()).toEqual(["Cancel", "Confirm"]);
     await answer("Cancel");
     expect(testState.updateServer).not.toHaveBeenCalled();
+  });
+
+  describe("on a server that can update when idle", () => {
+    const canUpdateWhenIdle = () => {
+      testState.serverConfigsAtom = Atom.make(
+        new Map([["env-test", { environment: { capabilities: { serverUpdateWhenIdle: true } } }]]),
+      );
+    };
+
+    it.each([
+      { name: "Update when idle", forced: [], waits: [{ targetVersion: "0.0.31" }] },
+      { name: "Update now anyway", forced: [{ targetVersion: "0.0.31", force: true }], waits: [] },
+      { name: "Cancel", forced: [], waits: [] },
+    ])("offers the wait first and does only what $name says", async ({ name, forced, waits }) => {
+      using _state = setup();
+      canUpdateWhenIdle();
+      testState.updateServer.mockResolvedValueOnce(refusal(2, 0)).mockResolvedValueOnce(success());
+      testState.updateWhenIdle.mockResolvedValue(AsyncResult.success({}));
+      await using screen = await mount();
+      await click(screen, "Update");
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+
+      expect(dialog()!.textContent).toContain("Update Test server?");
+      expect(dialog()!.textContent).toContain("2 threads are working. Updating now stops them.");
+      expect(dialogButtons()).toEqual(["Cancel", "Update now anyway", "Update when idle"]);
+      await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Update when idle"));
+
+      await answer(name);
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(inputs()).toEqual([{ targetVersion: "0.0.31" }, ...forced]);
+      expect(testState.updateWhenIdle.mock.calls.map(([request]) => request.input)).toEqual(waits);
+      expect(testState.toast).toHaveBeenCalledTimes(forced.length);
+    });
+
+    it("names what a waiting update waits for, and can cancel it or update now", async () => {
+      using _state = setup();
+      canUpdateWhenIdle();
+      const work = (id: number, needsAnswer = false) => ({
+        threadId: ThreadId.make(`thread:${id}`),
+        title: `Thread ${id}`,
+        ...(needsAnswer ? { needsAnswer } : {}),
+      });
+      const state = {
+        status: "waiting" as const,
+        fromVersion: "0.0.30",
+        targetVersion: "0.0.31",
+        waitingFor: [work(1), work(2, true), work(3), work(4), work(5)],
+        unreadable: false,
+      };
+      testState.updateState = state;
+      testState.updateServer.mockResolvedValue(refusal(5, 0));
+      await using screen = await renderUpdate(
+        <>
+          <ServerUpdateWaiting
+            environmentId={"env-test" as EnvironmentId}
+            serverLabel="Test server"
+            selfUpdate="boot-service"
+            state={state}
+          />
+          <ConfirmDialogHost />
+        </>,
+      );
+      expect(screen.container.textContent).toContain("Update waiting for 5 threads");
+      expect([...screen.container.querySelectorAll("li")].map((row) => row.textContent)).toEqual([
+        "Thread 1",
+        "Thread 2needs your answer",
+        "Thread 3",
+        "+2 more",
+      ]);
+
+      await click(screen, "Cancel");
+      expect(testState.cancelUpdateWhenIdle).toHaveBeenCalledWith({
+        environmentId: "env-test",
+        input: {},
+      });
+
+      await click(screen, "Update now");
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+      expect(dialogButtons()).toEqual(["Cancel", "Restart anyway"]);
+      await answer("Cancel");
+      expect(testState.updateWhenIdle).not.toHaveBeenCalled();
+    });
   });
 
   it("reports a declined update as failed to a caller that tallies outcomes", async () => {

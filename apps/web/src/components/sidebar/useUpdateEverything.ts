@@ -36,6 +36,7 @@ import {
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
+  dropUpdateRunMachine,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
   settleUpdateRunMachine,
@@ -255,14 +256,18 @@ export function useUpdateEverything(
             );
             const serverOutcome = await updateServer(server, { quiet: true });
             const providerFailure = providerResults.get(server.environmentId)?.failure ?? null;
-            settleUpdateRunMachine(
-              server.environmentId,
-              serverOutcome.status === "failed" ? serverOutcome.message : providerFailure,
-              {
-                serverUpdated: serverOutcome.status !== "failed",
-                providerFailure,
-              },
-            );
+            if (serverOutcome.status === "waiting" && providerFailure === null) {
+              dropUpdateRunMachine(server.environmentId);
+            } else {
+              settleUpdateRunMachine(
+                server.environmentId,
+                serverOutcome.status === "failed" ? serverOutcome.message : providerFailure,
+                {
+                  serverUpdated: serverOutcome.status !== "failed",
+                  providerFailure,
+                },
+              );
+            }
             const finished = { label: server.serverLabel, outcome: serverOutcome };
             finishedServers.push(finished);
             return finished;

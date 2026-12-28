@@ -248,12 +248,13 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         ),
       });
     }
-    // An available update is offered by the sidebar's update pill; the composer only shows one
-    // that is running or failed, since either explains what this thread's server is doing.
+    // An available or waiting update is shown by the sidebar; the composer only shows one that is
+    // running or failed, since either explains what this thread's server is doing.
     if (
       !automaticEnvironment &&
       serverUpdateEnvironmentId &&
       serverUpdateState.status !== "idle" &&
+      serverUpdateState.status !== "waiting" &&
       !serverUpdateFailureDismissed
     ) {
       const updateFailed = serverUpdateState.status === "failed";

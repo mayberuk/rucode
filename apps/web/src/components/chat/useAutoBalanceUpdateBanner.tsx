@@ -20,6 +20,7 @@ import {
   ServerUpdateAction,
   ServerUpdateProgress,
   ServerUpdatesAction,
+  ServerUpdateWaiting,
 } from "../ServerUpdateAction";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -79,7 +80,11 @@ export function useAutoBalanceUpdateBanner(
   const failed = machines.filter((machine) => machine.state.status === "failed").length;
   const manual = machines.filter((machine) => !machine.remoteUpdate).length;
   const targets = machines.filter(
-    (machine) => machine.connected && machine.remoteUpdate && machine.state.status !== "running",
+    (machine) =>
+      machine.connected &&
+      machine.remoteUpdate &&
+      machine.state.status !== "running" &&
+      machine.state.status !== "waiting",
   );
   const count = running || failed || machines.length;
   const status = running ? "running" : failed ? "failed" : "idle";
@@ -125,7 +130,9 @@ export function useAutoBalanceUpdateBanner(
             {machines.map((machine) => (
               <div key={machine.environmentId} className="space-y-1">
                 <div className="font-medium">{machine.serverLabel}</div>
-                {machine.state.status !== "idle" ? (
+                {machine.state.status === "waiting" ? (
+                  <ServerUpdateWaiting {...machine} state={machine.state} />
+                ) : machine.state.status !== "idle" ? (
                   <ServerUpdateProgress state={machine.state} />
                 ) : !machine.remoteUpdate ? (
                   <>

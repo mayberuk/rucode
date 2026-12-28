@@ -79,6 +79,7 @@ import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
   ServerUpdateProgress,
+  ServerUpdateWaiting,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -367,7 +368,16 @@ export function SavedBackendListRow({
           ) : null}
           {serverUpdateState.status !== "idle" ? (
             <div className="mt-1 max-w-md">
-              <ServerUpdateProgress state={serverUpdateState} />
+              {serverUpdateState.status === "waiting" ? (
+                <ServerUpdateWaiting
+                  environmentId={environmentId}
+                  serverLabel={environment.label}
+                  selfUpdate={resolveServerSelfUpdateCapability(environment.serverConfig)}
+                  state={serverUpdateState}
+                />
+              ) : (
+                <ServerUpdateProgress state={serverUpdateState} />
+              )}
             </div>
           ) : null}
         </>

@@ -98,6 +98,17 @@ describe("collectServerUpdateTargets", () => {
             targetVersion: "0.0.50",
           },
         }),
+        ...["0.0.50", "0.0.45"].map((targetVersion) =>
+          machine(`waits-for-${targetVersion}`, "0.0.40", "boot-service", {
+            updateState: {
+              status: "waiting",
+              fromVersion: "0.0.40",
+              targetVersion,
+              waitingFor: [],
+              unreadable: false,
+            },
+          }),
+        ),
         machine("current", "0.0.50", "boot-service"),
         machine("current-offline", "0.0.50", "boot-service", { connected: false }),
         machine("manual", "0.0.40", undefined),
@@ -109,6 +120,7 @@ describe("collectServerUpdateTargets", () => {
     expect(targets.map((target) => [target.serverLabel, target.targetVersion])).toEqual([
       ["service", "0.0.50"],
       ["other-desktop", "0.0.50"],
+      ["waits-for-0.0.45", "0.0.50"],
     ]);
     expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
       ["nightly-service", "on the nightly channel"],
@@ -116,6 +128,7 @@ describe("collectServerUpdateTargets", () => {
       ["never-connected", "still loading"],
       ["no-scope", "no permission"],
       ["busy", "already updating"],
+      ["waits-for-0.0.50", "updates when idle"],
       ["manual", "needs a manual update"],
       ["wsl-backend", "update RuCode on that machine"],
     ]);

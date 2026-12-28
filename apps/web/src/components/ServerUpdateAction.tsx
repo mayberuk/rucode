@@ -6,7 +6,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import type { AsyncResult } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { environmentSession } from "~/state/session";
 import type {
   DesktopUpdateChannel,
@@ -32,7 +32,7 @@ import { type ComponentProps, useRef, useState } from "react";
 import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 
-import { requestConfirmDialog } from "~/confirmDialog";
+import { requestChoiceDialog, requestConfirmDialog } from "~/confirmDialog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { serverEnvironment, updateOutdatedServer } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -99,16 +99,46 @@ function updateFailureMessage(error: unknown, m: M): string {
   return thrownErrorMessage(error, m) ?? m(msg("Server update failed."));
 }
 
-/** Re-sends with `force` once the person accepts what the restart would stop. */
-async function sendConfirmingRunningWork<R extends AtomCommandResult<unknown, unknown>>(
-  send: (override: { readonly force?: true }) => Promise<R>,
+interface IdleUpdateOffer {
+  readonly serverLabel: string;
+  readonly send: () => Promise<AtomCommandResult<unknown, unknown>>;
+}
+
+/**
+ * Asks when the host refuses over running work: wait for it to end where the host can, or re-send
+ * with `force`.
+ */
+async function sendConfirmingRunningWork<A>(
+  send: (override: { readonly force?: true }) => Promise<AtomCommandResult<A, unknown>>,
   m: M,
-): Promise<{ readonly result: R; readonly declined: boolean }> {
+  idleUpdate?: IdleUpdateOffer,
+): Promise<{
+  readonly result: AtomCommandResult<A, unknown>;
+  readonly declined: boolean;
+  readonly waits?: true;
+}> {
   const result = await send({});
   if (result._tag !== "Failure") return { result, declined: false };
   const work = runningWorkRefusal(squashAtomCommandFailure(result));
   if (work === undefined) return { result, declined: false };
   const { workingThreads, runningParts } = work;
+  if (idleUpdate !== undefined) {
+    const answer = await requestChoiceDialog(
+      [
+        m(msg`Update ${{ serverLabel: idleUpdate.serverLabel }}?`),
+        m(
+          msg`${plural({ workingThreads }, { one: part`${{ workingThreads }} thread is working. Updating now stops it.`, other: part`${{ workingThreads }} threads are working. Updating now stops them.` })}`,
+        ),
+      ].join("\n"),
+      { confirmLabel: m(msg("Update when idle")), otherLabel: m(msg("Update now anyway")) },
+    );
+    if (answer === "other") return { result: await send({ force: true }), declined: false };
+    if (answer !== true) return { result, declined: true };
+    const waiting = await idleUpdate.send();
+    return waiting._tag === "Failure"
+      ? { result: AsyncResult.failure(waiting.cause), declined: false }
+      : { result, declined: true, waits: true };
+  }
   const question = [
     m(msg("Restart while work is running?")),
     ...(workingThreads === 0
@@ -163,13 +193,27 @@ type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" 
 };
 
 export type ServerUpdateOutcome =
-  | { readonly status: "updated" | "skipped" }
+  | { readonly status: "updated" | "skipped" | "waiting" }
   | { readonly status: "failed"; readonly message: string };
+
+/** A track switch checked the database just now, so it cannot wait, and a wait is offered once. */
+function offersIdleUpdate(target: ServerUpdateTarget): boolean {
+  if (target.channel !== undefined || target.targetDatabaseMigration !== undefined) return false;
+  const config = appAtomRegistry
+    .get(environmentPresentations.serverConfigsAtom)
+    .get(target.environmentId);
+  if (config?.environment.capabilities.serverUpdateWhenIdle !== true) return false;
+  const state = appAtomRegistry.get(serverEnvironment.updateStateAtom(target.environmentId));
+  return state.status !== "waiting" || state.targetVersion !== target.targetVersion;
+}
 
 /** Toasts its success or failure unless `quiet`; never rejects. */
 export function useServerUpdate() {
   const m = useMessages();
   const updateServer = useAtomCommand(serverEnvironment.updateServer, { reportFailure: false });
+  const updateWhenIdle = useAtomCommand(serverEnvironment.updateServerWhenIdle, {
+    reportFailure: false,
+  });
   return async (
     target: ServerUpdateTarget,
     { quiet = false }: { readonly quiet?: boolean } = {},
@@ -192,7 +236,7 @@ export function useServerUpdate() {
     )
       return { status: "skipped" };
     pendingUpdateEnvironmentIds.add(environmentId);
-    const { result, declined } = await sendConfirmingRunningWork(
+    const { result, declined, waits } = await sendConfirmingRunningWork(
       (override) =>
         updateServer({
           environmentId,
@@ -207,8 +251,12 @@ export function useServerUpdate() {
           confirmsRunningWork: override.force !== true,
         }),
       m,
+      offersIdleUpdate(target)
+        ? { serverLabel, send: () => updateWhenIdle({ environmentId, input: { targetVersion } }) }
+        : undefined,
     );
     pendingUpdateEnvironmentIds.delete(environmentId);
+    if (waits) return { status: "waiting" };
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return { status: "skipped" };
       const message = updateFailureMessage(squashAtomCommandFailure(result), m);
@@ -303,7 +351,7 @@ export function canUpdateServer(
 export function ServerUpdateProgress({
   state,
 }: {
-  readonly state: Exclude<ServerUpdateState, { status: "idle" }>;
+  readonly state: Extract<ServerUpdateState, { status: "running" | "failed" }>;
 }) {
   const messages = useMessages();
   if (state.status === "failed") {
@@ -323,6 +371,94 @@ export function ServerUpdateProgress({
     <div className="mt-1 flex items-center gap-2 text-xs font-medium text-foreground">
       <span className="size-1.5 shrink-0 rounded-full bg-foreground" aria-hidden="true" />
       <span>{serverUpdateStageLabel(state.stage, messages)}</span>
+    </div>
+  );
+}
+
+export type WaitingServerUpdate = Extract<ServerUpdateState, { status: "waiting" }>;
+
+export function waitingUpdateLabel(state: WaitingServerUpdate, m: M): string {
+  const count = state.waitingFor.length;
+  if (count > 0) {
+    return m(
+      msg`${plural({ count }, { one: part`Update waiting for ${{ count }} thread`, other: part`Update waiting for ${{ count }} threads` })}`,
+    );
+  }
+  return state.unreadable
+    ? m(msg("Update waiting: running work can't be read"))
+    : serverUpdateStageLabel("downloading", m);
+}
+
+const WAITING_NAMES_SHOWN = 3;
+
+/** What a waiting update waits for, with the ways out of the wait. */
+export function ServerUpdateWaiting({
+  environmentId,
+  serverLabel,
+  selfUpdate,
+  state,
+}: Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate"> & {
+  readonly state: WaitingServerUpdate;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const canUpdate = useAtomValue(
+    environmentSession.sessionStateAtom(environmentId),
+    canUpdateServer,
+  );
+  const update = useServerUpdate();
+  const cancel = useAtomCommand(serverEnvironment.cancelUpdateWhenIdle);
+  const hidden = state.waitingFor.length - WAITING_NAMES_SHOWN;
+  return (
+    <div className="mt-1 min-w-0 space-y-1.5 text-xs">
+      <div className="flex items-center gap-2 font-medium text-foreground">
+        <span className="size-1.5 shrink-0 rounded-full bg-foreground" aria-hidden="true" />
+        <span>{waitingUpdateLabel(state, messages)}</span>
+      </div>
+      {state.waitingFor.length > 0 ? (
+        <ul className="ps-3.5 text-muted-foreground">
+          {state.waitingFor.slice(0, WAITING_NAMES_SHOWN).map((work, index) => (
+            <li key={work.threadId ?? `task-${index}`} className="flex min-w-0 gap-2">
+              <span dir="auto" className="truncate">
+                {work.title ?? (work.threadId === null ? gt`Scheduled task` : gt`Untitled thread`)}
+              </span>
+              {work.needsAnswer ? (
+                <span className="shrink-0 text-warning-foreground">
+                  <T>needs your answer</T>
+                </span>
+              ) : null}
+            </li>
+          ))}
+          {hidden > 0 ? <li>{gt`+${{ hidden }} more`}</li> : null}
+        </ul>
+      ) : null}
+      <div className="flex gap-1.5 ps-3.5">
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!canUpdate}
+          aria-label={gt`Cancel the update of ${{ serverLabel }}`}
+          onClick={() => void cancel({ environmentId, input: {} })}
+        >
+          <T>Cancel</T>
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={!canUpdate}
+          aria-label={gt`Update ${{ serverLabel }} now`}
+          onClick={() =>
+            void update({
+              environmentId,
+              serverLabel,
+              selfUpdate,
+              targetVersion: state.targetVersion,
+            })
+          }
+        >
+          <T>Update now</T>
+        </Button>
+      </div>
     </div>
   );
 }

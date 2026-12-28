@@ -5,10 +5,11 @@ import {
   UsageDay,
   type ServerConfig,
   type ServerConfigStreamEvent,
+  type ServerUpdateWait,
   type UsageSummary,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -152,6 +153,56 @@ describe("update restart reconnect nudges", () => {
   );
 });
 
+const makeServerAtoms = Effect.fn("test.make_server_atoms")(function* (
+  config: ServerConfig,
+  client: WsRpcProtocolClient,
+) {
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: TARGET,
+    state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+    session: yield* SubscriptionRef.make(Option.some(session(client))),
+    prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  });
+  const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_id, effect) =>
+    Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const runStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["runStream"] = (
+    _id,
+    stream,
+  ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
+    run,
+    runStream,
+    followStream: runStream,
+    entries: yield* SubscriptionRef.make(new Map()),
+    stateChanges: () => Stream.never,
+    retryNow: () => Effect.void,
+  } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+  const runtime = Atom.runtime(
+    EnvironmentServers.layer().pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+          Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Layer.succeed(Persistence.EnvironmentCacheStore, {
+            loadServerConfig: () => Effect.succeedNone,
+          } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+        ),
+      ),
+    ),
+  );
+  const atoms = createServerEnvironmentAtoms(runtime, {
+    initialConfigValueAtom: () => Atom.make(config),
+    followUpdateWaits: true,
+  });
+  const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+    Effect.sync(() => value.dispose()),
+  );
+  return { atoms, registry };
+});
+
 describe("server update refused because work is running", () => {
   it.effect.each([
     { refusal: "running threads", confirms: true, status: "idle" },
@@ -183,48 +234,7 @@ describe("server update refused because work is running", () => {
         [WS_METHODS.subscribeServerConfig]: () => Stream.never,
         [WS_METHODS.serverUpdateServerWithProgress]: () => Stream.fail(error),
       } as unknown as WsRpcProtocolClient;
-      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-        target: TARGET,
-        state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
-        session: yield* SubscriptionRef.make(Option.some(session(client))),
-        prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
-        connect: Effect.void,
-        disconnect: Effect.void,
-        retryNow: Effect.void,
-      });
-      const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_id, effect) =>
-        Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
-      const runStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["runStream"] = (
-        _id,
-        stream,
-      ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
-      const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
-        run,
-        runStream,
-        followStream: runStream,
-        entries: yield* SubscriptionRef.make(new Map()),
-        stateChanges: () => Stream.never,
-        retryNow: () => Effect.void,
-      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
-      const runtime = Atom.runtime(
-        EnvironmentServers.layer().pipe(
-          Layer.provideMerge(
-            Layer.mergeAll(
-              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
-              Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
-              Layer.succeed(Persistence.EnvironmentCacheStore, {
-                loadServerConfig: () => Effect.succeedNone,
-              } as unknown as Persistence.EnvironmentCacheStore["Service"]),
-            ),
-          ),
-        ),
-      );
-      const atoms = createServerEnvironmentAtoms(runtime, {
-        initialConfigValueAtom: () => Atom.make(config),
-      });
-      const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
-        Effect.sync(() => value.dispose()),
-      );
+      const { atoms, registry } = yield* makeServerAtoms(config, client);
       const result = yield* Effect.promise(() =>
         runAtomCommand(
           registry,
@@ -241,6 +251,67 @@ describe("server update refused because work is running", () => {
       const state = registry.get(serverUpdateStateAtom(ENVIRONMENT_ID));
       if (scenario.status === "idle") expect(state).toEqual({ status: "idle" });
       else expect(state).toMatchObject({ status: "failed" });
+    }),
+  );
+});
+
+describe("server update that waits for running work", () => {
+  const WAIT = {
+    state: "waiting",
+    fromVersion: "0.0.30",
+    targetVersion: "0.0.31",
+    waitingFor: [{ threadId: null, title: "Nightly report" }],
+    unreadable: false,
+  } as const satisfies ServerUpdateWait;
+  const SHOWN = {
+    status: "waiting",
+    fromVersion: "0.0.30",
+    targetVersion: "0.0.31",
+    waitingFor: WAIT.waitingFor,
+    unreadable: false,
+  };
+  const OWN = {
+    status: "running",
+    stage: "downloading",
+    fromVersion: "0.0.30",
+    targetVersion: "0.0.31",
+  } as const;
+
+  it.effect.each([
+    {
+      name: "shows the server's wait until this client updates by itself",
+      supported: true,
+      shown: SHOWN,
+    },
+    { name: "never asks an older server", supported: false, shown: { status: "idle" } },
+  ])("$name", ({ supported, shown }) =>
+    Effect.gen(function* () {
+      const config = {
+        ...CONFIG,
+        environment: {
+          ...CONFIG.environment,
+          serverVersion: "0.0.30",
+          capabilities: { serverUpdateWhenIdle: supported },
+        },
+      } as ServerConfig;
+      let subscriptions = 0;
+      const { atoms, registry } = yield* makeServerAtoms(config, {
+        [WS_METHODS.subscribeServerConfig]: () => Stream.never,
+        [WS_METHODS.subscribeServerUpdateWait]: () => {
+          subscriptions += 1;
+          return Stream.concat(Stream.make(WAIT), Stream.never);
+        },
+      } as unknown as WsRpcProtocolClient);
+      const stateAtom = atoms.updateStateAtom(ENVIRONMENT_ID);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => registry.mount(stateAtom)),
+        (unmount) => Effect.sync(unmount),
+      );
+      yield* Effect.promise(() => vi.waitFor(() => expect(registry.get(stateAtom)).toEqual(shown)));
+      expect(subscriptions).toBe(supported ? 1 : 0);
+
+      registry.set(serverUpdateStateAtom(ENVIRONMENT_ID), OWN);
+      expect(registry.get(stateAtom)).toEqual(OWN);
     }),
   );
 });
