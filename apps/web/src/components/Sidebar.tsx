@@ -337,6 +337,8 @@ import {
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
 import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
+import { ChiefSidebarRow } from "./chief/ChiefSidebarRow";
+import { useChiefOn } from "./chief/useChief";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -1510,6 +1512,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const coordinatorThreadIds = useCoordinatorThreadIds();
   const coordinatorRowIds = useCoordinatorRowEnvironmentIds();
   const chiefMenu = useChiefMenu();
+  const chiefOn = useChiefOn();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const withLaunchingThreads = (list: readonly EnvironmentThreadShell[]) =>
     promotingDraftThreadKeys.length === 0
@@ -1527,6 +1530,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds,
     contentRef: sidebarContentRef,
     routeReveal,
+    chiefOn,
   });
   const coordinatorThreads =
     coordinatorThreadIds.size === 0
@@ -4302,6 +4306,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
+            <div className="pt-1.5">
+              <ChiefSidebarRow />
+            </div>
             {workspace.active === null ? null : (
               <SidebarWorkspaceSwitcher
                 items={workspace.switcherItems}
@@ -4309,9 +4316,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 switchTo={workspace.switchTo}
               />
             )}
-            <div className="pt-1">
-              <SidebarNeedsYou />
-            </div>
+            {chiefOn ? null : (
+              <div className="pt-1">
+                <SidebarNeedsYou />
+              </div>
+            )}
           </SidebarGroup>
         }
       >

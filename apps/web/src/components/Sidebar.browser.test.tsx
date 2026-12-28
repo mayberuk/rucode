@@ -20,8 +20,10 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   type ServerSettings,
   type CoordinatorProfile,
+  type ChiefSnapshot,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
+  DEFAULT_SERVER_SETTINGS,
   type Fact,
   type LocalApi,
   EnvironmentId,
@@ -62,9 +64,11 @@ import { projectFaviconUrlAtom } from "../state/assets";
 import {
   readEnvironmentProviders,
   useConnectedEnvironmentIds,
+  useEnvironment,
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { Route as needsYouRoute } from "../routes/_chat.needs-you";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -143,6 +147,7 @@ const inbox = vi.hoisted(() => {
     readyCount: 0,
     olderTotal: 0,
     questions: [],
+    ready: [],
     loading: [],
     problems: [],
   };
@@ -151,6 +156,22 @@ const inbox = vi.hoisted(() => {
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
+type ChiefSnapshotResult = AsyncResult.AsyncResult<ChiefSnapshot, unknown>;
+const chiefTest = vi.hoisted(() => ({
+  snapshotAtom: null! as (id: EnvironmentId) => Atom.Writable<ChiefSnapshotResult>,
+}));
+vi.mock("../rpc/chief", async (original) => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const snapshotAtom = Atom.family((_id: EnvironmentId) =>
+    Atom.make<ChiefSnapshotResult>(AsyncResult.initial(true)).pipe(Atom.keepAlive),
+  );
+  chiefTest.snapshotAtom = snapshotAtom;
+  return {
+    ...(await original<typeof import("../rpc/chief")>()),
+    chiefSnapshotAtomFamily: (input: { environmentId: EnvironmentId }) =>
+      snapshotAtom(input.environmentId),
+  };
+});
 type CoordinatorSnapshotResult = AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>;
 type CoordinatorConnectionResult = AsyncResult.AsyncResult<
   readonly [{ readonly phase: "connected" | "offline" }, Option.Option<never>]
@@ -3079,5 +3100,190 @@ describe("sidebar needs you", () => {
     expect(readyRow.map((link) => link.ariaLabel)).toEqual(
       view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
     );
+  });
+});
+
+describe("sidebar Chief", () => {
+  const environmentId = EnvironmentId.make("local");
+  const chiefSnapshot = (profile: { on: boolean } | null): ChiefSnapshot => ({
+    chiefThreadId: profile === null ? null : ThreadId.make("chief-chat"),
+    profile:
+      profile === null
+        ? null
+        : {
+            on: profile.on,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            maySettings: true,
+            notify: "questions",
+          },
+    cards: [],
+    comingUp: [],
+    done: [],
+    finished: [],
+    handedOn: [],
+    memories: [],
+  });
+  const answered = (profile: { on: boolean } | null) => AsyncResult.success(chiefSnapshot(profile));
+  const connection = (phase: "connected" | "offline") =>
+    AsyncResult.success([{ phase }, Option.none()] as const);
+
+  function setup(
+    result: ChiefSnapshotResult,
+    environments: ReadonlyArray<EnvironmentId> = [environmentId],
+  ) {
+    const stack = new DisposableStack();
+    const web = project("web");
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(web.id, 0)]);
+    inbox.view = { ...inbox.empty, needsYou: 3, readyCount: 2 };
+    appAtomRegistry.set(coordinatorTest.environments, environments);
+    appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection("connected"));
+    appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), result);
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+      appAtomRegistry.set(coordinatorTest.environments, null);
+      appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), AsyncResult.initial());
+      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), AsyncResult.initial(true));
+      vi.mocked(useProjects).mockRestore();
+      vi.mocked(useQuietThreadShells).mockRestore();
+    });
+    return stack;
+  }
+
+  const ui = () => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    </RegistryContext.Provider>
+  );
+  const chiefRow = (screen: Awaited<ReturnType<typeof render>>) =>
+    screen.getByRole("button", { name: /^Chief/ });
+  const rowsBelow = (screen: Awaited<ReturnType<typeof render>>) =>
+    screen
+      .getByRole("link", { name: /^(Needs you|Ready to try)/ })
+      .elements()
+      .map((link) => link.ariaLabel);
+
+  it("leaves out Needs you and Ready to try while Chief is on", async () => {
+    using _stack = setup(answered({ on: true }));
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("Nothing under way");
+    expect(rowsBelow(screen)).toEqual([]);
+  });
+
+  it.each([
+    { name: "there is no Chief", profile: null, line: "Set up" },
+    { name: "Chief is switched off", profile: { on: false }, line: "Switched off" },
+  ])("keeps Needs you and Ready to try when $name", async ({ profile, line }) => {
+    using _stack = setup(answered(profile));
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent(`Chief${line}`);
+    expect(rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+  });
+
+  it("shows no second line, and keeps both rows, until the server answers", async () => {
+    using _stack = setup(AsyncResult.initial(true));
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toBeVisible();
+    expect(chiefRow(screen).element().textContent).toBe("Chief");
+    expect(rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+
+    await act(() =>
+      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), answered({ on: true })),
+    );
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("Nothing under way");
+    expect(rowsBelow(screen)).toEqual([]);
+  });
+
+  it("says Chief's server is offline and still opens Chief", async () => {
+    using stack = setup(answered({ on: true }));
+    vi.mocked(useEnvironment).mockImplementation(
+      (id) => (id === environmentId ? { label: "devbox" } : null) as never,
+    );
+    stack.defer(() => void vi.mocked(useEnvironment).mockRestore());
+    await using screen = await render(ui());
+    await expect.element(chiefRow(screen)).toHaveTextContent("Nothing under way");
+
+    await act(() =>
+      appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection("offline")),
+    );
+
+    await expect
+      .poll(() => chiefRow(screen).element().textContent)
+      .toMatch(/devbox offline since \d{1,2}:\d{2}/);
+    await chiefRow(screen).click();
+    expect(screen.router?.state.location.pathname).toBe("/chief");
+  });
+
+  it("offers setup when there are no servers", async () => {
+    using _stack = setup(AsyncResult.initial(true), []);
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("Set up");
+    await chiefRow(screen).click();
+    expect(screen.router?.state.location.pathname).toBe("/chief");
+  });
+
+  it("puts Chief above the workspace switcher", async () => {
+    using stack = setup(answered({ on: true }));
+    appAtomRegistry.set(coordinatorTest.serverSettings, {
+      ...DEFAULT_SERVER_SETTINGS,
+      sidebarProfiles: [
+        {
+          id: "personal",
+          name: "Personal",
+          icon: "house",
+          iconColor: "violet",
+          theme: null,
+          environmentIds: [environmentId],
+          coordinatorEnvironmentId: null,
+        },
+      ],
+    });
+    stack.defer(() => appAtomRegistry.set(coordinatorTest.serverSettings, null));
+    await using screen = await render(ui());
+
+    const switcher = screen.getByRole("group", { name: "Workspace" });
+    await expect.element(switcher).toBeVisible();
+    expect(chiefRow(screen).element().compareDocumentPosition(switcher.element())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it.each([
+    { name: "Chief is on", profile: { on: true }, lands: "/chief" },
+    { name: "Chief is switched off", profile: { on: false }, lands: "/needs-you" },
+  ])("opens an old needs-you link at $lands when $name", async ({ profile, lands }) => {
+    using _stack = setup(AsyncResult.initial(true));
+    const root = createRootRoute();
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({
+          getParentRoute: () => root,
+          path: "/needs-you",
+          component: needsYouRoute.options.component!,
+        }),
+        createRoute({ getParentRoute: () => root, path: "/chief", component: () => "Chief page" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/needs-you"] }),
+      disableGlobalCatchBoundary: true,
+    });
+    await using _screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: false },
+    );
+
+    await act(() => appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), answered(profile)));
+
+    await expect.poll(() => router.state.location.pathname).toBe(lands);
   });
 });

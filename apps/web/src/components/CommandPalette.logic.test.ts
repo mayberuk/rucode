@@ -3,6 +3,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  buildChiefActionItem,
   buildProjectActionItems,
   buildThreadActionItems,
   filterCommandPaletteGroups,
@@ -478,5 +479,23 @@ describe("notes in the search groups", () => {
     { case: "no group without notes", over: { noteItems: [] }, groups: [] },
   ])("lists $case", ({ over, groups }) => {
     expect(search(over)).toEqual(groups);
+  });
+});
+
+describe("the Chief entry", () => {
+  it("is found by typing Chief, and opens it", async () => {
+    const open = vi.fn().mockResolvedValue(undefined);
+    const chief = buildChiefActionItem({ title: "Chief", icon: null, run: open });
+    const [group] = filterCommandPaletteGroups({
+      activeGroups: [{ value: "actions", label: "Actions", items: [chief] }],
+      query: "chief",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: [],
+    });
+
+    expect(group?.items.map((item) => item.title)).toEqual(["Chief"]);
+    await chief.run();
+    expect(open).toHaveBeenCalledOnce();
   });
 });

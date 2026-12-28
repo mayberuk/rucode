@@ -995,11 +995,37 @@ it("keeps the open fold per workspace across an app restart", async () => {
   expect(localStorage.getItem(OPEN_DRIVER_FOLDS_KEY)).toBe("[]");
 });
 
-it("keeps the coordinator's question with Chief when Chief is on", async () => {
+it.each([
+  { state: "on", on: true },
+  { state: "switched off", on: false },
+])("keeps the coordinator's question with Chief only while Chief is on: $state", async ({ on }) => {
+  using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
+    Stream.concat(
+      Stream.make({
+        chiefThreadId: ThreadId.make("chief"),
+        profile: {
+          on,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          maySettings: true,
+          notify: "questions",
+        },
+        cards: [],
+        comingUp: [],
+        done: [],
+        finished: [],
+        handedOn: [],
+        memories: [],
+      }),
+      Stream.never,
+    ),
+  );
   const scene = await openScene(BACK, { settings: { chiefThreadId: ThreadId.make("chief") } });
   await using _scene = scene.disposal;
   await expect.element(workspace("Personal")).toBeVisible();
-  expect(words(tile())).toEqual(["Coordinator", "4 drivers"]);
+  await expect
+    .element(page.getByRole("button", { name: /^Chief/ }))
+    .toHaveTextContent(on ? "under way" : "Switched off");
+  await expect.poll(() => words(tile())?.length).toBe(on ? 2 : 3);
 });
 
 it("moves with the arrow keys through the tile, the rows and the shelves as drawn", async () => {

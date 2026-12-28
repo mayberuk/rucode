@@ -68,6 +68,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   CircleCheckIcon,
   CircleHelpIcon,
+  ConciergeBellIcon,
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
@@ -265,6 +266,7 @@ import {
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
   type SearchOverlayMode,
+  buildChiefActionItem,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
@@ -1730,6 +1732,16 @@ function OpenCommandPaletteDialog(props: {
       run: () => startScratchThread(scratchTargetEnvironmentId),
     });
   }
+
+  actionItems.push(
+    buildChiefActionItem({
+      title: gt`Chief`,
+      icon: <ConciergeBellIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/chief" });
+      },
+    }),
+  );
 
   actionItems.push({
     kind: "action",

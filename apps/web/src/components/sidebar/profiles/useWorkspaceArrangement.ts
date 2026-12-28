@@ -96,6 +96,8 @@ interface WorkspaceArrangementInput {
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly contentRef: RefObject<HTMLElement | null>;
   readonly routeReveal: SidebarRouteReveal;
+  /** Set up and switched on: questions are asked there instead of on the sidebar's rows. */
+  readonly chiefOn: boolean;
 }
 
 type WorkspaceMoveId = `workspace:${string}`;
@@ -338,18 +340,10 @@ export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS =
   Atom.withLabel("web-sidebar-coordinator-rows"),
 );
 
-const chiefOnAtom = Atom.make(
-  (get) =>
-    get(sidebarProfilesAtom).length !== 0 &&
-    [...get(environmentPresentations.serverConfigsAtom).values()].some(
-      ({ settings }) => settings.chiefThreadId != null,
-    ),
-);
-
 export function useWorkspaceArrangement(
   input: WorkspaceArrangementInput,
 ): WorkspaceArrangementState {
-  const { allThreads, contentRef, excludedEnvironmentIds, routeReveal } = input;
+  const { allThreads, chiefOn, contentRef, excludedEnvironmentIds, routeReveal } = input;
   const gt = useGT();
   const messages = useMessages();
   const { profiles, active, threadProfiles, continuations, ...sidebar } = useSidebarProfiles();
@@ -367,7 +361,6 @@ export function useWorkspaceArrangement(
     NO_OPEN_DRIVER_FOLDS,
     OpenDriverFolds,
   );
-  const chiefOn = useAtomValue(chiefOnAtom);
   const retryNow = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const [returning, setReturning] = useState<{
     readonly from: string | null;
@@ -426,7 +419,6 @@ export function useWorkspaceArrangement(
     serverConfigs,
     records,
     readableLogins,
-    chiefOn,
     lastVisitedAtById,
     clockKey: snoozeClock,
   });
