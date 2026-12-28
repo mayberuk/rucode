@@ -918,7 +918,8 @@ describe("coordinator contracts", () => {
     });
 
     it("exposes only coordinator methods from the current aggregate", () => {
-      const methods = expected.map(([, method]) => method).toSorted();
+      // The off switch is declared with the Chief RPCs, so the table above leaves it out.
+      const methods = [...expected.map(([, method]) => method), "coordinator.switch"].toSorted();
       assert.deepStrictEqual(
         Object.values(WS_METHODS)
           .filter((method) => method.startsWith("coordinator."))
