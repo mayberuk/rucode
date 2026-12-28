@@ -29,13 +29,11 @@ import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
-import { isMadeWorktreeCommandId } from "../orchestration-v2/launchWorktree.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import { candidateOf, dispatchCommandReason, lineageReason } from "./autoOversee.ts";
 import type { RegistryChange } from "./CoordinatorRegistry.ts";
-import { recordLaunchedWorktree } from "./launchRecord.ts";
 
 /** The questions the thread's own runs asked. Older child threads still store copies of their parent's. */
 export const ownQuestions = Effect.fnUntraced(function* (
@@ -421,7 +419,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     for (const { id } of asked) seenQuestions.add(id);
   });
 
-  const handle = Effect.fnUntraced(function* ({ event, commandId }: OrchestrationV2StoredEvent) {
+  const handle = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
     if (host.isOverseen(event.threadId)) {
       lastHeard.set(event.threadId, DateTime.formatIso(event.occurredAt));
     }
@@ -433,10 +431,6 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       if (!host.isOverseen(thread.id)) return;
       if (thread.worktreePath !== null)
         yield* host.recordLaunchedWorkdir(thread.id, thread.worktreePath);
-      if (thread.worktreePath !== null && isMadeWorktreeCommandId(commandId)) {
-        const observedAt = DateTime.formatIso(event.occurredAt);
-        yield* recordLaunchedWorktree(store, thread.id, thread.worktreePath, observedAt);
-      }
       if (
         event.type === "thread.model-selection-updated" ||
         event.type === "thread.provider-switched"
@@ -620,7 +614,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   });
 
   const process = (stored: OrchestrationV2StoredEvent) =>
-    handle(stored).pipe(
+    handle(stored.event).pipe(
       Effect.retry({
         times: HANDLER_RETRIES,
         schedule: Schedule.exponential(HANDLER_BACKOFF),

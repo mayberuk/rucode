@@ -37,7 +37,6 @@ import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import { candidateOf, isLaunchedAlone, lineageReason } from "./autoOversee.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { GRANT_SEED } from "./grantSeed.ts";
-import { readLaunchedWorktree } from "./launchRecord.ts";
 
 export type GrantCaller =
   | { readonly kind: "person" }
@@ -268,33 +267,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A thread launched on its own can sit in a checkout the launch found or the person picked, so
-   * only the worktree recorded as its launch bound it counts. The branch is the one the launch
-   * named: a branch switched to in that worktree is copied to the thread.
-   */
-  const launchedCheckout = Effect.fn("CoordinatorGrant.launchedCheckout")(function* (
-    threadId: ThreadId,
-  ) {
-    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
-    const none = { worktree: null, branch: null };
-    if (thread === null || !isLaunchedAlone(thread)) return { thread, alone: false, made: none };
-    const worktree = yield* readLaunchedWorktree(store, threadId).pipe(
-      Effect.mapError(storeFailed),
-    );
-    if (worktree === null || worktree !== thread.worktreePath)
-      return { thread, alone: true, made: none };
-    const { runs } = yield* projections
-      .getThreadRecords(threadId, ["runs"])
-      .pipe(Effect.mapError(unreadable));
-    const first = runs.toSorted((left, right) => left.ordinal - right.ordinal)[0];
-    const strategy = first?.workspacePreparation;
-    const branch = strategy?.type === "worktree" ? (strategy.branch ?? null) : null;
-    return { thread, alone: true, made: { worktree, branch } };
-  });
-
-  /**
    * A shell is the coordinator's while its link says so, or, before the ingest links it, while its
-   * lineage does and the person did not create it. Anything unclear is the person's.
+   * lineage does and the person did not create it. Anything unclear is the person's, and so is the
+   * checkout of a thread launched on its own: Retry can bind a folder the person picked.
    */
   const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
     kind: "branch" | "worktree",
@@ -306,12 +281,18 @@ const make = Effect.gen(function* () {
         link,
       ]),
     );
+    // A shell does not say who launched it, so the linked threads themselves are read.
+    const launchedAlone = new Set<ThreadId>();
+    for (const link of links.values()) {
+      if (link.releasedAt !== null || link.reason !== "launched-by-coordinator") continue;
+      const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
+      if (thread === null || isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
+    }
     const state = {
       coordinatorThreadId: yield* registry.coordinatorThreadId,
       coordinatorSince: yield* registry.coordinatorSince,
       linkOf: (threadId: ThreadId) => links.get(threadId),
-      // Who may be linked is narrower than whose checkout it is: a helper shares its launcher's.
-      launchedAlone: () => false,
+      launchedAlone: (threadId: ThreadId) => launchedAlone.has(threadId),
     };
     const launchedByCoordinator = (shell: Parameters<typeof candidateOf>[0]) => {
       const link = links.get(shell.id);
@@ -329,11 +310,7 @@ const make = Effect.gen(function* () {
           : shell.worktreePath !== null &&
             normalizePath(yield* realLocation(shell.worktreePath)) === wanted;
       if (!opens) continue;
-      if (!launchedByCoordinator(shell)) return true;
-      const { alone, made } = yield* launchedCheckout(shell.id);
-      if (!alone) continue;
-      if (kind === "worktree" ? made.worktree === null : made.branch?.toLowerCase() !== wanted)
-        return true;
+      if (launchedAlone.has(shell.id) || !launchedByCoordinator(shell)) return true;
     }
     return false;
   });
@@ -372,11 +349,14 @@ const make = Effect.gen(function* () {
     if (target.kind === "folder") return false;
     for (const link of yield* activeLinks) {
       if (link.reason !== "launched-by-coordinator") continue;
-      const { thread, alone, made } = yield* launchedCheckout(link.threadId);
-      const workdir = alone ? made.worktree : link.workdir;
-      if (workdir === null) continue;
-      const branch = alone ? made.branch : thread?.branch;
-      if (target.kind === "branch" ? branch === target.path : normalizePath(workdir) === wanted)
+      if (link.workdir === null) continue;
+      const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
+      if (thread === null || isLaunchedAlone(thread)) continue;
+      if (
+        target.kind === "branch"
+          ? thread.branch === target.path
+          : normalizePath(link.workdir) === wanted
+      )
         return true;
     }
     return false;

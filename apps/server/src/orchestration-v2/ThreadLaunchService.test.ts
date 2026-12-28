@@ -39,7 +39,6 @@ import {
   type TaskFoldersTestState,
 } from "../workspace/TaskFolders.testkit.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
-import { isMadeWorktreeCommandId } from "./launchWorktree.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -919,49 +918,6 @@ const launchInExistingTaskFolder = <E>(
       }).pipe(Effect.provide(fixture.layer));
     }),
   );
-
-it.live("marks the binding of a worktree the launch made, not of one that was there", () =>
-  withGitRepo("launch-made-worktree-", ({ repo }) =>
-    Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const markedFolders = Effect.fnUntraced(function* (
-        command: string,
-        workspace: ThreadLaunch.ThreadLaunchInput["workspaceStrategy"],
-      ) {
-        const { threadId } = yield* launches.launch(
-          launchInput({ command, message: "Start", workspace }),
-        );
-        const { thread } = yield* preparationSettled(threadId);
-        const events = yield* threads.streamStoredEventsFrom({ threadId }).pipe(
-          Stream.takeUntil(
-            ({ event }) => event.type === "run.updated" && event.payload.status === "starting",
-          ),
-          Stream.runCollect,
-        );
-        const marked = Array.from(events).flatMap(({ commandId, event }) =>
-          isMadeWorktreeCommandId(commandId) && event.type === "thread.metadata-updated"
-            ? [event.payload.worktreePath]
-            : [],
-        );
-        return { worktreePath: thread.worktreePath, marked };
-      });
-      const made = yield* markedFolders("launch:made", {
-        type: "worktree",
-        baseRef: "main",
-        branch: "feature/made",
-      });
-      assert(made.worktreePath !== null);
-      assert.deepEqual(made.marked, [made.worktreePath]);
-      const found = yield* markedFolders("launch:found", {
-        type: "existing_worktree",
-        worktreePath: made.worktreePath,
-        branch: "feature/made",
-      });
-      assert.deepEqual(found, { worktreePath: made.worktreePath, marked: [] });
-    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
-  ),
-);
 
 it.live("an existing task folder moves every checkout and its threads to the new branch", () =>
   launchInExistingTaskFolder("launch-existing-folder-", ({ projectPath, api, branch, current }) =>
