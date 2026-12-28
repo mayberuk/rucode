@@ -5,7 +5,7 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ChiefSnapshot, EnvironmentId } from "@t3tools/contracts";
+import { type ChiefSnapshot, type EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
@@ -20,6 +20,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { chiefSnapshotAtomFamily, createChief, updateChief } from "../../rpc/chief";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
@@ -28,6 +29,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
 import { ChiefSetup } from "./ChiefSetup";
 import { awaitsChiefSnapshot } from "./useChief";
+import { useChiefChats } from "./useChiefChats";
 
 interface UnreadServer {
   readonly environmentId: EnvironmentId;
@@ -138,9 +140,16 @@ function LoadFailed({ server, named }: { server: UnreadServer | null; named: boo
 function Setup({ environmentId }: { environmentId: EnvironmentId }) {
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
   const create = useAtomCommand(createChief, { reportFailure: false });
-  if (providers === undefined) return <Placeholder />;
+  const adopt = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const chats = useChiefChats(environmentId, providers);
+  if (providers === undefined || chats === null) return <Placeholder />;
   return (
     <ChiefSetup
+      chats={chats}
+      onAdopt={async (chiefThreadId) => {
+        const result = await adopt({ environmentId, input: { patch: { chiefThreadId } } });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }}
       providers={deriveProviderInstanceEntries(providers)
         .filter(
           (entry) =>

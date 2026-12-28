@@ -2,6 +2,7 @@ import {
   ChiefCard,
   ChiefCardAnswer,
   ChiefReceiveAnswerParameters,
+  ChiefReceiveQuestionParameters,
   ChiefComingUp,
   ChiefCreateInput,
   ChiefDone,
@@ -177,6 +178,7 @@ const recordBodySchemas = {
   "question-source": Schema.Struct({
     options: ChiefCard.fields.options,
     irreversible: Schema.Boolean,
+    question: Schema.optionalKey(ChiefReceiveQuestionParameters),
   }),
   "question-route": Schema.Struct({
     target: EnvironmentId,
@@ -214,7 +216,7 @@ const recordBodySchemas = {
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
   (typeof recordBodySchemas)[Kind]["Type"];
 
-interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorRecordKind> {
+export interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorRecordKind> {
   readonly kind: Kind;
   readonly id: string;
   readonly status: string | null;
@@ -255,6 +257,8 @@ const settingSchemas = {
     }),
   ),
   coordinatorSince: Schema.NullOr(Schema.String),
+  /** Watches ended because the chat became Chief, restored once it no longer is, or is switched off. */
+  chiefEndedWatches: Schema.Array(Schema.Struct({ threadId: ThreadId, remote: Schema.Boolean })),
   dailyBudgetUsd: Schema.Number,
   routingTarget: Schema.NullOr(RoutingTarget),
   flagsFilePath: Schema.NullOr(Schema.String),

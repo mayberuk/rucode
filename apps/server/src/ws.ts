@@ -204,6 +204,7 @@ import * as DispatchInstructions from "./dispatchInstruction/DispatchInstruction
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as ChiefRpc from "./chief/ChiefRpc.ts";
 import * as CoordinatorRpc from "./coordinator/CoordinatorRpc.ts";
+import { choosingChief } from "./chief/chiefWatchHandover.ts";
 import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
 import * as JarvisToday from "./jarvis/JarvisToday.ts";
 import * as CliSessionHandOff from "./cliSessions/CliSessionHandOff.ts";
@@ -2602,9 +2603,28 @@ export const layerServerConfigWsRpc = (options: {
               patch.accountSwitching?.automatic === undefined
                 ? undefined
                 : (yield* serverSettings.getSettings).accountSwitching.automatic;
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            const coordinator = Option.getOrElse(
+              yield* Effect.serviceOption(CoordinatorService.CoordinatorService),
+              () => CoordinatorService.unavailable,
+            );
+            const settings = yield* choosingChief(
+              coordinator,
+              nextPatch.chiefThreadId,
+              providerInstanceMutation === undefined
+                ? serverSettings.updateSettings(nextPatch)
+                : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch),
+            ).pipe(
+              Effect.catchTags({
+                CoordinatorError: (cause) =>
+                  Effect.fail(
+                    new ServerSettingsError({
+                      settingsPath: config.settingsPath,
+                      operation: "end-chief-watch",
+                      cause,
+                    }),
+                  ),
+              }),
+            );
             const automatic = settings.accountSwitching.automatic;
             if (
               previous !== undefined &&

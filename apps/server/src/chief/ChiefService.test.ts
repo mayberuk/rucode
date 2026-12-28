@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  CoordinatorError,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -19,6 +20,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
+import * as Coordinator from "../coordinator/CoordinatorService.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -62,6 +64,7 @@ const fixture = (
     readonly rejectFirstCommand?: boolean;
     readonly chats?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly linked?: ReadonlyArray<{ environmentId: EnvironmentId; createdAt: string }>;
+    readonly coordinator?: Partial<Coordinator.CoordinatorService["Service"]>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -151,6 +154,12 @@ const fixture = (
     );
     const service = ChiefService.layer.pipe(
       Layer.provide(Layer.succeed(Services.ChiefCards, ChiefCards.unavailable)),
+      Layer.provide(
+        Layer.succeed(Coordinator.CoordinatorService, {
+          ...Coordinator.unavailable,
+          ...options.coordinator,
+        }),
+      ),
     );
     const live = service.pipe(Layer.provideMerge(inputs));
     return { live, inputs, service, chats, commands, sent, events };
@@ -193,6 +202,39 @@ it.effect("creates one chat in Chief's own folder, however often it is asked", (
         threadId: first.threadId,
         on: true,
       });
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("ends the chat's watch before switching on, and restores it after switching off", () =>
+  Effect.gen(function* () {
+    const calls: Array<string> = [];
+    let refusing = false;
+    const f = yield* fixture({
+      chiefThreadId: named,
+      chats: [chat(named)],
+      coordinator: {
+        endWatchForChief: (threadId) =>
+          refusing
+            ? Effect.fail(new CoordinatorError({ reason: "store_failed", detail: "disk full" }))
+            : Effect.sync(() => void calls.push(`end ${threadId}`)),
+        syncChiefWatch: Effect.sync(() => void calls.push("sync")),
+      },
+    });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      yield* chief.update({ on: false });
+      expect(calls).toEqual(["sync"]);
+      yield* chief.update({ notify: "never" });
+      expect(calls).toEqual(["sync"]);
+      yield* chief.update({ on: true });
+      expect(calls).toEqual(["sync", `end ${named}`, "sync"]);
+
+      yield* chief.update({ on: false });
+      refusing = true;
+      const error = yield* Effect.flip(chief.update({ on: true }));
+      expect(error).toMatchObject({ reason: "watch-failed" });
+      expect((yield* chief.current)?.on).toBe(false);
     }).pipe(Effect.provide(f.live));
   }),
 );

@@ -336,7 +336,6 @@ import {
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
-import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
 import { ChiefSidebarRow } from "./chief/ChiefSidebarRow";
 import { useChiefOn } from "./chief/useChief";
 import {
@@ -3999,7 +3998,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             openInstructionDialog({ ...threadRef, threadTitle: thread.title });
             return;
           case "make-chief":
-          case "not-chief":
+          case "change-chief":
+          case "switch-off-chief":
             await chiefMenu.run(clicked.value, thread);
             return;
           case "coordinate-thread":
@@ -4328,9 +4328,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 switchTo={workspace.switchTo}
               />
             )}
-            <div className="pt-1 empty:hidden">
-              <SidebarNeedsYou />
-            </div>
           </SidebarGroup>
         }
       >

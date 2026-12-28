@@ -8,15 +8,21 @@ import {
   RunId,
   type OrchestrationV2Command,
   OrchestratorMcpFailure,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
   type ChiefWorkRef,
   type ChiefCardAnswer,
   type CoordinatorCall,
+  type CoordinatorSnapshot,
+  type ExecutionEnvironmentDescriptor,
+  type OrchestrationV2ThreadShell,
   type ChiefReceiveAnswerParameters,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import * as Scope from "effect/Scope";
+import * as Exit from "effect/Exit";
 import * as Stream from "effect/Stream";
 import * as DateTime from "effect/DateTime";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -26,10 +32,13 @@ import * as ChiefCards from "../chief/ChiefCards.ts";
 import * as ChiefRecords from "../chief/ChiefRecords.ts";
 
 import * as Chief from "../chief/ChiefService.ts";
+import * as ChiefWatch from "../chief/ChiefWatch.ts";
 import * as Services from "../chief/services.ts";
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as ServerConfig from "../config.ts";
 import * as Calls from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
+import * as Coordinator from "../coordinator/CoordinatorService.ts";
 import * as Grant from "../coordinator/CoordinatorGrant.ts";
 import {
   decodeAnswer,
@@ -51,6 +60,7 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as Usage from "../usage/ledger/UsageInsights.ts";
 import * as ChiefQuestions from "./chiefQuestions.ts";
 
 const peer = EnvironmentId.make("desk");
@@ -90,12 +100,31 @@ const fixture = Effect.gen(function* () {
     canNotify: true,
     openQuestions: [] as ChiefWorkRef[],
     failed: false,
+    chiefBusy: false,
   };
   const messages: string[] = [];
   const replies: string[] = [];
   const sent: Array<{ name: string; input: Record<string, unknown> }> = [];
   const links = yield* PeerLinks;
   const dismissed: string[] = [];
+  const chief = Services.ChiefService.of({
+    ...Chief.unavailable,
+    // ChiefWatch reads the coordinator's calls only while the snapshot names a Chief chat.
+    snapshot: Chief.unavailable.snapshot.pipe(
+      Stream.map((snapshot) => ({ ...snapshot, chiefThreadId: ThreadId.make("chief") })),
+    ),
+    current: Effect.sync(() =>
+      state.place === "here" && state.reachable
+        ? { environmentId: OWN_ENVIRONMENT, threadId: ThreadId.make("chief"), on: true }
+        : null,
+    ),
+    tell: (text) =>
+      state.reachable && state.canNotify
+        ? Effect.sync(() => {
+            messages.push(text);
+          })
+        : Services.notAvailable(),
+  });
   const router = yield* ChiefQuestions.make.pipe(
     Effect.provideService(ThreadManagementService, {
       dispatch: (command: OrchestrationV2Command) =>
@@ -165,15 +194,7 @@ const fixture = Effect.gen(function* () {
             : { place: "linked" as const, environmentId: peer },
       ),
     }),
-    Effect.provideService(Services.ChiefService, {
-      ...Chief.unavailable,
-      tell: (text) =>
-        state.reachable && state.canNotify
-          ? Effect.sync(() => {
-              messages.push(text);
-            })
-          : Services.notAvailable(),
-    }),
+    Effect.provideService(Services.ChiefService, chief),
     Effect.provideService(WakeScheduler.WakeDelivery, {
       deliver: ({ text }) =>
         state.acceptingReplies
@@ -246,7 +267,71 @@ const fixture = Effect.gen(function* () {
     return { call, ref };
   });
   const sync = Effect.flatMap(calls.open, (waiting) => router.sync([], waiting));
-  return { router, raise, sync, calls, state, messages, replies, sent, store, dismissed };
+  // oxlint-disable t3code/no-mock-soup-in-tests -- The store, the calls and the router are real; only the watch's other sources are quiet.
+  const watchLayer = ChiefWatch.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(Services.ChiefService, chief),
+        Layer.mock(Services.ChiefCards)({ open: Effect.succeed([]), changes: Stream.never }),
+        Layer.succeed(CoordinatorStore.CoordinatorStore, store),
+        Layer.mock(Coordinator.CoordinatorService)({
+          snapshotChanges: Stream.tick("10 seconds").pipe(
+            Stream.mapEffect(() => Effect.orDie(calls.open)),
+            Stream.map(
+              (open) =>
+                ({
+                  coordinatorThreadId: coordinator,
+                  threads: [],
+                  calls: { open },
+                }) as unknown as CoordinatorSnapshot,
+            ),
+          ),
+        }),
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.sync(
+              () =>
+                ({
+                  activeRunId: state.chiefBusy ? RunId.make("busy") : null,
+                }) as OrchestrationV2ThreadShell,
+            ),
+          streamReactorEvents: () => Stream.never,
+        }),
+        Layer.mock(AccountRegistry.AccountRegistry)({ subscribe: () => Stream.empty }),
+        Layer.mock(Usage.UsageInsights)({ read: () => Effect.never }),
+        ServerSettings.ServerSettingsService.layerTest(),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getDescriptor: Effect.succeed({
+            environmentId: OWN_ENVIRONMENT,
+            label: "Desk",
+          } as ExecutionEnvironmentDescriptor),
+        }),
+        NodeCrypto.layer,
+      ),
+    ),
+  );
+  // oxlint-enable t3code/no-mock-soup-in-tests
+  /** Starts the watch, which sends Chief its messages, and returns how to stop it. */
+  const startWatch = Effect.gen(function* () {
+    const scope = yield* Effect.acquireRelease(Scope.make(), (made) =>
+      Scope.close(made, Exit.void),
+    );
+    yield* Layer.buildWithScope(watchLayer, scope);
+    return { stop: Scope.close(scope, Exit.void) };
+  });
+  return {
+    router,
+    raise,
+    sync,
+    calls,
+    state,
+    messages,
+    replies,
+    sent,
+    store,
+    dismissed,
+    startWatch,
+  };
 });
 
 it.effect(
@@ -259,8 +344,16 @@ it.effect(
       yield* f.raise("Wait until Monday?");
       yield* f.sync;
       expect(call.waitsForChief).toBe(true);
-      expect(f.messages).toHaveLength(2);
-      expect(JSON.parse(f.messages[0]!)).toMatchObject({
+      const saved = yield* f.store.listRecords({
+        kind: "question-source",
+        status: "waiting",
+        oldestFirst: true,
+        limit: -1,
+      });
+      expect(saved).toHaveLength(2);
+      expect(
+        saved.find((row) => row.body.question?.ref.id === ref.id)?.body.question,
+      ).toMatchObject({
         ref,
         text: "Ship today?",
         why: "Reviews are open.\nThere is time.",
@@ -436,6 +529,209 @@ const dispatch: DpQuestion = {
   pending: null,
 };
 
+const NOW = "2026-12-28T16:00:00.000Z";
+const listed = (message: string | undefined) =>
+  (message ?? "").split("\n").filter((line) => line.startsWith("- "));
+const inChat = Effect.fnUntraced(function* (id: string, text: string) {
+  const thread = liveThreadShell(ThreadId.make(id), { activeRunId: null });
+  const { openQuestions } = recordAsks(
+    { openQuestions: [], dismissedQuestionKeys: [], possibleQuestionAt: null },
+    detectAsks(`**Needs your call — 1. ${text}**`),
+    { runId: RunId.make("one"), completedAt: thread.createdAt, answered: false },
+  );
+  yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+    id: EventId.make(`created-${id}`),
+    type: "thread.created",
+    threadId: thread.id,
+    occurredAt: thread.createdAt,
+    payload: { ...thread, lastVisitedAt: null, openQuestions },
+  });
+  return { thread, asked: openQuestions[0]! };
+});
+
+it.effect("hands Chief what is still open as one list, once", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-12-28T15:40:00.000Z"));
+    const f = yield* fixture;
+    f.state.place = "off";
+    yield* f.raise("Ship on Friday?");
+    yield* TestClock.setTime(Date.parse(NOW));
+    yield* inChat("driver", "Which colour?");
+    const person = { ...dispatch, raisedAt: NOW, endsAt: "2026-12-29T16:00:00.000Z" };
+    const questions: DpQuestion[] = [
+      { ...person, id: "aaaaaaaaaaaa-1", question: "Which port?" },
+      { ...person, id: "bbbbbbbbbbbb-1", question: "Which name?" },
+      { ...person, id: "cccccccccccc-1", question: "Reboot\nthe server?", guarded: true },
+      { ...person, id: "dddddddddddd-1", parkedAt: "2026-11-02T00:00:00.000Z" },
+      { ...person, id: "eeeeeeeeeeee-1", endsAt: "2026-12-28T15:59:00.000Z" },
+      { ...person, id: "ffffffffffff-1", for: "coordinator" },
+    ];
+    f.state.place = "here";
+    yield* f.startWatch;
+    const sync = Effect.flatMap(f.calls.open, (waiting) => f.router.sync(questions, waiting));
+    yield* sync;
+    yield* TestClock.adjust("2 minutes");
+    yield* sync;
+    yield* TestClock.adjust("20 minutes");
+    expect(f.messages).toHaveLength(1);
+    expect(listed(f.messages[0])).toEqual([
+      expect.stringContaining("Ship on Friday?"),
+      expect.stringContaining("Which port?"),
+      expect.stringContaining("Which name?"),
+      expect.stringContaining("Reboot the server?"),
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("keeps a question for a busy Chief across a restart and sends it once", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    f.state.chiefBusy = true;
+    const first = yield* f.startWatch;
+    yield* f.router.sync([dispatch], []);
+    yield* TestClock.adjust("5 minutes");
+    expect(f.messages).toEqual([]);
+    yield* first.stop;
+    f.state.chiefBusy = false;
+    const second = yield* f.startWatch;
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+    expect(f.messages[0]).toContain(dispatch.question);
+    yield* second.stop;
+    yield* f.startWatch;
+    yield* f.router.sync([dispatch], []);
+    yield* TestClock.adjust("5 minutes");
+    expect(f.messages).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("gives an unsent question back while Chief is off and sends it once Chief returns", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    yield* f.startWatch;
+    yield* f.router.sync([dispatch], []);
+    f.state.place = "off";
+    expect((yield* f.router.sync([dispatch], [])).hidden.size).toBe(0);
+    yield* TestClock.adjust("40 minutes");
+    expect(f.messages).toEqual([]);
+    f.state.place = "here";
+    expect((yield* f.router.sync([dispatch], [])).hidden.size).toBe(1);
+    yield* TestClock.adjust("2 minutes");
+    f.state.place = "off";
+    yield* f.router.sync([dispatch], []);
+    f.state.place = "here";
+    yield* f.router.sync([dispatch], []);
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("does not send a question late once Chief's thirty minutes are over", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    f.state.chiefBusy = true;
+    yield* f.startWatch;
+    const { call } = yield* f.raise("Ship on Friday?");
+    yield* f.router.sync([dispatch], [call]);
+    yield* TestClock.adjust("29 minutes");
+    expect(f.messages).toEqual([]);
+    // No run event here, so only the watch's own timer for the expiry can wake it.
+    f.state.chiefBusy = false;
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+    expect(listed(f.messages[0])).toEqual([
+      expect.stringContaining("Unanswered coordinator question: Ship on Friday?"),
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("splits long questions into several lists that each fit in one message", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    yield* f.startWatch;
+    const names = Array.from({ length: 60 }, (_, index) => `Long question ${index + 10}:`);
+    yield* f.router.sync(
+      names.map((name, index) => ({
+        ...dispatch,
+        id: `333333333333-${index + 10}`,
+        question: `${name} ${"x".repeat(1_900)}`,
+      })),
+      [],
+    );
+    yield* TestClock.adjust("20 minutes");
+    expect(f.messages.length).toBeGreaterThan(1);
+    for (const message of f.messages)
+      expect(message.length).toBeLessThanOrEqual(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+    expect(
+      f.messages
+        .flatMap(listed)
+        .map((line) => /Long question \d+:/.exec(line)?.[0])
+        .toSorted(),
+    ).toEqual(names);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("drops a question that is settled before the list goes out", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    f.state.chiefBusy = true;
+    yield* f.startWatch;
+    const other = { ...dispatch, id: "222222222222-1", question: "Which name?" };
+    const { call } = yield* f.raise();
+    yield* f.router.sync([dispatch, other], [call]);
+    yield* TestClock.adjust("2 minutes");
+    yield* f.calls.decide({ kind: "person" }, call.id, { action: "approve", option: "wait" });
+    yield* f.router.sync(null, []);
+    yield* f.router.sync([other], []);
+    f.state.chiefBusy = false;
+    yield* f.raise("Release on Monday?");
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+    expect(listed(f.messages[0])).toEqual([
+      expect.stringContaining("Which name?"),
+      expect.stringContaining("Release on Monday?"),
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("leaves chat questions in their chat, also one an earlier version handed to Chief", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    yield* f.startWatch;
+    const { thread, asked } = yield* inChat("driver", "Which colour?");
+    const ref = {
+      kind: "thread" as const,
+      environmentId: OWN_ENVIRONMENT,
+      id: thread.id,
+      url: `question:${asked.key}:${DateTime.toEpochMillis(asked.firstAskedAt)}`,
+    };
+    yield* f.store.putRecord({
+      kind: "question-route",
+      id: JSON.stringify([ref.environmentId, ref.kind, ref.id, ref.url]),
+      status: "sent",
+      threadId: null,
+      createdAt: choice.at,
+      updatedAt: choice.at,
+      body: { target: OWN_ENVIRONMENT },
+    });
+    expect(yield* f.router.sync([], [])).toEqual({ hidden: new Set() });
+    yield* TestClock.adjust("5 minutes");
+    expect(f.messages).toEqual([]);
+    yield* f.router.answerCoordinator({
+      ref,
+      answer: { kind: "typed", optionKey: null, text: "Blue" },
+    });
+    expect(f.replies[0]).toContain("Blue");
+    expect(f.dismissed).toEqual([asked.key]);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
 it.effect("refuses invented keys and swapped meanings before a person can answer a card", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -566,7 +862,6 @@ it.effect(
       expect([...(yield* f.router.sync(questions, [])).hidden]).toEqual([other.id]);
       f.state.failed = false;
       expect([...(yield* f.router.sync(questions, [])).hidden]).toEqual([other.id]);
-      expect(f.messages).toHaveLength(2);
     }).pipe(Effect.provide(base)),
 );
 
@@ -640,7 +935,7 @@ it.effect("returns the person's earlier choice and reports a refused card exactl
     yield* f.router.deliverReplies;
     yield* f.router.deliverReplies;
     expect(yield* f.store.listRecords({ kind: "question-reply", limit: -1 })).toEqual([]);
-    expect(f.messages).toHaveLength(3);
+    expect(f.messages).toHaveLength(1);
     expect(f.messages.at(-1)).toContain("not delivered");
     expect(f.messages.at(-1)).toContain("option");
     expect(f.replies).toEqual([]);
@@ -665,85 +960,6 @@ it.effect("routes a native card answer through tells to the original call only o
     });
     expect(f.replies).toHaveLength(1);
     expect(f.replies[0]).toContain("Wait for Monday.");
-  }).pipe(Effect.provide(base)),
-);
-
-it.effect(
-  "sends Dispatch and a chat on the linked machine, skipping the chat copy and keeping personal decisions answerable",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const thread = liveThreadShell(ThreadId.make("driver"), { activeRunId: null });
-      const { openQuestions } = recordAsks(
-        { openQuestions: [], dismissedQuestionKeys: [], possibleQuestionAt: null },
-        detectAsks(
-          "**Needs your call — 1. Where should the files go?**\n**Needs your call — 2. Which colour?**\n**Needs your call — 3. Approve?**",
-        ),
-        { runId: RunId.make("one"), completedAt: thread.createdAt, answered: false },
-      );
-      expect(openQuestions).toHaveLength(3);
-      yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
-        id: EventId.make("created"),
-        type: "thread.created",
-        threadId: thread.id,
-        occurredAt: thread.createdAt,
-        payload: { ...thread, lastVisitedAt: null, openQuestions },
-      });
-      const question = { ...dispatch, question: openQuestions[0]!.text, places: [thread.id] };
-      const questions = [
-        question,
-        { ...question, id: "111111111111-2", question: openQuestions[2]!.text, guarded: true },
-      ];
-      const routed = yield* f.router.sync(questions, []);
-      expect([...routed.hidden]).toEqual([question.id]);
-      expect(routed.withChief.map((q) => q.key)).toEqual(
-        openQuestions.slice(0, 2).map((q) => q.key),
-      );
-      yield* f.router.sync(questions, []);
-      expect(f.sent).toHaveLength(3);
-      expect(f.sent[2]?.input).toMatchObject({
-        ref: { kind: "thread", id: thread.id },
-        text: openQuestions[1]!.text,
-      });
-      const chatRef = f.sent[2]!.input.ref as ChiefWorkRef;
-      f.state.openQuestions = [chatRef];
-      yield* TestClock.adjust("30 minutes");
-      const expired = yield* f.router.sync(questions, []);
-      expect(expired.hidden.size).toBe(0);
-      expect(expired.withChief).toEqual([{ threadId: thread.id, key: openQuestions[1]!.key }]);
-      yield* f.router.resolve(
-        { ref: chatRef, answer: { ...choice, kind: "typed", optionKey: null, text: "Blue" } },
-        peer,
-      );
-      expect(f.dismissed).toEqual([openQuestions[1]!.key]);
-      expect(f.replies).toHaveLength(1);
-      f.state.place = "off";
-      expect(yield* f.router.sync(questions, [])).toEqual({ hidden: new Set(), withChief: [] });
-    }).pipe(Effect.provide(base)),
-);
-
-it.effect("leaves a chat with the person once Dispatch identifies it as a protected copy", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const thread = liveThreadShell(ThreadId.make("driver"), { activeRunId: null });
-    const { openQuestions } = recordAsks(
-      { openQuestions: [], dismissedQuestionKeys: [], possibleQuestionAt: null },
-      detectAsks("**Needs your call — 1. Approve?**"),
-      { runId: RunId.make("one"), completedAt: thread.createdAt, answered: false },
-    );
-    yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
-      id: EventId.make("created"),
-      type: "thread.created",
-      threadId: thread.id,
-      occurredAt: thread.createdAt,
-      payload: { ...thread, lastVisitedAt: null, openQuestions },
-    });
-    yield* f.sync;
-    const ref = f.sent[0]!.input.ref as ChiefWorkRef;
-    const q = { ...dispatch, question: openQuestions[0]!.text, places: [thread.id], guarded: true };
-    expect((yield* f.router.sync([q], [])).withChief).toEqual([]);
-    expect(yield* Effect.isFailure(f.router.resolve({ ref, answer: choice }, peer))).toBe(true);
-    expect(f.dismissed).toEqual([]);
   }).pipe(Effect.provide(base)),
 );
 

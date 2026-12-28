@@ -144,6 +144,12 @@ const make = Effect.gen(function* () {
   const cards = yield* ChiefCards;
   const records = yield* ChiefRecords;
   const random = yield* SecureRandom.SecureRandom;
+  const coordinator = Option.getOrElse(
+    yield* Effect.serviceOption(Coordinator.CoordinatorService),
+    () => Coordinator.unavailable,
+  );
+  const watchFailed = () =>
+    failure("watch-failed", "The coordinator could not change which chats it watches.");
   const lifecycle = yield* Semaphore.make(1);
   const profileChanges = yield* PubSub.unbounded<void>();
 
@@ -255,7 +261,15 @@ const make = Effect.gen(function* () {
   const update = Effect.fn("ChiefService.update")(function* (input: ChiefUpdateInput) {
     const chief = yield* adopted;
     if (chief === null) return yield* notSetUp();
-    return yield* save(chief.thread.id, { ...chief.profile, ...input });
+    // Before the save: a switched-on Chief must never be a watched chat.
+    if (input.on === true)
+      yield* coordinator.endWatchForChief(chief.thread.id).pipe(Effect.mapError(watchFailed));
+    const profile = yield* save(chief.thread.id, { ...chief.profile, ...input }).pipe(
+      Effect.tapError(() => coordinator.syncChiefWatch.pipe(Effect.ignore({ log: true }))),
+    );
+    if (input.on !== undefined)
+      yield* coordinator.syncChiefWatch.pipe(Effect.mapError(watchFailed));
+    return profile;
   }, lifecycle.withPermit);
 
   const tell = Effect.fn("ChiefService.tell")(function* (text: string, key: string) {

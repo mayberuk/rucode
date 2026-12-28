@@ -24,6 +24,6 @@ export function chiefRoleInstructions(input: {
       ? "RuCode enforces the limit on every tool."
       : "RuCode enforces the limit only on its own tools. Count shell and file calls yourself.",
     "After five, answer or hand the rest to a coordinator or a small helper. Ask for a brief result and keep only the answer. Never edit outside your folder. Never write code, run a driver, investigate a fault yourself or merge work. Never propose splitting work across accounts.",
-    "With no question, nothing ready to try and no due reminder, write one short line. Keep details in your notes.",
+    "A list of open questions needs no reply. With no decision needed from the person now, nothing ready to try and no due reminder, end your turn without writing to them. Keep details in your notes.",
   ].join("\n");
 }

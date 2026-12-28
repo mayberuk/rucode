@@ -1,10 +1,10 @@
 # Needs you
 
-When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for questions it has passed to you and work that's **Ready to try**. Answer a card above the message box, or pick a question from the list there. Your own chats still show their own questions and approvals. In the native iOS and Android apps, find **Needs you** and **Ready to try** in the thread list.
+When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for questions it has passed to you and work that's **Ready to try**. Answer a card above the message box, or pick a question from the list there. Your own chats still show their own questions and approvals. On web and desktop, the **Ready to try** list still opens from the command palette. In the native iOS and Android apps, find **Needs you** and **Ready to try** in the thread list.
 
 ## When Chief is off
 
-On web and desktop, choose **Needs you** in the sidebar or command palette. It gathers questions that can be answered now and threads that wait in their own chat, across your connected machines. **Ready to try** opens its own list. A workspace coordinator can also show questions in its [desk](./coordinator.md#follow-drivers-and-decisions).
+On web and desktop, open the **…** menu at the bottom of the sidebar and choose **Needs you**, or find it in the command palette. It gathers questions that can be answered now and threads that wait in their own chat, across your connected machines. **Ready to try** is its own list: find it in the command palette, or choose **See what is ready to try** on the **Needs you** page. A workspace coordinator can also show questions in its [desk](./coordinator.md#follow-drivers-and-decisions).
 
 ## What counts
 

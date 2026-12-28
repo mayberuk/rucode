@@ -299,10 +299,7 @@ const make = Effect.gen(function* () {
   const chief = yield* ChiefQuestions.make;
   const chiefCards = Option.getOrUndefined(yield* Effect.serviceOption(ChiefCards));
   const chiefService = Option.getOrUndefined(yield* Effect.serviceOption(ChiefService));
-  let routed: {
-    hidden: ReadonlySet<string>;
-    withChief: NonNullable<QuestionInboxState["withChief"]>;
-  } = { hidden: new Set(), withChief: [] };
+  let routed: { readonly hidden: ReadonlySet<string> } = { hidden: new Set() };
   const coordinatorStore = yield* CoordinatorStore;
   const digest = yield* Digest.Digest;
   const registry = yield* CoordinatorRegistry;
@@ -482,7 +479,6 @@ const make = Effect.gen(function* () {
       status,
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
-      ...(routed.withChief.length ? { withChief: routed.withChief } : {}),
       questions: shownOpen.map((row) =>
         "card" in row
           ? ChiefQuestions.item(row.card, localChief?.threadId ?? null)
@@ -656,8 +652,10 @@ const make = Effect.gen(function* () {
     );
     if (chief) {
       routed = yield* waitingCards.pipe(
-        Effect.flatMap((waiting) => chief.sync(result.kind === "ok" ? result.value : [], waiting)),
-        Effect.orElseSucceed(() => ({ hidden: new Set<string>(), withChief: [] })),
+        Effect.flatMap((waiting) =>
+          chief.sync(result.kind === "ok" ? result.value : null, waiting),
+        ),
+        Effect.orElseSucceed(() => ({ hidden: new Set<string>() })),
       );
     }
     if (result.kind !== "ok") return yield* update;

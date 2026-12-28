@@ -5,6 +5,7 @@ import {
   ArrowRightIcon,
   BotIcon,
   ChartNoAxesColumnIcon,
+  CircleHelpIcon,
   EllipsisIcon,
   LayoutDashboardIcon,
   NotebookTextIcon,
@@ -386,6 +387,7 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
   pullRequestsVisible,
   issuesVisible,
   usageVisible,
+  onNeedsYou,
   onPullRequests,
   onIssues,
   onUsage,
@@ -393,12 +395,12 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
   pullRequestsVisible: boolean;
   issuesVisible: boolean;
   usageVisible: boolean;
+  onNeedsYou: () => void;
   onPullRequests: () => void;
   onIssues: () => void;
   onUsage: () => void;
 }) {
   const gt = useGT();
-  if (!pullRequestsVisible && !issuesVisible && !usageVisible) return null;
   const moreLabel = gt({
     context: "sidebar footer button that opens a menu of more pages",
   })`More`;
@@ -416,6 +418,10 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
           <EllipsisIcon />
         </SharedTooltipTrigger>
         <MenuPopup side="top" align="end">
+          <MenuItem onClick={onNeedsYou}>
+            <CircleHelpIcon />
+            {gt`Needs you`}
+          </MenuItem>
           {pullRequestsVisible ? (
             <MenuItem onClick={onPullRequests}>
               <PullRequestGlyph.pullRequest />
@@ -465,6 +471,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     if (isMobile) {
       setOpenMobile(false);
     }
+  };
+  const handleNeedsYouClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/needs-you" });
   };
   const handlePullRequestsClick = () => {
     closeMobileSidebar();
@@ -551,6 +561,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             pullRequestsVisible={pullRequestsSupported && !hiddenEntries.includes("pullRequests")}
             issuesVisible={issuesSupported && !hiddenEntries.includes("issues")}
             usageVisible={!hiddenEntries.includes("usage")}
+            onNeedsYou={handleNeedsYouClick}
             onPullRequests={handlePullRequestsClick}
             onIssues={handleIssuesClick}
             onUsage={handleUsageClick}

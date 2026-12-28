@@ -1,24 +1,36 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { ThreadId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ConciergeBellIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { CatalogCombobox } from "../settings/CatalogCombobox";
 import { Button } from "../ui/button";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 export function ChiefSetup({
+  chats,
   providers,
+  onAdopt,
   onCreate,
 }: {
+  /** The chats that can become Chief, in the order offered. */
+  chats: ReadonlyArray<{
+    readonly id: ThreadId;
+    readonly name: string;
+    readonly watched?: boolean;
+  }>;
   providers: ReadonlyArray<{
     readonly id: string;
     readonly name: string;
     readonly enforcesLimits: boolean;
     readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string }>;
   }>;
-  onCreate: (input: { providerInstanceId: string; model: string }) => Promise<void>;
+  onAdopt: (threadId: ThreadId) => Promise<void>;
+  /** Absent when replacing Chief, which only an existing chat can do. */
+  onCreate?: (input: { providerInstanceId: string; model: string }) => Promise<void>;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -27,6 +39,8 @@ export function ChiefSetup({
   );
   const [providerId, setProviderId] = useState<string | null>(null);
   const [modelSlug, setModelSlug] = useState<string | null>(null);
+  const [chatId, setChatId] = useState("");
+  const [wantsNew, setWantsNew] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // State alone lets a second press through before the button re-renders as disabled.
@@ -34,13 +48,16 @@ export function ChiefSetup({
   const provider = ordered.find(({ id }) => id === providerId) ?? ordered[0];
   const model = provider?.models.find(({ slug }) => slug === modelSlug) ?? provider?.models[0];
 
-  const create = async () => {
-    if (sending.current || !provider || !model) return;
+  const chat = chats.find(({ id }) => id === chatId);
+  const picking = onCreate === undefined || (chats.length > 0 && !wantsNew);
+
+  const send = async (request: () => Promise<void>) => {
+    if (sending.current) return;
     sending.current = true;
     setPending(true);
     setFailure(null);
     try {
-      await onCreate({ providerInstanceId: provider.id, model: model.slug });
+      await request();
     } catch (error) {
       sending.current = false;
       setPending(false);
@@ -50,15 +67,59 @@ export function ChiefSetup({
     }
   };
 
+  const offer = (next: boolean) => {
+    setFailure(null);
+    setWantsNew(next);
+  };
+  const alert =
+    failure === null ? null : (
+      <p role="alert" className="wrap-anywhere text-sm text-destructive-foreground">
+        {failure}
+      </p>
+    );
+
   return (
     <div className="flex w-full max-w-md flex-col gap-5">
-      <div className="flex flex-col gap-2">
-        <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
-        <h1 className="text-lg font-semibold">
-          <T>One agent to talk to</T>
-        </h1>
-      </div>
-      {provider ? (
+      {onCreate ? (
+        <div className="flex flex-col gap-2">
+          <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
+          <h1 className="text-lg font-semibold">
+            <T>One agent to talk to</T>
+          </h1>
+        </div>
+      ) : null}
+      {picking ? (
+        <>
+          <CatalogCombobox
+            label={gt`Chat`}
+            placeholder={gt`Choose a chat`}
+            empty={gt`No chats found`}
+            items={chats}
+            value={chatId}
+            onChange={setChatId}
+            disabled={pending}
+            showIds={false}
+            touchRows
+          />
+          {chat?.watched ? (
+            <p className="text-sm text-muted-foreground">
+              <T>The coordinator stops watching it.</T>
+            </p>
+          ) : null}
+          {alert}
+          <Button
+            disabled={pending || chat === undefined}
+            onClick={() => (chat ? void send(() => onAdopt(chat.id)) : undefined)}
+          >
+            <T>Use this chat</T>
+          </Button>
+          {onCreate ? (
+            <Button variant="outline" disabled={pending} onClick={() => offer(true)}>
+              <T>Start a new chat</T>
+            </Button>
+          ) : null}
+        </>
+      ) : provider ? (
         <>
           <RadioGroup
             aria-label={gt`Provider`}
@@ -102,12 +163,15 @@ export function ChiefSetup({
               </SelectPopup>
             </Select>
           ) : null}
-          {failure === null ? null : (
-            <p role="alert" className="wrap-anywhere text-sm text-destructive-foreground">
-              {failure}
-            </p>
-          )}
-          <Button disabled={pending || !model} onClick={() => void create()}>
+          {alert}
+          <Button
+            disabled={pending || !model}
+            onClick={() =>
+              model && onCreate
+                ? void send(() => onCreate({ providerInstanceId: provider.id, model: model.slug }))
+                : undefined
+            }
+          >
             <T>Set up Chief</T>
           </Button>
         </>
@@ -116,6 +180,11 @@ export function ChiefSetup({
           <T>Provider settings</T>
         </Button>
       )}
+      {chats.length > 0 && !picking ? (
+        <Button variant="ghost" disabled={pending} onClick={() => offer(false)}>
+          <T>Use an existing chat</T>
+        </Button>
+      ) : null}
     </div>
   );
 }

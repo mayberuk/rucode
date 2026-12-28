@@ -6,7 +6,7 @@ import { useWaitingChats } from "./useWaitingChats";
 const CHIEF_CARD = "chief:";
 
 /**
- * What waits for the person. The page, the sidebar and the command palette show this one count.
+ * What waits for the person. The page and the command palette show this one count.
  * While Chief can be reached, its own cards and questions are asked on its page and left out here.
  */
 export function useNeedsYouCount() {

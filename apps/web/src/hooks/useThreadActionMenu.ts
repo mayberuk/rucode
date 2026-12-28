@@ -65,7 +65,9 @@ import {
   readProjects,
   readThreadShell,
 } from "../state/entities";
+import { readChiefSwitchedOff, updateChief } from "../rpc/chief";
 import { overseeThread, releaseThread } from "../rpc/coordinator";
+import { openChiefChooser } from "../components/chief/ChiefChooserDialog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { openThreadRecap } from "../state/threadRecap";
 import {
@@ -105,10 +107,11 @@ function failureToast(title: string, error: unknown, m: M) {
 const readChiefId = (environmentId: EnvironmentId) =>
   readEnvironment(environmentId)?.serverConfig?.settings.chiefThreadId ?? null;
 
-/** "Make this Chief" and "Not Chief", shared by every thread menu. */
+/** Chief's entries, shared by every thread menu. */
 export function useChiefMenu() {
   const m = useMessages();
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const update = useAtomCommand(updateChief, { reportFailure: false });
 
   const readState = (
     thread: EnvironmentThreadShell,
@@ -116,6 +119,7 @@ export function useChiefMenu() {
     readEnvironmentScope(thread.environmentId, AuthSettingsWriteScope)
       ? {
           isChief: readChiefId(thread.environmentId) === thread.id,
+          isOn: !readChiefSwitchedOff(thread.environmentId),
           isTopLevel: isTopLevelThread(thread.lineage),
           isClaude: isClaudeThread(thread, readEnvironmentProviders(thread.environmentId) ?? []),
         }
@@ -141,8 +145,21 @@ export function useChiefMenu() {
       }
       return false;
     };
-    if (action === "not-chief") {
-      await write(null);
+    if (action === "change-chief") {
+      openChiefChooser(environmentId);
+      return;
+    }
+    if (action === "switch-off-chief") {
+      const result = await update({ environmentId, input: { on: false } });
+      if (result._tag === "Success") {
+        toastManager.add({
+          type: "success",
+          title: m(msg("Chief is switched off")),
+          description: m(msg("Switch it on again in Settings, Chief and coordinators.")),
+        });
+      } else if (!isAtomCommandInterrupted(result)) {
+        failureToast(failed, squashAtomCommandFailure(result), m);
+      }
       return;
     }
     const previous = readChiefId(environmentId);
@@ -349,7 +366,8 @@ export function useThreadActionMenu(input: {
       };
       switch (action) {
         case "make-chief":
-        case "not-chief":
+        case "change-chief":
+        case "switch-off-chief":
           await chiefMenu.run(action, thread);
           return;
         case "group":
@@ -604,7 +622,12 @@ export function useThreadActionMenu(input: {
     return { items, run };
   };
 
-  const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
+  /** `only` cuts the menu down where the chat's other actions would not belong. */
+  const openMenu = (
+    position: { x: number; y: number },
+    source?: ContextMenuSource,
+    only?: ReadonlyArray<ThreadActionMenuId>,
+  ) => {
     void (async () => {
       const api = readLocalApi();
       if (!api || threadRef === null) return;
@@ -617,7 +640,12 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      const clicked = await settlePromise(() => api.contextMenu.show(menu.items, position, source));
+      const items = only
+        ? menu.items
+            .filter((item) => only.includes(item.id))
+            .map((item) => ({ ...item, separatorBefore: false }))
+        : menu.items;
+      const clicked = await settlePromise(() => api.contextMenu.show(items, position, source));
       if (clicked._tag === "Failure" || clicked.value === null) return;
       await menu.run(clicked.value);
     })();

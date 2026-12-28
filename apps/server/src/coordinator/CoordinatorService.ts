@@ -286,6 +286,8 @@ export class CoordinatorService extends Context.Service<
       threadId: ThreadId,
       environmentId?: EnvironmentId,
     ) => Effect.Effect<void, CoordinatorError>;
+    readonly endWatchForChief: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+    readonly syncChiefWatch: Effect.Effect<void, CoordinatorError>;
     readonly reportStatus: (
       caller: CoordinatorCaller,
       threadId: ThreadId,
@@ -457,6 +459,9 @@ export const unavailable: CoordinatorService["Service"] = {
   setCoordinatorThread: refuseUnconfigured,
   oversee: refuseUnconfigured,
   release: refuseUnconfigured,
+  // Without a coordinator nothing is watched, so choosing Chief must not fail.
+  endWatchForChief: () => Effect.void,
+  syncChiefWatch: Effect.void,
   peerReport: refuseUnconfigured,
   remoteOversightOf: () => Effect.succeed(null),
   reportStatus: refuseUnconfigured,
@@ -2276,6 +2281,10 @@ const make = Effect.gen(function* () {
     setCoordinatorThread,
     oversee,
     release,
+    endWatchForChief: Effect.fn("CoordinatorService.endWatchForChief")((threadId: ThreadId) =>
+      mutating(registry.endWatchForChief(threadId)),
+    ),
+    syncChiefWatch: mutating(registry.syncChiefWatch),
     peerReport,
     remoteOversightOf,
     reportStatus,

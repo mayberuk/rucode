@@ -94,7 +94,7 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 Open [Chief](./chief.md) from the row above the workspace switcher to see the questions it has for you or what's ready to try. Its row can show a question, ready work or work under way. On Chief's desk, **Under way** also includes work that has no driver yet.
 
-When Chief is off, the sidebar shows [Needs you](./needs-you.md) for questions and work ready to try. Your own threads still show what they need, including approvals, [guest requests](./guest-links.md) and failures you have yet to open. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the waiting count because they clear on their own.
+When Chief is off, open [Needs you](./needs-you.md) from the **…** menu at the bottom of the sidebar for questions and work ready to try. Your own threads still show what they need, including approvals, [guest requests](./guest-links.md) and failures you have yet to open. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the waiting count because they clear on their own.
 
 **Message held** means a restart left a message in that thread unsent or unconfirmed. Open the thread to [send, edit, or remove it](./composer.md#queued-messages).
 

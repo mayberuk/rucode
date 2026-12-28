@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  CoordinatorError,
   EnvironmentId,
   EventId,
   NodeId,
@@ -31,6 +32,7 @@ import { budgetChanges } from "./budgetWatch.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { choosingChief } from "../chief/chiefWatchHandover.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1272,6 +1274,118 @@ describe("CoordinatorRegistry links", () => {
       assert.strictEqual(error.reason, "grant_refused");
     }).pipe(Effect.provide(testLayer.pipe(Layer.provideMerge(ServerSettings.layerTest())))),
   );
+
+  describe("a watched chat as Chief", () => {
+    const other = ThreadId.make("thread:other");
+    const provided = testLayer.pipe(Layer.provideMerge(ServerSettings.layerTest()));
+    const prepare = Effect.gen(function* () {
+      const registry = yield* setup;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events: [threadCreated(other, null)] });
+      const choose = (chiefThreadId: ThreadId | null) =>
+        choosingChief(registry, chiefThreadId, settings.updateSettings({ chiefThreadId }));
+      const switchChief = (on: boolean) =>
+        Effect.gen(function* () {
+          yield* store.putSetting("chiefThreadId", worker, START);
+          yield* store.putSetting(
+            "chiefProfile",
+            { on, createdAt: START, maySettings: true, notify: "never" },
+            START,
+          );
+          yield* registry.syncChiefWatch;
+        });
+      return { registry, store, choose, switchChief };
+    });
+
+    it.effect("is watched again once another chat is chosen, or none", () =>
+      Effect.gen(function* () {
+        const { registry, choose } = yield* prepare;
+        yield* choose(worker);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+        yield* choose(other);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+        assert.strictEqual(yield* registry.overseenReason(worker), "marked-by-person");
+        yield* choose(worker);
+        yield* choose(null);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      }).pipe(Effect.provide(provided)),
+    );
+
+    it.effect("is watched while Chief is off and released when it is switched on again", () =>
+      Effect.gen(function* () {
+        const { registry, choose, switchChief } = yield* prepare;
+        yield* choose(worker);
+        yield* switchChief(false);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+        assert.strictEqual(yield* registry.overseenReason(worker), "marked-by-person");
+        yield* switchChief(true);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+        yield* switchChief(false);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      }).pipe(Effect.provide(provided)),
+    );
+
+    it.effect("stays unwatched afterwards when it was not watched before", () =>
+      Effect.gen(function* () {
+        const { registry, choose } = yield* prepare;
+        yield* registry.release(worker);
+        yield* choose(worker);
+        yield* choose(other);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+      }).pipe(Effect.provide(provided)),
+    );
+
+    it.effect("gets a linked machine's watch back too", () =>
+      Effect.gen(function* () {
+        const { store, choose } = yield* prepare;
+        yield* store.putRecord({
+          kind: "remote-oversight",
+          id: other,
+          threadId: other,
+          status: "active",
+          createdAt: START,
+          updatedAt: START,
+          body: {
+            environmentId: EnvironmentId.make("laptop"),
+            coordinatorName: "Laptop",
+            matchedBy: "dispatch",
+            createdAt: START,
+            releasedAt: null,
+          },
+        });
+        const released = store
+          .getRecord("remote-oversight", other)
+          .pipe(Effect.map((record) => Option.getOrThrow(record).body.releasedAt));
+        yield* choose(other);
+        assert.isNotNull(yield* released);
+        yield* choose(null);
+        assert.isNull(yield* released);
+      }).pipe(Effect.provide(provided)),
+    );
+
+    it.effect("is not made Chief when its watch cannot be ended", () =>
+      Effect.gen(function* () {
+        const { registry } = yield* prepare;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const refused = new CoordinatorError({ reason: "store_failed", detail: "disk full" });
+        const error = yield* Effect.flip(
+          choosingChief(
+            {
+              endWatchForChief: () => Effect.fail(refused),
+              syncChiefWatch: registry.syncChiefWatch,
+            },
+            worker,
+            settings.updateSettings({ chiefThreadId: worker }),
+          ),
+        );
+        assert.strictEqual(error, refused);
+        assert.strictEqual((yield* settings.getSettings).chiefThreadId, null);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      }).pipe(Effect.provide(provided)),
+    );
+  });
 
   it.effect("does not restore a driver link for a chat named Chief before restart", () =>
     Effect.gen(function* () {

@@ -23,6 +23,7 @@ export function CatalogCombobox<Entry extends CatalogEntry>({
   placeholder,
   empty,
   showIds = true,
+  touchRows = false,
 }: {
   items: ReadonlyArray<Entry>;
   value: string;
@@ -34,6 +35,8 @@ export function CatalogCombobox<Entry extends CatalogEntry>({
   empty: ReactNode;
   /** Shows each entry's id under its name, for ids people search by, such as model slugs. */
   showIds?: boolean;
+  /** Makes each choice a full touch target on a touch screen. */
+  touchRows?: boolean;
 }) {
   const { contains } = useComboboxFilter();
   // Base UI resets a typed query whenever `value` changes identity, so it gets primitive ids.
@@ -61,7 +64,11 @@ export function CatalogCombobox<Entry extends CatalogEntry>({
         <ComboboxEmpty>{empty}</ComboboxEmpty>
         <ComboboxList scrollAreaClassName="max-h-64">
           {(entryId: string) => (
-            <ComboboxItem key={entryId} value={entryId}>
+            <ComboboxItem
+              key={entryId}
+              value={entryId}
+              className={touchRows ? "pointer-coarse:min-h-11" : undefined}
+            >
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{nameOf(entryId)}</span>
                 {showIds && entryId && entryId !== nameOf(entryId) && (

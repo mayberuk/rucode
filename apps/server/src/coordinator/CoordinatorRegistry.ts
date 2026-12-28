@@ -171,6 +171,10 @@ export class CoordinatorRegistry extends Context.Service<
       readonly createdBy: "person" | "coordinator";
     }) => Effect.Effect<OverseenLink, CoordinatorError>;
     readonly release: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+    /** Ends the watch on a chat that is about to be Chief, and records it so it can come back. */
+    readonly endWatchForChief: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+    /** Ends the watch on a switched-on Chief and restores those ended for any other chat. */
+    readonly syncChiefWatch: Effect.Effect<void, CoordinatorError>;
     /**
      * Ends routed oversight whose coordinator is gone (removed, or the machines unlinked), unlike a
      * person's release, so automatic oversight may route the thread again.
@@ -761,7 +765,17 @@ const make = Effect.gen(function* () {
         Effect.map((current) => current.chiefThreadId),
         Effect.mapError(unreadable),
       );
-  const releaseLink = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const chiefOn = Effect.fn("CoordinatorRegistry.chiefOn")(function* (threadId: ThreadId) {
+    // A newly chosen chat has no profile of its own yet, and starts switched on.
+    if (Option.getOrNull(yield* store.getSetting("chiefThreadId")) !== threadId) return true;
+    return Option.getOrNull(yield* store.getSetting("chiefProfile"))?.on !== false;
+  }, Effect.mapError(storeFailed));
+  /** The chat left out of what is watched: the switched-on Chief. */
+  const onChiefId = Effect.gen(function* () {
+    const selected = yield* chiefId;
+    return selected !== null && (yield* chiefOn(selected)) ? selected : null;
+  });
+  const releaseUnlocked = Effect.fnUntraced(function* (threadId: ThreadId) {
     const link = activeLink(threadId);
     if (link === undefined) return yield* releaseRemote(threadId);
     const released = { ...link, releasedAt: yield* nowIso };
@@ -769,18 +783,71 @@ const make = Effect.gen(function* () {
     links.set(threadId, released);
     yield* emit({ kind: "record-changed", threadId });
     return true;
-  }, writeLock.withPermit);
+  });
+  const releaseLink = (threadId: ThreadId) => writeLock.withPermit(releaseUnlocked(threadId));
+
+  const endedWatches = store
+    .getSetting("chiefEndedWatches")
+    .pipe(Effect.map(Option.getOrElse(() => [])), Effect.mapError(storeFailed));
+  const saveEndedWatches = (
+    watches: ReadonlyArray<{ readonly threadId: ThreadId; readonly remote: boolean }>,
+  ) =>
+    Effect.flatMap(nowIso, (now) =>
+      store.putSetting("chiefEndedWatches", watches, now).pipe(Effect.mapError(storeFailed)),
+    );
+
+  const endWatchUnlocked = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const local = activeLink(threadId) !== undefined;
+    const routed = local ? Option.none() : yield* remoteOf(threadId);
+    const remote = Option.isSome(routed) && routed.value.body.releasedAt === null;
+    if (!local && !remote) return;
+    // Recorded first: a record with the watch still active is harmless, the reverse loses it.
+    const others = (yield* endedWatches).filter((entry) => entry.threadId !== threadId);
+    yield* saveEndedWatches([...others, { threadId, remote }]);
+    yield* releaseUnlocked(threadId);
+  });
+
+  const restoreWatch = Effect.fnUntraced(function* (threadId: ThreadId, remote: boolean) {
+    if ((yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable))) === null)
+      return;
+    if (remote) {
+      const existing = yield* remoteOf(threadId);
+      if (Option.isNone(existing) || existing.value.status !== "released") return;
+      yield* store
+        .putRecord({
+          ...existing.value,
+          status: "active",
+          updatedAt: yield* nowIso,
+          body: { ...existing.value.body, releasedAt: null },
+        })
+        .pipe(Effect.mapError(storeFailed));
+      yield* emit({ kind: "record-changed", threadId });
+      return;
+    }
+    const link = links.get(threadId);
+    if (link === undefined || link.releasedAt === null || coordinatorThreadId === null) return;
+    const { workdir: _workdir, ...previous } = link;
+    yield* writeLink({ ...previous, overseerThreadId: coordinatorThreadId, releasedAt: null });
+  });
+
+  const syncChiefWatch = Effect.gen(function* () {
+    if (Option.isNone(settings)) return;
+    const chief = yield* onChiefId;
+    if (chief !== null) yield* endWatchUnlocked(chief);
+    const ended = yield* endedWatches;
+    const due = ended.filter((entry) => entry.threadId !== chief);
+    if (due.length === 0) return;
+    for (const { threadId, remote } of due) yield* restoreWatch(threadId, remote);
+    yield* saveEndedWatches(ended.filter((entry) => entry.threadId === chief));
+  }).pipe(writeLock.withPermit, Effect.withSpan("CoordinatorRegistry.syncChiefWatch"));
 
   if (Option.isSome(settings)) {
     const selections = yield* settings.value.subscribeChanges;
-    const selected = yield* chiefId;
-    if (selected !== null) yield* releaseLink(selected);
+    yield* syncChiefWatch;
     yield* selections.pipe(
       Stream.map((current) => current.chiefThreadId),
       Stream.changes,
-      Stream.runForEach((id) =>
-        id === null ? Effect.void : releaseLink(id).pipe(Effect.ignore({ log: true })),
-      ),
+      Stream.runForEach(() => syncChiefWatch.pipe(Effect.ignore({ log: true }))),
       Effect.forkScoped({ startImmediately: true }),
     );
   }
@@ -1340,11 +1407,11 @@ const make = Effect.gen(function* () {
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
     const open = yield* openStagesByThread();
     const records: Array<BudgetRecord> = [];
-    const selected = yield* chiefId;
+    const hidden = yield* onChiefId;
     for (const link of links.values()) {
       if (
         link.releasedAt !== null ||
-        link.threadId === selected ||
+        link.threadId === hidden ||
         (only !== undefined && link.threadId !== only)
       )
         continue;
@@ -1542,6 +1609,11 @@ const make = Effect.gen(function* () {
     release: Effect.fn("CoordinatorRegistry.release")(function* (threadId) {
       if (!(yield* releaseLink(threadId))) return yield* notFound(threadId);
     }),
+    endWatchForChief: Effect.fn("CoordinatorRegistry.endWatchForChief")(
+      (threadId: ThreadId) => endWatchUnlocked(threadId),
+      writeLock.withPermit,
+    ),
+    syncChiefWatch,
     setCoordinatorThread: Effect.fn("CoordinatorRegistry.setCoordinatorThread")(
       (threadId, writeSettings = Effect.void) =>
         updateCoordinator(threadId, () => writeSettings, false),
@@ -1713,19 +1785,17 @@ const make = Effect.gen(function* () {
       yield* emit({ kind: "record-changed", threadId });
       return { nextExpected };
     }),
-    overseenThreadIds: chiefId.pipe(
-      Effect.map((selected) =>
-        Array.from(links.keys()).filter((id) => id !== selected && activeLink(id) !== undefined),
+    overseenThreadIds: onChiefId.pipe(
+      Effect.map((hidden) =>
+        Array.from(links.keys()).filter((id) => id !== hidden && activeLink(id) !== undefined),
       ),
       Effect.orElseSucceed(() => []),
     ),
     overseenReason: Effect.fn("CoordinatorRegistry.overseenReason")((threadId) =>
-      chiefId.pipe(
-        Effect.map((selected) =>
-          threadId === selected ? null : (activeLink(threadId)?.reason ?? null),
-        ),
-        Effect.orElseSucceed(() => null),
-      ),
+      Effect.gen(function* () {
+        if (threadId === (yield* chiefId) && (yield* chiefOn(threadId))) return null;
+        return activeLink(threadId)?.reason ?? null;
+      }).pipe(Effect.orElseSucceed(() => null)),
     ),
     hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
       if (activeLink(threadId) === undefined) return null;

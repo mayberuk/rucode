@@ -6,6 +6,17 @@ Talk to **Chief** above the workspace switcher. One Chief looks after your work 
 
 Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
 
+## Choose, change or switch off Chief
+
+On web and desktop, **Chief** shows **Set up** until you have one. Pick an existing Claude chat and choose **Use this chat**, or start a new one. A chat your coordinator watches can be picked too: the coordinator stops watching it.
+
+The menu on the **Chief** row has these two choices and **Copy link**. Chief's chat has them in its own menu too.
+
+- **Use another chat** picks a different one. The current chat stays Chief until you do.
+- **Switch off Chief** keeps the chat. Switch it on again in **Settings → Chief and coordinators**.
+
+When you choose another chat or switch Chief off, a chat the coordinator was watching before goes back to being watched. Switch Chief on again and the watch ends again.
+
 ## How work gets done
 
 A goal like “Redesign the extension” is an **initiative**. Chief gives the goal to a coordinator. The coordinator gives each piece to a **driver**, an agent that sees it through from start to finish. The driver writes the code and reports back.
@@ -66,7 +77,7 @@ The answer goes back through the coordinator to the driver. Chief checks the wor
 
 Chief drafts messages for you. Nothing goes out until you press **Send**.
 
-Every promise becomes a reminder under **Coming up**. With no question, nothing ready to try and no reminder due, Chief writes one short line and keeps the details in its notes.
+Every promise becomes a reminder under **Coming up**. Chief gets the open questions as one list and doesn't reply to it. With no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you and keeps the details in its notes.
 
 You can let Chief change settings and connections on linked machines. On its own, Chief makes only changes it can undo to keep work moving. It waits for your approval before granting access or buying anything. Turn that permission off and Chief shows you where to make the change yourself.
 

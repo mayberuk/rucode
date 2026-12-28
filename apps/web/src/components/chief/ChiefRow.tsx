@@ -1,6 +1,10 @@
+import type { ContextMenuSource } from "@t3tools/contracts";
 import { T } from "gt-react";
 import { ConciergeBellIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { useRef } from "react";
 
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useLongPress } from "~/hooks/useLongPress";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 
@@ -11,18 +15,32 @@ export function ChiefRow({
   count,
   active,
   onOpen,
+  onMenu,
 }: {
   line: string | null;
   text: string | null;
   count: number | null;
   active: boolean;
   onOpen: () => void;
+  onMenu: (position: { x: number; y: number }, source: ContextMenuSource) => void;
 }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  // iPhone Safari sends no context-menu event for a held finger.
+  const hold = useLongPress(() => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (rect) onMenu({ x: rect.left, y: rect.bottom + 4 }, "mouse");
+  });
   return (
     <button
+      {...hold}
+      ref={ref}
       type="button"
       aria-current={active ? "page" : undefined}
       onClick={onOpen}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+      }}
       className={cn(
         "flex w-full cursor-pointer select-none flex-col rounded-md px-(--sidebar-row-content-inset) py-1.5 text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11",
         active && "bg-sidebar-row-active",
