@@ -215,30 +215,49 @@ export function noteHistory({ ticket, created, closedAt }: StoredNote): Note["hi
 }
 
 /**
- * The file's own history list without its last readable entry, or null when none reads. A list
+ * The file's own list without the entries `pick` chooses, or null when it chooses none. A list
  * rebuilt from what reads would drop the comments and unreadable entries a person typed.
  */
-function historyUndone({ source, body, ticket }: NoteDocument) {
-  const entries = Predicate.isReadonlyObject(ticket) ? ticket["history"] : null;
-  if (!Array.isArray(entries)) return null;
-  const last = entries.findLastIndex((entry) => readHistory([entry]).length > 0);
-  if (last === -1) return null;
+function listWithout(
+  { source, body, ticket }: NoteDocument,
+  name: "history" | "also",
+  pick: (entries: ReadonlyArray<unknown>) => ReadonlyArray<number>,
+) {
+  const entries = Predicate.isReadonlyObject(ticket) ? ticket[name] : null;
+  const picked = Array.isArray(entries) ? pick(entries) : [];
+  if (picked.length === 0) return null;
   const front = source.slice(0, source.length - body.length);
   const yaml = front.slice(front.indexOf("\n") + 1).replace(/---[ \t]*\r?\n?$/u, "");
-  const list = parseDocument(yaml).getIn(["ticket", "history"], true);
+  const list = parseDocument(yaml).getIn(["ticket", name], true);
   if (!isSeq(list)) return null;
-  const [removed] = list.items.splice(last, 1);
-  const comments = isNode(removed)
-    ? [removed.commentBefore, removed.comment].filter((comment) => comment != null)
-    : [];
-  if (comments.length > 0) {
-    const next = list.items[last];
+  for (const index of picked.toSorted((a, b) => b - a)) {
+    const [removed] = list.items.splice(index, 1);
+    const comments = isNode(removed)
+      ? [removed.commentBefore, removed.comment].filter((comment) => comment != null)
+      : [];
+    if (comments.length === 0) continue;
+    const next = list.items[index];
     const holder = isNode(next) ? next : list;
     const key = holder === list ? "comment" : "commentBefore";
     holder[key] = [...comments, holder[key]].filter((comment) => comment != null).join("\n");
   }
   return list;
 }
+
+const historyUndone = (doc: NoteDocument) =>
+  listWithout(doc, "history", (entries) => {
+    const last = entries.findLastIndex((entry) => readHistory([entry]).length > 0);
+    return last === -1 ? [] : [last];
+  });
+
+const repeatsLeft = (doc: NoteDocument, left: ReadonlyArray<NoteRepeat>) => {
+  const keys = new Set(left.map(({ key }) => key));
+  return listWithout(doc, "also", (entries) =>
+    entries.flatMap((entry, index) =>
+      readRepeats([entry]).some(({ key }) => !keys.has(key)) ? [index] : [],
+    ),
+  );
+};
 
 /**
  * The one way a note changes, whoever asks. Keeps what the write would otherwise lose: the user's
@@ -261,7 +280,11 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
   if (note.closedAt !== null && ticket.closedAt === null) set["closedAt"] = note.closedAt;
   if (also !== undefined) {
     const kept = ticket.also.length;
-    if (!Equal.equals(also.slice(0, kept), ticket.also)) set["also"] = also;
+    const keys = new Set(also.map(({ key }) => key));
+    const left = ticket.also.filter(({ key }) => keys.has(key));
+    if (left.length < kept && Equal.equals(also, left))
+      set["also"] = repeatsLeft(doc, left) ?? also;
+    else if (!Equal.equals(also.slice(0, kept), ticket.also)) set["also"] = also;
     else if (also.length > kept) append["also"] = also.slice(kept);
   }
   if (status === "open") {

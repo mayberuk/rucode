@@ -383,7 +383,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** The newest message in which the user wrote these words. */
+  /** The newest message in which the user wrote these words. A guest's and the server's own are not. */
   const messageSaying = (said: string, threadId: ThreadId) => {
     const words = comparableWords(said.trim().replace(SURROUNDING_QUOTES, ""));
     if (words === "") return Effect.undefined;
@@ -398,6 +398,8 @@ const make = Effect.gen(function* () {
               (message) =>
                 message.role === "user" &&
                 message.createdBy === "user" &&
+                message.creationSource !== "server" &&
+                message.context?.guest === undefined &&
                 comparableWords(message.text).includes(words),
             )?.id,
       ),

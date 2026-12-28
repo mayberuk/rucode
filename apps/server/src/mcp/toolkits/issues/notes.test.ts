@@ -205,6 +205,14 @@ const messages = [
   ),
   message("assistant-reply", "assistant", "agent", 3, "The dock overlaps"),
   message("automated", "user", "agent", 4, "The dock overlaps"),
+  {
+    ...message("guest", "user", "user", 0, "Make the header blue"),
+    context: { records: [], guest: { name: "Sam" } },
+  },
+  {
+    ...message("server-written", "user", "user", 0, "Work on this note: calm the sidebar"),
+    creationSource: "server",
+  },
 ];
 
 const getThreadRecords = ((
@@ -737,6 +745,8 @@ describe("note tools", () => {
     { said: saidWords, by: "user", messageId: "user-first" },
     { said: "\u201clook at  the menu\u201d", by: "user", messageId: "user-newest" },
     { said: "The dock overlaps", by: "agent", messageId: "user-newest" },
+    { said: "Make the header blue", by: "agent", messageId: "user-newest" },
+    { said: "calm the sidebar", by: "agent", messageId: "user-newest" },
     { said: "The user wants a calmer sidebar", by: "agent", messageId: "user-newest" },
   ])("saves $said unchanged as said by the $by, linked to $messageId", ({ said, by, messageId }) =>
     scoped(
