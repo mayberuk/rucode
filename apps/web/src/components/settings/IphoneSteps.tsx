@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { pushAvailability, subscribeToPush } from "../../chiefPush";
 import { browserClientOs } from "../../connection/clientMetadata";
@@ -65,23 +65,32 @@ export function PhoneSetup({
   });
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const saving = useRef<Promise<unknown> | null>(null);
+  const saveAgain = useEffectEvent(() => settlePromise(connect));
+  const showSaved = useEffectEvent((result: Awaited<ReturnType<typeof saveAgain>>) => {
+    const saved = result._tag === "Success";
+    setState(saved ? result.value : "available");
+    setFeedback(saved ? "" : gt`Couldn’t save notifications. Try again.`);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- returning from system settings may change permission or remove the subscription
   useEffect(() => {
     if (busy) return;
     let active = true;
     const refresh = async () => {
       const next = phoneState();
-      if (
-        next === "available" &&
-        Notification.permission === "granted" &&
-        (state === "checking" || state === "subscribed")
-      ) {
+      if (next === "available" && Notification.permission === "granted") {
+        if (disabled) return;
         const existing = await navigator.serviceWorker
           .getRegistration()
           .then((worker) => worker?.pushManager.getSubscription())
           .catch(() => null);
-        if (existing && active) {
-          setState("subscribed");
+        if (!active) return;
+        if (existing) {
+          // The browser keeps its subscription when the server lost it or never saved it.
+          const saved = saveAgain();
+          saving.current = saved;
+          const result = await saved;
+          if (active) showSaved(result);
           return;
         }
       }
@@ -93,7 +102,7 @@ export function PhoneSetup({
       active = false;
       window.removeEventListener("focus", refresh);
     };
-  }, [busy, state]);
+  }, [busy, state, disabled]);
 
   const run = async (action: "allow" | "test" | "off") => {
     setBusy(true);
@@ -104,11 +113,13 @@ export function PhoneSetup({
       if (!worker) throw new Error("Missing service worker");
       if (action === "test") {
         await worker.showNotification(gt`Chief`, {
-          body: gt`Notifications are working.`,
+          body: gt`This device can show Chief’s notifications.`,
           data: { path: "/chief" },
         });
         return "subscribed" as const;
       }
+      // A save still on its way would subscribe the phone again.
+      await saving.current;
       const subscription = await worker.pushManager.getSubscription();
       if (subscription) {
         await disconnect(subscription.endpoint);
@@ -120,13 +131,14 @@ export function PhoneSetup({
     if (result._tag === "Failure") {
       setFeedback(
         action === "test"
-          ? gt`Couldn’t send the test. Try again.`
+          ? gt`Couldn’t show the test. Try again.`
           : gt`Couldn’t save notifications. Try again.`,
       );
       return;
     }
     setState(result.value);
-    if (action === "test") setFeedback(gt`Test sent`);
+    if (action === "test")
+      setFeedback(gt`Shown on this device. This doesn’t test the connection to Chief.`);
   };
   const step = state === "waiting" ? 1 : state === "not-installed" ? 2 : 3;
   const steps = [
@@ -151,7 +163,7 @@ export function PhoneSetup({
                       ? gt`Blocked`
                       : state === "unsupported"
                         ? gt`Unsupported`
-                        : busy || state === "checking"
+                        : busy || (state === "checking" && !disabled)
                           ? gt`Connecting…`
                           : gt`Next`}
               </span>
@@ -159,7 +171,7 @@ export function PhoneSetup({
           </li>
         ))}
       </ol>
-      {state === "available" ? (
+      {state === "available" || (state === "checking" && disabled) ? (
         <div>
           <Button
             disabled={busy || disabled}
@@ -173,7 +185,7 @@ export function PhoneSetup({
             variant="secondary"
             disabled={busy}
             onClick={() => void run("test")}
-          >{gt`Send a test`}</Button>
+          >{gt`Test this device`}</Button>
           <Button
             variant="ghost"
             disabled={busy || disabled}

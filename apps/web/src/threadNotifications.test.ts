@@ -49,17 +49,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("replaces Chief and its coordinators' thread alerts only while Chief is on", async () => {
+it("replaces finished turns of Chief and its coordinators only while Chief can notify", async () => {
   const { chiefReplacesThread } = await import("./threadNotifications");
   const home = EnvironmentId.make("home");
   const work = EnvironmentId.make("work");
   const thread = ThreadId.make("coordinator");
-  const chief = { environmentId: home, threadId: ThreadId.make("chief") };
+  const chief = {
+    environmentId: home,
+    threadId: ThreadId.make("chief"),
+    connected: true,
+    profile: { notify: "questions" as const },
+  };
   const routing = { chief, coordinators: new Map([[work, thread]]), questions: [] };
   expect(chiefReplacesThread(routing, home, chief.threadId)).toBe(true);
   expect(chiefReplacesThread(routing, work, thread)).toBe(true);
   expect(chiefReplacesThread(routing, home, thread)).toBe(false);
-  expect(chiefReplacesThread({ ...routing, chief: null }, work, thread)).toBe(false);
+  for (const silent of [
+    null,
+    { ...chief, connected: false },
+    { ...chief, profile: { notify: "never" as const } },
+  ]) {
+    expect(chiefReplacesThread({ ...routing, chief: silent }, work, thread)).toBe(false);
+  }
 });
 
 describe("playNotificationSound", () => {

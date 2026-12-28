@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   hasDesktopNotifications,
@@ -110,6 +110,12 @@ function ThreadNotificationSettings() {
   );
 }
 
+function browserPermission(): NotificationPermission | "unsupported" {
+  if (window.desktopBridge?.showNotice) return "granted";
+  if (typeof Notification === "undefined" || !window.isSecureContext) return "unsupported";
+  return Notification.permission;
+}
+
 function ChiefNotificationSettings({ chief }: { chief: ResolvedChief }) {
   const gt = useGT();
   const [showSteps, setShowSteps] = useState(false);
@@ -117,6 +123,18 @@ function ChiefNotificationSettings({ chief }: { chief: ResolvedChief }) {
   const { environmentId, profile } = chief;
   const canUpdate = useAtomValue(updateChief.permissionAtom(environmentId));
   const update = useAtomCommand(updateChief);
+  const [permission, setPermission] = useState(browserPermission);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the permission changes in the browser's own settings
+  useEffect(() => {
+    const refresh = () => setPermission(browserPermission());
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  const askPermission = async () => {
+    if (browserPermission() === "default")
+      await settlePromise(() => Notification.requestPermission());
+    setPermission(browserPermission());
+  };
   const labels = {
     questions: gt`For questions`,
     "questions-and-ready": gt`For questions and ready work`,
@@ -126,6 +144,24 @@ function ChiefNotificationSettings({ chief }: { chief: ResolvedChief }) {
     <>
       <SettingsRow
         title={gt`Chief notifications`}
+        description={
+          profile.notify === "never" || permission === "granted"
+            ? undefined
+            : permission === "denied"
+              ? gt`Blocked. Allow notifications for RuCode in your browser or system settings.`
+              : permission === "unsupported"
+                ? gt`This browser can’t show them. Use a supported browser over HTTPS, or the desktop app.`
+                : gt`This browser needs your permission to show them.`
+        }
+        status={
+          profile.notify !== "never" && permission === "default" ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void askPermission()}
+            >{gt`Allow notifications`}</Button>
+          ) : undefined
+        }
         control={
           <Select
             value={profile.notify}
@@ -133,6 +169,8 @@ function ChiefNotificationSettings({ chief }: { chief: ResolvedChief }) {
             onValueChange={async (notify) => {
               if (!notify || notify === profile.notify) return;
               setSaving(true);
+              // Browsers prompt only during a press, and an unanswered prompt must not hold the save.
+              if (notify !== "never") void askPermission();
               await update({ environmentId, input: { notify } });
               setSaving(false);
             }}

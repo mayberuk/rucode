@@ -24,6 +24,7 @@ import { useQuestionInbox, type InboxReadyItem } from "../needsYou/useQuestionIn
 import {
   noticeChanges,
   noticeResponse,
+  noticeVersion,
   openNotices,
   quietNow,
   type Notice,
@@ -50,6 +51,8 @@ export function ChiefNotifications() {
       environmentId={chief.environmentId}
       snapshot={state.snapshot}
       ready={view.ready}
+      loading={view.loading}
+      unread={[...view.loading, ...view.problems.map((problem) => problem.environmentId)]}
       connected={chief.connected}
     />
   );
@@ -59,11 +62,15 @@ function ChiefDelivery({
   environmentId,
   snapshot,
   ready,
+  loading,
+  unread,
   connected,
 }: {
   environmentId: EnvironmentId;
   snapshot: ChiefSnapshot;
   ready: readonly InboxReadyItem[];
+  loading: readonly EnvironmentId[];
+  unread: readonly EnvironmentId[];
   connected: boolean;
 }) {
   const m = useMessages();
@@ -136,6 +143,8 @@ function ChiefDelivery({
       m={m}
       send={send}
       snapshot={snapshot}
+      loading={loading}
+      unread={unread}
       connected={connected}
       canAnswer={canAnswer}
       open={() => void navigate({ to: "/chief" })}
@@ -144,9 +153,9 @@ function ChiefDelivery({
         (route?.environmentId === environmentId && route.threadId === snapshot.chiefThreadId)
       }
       quiet={
-        !settings ||
-        (settings.phoneQuietHoursEnabled && schedule.isPending && !schedule.data) ||
-        quietNow(settings, new Date(`${minute}:00Z`), schedule.data?.timeZone)
+        !settings || (settings.phoneQuietHoursEnabled && schedule.isPending && !schedule.data)
+          ? null
+          : quietNow(settings, new Date(`${minute}:00Z`), schedule.data?.timeZone)
       }
     />
   );
@@ -155,8 +164,13 @@ function ChiefDelivery({
 interface Delivery {
   notices: ReadonlyMap<string, Notice>;
   snapshot: ChiefSnapshot;
+  /** Machines whose ready work has not arrived yet. */
+  loading: readonly EnvironmentId[];
+  /** Machines whose ready work may be missing from `notices`. */
+  unread: readonly EnvironmentId[];
   connected: boolean;
-  quiet: boolean;
+  /** Null until the quiet hours are known. */
+  quiet: boolean | null;
   viewing: boolean;
   canAnswer: boolean;
   m: MessageResolver;
@@ -191,13 +205,37 @@ async function pictureData(picture: string) {
 }
 
 interface Attempt {
-  response: Response;
+  /** Null when the tap no longer fits the question, so there is nothing to send again. */
+  response: Response | null;
   status: "sending" | "sent" | "failed" | "unknown";
   snapshot: ChiefSnapshot;
   source: Notice;
+  version: string;
+  shown: boolean;
 }
 
+interface Announced {
+  version: string;
+  seen: boolean;
+}
+
+const ANNOUNCED_KEY = "t3code:chief-announced:v1";
+
+function readAnnounced() {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(ANNOUNCED_KEY) ?? "{}");
+    return new Map(Object.entries(saved as Record<string, Announced>));
+  } catch {
+    return new Map<string, Announced>();
+  }
+}
+
+const isFrom = (id: string, machines: readonly EnvironmentId[]) =>
+  machines.some((machine) => id.startsWith(`ready:${machine}:`));
+
 function createHost() {
+  let announced = new Map<string, Announced>();
+  const waiting: DesktopNoticeEvent[] = [];
   const showing = new Map<string, Notice>();
   const browser = new Map<string, Notification>();
   const attempts = new Map<string, Attempt>();
@@ -209,6 +247,23 @@ function createHost() {
   const broadcast = (message: boolean | "query") => {
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is already scoped to the origin
     channel?.postMessage(message);
+  };
+  const remember = (id: string, next: Announced | null) => {
+    const known = announced.get(id);
+    if (known?.version === next?.version && known?.seen === next?.seen) return;
+    if (next) announced.set(id, next);
+    else announced.delete(id);
+    try {
+      localStorage.setItem(ANNOUNCED_KEY, JSON.stringify(Object.fromEntries(announced)));
+    } catch {
+      // Storage can be full or blocked; a reload then announces open questions again.
+    }
+  };
+  const notShown = (id: string) => {
+    showing.delete(id);
+    const attempt = attempts.get(id);
+    if (attempt) attempt.shown = false;
+    else remember(id, null);
   };
   const remove = (id: string) => {
     showing.delete(id);
@@ -227,11 +282,11 @@ function createHost() {
       const shown = await bridge
         .showNotice(imageDataUrl ? { ...input, imageDataUrl } : input)
         .catch(() => false);
-      if (!shown && showing.get(id) === notice) showing.delete(id);
+      if (!shown && showing.get(id) === notice) notShown(id);
       return;
     }
     if (typeof Notification === "undefined" || Notification.permission !== "granted") {
-      showing.delete(id);
+      notShown(id);
       return;
     }
     try {
@@ -248,26 +303,24 @@ function createHost() {
         current.open();
       });
     } catch {
-      showing.delete(id);
+      notShown(id);
     }
   };
   const sync = () => {
-    if (!owner) return;
-    const { notices, snapshot, connected, quiet, m, canAnswer } = current;
+    const { notices, snapshot, connected, quiet, m, canAnswer, unread } = current;
+    if (!owner || quiet === null) return;
     const wanted = new Map<string, Notice>();
     for (const id of attempts.keys()) if (!notices.has(id)) attempts.delete(id);
+    for (const id of announced.keys()) {
+      if (notices.has(id) || isFrom(id, unread)) continue;
+      remember(id, null);
+      // A banner shown before a reload is in the system's list but not in `showing`.
+      if (!showing.has(id)) remove(id);
+    }
     for (const [id, notice] of notices) {
+      const version = noticeVersion(notice);
       let attempt = attempts.get(id);
-      if (
-        attempt &&
-        "card" in notice &&
-        "card" in attempt.source &&
-        (attempt.source.card.askedAt !== notice.card.askedAt ||
-          attempt.source.card.text !== notice.card.text ||
-          attempt.source.card.irreversible !== notice.card.irreversible ||
-          JSON.stringify(attempt.source.card.options) !== JSON.stringify(notice.card.options) ||
-          JSON.stringify(attempt.source.card.draft) !== JSON.stringify(notice.card.draft))
-      ) {
+      if (attempt && attempt.version !== version) {
         attempts.delete(id);
         attempt = undefined;
       }
@@ -280,58 +333,109 @@ function createHost() {
       ) {
         attempt.status = "failed";
       }
-      if (viewing || otherViewing || quiet || (attempt && attempt.status !== "failed")) continue;
+      if (viewing || otherViewing) {
+        if (attempt?.shown) attempts.delete(id);
+        if (!attempt || attempt.shown) remember(id, { version, seen: true });
+        continue;
+      }
+      const known = announced.get(id);
+      const seen = known?.version === version && known.seen;
+      if (quiet) {
+        if (attempt) attempt.shown = false;
+        else if (!seen) remember(id, null);
+        continue;
+      }
+      if (attempt ? attempt.status !== "failed" : seen) continue;
       if (!connected && !showing.has(id)) continue;
       const { replyPlaceholder: _, ...input } = notice.input;
-      if (!canAnswer) wanted.set(id, { ...notice, input: { ...input, actions: [] } });
-      else if (attempt)
+      if (attempt)
         wanted.set(id, {
           ...notice,
           input: {
             ...input,
             subtitle: m(msg("Not sent")),
-            actions: [{ key: "retry", label: m(msg("Try again")) }],
+            actions: !attempt.response
+              ? [{ key: "open", label: m(msg("Open")) }]
+              : canAnswer
+                ? [{ key: "retry", label: m(msg("Try again")) }]
+                : [],
           },
         });
+      else if (!canAnswer) wanted.set(id, { ...notice, input: { ...input, actions: [] } });
       else wanted.set(id, notice);
     }
     const { show: added, update, remove: closed } = noticeChanges(showing, wanted);
     for (const id of closed) remove(id);
-    for (const notice of [...added, ...update]) void show(notice);
+    for (const notice of [...added, ...update]) {
+      const { id } = notice.input;
+      const attempt = attempts.get(id);
+      const version = noticeVersion(notice);
+      if (attempt ? attempt.shown : announced.get(id)?.version === version) {
+        // `show` stops when its notice is replaced here, so keep the one it is loading.
+        if (!showing.has(id)) showing.set(id, notice);
+        continue;
+      }
+      if (attempt) attempt.shown = true;
+      else remember(id, { version, seen: false });
+      void show(notice);
+    }
+  };
+  const openChief = () => {
+    void window.desktopBridge?.revealWindow?.().catch(() => undefined);
+    current.open();
   };
   const receive = async (event: DesktopNoticeEvent) => {
+    if (event.kind === "open") return openChief();
     const { id } = event;
     const notice = current.notices.get(id);
-    if (!owner || !notice || !showing.has(id)) return;
-    const retry = attempts.get(id);
-    const response = retry
-      ? event.kind === "action" && event.key === "retry"
-        ? retry.response
-        : null
-      : noticeResponse(notice, event);
-    if (!response || !current.canAnswer) {
-      if (event.kind === "open" || (event.kind === "action" && event.key === "open")) {
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
-        current.open();
-      }
+    if (!owner || (!notice && isFrom(id, current.loading))) {
+      waiting.push(event);
       return;
     }
+    if (!notice) return openChief();
+    const version = noticeVersion(notice);
+    const previous = attempts.get(id);
+    let response: Response | null = null;
+    if (!previous) {
+      if (announced.get(id)?.version === version) response = noticeResponse(notice, event);
+    } else if (
+      previous.status === "failed" &&
+      previous.version === version &&
+      event.kind === "action" &&
+      event.key === "retry"
+    ) {
+      response = previous.response;
+    }
+    if (!response && event.kind === "action" && event.key === "open") return openChief();
+    if (!response && previous) return;
     const attempt: Attempt = {
       response,
-      status: "sending",
+      status: response ? "sending" : "failed",
       snapshot: current.snapshot,
       source: notice,
+      version,
+      shown: false,
     };
     attempts.set(id, attempt);
+    // Until the server has the answer, a reload must bring the question back.
+    remember(id, null);
     sync();
+    if (!response) return;
     attempt.status = await current.send(response);
     if (attempts.get(id) !== attempt || !owner) return;
+    if (attempt.status === "sent" && current.notices.has(id)) {
+      remember(id, { version, seen: true });
+    }
     if (attempt.status === "unknown") {
       attempt.snapshot = current.snapshot;
       attempt.source = current.notices.get(id) ?? notice;
       current.refresh(response);
     }
     sync();
+  };
+  // Runs before `sync`, which can replace what the person was answering.
+  const receiveWaiting = () => {
+    if (owner) for (const event of waiting.splice(0)) void receive(event);
   };
   const focus = () => {
     const looking =
@@ -346,6 +450,7 @@ function createHost() {
   return {
     update(next: Delivery) {
       current = next;
+      receiveWaiting();
       focus();
     },
     start() {
@@ -372,6 +477,8 @@ function createHost() {
       }
       const lead = () => {
         owner = true;
+        announced = readAnnounced();
+        receiveWaiting();
         sync();
         return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
       };
@@ -387,7 +494,10 @@ function createHost() {
         channel = undefined;
         stop.abort();
         unsubscribe?.();
-        for (const id of showing.keys()) remove(id);
+        for (const id of showing.keys()) {
+          remove(id);
+          remember(id, null);
+        }
         void bridge?.keepOpenForNotices?.(false).catch(() => undefined);
       };
     },

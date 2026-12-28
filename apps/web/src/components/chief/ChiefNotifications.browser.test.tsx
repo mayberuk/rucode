@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { mSource } from "gt-react";
 import { type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import {
   answerRpc,
@@ -67,6 +68,8 @@ function delivery(cards: ChiefCard[] = [card]): ComponentProps<typeof NoticeHost
     m: mSource,
     snapshot,
     connected: true,
+    loading: [],
+    unread: [],
     quiet: false,
     viewing: false,
     canAnswer: true,
@@ -78,20 +81,25 @@ function delivery(cards: ChiefCard[] = [card]): ComponentProps<typeof NoticeHost
 }
 
 function desktop() {
+  localStorage.clear();
   const listeners = new Set<(event: DesktopNoticeEvent) => void>();
+  const early: DesktopNoticeEvent[] = [];
   const bridge = {
     showNotice: vi.fn(async (_notice: DesktopNoticeInput) => true),
     removeNotice: vi.fn(async (_id: string) => {}),
     keepOpenForNotices: vi.fn(async (_on: boolean) => {}),
     onNoticeEvent: (listener: (event: DesktopNoticeEvent) => void) => {
       listeners.add(listener);
+      for (const event of early.splice(0)) listener(event);
       return () => listeners.delete(listener);
     },
   };
   return {
     ...stubGlobal("desktopBridge", bridge),
     ...bridge,
+    /** Like the preload script, keeps an event until the page listens. */
     receive(event: DesktopNoticeEvent) {
+      if (listeners.size === 0) early.push(event);
       for (const listener of listeners) listener(event);
     },
   };
@@ -165,7 +173,7 @@ it.each([true, false])(
   },
 );
 
-it("waits through quiet hours, omits settled work in the morning and withdraws on focus", async () => {
+it("waits through quiet hours, omits settled work in the morning and stays withdrawn once seen", async () => {
   using bridge = desktop();
   using _focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   await using screen = await render(
@@ -183,12 +191,95 @@ it("waits through quiet hours, omits settled work in the morning and withdraws o
   expect(bridge.removeNotice).toHaveBeenCalledWith("pilot");
   using _hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
   document.dispatchEvent(new Event("visibilitychange"));
+  expect(bridge.showNotice).toHaveBeenCalledOnce();
+  await screen.rerender(<NoticeHost {...delivery([{ ...card, text: "Start it today?" }])} />);
   expect(bridge.showNotice).toHaveBeenCalledTimes(2);
+  await screen.rerender(<NoticeHost {...delivery([])} />);
+  await screen.rerender(<NoticeHost {...delivery([{ ...card, text: "Start it today?" }])} />);
+  expect(bridge.showNotice).toHaveBeenCalledTimes(3);
+});
+
+/** What the page leaves behind when it reloads, which runs no React cleanup. */
+async function reloadAfter(bridge: ReturnType<typeof desktop>, props = delivery()) {
+  const calls = bridge.showNotice.mock.calls.length;
+  await using _screen = await render(<NoticeHost {...props} />);
+  await vi.waitFor(() => expect(bridge.showNotice).toHaveBeenCalledTimes(calls + 1));
+  const stored = Object.entries(localStorage);
+  return () => {
+    for (const [key, value] of stored) localStorage.setItem(key, value as string);
+    bridge.showNotice.mockClear();
+    bridge.removeNotice.mockClear();
+  };
+}
+
+it("does not announce a question again after a reload, but still withdraws it", async () => {
+  using bridge = desktop();
+  (await reloadAfter(bridge))();
+  await using screen = await render(<NoticeHost {...delivery([card, { ...card, id: "new" }])} />);
+  await vi.waitFor(() => expect(bridge.showNotice).toHaveBeenCalled());
+  expect(bridge.showNotice.mock.calls.map(([notice]) => notice.id)).toEqual(["new"]);
+  await screen.rerender(<NoticeHost {...delivery([])} />);
+  expect(bridge.removeNotice).toHaveBeenCalledWith("pilot");
+});
+
+it("sends an answer tapped while the page was loading", async () => {
+  using bridge = desktop();
+  (await reloadAfter(bridge))();
+  bridge.receive({ kind: "action", key: "start", id: "pilot" });
+  const props = delivery();
+  await using _screen = await render(<NoticeHost {...props} />);
+  await vi.waitFor(() => expect(props.send).toHaveBeenCalledOnce());
+  expect(props.send).toHaveBeenCalledWith({
+    kind: "answer",
+    input: { cardId: "pilot", answer: { kind: "option", optionKey: "start", text: null } },
+  });
+});
+
+it.each([
+  ["the question changed", { text: "Delete the pilot?" }],
+  ["it can no longer be undone", { irreversible: true }],
+])("shows an early answer as Not sent when %s", async (_name, change) => {
+  using bridge = desktop();
+  (await reloadAfter(bridge))();
+  bridge.receive({ kind: "action", key: "start", id: "pilot" });
+  const props = delivery([{ ...card, ...change }]);
+  await using _screen = await render(<NoticeHost {...props} />);
+  await vi.waitFor(() =>
+    expect(bridge.showNotice).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        id: "pilot",
+        subtitle: "Not sent",
+        actions: [{ key: "open", label: "Open" }],
+      }),
+    ),
+  );
+  expect(props.send).not.toHaveBeenCalled();
+});
+
+it("opens Chief for an early click, and for an answer whose question is gone", async () => {
+  using bridge = desktop();
+  bridge.receive({ kind: "open", id: "pilot" });
+  bridge.receive({ kind: "action", key: "start", id: "gone" });
+  const props = delivery();
+  await using _screen = await render(<NoticeHost {...props} />);
+  await vi.waitFor(() => expect(props.open).toHaveBeenCalledTimes(2));
+  expect(props.send).not.toHaveBeenCalled();
+});
+
+it("shows a refused typed number as Not sent", async () => {
+  using bridge = desktop();
+  const props = delivery();
+  await using _screen = await render(<NoticeHost {...props} />);
+  await vi.waitFor(() => expect(bridge.showNotice).toHaveBeenCalledOnce());
+  bridge.receive({ kind: "reply", text: "1", id: "pilot" });
+  await vi.waitFor(() => expect(bridge.showNotice.mock.lastCall?.[0].subtitle).toBe("Not sent"));
+  expect(props.send).not.toHaveBeenCalled();
 });
 
 it("waits for the first snapshot and opens Chief from a plain browser notification outside Chief", async () => {
   const sent: EventTarget[] = [];
   const close = vi.fn();
+  localStorage.clear();
   using _desktop = stubGlobal("desktopBridge", undefined);
   using _focus = vi.spyOn(window, "focus").mockImplementation(() => {});
   using _notifications = stubGlobal(
@@ -230,4 +321,47 @@ it("waits for the first snapshot and opens Chief from a plain browser notificati
   });
   await vi.waitFor(() => expect(screen.router.state.location.pathname).toBe("/chief"));
   expect(close).toHaveBeenCalled();
+});
+
+it("asks for browser permission when Chief notifications are chosen, and shows when it is missing", async () => {
+  localStorage.clear();
+  await page.viewport(1280, 800);
+  const browser = {
+    permission: "default",
+    requestPermission: vi.fn(async () => (browser.permission = "denied")),
+  };
+  using _desktop = stubGlobal("desktopBridge", undefined);
+  using _notifications = stubGlobal("Notification", browser);
+  appAtomRegistry.reset();
+  using _reset = { [Symbol.dispose]: () => appAtomRegistry.reset() };
+  using _server = installFakeEnvironment([threadWithHistory("chief", 0)], {
+    settings: { chiefThreadId: "chief" },
+  });
+  const { snapshot } = delivery([]);
+  using _feed = answerRpc(WS_METHODS.chiefSubscribe, () =>
+    Stream.concat(Stream.succeed(snapshot), Stream.never),
+  );
+  const update = vi.fn((_input: unknown) => Effect.succeed(snapshot));
+  using _update = answerRpc(WS_METHODS.chiefUpdate, update);
+  await using _screen = await openApp("/settings/general");
+
+  await expect
+    .element(page.getByText("This browser needs your permission to show them."))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Allow notifications" })).toBeVisible();
+  expect(browser.requestPermission).not.toHaveBeenCalled();
+  await userEvent.click(page.getByRole("combobox", { name: "Chief notifications" }));
+  await userEvent.click(page.getByRole("option", { name: "For questions and ready work" }));
+  await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(browser.requestPermission).toHaveBeenCalledOnce();
+  await expect
+    .element(
+      page.getByText(
+        "Blocked. Allow notifications for RuCode in your browser or system settings.",
+        {
+          exact: true,
+        },
+      ),
+    )
+    .toBeVisible();
 });

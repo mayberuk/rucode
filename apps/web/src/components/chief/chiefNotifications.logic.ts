@@ -25,17 +25,8 @@ const open = (m: MessageResolver) => ({ key: "open", label: m(msg("Open")) });
 
 function question(card: ChiefCard, m: MessageResolver, title: string): DesktopNoticeInput {
   const base = { id: card.id, title, body: card.draft?.text ?? card.text };
-  if (base.body.length > 178) return { ...base, actions: [open(m)] };
-  if (card.irreversible) {
-    // Option order is arbitrary. Without a recognized refusal, require confirmation in Chief.
-    const safe = card.options.find(
-      ({ key, tells }) => !tells && ["no", "keep", "cancel", "decline"].includes(key),
-    );
-    return {
-      ...base,
-      actions: safe ? [{ key: safe.key, label: safe.label }, open(m)] : [open(m)],
-    };
-  }
+  // Option keys are the asker's free text, so not even "no" or "cancel" marks a safe answer.
+  if (card.irreversible || base.body.length > 178) return { ...base, actions: [open(m)] };
   if (card.draft) {
     return {
       ...base,
@@ -86,13 +77,23 @@ export function openNotices(input: {
             { key: "works", label: m(msg("It works")) },
             { key: "wrong", label: m(msg("Not quite")) },
           ],
-          replyPlaceholder: m(msg("Reply")),
+          replyPlaceholder: m(msg("What’s not right?")),
         },
       });
     }
   }
   return notices;
 }
+
+/** Changes when the person would be answering something else, not when a name or button does. */
+export function noticeVersion(notice: Notice): string {
+  if ("ready" in notice) return notice.ready.reportedAt;
+  const { askedAt, text, irreversible, options, draft } = notice.card;
+  return JSON.stringify([askedAt, text, irreversible, options, draft]);
+}
+
+// The notice orders its buttons differently from Chief's numbered list.
+const BARE_NUMBER = /^[\s#(]*\p{N}+[\s.!):]*$/u;
 
 export function noticeResponse(notice: Notice, event: DesktopNoticeEvent): Response | null {
   if (event.kind === "open" || event.id !== notice.input.id) return null;
@@ -125,6 +126,7 @@ export function noticeResponse(notice: Notice, event: DesktopNoticeEvent): Respo
       input: { cardId, answer: { kind: "option", optionKey: event.key, text: null } },
     };
   }
+  if (BARE_NUMBER.test(event.text)) return null;
   const match = matchAnswer(card.options, event.text);
   return {
     kind: "answer",

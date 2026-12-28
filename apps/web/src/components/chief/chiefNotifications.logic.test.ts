@@ -77,7 +77,6 @@ it("announces once, updates changed text in place, and removes everything that l
 
 it.each([
   ["save them!", "option", "archive", null],
-  ["2", "option", "keep", null],
   ["Your call", "you-decide", null, null],
   ["  Only the oldest  ", "typed", null, "Only the oldest"],
 ])("matches a reply like the composer for %s", (reply, kind, optionKey, text) => {
@@ -88,19 +87,39 @@ it.each([
   });
 });
 
-it("never accepts the irreversible choice or typed replies, even from a stale button", () => {
-  const card = question({ irreversible: true, otherwise: null, askAgainAt: at });
-  const notice = plan(card).get("copies")!;
-  expect(notice.input.actions.map(({ label }) => label)).toEqual(["Keep them", "Open"]);
-  expect(notice.input.replyPlaceholder).toBeUndefined();
-  expect(noticeResponse(notice, { id: card.id, kind: "action", key: "archive" })).toBeNull();
-  expect(noticeResponse(notice, { id: card.id, kind: "reply", text: "Archive" })).toBeNull();
-  expect(noticeResponse(notice, { id: card.id, kind: "action", key: "keep" })).toMatchObject({
-    input: { answer: { optionKey: "keep" } },
-  });
-  const ambiguous = plan({ ...card, options: card.options.slice(2) }).get(card.id)!;
-  expect(ambiguous.input.actions.map(({ label }) => label)).toEqual(["Open"]);
-});
+it.each(["1", " 2 ", "3.", "#4", "2)"])(
+  "refuses the bare number %s, whose option differs between the notice and Chief",
+  (text) => {
+    const notice = plan(question()).get("copies")!;
+    expect(noticeResponse(notice, { id: "copies", kind: "reply", text })).toBeNull();
+  },
+);
+
+it.each(["cancel", "no", "keep", "decline"])(
+  "offers only Open for something irreversible, though an option is keyed %s",
+  (key) => {
+    const card = question({
+      text: "Cancel the hosting plan?",
+      irreversible: true,
+      otherwise: null,
+      askAgainAt: at,
+      options: [
+        { key, label: "Cancel the plan", means: [] },
+        { key: "wait", label: "Wait", means: [] },
+      ],
+    });
+    const notice = plan(card).get(card.id)!;
+    expect(notice.input.actions.map(({ label }) => label)).toEqual(["Open"]);
+    expect(notice.input.replyPlaceholder).toBeUndefined();
+    for (const event of [
+      { kind: "action", key },
+      { kind: "action", key: "wait" },
+      { kind: "reply", text: "Cancel the plan" },
+    ] as const) {
+      expect(noticeResponse(notice, { id: card.id, ...event })).toBeNull();
+    }
+  },
+);
 
 it("lets the person send a complete draft but cannot approve a cut-off message", () => {
   const draft = (length: number) =>
@@ -151,6 +170,8 @@ it("includes the picture of unfinished ready work and routes feedback to its own
   expect(notices.size).toBe(1);
   const [notice] = [...notices.values()];
   expect(notice?.picture).toBe("/preview.png");
+  // A typed reply is recorded as "It doesn't work", so the field has to ask for that.
+  expect(notice?.input.replyPlaceholder).toBe("What’s not right?");
   expect(noticeResponse(notice!, { kind: "action", key: "works", id: notice!.input.id })).toEqual({
     kind: "ready",
     environmentId: "here",

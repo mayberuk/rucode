@@ -8,6 +8,7 @@ import {
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import {
   isLeftToCoordinator,
+  isRecordedQuestion,
   isShownUnderParent,
   withoutCallCards,
 } from "@t3tools/client-runtime/state/threads";
@@ -261,18 +262,23 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
   ) => {
     const routing = registry.get(chiefRoutingAtom);
-    return (
-      chiefReplacesThread(routing, environmentId, state.thread.id) ||
-      (kind === "input" &&
-        wentToChief(state.requestId, environmentId, state.thread.id, routing.questions))
-    );
+    // The server takes calls Chief holds off the thread, so a call card is always the person's.
+    return kind === "completion"
+      ? chiefReplacesThread(routing, environmentId, state.thread.id)
+      : kind === "input" &&
+          wentToChief(state.requestId, environmentId, state.thread.id, routing.questions);
   };
+  // The latest question alert per thread, which Chief can still take over.
+  const questionAlerts = new Map<
+    string,
+    { environmentId: EnvironmentId; state: NotificationState; close: () => void }
+  >();
   const unsubscribeChief = registry.subscribe(chiefRoutingAtom, () => {
-    closeMatchingNotifications((key) => {
-      const { environmentId, threadId } = parseThreadKey(key);
-      const state = watched.get(environmentId)?.previous.get(threadId);
-      return state !== undefined && handledByChief(environmentId, state, "input");
-    });
+    for (const [key, { environmentId, state, close }] of questionAlerts) {
+      if (!handledByChief(environmentId, state, "input")) continue;
+      questionAlerts.delete(key);
+      close();
+    }
   });
 
   const present = (
@@ -318,6 +324,10 @@ export function startThreadNotifications(
       );
     }
     const threadRef = { environmentId, threadId: thread.id };
+    const closeWhenTaken = (close: () => void) => {
+      if (kind === "input" && isRecordedQuestion(state.requestId))
+        questionAlerts.set(threadKey(threadRef), { environmentId, state, close });
+    };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
     if (
@@ -360,6 +370,7 @@ export function startThreadNotifications(
         },
       });
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+      closeWhenTaken(() => toastManager.close(toastId));
       return;
     }
     if (
@@ -382,6 +393,10 @@ export function startThreadNotifications(
         requireInteraction: kind === "completion" && windows,
       });
       trackNotification(environmentId, thread, tag, notification);
+      closeWhenTaken(() => {
+        notification.close();
+        forgetNotification(tag, notification);
+      });
       notification.addEventListener("click", () => {
         notification.close();
         forgetNotification(tag, notification);
