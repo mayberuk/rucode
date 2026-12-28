@@ -136,7 +136,9 @@ and permission claims match what the protocol can enforce.
   login; a settings file that picks a login is not shared, and a session refuses to open if a shared
   one gains such a key. What a home already held is merged or set aside, never deleted, and a used home
   changes only at startup, before a session can have those files open. The overlay never reads a
-  credential file.
+  credential file. A resume copies a conversation in from another home only when the run attempts show
+  this instance ran it last and the usage ledger's account for that run is the one signed in now,
+  because any other conversation there may belong to another owner.
 - **Pool memory.** Claude's project and agent memory follow the pool: the server passes a per-pool
   folder at launch, and records which folder belongs to which pool. This relies on settings Claude
   Code does not promise to keep, so before merging a Claude Agent SDK upgrade run

@@ -3,15 +3,21 @@ import { expect, it } from "@effect/vitest";
 import {
   AccountKey,
   AccountPoolKey,
+  ClaudeSettings,
   DEFAULT_KEEP,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
   type AccountPoolSnapshot,
   type AccountRegistryEntry,
   type AccountSignIn,
   type AccountSignInOrigin,
 } from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import { effectivePoolKey } from "@t3tools/shared/accountRegistry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
@@ -22,17 +28,23 @@ import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { makeFakeClaudeQueryRunner } from "../../orchestration-v2/Adapters/ClaudeQueryFake.ts";
 import * as Settings from "../../serverSettings.ts";
+import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
 import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
 import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
 import * as ClaudeHomeUse from "./ClaudeHomeUse.ts";
 import * as ClaudeTranscriptOverlay from "./ClaudeTranscriptOverlay.ts";
 
+const decodeSettings = Schema.decodeEffect(ClaudeSettings);
 const personalPool = AccountPoolKey.make("claudeAgent:personal");
 const workPool = AccountPoolKey.make("claudeAgent:org:1");
 const now = DateTime.makeUnsafe("2026-12-22T09:00:00Z");
@@ -68,7 +80,7 @@ const signIn = (
   origin,
   status: "signedIn",
   mismatchKind: null,
-  observedAccountKey: null,
+  observedAccountKey: accountKey,
   loginExpiresAt: null,
   boundaryOverride: false,
   eligibleForAutomatic: true,
@@ -183,6 +195,8 @@ const setup = Effect.fn("test.setup")(function* (
     asked: yield* Queue.unbounded<string>(),
     /** Pools an account is in, by instance, where they differ from the registry's one. */
     pools: {} as Record<string, ReadonlyArray<AccountPoolKey>>,
+    /** The account the usage ledger has for each instance's earlier runs. */
+    ranAs: new Map(signIns.map((entry) => [entry.instanceId, entry.accountKey])),
   };
   const firstPools = signIns.map(({ instanceId }, index) => ({
     environmentId,
@@ -255,7 +269,11 @@ const setup = Effect.fn("test.setup")(function* (
             }),
         }),
         Settings.layerTest({ providerInstances }),
+        Layer.mock(UsageLedgerStore.UsageLedgerStore)({
+          bindingAt: (instanceId) => Effect.sync(() => machine.ranAs.get(instanceId) ?? null),
+        }),
         Layer.mock(AccountRegistry.AccountRegistry)({
+          recheck: () => Effect.void,
           subscribe: (...args: unknown[]) => {
             expect(args).toEqual([]);
             return Stream.make({
@@ -302,6 +320,10 @@ const setup = Effect.fn("test.setup")(function* (
     const index = accountOf(instanceId);
     accounts[index] = { ...accounts[index]!, poolOverride };
   };
+  const signInAs = (instanceId: string, accountKey: AccountKey) => {
+    const index = signIns.findIndex((entry) => entry.instanceId === instanceId);
+    signIns[index] = signIn(ProviderInstanceId.make(instanceId), accountKey, "addAccount");
+  };
   const signOut = (instanceId: string) => {
     accounts.splice(accountOf(instanceId), 1);
     signIns.splice(
@@ -318,11 +340,13 @@ const setup = Effect.fn("test.setup")(function* (
     ensureWhen,
     withOverlay,
     movePool,
+    signInAs,
     signOut,
   };
 });
 
 const id = ProviderInstanceId.make;
+const conversation = '{"type":"user","message":{"role":"user","content":"hello"}}\n';
 const transcript = { "projects/-workspace/session-1.jsonl": '{"type":"user"}\n' };
 
 it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
@@ -1648,6 +1672,165 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
         expect(yield* ensure).toEqual([]);
         expect(yield* readTree(root)).toEqual(before);
       }
+    }),
+  );
+
+  /** An account that ran a conversation in a pool, left it, and had its link cut by a restart. */
+  const leftPool = Effect.fn("test.leftPool")(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const test = yield* setup({
+      claudeAgent: {
+        ...main,
+        files: {
+          "projects/-workspace/session-10.jsonl": "another conversation",
+          "projects/-workspace/memory/MEMORY.md": "the pool's memory",
+          "projects/-stale/session-9.jsonl": "{}",
+        },
+      },
+      claudeAgent_account_1: added,
+    });
+    const instanceId = id("claudeAgent_account_1");
+    const home = test.homes[instanceId]!;
+    yield* test.ensure;
+    yield* fs.makeDirectory(`${home}/projects/-workspace/session-9/subagents`, { recursive: true });
+    yield* fs.writeFileString(`${home}/projects/-workspace/session-9.jsonl`, conversation);
+    yield* fs.writeFileString(
+      `${home}/projects/-workspace/session-9/subagents/agent-1.jsonl`,
+      "its subagent",
+    );
+    test.movePool(instanceId, workPool);
+    yield* test.ensure;
+    expect(yield* readTree(`${home}/projects`)).toEqual({});
+
+    const bring = (fileSystem?: FileSystem.FileSystem) =>
+      test.withOverlay(
+        (_, slot) =>
+          slot.current!.bringConversation({
+            instanceId,
+            home,
+            nativeThreadId: "session-9",
+            ranAt: now,
+          }),
+        fileSystem,
+      );
+    const resumeWith = (evidence: {
+      readonly sameAccountRanAt?: DateTime.Utc;
+      readonly importedNativeSession?: boolean;
+    }) =>
+      test.withOverlay(() =>
+        Effect.gen(function* () {
+          const modelSelection = { instanceId, model: "claude-sonnet-4-6" };
+          const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: "/workspace",
+          });
+          const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
+            instanceId,
+            settings: yield* decodeSettings({ homePath: home }),
+            environment: { CLAUDE_CONFIG_DIR: home },
+            attachmentsDir: test.root,
+            fileSystem: fs,
+            path: yield* Path.Path,
+            random: yield* SecureRandom.SecureRandom,
+            idAllocator: yield* IdAllocator.IdAllocatorV2,
+            queryRunner: (yield* makeFakeClaudeQueryRunner({ sessionId: "session-9" })).runner,
+          });
+          const threadId = ThreadId.make("thread-left-pool");
+          const session = yield* adapter.openSession({
+            threadId,
+            providerSessionId: ProviderSessionId.make("provider-session-left-pool"),
+            modelSelection,
+            runtimePolicy,
+          });
+          const thread = yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
+          return yield* session.resumeThread({
+            threadId,
+            modelSelection,
+            runtimePolicy,
+            providerThread: {
+              ...thread,
+              nativeThreadRef: {
+                driver: ClaudeAdapter.CLAUDE_PROVIDER,
+                nativeId: "session-9",
+                strength: "strong",
+              },
+            },
+            ...evidence,
+          });
+        }).pipe(Effect.provide(AdapterHarness.testLayer())),
+      );
+    return { ...test, instanceId, home, bring, resumeWith };
+  });
+
+  it.effect("resumes what an account ran itself in the pool it left before a restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { homes, home, resumeWith } = yield* leftPool();
+      const mainBefore = yield* readTree(homes.claudeAgent!);
+
+      expect((yield* resumeWith({ sameAccountRanAt: now })).nativeThreadRef?.nativeId).toBe(
+        "session-9",
+      );
+      expect(yield* readTree(`${home}/projects`)).toEqual({
+        "-workspace": { type: "directory" },
+        "-workspace/session-9.jsonl": { type: "file", content: conversation },
+        "-workspace/session-9": { type: "directory" },
+        "-workspace/session-9/subagents": { type: "directory" },
+        "-workspace/session-9/subagents/agent-1.jsonl": { type: "file", content: "its subagent" },
+      });
+      expect(yield* readTree(homes.claudeAgent!)).toEqual(mainBefore);
+      const modeOf = (name: string) =>
+        Effect.map(fs.stat(`${home}/projects/-workspace/${name}`), ({ mode }) => mode & 0o777);
+      expect(yield* modeOf("")).toBe(0o700);
+      expect(yield* modeOf("session-9")).toBe(0o700);
+      expect(yield* modeOf("session-9.jsonl")).toBe(0o600);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "another account is signed in to the folder now",
+      signedInAs: "claudeAgent:other:none",
+    },
+    { name: "nothing recorded which account ran it", unrecorded: true },
+    { name: "another account ran it last", evidence: {} },
+    {
+      name: "the session was imported",
+      evidence: { sameAccountRanAt: now, importedNativeSession: true },
+    },
+  ])("copies nothing when $name", ({ signedInAs, unrecorded, evidence }) =>
+    Effect.gen(function* () {
+      const { home, instanceId, machine, resumeWith, signInAs } = yield* leftPool();
+      if (signedInAs !== undefined) signInAs(instanceId, AccountKey.make(signedInAs));
+      if (unrecorded) machine.ranAs.delete(instanceId);
+      const error = yield* Effect.flip(resumeWith(evidence ?? { sameAccountRanAt: now }));
+      expect(error._tag).toBe("ProviderAdapterResumeThreadError");
+      expect(yield* readTree(`${home}/projects`)).toEqual({});
+    }),
+  );
+
+  it.effect("never overwrites a conversation, and a copy cut short is not one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { home, bring } = yield* leftPool();
+      const cutShort: FileSystem.FileSystem = {
+        ...fs,
+        copyFile: (from, to) =>
+          from.endsWith("session-9.jsonl")
+            ? fs
+                .writeFileString(to, conversation.slice(0, 20))
+                .pipe(Effect.andThen(fs.copyFile(`${from}.gone`, to)))
+            : fs.copyFile(from, to),
+      };
+      expect(yield* bring(cutShort)).toBe("copy failed: NotFound");
+      const left = Object.keys(yield* readTree(`${home}/projects`));
+      expect(left.filter((name) => /session-9\.jsonl|partial/.test(name))).toEqual([]);
+
+      yield* fs.writeFileString(`${home}/projects/-workspace/session-9.jsonl`, "own");
+      const own = yield* readTree(`${home}/projects`);
+      expect(yield* bring()).toBe("copy failed: AlreadyExists");
+      expect(yield* readTree(`${home}/projects`)).toEqual(own);
     }),
   );
 

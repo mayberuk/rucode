@@ -35,6 +35,7 @@ import { symlinkOrJunction } from "../../provider/Drivers/CodexHomeLayout.ts";
 import { loginSettingInText } from "../../provider/launchSettings.ts";
 import { withoutParentSpan } from "../../serverActivation.ts";
 import * as Settings from "../../serverSettings.ts";
+import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
 import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
 import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
@@ -230,6 +231,7 @@ const make = Effect.gen(function* () {
   const registry = yield* AccountRegistry.AccountRegistry;
   const pools = yield* AccountPoolStore.AccountPoolStore;
   const homeUse = yield* ClaudeHomeUse.ClaudeHomeUse;
+  const ledger = yield* UsageLedgerStore.UsageLedgerStore;
   const first = yield* Stream.runHead(registry.subscribe());
   if (Option.isSome(first)) {
     const slot = yield* ClaudePoolMemory.SessionPools;
@@ -1554,11 +1556,94 @@ const make = Effect.gen(function* () {
     );
     yield* lookAgain;
   });
+
+  /** The largest copy of a transcript in another home; transcripts only grow, so it holds the most. */
+  const findConversation = Effect.fnUntraced(function* (home: string, transcript: string) {
+    const current = yield* settings.getSettings;
+    const homes = new Set<string>();
+    for (const instanceId of [
+      DEFAULT_CLAUDE_INSTANCE,
+      ...Object.keys(current.providerInstances).map((id) => ProviderInstanceId.make(id)),
+    ]) {
+      const other = yield* claudeHome(instanceId, current);
+      if (other !== null) homes.add(other);
+    }
+    // A removed account leaves its folder behind.
+    for (const name of yield* fs
+      .readDirectory(createdHomesPath)
+      .pipe(Effect.orElseSucceed(() => []))) {
+      homes.add(path.join(createdHomesPath, name));
+    }
+    homes.delete(home);
+    let found: { projects: string; folder: string; size: bigint } | undefined;
+    for (const other of homes) {
+      const projects = path.join(other, PROJECTS);
+      for (const folder of yield* fs.readDirectory(projects).pipe(Effect.orElseSucceed(() => []))) {
+        const info = yield* fs.stat(path.join(projects, folder, transcript)).pipe(Effect.option);
+        if (Option.isNone(info) || info.value.type !== "File") continue;
+        const { size } = info.value;
+        if (found === undefined || size > found.size) found = { projects, folder, size };
+      }
+    }
+    return found;
+  });
+
+  const bringConversation = Effect.fn("ClaudeTranscriptOverlay.bringConversation")(
+    function* ({
+      instanceId,
+      home,
+      nativeThreadId,
+      ranAt,
+    }: Parameters<
+      NonNullable<typeof ClaudeHomeUse.ClaudeHomeSlot.Service.current>["bringConversation"]
+    >[0]) {
+      const ranAs = yield* ledger.bindingAt(instanceId, ranAt);
+      if (ranAs === null) return "no account recorded for its last run";
+      // After a restart the registry may not have read this login yet.
+      yield* registry.recheck({ instanceId });
+      const signedInAs = Option.getOrUndefined(
+        yield* Stream.runHead(registry.subscribe()),
+      )?.signIns.find((signIn) => signIn.instanceId === instanceId)?.observedAccountKey;
+      if (signedInAs !== ranAs) return "not signed in to the account that ran it";
+      // Finishing the home's setup can replace its `projects` folder.
+      yield* claim(home);
+      const transcript = `${nativeThreadId}.jsonl`;
+      const found = yield* findConversation(home, transcript);
+      if (found === undefined) return "no other home has it";
+      const from = path.join(found.projects, found.folder);
+      const to = path.join(home, PROJECTS, found.folder);
+      yield* fs.makeDirectory(to, { recursive: true, mode: 0o700 });
+      const partial = yield* fs.makeTempDirectoryScoped({
+        directory: to,
+        prefix: ".rucode-partial-",
+      });
+      const sidecar = path.join(to, nativeThreadId);
+      if ((yield* fs.exists(path.join(from, nativeThreadId))) && !(yield* fs.exists(sidecar))) {
+        const copy = path.join(partial, nativeThreadId);
+        yield* copyTree(path.join(from, nativeThreadId), copy);
+        yield* fs.chmod(copy, 0o700);
+        yield* fs.rename(copy, sidecar);
+      }
+      const copy = path.join(partial, transcript);
+      yield* fs.copyFile(path.join(from, transcript), copy);
+      yield* fs.chmod(copy, 0o600);
+      // Unlike a rename, a link fails when the target exists.
+      yield* fs.link(copy, path.join(to, transcript));
+      return null;
+    },
+    Effect.scoped,
+    Effect.catch((error) =>
+      Effect.succeed(
+        `copy failed: ${error._tag === "PlatformError" ? error.reason._tag : error._tag}`,
+      ),
+    ),
+  );
+
   const homeSlot = yield* ClaudeHomeUse.ClaudeHomeSlot;
   const previousSlot = homeSlot.current;
   yield* Effect.acquireRelease(
     Effect.sync(() => {
-      homeSlot.current = { claim };
+      homeSlot.current = { claim, bringConversation };
     }),
     () =>
       Effect.sync(() => {

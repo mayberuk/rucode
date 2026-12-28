@@ -360,6 +360,33 @@ const nativeSessionLoadFailed = (error: unknown): boolean =>
   (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(error.cause));
 
 /**
+ * When the run's account last ran the thread's native session, if no other account started it since.
+ * Attempts prove it: the provider thread names only one account. A failed one may never have had
+ * the conversation.
+ */
+const nativeSessionLastRanAt = (
+  projection: Pick<OrchestrationV2ThreadProjection, "attempts" | "providerTurns">,
+  providerThread: OrchestrationV2ProviderThread,
+  run: OrchestrationV2Run,
+): DateTime.Utc | undefined => {
+  const nativeId = providerThread.nativeThreadRef?.nativeId;
+  if (nativeId == null) return undefined;
+  const delivered = new Set(
+    projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
+  );
+  const started = projection.attempts
+    .flatMap(({ startedAt, ...attempt }) =>
+      startedAt !== null && attempt.nativeThreadId === nativeId ? [{ ...attempt, startedAt }] : [],
+    )
+    .toSorted((a, b) => DateTime.Order(b.startedAt, a.startedAt));
+  for (const { id, providerInstanceId, startedAt, status } of started) {
+    if (providerInstanceId !== run.providerInstanceId) return undefined;
+    if (status !== "failed" && delivered.has(id)) return startedAt;
+  }
+  return undefined;
+};
+
+/**
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
  * Rollback resets it: the newest accepted turn was rolled back (works without legacy-missing
  * native ids) or ran under another native id (rollback of runs the provider never accepted).
@@ -2881,6 +2908,7 @@ export const layer: Layer.Layer<
               handoff.toProviderThreadId === providerThread.id &&
               handoff.strategy === "manual_context",
           );
+        const sameAccountRanAt = nativeSessionLastRanAt(projection, providerThread, run);
         // The rollback already opened that fresh session; until something reaches it, it can take the recovery handoff.
         const nativeSessionUnprompted =
           nativeSessionLacksKeptTurns &&
@@ -2929,6 +2957,7 @@ export const layer: Layer.Layer<
                 modelSelection: run.modelSelection,
                 runtimePolicy: resolvedRuntimePolicy,
                 importedNativeSession,
+                ...(sameAccountRanAt === undefined ? {} : { sameAccountRanAt }),
                 ...(run.restartContinuationOfRunId === undefined
                   ? {}
                   : { restartContinuationRunId: run.id }),
