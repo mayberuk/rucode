@@ -84,6 +84,16 @@ const DONE = snapshot({
   ],
 });
 
+const claudeChat = (id: string, title: string, hour: number, extra: Partial<FakeThread> = {}) => ({
+  ...threadWithHistory(id, 1, { instanceId: CLAUDE, model: "claude-opus-4-6" }),
+  title,
+  shell: {
+    latestUserMessageAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+    updatedAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+  },
+  ...extra,
+});
+
 /** A coordinator's snapshot that oversees one chat. */
 const overseeing = (coordinatorThreadId: ThreadId, threadId: ThreadId) => {
   const unknown = { value: null, source: "unknown", observedAt: AT, budgetSeconds: null };
@@ -451,29 +461,20 @@ describe("Chief's page", () => {
   });
 
   it("offers only the chats that can be Chief, newest first, and names the chosen one", async () => {
-    const claude = (id: string, title: string, hour: number, extra: Partial<FakeThread> = {}) => ({
-      ...threadWithHistory(id, 1, { instanceId: CLAUDE, model: "claude-opus-4-6" }),
-      title,
-      shell: {
-        latestUserMessageAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
-        updatedAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
-      },
-      ...extra,
-    });
-    const archived = claude("thread-archived", "Archived plan", 8);
+    const archived = claudeChat("thread-archived", "Archived plan", 8);
     const writes: unknown[] = [];
     await using chief = await openChief(NO_CHIEF, {
       providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
       chats: [
-        claude("thread-older", "Older plan", 2),
-        claude("thread-release", "Release plan", 5),
-        claude("thread-helper", "Helper run", 6, {
+        claudeChat("thread-older", "Older plan", 2),
+        claudeChat("thread-release", "Release plan", 5),
+        claudeChat("thread-helper", "Helper run", 6, {
           providerSubagentOf: ThreadId.make("thread-release"),
         }),
-        claude("thread-side", "Side note", 6, { sideChatOf: ThreadId.make("thread-release") }),
+        claudeChat("thread-side", "Side note", 6, { sideChatOf: ThreadId.make("thread-release") }),
         { ...archived, shell: { ...archived.shell, archivedAt: DateTime.makeUnsafe(AT) } },
-        claude("thread-driver", "Driver work", 7),
-        claude("thread-coordinator", "Desk", 7),
+        claudeChat("thread-driver", "Driver work", 7),
+        claudeChat("thread-coordinator", "Desk", 7),
       ],
       answers: {
         [WS_METHODS.coordinatorSubscribe]: () =>
@@ -505,6 +506,36 @@ describe("Chief's page", () => {
     await page.getByRole("button", { name: "Continue with this chat" }).click();
 
     await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-older" } }]);
+    expect(chief.calls.create).toEqual([]);
+  });
+
+  it("offers the chat already called Chief while the coordinator oversees it", async () => {
+    const writes: unknown[] = [];
+    await using chief = await openChief(NO_CHIEF, {
+      providers: [CLAUDE_PROVIDER],
+      chats: [
+        claudeChat("thread-acting", "Chief", 2),
+        claudeChat("thread-release", "Release plan", 5),
+        claudeChat("thread-coordinator", "Desk", 7),
+      ],
+      answers: {
+        [WS_METHODS.coordinatorSubscribe]: () =>
+          Stream.concat(
+            Stream.succeed(
+              overseeing(ThreadId.make("thread-coordinator"), ThreadId.make("thread-acting")),
+            ),
+            Stream.never,
+          ),
+        [WS_METHODS.serverUpdateSettings]: (input: never) => {
+          writes.push(input);
+          return Effect.die("not answered");
+        },
+      },
+    });
+
+    await page.getByRole("button", { name: "Continue with this chat" }).click();
+
+    await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-acting" } }]);
     expect(chief.calls.create).toEqual([]);
   });
 

@@ -48,7 +48,13 @@ import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
 import { ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
-import { setupAccounts, setupChats, setupMachines, type SetupMachine } from "./chiefSetup.logic";
+import {
+  isActingChief,
+  setupAccounts,
+  setupChats,
+  setupMachines,
+  type SetupMachine,
+} from "./chiefSetup.logic";
 import { awaitsChiefSnapshot } from "./useChief";
 
 interface UnreadServer {
@@ -175,14 +181,17 @@ function useChiefChats(
   );
   // Offering a new chat before the coordinator is read would hide the chats there are.
   if (claude.length > 0 && feed.kind === "loading") return null;
-  const open = claude.filter(
-    (thread) =>
-      thread.id !== coordinatorThreadId &&
-      canBecomeChief(
-        { isTopLevel: isTopLevelThread(thread.lineage), isClaude: true },
-        coordinatorMenuState(feed, thread.id),
-      ),
-  );
+  const open = claude.filter((thread) => {
+    if (thread.id === coordinatorThreadId) return false;
+    const overseen = coordinatorMenuState(feed, thread.id);
+    return canBecomeChief(
+      { isTopLevel: isTopLevelThread(thread.lineage), isClaude: true },
+      // The server ends the oversight of a chat that becomes Chief.
+      overseen && isActingChief({ name: thread.title })
+        ? { ...overseen, isCoordinated: false }
+        : overseen,
+    );
+  });
   return sortThreads(open, "updated_at").map(
     ({ id, title, modelSelection, accountPool, pinnedAt }) => ({
       id,
