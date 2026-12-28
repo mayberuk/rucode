@@ -28,6 +28,7 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  hidesMessage,
   ...timelineProps
 }: Omit<
   ComponentProps<typeof MessagesTimeline>,
@@ -41,6 +42,8 @@ export function ThreadTimeline({
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
+  /** Leaves out messages the chat already shows another way. */
+  hidesMessage?: ((message: { readonly id: string; readonly text: string }) => boolean) | undefined;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const snapshotCards = usePluginThreadCards(threadDetailRef)?.cards;
@@ -61,6 +64,9 @@ export function ThreadTimeline({
     nextEntries: entries,
     rememberedForActive: remembered,
   });
+  const shownEntries = hidesMessage
+    ? displayedEntries.filter((entry) => entry.kind !== "message" || !hidesMessage(entry.message))
+    : displayedEntries;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the committed ready timeline in the module-level cache used during thread switches
   useLayoutEffect(() => {
     if (detailLoading || entries.length === 0 || timelineHasEphemeralPreviewUrls(entries)) {
@@ -73,7 +79,7 @@ export function ThreadTimeline({
       <MessagesTimeline
         {...timelineProps}
         syncing={syncing}
-        timelineEntries={displayedEntries}
+        timelineEntries={shownEntries}
         commentsLoading={detailLoading}
         optimisticCommentMessages={entriesInput.optimisticMessages}
         pluginCards={draftEntries === null ? pluginCards : undefined}

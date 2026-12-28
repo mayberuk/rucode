@@ -96,6 +96,8 @@ export function QuestionStrip({
   index,
   total,
   typed,
+  confirmsTyped = false,
+  onStopConfirmingTyped,
   onAnswer,
   onLater,
   onOpenList,
@@ -108,6 +110,9 @@ export function QuestionStrip({
   index: number;
   total: number;
   typed: string;
+  /** The typed line was sent once, and is an answer only when it is sent again. */
+  confirmsTyped?: boolean;
+  onStopConfirmingTyped?: () => void;
   onAnswer: (answer: Answer) => Promise<void>;
   onLater: (until: string) => Promise<void>;
   onOpenList: () => void;
@@ -124,18 +129,18 @@ export function QuestionStrip({
   const shownAt = useRef<{ id: string; at: number } | null>(null);
   const [shownCard, setShownCard] = useState(card.id);
   const [picked, setPicked] = useState<{ key: string; typed: string } | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
+  const [pressed, setPressed] = useState<string | null>(null);
   // Kept by card, so a send that fails after the person stepped away still shows on its question.
   const [sends, setSends] = useState<ReadonlyMap<string, Send>>(() => new Map());
 
   if (shownCard !== card.id) {
     setShownCard(card.id);
     setPicked(null);
-    setArmed(null);
+    setPressed(null);
     setSends((current) => new Map([...current].filter(([, send]) => send.state !== "sent")));
   } else if (picked && picked.typed !== typed) {
     setPicked(null);
-    setArmed(null);
+    setPressed(null);
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the settle clock once a different question is on screen
   useLayoutEffect(() => {
@@ -147,8 +152,8 @@ export function QuestionStrip({
   const asRows =
     card.options.length > 2 ||
     card.options.some((option) => option.label.length > BUTTON_LABEL_LIMIT);
-  const match = picked ? null : matchAnswer(card.options, typed);
-  const selected = picked?.key ?? (match?.kind === "option" ? match.key : null);
+  const match = picked && !confirmsTyped ? null : matchAnswer(card.options, typed);
+  const selected = match?.kind === "option" ? match.key : (picked?.key ?? null);
   const automatic = card.irreversible ? null : card.otherwise;
   const automaticTime = automatic
     ? formatUpcomingTimestamp(automatic.at, timestampFormat, undefined, undefined, m)
@@ -160,6 +165,14 @@ export function QuestionStrip({
       ? gt`You decide`
       : (card.options.find((option) => option.key === answer.optionKey)?.label ?? "");
   const confirmLabel = (label: string) => gt`Confirm: ${{ label }}`;
+  const typedAnswer: Answer | null =
+    match?.kind === "option" ? { kind: "option", optionKey: match.key } : match;
+  const armed = confirmsTyped && typedAnswer ? answerId(typedAnswer) : pressed;
+  const setArmed = (id: string | null) => {
+    setPressed(id);
+    onStopConfirmingTyped?.();
+  };
+  const armedLook = card.irreversible ? "destructive" : "default";
   const settled = () =>
     shownAt.current?.id === card.id && Date.now() - shownAt.current.at >= SETTLE_MS;
 
@@ -251,7 +264,7 @@ export function QuestionStrip({
         key={item.key}
         size="sm-multiline"
         className="max-w-full"
-        variant={isArmed ? "destructive" : lit ? "default" : "secondary"}
+        variant={isArmed ? armedLook : lit ? "default" : "secondary"}
         aria-pressed={lit}
         aria-keyshortcuts={String(position)}
         onClick={(event) => press(answer, event.detail)}
@@ -299,6 +312,9 @@ export function QuestionStrip({
             {card.text}
           </p>
           <p className="text-muted-foreground text-sm leading-normal wrap-anywhere">{card.why}</p>
+          <span role="status" className="sr-only">
+            {confirmsTyped && typedAnswer && !pending ? confirmLabel(labelOf(typedAnswer)) : null}
+          </span>
           {pending ? (
             <p role="status" className="flex items-center gap-1.5 pt-2 text-foreground text-sm">
               {pending.kind === "answer" ? (
@@ -361,7 +377,7 @@ export function QuestionStrip({
                     ref={answerRef}
                     size="sm-multiline"
                     className="max-w-full"
-                    variant={rowsArmed ? "destructive" : "default"}
+                    variant={rowsArmed ? armedLook : "default"}
                     disabled={selected === null}
                     onClick={(event) => {
                       if (selected === null) return;
@@ -382,7 +398,7 @@ export function QuestionStrip({
                     size="sm"
                     variant={
                       youDecideArmed
-                        ? "destructive"
+                        ? armedLook
                         : match?.kind === "you-decide"
                           ? "default"
                           : "ghost-muted"

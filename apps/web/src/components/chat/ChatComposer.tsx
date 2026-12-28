@@ -655,7 +655,7 @@ export interface ChatComposerProps {
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-  ) => void;
+  ) => boolean;
   onSteerNextQueuedMessage: () => boolean;
   captureDetachedSend?: () => ((
     e?: { preventDefault: () => void },
@@ -3278,7 +3278,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
-        onSend(
+        const taken = onSend(
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({
@@ -3289,7 +3289,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             }),
           submissionIntent,
         );
-        return !providerInputRejectedRef.current;
+        return taken && !providerInputRejectedRef.current;
       },
     });
     setComposerSubmissionError(submission.validationMessage);

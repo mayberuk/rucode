@@ -37,10 +37,14 @@ import type { ChiefConversation } from "./useChiefConversation";
 
 function timelineMessages(
   rows: ReadonlyArray<ThreadStructureVisibleTurnItem>,
+  hidesMessage: ChiefConversation["hidesMessage"],
 ): ReadonlyArray<TimelineMessage> {
   return rows.flatMap(({ item }) => {
     if (item.type !== "user_message" && item.type !== "assistant_message") return [];
     if (isCoordinatorWakeMessageId(item.messageId)) return [];
+    if (item.type === "user_message" && hidesMessage({ id: item.messageId, text: item.text })) {
+      return [];
+    }
     const at = item.startedAt ?? item.completedAt;
     return at === null
       ? []
@@ -87,7 +91,7 @@ export function ChiefTimelineParts({
     chief?.snapshot == null
       ? null
       : placeTimelineParts({
-          messages: timelineMessages(items),
+          messages: timelineMessages(items, chief.hidesMessage),
           handedOn: chief.snapshot.handedOn,
           cards: chief.snapshot.cards,
           finished: chief.snapshot.finished,

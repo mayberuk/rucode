@@ -55,10 +55,10 @@ export function ChiefComposerShelf({
   const { onAsked } = chief;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the send handler which question is on screen once it is
   useLayoutEffect(() => {
-    onAsked(asked);
-  }, [asked, onAsked]);
+    onAsked(asked, typed);
+  }, [asked, typed, onAsked]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nothing can be answered by typing once the shelf is gone
-  useLayoutEffect(() => () => onAsked(null), [onAsked]);
+  useLayoutEffect(() => () => onAsked(null, ""), [onAsked]);
 
   if (showsList) {
     return (
@@ -86,9 +86,13 @@ export function ChiefComposerShelf({
           index={index}
           total={current.length}
           typed={typed}
+          confirmsTyped={
+            chief.confirming?.cardId === question.id && chief.confirming.line === typed
+          }
+          onStopConfirmingTyped={chief.stopConfirming}
           workspace={profiles.find(({ id }) => id === question.workspaceId)}
           timestampFormat={timestampFormat}
-          onAnswer={(answer) => chief.pressAnswer(question, answer)}
+          onAnswer={(answer) => chief.pressAnswer(question, answer, typed)}
           onLater={(until) => chief.later(question.id, until)}
           onOpenList={() => setListOpen(true)}
           onStep={(by) => {

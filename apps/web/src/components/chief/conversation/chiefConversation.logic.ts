@@ -2,7 +2,7 @@ import { finishedByDay } from "@t3tools/client-runtime/state/chief/view";
 import type { ChiefAnswerInput, ChiefCard, ChiefFinished, ChiefHandedOn } from "@t3tools/contracts";
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 
-/** Long enough that a line typed for one question cannot land on the one that just replaced it. */
+/** Keeps a key already on its way down off a question, or a confirmation, that only just appeared. */
 const SETTLE_MS = 500;
 
 type Answer = ChiefAnswerInput["answer"];
@@ -10,6 +10,8 @@ type Answer = ChiefAnswerInput["answer"];
 export type SendDecision =
   | { readonly kind: "message" }
   | { readonly kind: "answer"; readonly answer: Answer }
+  /** Show the answer the line means, and send it only when asked again. */
+  | { readonly kind: "confirm" }
   /** Send nothing and leave the text where it is. */
   | { readonly kind: "hold" };
 
@@ -26,17 +28,28 @@ export function shownQuestion(
 }
 
 export function decideSend(input: {
-  readonly question: { readonly card: ChiefCard; readonly shownForMs: number } | null;
+  readonly question: {
+    readonly card: ChiefCard;
+    readonly shownForMs: number;
+    /** The line was there before the question was, so it may have been meant for another one. */
+    readonly lineIsOlder: boolean;
+    /** How long this line has been waiting to be confirmed, or null when it is not. */
+    readonly confirmingForMs: number | null;
+  } | null;
   readonly line: string;
   readonly answering: boolean;
 }): SendDecision {
   if (input.answering) return { kind: "hold" };
   if (input.question === null) return { kind: "message" };
-  const { card, shownForMs } = input.question;
+  const { card, shownForMs, lineIsOlder, confirmingForMs } = input.question;
   const line = input.line.trim();
   const match = matchAnswer(card.options, line);
   if (match === null) return { kind: "message" };
   if (shownForMs < SETTLE_MS) return { kind: "hold" };
+  if (card.irreversible || lineIsOlder) {
+    if (confirmingForMs === null) return { kind: "confirm" };
+    if (confirmingForMs < SETTLE_MS) return { kind: "hold" };
+  }
   // A bare number would read as the answer later on, so the option's own label stands in for it.
   const text = /^\d+[.!]*$/.test(line) ? null : line;
   return {
@@ -57,6 +70,18 @@ export function answerTaken(card: ChiefCard, sent: Answer): boolean {
     answer.kind === sent.kind &&
     answer.optionKey === sent.optionKey
   );
+}
+
+/**
+ * Whether a message is only the server telling Chief about a question the chat already shows.
+ * `cards` is null until the server has sent them.
+ */
+export function repeatsCard(
+  message: { readonly id: string; readonly text: string },
+  cards: ReadonlyArray<ChiefCard> | null,
+): boolean {
+  if (!message.id.startsWith("chief-tell:") || !message.id.includes(":chief-answer:")) return false;
+  return cards === null || cards.some(({ id }) => message.text.includes(`(${id})`));
 }
 
 export interface TimelineMessage {

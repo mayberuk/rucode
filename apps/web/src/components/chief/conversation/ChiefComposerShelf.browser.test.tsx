@@ -1,6 +1,7 @@
 import {
   ChiefError,
   MessageId,
+  RunId,
   ThreadId,
   WS_METHODS,
   type ChiefAnswerInput,
@@ -190,6 +191,8 @@ async function openChat(
     /** Answers these RPC methods too. */
     readonly rpc?: Record<string, (input: never) => unknown>;
     readonly phone?: boolean;
+    /** Lays these over the runs and items of Chief's chat. */
+    readonly chief?: Partial<ReturnType<typeof threadWithHistory>>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -232,7 +235,7 @@ async function openChat(
   stack.use(
     installFakeEnvironment(
       [
-        { ...threadWithHistory(CHIEF, 1), title: "Chief" },
+        { ...threadWithHistory(CHIEF, 1), title: "Chief", ...options.chief },
         { ...threadWithHistory(OTHER, 1), title: "Ordinary chat" },
       ],
       { acceptCommands: true, settings: { chiefThreadId: CHIEF } },
@@ -404,11 +407,151 @@ describe("Chief's message box", () => {
 
     settle();
     await userEvent.keyboard("{Enter}");
+    await expect.element(button(/Confirm: Leave them/)).toBeVisible();
+    expect(chat.answers).toEqual([]);
+
+    settle();
+    await userEvent.keyboard("{Enter}");
     await vi.waitFor(() =>
       expect(chat.answers).toEqual([
         { cardId: "review", answer: { kind: "option", optionKey: "drop", text: "leave them" } },
       ]),
     );
+  });
+
+  it("answers the next question at once with a line typed for it", async () => {
+    await using chat = await openChat(CHIEF, { cards: [card()] });
+
+    await expect.element(strip()).toBeVisible();
+    await type("leave");
+    await chat.push([otherCard]);
+    await expect.element(strip(otherCard.text)).toBeVisible();
+    await userEvent.keyboard(" them");
+    await expect.element(button(/Leave them/)).toHaveAttribute("aria-pressed", "true");
+    settle();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(chat.answers).toHaveLength(1));
+  });
+
+  it("asks to confirm a typed answer that cannot be undone", async () => {
+    await using chat = await openChat(CHIEF, { cards: [card({ irreversible: true })] });
+
+    await expect.element(strip()).toBeVisible();
+    await type("leave them");
+    settle();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(button(/Confirm: Leave them out/)).toBeVisible();
+    settle();
+    expect(chat.answers).toEqual([]);
+
+    await userEvent.keyboard("{Backspace}");
+    await expect.element(button(/Confirm/)).not.toBeInTheDocument();
+    await userEvent.keyboard("m{Enter}");
+    await expect.element(button(/Confirm: Leave them out/)).toBeVisible();
+    expect(chat.answers).toEqual([]);
+
+    // Arming another answer by its button takes the place of the typed one.
+    await button(/Rerun them/).click();
+    await expect.element(button(/Confirm: Rerun them/)).toBeVisible();
+    await expect.element(button(/Confirm: Leave them out/)).not.toBeInTheDocument();
+    expect(chat.answers).toEqual([]);
+
+    await userEvent.click(editor());
+    await userEvent.keyboard("{Enter}");
+    await expect.element(button(/Confirm: Leave them out/)).toBeVisible();
+    settle();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(chat.answers).toEqual([
+        { cardId: "tests", answer: { kind: "option", optionKey: "leave", text: "leave them" } },
+      ]),
+    );
+    expect(sentMessages()).toEqual([]);
+  });
+
+  it("stays in the message box with the phone keyboard open when Send is held back", async () => {
+    await using chat = await openChat(CHIEF, { cards: [] }, { phone: true });
+
+    await button("Expand composer").click();
+    await type("leave them");
+    using _height = vi
+      .spyOn(VisualViewport.prototype, "height", "get")
+      .mockReturnValue(window.innerHeight - 300);
+    await act(async () => void window.visualViewport!.dispatchEvent(new Event("resize")));
+    vi.setSystemTime(Date.now());
+    await chat.push([card()]);
+    await expect.element(strip()).toBeVisible();
+    await button("Send message").click();
+
+    expect(chat.answers).toEqual([]);
+    expect(button("Expand composer").elements()).toHaveLength(0);
+    expect(editor().element().contains(document.activeElement)).toBe(true);
+    await expect.element(editor()).toHaveTextContent("leave them");
+  });
+
+  it("shows an answer once, not also what Chief was told about it", async () => {
+    const history = threadWithHistory(CHIEF, 2);
+    const asked = MessageId.make(`${CHIEF}-user-1`);
+    const told = MessageId.make(`chief-tell:${CHIEF}:chief-answer:1`);
+    await using _chat = await openChat(
+      CHIEF,
+      { cards: [answered()] },
+      {
+        chief: {
+          runs: history.runs.map((run) =>
+            run.userMessageId === asked ? { ...run, userMessageId: told } : run,
+          ),
+          items: history.items
+            // Chief has not replied yet, so the hidden message is the newest one.
+            .filter((item) => item.id !== `${CHIEF}-assistant-1`)
+            .map((item) =>
+              item.type === "user_message" && item.messageId === asked
+                ? {
+                    ...item,
+                    messageId: told,
+                    text: "From Compare four models · Rerun nine tests? (tests)\nAnswered by person · leave",
+                    createdBy: "agent" as const,
+                    creationSource: "server" as const,
+                  }
+                : item,
+            ),
+        },
+      },
+    );
+
+    await expect.element(button("Change answer")).toBeVisible();
+    await expect.element(page.getByText("leave them", { exact: true })).toBeVisible();
+    expect(page.getByText(/Answered by person/).elements()).toHaveLength(0);
+  });
+
+  it("leaves a queued message being edited alone when an answer is pressed", async () => {
+    const history = threadWithHistory(CHIEF, 1);
+    const queued = {
+      ...history.runs[0]!,
+      id: RunId.make("queued-run"),
+      ordinal: 2,
+      userMessageId: MessageId.make("queued-user"),
+      status: "queued" as const,
+      startedAt: null,
+      completedAt: null,
+    };
+    await using chat = await openChat(
+      CHIEF,
+      { cards: [card()] },
+      { chief: { runs: [...history.runs, queued] } },
+    );
+
+    await expect.element(strip()).toBeVisible();
+    await userEvent.click(page.getByLabelText("Edit queued message"));
+    await expect.element(editor()).toHaveTextContent("Queued message");
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}leave them");
+    await expect.element(editor()).toHaveTextContent(/^leave them$/);
+    settle();
+    await button(/Leave them out/).click();
+
+    await expect.element(strip()).not.toBeInTheDocument();
+    expect(chat.answers).toHaveLength(1);
+    await expect.element(editor()).toHaveTextContent("leave them");
   });
 
   it("keeps the text when the server says the question was already overtaken", async () => {

@@ -5,6 +5,7 @@ import {
   answerTaken,
   decideSend,
   placeTimelineParts,
+  repeatsCard,
   shownQuestion,
   type TimelineMessage,
 } from "./chiefConversation.logic";
@@ -61,9 +62,23 @@ describe("shownQuestion", () => {
 });
 
 describe("decideSend", () => {
-  const decide = (line: string, fields: { shownForMs?: number; answering?: boolean } = {}) =>
+  const decide = (
+    line: string,
+    fields: {
+      shownForMs?: number;
+      answering?: boolean;
+      irreversible?: boolean;
+      lineIsOlder?: boolean;
+      confirmingForMs?: number;
+    } = {},
+  ) =>
     decideSend({
-      question: { card: card(), shownForMs: fields.shownForMs ?? 60_000 },
+      question: {
+        card: card({ irreversible: fields.irreversible ?? false }),
+        shownForMs: fields.shownForMs ?? 60_000,
+        lineIsOlder: fields.lineIsOlder ?? false,
+        confirmingForMs: fields.confirmingForMs ?? null,
+      },
       line,
       answering: fields.answering ?? false,
     });
@@ -105,8 +120,39 @@ describe("decideSend", () => {
     expect(decide("what is this about?", { shownForMs: 100 })).toEqual({ kind: "message" });
   });
 
+  it.each([
+    ["an answer that cannot be undone", { irreversible: true }],
+    ["a line typed before the question was there", { lineIsOlder: true }],
+  ])("sends %s only when it is sent a second time", (_, fields) => {
+    for (const line of ["1", "leave them", "you decide"]) {
+      expect(decide(line, fields)).toEqual({ kind: "confirm" });
+      expect(decide(line, { ...fields, confirmingForMs: 100 })).toEqual({ kind: "hold" });
+      expect(decide(line, { ...fields, confirmingForMs: 1000 }).kind).toBe("answer");
+    }
+    expect(decide("why?", fields)).toEqual({ kind: "message" });
+  });
+
   it("holds a second send while an answer is on its way", () => {
     expect(decide("leave them", { answering: true })).toEqual({ kind: "hold" });
+  });
+});
+
+describe("repeatsCard", () => {
+  const told = {
+    id: "chief-tell:thread-chief:chief-answer:1",
+    text: "From Build · Rerun nine tests? (tests)\nAnswered by person · leave",
+  };
+
+  it("is true for what Chief is told about a question the chat shows", () => {
+    expect(repeatsCard(told, [card()])).toBe(true);
+    expect(repeatsCard(told, null)).toBe(true);
+  });
+
+  it("is false once the question is no longer shown, and for anything else", () => {
+    expect(repeatsCard(told, [card({ id: "review" })])).toBe(false);
+    const verdict = { ...told, text: "Notes (thread-other)\nIt doesn't work\nThe title is lost" };
+    expect(repeatsCard(verdict, [card()])).toBe(false);
+    expect(repeatsCard({ ...told, id: "message:1" }, [card()])).toBe(false);
   });
 });
 

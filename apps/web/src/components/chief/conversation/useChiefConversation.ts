@@ -35,7 +35,7 @@ import {
 } from "~/rpc/chief";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { answerTaken, decideSend } from "./chiefConversation.logic";
+import { answerTaken, decideSend, repeatsCard, type SendDecision } from "./chiefConversation.logic";
 
 type Answer = ChiefAnswerInput["answer"];
 type DraftTarget = ScopedThreadRef | DraftId;
@@ -79,13 +79,18 @@ export function useChiefConversation(input: {
   const sendDraftCard = useAtomCommand(sendChiefDraft, { reportFailure: false });
   const answerReadyWork = useAtomCommand(answerChiefReady, { reportFailure: false });
 
-  const askedRef = useRef<{ card: ChiefCard; at: number } | null>(null);
+  const askedRef = useRef<{ card: ChiefCard; at: number; lineBefore: string } | null>(null);
   const answeringRef = useRef(false);
   const [answering, setAnswering] = useState(false);
   const [asking, setAsking] = useState(false);
   const [shownId, setShownId] = useState<string | null>(null);
   const [wantedId, setWantedId] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ cardId: string; line: string } | null>(null);
+  const [confirming, setConfirming] = useState<{
+    cardId: string;
+    line: string;
+    at: number;
+  } | null>(null);
 
   if (!isChief) return null;
 
@@ -146,37 +151,54 @@ export function useChiefConversation(input: {
     shownId,
     wantedId,
     failed,
+    /** The typed line whose answer is sent only when it is sent again. */
+    confirming,
+    stopConfirming: () => setConfirming(null),
+    hidesMessage: (message: { readonly id: string; readonly text: string }) =>
+      repeatsCard(message, snapshot?.cards ?? null),
     /** The shelf says which question is on screen; only that one can be answered by typing. */
-    onAsked: (card: ChiefCard | null) => {
+    onAsked: (card: ChiefCard | null, line: string) => {
       const before = askedRef.current;
-      askedRef.current =
-        card === null ? null : { card, at: before?.card.id === card.id ? before.at : Date.now() };
+      if (card === null) askedRef.current = null;
+      else if (before?.card.id === card.id) askedRef.current = { ...before, card };
+      else askedRef.current = { card, at: Date.now(), lineBefore: line };
       setAsking(card !== null);
+      setConfirming((held) => (held?.cardId === card?.id && held?.line === line ? held : null));
       if (card === null) return;
       setShownId(card.id);
-      if (card.id === wantedId) setWantedId(null);
+      setWantedId((wanted) => (wanted === card.id ? null : wanted));
     },
     show: setShownId,
-    /** Takes the composer's send when it is an answer. False leaves it to go out as a message. */
-    takeLine: (): boolean => {
+    /** Answers with the composer's line if it is an answer. Only a "message" is left to send. */
+    takeLine: (): SendDecision["kind"] => {
       const asked = askedRef.current;
       const line = answerableLine(draftTarget);
+      const held =
+        confirming?.cardId === asked?.card.id && confirming?.line === line ? confirming : null;
       const decision = decideSend({
-        question: asked && { card: asked.card, shownForMs: Date.now() - asked.at },
+        question: asked && {
+          card: asked.card,
+          shownForMs: Date.now() - asked.at,
+          lineIsOlder: line === asked.lineBefore,
+          confirmingForMs: held && Date.now() - held.at,
+        },
         line,
         answering: answeringRef.current,
       });
-      if (decision.kind === "message") return false;
+      if (asked && decision.kind === "confirm") {
+        setConfirming({ cardId: asked.card.id, line, at: Date.now() });
+      }
       if (asked && decision.kind === "answer") answerTyped(asked.card, decision.answer, line);
-      return true;
+      return decision.kind;
     },
     pressAnswer: (
       card: ChiefCard,
       pressed: { kind: "option"; optionKey: string } | { kind: "you-decide" },
+      /** What the message box holds for this question. */
+      line: string,
     ) => {
       setFailed(null);
       const optionKey = pressed.kind === "option" ? pressed.optionKey : null;
-      const line = answerableLine(draftTarget);
       const typed = matchAnswer(card.options, line);
       // A line that said the same is used up, or it would light up on the next question.
       const same =

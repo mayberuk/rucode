@@ -3985,8 +3985,10 @@ export default function ChatView(props: ChatViewProps) {
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
   const sendFromMessageBox = (...pressed: Parameters<typeof onSend>) => {
-    if (chief?.takeLine()) pressed[0]?.preventDefault();
-    else void onSend(...pressed);
+    const line = chief?.takeLine() ?? "message";
+    if (line === "message") void onSend(...pressed);
+    else pressed[0]?.preventDefault();
+    return line === "message" || line === "answer";
   };
   const sendFromMessageBoxStable = useStableCallback(sendFromMessageBox);
   const sendPreviewAnnotation = (
@@ -4521,6 +4523,7 @@ export default function ChatView(props: ChatViewProps) {
                     canOperateThread={canOperateThread}
                     threadDetailRef={routeThreadDetailRef}
                     entriesInput={timelineEntriesInput}
+                    hidesMessage={chief?.hidesMessage}
                     draftEntries={isServerThread ? null : draftTimelineEntries}
                     openQuestions={serverProjection?.thread.openQuestions}
                     activeThreadKey={activeThreadKey}
