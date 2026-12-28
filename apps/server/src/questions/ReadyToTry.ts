@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
@@ -18,6 +19,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
+import { ChiefDirectory } from "../chief/services.ts";
 import * as ServerConfig from "../config.ts";
 import type { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
@@ -50,7 +52,7 @@ const notAvailable = Effect.fail(
 export class ReadyToTry extends Context.Reference<{
   readonly report: (
     threadId: ThreadId,
-    report: ReadyToTryReport & { readonly picture?: string },
+    report: ReadyToTryReport,
   ) => Effect.Effect<void, QuestionInboxError>;
   readonly markDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   readonly undoDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
@@ -107,6 +109,7 @@ const withoutDone = (entries: Entries, threadId: ThreadId) => {
 };
 
 const make = Effect.gen(function* () {
+  const directory = yield* Effect.serviceOption(ChiefDirectory);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projections = yield* ProjectionStoreV2;
@@ -189,8 +192,20 @@ const make = Effect.gen(function* () {
 
   const report = Effect.fn("ReadyToTry.report")(function* (
     threadId: ThreadId,
-    input: ReadyToTryReport & { readonly picture?: string },
+    input: ReadyToTryReport,
   ) {
+    if (!input.picture?.trim()) {
+      const chief = Option.orElse(yield* Effect.serviceOption(ChiefDirectory), () => directory);
+      if (
+        Option.isSome(chief) &&
+        (yield* chief.value.find.pipe(Effect.orElseSucceed(() => null)))
+      ) {
+        return yield* new QuestionInboxError({
+          reason: "refused",
+          detail: "Add a picture before calling this ready.",
+        });
+      }
+    }
     const thread = yield* projections.getThread(threadId).pipe(
       Effect.tapError((cause) =>
         Effect.logWarning("Could not read a thread that reported ready to try", {

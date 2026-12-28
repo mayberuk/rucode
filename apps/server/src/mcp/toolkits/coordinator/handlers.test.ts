@@ -553,6 +553,42 @@ it.effect(
     }),
 );
 
+it.effect(
+  "tells the coordinator that Chief received a question without granting permission to act",
+  () => {
+    const { grantRequest: _, ...fields } = draft;
+    const waiting = {
+      ...fields,
+      id: "call_chief",
+      createdAt: dueAt,
+      status: "waits-for-you",
+      waitsForChief: true,
+      chosen: null,
+      grantEntryId: null,
+      outsideGrant: true,
+      actedAt: null,
+      reviewedAt: null,
+      previousStatus: null,
+      askWhy: [],
+      helperThreadId: null,
+    };
+    return withHarness(
+      {
+        raiseCall: () =>
+          Effect.succeed({ call: waiting, mayAct: false, merged: false, repeats: 1 }),
+      },
+      () =>
+        Effect.gen(function* () {
+          const result = yield* call("coordinator_raise_call", draft, callers.coordinator);
+          expect(result.structuredContent).toMatchObject({
+            call: { waitsForChief: true },
+            mayAct: false,
+          });
+        }),
+    );
+  },
+);
+
 it.effect("round-trips a merged call and an answer given in chat", () => {
   const { grantRequest: _request, ...card } = draft;
   const waiting = {

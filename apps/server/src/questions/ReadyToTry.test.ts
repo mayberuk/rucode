@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { ChiefDirectory } from "../chief/services.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -159,6 +160,28 @@ const refusal = <A>(effect: Effect.Effect<A, QuestionInboxError>) =>
 
 it.layer(layerTest)("ReadyToTry", (it) => {
   describe("reports", () => {
+    it.effect(
+      "requires a picture while a Chief is reachable and saves the picture with the report",
+      () =>
+        Effect.gen(function* () {
+          const { store } = yield* setup;
+          const input = report("Export");
+          expect(yield* refusal(store.report(threadId, { ...input, picture: "  " }))).toEqual({
+            reason: "refused",
+            detail: "Add a picture before calling this ready.",
+          });
+          expect(yield* store.list).toEqual([]);
+          yield* store.report(threadId, { ...input, picture: "export.png" });
+          expect(yield* store.list).toEqual([
+            reported("Export", EVENING, { picture: "export.png" }),
+          ]);
+        }).pipe(
+          Effect.provideService(ChiefDirectory, {
+            here: Effect.succeed(null),
+            find: Effect.succeed({ place: "here" as const }),
+          }),
+        ),
+    );
     it.effect("keeps everything a thread reported, also after a restart", () =>
       Effect.gen(function* () {
         const { start, store } = yield* setup;

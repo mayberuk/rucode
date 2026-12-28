@@ -55,6 +55,7 @@ export const CoordinatorDirectoryResult = Schema.Struct({
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
 export const ReadyToTryReport = Schema.Struct({
+  picture: Schema.optionalKey(Text(2048)),
   what: Text(120),
   how: Text(280),
   link: Schema.optionalKey(Text(2048).check(Schema.isPattern(/^https?:\/\/\S+$/))),

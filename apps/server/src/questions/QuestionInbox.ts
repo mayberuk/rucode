@@ -33,6 +33,8 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { ChiefCards, ChiefService } from "../chief/services.ts";
+import * as ChiefQuestions from "./chiefQuestions.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { truncate } from "../coordinator/CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
@@ -58,12 +60,19 @@ export class QuestionInbox extends Context.Service<
   {
     /** Waits for the first read, because an empty list would claim that nothing is open. */
     readonly state: Effect.Effect<QuestionInboxState>;
+    readonly chief?:
+      | Pick<
+          NonNullable<Effect.Success<typeof ChiefQuestions.make>>,
+          "answerCoordinator" | "receiveQuestion" | "resolve"
+        >
+      | undefined;
     /** Starts with the latest state; a slow reader gets only the newest of those it missed. */
     readonly changes: Stream.Stream<QuestionInboxState>;
     /** The ready entries `state` only counts, newest first. */
     readonly older: Effect.Effect<ReadonlyArray<ReadyToTryItem>>;
     /** Returns once a read that began after this call is in `state`. */
     readonly refresh: Effect.Effect<void>;
+    readonly withChief?: (id: string) => boolean;
     /**
      * Takes where the reason for a refused typed yes is read from. Set after construction, because
      * the typed yes needs `refresh`.
@@ -287,6 +296,13 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService;
   const projections = yield* ProjectionStoreV2;
   const calls = yield* CoordinatorCalls;
+  const chief = yield* ChiefQuestions.make;
+  const chiefCards = Option.getOrUndefined(yield* Effect.serviceOption(ChiefCards));
+  const chiefService = Option.getOrUndefined(yield* Effect.serviceOption(ChiefService));
+  let routed: {
+    hidden: ReadonlySet<string>;
+    withChief: NonNullable<QuestionInboxState["withChief"]>;
+  } = { hidden: new Set(), withChief: [] };
   const coordinatorStore = yield* CoordinatorStore;
   const digest = yield* Digest.Digest;
   const registry = yield* CoordinatorRegistry;
@@ -401,21 +417,33 @@ const make = Effect.gen(function* () {
     const isLater = (question: DpQuestion) => plainQuestion(question).later;
     const all = listed.filter((question) => question.for === "person");
     const later = all.filter(isLater);
-    const forPerson = all.filter((question) => !isLater(question));
+    const forPerson = all.filter(
+      (question) => !isLater(question) && !routed.hidden.has(question.id),
+    );
     const locate: LocateDecision = ({ dir, id }) => ({ dir: path.resolve(dir), id });
     const decisionKey = (decision: DecisionRef) => {
       const { dir, id } = locate(decision);
       return `${dir}\n${id}`;
     };
     const listedDecisions = new Set(
-      forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
+      all.flatMap((q) => (q.decision === null || isLater(q) ? [] : [decisionKey(q.decision)])),
     );
     const cards = (yield* waitingCards).filter(
-      ({ dispatchDecision }) =>
-        dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
+      ({ id, dispatchDecision, waitsForChief }) =>
+        !waitsForChief &&
+        !chief?.pendingCalls.has(id) &&
+        (dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision))),
     );
     const coordinator = yield* registry.coordinatorThreadId;
     const { chiefThreadId } = yield* settings.getSettings;
+    const localChief =
+      chiefService && (yield* chiefService.current.pipe(Effect.orElseSucceed(() => null)));
+    const openCards =
+      chiefCards && localChief?.on
+        ? (yield* chiefCards.open.pipe(Effect.orElseSucceed(() => []))).filter(
+            (card) => card.status === "open" && !card.draft && card.options.length,
+          )
+        : [];
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
     const progress = laidProgress;
     const { shown, older } = yield* splitReady;
@@ -427,6 +455,7 @@ const make = Effect.gen(function* () {
         [
           ...forPerson.filter((question) => question.parkedAt === null),
           ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
+          ...openCards.map((card) => ({ card, raisedAt: card.askedAt })),
         ],
         questionReachedAt,
       ),
@@ -439,11 +468,11 @@ const make = Effect.gen(function* () {
     const shownLater = newestFirst(later, questionReachedAt).slice(0, LATER_MAX);
     const titles = yield* readTitles(
       [...shownOpen, ...shownLater].flatMap((row) =>
-        "call" in row ? (row.call.threadId ?? []) : placesOf(row),
+        "card" in row ? [] : "call" in row ? (row.call.threadId ?? []) : placesOf(row),
       ),
     );
     yield* readWorkNames([
-      ...shownOpen.flatMap((row) => ("call" in row ? [] : [row])),
+      ...shownOpen.flatMap((row) => ("call" in row || "card" in row ? [] : [row])),
       ...shownLater,
     ]);
     const countFor = (whom: DpQuestion["for"]) =>
@@ -453,10 +482,13 @@ const make = Effect.gen(function* () {
       status,
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
+      ...(routed.withChief.length ? { withChief: routed.withChief } : {}),
       questions: shownOpen.map((row) =>
-        "call" in row
-          ? callItem(row.call, coordinator, titles, progress, locate)
-          : questionItem(row, titles, progress, workNames, locate),
+        "card" in row
+          ? ChiefQuestions.item(row.card, localChief?.threadId ?? null)
+          : "call" in row
+            ? callItem(row.call, coordinator, titles, progress, locate)
+            : questionItem(row, titles, progress, workNames, locate),
       ),
       questionTotal: open.length,
       ...(known?.unreadable ? { unreadable: known.unreadable } : {}),
@@ -622,6 +654,12 @@ const make = Effect.gen(function* () {
       result.kind === "ok" ? result.value : (lastGood?.questions ?? []),
       startedAt,
     );
+    if (chief) {
+      routed = yield* waitingCards.pipe(
+        Effect.flatMap((waiting) => chief.sync(result.kind === "ok" ? result.value : [], waiting)),
+        Effect.orElseSucceed(() => ({ hidden: new Set<string>(), withChief: [] })),
+      );
+    }
     if (result.kind !== "ok") return yield* update;
     const before = openInDp;
     const readable = new Set(result.value.map((question) => question.id));
@@ -666,6 +704,22 @@ const make = Effect.gen(function* () {
   // A state built before the first read ends would say that dp failed.
   const updateOnceRead = Effect.andThen(Deferred.await(firstRead), update);
 
+  if (chief && chiefService) {
+    yield* forkParked(
+      chiefService.snapshot.pipe(
+        Stream.map(({ profile, chiefThreadId }) => (profile?.on ? chiefThreadId : null)),
+        Stream.changes,
+        Stream.drop(1),
+        Stream.runForEach(() => request),
+        Effect.ignore({ log: true }),
+      ),
+    );
+    yield* forkParked(
+      Stream.merge(chief.changes, Stream.tick("1 minute")).pipe(
+        Stream.runForEach(() => chief.deliverReplies),
+      ),
+    );
+  }
   yield* forkParked(Stream.runForEach(watcher.changes, () => request));
   yield* forkParked(
     Stream.runForEach(answers.changes, () => Effect.andThen(request, updateOnceRead)),
@@ -675,6 +729,7 @@ const make = Effect.gen(function* () {
     Stream.mergeAll(
       [
         signal(calls.changes),
+        ...(chiefCards ? [signal(chiefCards.changes)] : []),
         signal(readyToTry.changes),
         settings.streamChanges.pipe(
           Stream.map((current) => current.chiefThreadId),
@@ -706,6 +761,8 @@ const make = Effect.gen(function* () {
 
   return QuestionInbox.of({
     state: updateOnceRead,
+    withChief: (id) => routed.hidden.has(id),
+    chief,
     // A client's Retry is a new subscription: replaying the failure alone would change nothing.
     changes: Effect.suspend(() => (latest?.status === "failed" ? request : Effect.void)).pipe(
       Effect.as(Stream.fromPubSub(states)),

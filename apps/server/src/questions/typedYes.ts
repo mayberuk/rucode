@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -28,6 +29,7 @@ import { ChiefService } from "../chief/services.ts";
 import { answerLatest, type DpQuestion, listQuestions, showQuestion } from "./dpQuestions.ts";
 import { answerText, makeAnswerMessages, optionLine } from "./passAnswerOn.ts";
 import { plainQuestion } from "./plainQuestion.ts";
+import { QuestionInbox } from "./QuestionInbox.ts";
 
 const REFUSAL_SHOWN_MS = Duration.toMillis(Duration.minutes(10));
 /** The quoted line is written after the message is sent, so only the transcript's end is read. */
@@ -92,6 +94,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
   const index = yield* PluginThreadIndex;
   const coordinator = yield* CoordinatorService;
   const chief = yield* ChiefService;
+  const inbox = Option.getOrUndefined(yield* Effect.serviceOption(QuestionInbox));
   const activeChief = chief.current.pipe(
     Effect.map((current) => (current?.on ? current.threadId : null)),
   );
@@ -243,7 +246,8 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     // An answer on its way can be from an earlier yes to the same question.
     const isAnswered = read.value.some(({ id, pending }) => id === asked.id && pending !== null);
     if (latest === null || isAnswered) return yield* onChanged.pipe(Effect.as(false));
-    if (latest.id !== asked.id) return yield* refuse(LATEST_CHANGED).pipe(Effect.as(false));
+    if (latest.id !== asked.id || inbox?.withChief?.(latest.id))
+      return yield* refuse(LATEST_CHANGED).pipe(Effect.as(false));
     if ((yield* activeChief) !== message.threadId) return yield* onChanged.pipe(Effect.as(false));
     return yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
       Effect.matchEffect({
@@ -324,7 +328,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
         if (read.kind !== "ok") return;
         const asked = latestWaiting(read);
         if (asked === "unreadable") return yield* refuse(LATEST_UNREADABLE);
-        if (asked === null) return;
+        if (asked === null || inbox?.withChief?.(asked.id)) return;
         // An older dp does not mark these, and would give the yes to a step the person cannot see.
         if (plainQuestion(asked).later) return yield* refuse(LATEST_IS_LATER);
         if (yield* hasCoordinatorText(message.threadId)) return yield* refuse(CANNOT_QUOTE);

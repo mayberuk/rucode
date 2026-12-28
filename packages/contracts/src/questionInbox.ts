@@ -134,6 +134,9 @@ export const QuestionInboxState = Schema.Struct({
   /** When the lists were last read successfully; null before the first time. */
   asOf: Schema.NullOr(IsoDateTime),
   chiefThreadId: Schema.NullOr(ThreadId),
+  withChief: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ threadId: ThreadId, key: Schema.String })),
+  ),
   questions: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(200)),
   /** Every open question for the user, including those past the listed ones. */
   questionTotal: NonNegativeInt,

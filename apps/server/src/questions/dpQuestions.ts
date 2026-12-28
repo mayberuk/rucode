@@ -276,6 +276,28 @@ export const answerQuestion = Effect.fn("Questions.answer")(function* (
   yield* runCommand(["question", "answer", question.id, optionKey, ...quotedByPerson(turn)]);
 });
 
+export const answerAsDelegate = Effect.fn("Questions.answerAsDelegate")(function* (
+  id: string,
+  optionKey: string,
+) {
+  yield* requireQuestionId(id);
+  const question = yield* showQuestion(id);
+  if (
+    !question.isOpen ||
+    question.guarded ||
+    question.protected ||
+    question.decision ||
+    question.pending ||
+    !question.options.some((option) => option.key === optionKey)
+  ) {
+    return yield* new QuestionCommandError({
+      code: null,
+      detail: "This question needs the person's answer.",
+    });
+  }
+  yield* runCommand(["question", "answer", id, optionKey, "--actor", "delegate"]);
+});
+
 /** As `answerByButton`, for a decision: only the person's own button press may lead here. */
 export const answerDecisionByButton = Effect.fn("Questions.answerDecisionByButton")(function* (
   decision: { readonly dir: string; readonly id: string },

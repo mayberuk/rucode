@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 
 import * as ChiefService from "../../../chief/ChiefService.ts";
 import * as Services from "../../../chief/services.ts";
+import * as QuestionInbox from "../../../questions/QuestionInbox.ts";
 import * as Invocation from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ChiefToolkit } from "./tools.ts";
@@ -51,7 +52,7 @@ const chiefWrite = <P, A, I, S>(
   run: (service: S, input: P) => Effect.Effect<A, ChiefError>,
 ) =>
   McpToolAccess.either(
-    () => Invocation.chiefToolVisible(false),
+    () => Invocation.chiefToolVisible(false, false),
     McpToolAccess.writesWithCapability((input: P) =>
       requireChief.pipe(
         Effect.andThen(available(key)),
@@ -63,13 +64,14 @@ const chiefWrite = <P, A, I, S>(
 
 const linkedWrite = <P, A, I, S>(
   key: Context.Key<I, S>,
-  run: (service: S, input: P) => Effect.Effect<A, ChiefError>,
+  run: (service: S, input: P, scope: Invocation.McpInvocationScope) => Effect.Effect<A, ChiefError>,
 ) =>
   McpToolAccess.writes(
     (input: P) =>
       requireLink.pipe(
-        Effect.andThen(available(key)),
-        Effect.flatMap((service) => run(service, input)),
+        Effect.flatMap((scope) =>
+          Effect.flatMap(available(key), (service) => run(service, input, scope)),
+        ),
       ),
     { linkedCallers: "allowed" },
   );
@@ -99,17 +101,27 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
   chief_remember: chiefWrite(Services.ChiefRecords, (records, input) =>
     Effect.map(records.memories.put(input), (memory) => ({ memory })),
   ),
-  chief_answer_coordinator: chiefWrite(Services.ChiefCards, (cards, input) =>
-    Effect.as(cards.answerCoordinator(input), {}),
+  chief_answer_coordinator: chiefWrite(QuestionInbox.QuestionInbox, (inbox, input) =>
+    inbox.chief
+      ? Effect.map(inbox.chief.answerCoordinator(input), (answer) => ({ answer }))
+      : Services.notAvailable(),
   ),
   chief_change_setting: chiefWrite(Services.ChiefSettings, (settings, input) =>
     settings.change(input),
   ),
-  chief_receive_question: linkedWrite(Services.ChiefCards, (cards, input) =>
-    Effect.as(cards.receiveQuestion(input), {}),
+  chief_receive_question: linkedWrite(QuestionInbox.QuestionInbox, (inbox, input, scope) =>
+    inbox.chief && input.ref.environmentId === scope.client?.linkedEnvironmentId
+      ? Effect.as(inbox.chief.receiveQuestion(input), {})
+      : Services.notAvailable(),
   ),
-  chief_receive_answer: linkedWrite(Services.ChiefCards, (cards, input) =>
-    Effect.as(cards.receiveAnswer(input), {}),
+  chief_receive_answer: linkedWrite(QuestionInbox.QuestionInbox, (inbox, input, scope) =>
+    inbox.chief &&
+    scope.client?.linkedEnvironmentId &&
+    input.ref.environmentId === scope.environmentId
+      ? Effect.map(inbox.chief.resolve(input, scope.client.linkedEnvironmentId), (answer) => ({
+          answer,
+        }))
+      : Services.notAvailable(),
   ),
   chief_work_state: McpToolAccess.reads(({ ref, more }) =>
     Effect.gen(function* () {

@@ -29,7 +29,8 @@ import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
 import { findQuotedTurn } from "../pluginCards/dispatch/decisionAnswer.ts";
 import { locateDp } from "../pluginCards/runs/dpCommand.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { ChiefService } from "../chief/services.ts";
+import { ChiefCards, ChiefService } from "../chief/services.ts";
+import { answerCard, isChiefCard } from "./chiefQuestions.ts";
 import {
   answerByButton,
   answerQuestion,
@@ -163,6 +164,7 @@ const make = Effect.gen(function* () {
   const coordinator = yield* CoordinatorService;
   const calls = yield* CoordinatorCalls;
   const chief = yield* ChiefService;
+  const cards = Option.getOrUndefined(yield* Effect.serviceOption(ChiefCards));
   const activeChief = chief.current.pipe(
     Effect.map((current) => (current?.on ? current.threadId : null)),
     Effect.tapError((error) =>
@@ -499,6 +501,7 @@ const make = Effect.gen(function* () {
   });
 
   const answer = Effect.fn("QuestionAnswers.answer")(function* (id: string, optionKey: string) {
+    if (isChiefCard(id)) return yield* answerCard(cards, id, optionKey);
     if (id.startsWith(CALL_ID_PREFIX)) {
       return yield* once(id, () => decideCall(id, { action: "approve", option: optionKey }));
     }

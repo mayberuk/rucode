@@ -93,9 +93,9 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(`coordinator:${yield* random.uuidV4()}`),
       threadId,
       overseenByThreadId,
-      waitingCalls: waiting.map((call) =>
-        callQuestion({ ...call, createdAt: DateTime.makeUnsafe(call.createdAt) }),
-      ),
+      waitingCalls: waiting
+        .filter((call) => !call.waitsForChief)
+        .map((call) => callQuestion({ ...call, createdAt: DateTime.makeUnsafe(call.createdAt) })),
       settledQuestions: isCoordinator ? yield* closedOnCards(thread) : [],
     });
   });

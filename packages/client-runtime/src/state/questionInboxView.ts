@@ -26,6 +26,7 @@ export interface LaterWork {
 
 export interface CombinedQuestionInbox {
   readonly questions: ReadonlyArray<ListedQuestion>;
+  readonly withChief?: ReadonlyArray<InEnvironment<{ threadId: ThreadId; key: string }>>;
   readonly parked: ReadonlyArray<ListedQuestion>;
   readonly later: ReadonlyArray<ListedQuestion>;
   readonly laterWork: ReadonlyArray<LaterWork>;
@@ -109,6 +110,7 @@ export function combineQuestionInboxes(
     sent.reduce((total, { state }) => total + pick(state), 0);
 
   const questions = joinQuestions((state) => state.questions);
+  const withChief = join((state) => state.withChief ?? []);
   const parked = joinQuestions((state) => state.parked);
   const later = joinQuestions((state) => state.later ?? []);
   const ready = newestFirst(
@@ -121,6 +123,7 @@ export function combineQuestionInboxes(
 
   return {
     questions,
+    ...(withChief.length ? { withChief } : {}),
     parked,
     later: later.filter((item) => item.agentNotes !== true),
     laterWork: byWork(later.filter((item) => item.agentNotes === true)),

@@ -198,7 +198,11 @@ const make = Effect.gen(function* () {
     }
     yield* store.removeRecord("chief-delivery", id).pipe(Effect.mapError(failure));
   });
-  const save = Effect.fn("ChiefCards.save")(function* (card: Stored, delivery?: Delivery) {
+  const save = Effect.fn("ChiefCards.save")(function* (
+    card: Stored,
+    delivery?: Delivery,
+    replies: readonly ChiefWorkRef[] = [],
+  ) {
     const id = yield* random.uuidV4();
     yield* store
       .inTransaction(
@@ -213,6 +217,27 @@ const make = Effect.gen(function* () {
             body: card,
           });
           if (delivery) yield* putDelivery(id, delivery);
+          if (card.answer) {
+            for (const ref of replies) {
+              yield* store.putRecord({
+                kind: "question-reply",
+                id: `${id}:${workKey(ref)}`,
+                status: "pending",
+                threadId: null,
+                createdAt: card.answer.at,
+                updatedAt: card.answer.at,
+                body: {
+                  ref,
+                  answer: {
+                    ...card.answer,
+                    text:
+                      card.options.find((o) => o.key === card.answer?.optionKey)?.tells?.text ??
+                      card.answer.text,
+                  },
+                },
+              });
+            }
+          }
         }),
       )
       .pipe(Effect.mapError(failure));
@@ -364,21 +389,33 @@ const make = Effect.gen(function* () {
     if (!validate(next)) return yield* invalid("Check your answer.");
     const message =
       card.draft ?? (option?.tells ? { to: option.tells.who, text: option.tells.text } : null);
-    return yield* save(next, {
-      text: `${question(card)}\nAnswered by ${by} · ${answerText(input)}`,
-      ...(message ? { coordinator: `To ${message.to}\n${message.text}` } : {}),
-      ...(option?.remind
-        ? {
-            reminder: {
-              ...option.remind,
-              id: yield* random.uuidV4(),
-              kind: "reminder",
-              cardId: card.id,
-              workspaceId: card.workspaceId,
-            },
-          }
-        : {}),
-    });
+    const replies = option?.tells
+      ? card.refs.filter(
+          (ref) =>
+            ref.kind === "coordinator-call" ||
+            ref.kind === "dispatch-question" ||
+            (ref.kind === "thread" && ref.url?.startsWith("question:")),
+        )
+      : [];
+    return yield* save(
+      next,
+      {
+        text: `${question(card)}\nAnswered by ${by} · ${answerText(input)}`,
+        ...(message && !replies.length ? { coordinator: `To ${message.to}\n${message.text}` } : {}),
+        ...(option?.remind
+          ? {
+              reminder: {
+                ...option.remind,
+                id: yield* random.uuidV4(),
+                kind: "reminder",
+                cardId: card.id,
+                workspaceId: card.workspaceId,
+              },
+            }
+          : {}),
+      },
+      replies,
+    );
   });
 
   const due = Effect.fn("ChiefCards.due")(function* (id: string) {

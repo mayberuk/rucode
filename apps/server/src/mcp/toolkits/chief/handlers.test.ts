@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ChiefCards from "../../../chief/ChiefCards.ts";
@@ -11,6 +12,7 @@ import * as WorkState from "../../../chief/WorkState.ts";
 import { ChiefService } from "../../../chief/services.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { ToolCallGate } from "../../../orchestration-v2/ToolCallGate.ts";
+import * as QuestionInbox from "../../../questions/QuestionInbox.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
 import { McpInvocationContext } from "../../McpInvocationContext.ts";
@@ -238,6 +240,61 @@ it.effect("accepts linked work reads only from the server itself with full acces
       });
     }
   }).pipe(Effect.provide(toolkit)),
+);
+
+it.effect("binds the question to its sending link and the answer to the original server", () =>
+  Effect.gen(function* () {
+    const received: unknown[] = [];
+    const answer = {
+      by: "chief" as const,
+      kind: "option" as const,
+      optionKey: "wait",
+      text: null,
+      at: "2026-01-01T00:00:00.000Z",
+    };
+    const inbox = Layer.succeed(QuestionInbox.QuestionInbox, {
+      state: Effect.die("unused"),
+      changes: Stream.empty,
+      older: Effect.succeed([]),
+      refresh: Effect.void,
+      showRefusals: () => Effect.void,
+      holds: { read: Effect.die("unused"), changes: Stream.empty },
+      chief: {
+        receiveQuestion: (input) =>
+          Effect.sync(() => {
+            received.push(input);
+          }),
+        resolve: (input, from) =>
+          Effect.sync(() => {
+            received.push({ input, from });
+            return answer;
+          }),
+        answerCoordinator: () => Effect.succeed(answer),
+      },
+    });
+    const ref = { ...peerRef, environmentId: client.linkedEnvironmentId };
+    const question = {
+      ref,
+      from: "Build",
+      text: "Ship?",
+      why: "Ready",
+      options: [],
+      irreversible: false,
+    };
+    yield* Effect.gen(function* () {
+      expect((yield* call(linked, "chief_receive_question", question)).isError).not.toBe(true);
+      expect(
+        (yield* call(linked, "chief_receive_question", { ...question, ref: peerRef })).isError,
+      ).toBe(true);
+      expect((yield* call(linked, "chief_receive_answer", { ref, answer })).isError).toBe(true);
+      const result = yield* call(linked, "chief_receive_answer", { ref: peerRef, answer });
+      expect(result.structuredContent).toEqual({ answer });
+      expect(received).toEqual([
+        question,
+        { input: { ref: peerRef, answer }, from: client.linkedEnvironmentId },
+      ]);
+    }).pipe(Effect.provide(toolkit.pipe(Layer.provide(inbox))));
+  }),
 );
 
 it.effect("refuses every linked write when a chat calls it directly", () =>
