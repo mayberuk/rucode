@@ -3175,6 +3175,35 @@ describe("sidebar Chief", () => {
     expect(rowsBelow(screen)).toEqual([]);
   });
 
+  it("keeps the project filter when the open chat is Chief's", async () => {
+    using stack = setup(answered({ on: true }));
+    const web = project("web");
+    const api = project("api");
+    vi.mocked(useProjects).mockReturnValue([web, api]);
+    const chief = { ...threadShell(web.id, 0), id: ThreadId.make("chief-chat") };
+    vi.mocked(useQuietThreadShells).mockReturnValue([chief, threadShell(api.id, 1)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(environmentId, chief.id),
+    });
+    const ui_ = useUiStateStore.getState();
+    stack.defer(() => {
+      useUiStateStore.setState(ui_, true);
+      vi.mocked(useThreadRouteTarget).mockReset();
+    });
+    const filter = ["local:/projects/api"];
+    useUiStateStore.setState({
+      sidebarProjectScopeKeys: filter,
+      sidebarExcludedEnvironmentIds: [],
+    });
+
+    await using screen = await render(ui());
+
+    await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(filter);
+  });
+
   it.each([
     { name: "there is no Chief", profile: null, line: "Set up" },
     { name: "Chief is switched off", profile: { on: false }, line: "Switched off" },

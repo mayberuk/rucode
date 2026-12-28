@@ -31,6 +31,7 @@ import { DraftId, useComposerDraftStore } from "../../../composerDraftStore";
 import { environmentCatalog } from "../../../connection/catalog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { getThemeSnapshot, setTheme } from "../../../hooks/useTheme";
+import { chiefSnapshotAtomFamily } from "../../../rpc/chief";
 import { primaryServerSettingsAtom } from "../../../state/server";
 import { environmentShell } from "../../../state/shell";
 import { ToastProvider } from "../../ui/toast";
@@ -141,10 +142,13 @@ function createTestRouter(path: string) {
     ),
   });
   const paths = ["/", "/$environmentId/$threadId", "/draft/$draftId", "/settings", "/board"];
+  // Chief's thread is looked up by this route id.
+  const chat = createRoute({ getParentRoute: () => root, id: "_chat" });
   return createRouter({
-    routeTree: root.addChildren(
-      paths.map((routePath) => createRoute({ getParentRoute: () => root, path: routePath })),
-    ),
+    routeTree: root.addChildren([
+      chat.addChildren([createRoute({ getParentRoute: () => chat, path: "/chief" })]),
+      ...paths.map((routePath) => createRoute({ getParentRoute: () => root, path: routePath })),
+    ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
 }
@@ -202,6 +206,25 @@ async function openSidebar(
       seed(environmentShell.stateAtom(HOME), shellOf(HOME, threads)),
       seed(environmentShell.stateAtom(OFFICE), shellOf(OFFICE, threads)),
       seed(primaryServerSettingsAtom, { ...DEFAULT_SERVER_SETTINGS, sidebarProfiles: profiles }),
+      // Chief's chat is HOME's `chat`, which belongs to the Personal workspace.
+      seed(
+        chiefSnapshotAtomFamily({ environmentId: HOME, input: {} }),
+        AsyncResult.success({
+          chiefThreadId: chat.id,
+          profile: {
+            on: true,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            maySettings: true,
+            notify: "questions",
+          },
+          cards: [],
+          comingUp: [],
+          done: [],
+          finished: [],
+          handedOn: [],
+          memories: [],
+        }) as never,
+      ),
     ],
   });
   for (const atom of atoms) registry.mount(atom);
@@ -317,6 +340,23 @@ describe("opening a page", () => {
 
     await switchWorkspace("Personal");
     await vi.waitFor(() => expect(path(app.router)).toBe("/home/chat"));
+  });
+
+  it("keeps the workspace and theme when Chief's page opens", async () => {
+    await using app = await openSidebar("/office/job");
+    await expect.element(activeName()).toHaveTextContent("Work");
+    await vi.waitFor(() => expect(themeId()).toBe("ocean"));
+
+    await app.open("/chief");
+
+    await vi.waitFor(() =>
+      expect(readActiveProfileState().places.work?.route).toEqual({
+        href: "/chief",
+        threadKey: null,
+      }),
+    );
+    await expect.element(activeName()).toHaveTextContent("Work");
+    expect(themeId()).toBe("ocean");
   });
 
   it("follows a thread once its workspace is known", async () => {

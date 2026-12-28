@@ -321,7 +321,7 @@ import {
   useComposerDraftStore,
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
-import { readThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { chiefServersAtom, readThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
@@ -1557,13 +1557,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // An unsent draft or a utility page such as Pull Requests lists no row but is
   // still a route, so returning to the previous thread counts as a new route;
   // null is left for Settings' gap.
+  // Chief's chat serves every project, so it has no row to reveal and never widens the filter.
+  const chiefThreadKey = useAtomValue(chiefServersAtom, ({ chief }) =>
+    chief?.profile.on === true
+      ? scopedThreadKey(scopeThreadRef(chief.environmentId, chief.threadId))
+      : undefined,
+  );
   const routeRevealKey =
-    routeRowThreadKey ??
-    (routeTarget?.kind === "draft"
-      ? `draft:${routeTarget.draftId}`
-      : routeUtilityPathname === null
-        ? null
-        : `page:${routeUtilityPathname}`);
+    routeThreadKey === chiefThreadKey
+      ? null
+      : (routeRowThreadKey ??
+        (routeTarget?.kind === "draft"
+          ? `draft:${routeTarget.draftId}`
+          : routeUtilityPathname === null
+            ? null
+            : `page:${routeUtilityPathname}`));
   // A switch puts the list back where that workspace left it, which a reveal would scroll away from.
   const routeKeyInPlace = inPlaceByPromotion || workspace.restoresRoute(routeRevealKey);
 
