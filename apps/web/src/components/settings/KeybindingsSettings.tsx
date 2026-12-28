@@ -829,7 +829,10 @@ function RefusedKeyMessage({ label }: { label: string }) {
     isMacPlatform(navigator.platform) ? "right-alt" : "right-ctrl",
   );
   return (
-    <p role="alert" className="basis-full text-end text-xs text-warning-foreground">
+    <p
+      role="alert"
+      className="-mt-1 pb-3 text-xs text-warning-foreground @min-[32rem]/settings-row:text-end"
+    >
       {label
         ? gt`${{ key: label }} can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ${{ example }}.`
         : gt`This key can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ${{ example }}.`}
@@ -1245,10 +1248,11 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow(props: Keybind
             isSaving={isSaving}
             pillClassName="-mr-1.5"
           />
-          {editor.refusedKey === null ? null : <RefusedKeyMessage label={editor.refusedKey} />}
         </div>
       }
-    />
+    >
+      {editor.refusedKey === null ? null : <RefusedKeyMessage label={editor.refusedKey} />}
+    </SettingsRow>
   );
 });
 
@@ -1542,10 +1546,11 @@ function NewKeybindingSettingsRow(props: NewKeybindingProps) {
             {isSaving ? gt`Saving` : gt({ context: "verb" })`Save`}
           </Button>
           <NewKeybindingCancelIcon isSaving={isSaving} onCancel={onCancel} />
-          {draft.refusedKey === null ? null : <RefusedKeyMessage label={draft.refusedKey} />}
         </div>
       }
-    />
+    >
+      {draft.refusedKey === null ? null : <RefusedKeyMessage label={draft.refusedKey} />}
+    </SettingsRow>
   );
 }
 
