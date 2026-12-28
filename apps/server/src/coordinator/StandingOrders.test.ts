@@ -357,7 +357,7 @@ describe("the coordinator's mandate", () => {
       ],
       true,
     );
-    assert.include(text, "Merge dispatch and RuCode pull requests (mayberuk/cc-plugins");
+    assert.include(text, "Merge finished, reviewed pull requests (mayberuk/*)");
     assert.notInclude(text, "Publish dispatch");
     assert.match(text, /Only the person may decide: Secrets; .*Spend beyond a quarter/);
     assert.include(

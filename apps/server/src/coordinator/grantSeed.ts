@@ -27,17 +27,25 @@ const MERGE_AND_PUBLISH_WORDS =
 const STILL_YOURS_WORDS =
   "Still Biruk's: secrets, merges outside the grant, posts in his name, making anything public (a repository or page), spend beyond a quarter";
 
+export const MERGE_SEED = entry(
+  "grant_seed-01-merge",
+  "without-asking",
+  "merge",
+  "Merge finished, reviewed pull requests",
+  "Yes to: may the coordinators merge finished, reviewed work in all your own GitHub repositories?",
+  "2026-12-28",
+  { repositories: ["github.com/mayberuk/*"] },
+);
+
+/** The merge scope seeded before 2026-12-28; an entry still holding it unedited takes MERGE_SEED. */
+export const FIRST_MERGE_REPOSITORIES = [
+  "github.com/mayberuk/cc-plugins",
+  "github.com/mayberuk/rucode",
+];
+
 /** Ids sort in seed order, which is the order the grant is listed in. */
 export const GRANT_SEED: ReadonlyArray<SeedEntry> = [
-  entry(
-    "grant_seed-01-merge",
-    "without-asking",
-    "merge",
-    "Merge dispatch and RuCode pull requests",
-    MERGE_AND_PUBLISH_WORDS,
-    "2026-12-11",
-    { repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"] },
-  ),
+  MERGE_SEED,
   entry(
     "grant_seed-02-publish",
     "without-asking",
