@@ -54,7 +54,7 @@ import { withoutParentSpan } from "../serverActivation.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
-import { autoLink } from "./autoOversee.ts";
+import { autoLink, isLaunchedAlone } from "./autoOversee.ts";
 import { CoordinatorRunThreadsSlot, isCoordinatorRunThread } from "./CoordinatorRunThreads.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
@@ -509,6 +509,12 @@ const make = Effect.gen(function* () {
   let coordinatorSince: IsoDateTime | null = Option.getOrNull(
     yield* store.getSetting("coordinatorSince").pipe(Effect.mapError(storeFailed)),
   );
+  const launchedAlone = new Set<ThreadId>();
+  for (const link of links.values()) {
+    if (link.reason !== "launched-by-coordinator") continue;
+    const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
+    if (thread !== null && isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
+  }
   const writeLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<RegistryChange>();
   const health = yield* Ref.make<SourceHealth>({
@@ -706,6 +712,7 @@ const make = Effect.gen(function* () {
     const stored: StoredLink = { ...link, workdir: thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
     links.set(link.threadId, stored);
+    if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
     yield* seedLinkFacts(thread);
     yield* emit({ kind: "record-changed", threadId: link.threadId });
     return link;
@@ -775,7 +782,12 @@ const make = Effect.gen(function* () {
             const link = autoLink(
               threadId,
               reason,
-              { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
+              {
+                coordinatorThreadId,
+                coordinatorSince,
+                linkOf: (id) => links.get(id),
+                launchedAlone: (id) => launchedAlone.has(id),
+              },
               now,
               resolution,
             );
@@ -928,6 +940,7 @@ const make = Effect.gen(function* () {
     coordinatorThreadId: () => coordinatorThreadId,
     coordinatorSince: () => coordinatorSince,
     linkOf: (threadId) => links.get(threadId),
+    launchedAlone: (threadId) => launchedAlone.has(threadId),
     isOverseen: (threadId) => activeLink(threadId) !== undefined,
     autoOversee,
     emit,

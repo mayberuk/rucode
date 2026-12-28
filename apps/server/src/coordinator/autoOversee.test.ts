@@ -1,8 +1,11 @@
 import { EnvironmentId, IsoDateTime, ThreadId, type OverseenLink } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 
+import * as DateTime from "effect/DateTime";
+
 import {
   autoLink,
+  candidateOf,
   dispatchCommandReason,
   lineageReason,
   type OverseeCandidate,
@@ -33,6 +36,7 @@ const state = (
   coordinatorThreadId,
   coordinatorSince,
   linkOf: (threadId) => links.find((entry) => entry.threadId === threadId),
+  launchedAlone: () => false,
 });
 
 const candidate = (overrides: Partial<OverseeCandidate> = {}): OverseeCandidate => ({
@@ -40,6 +44,7 @@ const candidate = (overrides: Partial<OverseeCandidate> = {}): OverseeCandidate 
   parentThreadId: null,
   relationshipToParent: null,
   delegatedFromThreadId: null,
+  launchedFromThreadId: null,
   createdBy: "agent",
   createdAt: NOW,
   ...overrides,
@@ -96,6 +101,29 @@ describe("lineageReason", () => {
       lineageReason(candidate({ parentThreadId: other }), state([link(other)])),
       "launched-by-coordinator",
     );
+  });
+
+  it("does not count a launch from a thread of the same id on another machine", () => {
+    const thread = {
+      id: child,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: child },
+      createdBy: "agent",
+      createdAt: DateTime.makeUnsafe(NOW),
+    } as const;
+    const from = (environmentId?: EnvironmentId) =>
+      lineageReason(
+        candidateOf({
+          ...thread,
+          launchedFrom: {
+            threadId: coordinator,
+            ...(environmentId === undefined ? {} : { environmentId }),
+          },
+        }),
+        state(),
+      );
+
+    assert.strictEqual(from(), "launched-by-coordinator");
+    assert.strictEqual(from(EnvironmentId.make("work")), null);
   });
 
   it("does not follow a launcher whose link was released", () => {

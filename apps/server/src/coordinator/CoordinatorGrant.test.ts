@@ -1214,6 +1214,87 @@ describe("CoordinatorGrant creation ledger", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("owns a launched thread's worktree and branch only when the launch made it", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const config = yield* ServerConfig.ServerConfig;
+      const sink = yield* EventSink.EventSinkV2;
+      const launch = Effect.fnUntraced(function* (name: string, type: "worktree" | "existing") {
+        const id = ThreadId.make(`thread:${name}`);
+        const worktreePath = NodePath.join(config.worktreesDir, "rucode", name);
+        // A launch that makes a worktree records it on the thread only after the link exists.
+        const created = threadCreated(
+          id,
+          type === "worktree" ? null : worktreePath,
+          `feature/${name}`,
+          null,
+          { createdBy: "agent" },
+        );
+        const launchedThread = {
+          ...created.payload,
+          launchedFrom: { threadId: coordinator },
+        };
+        const run = subagentRun(id, "completed");
+        assert(run.type === "run.created");
+        yield* sink.write({
+          events: [
+            { ...created, payload: launchedThread },
+            {
+              ...run,
+              payload: {
+                ...run.payload,
+                workspacePreparation:
+                  type === "worktree"
+                    ? { type: "worktree", baseRef: "main" }
+                    : { type: "existing_worktree", worktreePath },
+              },
+            },
+          ],
+        });
+        yield* registry.oversee({
+          threadId: id,
+          reason: "launched-by-coordinator",
+          createdBy: "coordinator",
+        });
+        yield* sink.write({
+          events: [
+            {
+              ...created,
+              type: "thread.metadata-updated",
+              id: EventId.make(`event:${id}:workspace`),
+              payload: { ...launchedThread, worktreePath },
+            },
+          ],
+        });
+        return worktreePath;
+      });
+      const made = yield* launch("made", "worktree");
+      const found = yield* launch("found", "existing");
+      // A helper works in its launched parent's checkout and is not linked.
+      yield* sink.write({
+        events: [
+          threadCreated(
+            ThreadId.make("thread:made-helper"),
+            made,
+            "feature/made",
+            ThreadId.make("thread:made"),
+            { createdBy: "agent" },
+          ),
+        ],
+      });
+
+      for (const [kind, path, own] of [
+        ["worktree", made, true],
+        ["branch", "feature/made", true],
+        ["worktree", found, false],
+        ["branch", "feature/found", false],
+      ] as const) {
+        assert.strictEqual(yield* grant.isOwnCreation({ kind, path }), own, `${kind} ${path}`);
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("never owns a protected branch or an unmanaged worktree, even on a launched link", () =>
     Effect.gen(function* () {
       const grant = yield* setup;

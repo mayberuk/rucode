@@ -99,6 +99,7 @@ const threadCreated = (
   id: ThreadId,
   options: {
     readonly parent?: ThreadId;
+    readonly launchedFrom?: ThreadId;
     readonly relationship?: "fork" | "subagent";
     readonly createdBy?: "user" | "agent";
     readonly createdAt?: string;
@@ -131,6 +132,9 @@ const threadCreated = (
         rootThreadId: options.parent ?? id,
       },
       forkedFrom: null,
+      ...(options.launchedFrom === undefined
+        ? {}
+        : { launchedFrom: { threadId: options.launchedFrom } }),
       createdAt: at(options.createdAt ?? START),
       updatedAt: at(START),
       archivedAt: null,
@@ -1457,6 +1461,29 @@ describe("automatic oversight", () => {
         providerKind: "claudeAgent",
         model: "claude-opus-5-5",
       });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("oversees a thread the coordinator launched on its own, but not what that starts", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const launched = ThreadId.make("thread:launched");
+      const helper = ThreadId.make("thread:helper");
+      const second = ThreadId.make("thread:second");
+      yield* write(
+        threadCreated(launched, { launchedFrom: coordinator, createdBy: "agent" }),
+        threadCreated(helper, { parent: launched, createdBy: "agent" }),
+        threadCreated(second, { launchedFrom: launched, createdBy: "agent" }),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:03.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:03.000Z"),
+      );
+      assert.strictEqual((yield* registry.record(launched)).link.reason, "launched-by-coordinator");
+      const linked = (yield* registry.records).map((record) => record.threadId);
+      assert.isFalse(linked.includes(helper));
+      assert.isFalse(linked.includes(second));
     }).pipe(Effect.provide(testLayer)),
   );
 

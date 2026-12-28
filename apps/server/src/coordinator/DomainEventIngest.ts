@@ -61,6 +61,7 @@ export interface IngestHost {
   readonly coordinatorThreadId: () => ThreadId | null;
   readonly coordinatorSince: () => IsoDateTime | null;
   readonly linkOf: (threadId: ThreadId) => OverseenLink | undefined;
+  readonly launchedAlone: (threadId: ThreadId) => boolean;
   readonly isOverseen: (threadId: ThreadId) => boolean;
   readonly autoOversee: (
     threadId: ThreadId,
@@ -163,6 +164,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     coordinatorThreadId: host.coordinatorThreadId(),
     coordinatorSince: host.coordinatorSince(),
     linkOf: host.linkOf,
+    launchedAlone: host.launchedAlone,
   });
   const logFailure = (message: string, details: Record<string, unknown>) =>
     Effect.catchCause((cause) => Effect.logWarning(message, { ...details, cause }));
