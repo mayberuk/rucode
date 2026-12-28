@@ -35,7 +35,11 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { isBufferedProviderNotification, isUnreadSteer } from "./NotificationMailbox.ts";
+import {
+  isAutomaticMessage,
+  isBufferedProviderNotification,
+  isUnreadSteer,
+} from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
@@ -602,6 +606,9 @@ export const make = Effect.gen(function* () {
       const bufferedMessageIds = new Set(
         queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
       );
+      const automaticMessageIds = new Set(
+        queuedMessages.filter(isAutomaticMessage).map((message) => message.id),
+      );
       const retryableMessageIds = new Set(
         queuedMessages.filter(isPersonPrompt).map((message) => message.id),
       );
@@ -789,6 +796,12 @@ export const make = Effect.gen(function* () {
             ...run,
             status: "queued",
             queueHeld: true,
+            // A hold already in place keeps its own reason, whoever placed it.
+            ...(retryableRuns.includes(run)
+              ? { queueHeldByRestart: "maybe-sent" as const }
+              : run.queueHeld === true || automaticMessageIds.has(run.userMessageId)
+                ? {}
+                : { queueHeldByRestart: "unsent" as const }),
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });

@@ -308,6 +308,11 @@ describe("note calls", () => {
       tag: WS_METHODS.notesAnswer,
       input: { key: "a", question: "Which?", answer: "Left" },
     },
+    {
+      call: "edit",
+      tag: WS_METHODS.notesEdit,
+      input: { key: "a", title: "Tidy", said: "New words", kind: "idea" },
+    },
   ] as const;
 
   it.effect("reads a shown list again after a write succeeds", () =>

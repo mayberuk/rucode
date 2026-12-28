@@ -22,6 +22,7 @@ function note(key: string, fields: Partial<NoteListFields> = {}): NoteListFields
     comesBack: null,
     skippedOn: null,
     waitingOnOpenNote: false,
+    source: null,
     ...fields,
   };
 }
@@ -29,6 +30,8 @@ function note(key: string, fields: Partial<NoteListFields> = {}): NoteListFields
 const on = (day: string) => ({ type: "date", day }) as const;
 const EVENT = { type: "event", text: "Sam replies" } as const;
 const OTHER_NOTE = { type: "note", key: "other", title: "Other" } as const;
+const BY_AGENT = { by: "agent" } as const;
+const BY_USER = { by: "user" } as const;
 
 const keys = (notes: ReadonlyArray<NoteListFields>) => notes.map((entry) => entry.key);
 
@@ -59,6 +62,27 @@ describe("isNoteDue", () => {
 });
 
 describe("compareNotes", () => {
+  it.each(["open", "closed", "someday"] as const)(
+    "puts the person's notes before agents' notes on %s",
+    (tab) => {
+      const older = { created: "2026-11-01T09:00:00.000Z", closedAt: "2026-11-01T09:00:00.000Z" };
+      const newer = { created: "2026-12-05T09:00:00.000Z", closedAt: "2026-12-05T09:00:00.000Z" };
+      const notes = [
+        note("agent-old", { ...older, source: BY_AGENT }),
+        note("agent-new", { ...newer, source: BY_AGENT, blocks: "release" }),
+        note("no-source", older),
+        note("said", { ...newer, source: BY_USER }),
+      ];
+
+      expect(keys(notes.toSorted(compareNotes(tab, TODAY)))).toEqual([
+        "said",
+        "no-source",
+        "agent-new",
+        "agent-old",
+      ]);
+    },
+  );
+
   it("orders Open by picked up, due, blocking, newest, then key", () => {
     const notes = [
       note("plain-old", { created: "2026-12-02T09:00:00.000Z" }),
@@ -149,11 +173,20 @@ describe("pickFive", () => {
     ]);
   });
 
-  it("takes the first five in Open order", () => {
+  it("takes the first five in Open order, whoever wrote them", () => {
     const notes = ["01", "02", "03", "04", "05", "06"].map((day) =>
-      note(`day-${day}`, { created: `2026-12-${day}T09:00:00.000Z` }),
+      note(`day-${day}`, {
+        created: `2026-12-${day}T09:00:00.000Z`,
+        source: day === "06" ? BY_AGENT : null,
+      }),
     );
-    notes.push(note("blocking", { blocks: "release", created: "2026-11-01T09:00:00.000Z" }));
+    notes.push(
+      note("blocking", {
+        blocks: "release",
+        created: "2026-11-01T09:00:00.000Z",
+        source: BY_AGENT,
+      }),
+    );
 
     expect(keys(pickFive(notes, TODAY))).toEqual([
       "blocking",

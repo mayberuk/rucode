@@ -52,6 +52,7 @@ const InitiativeShow = Schema.Struct({
         title: Schema.String,
         repo: Schema.String,
         zone: nullableStrings,
+        dependsOn: Schema.optionalKey(nullableStrings),
         wave: Schema.Number,
         status: Schema.String,
       }),
@@ -73,6 +74,7 @@ const InitiativeShow = Schema.Struct({
         Schema.Struct({
           part: Schema.String,
           lastEventAt: optionalText,
+          notes: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))),
           gate: Schema.optionalKey(
             Schema.NullOr(
               Schema.Struct({ passed: Schema.Boolean, at: optionalText, record: optionalText }),
@@ -149,6 +151,7 @@ export interface DispatchInitiativeState {
     readonly title: string;
     readonly repo: string;
     readonly zone: ReadonlyArray<string>;
+    readonly dependsOn?: ReadonlyArray<string>;
     readonly wave: number;
     readonly status: string;
   }>;
@@ -161,6 +164,7 @@ export interface DispatchInitiativeState {
   readonly progress: ReadonlyArray<{
     readonly part: string;
     readonly lastEventAt: string | null;
+    readonly noted?: boolean;
     readonly gate: {
       readonly passed: boolean;
       readonly at: string | null;
@@ -201,11 +205,16 @@ export const readInitiativeState = Effect.fn("DispatchReader.readInitiativeState
   const backlog = yield* decodeShowField(slug, "backlog", decodeBacklog, state.backlog);
   return {
     initiative: { ...state.initiative, repos: state.initiative.repos ?? [] },
-    parts: (state.parts ?? []).map((part) => ({ ...part, zone: part.zone ?? [] })),
+    parts: (state.parts ?? []).map((part) => ({
+      ...part,
+      zone: part.zone ?? [],
+      dependsOn: part.dependsOn ?? [],
+    })),
     waves: (state.waves ?? []).map((wave) => ({ ...wave, parts: wave.parts ?? [] })),
-    progress: (state.progress ?? []).map(({ part, lastEventAt, gate }) => ({
+    progress: (state.progress ?? []).map(({ part, lastEventAt, notes, gate }) => ({
       part,
       lastEventAt: lastEventAt ?? null,
+      ...(notes?.length && { noted: true }),
       gate: gate ? { passed: gate.passed, at: gate.at ?? null, record: gate.record ?? null } : null,
     })),
     deliveries: (state.deliveries ?? []).map(({ part_id, mr }) => ({ part: part_id, mr })),

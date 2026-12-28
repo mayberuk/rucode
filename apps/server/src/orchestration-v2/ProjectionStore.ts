@@ -1926,6 +1926,7 @@ type ShellThreadRow = {
   readonly active_run_requested_at: string | null;
   readonly account_wait_json: string | null;
   readonly handoff_blocked: number;
+  readonly message_held: number;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
   readonly runless_work_status: string | null;
@@ -2823,6 +2824,12 @@ export function threadShellFromProjection(
     )
       ? { handoffBlocked: true as const }
       : {}),
+    ...(projection.runs.some(
+      (run) =>
+        run.status === "queued" && run.queueHeld === true && run.queueHeldByRestart !== undefined,
+    )
+      ? { messageHeld: true as const }
+      : {}),
     activityRunStatus: activityRun?.status ?? runlessWorkStatus,
     activityRunStartedAt:
       activityRun !== null
@@ -3069,6 +3076,7 @@ type ShellThreadState = {
   readonly blockedOnThreadWait: boolean;
   readonly accountWait: OrchestrationV2ThreadShell["accountWait"];
   readonly handoffBlocked: boolean;
+  readonly messageHeld: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
   readonly activityRunStartedAt: DateTime.Utc | null;
   readonly lastError: string | null;
@@ -3176,6 +3184,7 @@ function shellFromState(input: {
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
+    ...(input.state.messageHeld ? { messageHeld: true as const } : {}),
     activityRunStatus: input.state.activityRunStatus,
     activityRunStartedAt: input.state.activityRunStartedAt,
     status: input.state.latestRunStatus,
@@ -13343,6 +13352,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
               ) AS handoff_blocked,
+              EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs q
+                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                WHERE q.thread_id = t.thread_id AND q.status = 'queued'
+                  AND json_extract(q.payload_json, '$.queueHeld') IS 1
+                  AND json_extract(q.payload_json, '$.queueHeldByRestart') IS NOT NULL
+              ) AS message_held,
               activity.status AS activity_run_status,
               -- Mirrors orchestrationV2RunWorkStartedAt.
               COALESCE(
@@ -14282,6 +14298,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? undefined
               : yield* decodeAccountWait(row.account_wait_json),
           handoffBlocked: row.handoff_blocked === 1,
+          messageHeld: row.message_held === 1,
           ...shellActivity(row),
           ...threadErrorSummary(
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,

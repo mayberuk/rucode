@@ -16,6 +16,8 @@ const queued = {
   },
 } satisfies ThreadListStatusInput;
 
+const held = { ...queued, runtime: null, messageHeld: true } satisfies ThreadListStatusInput;
+
 const accountWait: AccountRunWait = {
   reason: "emptyPool",
   accountKey: null,
@@ -49,6 +51,27 @@ it.each([
     name: "a lost connection while waiting",
     thread: { ...queued, accountWait, connectionPhase: "offline" },
     status: "offline",
+  },
+  { name: "a held message", thread: held, status: "held" },
+  {
+    name: "a held message after a failed turn",
+    thread: { ...held, runtime: { ...queued.runtime, status: "failed" } },
+    status: "held",
+  },
+  {
+    name: "a turn at work beside a held message",
+    thread: { ...held, runtime: { ...queued.runtime, status: "running" } },
+    status: "working",
+  },
+  {
+    name: "work awaited beside a held message",
+    thread: { ...held, runtime: { ...queued.runtime, status: "idle" } },
+    status: "waiting",
+  },
+  {
+    name: "a question beside a held message",
+    thread: { ...held, hasPendingUserInput: true },
+    status: "input",
   },
 ] as const)("shows $status for $name", ({ thread, status }) => {
   expect(resolveThreadListStatus(thread)).toBe(status);

@@ -91,6 +91,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   activityRunStatus: "null",
   blockedOnThreadWait: { default: false },
   handoffBlocked: "keep",
+  messageHeld: "keep",
   status: { default: "idle" },
   lastError: "null",
   lastErrorClass: "null",

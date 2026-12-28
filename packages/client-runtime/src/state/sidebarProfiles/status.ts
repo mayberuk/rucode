@@ -13,6 +13,7 @@ export function sidebarStatusCountsAsWaiting(status: SidebarThreadStatus): boole
     case "action":
     case "request":
     case "decision":
+    case "held":
     case "failed":
       return true;
     default:

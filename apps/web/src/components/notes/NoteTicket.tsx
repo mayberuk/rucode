@@ -6,6 +6,7 @@ import {
   type NoteAnswerInput,
   type NoteAsk,
   type NoteHistoryEntry,
+  type NoteKind,
   type NoteSource,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -17,6 +18,7 @@ import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button, InlineButton } from "~/components/ui/button";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -25,12 +27,14 @@ import { useProjects, useThreadShell } from "~/state/entities";
 
 import { NoteAnswers } from "./NoteAnswers";
 import { noteAttachmentResource } from "./noteAttachmentAsset";
+import { NoteKindBadge, NoteKindMenu } from "./NoteKindMenu";
 import { NoteImageStrip } from "./NoteImageStrip";
 import { NoteReminderMenu, type NoteReminder } from "./NoteReminderMenu";
 import { NoteStatusMark, useNoteStatusLabel } from "./NoteStatusMark";
 import { noteButtons, noteProjectId, type NoteButton } from "./noteTicket.logic";
 
 export interface NoteTicketActions {
+  setKind?: (kind: NoteKind) => void;
   start: () => void;
   stop: () => void;
   close: () => void;
@@ -57,7 +61,7 @@ interface Answered {
   readonly text: string;
 }
 
-function useNoteDate() {
+export function useNoteDate() {
   const locale = useFormattingLocale();
   return (at: string) =>
     new Date(at).toLocaleDateString(locale, {
@@ -89,6 +93,7 @@ export function NoteTicket(props: {
   const gt = useGT();
   const statusLabel = useNoteStatusLabel();
   const formatDate = useNoteDate();
+  const small = useMediaQuery("max-sm");
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [pressed, setPressed] = useState<{ key: string; button: string } | null>(null);
   const [answered, setAnswered] = useState<Answered | null>(null);
@@ -126,14 +131,6 @@ export function NoteTicket(props: {
   const hasWriteUp = writeUp !== null && (lines.length > 0 || writeUp.done.length > 0);
   const ticked = note.status === "closed" && built !== null;
 
-  const events: Record<NoteHistoryEntry["event"], string> = {
-    opened: gt({ context: "note history" })`Opened`,
-    "picked-up": gt({ context: "note status" })`Picked up`,
-    closed: gt({ context: "note status" })`Closed`,
-    reopened: gt({ context: "note history" })`Opened again`,
-    "broke-again": gt`Started by itself`,
-    stopped: gt({ context: "note history" })`Stopped`,
-  };
   const buttonLabels: Record<NoteButton, string> = {
     start: gt`Start it`,
     close: gt`Close it`,
@@ -142,166 +139,187 @@ export function NoteTicket(props: {
     openBuilt: gt`Try it`,
     reopen: gt`Reopen`,
   };
-  const buttons =
-    props.footer === undefined
-      ? noteButtons(note).filter((button) => !readOnly || OPENING.includes(button))
-      : [];
+  const single = props.footer === undefined;
+  const buttons = single
+    ? noteButtons(note).filter((button) => !readOnly || OPENING.includes(button))
+    : [];
 
-  return (
-    <article className="flex h-full min-h-0 flex-col text-foreground">
-      <div className="min-h-0 flex-1 overflow-y-auto px-4.5 pt-1 pb-7 wrap-anywhere sm:px-6">
-        <h2 tabIndex={-1} className="text-pretty font-semibold text-lg outline-none">
-          {note.title}
-        </h2>
+  const fade = small && single;
+  const body = (
+    <div
+      className={cn(
+        "px-4.5 pt-1 pb-7 wrap-anywhere sm:px-6",
+        !fade && "min-h-0 flex-1 overflow-y-auto",
+      )}
+    >
+      <h2 tabIndex={-1} className="text-pretty font-semibold text-lg outline-none">
+        {note.title}
+      </h2>
 
-        <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-4.5 gap-y-2 text-sm">
-          <span className="inline-flex items-center gap-2">
-            <NoteStatusMark status={note.status} />
-            <span className="font-medium">{statusLabel(note)}</span>
-            {note.status === "picked-up" && note.brokeAgain !== null ? (
-              <span className="text-muted-foreground">{gt`Started by itself`}</span>
-            ) : null}
-            {note.status === "open" && note.repeatOf?.state === "held-twice" ? (
-              <span className="text-muted-foreground">{gt`The fix didn't hold twice`}</span>
-            ) : null}
-          </span>
-          {note.status === "picked-up" && workThread ? (
-            <Button variant="secondary" size="sm-multiline" onClick={() => actions.openThread()}>
-              <MessageSquareIcon />
-              {workThread.title}
-            </Button>
+      <div
+        className={cn(
+          "mt-3 flex min-h-7 flex-wrap items-center gap-y-2 text-sm",
+          single && writeUp ? "gap-x-3" : "gap-x-4.5",
+        )}
+      >
+        <span className="inline-flex items-center gap-2">
+          <NoteStatusMark status={note.status} />
+          <span className="font-medium">{statusLabel(note)}</span>
+          {note.status === "picked-up" && note.brokeAgain !== null ? (
+            <span className="text-muted-foreground">{gt`Started by itself`}</span>
           ) : null}
-          {note.status === "closed" && built !== null ? (
-            <Badge variant="secondary" size="control">
-              {/^#\d+$/.test(built.label) ? <PullRequestGlyph.pullRequest aria-hidden /> : null}
-              {built.label}
-            </Badge>
+          {note.status === "open" && note.repeatOf?.state === "held-twice" ? (
+            <span className="text-muted-foreground">{gt`The fix didn't hold twice`}</span>
           ) : null}
-          {note.status === "open" && !note.filling && !readOnly ? (
-            <NoteReminderMenu
-              key={note.key}
-              comesBack={note.comesBack}
-              someday={note.someday}
-              afterChoices={props.afterChoices.filter((choice) => choice.key !== note.key)}
-              busy={busyButton === "comesBack"}
-              onChange={(value) => {
-                press("comesBack");
-                actions.setComesBack(value);
-              }}
+        </span>
+        {writeUp && single ? (
+          !readOnly && note.status !== "closed" && actions.setKind ? (
+            <NoteKindMenu
+              kind={writeUp.kind}
+              disabled={props.pending !== null}
+              onChange={actions.setKind}
             />
-          ) : null}
-        </div>
-
-        <section className="mt-6">
-          <h3 className={cn(labelClassName, "mb-2")}>
-            {note.source?.by === "agent" ? gt`An agent said` : gt`You said`}
-          </h3>
-          {note.said === "" ? null : (
-            <blockquote className="rounded-2xl bg-message px-3.5 py-3 text-message-foreground text-sm leading-relaxed whitespace-pre-wrap">
-              {note.said}
-            </blockquote>
-          )}
-          <NoteImages note={note} environmentId={environmentId} />
-          <div className="mt-2 flex flex-wrap items-center gap-2.5 text-muted-foreground text-xs">
-            {note.source === null ? null : (
-              <SourceButton source={note.source} said={note.said} actions={actions} />
-            )}
-            <span>{formatDate(note.source?.at ?? note.created)}</span>
-          </div>
-          {note.also.map((repeat) => (
-            <Repeat key={repeat.key} repeat={repeat} actions={actions} />
-          ))}
-        </section>
-
-        <div className="mt-6 flex flex-col gap-4.5 border-border border-t pt-5.5 text-sm">
-          {note.filling ? (
-            <div data-note-agent role="status" aria-label={gt`Filling in`} className="space-y-2.5">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-3.5 w-full" />
-              <Skeleton className="h-3.5 w-2/3" />
-            </div>
-          ) : hasWriteUp ? (
-            <div data-note-agent className="flex flex-col gap-4.5">
-              {lines.map(({ line, label }) => (
-                <section key={line}>
-                  <h3 className={labelClassName}>{label}</h3>
-                  <p className="text-pretty">
-                    <WriteUpLine
-                      text={writeUp[line]}
-                      changed={changedLine === line}
-                      highlight={!reducedMotion}
-                      onShown={setAnswered}
-                    />
-                  </p>
-                </section>
-              ))}
-              {writeUp.done.length === 0 ? null : (
-                <section>
-                  <h3 className={labelClassName}>{gt`Done when`}</h3>
-                  <ul>
-                    {writeUp.done.map((check, index) => (
-                      // oxlint-disable-next-line react/no-array-index-key -- two lines can read the same
-                      <li key={index} className="flex gap-2.5 py-0.5">
-                        <span className="mt-0.5 flex size-3.75 shrink-0 items-center justify-center rounded-sm border border-muted-foreground/50">
-                          {ticked ? (
-                            <>
-                              <CheckIcon aria-hidden className="size-3 text-success" />
-                              <span className="sr-only">{gt({
-                                context: "checklist item",
-                              })`Done`}</span>
-                            </>
-                          ) : null}
-                        </span>
-                        <span>{check}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </div>
-          ) : null}
-
-          {ask !== null && !note.filling && note.status !== "closed" && !readOnly ? (
-            <NoteAnswers
-              ask={ask}
-              disabledAnswer={
-                busyButton?.startsWith("answer:") ? busyButton.slice("answer:".length) : null
-              }
-              onAnswer={(label) => {
-                const picked = ask.answers.find((answer) => answer.label === label);
-                if (!picked) return;
-                press(`answer:${label}`);
-                setAnswered({
-                  key: note.key,
-                  question: ask.question,
-                  line: ask.line,
-                  text: picked.text,
-                });
-                actions.answer({ question: ask.question, answer: label });
-              }}
-            />
-          ) : null}
-
-          <section>
-            <h3 className={labelClassName}>{gt`History`}</h3>
-            <ul>
-              {note.history.map((entry) => (
-                <li
-                  key={`${entry.at}:${entry.event}`}
-                  className="grid grid-cols-[minmax(--spacing(24),max-content)_1fr] gap-x-3"
-                >
-                  <span>{events[entry.event]}</span>
-                  <time dateTime={entry.at} className="text-muted-foreground tabular-nums">
-                    {formatDate(entry.at)}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
+          ) : (
+            <NoteKindBadge kind={writeUp.kind} />
+          )
+        ) : null}
+        {note.status === "picked-up" && workThread ? (
+          <Button variant="secondary" size="sm-multiline" onClick={() => actions.openThread()}>
+            <MessageSquareIcon />
+            {workThread.title}
+          </Button>
+        ) : null}
+        {note.status === "closed" && built !== null ? (
+          <Badge variant="secondary" size="control">
+            {/^#\d+$/.test(built.label) ? <PullRequestGlyph.pullRequest aria-hidden /> : null}
+            {built.label}
+          </Badge>
+        ) : null}
+        {note.status === "open" && !note.filling && !readOnly ? (
+          <NoteReminderMenu
+            key={note.key}
+            comesBack={note.comesBack}
+            someday={note.someday}
+            afterChoices={props.afterChoices.filter((choice) => choice.key !== note.key)}
+            busy={busyButton === "comesBack"}
+            onChange={(value) => {
+              press("comesBack");
+              actions.setComesBack(value);
+            }}
+          />
+        ) : null}
       </div>
 
-      {props.footer === undefined && buttons.length === 0 && props.error === null ? null : (
+      <section className="mt-6">
+        <h3 className={cn(labelClassName, "mb-2")}>
+          {note.source?.by === "agent" ? gt`An agent said` : gt`You said`}
+        </h3>
+        {note.said === "" ? null : (
+          <blockquote className="rounded-2xl bg-message px-3.5 py-3 text-message-foreground text-sm leading-relaxed whitespace-pre-wrap">
+            {note.said}
+          </blockquote>
+        )}
+        <NoteImages note={note} environmentId={environmentId} />
+        <div className="mt-2 flex flex-wrap items-center gap-2.5 text-muted-foreground text-xs">
+          {note.source === null ? null : (
+            <SourceButton source={note.source} said={note.said} actions={actions} />
+          )}
+          <span>{formatDate(note.source?.at ?? note.created)}</span>
+        </div>
+        {note.also.map((repeat) => (
+          <Repeat key={repeat.key} repeat={repeat} actions={actions} />
+        ))}
+      </section>
+
+      <div className="mt-6 flex flex-col gap-4.5 border-border border-t pt-5.5 text-sm">
+        {note.filling ? (
+          <div data-note-agent role="status" aria-label={gt`Filling in`} className="space-y-2.5">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-2/3" />
+          </div>
+        ) : single && note.outdated ? (
+          <p role="status">{gt`The agent hasn’t updated this note yet.`}</p>
+        ) : hasWriteUp ? (
+          <div data-note-agent className="flex flex-col gap-4.5">
+            {lines.map(({ line, label }) => (
+              <section key={line}>
+                <h3 className={labelClassName}>{label}</h3>
+                <p className="text-pretty">
+                  <WriteUpLine
+                    text={writeUp[line]}
+                    changed={changedLine === line}
+                    highlight={!reducedMotion}
+                    onShown={setAnswered}
+                  />
+                </p>
+              </section>
+            ))}
+            {writeUp.done.length === 0 ? null : (
+              <section>
+                <h3 className={labelClassName}>{gt`Done when`}</h3>
+                <ul>
+                  {writeUp.done.map((check, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- two lines can read the same
+                    <li key={index} className="flex gap-2.5 py-0.5">
+                      <span className="mt-0.5 flex size-3.75 shrink-0 items-center justify-center rounded-sm border border-muted-foreground/50">
+                        {ticked ? (
+                          <>
+                            <CheckIcon aria-hidden className="size-3 text-success" />
+                            <span className="sr-only">{gt({
+                              context: "checklist item",
+                            })`Done`}</span>
+                          </>
+                        ) : null}
+                      </span>
+                      <span>{check}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        ) : null}
+
+        {ask !== null &&
+        !note.filling &&
+        !note.outdated &&
+        note.status !== "closed" &&
+        !readOnly ? (
+          <NoteAnswers
+            ask={ask}
+            disabledAnswer={
+              busyButton?.startsWith("answer:") ? busyButton.slice("answer:".length) : null
+            }
+            onAnswer={(label) => {
+              const picked = ask.answers.find((answer) => answer.label === label);
+              if (!picked) return;
+              press(`answer:${label}`);
+              setAnswered({
+                key: note.key,
+                question: ask.question,
+                line: ask.line,
+                text: picked.text,
+              });
+              actions.answer({ question: ask.question, answer: label });
+            }}
+          />
+        ) : null}
+
+        <NoteHistory note={note} />
+      </div>
+    </div>
+  );
+  return (
+    <article className="flex h-full min-h-0 flex-col text-foreground">
+      {fade ? (
+        <ScrollArea observeContent scrollFade>
+          {body}
+        </ScrollArea>
+      ) : (
+        body
+      )}
+      {single && buttons.length === 0 && props.error === null ? null : (
         <footer className="shrink-0 border-border border-t pb-safe">
           <div className="flex flex-col gap-2 px-4.5 pt-3 pb-5 sm:px-6">
             {props.error === null ? null : (
@@ -447,5 +465,37 @@ function WriteUpLine(props: {
     >
       {props.text}
     </span>
+  );
+}
+
+export function NoteHistory({ note }: { note: Note }) {
+  const gt = useGT();
+  const formatDate = useNoteDate();
+  const events: Record<NoteHistoryEntry["event"], string> = {
+    opened: gt({ context: "note history" })`Opened`,
+    "picked-up": gt({ context: "note status" })`Picked up`,
+    closed: gt({ context: "note status" })`Closed`,
+    reopened: gt({ context: "note history" })`Opened again`,
+    "broke-again": gt`Started by itself`,
+    stopped: gt({ context: "note history" })`Stopped`,
+  };
+
+  return (
+    <section>
+      <h3 className={labelClassName}>{gt`History`}</h3>
+      <ul>
+        {note.history.map((entry) => (
+          <li
+            key={`${entry.at}:${entry.event}`}
+            className="grid grid-cols-[minmax(--spacing(24),max-content)_1fr] gap-x-3"
+          >
+            <span>{events[entry.event]}</span>
+            <time dateTime={entry.at} className="text-muted-foreground tabular-nums">
+              {formatDate(entry.at)}
+            </time>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

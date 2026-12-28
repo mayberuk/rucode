@@ -30,8 +30,10 @@ a question under **Not sure**. Choose an answer on the note.
   and the thread has no other pull request open, or when you settle the thread. Automatic
   settlement doesn't close it. You can also choose **Close it** yourself, or **Reopen** later.
 
-Choose a note in the list to read it. The page doesn't let you change a note's words. Edit its
-file instead.
+Your notes appear first, followed by notes from agents. Open a note and choose **Edit** to
+change the title or words. Choose **Save** or press `Cmd+Enter` or `Ctrl+Enter`. When you change
+the words, the agent writes the rest again. Choose **Problem** or **Idea** on the note to change
+its label. Reopen a closed note before editing it.
 
 If you report a fault that was already fixed, RuCode first runs a short check. If it looks like
 the same fault and the check doesn't find it gone, work starts by itself and the note says
@@ -43,6 +45,17 @@ fixed it, not by who merged.
 
 Choose **Review five at a time** to go through open notes one by one: **Start it**, **Later** or
 **Close it**.
+
+## Work with several notes
+
+Choose **Select** or hold a note on a touch screen. Tap notes to select them, or Shift-click
+to select a range. **Cancel** or `Esc` returns to the list and keeps your unfinished add line.
+
+- Close or reopen the selection, or move it between **Open** and **Someday**. **Undo** reverses
+  the changes together. Notes a thread is working on stay open when you move others to Someday.
+- **Start a chat** opens a draft with the notes attached. You decide what to write and when to
+  send it. The draft opens in the project the notes share, or your default project. Each machine
+  needs a project for its notes to be attached.
 
 ## Someday and reminders
 

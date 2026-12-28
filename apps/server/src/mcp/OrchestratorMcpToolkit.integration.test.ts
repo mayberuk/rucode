@@ -885,6 +885,10 @@ interface AccountCase {
   readonly askedUsed?: number;
   readonly spareUsed?: number;
   readonly withoutPlanner?: boolean;
+  /** The target repeats its instance as `account`. */
+  readonly byAccount?: boolean;
+  /** The target also names the pool. */
+  readonly byPool?: boolean;
   readonly used: ProviderInstanceId;
   readonly notice: string | undefined;
 }
@@ -1128,7 +1132,12 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
         dispatchMode: { type: "start_immediately" },
       });
       live = entry;
-      const target = { providerInstanceId: askedInstanceId, model: claudeModel };
+      const target = {
+        providerInstanceId: askedInstanceId,
+        model: claudeModel,
+        ...(entry.byAccount && { account: askedInstanceId }),
+        ...(entry.byPool && { pool: claudePool }),
+      };
       const call = yield* server
         .callTool({
           name: tool,
@@ -1169,7 +1178,7 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
   );
 
 const askedAndMoved = (reason: string) =>
-  `Asked for ${askedInstanceId} but using ${spareInstanceId}: ${askedInstanceId} ${reason}.`;
+  `Asked for ${askedInstanceId}, but the account pool picked ${spareInstanceId}: ${askedInstanceId} ${reason}.`;
 
 const accountCases: ReadonlyArray<AccountCase> = [
   { name: "a usable account", used: askedInstanceId, notice: undefined },
@@ -1209,6 +1218,20 @@ const accountCases: ReadonlyArray<AccountCase> = [
     spareUsed: 100,
     used: askedInstanceId,
     notice: `Asked for ${askedInstanceId}; the run is on ${askedInstanceId} but waiting to start: ${askedInstanceId} is at its usage limit.`,
+  },
+  {
+    name: "an account at its limit, also named as `account`",
+    askedUsed: 100,
+    byAccount: true,
+    used: spareInstanceId,
+    notice: askedAndMoved("is at its usage limit"),
+  },
+  {
+    name: "an account at its limit, with the pool named too",
+    askedUsed: 100,
+    byPool: true,
+    used: spareInstanceId,
+    notice: askedAndMoved("is at its usage limit"),
   },
   { name: "no account pools", withoutPlanner: true, used: askedInstanceId, notice: undefined },
 ];

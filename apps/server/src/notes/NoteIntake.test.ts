@@ -826,6 +826,249 @@ describe("NoteIntake", () => {
     }).pipe(Effect.provide(layerServer)),
   );
 
+  it.effect.each<{ name: string; late: (olderKey: string) => ReturnType<Answer> }>([
+    {
+      name: "answers",
+      late: (olderKey) => Effect.succeed({ ...problem, title: "Old words", repeatOf: olderKey }),
+    },
+    {
+      name: "fails",
+      late: () =>
+        Effect.fail(
+          new TextGenerationError({ operation: "generateNoteWriteUp", detail: "Too slow." }),
+        ),
+    },
+  ])("writes up the new words when the write-up of the old ones $name after an edit", ({ late }) =>
+    Effect.gen(function* () {
+      const { model, calls, notes, startServer, filled, stored } = yield* setup;
+      const older = yield* stored("The sidebar flickers", "2039-12-01T00:00:00.000Z", {
+        writeUp: problemLines,
+      });
+      const asked = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const now = "The sidebar flickers\n\nonly on the phone  ";
+      model.answer = ({ said }) =>
+        said === now
+          ? Effect.succeed({ ...problem, title: "New words", kind: "idea", repeatOf: older.key })
+          : Deferred.succeed(asked, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(late(older.key)),
+            );
+      const intake = yield* startServer;
+      const added = yield* intake.add({ said: "sidebar flickers", flag: false, by: "user" });
+      yield* Deferred.await(asked);
+      assert.deepInclude(yield* intake.edit({ key: added.key, said: now }), {
+        said: now,
+        filling: true,
+        writeUp: null,
+      });
+      yield* Deferred.succeed(release, undefined);
+
+      const done = yield* filled(added.key);
+      assert.deepStrictEqual(done, {
+        ...added,
+        title: "New words",
+        said: now,
+        body: now,
+        filling: false,
+        writeUp: { ...problemLines, kind: "idea" },
+        chosen: ["said"],
+      });
+      assert.deepStrictEqual(
+        calls.map(({ said, candidates }) => [said, candidates.map(({ id }) => id)]),
+        [
+          ["sidebar flickers", [older.key]],
+          [now, []],
+        ],
+      );
+      assert.deepStrictEqual(yield* notes.get(older.key), older);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect.each([
+    { name: "to other words", edits: ["The dock overlaps"] },
+    { name: "and back again", edits: ["The dock overlaps", "The sidebar flickers again"] },
+  ])("keeps a note apart when it is edited $name while it joins another", ({ edits }) =>
+    Effect.gen(function* () {
+      const { model, notes, hooks, startServer, filled, stored } = yield* setup;
+      const older = yield* stored("The sidebar flickers", "2039-12-01T00:00:00.000Z", {
+        writeUp: problemLines,
+      });
+      const intake = yield* startServer;
+      const copies: Array<ReadonlyArray<string>> = [];
+      hooks.beforeJoin = (key) =>
+        Effect.gen(function* () {
+          copies.push((yield* notes.get(older.key)).also.map(({ text }) => text));
+          yield* Effect.forEach(edits, (said) => intake.edit({ key, said }));
+        });
+      model.answer = () => Effect.succeed({ ...problem, repeatOf: older.key });
+      const said = "The sidebar flickers again";
+      const { key } = yield* intake.add({ said, flag: false, by: "user" });
+
+      assert.deepInclude(yield* filled(key), {
+        said: edits.at(-1)!,
+        joined: null,
+        repeatOf: null,
+        writeUp: problemLines,
+      });
+      assert.deepStrictEqual(copies, [[said]]);
+      assert.deepStrictEqual((yield* notes.get(older.key)).also, []);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect("keeps an edited note apart after a restart that stopped its join", () =>
+    Effect.gen(function* () {
+      const { model, calls, notes, startServer, filled, stored } = yield* setup;
+      const older = yield* stored("The sidebar flickers", "2039-12-01T00:00:00.000Z", {
+        writeUp: problemLines,
+      });
+      const asked = yield* Deferred.make<void>();
+      model.answer = () => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never));
+      const first = yield* startServer;
+      const said = "The sidebar flickers again";
+      const { key, created } = yield* first.add({ said, flag: false, by: "user" });
+      yield* Deferred.await(asked);
+      yield* notes.update(older.key, () => ({
+        also: [{ key, text: said, source: null, at: created }],
+      }));
+      yield* first.edit({ key, said: "The sidebar flickers less" });
+      yield* first.stop;
+
+      model.answer = () => Effect.succeed({ ...problem, repeatOf: older.key });
+      yield* startServer;
+
+      assert.deepInclude(yield* filled(key), {
+        said: "The sidebar flickers less",
+        joined: null,
+        writeUp: problemLines,
+      });
+      assert.deepStrictEqual((yield* notes.get(older.key)).also, []);
+      assert.deepStrictEqual(calls.at(-1)!.candidates, []);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect("changes a title or kind alone, and keeps both through a later write-up", () =>
+    Effect.gen(function* () {
+      const { model, calls, notes, time, startServer, filled, stored } = yield* setup;
+      const before = yield* stored("The sidebar flickers", "2039-12-01T00:00:00.000Z", {
+        writeUp: problemLines,
+        repeatOf: { key: "fixed", state: "checking" },
+      });
+      const { key } = before;
+      const intake = yield* startServer;
+      const same = { key, title: before.title, said: before.said, kind: problemLines.kind };
+      assert.deepStrictEqual(yield* intake.edit(same), before);
+
+      const renamed = { title: "My title", chosen: ["title"], updated: time.at } as const;
+      assert.deepStrictEqual(yield* intake.edit({ key, title: "My title" }), {
+        ...before,
+        ...renamed,
+      });
+      const chosen = {
+        ...renamed,
+        chosen: ["title", "kind"],
+        writeUp: { ...problemLines, kind: "idea" },
+      } as const;
+      assert.deepStrictEqual(yield* intake.edit({ key, kind: "idea" }), { ...before, ...chosen });
+      assert.isFalse(yield* intake.requestFill(key));
+      assert.deepStrictEqual(calls, []);
+
+      model.answer = () => Effect.succeed({ ...problem, gist: "New gist." });
+      yield* intake.edit({ key, said: "It flickers less" });
+      assert.deepStrictEqual(yield* filled(key), {
+        ...before,
+        ...chosen,
+        chosen: ["title", "kind", "said"],
+        said: "It flickers less",
+        body: "It flickers less",
+        writeUp: { ...problemLines, kind: "idea", gist: "New gist." },
+        repeatOf: null,
+      });
+      assert.deepStrictEqual((yield* notes.get(key)).history, before.history);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect.each(["open", "picked-up"] as const)(
+    "keeps the new words of a note that is %s when their write-up fails, and tries again an hour later",
+    (status) =>
+      Effect.gen(function* () {
+        const { model, calls, startServer, filled, stored } = yield* setup;
+        const { key } = yield* stored("Old words", "2039-12-01T00:00:00.000Z", {
+          status,
+          writeUp: problemLines,
+        });
+        const intake = yield* startServer;
+        model.answer = () =>
+          Effect.fail(
+            new TextGenerationError({ operation: "generateNoteWriteUp", detail: "No model." }),
+          );
+        // The second edit comes within the hour, which limits only what nobody asked for.
+        for (const said of ["First edit", "Second edit"]) {
+          yield* intake.edit({ key, said });
+          assert.deepInclude(yield* filled(key), {
+            said,
+            filling: false,
+            outdated: true,
+            writeUp: problemLines,
+          });
+        }
+
+        model.answer = () => Effect.succeed({ ...problem, gist: "New gist." });
+        yield* TestClock.adjust("3599 seconds");
+        assert.isFalse(yield* intake.requestFill(key));
+        yield* TestClock.adjust("1 second");
+        assert.isTrue(yield* intake.requestFill(key));
+        const done = yield* filled(key);
+        assert.deepInclude(done, {
+          said: "Second edit",
+          writeUp: { ...problemLines, gist: "New gist." },
+        });
+        assert.isUndefined(done.outdated);
+        assert.deepStrictEqual(
+          calls.map(({ said }) => said),
+          ["First edit", "Second edit", "Second edit"],
+        );
+      }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect("refuses an edit it cannot make, and leaves the file as it was", () =>
+    Effect.gen(function* () {
+      const { notes, startServer, stored, file } = yield* setup;
+      const at = "2039-12-01T00:00:00.000Z";
+      const open = yield* stored("Open", at, { writeUp: problemLines });
+      const closed = yield* stored("Closed", at, { status: "closed", writeUp: problemLines });
+      const joined = yield* stored("Joined", at, { writeUp: problemLines });
+      yield* notes.join(joined.key, open.key);
+      const bare = yield* stored("Bare", at, { status: "picked-up" });
+      const intake = yield* startServer;
+      const keys = [open, closed, joined, bare].map(({ key }) => key);
+      const before = yield* Effect.forEach(keys, file);
+
+      const refused = yield* Effect.forEach(
+        [
+          { key: closed.key, title: "New" },
+          { key: joined.key, said: "New" },
+          { key: open.key, title: "New", said: " \n" },
+          { key: open.key, said: "x".repeat(65_537) },
+          { key: bare.key, title: "New", kind: "idea" as const },
+        ],
+        (input) => intake.edit(input).pipe(Effect.flip),
+      );
+
+      assert.deepStrictEqual(
+        refused.map(({ reason, detail }) => [reason, detail]),
+        [
+          ["invalid", "Reopen the note to change it."],
+          ["invalid", "This note joined another."],
+          ["invalid", "The note is empty."],
+          ["invalid", "The note is too long."],
+          ["invalid", "The note has no label yet."],
+        ],
+      );
+      assert.deepStrictEqual(yield* Effect.forEach(keys, file), before);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
   it.effect("finishes a flag after a restart that stopped its write-up", () =>
     Effect.gen(function* () {
       const { model, calls, notes, startServer, filled } = yield* setup;
@@ -1116,6 +1359,11 @@ describe("NoteIntake", () => {
       });
       assert.strictEqual(named.repository, "acme/other");
       yield* filled(named.key);
+      assert.deepInclude(yield* intake.edit({ key: note.key, said: "  " }), {
+        said: "  ",
+        filling: false,
+        writeUp: null,
+      });
       // A note with nothing to go on would only make the model invent something.
       assert.deepStrictEqual(
         calls.map(({ said }) => said),

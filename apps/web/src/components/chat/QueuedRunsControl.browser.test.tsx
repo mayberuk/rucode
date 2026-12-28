@@ -289,6 +289,54 @@ it("keeps the send shortcut without sending while editing the first queued messa
   await expect.element(moveDown).not.toBeInTheDocument();
 });
 
+const MAY_HAVE_ARRIVED = "RuCode restarted. The agent may not have got this.";
+const WAITS = "RuCode restarted. This message waits until you send it.";
+const WAIT = "RuCode restarted. These messages wait until you send them.";
+const maybeSent = { queueHeld: true, queueHeldByRestart: "maybe-sent" };
+const unsent = { queueHeld: true, queueHeldByRestart: "unsent" };
+const stopped = { queueHeld: true };
+
+it.each([
+  ["may have reached the agent", [maybeSent, unsent], {}, [MAY_HAVE_ARRIVED]],
+  ["never left", [unsent, unsent], {}, [WAIT]],
+  ["never left, the first being edited", [unsent, unsent], { editing: 0 }, [WAIT]],
+  ["is being edited", [maybeSent, stopped], { editing: 0 }, [WAITS]],
+  ["is below the collapsed list", [stopped, stopped, stopped, maybeSent], {}, [WAITS]],
+  ["is held by Stop", [stopped, stopped], {}, []],
+] as const)("says once why a message waits that %s", async (_name, holds, options, lines) => {
+  setup();
+  await page.viewport(390, 844);
+  const runId = (index: number) => RunId.make(`run:${index}`);
+  state.workflow = {
+    activeRun: null,
+    canSendNow: true,
+    queuedRuns: holds.map((hold, index) => ({
+      run: { id: runId(index), userMessageId: `message:${index}`, ...hold },
+      text: "Do the phone page too",
+      attachments: [],
+      stopBlocksPromotion: false,
+    })),
+  };
+  await using _screen = await renderQueue(
+    "editing" in options ? { editingRunId: runId(options.editing) } : {},
+  );
+
+  await expect
+    .element(page.getByRole("button", { name: "Remove queued message" }).first())
+    .toBeVisible();
+  const shown = page.getByText(/^RuCode restarted\./).elements();
+  expect(shown.map((line) => line.textContent)).toEqual(lines);
+  for (const line of shown) {
+    const box = line.getBoundingClientRect();
+    // A squeezed sentence wraps to several lines.
+    expect(box.height).toBeLessThan(24);
+    for (const button of line.closest("li")?.querySelectorAll("button") ?? []) {
+      expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(box.bottom);
+      expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    }
+  }
+});
+
 it("shows a queued code fragment with its first line's indentation", async () => {
   setup();
   const fragment = "  retries: 3\n  timeout: 30";

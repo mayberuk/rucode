@@ -325,7 +325,9 @@ it.live("moves up when the nearest ancestor disappears during registration", () 
     const root = yield* fs.makeTempDirectoryScoped();
     const parent = path.join(root, "moving");
     const dir = path.join(parent, "review");
+    const staged = path.join(root, "staged");
     yield* fs.makeDirectory(parent);
+    yield* fs.makeDirectory(path.join(staged, "review"), { recursive: true });
     const { fileSystem, opened } = yield* recordWatches();
     let removeParent = true;
     const { watcher, seen } = yield* collectChanges({ debounce: "1 millis" }).pipe(
@@ -342,7 +344,8 @@ it.live("moves up when the nearest ancestor disappears during registration", () 
 
     yield* watcher.watchWhenPresent(dir);
     expect(yield* Queue.take(opened)).toBe(root);
-    yield* fs.makeDirectory(dir, { recursive: true });
+    // One rename, because a recursive create lets the watcher wake between the two folders.
+    yield* fs.rename(staged, parent);
     yield* Queue.take(seen);
     expect(yield* Queue.take(opened)).toBe(dir);
   }).pipe(Effect.provide(NodeServices.layer)),

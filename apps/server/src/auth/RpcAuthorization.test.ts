@@ -451,7 +451,9 @@ it.effect("allows note reads but requires a source-control grant to change a not
       WS_METHODS.notesSetStatus,
       WS_METHODS.notesLater,
       WS_METHODS.notesSetComesBack,
+      WS_METHODS.notesUndo,
       WS_METHODS.notesAnswer,
+      WS_METHODS.notesEdit,
     ] as const;
     const tested = [...reads, ...writes] as const;
     // Nothing else starts work from a note, so a new call must be listed here with its scope.
@@ -481,7 +483,9 @@ it.effect("allows note reads but requires a source-control grant to change a not
       [WS_METHODS.notesSetStatus]: reached(WS_METHODS.notesSetStatus),
       [WS_METHODS.notesLater]: reached(WS_METHODS.notesLater),
       [WS_METHODS.notesSetComesBack]: reached(WS_METHODS.notesSetComesBack),
+      [WS_METHODS.notesUndo]: reached(WS_METHODS.notesUndo),
       [WS_METHODS.notesAnswer]: reached(WS_METHODS.notesAnswer),
+      [WS_METHODS.notesEdit]: reached(WS_METHODS.notesEdit),
     });
     const clientWith = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
       RpcTest.makeClient(group).pipe(
@@ -506,7 +510,9 @@ it.effect("allows note reads but requires a source-control grant to change a not
       client[WS_METHODS.notesSetStatus]({ key, status: "closed" }),
       client[WS_METHODS.notesLater]({ key, today }),
       client[WS_METHODS.notesSetComesBack]({ key, comesBack: null, someday: true }),
+      client[WS_METHODS.notesUndo]({ key, undo: "change" }),
       client[WS_METHODS.notesAnswer]({ key, question: "Which?", answer: "This one" }),
+      client[WS_METHODS.notesEdit]({ key, title: "Tidy" }),
     ];
     const errorsOf = (calls: ReadonlyArray<Call>) => Effect.forEach(calls, Effect.flip);
 

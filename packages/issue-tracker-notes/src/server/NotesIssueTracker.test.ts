@@ -1557,6 +1557,54 @@ describe("NotesIssueTracker", () => {
       }),
     );
 
+    it.effect.each([
+      { name: "a one-line note", old: "Fix the login", retitle: true },
+      { name: "a longer note", old: "Fix the login\n\nIt spins", retitle: false },
+      { name: "an older note whose title was not stored apart", old: null, retitle: false },
+    ])("replaces all the words of $name in one write", ({ old, retitle }) =>
+      Effect.gen(function* () {
+        const written: string[] = [];
+        const { root, notes, clock, tracker } = setup({
+          fileSystem: (node) => ({
+            ...node,
+            writeFileString: (path, data, options) => {
+              written.push(data);
+              return node.writeFileString(path, data, options);
+            },
+          }),
+        });
+        const { notes: store } = yield* tracker;
+        const upload = NodePath.join(root, "upload");
+        NodeFS.writeFileSync(upload, "png");
+        const attachments = [{ name: "shot.png", mimeType: "image/png", path: upload }];
+        let key = "old";
+        if (old === null) {
+          const front = standard("Tidy", "ticket:", "  said: >-", "    messy", "    words");
+          writeNote(notes, "old.md", ["---", ...front, "---", "b\n"].join("\n"));
+        } else {
+          const draft = { ...DRAFT, said: old, source: SOURCE, trusted: true, attachments };
+          key = (yield* store.add(draft)).key;
+        }
+        const also = [{ key: "repeat", text: "again", source: null, at: T0 }];
+        yield* store.update(key, () => ({ also, ...(retitle ? { title: "Tidy" } : {}) }));
+
+        for (const said of ["One line", "  Two lines:\n---\n\ttabbed  \n\n", "One line again"]) {
+          const before = yield* store.get(key);
+          clock.current = new Date(T1);
+          written.length = 0;
+          const patch = { filling: true, outdated: true, chosen: ["said" as const] };
+          const after = yield* store.edit(key, () => ({ said, patch }));
+
+          expect(after).toEqual({ ...before, ...patch, said, body: said, updated: T1 });
+          expect(written).toHaveLength(1);
+          const { notes: restarted } = yield* tracker;
+          expect(yield* restarted.get(key)).toEqual(after);
+          yield* store.update(key, () => ({ title: `Title for ${said.trim().slice(0, 9)}` }));
+          expect((yield* store.get(key)).said).toBe(said);
+        }
+      }),
+    );
+
     it.effect("keeps the original title of an older note above its edited body", () =>
       Effect.gen(function* () {
         const { notes, tracker } = setup();

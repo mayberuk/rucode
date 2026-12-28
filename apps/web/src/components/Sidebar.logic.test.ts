@@ -165,6 +165,24 @@ describe("resolveThreadStatusPill", () => {
     },
   );
 
+  it("says a message is held once nothing is at work, also over a failed turn", () => {
+    const held = { ...baseThread, messageHeld: true as const };
+    expect(resolveThreadStatusPill({ thread: held })?.label).toBe("Working");
+    expect(resolveThreadStatusPill({ thread: { ...held, runtime: null } })?.label).toBe(
+      "Message held",
+    );
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...held,
+          latestRun: { ...makeLatestRun(), status: "failed" },
+          lastVisitedAt: "2020-01-01T00:00:00.000Z",
+          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
+        },
+      })?.label,
+    ).toBe("Message held");
+  });
+
   it("keeps cached requests and terminal outcomes when the connection is lost", () => {
     const thread = { ...baseThread, connectionPhase: "reconnecting" as const };
     expect(
@@ -1133,6 +1151,7 @@ describe("sidebarStatusCountsAsWaiting", () => {
     ["request", true],
     ["decision", true],
     ["failed", true],
+    ["held", true],
     ["limited", false],
     ["ready", false],
     ["working", false],
@@ -1332,6 +1351,7 @@ describe("resolveSidebarFolderDot", () => {
     expect(resolveSidebarFolderDot([idle, working])).toBe("working");
     expect(resolveSidebarFolderDot([working, unread])).toBe("unread");
     expect(resolveSidebarFolderDot([unread, limited])).toBe("attention");
+    expect(resolveSidebarFolderDot([unread, { ...idle, messageHeld: true }])).toBe("attention");
     expect(resolveSidebarFolderDot([working, { ...idle, hasDispatchDecision: true }])).toBe(
       "attention",
     );

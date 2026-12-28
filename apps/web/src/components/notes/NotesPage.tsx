@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
@@ -40,8 +41,17 @@ import { useProjects } from "~/state/entities";
 import { noteEnvironment } from "~/state/notes";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { NoteEditForm, useNoteEditor, type NoteEditor } from "./NoteEditForm";
 import { FiveAtATime } from "./FiveAtATime";
-import { NotesDisconnected, NotesList } from "./NotesList";
+import {
+  keepListed,
+  NO_NOTES_SELECTED,
+  selectRangeTo,
+  toggleNote,
+  type NoteSelection,
+} from "./noteSelection.logic";
+import { NoteSelectionBar, SelectedCount } from "./NoteSelectionBar";
+import { idOf, NotesDisconnected, NotesList } from "./NotesList";
 import { notesSearchFromUrl, openNoteOf, type NotesSearch } from "./notesSearch.logic";
 import { NoteTicket } from "./NoteTicket";
 import { toNoteDay } from "./noteTicket.logic";
@@ -86,6 +96,13 @@ function useOpenThread() {
     });
 }
 
+interface Picking {
+  tab: NoteTab;
+  linkId: string | null;
+  selection: NoteSelection;
+  pending: symbol | null;
+}
+
 export function NotesPage() {
   const navigate = useNavigate();
   const router = useRouter();
@@ -98,6 +115,8 @@ export function NotesPage() {
   const { environments } = view;
 
   const link = search.five ? null : openNoteOf(search);
+  const linkId = link ? noteId(link) : null;
+  const editor = useNoteEditor(linkId);
   const held = useHeldNote(link);
   const unknownEnvironment =
     link !== null &&
@@ -110,20 +129,24 @@ export function NotesPage() {
   const open: NoteRef | null =
     link === null || missing
       ? null
-      : { environmentId: link.environmentId, key: held.note?.key ?? link.key };
+      : {
+          environmentId: link.environmentId,
+          key: editor.draft?.original.key ?? held.note?.key ?? link.key,
+        };
   const openId = open === null ? null : noteId(open);
 
   const main = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const leaving = useRef(false);
   const shown = useRef({ openId, five: search.five });
+  const selectedTab = () =>
+    page.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
   const returnFocus = (now: typeof shown.current) => {
     const before = shown.current;
     shown.current = now;
     leaving.current = false;
     if (now.openId !== null || now.five) return;
     const inPage = (selector: string) => page.current?.querySelector<HTMLElement>(selector);
-    const selectedTab = () => inPage('[role="tab"][aria-selected="true"]');
     if (before.five) (inPage("[data-five-button]:enabled") ?? selectedTab())?.focus();
     else if (before.openId !== null) {
       const row = inPage(`[data-note-row="${CSS.escape(before.openId)}"]`);
@@ -168,12 +191,73 @@ export function NotesPage() {
       replace: true,
     });
 
+  const [picking, setPicking] = useState<Picking | null>(null);
+  const ordered = view.rows.map(idOf);
+  const selection =
+    picking && picking.tab === tab && picking.linkId === linkId && !search.five
+      ? keepListed(picking.selection, ordered)
+      : null;
+  if (picking && selection !== picking.selection) {
+    setPicking(selection ? { ...picking, selection } : null);
+  }
+  const cancelPicking = () => setPicking(null);
+  useEscape(selection ? cancelPicking : null);
+  const select = async (id?: string, range = false) => {
+    if (picking?.pending || (editor.draft && !(await editor.cancel()))) return;
+    const before = selection ?? NO_NOTES_SELECTED;
+    setPicking({
+      tab,
+      linkId,
+      pending: null,
+      selection:
+        id === undefined
+          ? before
+          : range
+            ? selectRangeTo(before, id, ordered)
+            : toggleNote(before, id),
+    });
+  };
+  const bar =
+    selection && picking ? (
+      <NoteSelectionBar
+        tab={tab}
+        connected={environments.all
+          .filter(({ connection }) => connection.phase === "connected")
+          .map(({ environmentId }) => environmentId)}
+        notes={view.rows.filter((note) => selection.ids.has(idOf(note)))}
+        pending={picking.pending !== null}
+        onChange={async (result) => {
+          const trigger = document.activeElement;
+          const pending = Symbol();
+          setPicking({ ...picking, pending });
+          const failed = await result;
+          if (
+            failed.length === 0 &&
+            (document.activeElement === document.body || document.activeElement === trigger)
+          )
+            selectedTab()?.focus();
+          setPicking((current) =>
+            current?.pending !== pending
+              ? current
+              : failed.length === 0
+                ? null
+                : { ...current, pending: null, selection: { ids: new Set(failed), anchor: null } },
+          );
+        }}
+      />
+    ) : null;
+
   const ticket =
-    open === null ? null : (
+    open === null || selection ? null : (
       <TicketPane
+        key={linkId}
         target={open}
         held={held}
-        today={today}
+        editor={editor}
+        supportsEditing={
+          environments.all.find((env) => env.environmentId === open.environmentId)?.serverConfig
+            ?.environment.capabilities.noteEditing === true
+        }
         beside={beside}
         afterChoices={view.pickedUpIn(open.environmentId)}
         onRefresh={() => {
@@ -205,12 +289,18 @@ export function NotesPage() {
               reserveNativeControls={isElectron && (ticket === null || !beside)}
               canOpenFive={environments.connection === "connected"}
               onFive={() => showFive(true)}
+              count={selection?.ids.size ?? null}
+              onCancel={cancelPicking}
+              onSelect={view.rows.length > 0 ? () => select() : null}
             />
             <NotesList
               view={view}
               tab={tab}
               today={today}
-              selectedId={openId}
+              selectedId={selection ? null : openId}
+              selection={selection?.ids ?? null}
+              onSelect={select}
+              bar={bar}
               missing={missing}
               onTab={showTab}
               onOpen={openNote}
@@ -227,6 +317,9 @@ function ListHeader(props: {
   reserveNativeControls: boolean;
   canOpenFive: boolean;
   onFive: () => void;
+  onSelect: (() => void) | null;
+  onCancel: () => void;
+  count: number | null;
 }) {
   const gt = useGT();
   return (
@@ -236,19 +329,37 @@ function ListHeader(props: {
       className="bg-background"
     >
       <div className="mx-auto flex w-full max-w-184 items-center justify-between gap-3 sm:ps-3">
-        <h1 className="truncate font-medium text-sm">
-          {gt({ context: "page title, list of notes" })`Notes`}
+        <h1 className="shrink-0 font-medium text-sm">
+          <span className={props.count !== null ? "hidden sm:inline" : undefined}>{gt({
+            context: "page title, list of notes",
+          })`Notes`}</span>
+          {props.count !== null && (
+            <span className="sm:hidden">
+              <SelectedCount count={props.count} />
+            </span>
+          )}
         </h1>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="[-webkit-app-region:no-drag]"
-          data-five-button
-          disabled={!props.canOpenFive}
-          onClick={props.onFive}
-        >
-          {gt`Review five at a time`}
-        </Button>
+        <div className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]">
+          {props.count !== null ? (
+            <Button size="sm" variant="secondary" onClick={props.onCancel}>{gt`Cancel`}</Button>
+          ) : (
+            props.onSelect && (
+              <Button size="sm" variant="secondary" onClick={props.onSelect}>{gt`Select`}</Button>
+            )
+          )}
+          {props.count === null && (
+            <Button
+              size="sm-multiline"
+              className="min-w-0 shrink"
+              variant="secondary"
+              data-five-button
+              disabled={!props.canOpenFive}
+              onClick={props.onFive}
+            >
+              {gt`Review five at a time`}
+            </Button>
+          )}
+        </div>
       </div>
     </WorkspacePageHeader>
   );
@@ -288,7 +399,9 @@ function FiveScreen(props: {
       onLater={({ environmentId, note }, signal) =>
         actions.later({ environmentId, key: note.key }, today, signal)
       }
-      onClose={({ environmentId, note }, signal) => actions.close(environmentId, note, signal)}
+      onClose={({ environmentId, note }, signal) =>
+        actions.close({ environmentId, key: note.key }, signal)
+      }
       onComesBack={({ environmentId, note }, value, signal) =>
         actions.setComesBack({ environmentId, key: note.key }, value, signal)
       }
@@ -339,22 +452,32 @@ function FiveDisconnected({ onDone }: { onDone: () => void }) {
   );
 }
 
-function useEscape(onEscape: () => void) {
-  const leave = useStableCallback(onEscape);
+function useEscape(onEscape: (() => void) | null) {
+  const enabled = onEscape !== null;
+  const leave = useStableCallback(() => onEscape?.());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window keydown listener for Escape
   useEffect(
     () =>
-      registerCommands(
-        {},
-        {
-          observe: (event, consumed) => {
-            if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
-            event.preventDefault();
-            leave();
-          },
-        },
-      ),
-    [leave],
+      !enabled
+        ? undefined
+        : registerCommands(
+            {},
+            {
+              observe: (event, consumed) => {
+                if (
+                  consumed ||
+                  event.repeat ||
+                  event.isComposing ||
+                  event.keyCode === 229 ||
+                  event.key !== "Escape"
+                )
+                  return;
+                event.preventDefault();
+                leave();
+              },
+            },
+          ),
+    [enabled, leave],
   );
 }
 
@@ -367,7 +490,8 @@ const focusTitle = (node: HTMLElement | null) => {
 function TicketPane(props: {
   target: NoteRef;
   held: HeldNote;
-  today: string;
+  editor: NoteEditor;
+  supportsEditing: boolean;
   beside: boolean;
   afterChoices: ReadonlyArray<{ readonly key: string; readonly title: string }>;
   onRefresh: () => void;
@@ -375,13 +499,16 @@ function TicketPane(props: {
 }) {
   const { target, held, beside, onClose } = props;
   const gt = useGT();
-  useEscape(onClose);
+  useEscape(held.note === null ? onClose : null);
 
   let content;
   if (held.note !== null) {
     content = (
       <OpenTicket
-        key={noteId(target)}
+        editor={props.editor}
+        supportsEditing={props.supportsEditing}
+        beside={beside}
+        onClose={onClose}
         environmentId={target.environmentId}
         held={{ note: held.note, readAt: held.readAt }}
         afterChoices={props.afterChoices}
@@ -421,19 +548,53 @@ function TicketPane(props: {
         beside ? "w-112 shrink-0 border-border border-s" : "absolute inset-0 z-10",
       )}
     >
-      <WorkspacePageHeader electron={isElectron}>
-        <Button
-          size="icon-sm"
-          variant="ghost-muted"
-          className={cn("[-webkit-app-region:no-drag]", beside && "ms-auto")}
-          aria-label={beside ? gt`Close this ticket` : gt`Back`}
-          onClick={onClose}
-        >
-          {beside ? <XIcon /> : <ArrowLeftIcon />}
-        </Button>
-      </WorkspacePageHeader>
-      <div className="min-h-0 flex-1">{content}</div>
+      {held.note === null ? (
+        <>
+          <TicketHeader beside={beside} onClose={onClose} />
+          <div className="min-h-0 flex-1">{content}</div>
+        </>
+      ) : (
+        content
+      )}
     </section>
+  );
+}
+
+function TicketHeader({
+  beside,
+  onClose,
+  onEdit,
+  pending,
+}: {
+  beside: boolean;
+  onClose?: (() => void) | undefined;
+  onEdit?: (() => void) | undefined;
+  pending?: boolean;
+}) {
+  const gt = useGT();
+  return (
+    <WorkspacePageHeader electron={isElectron}>
+      {onClose && (
+        <div className="ms-auto flex items-center gap-2 [-webkit-app-region:no-drag]">
+          {onEdit && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={pending}
+              onClick={onEdit}
+            >{gt`Edit`}</Button>
+          )}
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={beside ? gt`Close this ticket` : gt`Back`}
+            onClick={onClose}
+          >
+            {beside ? <XIcon /> : <ArrowLeftIcon />}
+          </Button>
+        </div>
+      )}
+    </WorkspacePageHeader>
   );
 }
 
@@ -446,12 +607,17 @@ interface Step {
 const IDLE: Step = { pending: null, error: null, needsProject: false };
 
 function OpenTicket(props: {
+  editor: NoteEditor;
+  supportsEditing: boolean;
+  beside: boolean;
+  onClose: () => void;
   environmentId: EnvironmentId;
   held: { readonly note: Note; readonly readAt: number };
   afterChoices: ReadonlyArray<{ readonly key: string; readonly title: string }>;
   onRefresh: () => void;
 }) {
-  const { environmentId, held } = props;
+  const { environmentId, held, editor } = props;
+  const editPermission = useAtomValue(noteEnvironment.edit.permissionAtom(environmentId));
   const gt = useGT();
   const navigate = useNavigate();
   const openThread = useOpenThread();
@@ -466,7 +632,13 @@ function OpenTicket(props: {
 
   // What the server just answered, until the note is read again after it.
   const note = answer !== null && answer.at > held.readAt ? answer.note : held.note;
+  const canEdit = props.supportsEditing && editPermission && note.status !== "closed";
   const ref: NoteRef = { environmentId, key: note.key };
+  const cancel = async () => {
+    if (busy.current || !(await editor.cancel())) return;
+    setStep(IDLE);
+  };
+  useEscape(editor.draft ? () => void cancel() : props.onClose);
   const openLink = useOpenLink(
     note.picked === null ? null : scopeThreadRef(environmentId, note.picked.threadId),
   );
@@ -485,6 +657,7 @@ function OpenTicket(props: {
         // The buttons change with the status, and focus must not be lost with the pressed one.
         flushSync(() => {
           setStep(IDLE);
+          if (name === "edit") editor.finish();
           if (result.key === note.key) setAnswer({ note: result, at: Date.now() });
         });
         if (document.activeElement === document.body) {
@@ -495,15 +668,22 @@ function OpenTicket(props: {
       }
       failure = gt`Could not start a thread`;
     } else if (settled.status === "ok" && settled.value._tag === "Failure") {
-      failure = squashAtomCommandFailure(settled.value);
+      failure =
+        (name === "edit" || name === "kind") && isAtomCommandOutcomeUnknown(settled.value)
+          ? gt`The server did not answer. The note may already be saved.`
+          : squashAtomCommandFailure(settled.value);
     } else if (settled.status === "failed") {
       failure = settled.error;
     } else {
       controller.abort();
-      failure = gt`The server did not answer.`;
+      failure =
+        name === "edit" || name === "kind"
+          ? gt`The server did not answer. The note may already be saved.`
+          : gt`The server did not answer.`;
       props.onRefresh();
     }
-    const error = readableFailure(failure, gt`Could not save that. Try again.`);
+    const detail = readableFailure(failure, gt`Could not save that. Try again.`);
+    const error = detail === "This note joined another." ? gt`This note joined another.` : detail;
     if (root.current === null) toastManager.add({ type: "error", title: error });
     else setStep({ ...IDLE, error, needsProject: noteErrorReason(failure) === "start_failed" });
   };
@@ -518,58 +698,95 @@ function OpenTicket(props: {
   };
 
   return (
-    <div ref={root} className="h-full">
-      <div ref={focusTitle} className="h-full">
-        <NoteTicket
-          note={note}
-          environmentId={environmentId}
-          pending={step.pending}
-          error={step.error}
-          readOnly={!canWrite}
-          afterChoices={props.afterChoices}
-          errorAction={
-            step.needsProject && projects.length > 0 ? (
-              <Menu>
-                <MenuTrigger render={<Button size="xs" variant="outline" />}>
-                  {gt`Choose a project`}
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  {projects.map((project) => (
-                    <MenuItem key={project.id} onClick={() => start(project.id)}>
-                      {project.title}
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            ) : null
-          }
-          actions={{
-            start: () => start(),
-            stop: () => void run("stop", (signal) => actions.stop(ref, signal)),
-            close: () => void run("close", (signal) => actions.close(environmentId, note, signal)),
-            reopen: () => void run("reopen", (signal) => actions.reopen(ref, signal)),
-            setComesBack: (value) =>
-              void run("comesBack", (signal) => actions.setComesBack(ref, value, signal)),
-            answer: (value) =>
-              void run(`answer:${value.answer}`, (signal) => actions.answer(ref, value, signal)),
-            openThread: () => {
-              if (note.picked !== null) openThread(environmentId, note.picked.threadId);
-            },
-            openBuilt: () => {
-              if (note.built === null) return;
-              openBuilt(note.built.url).catch((failure: unknown) =>
-                toastManager.add({
-                  type: "error",
-                  title: gt`Could not open the link`,
-                  description: readableFailure(failure, "") || undefined,
-                }),
-              );
-            },
-            openSource: (source: NoteSource, said: string) =>
-              void openNoteSource(environmentId, source, said, navigate),
-          }}
-        />
+    <>
+      <TicketHeader
+        beside={props.beside}
+        pending={step.pending !== null}
+        onClose={editor.draft ? undefined : props.onClose}
+        onEdit={
+          canEdit && !editor.draft
+            ? () => {
+                setStep(IDLE);
+                editor.begin(note);
+              }
+            : undefined
+        }
+      />
+      <div ref={root} className="min-h-0 flex-1">
+        {editor.draft ? (
+          <NoteEditForm
+            editor={editor}
+            pending={step.pending !== null}
+            error={step.error}
+            onCancel={() => void cancel()}
+            onSave={(input) =>
+              void run("edit", (signal) => actions.edit(environmentId, input, signal))
+            }
+          />
+        ) : (
+          <div ref={focusTitle} className="h-full">
+            <NoteTicket
+              note={note}
+              environmentId={environmentId}
+              pending={step.pending}
+              error={step.error}
+              readOnly={!canWrite}
+              afterChoices={props.afterChoices}
+              errorAction={
+                step.needsProject && projects.length > 0 ? (
+                  <Menu>
+                    <MenuTrigger render={<Button size="xs" variant="outline" />}>
+                      {gt`Choose a project`}
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      {projects.map((project) => (
+                        <MenuItem key={project.id} onClick={() => start(project.id)}>
+                          {project.title}
+                        </MenuItem>
+                      ))}
+                    </MenuPopup>
+                  </Menu>
+                ) : null
+              }
+              actions={{
+                ...(canEdit
+                  ? {
+                      setKind: (kind) =>
+                        void run("kind", (signal) =>
+                          actions.edit(environmentId, { key: note.key, kind }, signal),
+                        ),
+                    }
+                  : {}),
+                start: () => start(),
+                stop: () => void run("stop", (signal) => actions.stop(ref, signal)),
+                close: () => void run("close", (signal) => actions.close(ref, signal)),
+                reopen: () => void run("reopen", (signal) => actions.reopen(ref, signal)),
+                setComesBack: (value) =>
+                  void run("comesBack", (signal) => actions.setComesBack(ref, value, signal)),
+                answer: (value) =>
+                  void run(`answer:${value.answer}`, (signal) =>
+                    actions.answer(ref, value, signal),
+                  ),
+                openThread: () => {
+                  if (note.picked !== null) openThread(environmentId, note.picked.threadId);
+                },
+                openBuilt: () => {
+                  if (note.built === null) return;
+                  openBuilt(note.built.url).catch((failure: unknown) =>
+                    toastManager.add({
+                      type: "error",
+                      title: gt`Could not open the link`,
+                      description: readableFailure(failure, "") || undefined,
+                    }),
+                  );
+                },
+                openSource: (source: NoteSource, said: string) =>
+                  void openNoteSource(environmentId, source, said, navigate),
+              }}
+            />
+          </div>
+        )}
       </div>
-    </div>
+    </>
   );
 }

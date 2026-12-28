@@ -2265,7 +2265,25 @@ it.effect("SQL queue readiness skips held runs without bypassing active work", (
     const memoryShell = ProjectionStore.threadShellFromProjection(
       yield* store.getThreadProjection(threadId),
     );
-    for (const shell of [sqlShell, memoryShell]) assert.isTrue(shell.handoffBlocked);
+    for (const shell of [sqlShell, memoryShell]) {
+      assert.isTrue(shell.handoffBlocked);
+      assert.isUndefined(shell.messageHeld);
+    }
+    for (const [name, update, messageHeld] of [
+      ["restart", { queueHeldByRestart: "maybe-sent" as const }, true],
+      ["released", { queueHeldByRestart: "maybe-sent" as const, queueHeld: false }, undefined],
+      ["stopped", {}, undefined],
+    ] as const) {
+      yield* store.apply(
+        runEvent(`held-queue:${name}`, "run.updated", { ...held, ...update }, now),
+      );
+      const marked = (yield* store.getShellSnapshot()).threads.find((row) => row.id === threadId)!;
+      assert.strictEqual(marked.messageHeld, messageHeld);
+      assert.deepEqual(
+        marked,
+        ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+      );
+    }
 
     const wake = { ...run, id: RunId.make("held-queue:wake"), ordinal: 2 };
     for (const status of ["running", "queued", "completed"] as const) {

@@ -521,6 +521,11 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     icon: "circle.dashed.inset.filled",
     color: (theme) => theme.muted,
   },
+  held: {
+    label: msg("Message held"),
+    icon: "exclamationmark.circle.fill",
+    color: (theme) => theme.warningForeground,
+  },
   failed: {
     label: msg({ context: "thread status" })`Failed`,
     icon: "exclamationmark.circle.fill",

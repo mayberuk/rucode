@@ -406,7 +406,8 @@ export function startThreadNotifications(
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       const run = withoutCallCards(thread) ?? thread;
-      let status = resolveThreadListStatus(run);
+      // A held message is not announced, and must not hide a run that ends while it is held.
+      let status = resolveThreadListStatus({ ...run, messageHeld: undefined });
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
         // Left unrecorded, a question still open when the coordinator lets go is announced then.

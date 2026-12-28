@@ -1,6 +1,7 @@
 import {
   type Note,
   NoteAddInput,
+  type NoteEditInput,
   NoteError,
   type NoteSource,
   type OrchestrationV2ConversationMessage,
@@ -61,6 +62,8 @@ export class NoteIntake extends Context.Service<
         readonly trusted?: boolean;
       },
     ) => Effect.Effect<Note, NoteError>;
+    /** Changes what the user set by hand; other words get a new write-up. */
+    readonly edit: (input: NoteEditInput) => Effect.Effect<Note, NoteError>;
     /** Queues a note that still needs its write-up, at most once an hour; true while it waits. */
     readonly requestFill: (key: string) => Effect.Effect<boolean>;
     /** Keys of new notes that seem to report a fault a Closed note was about. */
@@ -118,11 +121,18 @@ const uploadName = (raw: string) =>
     .replace(/^[.\s]+/u, "")
     .trim();
 
+const hasWriteUpInput = ({ said, source }: Pick<Note, "said" | "source">) =>
+  said.trim() !== "" || source !== null;
+
 const wantsWriteUp = (note: Note) =>
   note.joined === null &&
-  (note.status === "open"
-    ? note.filling || (note.writeUp === null && (note.said.trim() !== "" || note.source !== null))
-    : note.status === "picked-up" && note.filling);
+  note.status !== "closed" &&
+  (note.filling ||
+    note.outdated === true ||
+    (note.status === "open" && note.writeUp === null && hasWriteUpInput(note)));
+
+/** Such a note stays a note of its own: joining it to an older one would hide what the user wrote. */
+const hasEditedWords = (note: Note) => note.chosen?.includes("said") === true;
 
 const inOrder = (messages: ReadonlyArray<Message>) =>
   messages.toSorted(
@@ -189,12 +199,12 @@ const reportsFixedFault = (
   older.closedAt !== null &&
   Date.parse(reportedAt) > Date.parse(older.closedAt);
 
-function writeUpPatch(result: NoteWriteUpGenerationResult): NotePatch {
+function writeUpPatch(result: NoteWriteUpGenerationResult, { chosen, writeUp }: Note) {
   const { ask } = result;
   return {
-    title: shortTitle(result.title.trimEnd()),
+    ...(chosen?.includes("title") ? {} : { title: shortTitle(result.title.trimEnd()) }),
     writeUp: {
-      kind: result.kind,
+      kind: writeUp !== null && chosen?.includes("kind") ? writeUp.kind : result.kind,
       gist: clip(result.gist),
       want: clip(result.want),
       where: clip(result.where),
@@ -213,7 +223,8 @@ function writeUpPatch(result: NoteWriteUpGenerationResult): NotePatch {
           },
     ...(result.blocks === null ? {} : { blocks: result.blocks }),
     filling: false,
-  };
+    outdated: false,
+  } satisfies NotePatch;
 }
 
 /** Never quotes the note: a provider puts its CLI's own output, which can, after a colon. */
@@ -247,6 +258,10 @@ const make = Effect.gen(function* () {
 
   const enqueue = (line: Set<string>, key: string) =>
     Effect.suspend(() => {
+      if (line === saved && backlog.delete(key)) {
+        saved.add(key);
+        return Effect.void;
+      }
       if (saved.has(key) || backlog.has(key)) return Effect.void;
       line.add(key);
       return Effect.asVoid(Queue.offer(waiting, undefined));
@@ -358,7 +373,7 @@ const make = Effect.gen(function* () {
         source,
         repository,
         attachments,
-        filling: said.trim() !== "" || source !== null,
+        filling: hasWriteUpInput({ said, source }),
       });
       const title = shortTitle(created.title);
       const note =
@@ -377,6 +392,64 @@ const make = Effect.gen(function* () {
       Effect.uninterruptible,
     );
   });
+
+  const edit: NoteIntake["Service"]["edit"] = Effect.fn("NoteIntake.edit")(function* ({
+    key,
+    title,
+    said,
+    kind,
+  }) {
+    if (said !== undefined && !isAllowedLength(said)) {
+      return yield* invalid("The note is too long.");
+    }
+    const refusals: NoteError[] = [];
+    const refuse = (detail: string) => {
+      refusals.push(invalid(detail));
+      return null;
+    };
+    let reworded = false;
+    const note = yield* notes.edit(key, (note) => {
+      if (note.joined !== null) return refuse("This note joined another.");
+      if (note.status === "closed") {
+        return refuse("Reopen the note to change it.");
+      }
+      if (said?.trim() === "" && note.attachments.length === 0) {
+        return refuse("The note is empty.");
+      }
+      if (kind !== undefined && note.writeUp === null) return refuse("The note has no label yet.");
+      const newTitle = title !== undefined && title !== note.title;
+      const newKind = kind !== undefined && kind !== note.writeUp?.kind;
+      reworded = said !== undefined && said !== note.said;
+      if (!newTitle && !newKind && !reworded) return null;
+      const chosen = new Set(note.chosen);
+      if (newTitle) chosen.add("title");
+      if (newKind) chosen.add("kind");
+      if (reworded) chosen.add("said");
+      const patch: NotePatch = {
+        chosen: [...chosen],
+        ...(newTitle ? { title } : {}),
+        ...(newKind && note.writeUp !== null ? { writeUp: { ...note.writeUp, kind } } : {}),
+      };
+      if (said === undefined || !reworded) return { patch };
+      const filling = hasWriteUpInput({ said, source: note.source });
+      return {
+        said,
+        patch: {
+          ...patch,
+          filling,
+          outdated: filling,
+          // Without words or a thread nothing would ever replace the old ones' write-up.
+          ...(filling ? {} : { writeUp: null, ask: null }),
+          // A running check compares the old words, and would start the older note again for them.
+          ...(note.repeatOf === null ? {} : { repeatOf: null }),
+        },
+      };
+    });
+    const [refusal] = refusals;
+    if (refusal !== undefined) return yield* refusal;
+    if (reworded && note.filling) yield* enqueue(saved, key);
+    return note;
+  }, Effect.uninterruptible);
 
   const requestFill = Effect.fn("NoteIntake.requestFill")(function* (key: string) {
     if (saved.has(key) || backlog.has(key)) return true;
@@ -451,7 +524,7 @@ const make = Effect.gen(function* () {
   });
 
   const store = Effect.fn("NoteIntake.store")(function* (
-    { key, created }: Pick<Note, "key" | "created">,
+    { key, created, said }: Pick<Note, "key" | "created" | "said">,
     result: NoteWriteUpGenerationResult,
     repeatOf: string | null,
   ) {
@@ -463,7 +536,14 @@ const make = Effect.gen(function* () {
             Effect.orElseSucceed(() => null),
           );
     const note = yield* notes.get(key);
-    if (older !== null && note.filling && note.status === "open" && note.joined === null) {
+    if (
+      older !== null &&
+      note.filling &&
+      note.status === "open" &&
+      note.joined === null &&
+      note.said === said &&
+      !hasEditedWords(note)
+    ) {
       const repeat = { key, text: note.said, source: note.source, at: created };
       older = yield* notes
         .update(older.key, ({ status, joined, also }) =>
@@ -483,26 +563,49 @@ const make = Effect.gen(function* () {
       }
     }
     let reported = false;
+    let reworded = false;
     yield* notes.update(key, (note) => {
       if (!note.filling) return null;
+      reworded = note.said !== said;
+      if (reworded) return null;
+      const patch = writeUpPatch(result, note);
       reported =
         older !== null &&
+        !hasEditedWords(note) &&
         note.joined === null &&
         note.status === "open" &&
-        reportsFixedFault(created, result.kind, older);
+        reportsFixedFault(created, patch.writeUp.kind, older);
       return {
-        ...writeUpPatch(result),
+        ...patch,
         ...(reported && older !== null ? { repeatOf: { key: older.key, state: "checking" } } : {}),
       };
     });
+    if (reworded) yield* enqueue(saved, key);
     if (reported) yield* PubSub.publish(repeats, key);
   }, Effect.uninterruptible);
 
-  const stopFilling = (key: string) =>
-    notes.update(key, (note) => (note.filling ? { filling: false } : null));
+  /** `said` is what the write-up started from. Other words by now get a write-up of their own. */
+  const stopFilling = Effect.fnUntraced(function* (key: string, said?: string) {
+    let reworded = false;
+    yield* notes.update(key, (note) => {
+      if (!note.filling) return null;
+      reworded = said !== undefined && note.said !== said;
+      return reworded ? null : { filling: false };
+    });
+    if (reworded) yield* enqueue(saved, key);
+  }, Effect.uninterruptible);
 
-  const fill = Effect.fn("NoteIntake.fill")(
-    function* (key: string) {
+  /** Undoes the copy a join made before a stop or an edit kept it from finishing. */
+  const takeBack = (note: Note, holder: string) => {
+    const copied = new Set([note.key, ...note.also.map((repeat) => repeat.key)]);
+    return notes
+      .update(holder, ({ also }) => ({ also: also.filter((repeat) => !copied.has(repeat.key)) }))
+      .pipe(Effect.catchCause(logFailure("Could not take a repeat off another note", note.key)));
+  };
+
+  const fill = Effect.fn("NoteIntake.fill")(function* (key: string) {
+    let started: string | undefined;
+    yield* Effect.gen(function* () {
       attemptedAt.set(key, yield* Clock.currentTimeMillis);
       let created = "";
       const note = yield* notes.update(key, (note) => {
@@ -510,17 +613,22 @@ const make = Effect.gen(function* () {
         created = note.created;
         return !note.filling && wantsWriteUp(note) ? { filling: true } : null;
       });
+      started = note.said;
       if (!note.filling || note.joined !== null) return;
 
       const answer = yield* Effect.gen(function* () {
         const others = (yield* notes.list).filter((other) => other.key !== key);
-        const holder = others.find(({ also }) => also.some((repeat) => repeat.key === key));
-        if (holder !== undefined) return { joinedTo: holder.key };
+        const holders = others.filter(({ also }) => also.some((repeat) => repeat.key === key));
+        const [holder] = holders;
+        if (holder !== undefined && !hasEditedWords(note)) return { joinedTo: holder.key };
+        yield* Effect.forEach(holders, (holder) => takeBack(note, holder.key), { discard: true });
         // Only an earlier note can be repeated; a later one gets its own turn to join this one.
-        const candidates = likelyRepeats(
-          note.said,
-          others.filter((other) => Date.parse(other.created) <= Date.parse(created)),
-        );
+        const candidates = hasEditedWords(note)
+          ? []
+          : likelyRepeats(
+              note.said,
+              others.filter((other) => Date.parse(other.created) <= Date.parse(created)),
+            );
         const result = yield* writeUp(note, candidates);
         return {
           result,
@@ -532,24 +640,22 @@ const make = Effect.gen(function* () {
         // A stop came between the two writes of a join, so the words are already over there.
         yield* notes
           .join(key, answer.joinedTo, { requireOpen: true })
-          .pipe(Effect.andThen(stopFilling(key)), Effect.uninterruptible);
+          .pipe(Effect.andThen(stopFilling(key, note.said)), Effect.uninterruptible);
       } else {
-        yield* store({ key, created }, answer.result, answer.repeatOf);
+        yield* store({ key, created, said: note.said }, answer.result, answer.repeatOf);
       }
-    },
-    (effect, key) =>
-      effect.pipe(
-        Effect.catchCause((cause) =>
-          logFailure(
-            "A note was not written up",
-            key,
-          )(cause).pipe(
-            Effect.andThen(stopFilling(key)),
-            Effect.catchCause(logFailure("A note still shows as filling", key)),
-          ),
+    }).pipe(
+      Effect.catchCause((cause) =>
+        logFailure(
+          "A note was not written up",
+          key,
+        )(cause).pipe(
+          Effect.andThen(Effect.suspend(() => stopFilling(key, started))),
+          Effect.catchCause(logFailure("A note still shows as filling", key)),
         ),
       ),
-  );
+    );
+  });
 
   const queueBacklog = Effect.fn("NoteIntake.queueBacklog")(
     function* () {
@@ -583,6 +689,7 @@ const make = Effect.gen(function* () {
 
   return NoteIntake.of({
     add,
+    edit,
     requestFill,
     subscribeRepeats: PubSub.subscribe(repeats).pipe(
       Effect.map((subscription) => Stream.fromSubscription(subscription)),

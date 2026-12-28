@@ -260,6 +260,10 @@ it.effect.each(["startup", "shutdown"] as const)(
         const projection = yield* projections.getThreadProjection(threadId);
         assert.equal(projection.runs[0]?.status, "queued");
         assert.isTrue(projection.runs[0]?.queueHeld);
+        assert.equal(
+          projection.runs[0]?.queueHeldByRestart,
+          projection.messages[0]?.createdBy === "user" ? "unsent" : undefined,
+        );
       }
       assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
     }).pipe(Effect.provide(layerRecoveryTest)),

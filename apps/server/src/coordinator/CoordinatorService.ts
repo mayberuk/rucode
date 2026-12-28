@@ -114,6 +114,7 @@ import {
   coordinatorTurnContext,
   unreachedOrdersWarning,
 } from "./StandingOrders.ts";
+import { makeInitiativeParts } from "./unstartedParts.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
 import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
@@ -877,6 +878,7 @@ export const wakeInputsLayer = Layer.effect(
   WakeInputs,
   Effect.gen(function* () {
     const reads = yield* CoordinatorReads;
+    const initiativeParts = yield* makeInitiativeParts;
     const sourcesNow = reads.sources;
     const nowDate = DateTime.nowAsDate;
     const known = <A>(fact: Effect.Effect<Fact<A>>) =>
@@ -891,6 +893,7 @@ export const wakeInputsLayer = Layer.effect(
       machine: known(reads.machine),
       flags: reads.flags,
       modelMix: known(reads.modelMix),
+      initiativeParts,
     });
   }),
 );

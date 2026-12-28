@@ -256,6 +256,7 @@ export interface EnvironmentThreadShell {
   /** Absent: automatic. */
   readonly accountMode?: OrchestrationV2ThreadShell["accountMode"];
   readonly accountWait?: OrchestrationV2ThreadShell["accountWait"];
+  readonly messageHeld?: OrchestrationV2ThreadShell["messageHeld"];
   readonly accountChoice?: OrchestrationV2ThreadShell["accountChoice"];
   readonly accountChoiceAt?: OrchestrationV2ThreadShell["accountChoiceAt"];
   readonly accountPool?: OrchestrationV2ThreadShell["accountPool"];
@@ -455,6 +456,7 @@ export function presentThreadShell(
     ...(thread.group ? { group: thread.group } : {}),
     ...(thread.accountMode === undefined ? {} : { accountMode: thread.accountMode }),
     ...(thread.accountWait === undefined ? {} : { accountWait: thread.accountWait }),
+    ...(thread.messageHeld === undefined ? {} : { messageHeld: thread.messageHeld }),
     ...(thread.accountChoice === undefined ? {} : { accountChoice: thread.accountChoice }),
     ...(thread.accountChoiceAt === undefined ? {} : { accountChoiceAt: thread.accountChoiceAt }),
     ...(thread.accountPool === undefined ? {} : { accountPool: thread.accountPool }),

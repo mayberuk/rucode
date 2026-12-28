@@ -814,6 +814,7 @@ export const Thread = {
       readonly expectedWorktreePath?: string | null;
       readonly expectedEmpty?: boolean;
       readonly continuation?: { readonly text: string } | "resume";
+      readonly closeLongChatNotice?: true;
     },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",

@@ -93,7 +93,7 @@ const providerTurnIs =
     event.payload.status === status;
 
 const runIs =
-  (turn: StubTurn, status: "completed" | "interrupted" | "failed") =>
+  (turn: StubTurn, status: "completed" | "interrupted" | "cancelled" | "failed") =>
   (event: OrchestrationV2DomainEvent) =>
     event.type === "run.updated" &&
     event.threadId === turn.threadId &&
@@ -317,6 +317,25 @@ export const ProviderEvents = {
               ? runIs(turn, "interrupted")
               : providerTurnIs(turn, "interrupted"),
         };
+      }),
+    ),
+
+  turnCancelled: (threadId: ThreadId) =>
+    builder(threadId, "turn cancelled", (turn) =>
+      Effect.succeed({
+        events: [
+          {
+            type: "turn.terminal",
+            driver: turn.driver,
+            providerThreadId: turn.providerThreadId,
+            providerTurnId: turn.providerTurnId,
+            runOrdinal: turn.runOrdinal,
+            status: "cancelled",
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        ],
+        ingested: runIs(turn, "cancelled"),
       }),
     ),
 

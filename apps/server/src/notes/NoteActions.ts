@@ -9,17 +9,20 @@ import {
   NoteComesBack,
   NoteError,
   NoteKey,
+  NoteSource,
   NoteStatus,
   ThreadId,
   type ChatAttachment,
   type Note,
   type NoteAnswerInput,
+  type NoteChanged,
   type NoteComesBackInput,
   type NoteKeyInput,
   type NoteLaterInput,
   type NoteMatch,
   type NoteRow,
   type NoteSetStatusInput,
+  type NoteUndoInput,
   type NotesFiveInput,
   type NotesListInput,
   type NotesListResult,
@@ -37,7 +40,14 @@ import {
 } from "@t3tools/issue-tracker-notes/server/driver";
 import { delimiterAbsentFrom } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { limitSection } from "@t3tools/provider-core/server/textGenerationUtils";
-import { compareNotes, noteTab, pickFive, skipNote } from "@t3tools/shared/noteList";
+import {
+  compareNotes,
+  compareNotesIgnoringAuthor,
+  isAgentNote,
+  noteTab,
+  pickFive,
+  skipNote,
+} from "@t3tools/shared/noteList";
 import { messageMatcher, messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -46,6 +56,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -72,6 +83,8 @@ export const NOTE_AUTO_RESTART_PER_NOTE_HOURS = 24;
 export const NOTE_AUTO_RESTARTS_PER_DAY = 3;
 
 const HOUR_MS = 60 * 60 * 1_000;
+/** Undo is offered for seconds, so a few large batches are all that must be remembered. */
+const UNDOS_KEPT = 2_000;
 const PAGE_SIZE = 200;
 const SEARCH_LIMIT = 20;
 const SNIPPET_MAX_LENGTH = 160;
@@ -102,9 +115,11 @@ export class NoteActions extends Context.Service<
         /** The user or an agent with full access asks. Absent counts as neither. */
         readonly trusted?: boolean;
       },
-    ) => Effect.Effect<Note, NoteError>;
+    ) => Effect.Effect<NoteChanged, NoteError>;
     readonly later: (input: NoteLaterInput) => Effect.Effect<Note, NoteError>;
-    readonly setComesBack: (input: NoteComesBackInput) => Effect.Effect<Note, NoteError>;
+    readonly setComesBack: (input: NoteComesBackInput) => Effect.Effect<NoteChanged, NoteError>;
+    /** Puts back what `setStatus` or `setComesBack` replaced, unless the note has moved since. */
+    readonly undo: (input: NoteUndoInput) => Effect.Effect<Note, NoteError>;
     readonly answer: (input: NoteAnswerInput) => Effect.Effect<Note, NoteError>;
     readonly search: (input: NotesSearchInput) => Effect.Effect<NotesSearchResult, NoteError>;
     /**
@@ -149,10 +164,24 @@ const ListCursor = Schema.fromJsonString(
     created: Schema.String,
     closedAt: Schema.NullOr(Schema.String),
     comesBack: Schema.NullOr(NoteComesBack),
+    source: Schema.NullOr(Schema.Struct({ by: NoteSource.fields.by })),
   }),
 );
 const decodeCursor = Schema.decodeEffect(ListCursor);
 const encodeCursor = Schema.encodeEffect(ListCursor);
+
+/** What a change of status or place replaces, and so what Undo puts back. */
+const placeOf = (note: Note) => ({
+  status: note.status,
+  someday: note.someday,
+  comesBack: note.comesBack,
+  picked: note.picked,
+  built: note.built,
+  brokeAgain: note.brokeAgain,
+  closedAt: note.closedAt,
+  trustedClose: note.trustedClose === true,
+});
+const lastChangeOf = (note: Note) => note.history.at(-1)?.at ?? null;
 
 const toRow = (note: Note): NoteRow => ({
   key: note.key,
@@ -162,6 +191,7 @@ const toRow = (note: Note): NoteRow => ({
   filling: note.filling,
   repository: note.repository,
   source: note.source,
+  kind: note.writeUp?.kind ?? null,
   comesBack: note.comesBack,
   blocks: note.blocks,
   built: note.built,
@@ -270,6 +300,49 @@ const make = Effect.gen(function* () {
     return refusal === undefined ? note : yield* refusal;
   });
 
+  // Kept here, not sent to the client: a client could otherwise write a state no other call allows.
+  const undos = new Map<
+    string,
+    {
+      readonly key: string;
+      readonly before: ReturnType<typeof placeOf>;
+      readonly after: ReturnType<typeof placeOf>;
+      /** Set only when the change cleared it: a repeat check may end while Undo is on offer. */
+      readonly repeatOf: Note["repeatOf"];
+      readonly changedAt: string | null;
+    }
+  >();
+
+  /** `update` that can be undone. */
+  const move = Effect.fnUntraced(function* (
+    key: string,
+    decide: (note: Note) => NotePatch | null,
+  ): Effect.fn.Return<NoteChanged, NoteError> {
+    const id = yield* random.uuidV4().pipe(Effect.orDie);
+    const replaced: Note[] = [];
+    const note = yield* notes.update(key, (current) => {
+      const patch = decide(current);
+      if (patch !== null) replaced.push(current);
+      return patch;
+    });
+    const [before] = replaced;
+    if (before === undefined) return { ...note, undo: null };
+    const cleared = note.repeatOf === null ? before.repeatOf : null;
+    undos.set(id, {
+      key: note.key,
+      before: placeOf(before),
+      after: placeOf(note),
+      // Clearing it gave up the running check, so nothing would ever end a restored one.
+      repeatOf: cleared?.state === "checking" ? { ...cleared, state: "unclear" } : cleared,
+      changedAt: lastChangeOf(note),
+    });
+    for (const oldest of undos.keys()) {
+      if (undos.size <= UNDOS_KEPT) break;
+      undos.delete(oldest);
+    }
+    return { ...note, undo: id };
+  });
+
   const list: NoteActions["Service"]["list"] = Effect.fn("NoteActions.list")(function* (input) {
     const after =
       input.cursor === undefined
@@ -279,11 +352,13 @@ const make = Effect.gen(function* () {
           );
     const all = yield* notes.list;
     const compare = compareNotes(input.tab, input.today);
-    const rest = all
-      .filter((note) => noteTab(note) === input.tab && (after === null || compare(note, after) > 0))
+    const inTab = all.filter((note) => noteTab(note) === input.tab);
+    const rest = inTab
+      .filter((note) => after === null || compare(note, after) > 0)
       .toSorted(compare);
     const page = rest.slice(0, PAGE_SIZE);
     const last = page.at(-1);
+    const agents = inTab.filter(isAgentNote).length;
     return {
       rows: page.map(toRow),
       nextCursor:
@@ -297,11 +372,13 @@ const make = Effect.gen(function* () {
               created: last.created,
               closedAt: last.closedAt,
               comesBack: last.comesBack?.type === "date" ? last.comesBack : null,
+              source: last.source === null ? null : { by: last.source.by },
             }).pipe(Effect.orDie),
       pickedUp: all
         .filter((note) => note.status === "picked-up")
-        .toSorted(compareNotes("open", input.today))
+        .toSorted(compareNotesIgnoringAuthor("open", input.today))
         .map(({ key, title }) => ({ key, title })),
+      ...(after === null ? { counts: { yours: inTab.length - agents, agents } } : {}),
     };
   });
 
@@ -794,7 +871,7 @@ const make = Effect.gen(function* () {
         if (threadId === undefined) {
           return yield* invalid("Picked up needs the thread that works on the note.");
         }
-        return yield* notes.update(key, (note) =>
+        return yield* move(key, (note) =>
           note.status === "picked-up" && note.picked?.threadId === threadId
             ? null
             : {
@@ -806,7 +883,7 @@ const make = Effect.gen(function* () {
               },
         );
       }
-      return yield* notes.update(key, (note) =>
+      return yield* move(key, (note) =>
         note.status === status && built === undefined
           ? null
           : { status, trustedClose: trusted, ...(built === undefined ? {} : { built }) },
@@ -829,7 +906,28 @@ const make = Effect.gen(function* () {
     if (comesBack?.type === "note" && comesBack.key === key) {
       return yield* invalid("A note cannot wait for itself.");
     }
-    return yield* notes.update(key, () => ({ comesBack, someday }));
+    return yield* move(key, (note) =>
+      note.someday === someday && Equal.equals(note.comesBack, comesBack)
+        ? null
+        : { comesBack, someday },
+    );
+  });
+
+  const undo: NoteActions["Service"]["undo"] = Effect.fn("NoteActions.undo")(function* ({
+    key,
+    undo: id,
+  }) {
+    const made = undos.get(id);
+    if (made?.key !== key) return yield* invalid("This change can no longer be undone.");
+    return yield* change(key, (note) => {
+      const place = placeOf(note);
+      // A second try after a lost answer finds its own work done.
+      const markIsBack = made.repeatOf === null || Equal.equals(note.repeatOf, made.repeatOf);
+      if (markIsBack && Equal.equals(place, made.before)) return null;
+      return Equal.equals(place, made.after) && lastChangeOf(note) === made.changedAt
+        ? { ...made.before, ...(made.repeatOf === null ? {} : { repeatOf: made.repeatOf }) }
+        : invalid("This note has changed since, so it was left as it is.");
+    });
   });
 
   const answer: NoteActions["Service"]["answer"] = Effect.fn("NoteActions.answer")(function* ({
@@ -856,6 +954,7 @@ const make = Effect.gen(function* () {
     setStatus,
     later,
     setComesBack,
+    undo,
     answer,
     search,
     startRepeat,

@@ -10,6 +10,8 @@ import {
   type EnvironmentId,
   type Note,
   type NoteAnswerInput,
+  type NoteEditInput,
+  type NoteUndoInput,
   type NoteRow,
   type NotesListResult,
   type ProjectId,
@@ -20,7 +22,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
 import { resolveNoteCaptureTarget } from "~/components/issue/noteCapture.logic";
@@ -68,6 +70,7 @@ const lacksNotes = (cause: Cause.Cause<unknown>) =>
 interface EnvironmentNotes {
   readonly environmentId: EnvironmentId;
   readonly rows: ReadonlyArray<NoteRow>;
+  readonly counts: NotesListResult["counts"];
   readonly pickedUp: ReadonlyArray<{ readonly key: string; readonly title: string }>;
   /** When the oldest of its pages was read; 0 before the first answer. */
   readonly readAt: number;
@@ -104,6 +107,7 @@ const listingAtom = Atom.family((target: string) =>
     return environments.map(({ environmentId, pages: wanted }): EnvironmentNotes => {
       const rows = new Map<string, NoteRow>();
       let pickedUp: EnvironmentNotes["pickedUp"] = [];
+      let counts: NotesListResult["counts"];
       let readAt = 0;
       let pages = 0;
       let failure: EnvironmentNotes["failure"] = null;
@@ -125,7 +129,10 @@ const listingAtom = Atom.family((target: string) =>
               : undefined;
         if (success === undefined) break;
         for (const row of success.value.rows) if (!rows.has(row.key)) rows.set(row.key, row);
-        if (pages === 0) pickedUp = success.value.pickedUp;
+        if (pages === 0) {
+          pickedUp = success.value.pickedUp;
+          counts = success.value.counts;
+        }
         readAt = pages === 0 ? success.timestamp : Math.min(readAt, success.timestamp);
         cursor = success.value.nextCursor;
         pages += 1;
@@ -139,6 +146,7 @@ const listingAtom = Atom.family((target: string) =>
       return {
         environmentId,
         rows: [...rows.values()],
+        counts,
         pickedUp,
         readAt,
         pages,
@@ -225,6 +233,7 @@ const addedRow = (note: Note): NoteRow => ({
   filling: note.filling,
   repository: note.repository,
   source: note.source,
+  kind: note.writeUp?.kind ?? null,
   comesBack: note.comesBack,
   blocks: note.blocks,
   built: note.built,
@@ -262,7 +271,13 @@ export function useNotes(tab: NoteTab, today: string) {
   const answering = listing.filter(({ environmentId }) =>
     environments.connected.includes(environmentId),
   );
-  const failure = answering.find((entry) => entry.failure !== null)?.failure ?? null;
+  const failed = answering.find((entry) => entry.failure !== null);
+  const failure = failed?.failure ?? null;
+  const offline = environments.all.filter(
+    ({ environmentId }) =>
+      !environments.connected.includes(environmentId) &&
+      listing.some((entry) => entry.environmentId === environmentId && entry.rows.length > 0),
+  );
   const isReading = answering.some((entry) => entry.isReading);
   const refresh = () => refreshListing(registry, target);
   useLiveRefresh(() => (isReading ? false : refresh()), { key: "notes" });
@@ -289,6 +304,19 @@ export function useNotes(tab: NoteTab, today: string) {
     environments,
     listKey,
     rows: mergeNotes(entries, tab, today),
+    offline: offline.map((env) => env.label),
+    failedMachine: environments.all.find((env) => env.environmentId === failed?.environmentId)
+      ?.label,
+    counts: entries.reduce<NotesListResult["counts"]>(
+      (total, entry, index) => {
+        if (!total || !entry.counts) return undefined;
+        return {
+          yours: total.yours + entry.counts.yours + entry.rows.length - listing[index]!.rows.length,
+          agents: total.agents + entry.counts.agents,
+        };
+      },
+      { yours: 0, agents: 0 },
+    ),
     pickedUpIn: (environmentId: EnvironmentId) =>
       listing.find((entry) => entry.environmentId === environmentId)?.pickedUp ?? [],
     error:
@@ -491,16 +519,122 @@ export function useAddNote(
   return { environmentId, save };
 }
 
+type Sent<A> = { readonly note: A } | "unknown" | "refused" | "failed";
+
+/** Each machine takes its changes one after the other and refreshes its lists once. */
+function useBatch() {
+  const registry = useContext(RegistryContext);
+  return async <C extends { readonly environmentId: EnvironmentId }, A, E>(
+    changes: ReadonlyArray<C>,
+    send: (change: C, options: { signal: AbortSignal }) => Promise<AtomCommandResult<A, E>>,
+  ) => {
+    const sendOne = async (change: C): Promise<Sent<A>> => {
+      const controller = new AbortController();
+      const settled = await settleWithin(
+        () => send(change, { signal: controller.signal }),
+        NOTE_ACTION_DEADLINE_MS,
+      );
+      if (settled.status === "timed-out") {
+        controller.abort();
+        return "unknown";
+      }
+      if (settled.status === "failed") return "failed";
+      if (isAtomCommandOutcomeUnknown(settled.value)) return "unknown";
+      if (settled.value._tag === "Success") return { note: settled.value.value };
+      return noteErrorReason(squashAtomCommandFailure(settled.value)) === "invalid"
+        ? "refused"
+        : "failed";
+    };
+    const queues = new Map<EnvironmentId, Promise<unknown>>();
+    const results = await Promise.all(
+      changes.map((change) => {
+        const last = queues.get(change.environmentId) ?? Promise.resolve();
+        const next = last.then(() => sendOne(change));
+        queues.set(change.environmentId, next);
+        return next;
+      }),
+    );
+    for (const id of queues.keys()) {
+      noteEnvironment.batch.refresh(registry, id);
+      refreshIssueLists(id);
+    }
+    return results;
+  };
+}
+
+function useBatchMessages() {
+  const gt = useGT();
+  return {
+    unconfirmed: gt`The changes may have gone through. Check the notes before trying again.`,
+    failure: (count: number) =>
+      gt`${plural({ count }, { one: part`Could not change ${{ count }} note.`, other: part`Could not change ${{ count }} notes.` })}`,
+  };
+}
+
+type Undo = { readonly environmentId: EnvironmentId; readonly input: NoteUndoInput };
+
+/** The Undo button for a toast, which only the server can fill: this page may show an old note. */
+function useUndoAction() {
+  const gt = useGT();
+  const send = useBatch();
+  const { unconfirmed, failure } = useBatchMessages();
+  const undoNote = useAtomCommand(noteEnvironment.batch.undo, { reportFailure: false });
+
+  const undo = async (changes: ReadonlyArray<Undo>) => {
+    const results = await send(changes, undoNote);
+    const failed = changes.filter((_, index) => results[index] === "failed");
+    const refused = results.filter((result) => result === "refused").length;
+    const notes = [
+      refused > 0
+        ? gt`${plural({ count: refused }, { one: part`Undo no longer works for ${{ count: refused }} note, so it was left as it is.`, other: part`Undo no longer works for ${{ count: refused }} notes, so they were left as they are.` })}`
+        : null,
+      results.includes("unknown") ? unconfirmed : null,
+    ].filter((value) => value !== null);
+    if (failed.length === 0) {
+      if (notes.length > 0) toastManager.add({ type: "warning", title: notes.join(" ") });
+      return;
+    }
+    const id = toastManager.add({
+      type: "error",
+      title: failure(failed.length),
+      ...(notes.length > 0 ? { description: notes.join(" ") } : {}),
+      actionProps: {
+        children: gt`Retry`,
+        onClick: () => {
+          toastManager.close(id);
+          void undo(failed);
+        },
+      },
+    });
+  };
+
+  return (changes: ReadonlyArray<Undo>, closeToast: () => void) =>
+    changes.length === 0
+      ? {}
+      : {
+          data: { actionVariant: "outline" as const },
+          actionProps: {
+            children: gt`Undo`,
+            onClick: () => {
+              closeToast();
+              void undo(changes);
+            },
+          },
+        };
+}
+
 /** What can be done to a note, from its ticket and from Five at a time. */
 export function useNoteActions() {
   const gt = useGT();
   const options = { reportFailure: false };
+  const edit = useAtomCommand(noteEnvironment.edit, options);
   const start = useAtomCommand(noteEnvironment.start, options);
   const stop = useAtomCommand(noteEnvironment.stop, options);
   const setStatus = useAtomCommand(noteEnvironment.setStatus, options);
   const later = useAtomCommand(noteEnvironment.later, options);
   const setComesBack = useAtomCommand(noteEnvironment.setComesBack, options);
   const answer = useAtomCommand(noteEnvironment.answer, options);
+  const undoAction = useUndoAction();
 
   // The composer lists the same notes as issues.
   const thenIssues = async <A, E>(
@@ -518,33 +652,9 @@ export function useNoteActions() {
       setStatus({ environmentId, input: { key, status: "open" } }, signal && { signal }),
     );
 
-  const undoClose = async (ref: NoteRef, before: Note): Promise<void> => {
-    const { environmentId, key } = ref;
-    const threadId = before.status === "picked-up" ? before.picked?.threadId : undefined;
-    const settled = await settleWithin(
-      () =>
-        threadId === undefined
-          ? reopen(ref)
-          : thenIssues(
-              environmentId,
-              setStatus({ environmentId, input: { key, status: "picked-up", threadId } }),
-            ),
-      NOTE_ACTION_DEADLINE_MS,
-    );
-    if (settled.status === "ok" && settled.value._tag === "Success") return;
-    const failure =
-      settled.status === "ok" && settled.value._tag === "Failure"
-        ? squashAtomCommandFailure(settled.value)
-        : null;
-    toastManager.add({
-      type: "error",
-      title: gt`The state could not be changed`,
-      description: readableFailure(failure, gt`The server did not answer.`),
-      actionProps: { children: gt`Retry`, onClick: () => void undoClose(ref, before) },
-    });
-  };
-
   return {
+    edit: (environmentId: EnvironmentId, input: NoteEditInput, signal: AbortSignal) =>
+      thenIssues(environmentId, edit({ environmentId, input }, { signal })),
     start: ({ environmentId, key }: NoteRef, signal: AbortSignal, projectId?: ProjectId) =>
       thenIssues(
         environmentId,
@@ -556,25 +666,20 @@ export function useNoteActions() {
     stop: ({ environmentId, key }: NoteRef, signal: AbortSignal) =>
       thenIssues(environmentId, stop({ environmentId, input: { key } }, { signal })),
     reopen,
-    close: async (environmentId: EnvironmentId, note: Note, signal: AbortSignal) => {
-      const ref = { environmentId, key: note.key };
+    close: async ({ environmentId, key }: NoteRef, signal: AbortSignal) => {
       const result = await thenIssues(
         environmentId,
-        setStatus({ environmentId, input: { key: note.key, status: "closed" } }, { signal }),
+        setStatus({ environmentId, input: { key, status: "closed" } }, { signal }),
       );
       if (result._tag === "Success") {
+        const { undo } = result.value;
         const toastId = toastManager.add({
           type: "success",
           title: gt({ context: "note status" })`Closed`,
           timeout: UNDO_MS,
-          data: { actionVariant: "outline" },
-          actionProps: {
-            children: gt`Undo`,
-            onClick: () => {
-              toastManager.close(toastId);
-              void undoClose(ref, note);
-            },
-          },
+          ...undoAction(undo ? [{ environmentId, input: { key, undo } }] : [], () =>
+            toastManager.close(toastId),
+          ),
         });
       }
       return result;
@@ -589,4 +694,91 @@ export function useNoteActions() {
       signal: AbortSignal,
     ) => answer({ environmentId, input: { key, ...value } }, { signal }),
   };
+}
+
+export type BulkAction = "close" | "reopen" | "someday" | "open";
+
+const bulkPermissions = Atom.family((ids: string) =>
+  Atom.make((get) => {
+    const environments = JSON.parse(ids) as EnvironmentId[];
+    return {
+      status: environments.every((id) => get(noteEnvironment.setStatus.permissionAtom(id))),
+      move: environments.every((id) => get(noteEnvironment.setComesBack.permissionAtom(id))),
+    };
+  }),
+);
+
+export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
+  const gt = useGT();
+  const { batch } = noteEnvironment;
+  const send = useBatch();
+  const { unconfirmed, failure } = useBatchMessages();
+  const undoAction = useUndoAction();
+  const permissions = useAtomValue(
+    bulkPermissions(JSON.stringify([...new Set(notes.map((note) => note.environmentId))])),
+  );
+  const setStatus = useAtomCommand(batch.setStatus, { reportFailure: false });
+  const setComesBack = useAtomCommand(batch.setComesBack, { reportFailure: false });
+
+  const run = async (action: BulkAction) => {
+    const targets = notes.filter(({ row }) => action !== "someday" || row.status !== "picked-up");
+    const skipped = notes.length - targets.length;
+    const results = await send(targets, ({ environmentId, row: { key, comesBack } }, options) =>
+      action === "close" || action === "reopen"
+        ? setStatus(
+            { environmentId, input: { key, status: action === "close" ? "closed" : "open" } },
+            options,
+          )
+        : setComesBack(
+            { environmentId, input: { key, comesBack, someday: action === "someday" } },
+            options,
+          ),
+    );
+    const restore: Undo[] = [];
+    const failed: string[] = [];
+    let count = 0;
+    targets.forEach(({ environmentId, row }, index) => {
+      const result = results[index]!;
+      if (typeof result === "string") {
+        failed.push(noteId({ environmentId, key: row.key }));
+        return;
+      }
+      const { undo } = result.note;
+      if (undo === null) return;
+      count += 1;
+      if (undo) restore.push({ environmentId, input: { key: row.key, undo } });
+    });
+    const success =
+      action === "close"
+        ? gt`${plural({ count }, { one: part`Closed ${{ count }} note`, other: part`Closed ${{ count }} notes` })}`
+        : action === "reopen"
+          ? gt`${plural({ count }, { one: part`Reopened ${{ count }} note`, other: part`Reopened ${{ count }} notes` })}`
+          : action === "open"
+            ? gt`Moved to Open`
+            : gt`Moved to Someday`;
+    const unknown = results.includes("unknown");
+    const rejected = failed.length - results.filter((result) => result === "unknown").length;
+    const issues = [
+      rejected > 0 ? failure(rejected) : null,
+      unknown ? unconfirmed : null,
+      skipped > 0
+        ? gt`${plural({ count: skipped }, { one: part`${{ count: skipped }} picked-up note stayed open.`, other: part`${{ count: skipped }} picked-up notes stayed open.` })}`
+        : null,
+    ]
+      .filter((value) => value !== null)
+      .join(" ");
+    const toastId = toastManager.add({
+      type: rejected > 0 ? "error" : skipped > 0 || unknown ? "warning" : "success",
+      title: count > 0 ? success : issues || gt`The notes had already changed.`,
+      ...(count > 0
+        ? {
+            description: issues,
+            timeout: UNDO_MS,
+          }
+        : {}),
+      ...undoAction(restore, () => toastManager.close(toastId)),
+    });
+    return failed;
+  };
+  return { permissions, run };
 }

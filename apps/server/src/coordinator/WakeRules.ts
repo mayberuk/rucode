@@ -46,7 +46,9 @@ import {
 } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
+import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
+import type { InitiativeParts } from "./unstartedParts.ts";
 import { PERSON_DECISION } from "./wakeDigest.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
@@ -92,6 +94,11 @@ export class WakeInputs extends Context.Service<
     /** Null while the flags file is unreadable. */
     readonly flags: Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
     readonly modelMix: Effect.Effect<Fact<ModelMix>>;
+    /** Null while the initiative cannot be read, or has been quiet for a day. */
+    readonly initiativeParts: (
+      slug: string,
+      driverDirs: ReadonlyArray<string>,
+    ) => Effect.Effect<InitiativeParts | null>;
   }
 >()("t3/coordinator/WakeRules/WakeInputs") {}
 
@@ -172,6 +179,8 @@ const PACE_WINDOW_MS = 24 * HOUR_MS;
 const DECISION_WAIT_MS = 10 * 60_000;
 /** At 45 minutes 7 of 47 idle hours a week would go unseen; 20 minutes finds only 2 more. */
 const STANDSTILL_MARKS_MS = [30 * 60_000, 2 * HOUR_MS];
+/** A driver that is about to start a part has by then. */
+const UNSTARTED_MS = HOUR_MS;
 /** Two in a row is normal fixing: it happened 22 times in a week, three in a row 7 times. */
 const GATE_FAILURES_IN_A_ROW = 3;
 
@@ -183,6 +192,7 @@ const clock = (iso: string) =>
   });
 const sameDir = (left: string, right: string) =>
   left.replace(/\/+$/, "") === right.replace(/\/+$/, "");
+const folderName = (dir: string) => dir.replace(/\/+$/, "").split("/").at(-1) ?? "";
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
 const duration = (ms: number) => {
   const minutes = Math.floor(ms / 60_000);
@@ -1013,6 +1023,71 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /**
+   * A part that never ran has no run and no thread to stand still, so no rule above sees it. Takes
+   * the driver however settled or finished it is: its remaining parts still wait.
+   */
+  const checkUnstartedParts = Effect.fnUntraced(function* (
+    runs: ReadonlyArray<DispatchRunView>,
+    driverOf: FindDriver,
+    nowMs: number,
+  ) {
+    const records = yield* registry.records;
+    const launches = yield* listLaunches(store).pipe(Effect.mapError(storeFailed));
+    const drivers = new Map<string, CoordinatorThreadRecord>();
+    for (const run of runs) {
+      if (run.initiative === null || drivers.has(run.initiative)) continue;
+      // Each lookup scans the overseen threads, and most stored runs are old.
+      if (nowMs - Date.parse(run.lastRowAt) > PACE_WINDOW_MS) continue;
+      const driver = yield* driverOf(run);
+      if (driver !== null) drivers.set(run.initiative, driver);
+    }
+    for (const { threadId, record } of launches) {
+      const driver = records.find((candidate) => candidate.threadId === threadId);
+      if (record.initiativeId === null || driver === undefined) continue;
+      if (!drivers.has(record.initiativeId)) drivers.set(record.initiativeId, driver);
+    }
+    if (drivers.size === 0) return;
+    const checkouts = yield* Effect.forEach(records, ({ threadId, run }) =>
+      Effect.map(inputs.thread(threadId), (thread) =>
+        [thread?.worktreePath, run.value?.dir].filter((dir) => dir != null),
+      ),
+    );
+    const occupied = new Set(checkouts.flat().map(folderName));
+    for (const [slug, driver] of drivers) {
+      const driverDirs = checkouts[records.indexOf(driver)] ?? [];
+      const found = yield* inputs.initiativeParts(slug, driverDirs);
+      if (found === null || found.ready.length === 0) continue;
+      const own = runs.filter((run) => run.initiative === slug);
+      // A live run under a name no part has could be any of them.
+      if (own.some((run) => run.state !== "settled" && !found.ids.includes(run.part))) continue;
+      // A thread launched for the initiative that works and has run nothing yet may be on any part.
+      let unplaced = false;
+      for (const { threadId, record } of launches) {
+        if (record.initiativeId !== slug || own.some((run) => run.threadId === threadId)) continue;
+        const state = yield* inputs.threadState(threadId);
+        unplaced ||= state?.turnRunning === true || state?.backgroundTasks === true;
+      }
+      if (unplaced) continue;
+      for (const { part, since, stamp } of found.ready) {
+        const waited = nowMs - Date.parse(since);
+        if (waited < UNSTARTED_MS || occupied.has(part) || own.some((run) => run.part === part)) {
+          continue;
+        }
+        yield* fire({
+          ruleId: "idle-nothing-to-wait-on",
+          threadId: driver.threadId,
+          threadTitle: driver.title,
+          kind: "part-not-started",
+          text: `${slug}: part ${part} could start ${duration(waited)} ago and has not; start it or note on the part why it waits`,
+          source: "dispatch-feed",
+          observedAt: since,
+          onceKey: paceKey(driver, "part", slug, part, stamp),
+        });
+      }
+    }
+  });
+
   /** Nobody waits on a settled or finished driver, whatever its runs still show. */
   const listensTo = Effect.fnUntraced(function* (driver: CoordinatorThreadRecord) {
     if (isRunFinished({ stage: driver.stage })) return false;
@@ -1033,6 +1108,7 @@ const make = Effect.gen(function* () {
     yield* checkDecisions(runs, driverOf, nowMs);
     yield* checkGates(runs, driverOf, nowMs);
     yield* checkStandstills(runs, driverOf, nowMs);
+    yield* checkUnstartedParts(runs, anyDriver, nowMs);
   });
 
   // The feed starts before the rules follow it, so an answer it read first is only in its runs.
