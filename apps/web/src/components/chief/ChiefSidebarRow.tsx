@@ -90,7 +90,9 @@ export function ChiefSidebarRow() {
       text={asking ? row.text : null}
       count={asking ? row.count : null}
       active={active}
-      onMenu={openMenu}
+      onMenu={(position, source) =>
+        openMenu(position, source, ["change-chief", "switch-off-chief", "copy-thread"])
+      }
       onOpen={() => {
         if (isMobile) setOpenMobile(false);
         void navigate({ to: "/chief" });

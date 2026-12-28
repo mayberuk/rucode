@@ -10,7 +10,7 @@ Open a workspace's **coordinator** to see how the work is going. Each workspace 
 
 On web and desktop, **Chief** shows **Set up** until you have one. Pick an existing Claude chat and choose **Use this chat**, or start a new one. A chat your coordinator watches can be picked too: the coordinator stops watching it.
 
-The menu on the **Chief** row, and on Chief's chat, has two choices:
+The menu on the **Chief** row has these two choices and **Copy link**. Chief's chat has them in its own menu too.
 
 - **Use another chat** picks a different one. The current chat stays Chief until you do.
 - **Switch off Chief** keeps the chat. Switch it on again in **Settings → Chief and coordinators**.
