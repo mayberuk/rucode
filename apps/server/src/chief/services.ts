@@ -83,6 +83,10 @@ export class ChiefCards extends Context.Service<
       cardId: string,
       answeredAt: string,
     ) => Result<{ card: ChiefCard; proposal: SettingProposal } | null>;
+    readonly unsettledSettings: Result<
+      ReadonlyArray<{ card: ChiefCard; proposal: SettingProposal; claimed: boolean }>
+    >;
+    readonly settleSetting: (cardId: string) => Result<void>;
     readonly confirm: Operation<ChiefCardInput, ChiefCard>;
     readonly withdraw: Operation<typeof ChiefWithdrawCardParameters.Type, ChiefCard>;
     readonly answer: Operation<ChiefAnswerInput, ChiefCard>;

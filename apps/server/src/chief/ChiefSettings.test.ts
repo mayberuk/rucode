@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -53,6 +54,7 @@ const world = Effect.fn("world")(function* (
     readonly settings?: Parameters<typeof Settings.layerTest>[0];
     readonly remote?: Remote;
     readonly brokenRecords?: boolean;
+    readonly chiefDeaf?: boolean;
     readonly store?: CoordinatorStore.CoordinatorStore["Service"];
   } = {},
 ) {
@@ -87,7 +89,9 @@ const world = Effect.fn("world")(function* (
           ...ChiefService.unavailable,
           tell: (text, key) =>
             key.startsWith("chief-setting:")
-              ? Queue.offer(told, text).pipe(Effect.asVoid)
+              ? options.chiefDeaf
+                ? Effect.fail(new ChiefError({ reason: "off", detail: "Chief is off." }))
+                : Queue.offer(told, text).pipe(Effect.asVoid)
               : Effect.void,
         }),
         Layer.succeed(Services.ChiefDirectory, {
@@ -373,6 +377,109 @@ it.effect("keeps the proposal across a restart and directs Change answer to Undo
     yield* w.chief.undo(id);
     expect((yield* w.read).guestSharingEnabled).toBe(false);
   }).pipe(Effect.provide(CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory)))),
+);
+
+/** Leaves a saved yes the way a server that stopped before the setting was settled leaves it. */
+const stopAfterYes = Effect.fn("stopAfterYes")(function* (
+  store: CoordinatorStore.CoordinatorStore["Service"],
+  claimed: boolean,
+) {
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const w = yield* world({ store, settings: { environmentName: "First" } });
+      const { id } = yield* w.askFor("environmentName", "Second");
+      const row = Option.getOrThrow(yield* store.getRecord("chief-card", id));
+      yield* store.putRecord({
+        ...row,
+        status: "answered",
+        body: {
+          ...row.body,
+          status: "answered",
+          answer: { kind: "option", optionKey: "yes", text: null, by: "person", at },
+        },
+      });
+      if (claimed) expect(yield* w.cards.claimSetting(id, at)).not.toBeNull();
+    }),
+  );
+});
+
+/** Recovery holds the settings lock from the start, so a later yes landing means it is over. */
+const afterRecovery = Effect.fn("afterRecovery")(function* (
+  w: Effect.Success<ReturnType<typeof world>>,
+) {
+  const next = yield* w.askFor("workflowsEnabled", !(yield* w.read).workflowsEnabled);
+  yield* w.answer(next, "yes");
+  const ids: string[] = [];
+  while (!ids.at(-1)?.startsWith("setting:workflowsEnabled:"))
+    ids.push(yield* Queue.take(w.recorded));
+  return {
+    name: (yield* w.read).environmentName,
+    told: yield* Queue.clear(w.told),
+    recorded: ids.length - 1,
+    done: (yield* w.done).filter(({ id }) => id.startsWith("setting:environmentName:")),
+  };
+});
+const restartStore = CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+
+it.effect.each([
+  { when: "before the change began", claimed: false, now: "First" },
+  { when: "after the change was written", claimed: true, now: "Second" },
+])("finishes and records an approved change once when the server stopped $when", (stop) =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* stopAfterYes(store, stop.claimed);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world({ store, settings: { environmentName: stop.now } });
+        const result = yield* afterRecovery(w);
+        expect(result).toMatchObject({ name: "Second", told: [], recorded: 1 });
+        expect(result.done).toMatchObject([{ from: '"First"', to: '"Second"', undo: "available" }]);
+        yield* w.chief.undo(result.done[0]!.id);
+        expect((yield* w.read).environmentName).toBe("First");
+      }),
+    );
+    const again = yield* world({ store, settings: { environmentName: "First" } });
+    expect(yield* afterRecovery(again)).toMatchObject({ name: "First", told: [], recorded: 0 });
+  }).pipe(Effect.provide(restartStore)),
+);
+
+it.effect.each([
+  { value: "the old value", claimed: true, now: "First" },
+  { value: "a later choice", claimed: true, now: "Third" },
+  { value: "a later choice, with the change not begun", claimed: false, now: "Third" },
+])("keeps $value after a restart and tells Chief once", (stop) =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* stopAfterYes(store, stop.claimed);
+    const settings = { environmentName: stop.now };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const result = yield* afterRecovery(yield* world({ store, settings }));
+        expect(result).toMatchObject({ name: stop.now, recorded: 0, done: [] });
+        expect(result.told).toHaveLength(1);
+        expect(result.told[0]).toContain("The person said yes");
+      }),
+    );
+    const again = yield* world({ store, settings });
+    expect(yield* afterRecovery(again)).toMatchObject({ name: stop.now, told: [], recorded: 0 });
+  }).pipe(Effect.provide(restartStore)),
+);
+
+it.effect("tells Chief at the next start about a refusal it could not hear", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* stopAfterYes(store, false);
+    const settings = { environmentName: "Third" };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world({ store, settings, chiefDeaf: true });
+        expect(yield* afterRecovery(w)).toMatchObject({ name: "Third", told: [], recorded: 0 });
+      }),
+    );
+    const result = yield* afterRecovery(yield* world({ store, settings }));
+    expect(result).toMatchObject({ name: "Third", recorded: 0 });
+    expect(result.told).toHaveLength(1);
+  }).pipe(Effect.provide(restartStore)),
 );
 
 it.effect("discards a yes reopened while a linked change holds the settings lock", () =>

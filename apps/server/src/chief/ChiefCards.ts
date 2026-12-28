@@ -40,6 +40,8 @@ export const unavailable = ChiefCards.of({
   ask: notAvailable,
   askSetting: notAvailable,
   claimSetting: notAvailable,
+  unsettledSettings: Effect.succeed([]),
+  settleSetting: notAvailable,
   confirm: notAvailable,
   withdraw: notAvailable,
   answer: notAvailable,
@@ -80,6 +82,13 @@ const deadline = (card: ChiefCard) =>
     : card.status === "open" && !card.irreversible
       ? (card.otherwise?.at ?? null)
       : null;
+const approvedSetting = (card: Stored) =>
+  card.status === "answered" &&
+  card.answer?.by === "person" &&
+  card.answer.kind === "option" &&
+  card.answer.optionKey === "yes"
+    ? card.settingChange
+    : null;
 const validate = Schema.is(ChiefCard);
 /** Chief acts on these ids. Markdown shows nothing for a link definition, so its chat does not. */
 export const hiddenIds = (ids: ReadonlyArray<readonly [name: string, id: string]>) =>
@@ -610,26 +619,42 @@ const make = Effect.gen(function* () {
       const row = yield* store.getRecord("chief-card", cardId).pipe(Effect.mapError(failure));
       if (Option.isNone(row)) return null;
       const card = row.value.body;
-      const proposal = card.settingChange;
-      if (
-        !proposal ||
-        proposal.claimed ||
-        card.status !== "answered" ||
-        card.answer?.by !== "person" ||
-        card.answer.kind !== "option" ||
-        card.answer.optionKey !== "yes" ||
-        card.answer.at !== answeredAt
-      )
-        return null;
+      const proposal = approvedSetting(card);
+      if (!proposal || proposal.claimed || card.answer?.at !== answeredAt) return null;
       // Seal the answer before releasing the card lock so Change answer can't race the write.
       yield* store
         .putRecord({
           ...row.value,
           updatedAt: yield* now,
-          body: { ...card, settingChange: { ...proposal, claimed: true } },
+          body: { ...card, settingChange: { ...proposal, claimed: true, settled: false } },
         })
         .pipe(Effect.mapError(failure));
       return { card: toCard(card), proposal };
+    }, exclusive),
+    unsettledSettings: store
+      .listRecords({ kind: "chief-card", status: "answered", limit: -1 })
+      .pipe(
+        Effect.map((rows) =>
+          rows.flatMap(({ body }) => {
+            const proposal = approvedSetting(body);
+            return proposal && (!proposal.claimed || proposal.settled === false)
+              ? [{ card: toCard(body), proposal, claimed: proposal.claimed }]
+              : [];
+          }),
+        ),
+        Effect.mapError(failure),
+      ),
+    settleSetting: Effect.fn("ChiefCards.settleSetting")(function* (cardId: string) {
+      const row = yield* store.getRecord("chief-card", cardId).pipe(Effect.mapError(failure));
+      if (Option.isNone(row) || !row.value.body.settingChange) return;
+      const { body } = row.value;
+      yield* store
+        .putRecord({
+          ...row.value,
+          updatedAt: yield* now,
+          body: { ...body, settingChange: { ...row.value.body.settingChange, settled: true } },
+        })
+        .pipe(Effect.mapError(failure));
     }, exclusive),
     open: list.pipe(
       Effect.map((cards) => cards.filter((card) => card.status !== "hidden").map(toCard)),

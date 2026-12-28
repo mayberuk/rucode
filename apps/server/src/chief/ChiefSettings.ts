@@ -121,6 +121,15 @@ const proposalCard = ({ setting, from, to }: SettingProposal) => {
   };
 };
 
+const doneId = (setting: string, id: string) => `setting:${setting}:${id}`;
+
+const canPutBack = (current: ServerSettings, setting: string, from: string) => {
+  const patch = patchFor(setting, from);
+  if (settingClass(setting) === "irreversible" || Option.isNone(patch)) return false;
+  const previous = applyServerSettingsPatch(current, patch.value);
+  return readJson(previous, setting) === from && !changesOtherSettings(current, previous, setting);
+};
+
 const shownOn = (
   card: Pick<ChiefCard, "kind" | "from" | "short" | "text" | "irreversible" | "options">,
 ) =>
@@ -195,10 +204,11 @@ const make = Effect.gen(function* () {
   const record = Effect.fn("ChiefSettings.record")(function* (
     setting: string,
     entry: Pick<ChiefDone, "from" | "to" | "why" | "environmentId" | "undo">,
+    cardId?: string,
   ) {
     return yield* records.done.append({
       ...entry,
-      id: `setting:${setting}:${yield* random.uuidV4()}`,
+      id: doneId(setting, cardId ?? (yield* random.uuidV4())),
       at: DateTime.formatIso(yield* DateTime.now),
       title: `Set "${settingTitle(setting)}" to ${entry.to}`.slice(0, 120),
     });
@@ -208,16 +218,14 @@ const make = Effect.gen(function* () {
     setting: string,
     valueJson: string,
     why: string,
-    options?: { readonly approved?: boolean; readonly onlyIf?: string },
+    options?: { readonly approved?: boolean; readonly onlyIf?: string; readonly cardId?: string },
   ) {
     const { from, to, undoable } = yield* write(setting, valueJson, options);
-    return yield* record(setting, {
-      from,
-      to,
-      why,
-      environmentId: here,
-      undo: undoable ? "available" : "none",
-    }).pipe(
+    return yield* record(
+      setting,
+      { from, to, why, environmentId: here, undo: undoable ? "available" : "none" },
+      options?.cardId,
+    ).pipe(
       Effect.tapError(() =>
         write(setting, from, { approved: true, onlyIf: to }).pipe(Effect.ignore({ log: true })),
       ),
@@ -369,6 +377,12 @@ const make = Effect.gen(function* () {
     return yield* records.done.undo(id);
   }, exclusive);
 
+  const tellOutcome = (card: ChiefCard, outcome: string) =>
+    chief?.tell(
+      `The person said yes, but ${outcome}`,
+      `chief-setting:${card.id}:${card.answer?.at}`,
+    ) ?? Effect.void;
+
   const applyAnswer = Effect.fn("ChiefSettings.applyAnswer")(function* (event: ChiefCard) {
     if (!cards || event.answer?.optionKey !== "yes") return;
     const claimed = yield* cards.claimSetting(event.id, event.answer.at);
@@ -379,28 +393,73 @@ const make = Effect.gen(function* () {
       yield* requireAllowed;
       if (holdsSecret(setting)) return yield* secretSetting;
       if (shownOn(card) !== shownOn(proposalCard(proposal))) return yield* notFromHere;
-      yield* writeAndRecord(setting, to, card.why, { approved: true, onlyIf: from });
+      yield* writeAndRecord(setting, to, card.why, {
+        approved: true,
+        onlyIf: from,
+        cardId: card.id,
+      });
     }).pipe(
-      Effect.catch((error) => {
-        const detail =
-          error.reason === "changed-since" ? "It changed since you asked." : error.detail;
-        return (
-          chief?.tell(
-            `The person said yes, but "${settingTitle(setting)}" was not changed. ${detail}`,
-            `chief-setting:${card.id}:${card.answer?.at}`,
-          ) ?? Effect.void
-        );
-      }),
+      Effect.catch((error) =>
+        tellOutcome(
+          card,
+          `"${settingTitle(setting)}" was not changed. ${
+            error.reason === "changed-since" ? "It changed since you asked." : error.detail
+          }`,
+        ),
+      ),
     );
+    yield* cards.settleSetting(card.id);
   });
 
-  if (cards)
+  // The write may have landed before the server stopped, and the person may have changed the setting
+  // since, so a claimed change is recorded or reported here but never written again.
+  const settleClaimed = Effect.fn("ChiefSettings.settleClaimed")(function* (
+    card: ChiefCard,
+    { setting, from, to }: SettingProposal,
+  ) {
+    if (!cards) return;
+    const id = doneId(setting, card.id);
+    if (!(yield* records.done.list).some((entry) => entry.id === id)) {
+      const current = yield* settings.getSettings.pipe(Effect.mapError(() => notChanged));
+      if (readJson(current, setting) === to)
+        yield* record(
+          setting,
+          {
+            from,
+            to,
+            why: card.why,
+            environmentId: here,
+            undo: canPutBack(current, setting, from) ? "available" : "none",
+          },
+          card.id,
+        );
+      else
+        yield* tellOutcome(
+          card,
+          `the server stopped while changing "${settingTitle(setting)}". It is not set to the new value now. Ask again if it is still needed.`,
+        );
+    }
+    yield* cards.settleSetting(card.id);
+  });
+
+  if (cards) {
     yield* Effect.forkScoped(
       Stream.runForEach(cards.changes, (card) =>
         applyAnswer(card).pipe(exclusive, Effect.ignore({ log: true })),
       ),
       { startImmediately: true },
     );
+    const recover = Effect.gen(function* () {
+      for (const { card, proposal, claimed } of yield* cards.unsettledSettings)
+        yield* (claimed ? settleClaimed(card, proposal) : applyAnswer(card)).pipe(
+          Effect.ignore({ log: true }),
+        );
+    }).pipe(exclusive);
+    yield* Effect.forkScoped(
+      settings.ready.pipe(Effect.andThen(recover), Effect.ignore({ log: true })),
+      { startImmediately: true },
+    );
+  }
 
   return ChiefSettings.of({ change, apply, undo });
 });

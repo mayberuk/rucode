@@ -161,6 +161,8 @@ const recordBodySchemas = {
             from: Schema.String,
             to: Schema.String,
             claimed: Schema.Boolean,
+            /** False from the claim until the change is recorded or Chief knows it was not made. */
+            settled: Schema.optionalKey(Schema.Boolean),
           }),
         ),
       ),
