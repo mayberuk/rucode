@@ -62,9 +62,25 @@ export async function subscribeToPush(input: {
   if (!worker || !(await waitForActivation(worker))) return "unsupported";
 
   const publicKey = (await input.fetchKey()).replaceAll("-", "+").replaceAll("_", "/");
-  const subscription = await registration.pushManager.subscribe({
-    applicationServerKey: base64Bytes(publicKey),
-    userVisibleOnly: true,
+  const applicationServerKey = base64Bytes(publicKey);
+  const options = { applicationServerKey, userVisibleOnly: true };
+  const { pushManager } = registration;
+  const subscription = await pushManager.subscribe(options).catch(async (error: unknown) => {
+    if (!(error instanceof DOMException) || error.name !== "InvalidStateError") throw error;
+
+    const existing = await pushManager.getSubscription();
+    if (!existing) throw error;
+    const existingKey = existing.options.applicationServerKey;
+    if (
+      existingKey &&
+      existingKey.byteLength === applicationServerKey.byteLength &&
+      new Uint8Array(existingKey).every((byte, index) => byte === applicationServerKey[index])
+    ) {
+      throw error;
+    }
+
+    await existing.unsubscribe();
+    return pushManager.subscribe(options);
   });
   const p256dh = subscription.getKey("p256dh");
   const auth = subscription.getKey("auth");
