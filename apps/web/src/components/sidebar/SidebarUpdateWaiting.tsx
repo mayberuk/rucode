@@ -58,7 +58,6 @@ export function SidebarUpdateWaiting({
                     setOpen(false);
                     if (isMobile) setOpenMobile(false);
                   }}
-                  // The popover would cover the question that follows.
                   onUpdateNow={() => setOpen(false)}
                 />
               </div>

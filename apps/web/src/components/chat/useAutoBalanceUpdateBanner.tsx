@@ -48,6 +48,7 @@ export function useAutoBalanceUpdateBanner(
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string | ServerUpdateState>>(
     () => new Set(),
   );
+  const [listOpen, setListOpen] = useState(false);
   const machines = states.flatMap(({ environment, state, canMaintain }) => {
     const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m);
     const dismissKey = mismatch
@@ -124,7 +125,7 @@ export function useAutoBalanceUpdateBanner(
     group: "environment",
     icon: <ComposerServerUpdateIcon status={status} />,
     title: (
-      <Popover>
+      <Popover open={listOpen} onOpenChange={setListOpen}>
         <PopoverTrigger
           render={<InlineButton />}
           className="max-w-full"
@@ -138,7 +139,11 @@ export function useAutoBalanceUpdateBanner(
               <div key={machine.environmentId} className="space-y-1">
                 <div className="font-medium">{machine.serverLabel}</div>
                 {machine.state.status === "waiting" ? (
-                  <ServerUpdateWaiting {...machine} state={machine.state} />
+                  <ServerUpdateWaiting
+                    {...machine}
+                    state={machine.state}
+                    onUpdateNow={() => setListOpen(false)}
+                  />
                 ) : machine.state.status !== "idle" ? (
                   <ServerUpdateProgress
                     environmentId={machine.environmentId}

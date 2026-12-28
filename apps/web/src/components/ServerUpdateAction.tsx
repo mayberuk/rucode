@@ -441,6 +441,7 @@ export function ServerUpdateWaiting({
 }: Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate"> & {
   readonly state: WaitingServerUpdate;
   readonly onOpenThread?: () => void;
+  /** A popover closes itself here: it would cover the question that follows. */
   readonly onUpdateNow?: () => void;
 }) {
   const gt = useGT();

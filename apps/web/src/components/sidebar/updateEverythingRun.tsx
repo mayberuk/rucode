@@ -74,7 +74,7 @@ export function settleUpdateRunMachine(
   );
 }
 
-/** The server waits by itself now, which the sidebar shows beside the run, or was not to update. */
+/** Either the server waits by itself, which the sidebar shows beside the run, or a person declined. */
 export function leavesUpdateRun({ status }: ServerUpdateOutcome): boolean {
   return status === "waiting" || status === "declined";
 }
