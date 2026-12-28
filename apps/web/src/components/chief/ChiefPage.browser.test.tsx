@@ -509,7 +509,7 @@ describe("Chief's page", () => {
     await page.getByRole("combobox", { name: "Chat" }).click();
     await page.getByRole("option", { name: "Older plan" }).click();
     await expect.element(stops).not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Continue with this chat" }).click();
+    await page.getByRole("button", { name: "Use this chat" }).click();
 
     await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-older" } }]);
     expect(chief.calls.create).toEqual([]);
@@ -541,7 +541,7 @@ describe("Chief's page", () => {
 
     await expect.element(page.getByText("Continues your chat “Chief”")).toBeVisible();
     await expect.element(page.getByText("The coordinator stops watching it.")).toBeVisible();
-    await page.getByRole("button", { name: "Continue with this chat" }).click();
+    await page.getByRole("button", { name: "Use this chat" }).click();
 
     await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-acting" } }]);
     expect(chief.calls.create).toEqual([]);

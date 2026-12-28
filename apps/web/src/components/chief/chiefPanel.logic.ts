@@ -1,4 +1,4 @@
-import type { CoordinatorStage, CoordinatorThreadRecord } from "@t3tools/contracts";
+import type { CoordinatorStage, CoordinatorThreadRecord, ReadyToTryItem } from "@t3tools/contracts";
 
 const HOUR_MS = 60 * 60_000;
 /** A stale status line is not trouble while the chat itself was heard from this recently. */
@@ -22,6 +22,23 @@ export function workPlace(
     work.health === "paused" ||
     work.health === "failed";
   return stopped || (work.health === "stale" && quietFor > HEARD_RECENTLY_MS) ? "still" : "moving";
+}
+
+const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+/**
+ * The one thing to try. `how` covers everything its chat finished, so it can explain a second
+ * feature; older work has no saved first step and gives only its opening sentence.
+ */
+export function stepToTry({
+  firstStep,
+  how,
+}: {
+  readonly firstStep?: string | null;
+  readonly how: ReadyToTryItem["how"];
+}): string | null {
+  const [opening] = sentences.segment(how?.trim() ?? "");
+  return firstStep?.trim() || opening?.segment.trim() || null;
 }
 
 const LAUNCH_WORDS = /^(?:(?:[\p{L}]+\s+)?driver|coordinator|laptop)\s*:\s*/iu;

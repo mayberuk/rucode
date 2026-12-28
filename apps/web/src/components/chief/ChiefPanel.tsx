@@ -15,6 +15,7 @@ import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW } from "../chat/threadDeta
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { ChiefFold } from "./ChiefFold";
+import { stepToTry } from "./chiefPanel.logic";
 import { ReadyActions, useReadyVerdict } from "./conversation/ReadyActions";
 import { timeOrDay } from "./usageLimits.logic";
 import { UsageLimits } from "./UsageLimits";
@@ -38,7 +39,8 @@ export interface ChiefPanelReady {
   readonly title: string;
   /** Null for older work, which was saved without one. */
   readonly firstStep: string | null;
-  readonly steps: string | null;
+  /** The report's whole text, which can explain more than this one thing. */
+  readonly how: string | null;
 }
 
 interface ReadyHandlers {
@@ -78,7 +80,7 @@ function Row({
   );
 }
 
-/** Opens in place, with everything needed to try the work and say how it went. */
+/** Opens in place, with one thing to try and a way to say how it went. */
 function ReadyItem({
   item,
   open,
@@ -90,6 +92,7 @@ function ReadyItem({
   const verdict = useReadyVerdict((works, text) => onAnswerReady(item.key, works, text));
   const onNotQuite = onSayWhatIsWrong(item.key);
   const id = useId();
+  const step = stepToTry(item);
   return (
     <div className="flex flex-col">
       <ThreadDetailsControl
@@ -120,9 +123,9 @@ function ReadyItem({
       </ThreadDetailsControl>
       {open ? (
         <div id={id} className="flex flex-col gap-2.5 px-2.5 pt-0.5 pb-3">
-          {item.steps ? (
-            <p dir="auto" className="whitespace-pre-line wrap-anywhere text-sm leading-relaxed">
-              {item.steps}
+          {step ? (
+            <p dir="auto" className="wrap-anywhere text-sm leading-relaxed">
+              {step}
             </p>
           ) : null}
           <div className="-ms-px flex flex-col">

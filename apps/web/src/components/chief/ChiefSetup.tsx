@@ -328,7 +328,7 @@ export function ChiefSetupOn({
       </div>
       <BeforeSending watched={chat?.watched === true} failure={failure} />
       <Button disabled={pending} onClick={() => void submit()}>
-        {chat ? gt`Continue with this chat` : gt`Set up Chief`}
+        {chat ? gt`Use this chat` : gt`Set up Chief`}
       </Button>
     </>
   );

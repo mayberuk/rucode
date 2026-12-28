@@ -71,7 +71,7 @@ const readyRow = (item: InboxReadyItem): ChiefPanelReady => ({
   key: readyKey(item),
   title: item.name ?? plainWorkName(item.what ?? item.threadTitle),
   firstStep: item.firstStep?.trim() || null,
-  steps: item.how,
+  how: item.how,
 });
 
 export function useIsChiefThread(environmentId: EnvironmentId, threadId: ThreadId): boolean {

@@ -43,7 +43,7 @@ const notes = {
   key: "notes",
   title: "Edit your notes",
   firstStep: "Choose Notes in the sidebar",
-  steps: "Choose Notes in the sidebar, open one and type. It saves as you go.",
+  how: "Choose Notes in the sidebar, open one and type. In a long chat, use Continue in a fresh chat above the message box.",
 };
 const fold = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) });
 
@@ -94,10 +94,15 @@ describe("ChiefPanel", () => {
     expect(headings()).toEqual(["Ready to try"]);
   });
 
-  it("opens ready work in place, one at a time, with its steps and answers", async () => {
+  it("opens ready work in place, one at a time, with one step and its answers", async () => {
     const onOpenReady = vi.fn();
     const onAnswerReady = vi.fn(async () => {});
-    const other = { key: "old", title: "Older work", firstStep: null, steps: "Open the board." };
+    const other = {
+      key: "old",
+      title: "Older work",
+      firstStep: null,
+      how: "Open the board. In a long chat, press Continue.",
+    };
     await using _screen = await render(
       <ChiefPanel
         {...empty}
@@ -114,7 +119,8 @@ describe("ChiefPanel", () => {
     await userEvent.click(row);
 
     await expect.element(row).toHaveAttribute("aria-expanded", "true");
-    await expect.element(page.getByText(notes.steps)).toBeVisible();
+    await expect.element(page.getByText(notes.firstStep, { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/long chat/)).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Open", exact: true }));
     expect(onOpenReady.mock.calls).toEqual([["notes"]]);
 
@@ -125,7 +131,8 @@ describe("ChiefPanel", () => {
 
     await userEvent.click(fold("More to try"));
     await userEvent.click(page.getByRole("button", { name: "Older work" }));
-    await expect.element(page.getByText(notes.steps)).not.toBeInTheDocument();
+    await expect.element(page.getByText("Open the board.", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/long chat/)).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "It works" }));
     expect(onAnswerReady.mock.calls).toEqual([
       ["notes", false, "It lost a line"],

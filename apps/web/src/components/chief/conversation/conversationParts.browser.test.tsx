@@ -252,7 +252,8 @@ const ready: ReadyToTryItem = {
   source: "report",
   failed: false,
   what: "Notes can be edited",
-  how: "Open a note, change a word and close it.",
+  firstStep: "Open a note and change a word",
+  how: "Open a note, change a word and close it. In a long chat, use Continue in a fresh chat.",
   link: null,
   picture: PICTURE,
   installedOn: [],
@@ -263,16 +264,15 @@ const ready: ReadyToTryItem = {
 };
 
 describe("ReadyCard", () => {
-  it("shows the picture and how to try it, and takes Open and It works", async () => {
+  it("shows the picture and one step to try, and takes Open and It works", async () => {
     const onOpen = vi.fn();
     const onAnswer = vi.fn(async () => {});
     await using screen = await render(
       <ReadyCard item={ready} onOpen={onOpen} onAnswer={onAnswer} />,
     );
     await expect.element(screen.getByRole("img")).toHaveAttribute("src", PICTURE);
-    await expect
-      .element(screen.getByText("Open a note, change a word and close it."))
-      .toBeVisible();
+    await expect.element(screen.getByText("Open a note and change a word")).toBeVisible();
+    await expect.element(screen.getByText(/long chat/)).not.toBeInTheDocument();
 
     await screen.getByRole("button", { name: "Open" }).click();
     await screen.getByRole("button", { name: "It works" }).click();

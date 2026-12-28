@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 
+import { stepToTry } from "../chiefPanel.logic";
 import { ReadyActions, useReadyVerdict } from "./ReadyActions";
 
 type ReadyCardProps = {
@@ -18,6 +19,7 @@ export function ReadyCard(props: ReadyCardProps) {
 function Ready({ item, onOpen, onAnswer }: ReadyCardProps) {
   const gt = useGT();
   const verdict = useReadyVerdict(onAnswer);
+  const step = stepToTry(item);
   const title = item.name ?? item.what ?? item.threadTitle;
 
   return (
@@ -50,7 +52,7 @@ function Ready({ item, onOpen, onAnswer }: ReadyCardProps) {
       )}
       <div className="flex min-w-0 flex-col gap-1 self-center wrap-anywhere sm:self-end">
         <p className="font-medium text-foreground text-sm">{title}</p>
-        {item.how ? <p className="text-foreground/90 text-sm leading-relaxed">{item.how}</p> : null}
+        {step ? <p className="text-foreground/90 text-sm leading-relaxed">{step}</p> : null}
       </div>
       <div className="flex min-w-0 flex-col pt-2.5 max-sm:col-span-2 sm:col-start-2 sm:pb-1">
         <ReadyActions item={item} {...verdict} onOpen={onOpen} />

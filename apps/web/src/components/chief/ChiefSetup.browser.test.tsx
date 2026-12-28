@@ -134,7 +134,7 @@ describe("ChiefSetupOn", () => {
     await expect.element(page.getByText("Continues your chat “Chief”")).toBeVisible();
     await expect.element(page.getByText("Uses Work Claude, Second")).toBeVisible();
     expect(change().elements()).toHaveLength(1);
-    await userEvent.click(page.getByRole("button", { name: "Continue with this chat" }));
+    await userEvent.click(page.getByRole("button", { name: "Use this chat" }));
 
     expect(onAdopt.mock.calls).toEqual([["chief"]]);
   });
@@ -160,7 +160,7 @@ describe("ChiefSetupOn", () => {
     await expect.element(option).toBeVisible();
     expect(option.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await userEvent.click(option);
-    await userEvent.click(page.getByRole("button", { name: "Continue with this chat" }));
+    await userEvent.click(page.getByRole("button", { name: "Use this chat" }));
 
     expect(onAdopt.mock.calls).toEqual([["release"]]);
     expect(onCreate).not.toHaveBeenCalled();
