@@ -30,14 +30,16 @@ class MachineLockError extends Schema.TaggedError<MachineLockError>()("MachineLo
   cause: Schema.Defect(),
 }) {}
 
-const lockDirectory = () => NodePath.join(NodeOS.tmpdir(), "t3code-provider-updates");
+// One per login: whichever login creates a shared directory locks the others out of it.
+const lockDirectory = () =>
+  NodePath.join(NodeOS.tmpdir(), `t3code-provider-updates-${process.getuid?.() ?? "user"}`);
 
 const hash = (value: string) =>
   NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 32);
 
 const machineLockFile = (lockKey: string) => NodePath.join(lockDirectory(), hash(lockKey));
 
-// Other RuCode servers on this machine can run the same installation's updater; one replacing its own
+// This login's other RuCode servers can run the same installation's updater; one replacing its own
 // files makes the other's spawn or capability check fail. Without a usable lock directory, run anyway.
 const withMachineLock = <A, E, R>(
   lockKey: string,
@@ -81,7 +83,7 @@ const WORK_LEASE_PREFIX = "work-";
 const WORK_LEASE_STALE_MS = 60_000;
 
 /**
- * Held while this server has active work, so other RuCode servers on this machine can see it. `lost`
+ * Held while this server has active work, so this login's other RuCode servers can see it. `lost`
  * ends if the lease is lost, as after a suspend longer than its stale window.
  */
 export const workLease = Effect.fn("providerMaintenanceCommandCoordinator.workLease")(function* (
@@ -110,7 +112,7 @@ export const workLease = Effect.fn("providerMaintenanceCommandCoordinator.workLe
 });
 
 /**
- * Whether any RuCode server on this machine, this one included, holds a live work lease. A missing
+ * Whether any RuCode server of this login, this one included, holds a live work lease. A missing
  * directory means none has published work; a lease or directory that cannot be read counts as work.
  */
 export const machineHasWork = (directory = lockDirectory()) =>
