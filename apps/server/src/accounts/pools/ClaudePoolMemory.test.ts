@@ -594,6 +594,10 @@ it.layer(NodeServices.layer)("Claude pool memory", (it) => {
       yield* fs.writeFileString(executable, variable);
       yield* fs.utimes(executable, 1, 1);
       for (let n = 0; n < 2; n++) expect(yield* service.prepare(input)).toEqual(launch(second));
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      expect(
+        yield* service.prepare({ ...input, executable: executable.replace(baseDir, "~") }),
+      ).toEqual(launch(second));
       expect(scans).toEqual([executable, executable]);
       yield* fs.writeFileString(executable + "-other", unsupported, { mode: 0o700 });
       yield* fs.utimes(executable + "-other", 1, 1);

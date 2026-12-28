@@ -279,7 +279,10 @@ const make = Effect.gen(function* () {
     const env = yield* withVendorCliInstallPath(environment);
     const programError = (cause: unknown) =>
       new PoolMemoryUnavailable({ reason: "program", cause });
-    const command = yield* resolveClaudeSdkExecutablePath(executable, env);
+    const command = yield* resolveClaudeSdkExecutablePath(
+      expandHomePath(executable, yield* HostProcess.HomeDirectory),
+      env,
+    );
     const resolve = yield* SpawnExecutableResolution;
     const platform = yield* HostProcess.Platform;
     const resolved = path.isAbsolute(command)
