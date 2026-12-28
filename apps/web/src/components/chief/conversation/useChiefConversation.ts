@@ -45,7 +45,7 @@ const NOT_CHIEF = Atom.make(AsyncResult.initial<ChiefSnapshot, never>()).pipe(
 );
 
 /** What the message box holds, as far as it can be an answer: text and nothing else. */
-export function answerableLine(target: DraftTarget): string {
+function answerableLine(target: DraftTarget): string {
   const draft = useComposerDraftStore.getState().getComposerDraft(target);
   return draft === null || composerDraftHasNonPromptContent(draft) ? "" : draft.prompt;
 }

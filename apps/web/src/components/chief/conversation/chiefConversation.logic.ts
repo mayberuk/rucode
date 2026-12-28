@@ -3,7 +3,7 @@ import type { ChiefAnswerInput, ChiefCard, ChiefFinished, ChiefHandedOn } from "
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 
 /** Long enough that a line typed for one question cannot land on the one that just replaced it. */
-export const SETTLE_MS = 500;
+const SETTLE_MS = 500;
 
 type Answer = ChiefAnswerInput["answer"];
 
