@@ -1175,6 +1175,8 @@ const make = Effect.gen(function* () {
   let overloadStarts: ReadonlyArray<number> = [];
   let overloadRepeatedAt: number | null = null;
   let loadAlarm: { readonly at: number; readonly load1: number } | null = null;
+  /** This overload has not woken anyone yet, because it looked like the last load alarm. */
+  let overloadHeld = false;
   let lastSampleAt: number | null = null;
   const underShareSince = new Map<string, number>();
   let driftFiredAt: number | null = null;
@@ -1227,7 +1229,9 @@ const make = Effect.gen(function* () {
       sustainedLoad !== null &&
       sustainedLoad < loadAlarm.load1 * LOAD_CLEARLY_HIGHER &&
       reasons.length === 1;
-    if ((started && !seen) || pattern !== null) {
+    const unannounced = reasons.length > 0 && (started || overloadHeld);
+    overloadHeld = unannounced && seen && pattern === null;
+    if ((unannounced && !seen) || pattern !== null) {
       if (sustainedLoad !== null) loadAlarm = { at: sampledAt, load1: sustainedLoad };
       if (pattern !== null) overloadRepeatedAt = sampledAt;
       const top = host.jobs

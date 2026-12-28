@@ -87,7 +87,10 @@ function childTreeFolders(path: Path.Path, checkout: string) {
     .digest("hex");
   return [
     `${name}-${sha256.slice(0, 8)}`,
-    `${name.replaceAll(/[^A-Za-z0-9_.-]/g, "_")}-${blob.slice(0, 12)}`,
+    // `tr` in the script replaces bytes, not characters.
+    `${Buffer.from(name)
+      .toString("latin1")
+      .replaceAll(/[^A-Za-z0-9_.-]/g, "_")}-${blob.slice(0, 12)}`,
   ];
 }
 
