@@ -3084,7 +3084,7 @@ describe("removing a coordinator through the real orchestrator", () => {
           senderThreadId: worker,
           senderTitle: "Fix the sidebar",
           environmentLabel: "local",
-          text: `The person\nanswered. ${"x".repeat(400)}`,
+          text: `The person\nanswered. ${"x".repeat(377)}😀😀`,
         },
         observedAt: at(60),
       };
@@ -3096,7 +3096,7 @@ describe("removing a coordinator through the real orchestrator", () => {
         appContext?.find(({ key }) => key === "rucode_coordinator_waiting")?.text,
         [
           "Waiting for your next wake, which brings them in full: 2 items, newest first.",
-          `- From Fix the sidebar: The person answered. ${"x".repeat(378)}… [agent-message; rucode-events at 10:31Z]`,
+          `- From Fix the sidebar: The person answered. ${"x".repeat(377)}… [agent-message; rucode-events at 10:31Z]`,
           "- Fix the sidebar: its run failed [thread-failed; rucode-events at 10:30Z]",
         ].join("\n"),
       );

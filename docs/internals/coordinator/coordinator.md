@@ -107,9 +107,9 @@ A restart that cuts a run short starts a continuation of it. The continuation na
 - A batch goes out at its lapse time minus a margin: 60 seconds before a one-hour prompt cache
   lapses, 30 seconds before a five-minute one. An urgent item flushes the batch now. An empty batch
   never wakes ([wakePacing.ts](../../../packages/shared/src/coordinator/wakePacing.ts)).
-- A turn that starts before then renews the cache, but the batch keeps its time: the senders were
-  told it, and turn after turn would otherwise hold the batch back without end. That turn is shown
-  the waiting items in its context, and the wake still delivers them.
+- A turn that starts before then renews the cache, but the batch keeps its time, or turn after turn
+  would hold it back without end. The turn is shown the waiting items in its context, and the wake
+  still delivers them. What does not fit one wake keeps the time too.
 - The prompt cache is the provider's stored copy of the conversation, which keeps the next turn
   cheap. Its window is read from the coordinator's own Claude session file: the last assistant entry
   that wrote cache tokens sets the window, one hour when `ephemeral_1h_input_tokens` is positive and

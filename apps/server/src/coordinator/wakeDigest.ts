@@ -15,7 +15,7 @@ const clock = (iso: string) =>
   });
 
 const truncate = (text: string, max: number) =>
-  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
