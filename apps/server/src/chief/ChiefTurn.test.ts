@@ -133,6 +133,13 @@ it.effect(
           });
           expect(yield* ask({ toolName, threadId: targetId })).toEqual({ allow: true });
         }
+        for (const toolName of ["t3_project_update", "mcp__t3-code__t3_theme_set"]) {
+          expect(yield* ask({ toolName })).toEqual({
+            allow: false,
+            reason: expect.stringContaining("Settings"),
+          });
+          expect(yield* ask({ toolName, threadId: targetId })).toEqual({ allow: true });
+        }
         expect(
           yield* ask({
             toolName: "Read",
