@@ -195,13 +195,16 @@ function interruptLoneModifier(event?: KeyboardEvent | MouseEvent) {
   const press = held;
   if (!press?.lone) return;
   if (event && "code" in event && (event.code || event.key) === press.code) return;
+  // The hook cancels on Escape and keeps the key from closing anything else.
+  if (event && "code" in event && event.key === "Escape" && press.started) return;
   if (press.lone === "finish" || !press.started) endHold();
   else if (performance.now() - press.startedAt < LONE_MODIFIER_CHORD_MS) cancelHold();
 }
 
-// Ctrl+wheel zooms and Shift+wheel scrolls sideways. A trackpad's momentum also sends plain wheels.
+// Ctrl+wheel zooms and Shift+wheel scrolls sideways. Neither ends a hold to talk.
 function interruptOnWheel(event: WheelEvent) {
-  if ((event.ctrlKey || event.shiftKey) && !held?.started) interruptLoneModifier(event);
+  const talking = held?.lone === "start" && held.started;
+  if ((event.ctrlKey || event.shiftKey) && !talking) interruptLoneModifier(event);
 }
 
 // The app's own shortcuts stop the keys they take, so the dispatcher reports them first.
@@ -349,9 +352,9 @@ export function useDictationShortcut(input: ShortcutInput) {
           if (phase !== "idle" && phase !== "error") return null;
           return { ready: latest.start(), recording: latest.bindRecording() };
         },
-        // A chord during a retry would discard the saved recording, so only a clean release retries.
+        // A chord during a retry would delete the kept recording, so only a clean release retries.
         startAfterMs:
-          mode === "toggle" || speech.state.phase === "error"
+          mode === "toggle" || speech.state.keepsRecording
             ? null
             : editsWhileDictating
               ? HOLD_THRESHOLD_MS

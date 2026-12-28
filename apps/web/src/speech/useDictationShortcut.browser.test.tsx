@@ -197,25 +197,26 @@ it.each([
     heldMs: 2_000,
     calls: { start: 1, stop: 0, cancel: 0 },
   },
-  // Starting retries the saved recording and cancelling deletes it, so a chord may do neither.
+  // Starting retries the kept recording and cancelling deletes it, so a chord may do neither.
+  { name: "tap to retry", kept: true, heldMs: 100, calls: { start: 1, stop: 0, cancel: 0 } },
   {
-    name: "tap after an error",
-    phase: "error",
-    heldMs: 100,
-    calls: { start: 1, stop: 0, cancel: 0 },
-  },
-  {
-    name: "tap after an error in hold mode",
-    phase: "error",
+    name: "tap to retry in hold mode",
+    kept: true,
     mode: "hold",
     heldMs: 100,
     calls: { start: 1, stop: 0, cancel: 0 },
   },
   {
-    name: "chord after an error",
-    phase: "error",
+    name: "chord with a kept recording",
+    kept: true,
     chordAt: 800,
     calls: { start: 0, stop: 0, cancel: 0 },
+  },
+  {
+    name: "hold after another error",
+    phase: "error",
+    heldMs: 2_000,
+    calls: { start: 1, stop: 1, cancel: 0 },
   },
   // These editors lock while dictating, which would eat the letter of a slow Shift+A.
   {
@@ -233,13 +234,20 @@ it.each([
 ] as ReadonlyArray<{
   name: string;
   phase?: "recording" | "error";
+  kept?: boolean;
   mode?: typeof settings.mode;
   locks?: boolean;
   heldMs?: number;
   chordAt?: number;
   calls: Record<"start" | "stop" | "cancel", number>;
 }>)("Right Option alone: $name", async (example) => {
-  const { phase = "idle", mode = "auto", locks = false, heldMs = 0, chordAt, calls } = example;
+  const { kept = false, mode = "auto", locks = false, heldMs = 0, chordAt, calls } = example;
+  const state = {
+    phase: example.phase ?? (kept ? "error" : "idle"),
+    error: null,
+    errorAction: null,
+    ...(kept ? { keepsRecording: true as const } : {}),
+  } as const;
   const speech = actions(true, mode);
   const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
   speech.bindRecording = () => bound;
@@ -247,7 +255,7 @@ it.each([
   await using _screen = await render(
     <Probe
       keybindings={[rightOption]}
-      speech={{ ...speech, state: { ...speech.state, phase } as ShortcutInput["speech"]["state"] }}
+      speech={{ ...speech, state }}
       editsWhileDictating={!locks}
     />,
   );
@@ -271,7 +279,8 @@ it.each([
 it.each(["idle", "recording"] as const)(
   "sees a chord that one of the app's own shortcuts takes while %s",
   async (phase) => {
-    const taken = vi.fn();
+    // As the prefix key does: listeners added after the dispatcher never see it.
+    const taken = vi.fn((event: KeyboardEvent) => event.stopImmediatePropagation());
     const unregister = registerCommands(
       { "sidebar.toggle": taken },
       {
@@ -332,6 +341,18 @@ it.each([
     }
   }
   expect(started).toEqual(Object.fromEntries(usable.map((name) => [name, [name]])));
+});
+
+it("keeps recording when Ctrl was held to zoom", async () => {
+  const speech = recording();
+  await using _screen = await render(
+    <Probe keybindings={[dictateWith("left-ctrl")]} speech={speech} editsWhileDictating />,
+  );
+  const control = { key: "Control", code: "ControlLeft" };
+  window.dispatchEvent(new KeyboardEvent("keydown", { ...control, ctrlKey: true }));
+  window.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true }));
+  window.dispatchEvent(new KeyboardEvent("keyup", control));
+  expect(speech.stop).not.toHaveBeenCalled();
 });
 
 it.each([

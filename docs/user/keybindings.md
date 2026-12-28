@@ -112,7 +112,13 @@ Start / finish dictation can use one key that doesn’t type text. In **Settings
 - On a Mac, F1 to F12 may need Fn, unless **Use F1, F2, etc. keys as standard function keys** is on in the system’s keyboard settings. Fn and Caps Lock can’t be used alone.
 - Your browser may keep some function keys for itself. The desktop app receives more of them.
 
-Tap to start and tap again to finish, or hold to talk. A modifier starts recording when you release it, or after you hold it for 0.3 seconds (one second in comment editors), so wait a moment before you speak. Combinations such as right Option+E, Cmd+Tab, and Cmd+click still work and don’t start dictation; if you hold the modifier longer first, the recording it started is discarded. A right-side modifier or a function key is easier to press by itself than left Cmd or Shift. RuCode must be the active window.
+Tap to start and tap again to finish, or hold to talk, as set in **Settings → Voice → Advanced → Dictation shortcut**. RuCode must be the active window.
+
+A modifier waits until it can’t be part of a combination:
+
+- It starts recording when you release it, or once you hold it for 0.3 seconds (one second in comment editors). Wait a moment before you speak.
+- Quick combinations such as right Option+E, Cmd+Tab, and Cmd+click work as usual. If you hold the modifier past 0.3 seconds first, recording starts, and another key or a click within the first second discards it.
+- A right-side modifier or a function key is easier to press by itself than left Cmd or Shift.
 
 ## Reserved and platform shortcuts
 
