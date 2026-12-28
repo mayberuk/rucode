@@ -9,6 +9,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   type EnvironmentSpeechModel,
+  type EnvironmentSpeechStatus,
   type ProjectId,
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
@@ -146,19 +147,7 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
     Effect.sync(() => {
       mocks.statusRequests.push(prepared.environmentId);
       if (mocks.statusUnavailable) throw new Error("Temporarily offline");
-      return {
-        supported: true,
-        state: mocks.modelState,
-        modelId: mocks.statusModelId,
-        model: "Test",
-        size: 1,
-        supportsStreaming: false,
-        supportsTranslation: false,
-        acceleration: "auto",
-        benchmarkTier: mocks.statusTier,
-        modelUnloadTimeout: "min_15",
-        gpuDevices: [],
-      };
+      return speechStatus();
     }),
   downloadEnvironmentSpeechModel: (_prepared: PreparedConnection, modelId: string) =>
     Effect.promise(async () => {
@@ -206,6 +195,22 @@ vi.mock("./browserVoiceInput", () => ({
     mockPlatform(input.prepared.environmentId, input),
 }));
 
+function speechStatus(): EnvironmentSpeechStatus {
+  return {
+    supported: true,
+    state: mocks.modelState,
+    modelId: mocks.statusModelId,
+    model: "Test",
+    size: 1,
+    supportsStreaming: false,
+    supportsTranslation: false,
+    acceleration: "auto",
+    benchmarkTier: mocks.statusTier,
+    modelUnloadTimeout: "min_15",
+    gpuDevices: [],
+  };
+}
+
 function mockPlatform(
   environmentId: string,
   input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
@@ -224,6 +229,8 @@ function mockPlatform(
     transcriber: {
       prepare: async () => {
         mocks.recordingOptions.push(input.getTranscriptionOptions());
+        input.getStatusListener?.()?.(speechStatus());
+        if (mocks.modelState !== "ready") throw new Error("Speech model is not ready");
         return {
           locale: "en",
           transcribe: async () => {
@@ -767,14 +774,23 @@ it("retries the saved dictation after switching to an audio model", async () => 
   }
 });
 
-const failInThreadA = async () => {
-  setup({ destination: "env-a" });
+const failInThreadA = async (threadA: { readonly cleanup?: boolean } = {}) => {
   mocks.transcripts = [new Error("Offline")];
-  const screen = await render(<Probe ownerKey="thread-a" persistent />);
+  const show = (ownerKey: string, props: { readonly acceptsAudio?: boolean } = {}) =>
+    screen.rerender(
+      <Probe
+        ownerKey={ownerKey}
+        persistent
+        cleanup={ownerKey === "thread-a" && threadA.cleanup === true}
+        {...props}
+      />,
+    );
+  const screen = await render(
+    <Probe ownerKey="thread-a" persistent cleanup={threadA.cleanup === true} />,
+  );
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
   expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
-  const show = (ownerKey: string) => screen.rerender(<Probe ownerKey={ownerKey} persistent />);
   await show("thread-b");
   return { show, [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose]() };
 };
@@ -792,6 +808,7 @@ it.each([
     },
   },
 ])("still retries one thread's failed recording after another $name dictation", async ({ end }) => {
+  setup({ destination: "env-a" });
   await using threads = await failInThreadA();
   await act(() => mocks.voice.start());
   expect(mocks.voice.state.phase).toBe("recording");
@@ -810,6 +827,7 @@ it.each([
 });
 
 it("shows a waiting failed recording on the first press and keeps it when a chord ends that press", async () => {
+  setup({ destination: "env-a" });
   await using threads = await failInThreadA();
   mocks.transcripts = [new Error("Offline")];
   await act(() => mocks.voice.start());
@@ -828,6 +846,51 @@ it("shows a waiting failed recording on the first press and keeps it when a chor
 
   await act(() => mocks.voice.cancel());
   await threads.show("thread-b");
+  expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+});
+
+it("cleans up a retried dictation with the settings it was recorded with", async () => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  await using threads = await failInThreadA({ cleanup: true });
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.cleanupCalls).toEqual([]);
+
+  await threads.show("thread-a");
+  await act(() => mocks.voice.start());
+  expect(mocks.cleanupCalls).toEqual([THREAD_ENV]);
+  expect(mocks.committed).toHaveBeenLastCalledWith("Cleaned dictated", expect.anything());
+});
+
+it("retries a waiting dictation after its thread switches to an audio model", async () => {
+  const key = "t3code:voice-raw-audio:v1";
+  localStorage.setItem(key, "true");
+  try {
+    setup({ destination: "env-a" });
+    await using threads = await failInThreadA();
+    mocks.transcripts = [new Error("Offline"), "recovered"];
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+    await threads.show("thread-a", { acceptsAudio: true });
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+    await act(() => mocks.voice.start());
+    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("recovered", expect.anything());
+    expect(mocks.microphoneRequests).toHaveLength(2);
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
+
+it("keeps a failed recording when another thread finds the model missing", async () => {
+  setup({ destination: "env-a" });
+  await using threads = await failInThreadA();
+  mocks.modelState = "missing-model";
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.setup.open).toBe(true);
+  await threads.show("thread-a");
   expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
 });
 

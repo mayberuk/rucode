@@ -132,6 +132,11 @@ export type VoiceInputControllerDependencies = {
   /** Keep a recording whose transcription failed so the next start retries it without recording again. */
   readonly retryFailedRecording?: boolean;
   /**
+   * Keep that recording while another draft records. The caller must then offer it again through
+   * `resumeFailedRecording` or drop it through `discardFailedRecording`.
+   */
+  readonly setFailedRecordingsAside?: boolean;
+  /**
    * Optional cleanup of the transcript before insertion. Returning null skips it for this
    * recording; a failure falls back to the raw transcript.
    */
@@ -428,7 +433,11 @@ export class VoiceInputController {
   async start(): Promise<void> {
     if (this.state.phase !== "idle" && this.state.phase !== "error") return;
     const initiatingDraft = this.dependencies.readDraft();
-    if (this.retryRecording && this.retryRecording.ownerKey !== initiatingDraft?.ownerKey)
+    if (
+      this.dependencies.setFailedRecordingsAside &&
+      this.retryRecording &&
+      this.retryRecording.ownerKey !== initiatingDraft?.ownerKey
+    )
       this.setFailureAside();
     if (!initiatingDraft) {
       this.setError(msg("This draft is no longer available."), "retry", "draft-unavailable");
@@ -461,7 +470,10 @@ export class VoiceInputController {
       this.transcriptionAbortController = abortController;
 
       this.recordingHandler = this.dependencies.getRecordingHandler?.() ?? null;
-      if (this.retryRecording && this.recordingHandler) {
+      if (
+        this.retryRecording &&
+        (this.recordingHandler || this.retryRecording.ownerKey !== initiatingDraft.ownerKey)
+      ) {
         this.retryRecording = null;
         this.deleteOwnedRecordings();
       }
@@ -901,6 +913,7 @@ export class VoiceInputController {
     this.retryRecording = null;
     // Cancelling a retry before it was sent leaves its file behind an idle state.
     if (!recording || this.state.phase !== "error") return this.deleteOwnedRecordings();
+    this.discardFailedRecording(recording.ownerKey);
     this.setAside.set(recording.ownerKey, { recording, state: this.state });
     this.ownedRecordingUris.delete(recording.uri);
   }

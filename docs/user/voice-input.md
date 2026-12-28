@@ -44,7 +44,7 @@ For **Use existing**, enter the path on the environment that transcribes. RuCode
 - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
 - Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
 - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the shortcut in [Keybindings](./keybindings.md). Dictation can also use [one key on its own](./keybindings.md#one-key-for-dictation), such as right Option on a Mac.
-- On web and desktop, a chat keeps a recording that failed to transcribe while you dictate in another chat. When that dictation ends, the error comes back so you can retry it. Closing or reloading RuCode deletes the recording.
+- On web and desktop, a chat keeps a recording that failed to transcribe while you dictate in another chat. The error comes back when that dictation ends, or when you press the microphone in the first chat, so you can retry it. Closing or reloading RuCode, or changing **Transcribe with**, deletes the recording.
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically. Desktop browser annotations record inside RuCode, outside the page you are annotating.
 
 ## Live text

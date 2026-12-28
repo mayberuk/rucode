@@ -197,9 +197,10 @@ describe("environment voice input", () => {
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
-  const failFor = async (owners: readonly string[]) => {
+  const failFor = async (owners: readonly string[], setFailedRecordingsAside = true) => {
     const harness = createHarness({
       retryFailedRecording: true,
+      setFailedRecordingsAside,
       getTranscriber: () => ({
         prepare: async () =>
           preparedTranscription(async () => {
@@ -214,12 +215,18 @@ describe("environment voice input", () => {
       await harness.controller.stop();
       expect(harness.controller.currentState.keepsRecording).toBe(true);
     }
-    expect(harness.deleted).toEqual([]);
     return harness;
   };
 
+  it("deletes a draft's failed audio when another draft records, unless it is set aside", async () => {
+    const { controller, deleted } = await failFor(["a", "b"], false);
+    expect(deleted).toEqual(["file:///a.m4a"]);
+    expect(controller.resumeFailedRecording("a")).toBe(false);
+  });
+
   it("keeps each draft's failed audio until that draft gives it up", async () => {
     const { controller, deleted } = await failFor(["a", "b", "c"]);
+    expect(deleted).toEqual([]);
     controller.cancel();
     expect(deleted).toEqual(["file:///c.m4a"]);
     expect(controller.resumeFailedRecording("a")).toBe(true);
@@ -244,6 +251,7 @@ describe("environment voice input", () => {
 
   it("deletes every draft's failed audio when disposed", async () => {
     const { controller, deleted } = await failFor(["a", "b"]);
+    expect(deleted).toEqual([]);
     controller.dispose();
     expect(deleted.toSorted()).toEqual(["file:///a.m4a", "file:///b.m4a"]);
   });
