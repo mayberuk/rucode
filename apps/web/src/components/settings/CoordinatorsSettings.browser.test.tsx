@@ -396,7 +396,7 @@ describe("CoordinatorsSettings", () => {
       await expect.element(row.getByText("No coordinator")).toBeVisible();
       await expect.element(row.getByText("devbox · work")).toBeVisible();
       await expect.element(row.getByRole("button", { name: "Create" })).toBeEnabled();
-      expect(row.getByRole("button", { name: "Remove" }).elements()).toHaveLength(0);
+      expect(row.getByRole("button", { name: "Remove…" }).elements()).toHaveLength(0);
     });
   });
 
@@ -584,7 +584,7 @@ describe("CoordinatorsSettings", () => {
       });
       await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       const dialog = page.getByRole("alertdialog");
       await expect.element(dialog.getByRole("heading", { name: "Remove Personal?" })).toBeVisible();
       expect(
@@ -614,7 +614,7 @@ describe("CoordinatorsSettings", () => {
       using arranged = arrange();
       await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }));
 
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
@@ -627,7 +627,7 @@ describe("CoordinatorsSettings", () => {
       harness.remove.mockResolvedValue(refused("The coordinator run is still active."));
       await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       const dialog = page.getByRole("alertdialog");
       await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
 
@@ -644,7 +644,7 @@ describe("CoordinatorsSettings", () => {
       harness.refresh.mockImplementation((id: EnvironmentId) => harness.publish(id, live()));
       await using _screen = await render(arranged.ui);
 
-      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove" }));
+      await userEvent.click(rowOf(PERSONAL).getByRole("button", { name: "Remove…" }));
       await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }));
 
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
@@ -1057,7 +1057,7 @@ describe("CoordinatorsSettings", () => {
         input: { dailyBudgetUsd: 60 },
       });
       await expect.element(page.getByText("$38 used today")).toBeVisible();
-      expect(page.getByText("not stopping work").elements()).toHaveLength(0);
+      expect(page.getByText("$60 a day, not stopping work").elements()).toHaveLength(0);
     });
 
     it("saves a new amount on Enter and keeps the old one with the reason if refused", async () => {
