@@ -72,6 +72,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
+import { madeWorktreeCommandId } from "./launchWorktree.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -1091,7 +1092,10 @@ const make = Effect.gen(function* () {
         yield* threads
           .dispatch({
             type: "thread.metadata.update",
-            commandId: CommandId.make(`${input.commandId}:workspace`),
+            commandId:
+              createdWorktreePath === null
+                ? CommandId.make(`${input.commandId}:workspace`)
+                : madeWorktreeCommandId(input.commandId),
             threadId,
             branch: recordedBranch,
             worktreePath,

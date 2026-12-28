@@ -2,7 +2,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   EventId,
   CreationId,
   EnvironmentId,
@@ -13,7 +12,6 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  TurnItemId,
   type DispatchRunView,
   type GrantRequest,
   type OrchestrationV2DomainEvent,
@@ -45,6 +43,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
+import { recordLaunchedWorktree } from "./launchRecord.ts";
 import { decodeAnswer, noLinkedEnvironments, OWN_ENVIRONMENT } from "./CoordinatorGrant.testkit.ts";
 
 // Half past ten UTC is local midnight in no timezone, so a minute later is the same local day.
@@ -1222,9 +1221,10 @@ describe("CoordinatorGrant creation ledger", () => {
       const registry = yield* CoordinatorRegistry;
       const config = yield* ServerConfig.ServerConfig;
       const sink = yield* EventSink.EventSinkV2;
+      const store = yield* CoordinatorStore.CoordinatorStore;
       const launch = Effect.fnUntraced(function* (
         name: string,
-        type: "worktree" | "existing" | "unnamed" | "unstarted",
+        type: "worktree" | "existing" | "unnamed" | "picked",
       ) {
         const id = ThreadId.make(`thread:${name}`);
         const worktreePath = NodePath.join(config.worktreesDir, "rucode", name);
@@ -1244,7 +1244,6 @@ describe("CoordinatorGrant creation ledger", () => {
               ...run,
               payload: {
                 ...run.payload,
-                ...(type === "unstarted" ? { startedAt: null } : {}),
                 workspacePreparation:
                   type === "existing"
                     ? { type: "existing_worktree", worktreePath }
@@ -1262,45 +1261,9 @@ describe("CoordinatorGrant creation ledger", () => {
           reason: "launched-by-coordinator",
           createdBy: "coordinator",
         });
-        const cancelledByRetry = (type: "error" | "run_interrupt_result") =>
-          sink.write({
-            events: [
-              {
-                type: "turn-item.updated",
-                id: EventId.make(`event:${id}:retried`),
-                threadId: id,
-                runId: run.payload.id,
-                occurredAt: created.occurredAt,
-                payload: {
-                  id: TurnItemId.make(`item:${id}:retried`),
-                  threadId: id,
-                  runId: run.payload.id,
-                  nodeId: null,
-                  providerThreadId: null,
-                  providerTurnId: null,
-                  nativeItemRef: null,
-                  parentItemId: null,
-                  ordinal: 0,
-                  status: "cancelled",
-                  title: null,
-                  startedAt: created.occurredAt,
-                  completedAt: created.occurredAt,
-                  updatedAt: created.occurredAt,
-                  ...(type === "error"
-                    ? {
-                        type,
-                        failure: {
-                          class: "unknown",
-                          message: "No worktree.",
-                          code: ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-                          retryable: null,
-                        },
-                      }
-                    : { type, message: "Stopped." }),
-                },
-              },
-            ],
-          });
+        // After a failed launch the person can pick a folder, which leaves no such record.
+        if (type === "worktree" || type === "unnamed")
+          yield* recordLaunchedWorktree(store, id, worktreePath, START);
         const change = (step: string, payload: Partial<typeof launchedThread>) =>
           sink.write({
             events: [
@@ -1312,7 +1275,7 @@ describe("CoordinatorGrant creation ledger", () => {
               },
             ],
           });
-        return { worktreePath, change, cancelledByRetry };
+        return { worktreePath, change };
       });
       const { worktreePath: made } = yield* launch("made", "worktree");
       const { worktreePath: found } = yield* launch("found", "existing");
@@ -1322,13 +1285,7 @@ describe("CoordinatorGrant creation ledger", () => {
       const theirs = NodePath.join(config.worktreesDir, "rucode", "theirs");
       yield* moved.change("move", { branch: "feature/moved-to", worktreePath: theirs });
       const unnamed = yield* launch("unnamed", "unnamed");
-      const unstarted = yield* launch("unstarted", "unstarted");
-      const retried = yield* launch("retried", "worktree");
-      yield* retried.cancelledByRetry("error");
-      const resumed = yield* launch("resumed", "worktree");
-      yield* resumed.cancelledByRetry("run_interrupt_result");
-      yield* TestClock.adjust("1 second");
-      const linkedLate = yield* launch("linked-late", "worktree");
+      const picked = yield* launch("picked", "picked");
       // A helper works in its launched parent's checkout and is not linked.
       yield* sink.write({
         events: [
@@ -1353,11 +1310,8 @@ describe("CoordinatorGrant creation ledger", () => {
         ["branch", "feature/moved-to", false],
         ["worktree", unnamed.worktreePath, true],
         ["branch", "feature/unnamed", false],
-        ["worktree", unstarted.worktreePath, false],
-        ["worktree", linkedLate.worktreePath, false],
-        ["worktree", retried.worktreePath, false],
-        ["branch", "feature/retried", false],
-        ["worktree", resumed.worktreePath, false],
+        ["worktree", picked.worktreePath, false],
+        ["branch", "feature/picked", false],
       ] as const) {
         assert.strictEqual(yield* grant.isOwnCreation({ kind, path }), own, `${kind} ${path}`);
       }

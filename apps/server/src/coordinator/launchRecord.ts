@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import type { CoordinatorStore, CoordinatorStoreError } from "../persistence/CoordinatorStore.ts";
 
 export const LAUNCH_FACT_KEY = "launch";
+const WORKTREE_FACT_KEY = "launchedWorktree";
 
 const INITIATIVE_GROUP_PREFIX = "init-";
 
@@ -27,6 +28,7 @@ export const LaunchRecord = Schema.Struct({
 export type LaunchRecord = typeof LaunchRecord.Type;
 
 const decodeLaunch = Schema.decodeUnknownOption(LaunchRecord);
+const decodeWorktree = Schema.decodeUnknownOption(Schema.String);
 
 export const initiativeGroupId = (initiativeId: string) =>
   `${INITIATIVE_GROUP_PREFIX}${initiativeId}`;
@@ -54,6 +56,33 @@ export const readLaunch = (
     Effect.map((facts) => {
       const fact = facts.find((candidate) => candidate.factKey === LAUNCH_FACT_KEY);
       return fact === undefined ? null : Option.getOrNull(decodeLaunch(fact.value));
+    }),
+  );
+
+export const recordLaunchedWorktree = (
+  store: CoordinatorStore["Service"],
+  threadId: ThreadId,
+  worktree: string,
+  observedAt: IsoDateTime,
+): Effect.Effect<void, CoordinatorStoreError> =>
+  store.putFact({
+    threadId,
+    factKey: WORKTREE_FACT_KEY,
+    value: worktree,
+    source: "rucode-events",
+    observedAt,
+    budgetSeconds: null,
+  });
+
+/** The worktree the thread's launch made; events that say so are pruned, this is not. */
+export const readLaunchedWorktree = (
+  store: CoordinatorStore["Service"],
+  threadId: ThreadId,
+): Effect.Effect<string | null, CoordinatorStoreError> =>
+  store.getFacts(threadId).pipe(
+    Effect.map((facts) => {
+      const fact = facts.find((candidate) => candidate.factKey === WORKTREE_FACT_KEY);
+      return fact === undefined ? null : Option.getOrNull(decodeWorktree(fact.value));
     }),
   );
 

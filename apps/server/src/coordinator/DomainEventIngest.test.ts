@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CheckpointId,
+  CommandId,
   CoordinatorDirectoryResult,
   EnvironmentId,
   EventId,
@@ -43,6 +44,7 @@ import { ProjectService } from "../project/ProjectService.ts";
 import { CoordinatorDirectory, layer as directoryLayer } from "./CoordinatorDirectory.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import { madeWorktreeCommandId } from "../orchestration-v2/launchWorktree.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { TEST_RATES, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -53,6 +55,7 @@ import {
   layer as registryLayer,
   type RegistryChange,
 } from "./CoordinatorRegistry.ts";
+import { readLaunchedWorktree } from "./launchRecord.ts";
 
 const START = "2026-12-13T10:00:00.000Z";
 const coordinator = ThreadId.make("thread:coordinator");
@@ -1541,6 +1544,7 @@ describe("automatic oversight", () => {
         );
         const link = (yield* store.listLinks()).find(({ threadId }) => threadId === launched);
         assert.strictEqual(link?.workdir, "/work/launched");
+        assert.isNull(yield* readLaunchedWorktree(store, launched));
 
         const linked = yield* linkedAfter(
           threadCreated(helper, { parent: launched, createdBy: "agent" }),
@@ -1548,6 +1552,37 @@ describe("automatic oversight", () => {
         assert.include(linked, launched);
         assert.notInclude(linked, helper);
       }).pipe(Effect.provide(infraWithDirectory)),
+  );
+
+  it.effect("remembers only the worktree a launch says it made", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const sink = yield* EventSink.EventSinkV2;
+      const launched = ThreadId.make("thread:launched");
+      const inFolder = (worktreePath: string) => {
+        const event = threadCreated(launched, {
+          launchedFrom: coordinator,
+          createdBy: "agent",
+          worktreePath,
+          type: "thread.metadata-updated",
+        });
+        return { ...event, id: EventId.make(`${event.id}:${worktreePath}`) };
+      };
+      yield* write(threadCreated(launched, { launchedFrom: coordinator, createdBy: "agent" }));
+      yield* sink.write({
+        commandId: madeWorktreeCommandId(CommandId.make("launch")),
+        events: [inFolder("/work/made")],
+      });
+      yield* sink.write({
+        commandId: CommandId.make("person:pick"),
+        events: [inFolder("/work/picked")],
+      });
+      yield* write(userMessage(worker, "sentinel", "2026-12-13T10:00:03.000Z"));
+      yield* Queue.take(changes);
+
+      assert.strictEqual(yield* readLaunchedWorktree(store, launched), "/work/made");
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a person's fork and a thread older than the coordinator are not overseen", () =>
