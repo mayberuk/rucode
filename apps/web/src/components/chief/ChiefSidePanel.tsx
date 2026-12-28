@@ -1,15 +1,25 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   parseScopedThreadKey,
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { comingUp } from "@t3tools/client-runtime/state/chief/view";
+import {
+  chatQuestions,
+  comingUp,
+  openQuestions,
+  readyToTry,
+} from "@t3tools/client-runtime/state/chief/view";
 import {
   environmentConnectionAtom,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  CoordinatorThreadRecord,
+  EnvironmentId,
+  RemoteThread,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -25,18 +35,31 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
-import { bringBackChiefCard, chiefSnapshotAtomFamily, undoChiefAction } from "../../rpc/chief";
+import {
+  answerChiefReady,
+  bringBackChiefCard,
+  chiefSnapshotAtomFamily,
+  undoChiefAction,
+} from "../../rpc/chief";
+import { questionInboxEnvironment } from "../../state/questionInbox";
+import { useThreadShell } from "../../state/entities";
+import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useChatCanvas } from "../chat/ChatCanvasContext";
 import { ThreadDetailsCard } from "../chat/ThreadDetailsCard";
+import { useAskWords } from "../sidebar/profiles/AskLine";
 import { runStageLabel, STAGE_LABELS } from "../coordinator/coordinatorView.logic";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
-import { useQuestionInbox } from "../needsYou/useQuestionInbox";
+import { openNoteSource } from "../notes/openNoteSource";
+import { useOpenReady } from "../needsYou/useOpenReady";
+import { type InboxReadyItem, useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { Popover } from "../ui/popover";
 import { Sheet, SheetPopup, SheetTitle } from "../ui/sheet";
-import { ChiefPanel } from "./ChiefPanel";
+import { ChiefPanel, type ChiefPanelReady } from "./ChiefPanel";
+import { plainWorkName, workPlace } from "./chiefPanel.logic";
+import { wantedQuestionAtom } from "./conversation/wantedQuestion";
 import { timeOrDay } from "./usageLimits.logic";
 import { useChiefWork } from "./useChiefWork";
 
@@ -50,15 +73,29 @@ const chiefThreadIdAtom = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.withLabel(`web-chief-thread:${environmentId}`)),
 );
 
+const readyKey = ({ environmentId, threadId }: InboxReadyItem) =>
+  scopedThreadKey(scopeThreadRef(environmentId, threadId));
+
+const readyRow = (item: InboxReadyItem): ChiefPanelReady => ({
+  key: readyKey(item),
+  title: item.name ?? plainWorkName(item.what ?? item.threadTitle),
+  firstStep: item.firstStep?.trim() || null,
+  how: item.how,
+  picture: item.picture ?? null,
+  reportedAt: item.reportedAt,
+});
+
 export function useIsChiefThread(environmentId: EnvironmentId, threadId: ThreadId): boolean {
   return useAtomValue(chiefThreadIdAtom(environmentId)) === threadId;
 }
 
 function ChiefStatus({
   environmentId,
+  threadId,
   onLeave,
 }: {
   environmentId: EnvironmentId;
+  threadId: ThreadId;
   onLeave: () => void;
 }) {
   const gt = useGT();
@@ -77,38 +114,59 @@ function ChiefStatus({
     environmentId: home.environmentId,
     snapshot: home.feed.kind === "live" || home.feed.kind === "lost" ? home.feed.snapshot : null,
   }));
-  const work = useChiefWork(workspaces, { chief: null, cards: [], ready: [] });
+  const work = useChiefWork(workspaces);
   const workLoading = homes.length > 0 && homes.every((home) => home.feed.kind === "loading");
-  const ready = useQuestionInbox().view.ready.filter(
-    (item) => item.doneAt === null && item.agedOutAt === null,
-  );
+  const { first, more } = readyToTry(useQuestionInbox().view.ready);
+  const ready = new Map([...first, ...more].map((item) => [readyKey(item), item]));
+  const { open: openReady, sayWhatIsWrong } = useOpenReady();
+  const showQuestion = useAtomSet(wantedQuestionAtom);
+  const answerReady = useAtomCommand(answerChiefReady, { reportFailure: false });
+  const readyDone = useAtomCommand(questionInboxEnvironment.readyDone, { reportFailure: false });
   const bringBack = useAtomCommand(bringBackChiefCard);
+  const connections = useEnvironments().environments;
   const undo = useAtomCommand(undoChiefAction, { reportFailure: false });
+  const chat = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const untitled = useAskWords({ kind: "question", text: null, more: 0, askedAt: null });
+  const inChat = new Map(
+    chatQuestions(chat?.source ?? null).items.map((item) => [`chat:${item.key}`, item]),
+  );
+  const chatRows = [...inChat].map(([key, { title }]) => ({ key, title: title ?? untitled }));
 
   const records = new Map<string, CoordinatorThreadRecord>();
-  const remoteStages = new Map<string, keyof typeof STAGE_LABELS>();
+  const remotes = new Map<string, RemoteThread>();
   for (const workspace of workspaces) {
     for (const record of workspace.snapshot?.threads ?? []) {
       const key = scopedThreadKey(scopeThreadRef(workspace.environmentId, record.threadId));
       if (!records.has(key)) records.set(key, record);
     }
     for (const thread of workspace.snapshot?.remoteThreads ?? []) {
-      if (thread.stage === null) continue;
-      remoteStages.set(
-        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.threadId)),
-        thread.stage,
-      );
+      remotes.set(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.threadId)), thread);
     }
   }
-  const nowLine = (key: string) => {
-    const record = records.get(key);
-    const stage = record?.stage.value;
-    const remote = remoteStages.get(key);
-    const said = record?.status.value?.update ?? stage?.step;
-    if (said != null) return said;
-    if (record && stage) return m(runStageLabel(record, stage.stage));
-    return remote ? m(STAGE_LABELS[remote]) : gt`Running`;
-  };
+  const listed = work
+    .flatMap(({ items }) => items)
+    .flatMap(({ key }) => {
+      const record = records.get(key);
+      const remote = remotes.get(key);
+      if (ready.has(key) || (record === undefined && remote === undefined)) return [];
+      const stage = record ? (record.stage.value?.stage ?? null) : (remote?.stage ?? null);
+      const place = workPlace(
+        {
+          ...(record ? { health: record.health } : {}),
+          stage,
+          heardAt: record
+            ? (record.lastHeardAt ?? record.link.createdAt)
+            : (remote?.reportedAt ?? now),
+        },
+        Date.parse(now),
+      );
+      if (place === null) return [];
+      const label =
+        stage === null
+          ? gt`Running`
+          : m(record ? runStageLabel(record, stage) : STAGE_LABELS[stage]);
+      return [{ key, title: plainWorkName((record ?? remote)?.title ?? ""), state: label, place }];
+    });
 
   const openThread = (key: string) => {
     const threadRef = parseScopedThreadKey(key);
@@ -127,32 +185,77 @@ function ChiefStatus({
     }
     openThread(key);
   };
-  // A put-off question goes back onto the message box, where it is answered.
-  const start = (key: string) => {
-    const card = snapshot?.cards.find((entry) => entry.id === key);
-    if (card === undefined) return openThread(key);
+  const answerQuestion = (cardId: string) => {
     onLeave();
-    if (card.status === "later") void bringBack({ environmentId, input: { cardId: card.id } });
+    const asked = inChat.get(cardId);
+    if (asked !== undefined) {
+      const source = { threadId, messageId: asked.messageId, threadTitle: "", at: now };
+      void openNoteSource(environmentId, { ...source, by: "agent" }, asked.title ?? "", navigate);
+      return;
+    }
+    showQuestion(cardId);
+    // A put-off question goes back onto the message box, where it is answered.
+    if (snapshot?.cards.find(({ id }) => id === cardId)?.status === "later") {
+      void bringBack({ environmentId, input: { cardId } }).then((outcome) => {
+        // A question that comes back on its own later must not take the keyboard.
+        if (outcome._tag === "Failure") showQuestion(null);
+      });
+    }
+  };
+  // Chief's server knows only its own work, so work on another machine is answered there.
+  const onAnotherMachine = (item: InboxReadyItem) => item.environmentId !== environmentId;
+  const answerWork = async (key: string, works: boolean, text?: string) => {
+    const item = ready.get(key);
+    if (item === undefined) return;
+    // A command issued while offline would wait and run later.
+    if (onAnotherMachine(item)) {
+      const there = connections.find((entry) => entry.environmentId === item.environmentId);
+      if (there?.connection.phase !== "connected") {
+        throw new Error(gt`That machine is offline.`);
+      }
+    } else if (!connected) throw new Error(gt`Chief is offline.`);
+    const { threadId } = item;
+    const outcome = onAnotherMachine(item)
+      ? await readyDone({ environmentId: item.environmentId, input: { threadId } })
+      : await answerReady({
+          environmentId,
+          input: { threadId, works, ...(text ? { text } : {}) },
+        });
+    if (outcome._tag === "Failure") throw squashAtomCommandFailure(outcome);
   };
 
   return (
     <ChiefPanel
-      ready={ready.map((item) => ({
-        key: scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId)),
-        title: item.what ?? item.threadTitle,
-      }))}
-      underWay={
-        workLoading
+      questions={
+        snapshot === null && chatRows.length === 0
           ? null
-          : work.underWay.flatMap(({ items }) =>
-              items.map((item) => ({
-                key: item.key,
-                title: item.name,
-                now: nowLine(item.key),
-                stuck: item.troubled,
+          : [
+              ...chatRows,
+              ...openQuestions(snapshot?.cards ?? [], now).current.map(({ id, short }) => ({
+                key: id,
+                title: short,
               })),
-            )
+            ]
       }
+      ready={first.map(readyRow)}
+      more={more.map(readyRow)}
+      onOpenReady={(key) => {
+        const item = ready.get(key);
+        if (item === undefined) return;
+        onLeave();
+        openReady(item);
+      }}
+      onAnswerReady={answerWork}
+      onSayWhatIsWrong={(key) => {
+        const item = ready.get(key);
+        if (item === undefined || !onAnotherMachine(item)) return undefined;
+        return () => {
+          onLeave();
+          sayWhatIsWrong(item);
+        };
+      }}
+      underWay={workLoading ? null : listed.filter(({ place }) => place === "moving")}
+      notMoving={workLoading ? null : listed.filter(({ place }) => place === "still")}
       comingUp={
         snapshot === null
           ? null
@@ -164,7 +267,7 @@ function ChiefStatus({
         ? { asOf: timeOrDay(result.timestamp, Date.parse(now), timestampFormat, locale) }
         : {})}
       onOpenWork={openWork}
-      onStart={start}
+      onAnswerQuestion={answerQuestion}
       onUndo={async (doneId) => {
         const outcome = await undo({ environmentId, input: { doneId } });
         if (outcome._tag === "Failure") throw squashAtomCommandFailure(outcome);
@@ -219,7 +322,7 @@ export function ChiefSidePanel({
   if (inline) {
     return (
       <ThreadDetailsCard threadRef={threadRef} anchor={anchor} handle={handle} contentKey="chief">
-        {() => <ChiefStatus environmentId={environmentId} onLeave={() => {}} />}
+        {() => <ChiefStatus environmentId={environmentId} threadId={threadId} onLeave={() => {}} />}
       </ThreadDetailsCard>
     );
   }
@@ -233,7 +336,7 @@ export function ChiefSidePanel({
         data-thread-details-panel="docked"
         className="dropdown-glass min-h-0 overflow-y-auto rounded-2xl"
       >
-        <ChiefStatus environmentId={environmentId} onLeave={() => {}} />
+        <ChiefStatus environmentId={environmentId} threadId={threadId} onLeave={() => {}} />
       </aside>
     </div>
   );
@@ -256,7 +359,11 @@ export function ChiefSidePanel({
             <SheetTitle className="sr-only">{gt`Status`}</SheetTitle>
             <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border" />
             <div className="min-h-0 overflow-y-auto pb-safe">
-              <ChiefStatus environmentId={environmentId} onLeave={() => setOpen(false)} />
+              <ChiefStatus
+                environmentId={environmentId}
+                threadId={threadId}
+                onLeave={() => setOpen(false)}
+              />
             </div>
           </SheetPopup>
         </Sheet>

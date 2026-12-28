@@ -1,4 +1,7 @@
 import {
+  type AccountPoolBook,
+  AccountPoolKey,
+  type AccountPoolSnapshot,
   ChiefError,
   EnvironmentId,
   ThreadId,
@@ -9,8 +12,10 @@ import {
   type CoordinatorThreadRecord,
   ProviderInstanceId,
   type QuestionInboxState,
+  type SidebarProfile,
 } from "@t3tools/contracts";
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -79,6 +84,16 @@ const DONE = snapshot({
   ],
 });
 
+const claudeChat = (id: string, title: string, hour: number, extra: Partial<FakeThread> = {}) => ({
+  ...threadWithHistory(id, 1, { instanceId: CLAUDE, model: "claude-opus-4-6" }),
+  title,
+  shell: {
+    latestUserMessageAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+    updatedAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+  },
+  ...extra,
+});
+
 /** A coordinator's snapshot that oversees one chat. */
 const overseeing = (coordinatorThreadId: ThreadId, threadId: ThreadId) => {
   const unknown = { value: null, source: "unknown", observedAt: AT, budgetSeconds: null };
@@ -134,6 +149,12 @@ const overseeing = (coordinatorThreadId: ThreadId, threadId: ThreadId) => {
   } as unknown as CoordinatorSnapshot;
 };
 
+const poolsOf = (book: AccountPoolBook) =>
+  Stream.concat(
+    Stream.make({ book, state: "ready", conversion: null } satisfies AccountPoolSnapshot),
+    Stream.never,
+  );
+
 async function openChief(
   first: ChiefSnapshot | null,
   options: {
@@ -147,6 +168,7 @@ async function openChief(
     readonly answers?: Record<string, (input: never) => unknown>;
     readonly chats?: ReadonlyArray<FakeThread>;
     readonly providers?: ReadonlyArray<unknown>;
+    readonly profiles?: ReadonlyArray<SidebarProfile>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -172,7 +194,10 @@ async function openChief(
     installFakeEnvironment(
       [{ ...threadWithHistory(CHIEF, 0), title: "Chief chat" }, ...(options.chats ?? [])],
       {
-        settings: { chiefThreadId: CHIEF },
+        settings: {
+          chiefThreadId: CHIEF,
+          ...(options.profiles ? { sidebarProfiles: options.profiles } : {}),
+        },
         ...(options.providers ? { providers: options.providers } : {}),
       },
     ),
@@ -182,6 +207,11 @@ async function openChief(
       calls.subscribe += 1;
       const scripted = [options.firstSubscription, options.secondSubscription];
       return scripted[calls.subscribe - 1] ?? live;
+    },
+    [WS_METHODS.accountsPoolsSubscribe]: () => poolsOf(emptyPoolBook()),
+    [WS_METHODS.chiefCreate]: (input: never) => {
+      calls.create.push(input);
+      return Effect.never;
     },
     ...options.answers,
   };
@@ -372,30 +402,83 @@ describe("Chief's page", () => {
     await expectChiefChat();
   });
 
-  it("offers only the chats that can be Chief, newest first, and names the chosen one", async () => {
-    const claude = (id: string, title: string, hour: number, extra: Partial<FakeThread> = {}) => ({
-      ...threadWithHistory(id, 1, { instanceId: CLAUDE, model: "claude-opus-4-6" }),
-      title,
-      shell: {
-        latestUserMessageAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
-        updatedAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+  it("picks the company account on a work machine whose saved default is the personal one", async () => {
+    const environmentId = EnvironmentId.make(ENVIRONMENT_ID);
+    const stamp = { at: 1, by: environmentId };
+    const personal = AccountPoolKey.make("claude:personal");
+    const company = AccountPoolKey.make("claude:acme");
+    const office = ProviderInstanceId.make("claude_office");
+    const pool = (id: AccountPoolKey, owner: string): AccountPoolBook["pools"][number] => ({
+      id,
+      provider: "claudeAgent",
+      existence: { removed: false, stamp, replacedBy: null },
+      settings: {
+        name: null,
+        owner,
+        switchAutomatically: true,
+        keep: { _tag: "percent", left: 2 },
+        stamp,
       },
-      ...extra,
     });
-    const archived = claude("thread-archived", "Archived plan", 8);
+    const login = (instanceId: ProviderInstanceId, poolId: AccountPoolKey) => ({
+      environmentId,
+      instanceId,
+      accountKey: null,
+      poolId,
+      sharesLoginOf: null,
+      stamp,
+    });
+    const create: unknown[] = [];
+    await using _chief = await openChief(NO_CHIEF, {
+      providers: [CLAUDE_PROVIDER, { ...CLAUDE_PROVIDER, instanceId: office }],
+      profiles: [
+        {
+          id: "work",
+          name: "Work",
+          icon: "briefcase",
+          iconColor: "blue",
+          theme: null,
+          environmentIds: [environmentId],
+          coordinatorEnvironmentId: null,
+        },
+      ],
+      answers: {
+        [WS_METHODS.accountsPoolsSubscribe]: () =>
+          poolsOf({
+            ...emptyPoolBook(),
+            pools: [pool(personal, "personal"), pool(company, "org:acme")],
+            machineDefaults: [{ environmentId, provider: "claudeAgent", poolId: personal, stamp }],
+            instances: [login(CLAUDE, personal), login(office, company)],
+          }),
+        [WS_METHODS.chiefCreate]: (input: never) => {
+          create.push(input);
+          return Effect.succeed(snapshot());
+        },
+      },
+    });
+
+    await expect.element(page.getByText(/^Uses Work Claude, /)).toBeVisible();
+    await page.getByRole("button", { name: "Change" }).click();
+    expect(page.getByRole("radio", { name: /Claude/ }).elements()).toHaveLength(1);
+    await page.getByRole("button", { name: "Set up Chief" }).click();
+    await expect.poll(() => create).toMatchObject([{ providerInstanceId: "claude_office" }]);
+  });
+
+  it("offers only the chats that can be Chief, newest first, and names the chosen one", async () => {
+    const archived = claudeChat("thread-archived", "Archived plan", 8);
     const writes: unknown[] = [];
     await using chief = await openChief(NO_CHIEF, {
       providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
       chats: [
-        claude("thread-older", "Older plan", 2),
-        claude("thread-release", "Release plan", 5),
-        claude("thread-helper", "Helper run", 6, {
+        claudeChat("thread-older", "Older plan", 2),
+        claudeChat("thread-release", "Release plan", 5),
+        claudeChat("thread-helper", "Helper run", 6, {
           providerSubagentOf: ThreadId.make("thread-release"),
         }),
-        claude("thread-side", "Side note", 6, { sideChatOf: ThreadId.make("thread-release") }),
+        claudeChat("thread-side", "Side note", 6, { sideChatOf: ThreadId.make("thread-release") }),
         { ...archived, shell: { ...archived.shell, archivedAt: DateTime.makeUnsafe(AT) } },
-        claude("thread-driver", "Driver work", 7),
-        claude("thread-coordinator", "Desk", 7),
+        claudeChat("thread-driver", "Driver work", 7),
+        claudeChat("thread-coordinator", "Desk", 7),
       ],
       answers: {
         [WS_METHODS.coordinatorSubscribe]: () =>
@@ -412,6 +495,7 @@ describe("Chief's page", () => {
       },
     });
 
+    await page.getByRole("button", { name: "Change" }).first().click();
     await page.getByRole("combobox", { name: "Chat" }).click();
     await expect.element(page.getByRole("option", { name: "Release plan" })).toBeVisible();
     await expect
@@ -421,17 +505,49 @@ describe("Chief's page", () => {
           .elements()
           .map((option) => option.textContent),
       )
-      .toEqual(["Driver work", "Release plan", "Older plan"]);
+      .toEqual(["New chat", "Driver work", "Release plan", "Older plan"]);
     const stops = page.getByText("The coordinator stops watching it.");
     await page.getByRole("option", { name: "Driver work" }).click();
     await expect.element(stops).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Use this chat" })).toBeEnabled();
+    await page.getByRole("button", { name: "Change" }).first().click();
     await page.getByRole("combobox", { name: "Chat" }).click();
     await page.getByRole("option", { name: "Older plan" }).click();
     await expect.element(stops).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Use this chat" }).click();
 
     await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-older" } }]);
+    expect(chief.calls.create).toEqual([]);
+  });
+
+  it("offers the chat already called Chief while the coordinator oversees it", async () => {
+    const writes: unknown[] = [];
+    await using chief = await openChief(NO_CHIEF, {
+      providers: [CLAUDE_PROVIDER],
+      chats: [
+        claudeChat("thread-acting", "Chief", 2),
+        claudeChat("thread-release", "Release plan", 5),
+        claudeChat("thread-coordinator", "Desk", 7),
+      ],
+      answers: {
+        [WS_METHODS.coordinatorSubscribe]: () =>
+          Stream.concat(
+            Stream.succeed(
+              overseeing(ThreadId.make("thread-coordinator"), ThreadId.make("thread-acting")),
+            ),
+            Stream.never,
+          ),
+        [WS_METHODS.serverUpdateSettings]: (input: never) => {
+          writes.push(input);
+          return Effect.die("not answered");
+        },
+      },
+    });
+
+    await expect.element(page.getByText("Continues your chat “Chief”")).toBeVisible();
+    await expect.element(page.getByText("The coordinator stops watching it.")).toBeVisible();
+    await page.getByRole("button", { name: "Use this chat" }).click();
+
+    await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-acting" } }]);
     expect(chief.calls.create).toEqual([]);
   });
 
@@ -702,6 +818,7 @@ describe("Chief's panel", () => {
     });
     await expectChiefChat();
 
+    await page.getByRole("button", { name: /^Coming up/ }).click();
     await page.getByRole("button", { name: "Answer now: Who turns on the limit?" }).click();
     await expect.poll(() => bringBack).toEqual([{ cardId: "card-1" }]);
 
@@ -710,14 +827,48 @@ describe("Chief's panel", () => {
     await expect.poll(() => undo).toEqual([{ doneId: "done-1" }]);
   });
 
+  it("brings the question pressed in the panel to the message box", async () => {
+    const card = (id: string, short: string) =>
+      ({
+        id,
+        kind: "question",
+        workspaceId: null,
+        from: "Compare four models",
+        short,
+        text: `${short} It costs $17.`,
+        why: "The limit is off.",
+        options: [{ key: "yes", label: "Yes", means: ["yes"] }],
+        otherwise: null,
+        askAgainAt: "2099-01-01T00:00:00.000Z",
+        irreversible: false,
+        refs: [],
+        askedAt: AT,
+        status: "open",
+        laterUntil: null,
+        answer: null,
+        always: null,
+        draft: null,
+      }) as unknown as ChiefCard;
+    const cards = [card("limit", "Raise the limit?"), card("tests", "Rerun nine tests?")];
+    await using _chief = await openChief(snapshot({ cards }));
+    await expectChiefChat();
+    const strip = (text: string) => page.getByRole("group", { name: text });
+    await expect.element(strip("Raise the limit? It costs $17.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Answer now: Rerun nine tests?" }).click();
+
+    await expect.element(strip("Rerun nine tests? It costs $17.")).toBeVisible();
+    expect(document.activeElement).toBe(composer());
+  });
+
   it("shows what is under way and what is ready, and opens a ready chat", async () => {
     const unknown = { value: null, source: "unknown", observedAt: AT, budgetSeconds: null };
     const record = {
-      threadId: WORKER,
+      threadId: ThreadId.make("thread-fix"),
       projectId: "project-render",
       title: "Fix idle builds",
       link: {
-        threadId: WORKER,
+        threadId: ThreadId.make("thread-fix"),
         overseerThreadId: ThreadId.make("thread-coordinator"),
         reason: "launched-by-coordinator",
         createdAt: AT,
@@ -743,7 +894,7 @@ describe("Chief's panel", () => {
       pullRequests: unknown,
       stageClaim: null,
       hold: null,
-      lastHeardAt: AT,
+      lastHeardAt: "2099-01-01T00:00:00.000Z",
     } as unknown as CoordinatorThreadRecord;
     const coordinator = {
       generatedAt: AT,
@@ -784,8 +935,10 @@ describe("Chief's panel", () => {
           threadTitle: "Notes",
           source: "report",
           failed: false,
-          what: "Notes can be edited",
-          how: null,
+          what: "Edit your notes",
+          name: "Edit your notes",
+          firstStep: "Choose Notes in the sidebar",
+          how: "Choose Notes in the sidebar and type.",
           link: null,
           installedOn: [],
           reportedAt: AT,
@@ -797,19 +950,33 @@ describe("Chief's panel", () => {
       olderTotal: 0,
       lastRefusal: null,
     };
+    const verdicts: unknown[] = [];
     await using chief = await openChief(snapshot(), {
       answers: {
         [WS_METHODS.coordinatorSubscribe]: () =>
           Stream.concat(Stream.succeed(coordinator), Stream.never),
         [WS_METHODS.questionInboxSubscribe]: () =>
           Stream.concat(Stream.succeed(inbox), Stream.never),
+        [WS_METHODS.chiefAnswerReady]: (input: never) => {
+          verdicts.push(input);
+          return Effect.succeed({});
+        },
       },
     });
     await expectChiefChat();
-    await expect.element(page.getByText("Under way")).toBeVisible();
-    await expect.element(page.getByText("Finding the cause")).toBeVisible();
+    await expect.element(page.getByText("Choose Notes in the sidebar")).toBeVisible();
+    await page.getByRole("button", { name: /^Under way/ }).click();
+    await expect.element(page.getByRole("button", { name: /^Fix idle builds/ })).toBeVisible();
 
-    await page.getByRole("button", { name: "Open Notes can be edited" }).click();
+    await page.getByRole("button", { name: /^Edit your notes/ }).click();
+    await page.getByRole("button", { name: "Not quite" }).click();
+    await page.getByRole("textbox", { name: "What went wrong?" }).fill("It lost a line");
+    await page.getByRole("button", { name: "Send" }).last().click();
+    await expect
+      .poll(() => verdicts)
+      .toEqual([{ threadId: WORKER, works: false, text: "It lost a line" }]);
+
+    await page.getByRole("button", { name: "Open", exact: true }).click();
     await expect
       .poll(() => chief.router.state.location.pathname)
       .toBe(`/${EnvironmentId.make(ENVIRONMENT_ID)}/${WORKER}`);

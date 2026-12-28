@@ -1,21 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
-import { openQuestions } from "@t3tools/client-runtime/state/chief/view";
+import { openQuestions, readyToTry } from "@t3tools/client-runtime/state/chief/view";
 import type { ReadyToTryItem } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 
-import { useOpenLink } from "~/browser/useOpenLink";
+import { useChatCanvas } from "~/components/chat/ChatCanvasContext";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
-import { useQuestionInbox } from "~/components/needsYou/useQuestionInbox";
+import { useOpenReady } from "~/components/needsYou/useOpenReady";
+import { type InboxReadyItem, useQuestionInbox } from "~/components/needsYou/useQuestionInbox";
 import { sidebarProfilesAtom } from "~/components/sidebar/profiles/useSidebarProfiles";
-import { toastManager } from "~/components/ui/toast";
 import { composerDraftHasNonPromptContent, useComposerThreadDraft } from "~/composerDraftStore";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { buildThreadRouteParams } from "~/threadRoutes";
+import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 
 import { shownQuestion } from "./chiefConversation.logic";
 import { DraftMessage } from "./DraftMessage";
@@ -47,12 +46,31 @@ export function ChiefComposerShelf({
   const [listOpen, setListOpen] = useState(false);
   const [notQuite, setNotQuite] = useState<ReadonlySet<string>>(() => new Set());
 
+  const phone = useMediaQuery("max-sm");
+  const panelKind = useChatCanvas()?.detailsCardPlacement != null ? "inline" : "popover";
+  const panelOpen = useRightPanelStore(
+    (state) =>
+      chief.snapshot?.chiefThreadId != null &&
+      selectThreadPanelOpen(
+        state.threadPanelVisibilityByThreadKey,
+        scopeThreadRef(chief.environmentId, chief.snapshot.chiefThreadId),
+        panelKind,
+      ),
+  );
+
   const cards = chief.snapshot?.cards ?? [];
   const { current, later } = openQuestions(cards, now);
+  const wanted = current.some(({ id }) => id === chief.wantedId);
+  if (listOpen && wanted) setListOpen(false);
   const question = shownQuestion(current, [chief.wantedId, chief.shownId]);
   const showsList = listOpen && current.length + later.length > 0;
   const asked = showsList || typingElsewhere ? null : question;
   const { onAsked } = chief;
+  const focuses = wanted && asked !== null && !phone;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the question was asked for from the panel, which cannot reach the message box
+  useLayoutEffect(() => {
+    if (focuses) onFocusMessageBox();
+  }, [focuses, onFocusMessageBox]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the send handler which question is on screen once it is
   useLayoutEffect(() => {
     onAsked(asked, typed);
@@ -124,14 +142,11 @@ export function ChiefComposerShelf({
     );
   }
 
-  const work = ready.find(
-    (item) =>
-      item.environmentId === chief.environmentId &&
-      item.doneAt === null &&
-      item.agedOutAt === null &&
-      !notQuite.has(readyKey(item)),
+  const work = readyToTry(ready).first.find(
+    (item) => item.environmentId === chief.environmentId && !notQuite.has(readyKey(item)),
   );
-  if (!work) return null;
+  // The open panel already lists it beside the chat; on a phone the panel covers the chat instead.
+  if (!work || (panelOpen && !phone)) return null;
   return (
     <Shelf>
       <ReadyWork
@@ -181,34 +196,14 @@ function ReadyWork({
   onNotQuite,
 }: {
   chief: ChiefConversation;
-  item: ReadyToTryItem;
+  item: InboxReadyItem;
   onNotQuite: () => void;
 }) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const openLink = useOpenLink(null);
-  // A pull request shows the code, which is no way to try the work.
-  const link =
-    item.link !== null &&
-    /^https?:\/\//i.test(item.link) &&
-    parsePullRequestReference(item.link) === null
-      ? item.link
-      : null;
+  const { open } = useOpenReady();
   return (
     <ReadyCard
       item={item}
-      onOpen={() => {
-        if (link === null) {
-          void navigate({
-            to: "/$environmentId/$threadId",
-            params: buildThreadRouteParams(scopeThreadRef(chief.environmentId, item.threadId)),
-          });
-          return;
-        }
-        openLink(link).catch(() =>
-          toastManager.add({ type: "error", title: gt`Could not open the link` }),
-        );
-      }}
+      onOpen={() => open(item)}
       onAnswer={async (works, text) => {
         await chief.answerReady(item.threadId, works, text);
         if (!works) onNotQuite();

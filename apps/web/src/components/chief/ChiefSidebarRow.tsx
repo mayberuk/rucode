@@ -52,7 +52,7 @@ export function ChiefSidebarRow() {
   };
   const line = () => {
     if (row === null) return null;
-    const count = Number(row.text);
+    const { count } = row;
     switch (row.line) {
       case "set-up":
         return gt`Set up`;
@@ -60,35 +60,21 @@ export function ChiefSidebarRow() {
         return gt`Switched off`;
       case "offline":
         return offline();
-      case "ready":
-        return gt`${plural(
-          { count },
-          {
-            one: part`${{ count }} thing ready to try`,
-            other: part`${{ count }} things ready to try`,
-          },
-        )}`;
-      case "under-way":
-        return gt`${plural(
-          { count },
-          {
-            one: part`${{ count }} thing under way`,
-            other: part`${{ count }} things under way`,
-          },
-        )}`;
       case "question":
-        return null;
+        return gt`${plural(
+          { count },
+          { one: part`${{ count }} question`, other: part`${{ count }} questions` },
+        )}`;
+      case "ready":
+        return gt`${{ count }} to try`;
       case null:
-        return gt`Nothing under way`;
+        return null;
     }
   };
-  const asking = row?.line === "question";
 
   return (
     <ChiefRow
       line={line()}
-      text={asking ? row.text : null}
-      count={asking ? row.count : null}
       active={active}
       onMenu={(position, source) =>
         openMenu(position, source, ["change-chief", "switch-off-chief", "copy-thread"])

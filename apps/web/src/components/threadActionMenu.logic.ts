@@ -130,6 +130,8 @@ export interface ThreadActionMenuState {
   readonly chief?: {
     readonly isChief: boolean;
     readonly isOn: boolean;
+    /** Switching Chief off is a different permission from choosing its chat. */
+    readonly canSwitchOff?: boolean;
     readonly isTopLevel: boolean;
     readonly isClaude: boolean;
   } | null;
@@ -272,13 +274,13 @@ function buildChiefMenuItems(
   if (!chief) return [];
   if (chief.isChief) {
     return [
-      { id: "change-chief", label: resolve(msg("Use another chat")), icon: "message-square" },
-      ...(chief.isOn
+      { id: "change-chief", label: resolve(msg("Use another chat")), icon: "refresh-cw" },
+      ...(chief.isOn && chief.canSwitchOff !== false
         ? [
             {
               id: "switch-off-chief" as const,
               label: resolve(msg("Switch off Chief")),
-              icon: "message-square",
+              icon: "pin-off",
             },
           ]
         : []),

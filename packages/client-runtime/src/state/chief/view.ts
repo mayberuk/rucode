@@ -5,6 +5,8 @@ import type {
   CoordinatorSnapshot,
   CoordinatorThreadRecord,
   EnvironmentId,
+  MessageId,
+  OrchestrationV2ThreadShell,
   ReadyToTryItem,
   RemoteThread,
   ThreadId,
@@ -14,44 +16,85 @@ import { isRunFinished } from "@t3tools/shared/coordinator";
 import * as DateTime from "effect/DateTime";
 
 import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
+import { bareText } from "../sidebarProfiles/attention.ts";
 import { driverName } from "../sidebarProfiles/driverName.ts";
+import { isRecordedQuestion } from "../threadShell.ts";
 import type { ResolvedChief } from "./resolve.ts";
 
 const MINUTE_MS = 60_000;
 
+/** How many ready items are offered at once. */
+const READY_FIRST = 3;
+
+/**
+ * Work the person can still try. Work saved with a plain name and a first step comes first and the
+ * rest is `more`. While none has both, older reports are what is offered.
+ */
+export function readyToTry<Item extends ReadyToTryItem>(
+  ready: ReadonlyArray<Item>,
+): { readonly first: ReadonlyArray<Item>; readonly more: ReadonlyArray<Item> } {
+  const open = ready.filter((item) => item.doneAt === null && item.agedOutAt === null);
+  const told = open.filter((item) => item.name?.trim() && item.firstStep?.trim());
+  const ordered = [...told, ...open.filter((item) => !told.includes(item))];
+  const offered = Math.min(told.length || open.length, READY_FIRST);
+  return { first: ordered.slice(0, offered), more: ordered.slice(offered) };
+}
+
 export interface ChiefRow {
-  readonly line: "set-up" | "off" | "offline" | "question" | "ready" | "under-way" | null;
-  /** The next question's short line, or how many things are ready or under way. */
-  readonly text: string | null;
-  /** The number of open questions, only when there is more than one. */
-  readonly count: number | null;
+  readonly line: "set-up" | "off" | "offline" | "question" | "ready" | null;
+  /** How many questions wait, or how many things are offered to try. */
+  readonly count: number;
+}
+
+export type ChatQuestionSource = Pick<
+  OrchestrationV2ThreadShell,
+  "pendingRuntimeRequest" | "openQuestions" | "openQuestionCount"
+>;
+
+/** What Chief's own chat asks now. `count` can exceed `items`: a shell lists only the oldest few. */
+export function chatQuestions(chat: ChatQuestionSource | null): {
+  readonly count: number;
+  readonly items: ReadonlyArray<{
+    readonly key: string;
+    /** Null when the shell does not carry the words. */
+    readonly title: string | null;
+    readonly messageId: MessageId | null;
+  }>;
+} {
+  const request = chat?.pendingRuntimeRequest;
+  // Recorded questions stay on the shell while a run answers them, so only the request says they wait.
+  if (request?.kind !== "user_input") return { count: 0, items: [] };
+  const recorded = isRecordedQuestion(request.id) ? (chat?.openQuestions ?? []) : [];
+  if (recorded.length === 0) {
+    const title = request.question ? bareText(request.question) : null;
+    return { count: 1, items: [{ key: request.id, title, messageId: null }] };
+  }
+  return {
+    count: Math.max(recorded.length, chat?.openQuestionCount ?? 0),
+    items: recorded.map(({ key, text, summary, messageId }) => ({
+      key,
+      title: bareText(text ?? summary),
+      messageId: messageId ?? null,
+    })),
+  };
 }
 
 export function chiefRow(input: {
   readonly chief: ResolvedChief | null;
   readonly cards: ReadonlyArray<ChiefCard>;
   readonly ready: ReadonlyArray<ReadyToTryItem>;
-  readonly underWay: ReadonlyArray<{ readonly items: ReadonlyArray<unknown> }>;
   readonly now: string;
+  readonly chat?: ChatQuestionSource | null;
 }): ChiefRow {
   const { chief } = input;
-  if (chief === null) return { line: "set-up", text: null, count: null };
-
-  const questions = openQuestions(input.cards, input.now).current;
-  const question = {
-    text: questions[0]?.short ?? null,
-    count: questions.length > 1 ? questions.length : null,
-  };
-  if (!chief.connected) return { line: "offline", ...question };
-  if (!chief.profile.on) return { line: "off", text: null, count: null };
-  if (questions.length > 0) return { line: "question", ...question };
-
-  const ready = input.ready.filter((item) => item.doneAt === null && item.agedOutAt === null);
-  if (ready.length > 0) return { line: "ready", text: String(ready.length), count: null };
-
-  const moving = input.underWay.reduce((total, workspace) => total + workspace.items.length, 0);
-  if (moving > 0) return { line: "under-way", text: String(moving), count: null };
-  return { line: null, text: null, count: null };
+  if (chief === null) return { line: "set-up", count: 0 };
+  if (!chief.connected) return { line: "offline", count: 0 };
+  if (!chief.profile.on) return { line: "off", count: 0 };
+  const questions =
+    openQuestions(input.cards, input.now).current.length + chatQuestions(input.chat ?? null).count;
+  if (questions > 0) return { line: "question", count: questions };
+  const ready = readyToTry(input.ready).first.length;
+  return { line: ready > 0 ? "ready" : null, count: ready };
 }
 
 export function openQuestions(

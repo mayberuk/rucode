@@ -1,4 +1,4 @@
-import type { CoordinatorSnapshot, CoordinatorThreadRecord } from "@t3tools/contracts";
+import type { ChiefCard, CoordinatorSnapshot, CoordinatorThreadRecord } from "@t3tools/contracts";
 import {
   CoordinatorError,
   EnvironmentAuthorizationError,
@@ -645,7 +645,7 @@ it.each([...WIDTHS, { width: 390, compact: false }])(
 it.each(WIDTHS)("Edit workspace, at $width px", async ({ width }) => {
   const scene = await openScene(BACK, { width });
   await using _scene = scene.disposal;
-  await button("Edit workspace").click();
+  await page.getByRole("button", { name: /^Personal/, pressed: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit workspace" });
   await expect.element(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Personal");
   for (const label of ["Icon", "Icon colour"]) {
@@ -672,7 +672,7 @@ it.each([256, 240].flatMap((width) => [4, 5, 8].map((total) => ({ width, total }
     await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
     const item = workspace("Personal, 3 waiting").element();
     const box = item.getBoundingClientRect();
-    expect(item.querySelector("[data-slot=badge]")).toBeNull();
+    expect(item.querySelector("[data-slot=workspace-slot]")!.textContent).toBe("");
     const icon = item.querySelector("svg")!.getBoundingClientRect();
     expect(icon.width).toBeGreaterThan(0);
     expect(icon.left).toBeGreaterThanOrEqual(box.left - 0.5);
@@ -1195,7 +1195,7 @@ it.each([
   await using _scene = scene.disposal;
   await expect
     .poll(() => page.getByRole("button", { name: /^Chief/ }).element().textContent)
-    .toContain(expected.on ? "under way" : "Switched off");
+    .toBe(expected.on ? "Chief" : "ChiefSwitched off");
   await expect.element(workspace(expected.name)).toBeVisible();
   await expect.poll(() => words(tile())?.length).toBe(expected.tileWords);
   await expect
@@ -1227,7 +1227,28 @@ it.each([
           maySettings: true,
           notify: "questions",
         },
-        cards: [],
+        cards: [
+          {
+            id: "card-1",
+            kind: "question",
+            workspaceId: null,
+            from: "Compare four models",
+            short: "Raise the limit?",
+            text: "Raise the limit?",
+            why: "The limit is off.",
+            options: [{ key: "yes", label: "Yes", means: [] }],
+            otherwise: null,
+            askAgainAt: "2099-01-01T00:00:00.000Z",
+            irreversible: false,
+            refs: [],
+            askedAt: "2026-12-01T00:00:00.000Z",
+            status: "open",
+            laterUntil: null,
+            answer: null,
+            always: null,
+            draft: null,
+          } satisfies ChiefCard,
+        ],
         comingUp: [],
         done: [],
         finished: [],
@@ -1243,7 +1264,7 @@ it.each([
   );
   await using _scene = scene.disposal;
   // Chief's chat is listed again while it is off, so the name has to tell the row from the chat.
-  const chiefRow = button(on ? /^Chief \d+ things? under way/ : /^Chief Switched off/);
+  const chiefRow = button(on ? /^Chief 1 question/ : /^Chief Switched off/);
   await chiefRow.click({ button: "right" });
   const switchOff = page.getByRole("menuitem", { name: "Switch off Chief" });
   const useAnother = page.getByRole("menuitem", { name: "Use another chat" });

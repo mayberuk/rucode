@@ -74,7 +74,7 @@ const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
     ...shared,
     description:
-      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes them only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or PR, ready-to-merge a passed gate or checks; else it stays a claim and stageIgnored says why. Any thread, when its work is merged and installed, adds readyToTry. Give readBack only for a version you read from the installed copy. withdrawn takes yours back.",
+      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes them only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or PR, ready-to-merge a passed gate or checks; else it stays a claim and stageIgnored says why. Any thread, when its work is merged and installed, adds readyToTry. Only what the person can see or use themselves counts, never a tool or script for agents. name says what they get in at most six plain words ('Edit your notes'), not a chat title; firstStep is the first thing they do ('Choose Notes in the sidebar'); how lists every step. Give readBack only for a version you read from the installed copy. withdrawn takes yours back.",
     parameters: ReportStatusParameters,
     success: ReportStatusResult,
   }),

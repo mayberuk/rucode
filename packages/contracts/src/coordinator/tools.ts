@@ -62,10 +62,21 @@ export const CoordinatorDirectoryResult = Schema.Struct({
 });
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
+const NAME_WORDS = 6;
+const isShortName = Schema.makeFilter(
+  (name: string) => name.trim().split(/\s+/u).length <= NAME_WORDS || "Use at most six plain words",
+);
+const saysNothingToDo = /^(?:nothing|none|no steps?|n\/a)\b/iu;
+const isStep = Schema.makeFilter(
+  (step: string) =>
+    !saysNothingToDo.test(step) || "Report only work the person can see or use themselves",
+);
+
 export const ReadyToTryReport = Schema.Struct({
   picture: Schema.optionalKey(Text(2048)),
-  what: Text(120),
-  how: Text(280),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(60), isShortName),
+  firstStep: TrimmedNonEmptyString.check(Schema.isMaxLength(120), isStep),
+  how: TrimmedNonEmptyString.check(Schema.isMaxLength(280)),
   link: Schema.optionalKey(Text(2048).check(Schema.isPattern(/^https?:\/\/\S+$/))),
   installedOn: Schema.Array(
     Schema.Struct({

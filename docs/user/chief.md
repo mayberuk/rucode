@@ -4,6 +4,10 @@
 
 Talk to **Chief** above the workspace switcher. One Chief looks after your work across all your workspaces and linked machines. Tell it what you want, change a priority or ask what's ready to try.
 
+Update every linked machine first. To set Chief up, open it and choose the machine it runs on. If that machine has a chat called Chief, Chief continues it. Otherwise it starts a new one. A machine set to work accounts, or in the Work workspace made for you, offers only company accounts.
+
+The panel beside the chat starts with the questions waiting for your answer, then up to three things to try. Press one for its first step and to say whether it works. Everything else stays closed behind a count. Questions Chief asks in its own chat are in that list too, and the **Chief** row counts them; press one to go to it.
+
 Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
 
 ## Choose, change or switch off Chief
@@ -28,7 +32,7 @@ Each time Chief wakes, it checks every initiative.
 - **Is someone on it?** Chief gets the coordinator to start approved work that's ready.
 - **What is it waiting for?** Chief answers what it can and keeps other work moving.
 - **Is it going in circles or costing too much?** Chief asks the coordinator to change course and fix what keeps going wrong.
-- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** comes with a picture and one sentence on how to try it.
+- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** is something you can see or use yourself, with a picture, a plain name and the first step.
 - **What can start next?** Work that can start now doesn't have to wait for the rest.
 
 Chief makes at most five look-ups per turn and hands longer jobs to a coordinator or a small helper. Chief's own tools, chats, helpers, tool searches and notes don't count. Calls a helper makes don't count either. RuCode stops Chief at that limit. Where it can only stop Chief's use of RuCode's tools, Chief counts its own commands and file reads. Chief keeps just the helper's answer. When planning, small helpers do the reading and the chat keeps only their answers.

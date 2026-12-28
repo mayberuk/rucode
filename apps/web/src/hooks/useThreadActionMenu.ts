@@ -120,6 +120,7 @@ export function useChiefMenu() {
       ? {
           isChief: readChiefId(thread.environmentId) === thread.id,
           isOn: !readChiefSwitchedOff(thread.environmentId),
+          canSwitchOff: readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope),
           isTopLevel: isTopLevelThread(thread.lineage),
           isClaude: isClaudeThread(thread, readEnvironmentProviders(thread.environmentId) ?? []),
         }
@@ -150,6 +151,11 @@ export function useChiefMenu() {
       return;
     }
     if (action === "switch-off-chief") {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+        const denied = m(msg("This connection cannot change threads."));
+        failureToast(failed, new Error(denied), m);
+        return;
+      }
       const result = await update({ environmentId, input: { on: false } });
       if (result._tag === "Success") {
         toastManager.add({

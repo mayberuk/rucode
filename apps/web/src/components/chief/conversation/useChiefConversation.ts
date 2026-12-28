@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -36,6 +36,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { answerTaken, decideSend, repeatsCard, type SendDecision } from "./chiefConversation.logic";
+import { wantedQuestionAtom } from "./wantedQuestion";
 
 type Answer = ChiefAnswerInput["answer"];
 type DraftTarget = ScopedThreadRef | DraftId;
@@ -84,7 +85,7 @@ export function useChiefConversation(input: {
   const [answering, setAnswering] = useState(false);
   const [asking, setAsking] = useState(false);
   const [shownId, setShownId] = useState<string | null>(null);
-  const [wantedId, setWantedId] = useState<string | null>(null);
+  const [wantedId, setWantedId] = useAtom(wantedQuestionAtom);
   const [failed, setFailed] = useState<{ cardId: string; line: string } | null>(null);
   const [confirming, setConfirming] = useState<{
     cardId: string;

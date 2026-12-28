@@ -1327,6 +1327,17 @@ describe("CoordinatorRegistry links", () => {
       }).pipe(Effect.provide(provided)),
     );
 
+    it.effect("is not watched again after its coordinator was removed", () =>
+      Effect.gen(function* () {
+        const { registry, choose } = yield* prepare;
+        yield* choose(worker);
+        yield* registry.removeCoordinator(() => Effect.void);
+        yield* registry.setCoordinatorThread(coordinator);
+        yield* choose(other);
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+      }).pipe(Effect.provide(provided)),
+    );
+
     it.effect("stays unwatched afterwards when it was not watched before", () =>
       Effect.gen(function* () {
         const { registry, choose } = yield* prepare;

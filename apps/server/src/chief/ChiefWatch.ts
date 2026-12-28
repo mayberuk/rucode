@@ -216,8 +216,9 @@ const run = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const expiresAt = ({ updatedAt }: SavedQuestion) => Date.parse(updatedAt) + ANSWER_MS;
     const waiting = saved.filter((row) => row.status === "waiting" && expiresAt(row) > now);
+    // A record with no status predates the list and does not show that Chief ever got it.
     const heard = new Set(
-      [...waiting, ...saved.filter((row) => row.status !== "waiting")].map(({ id }) => id),
+      [...waiting, ...saved.filter((row) => row.status === "told")].map(({ id }) => id),
     );
     return [
       ...[...local, ...linked].map((observed) => ({

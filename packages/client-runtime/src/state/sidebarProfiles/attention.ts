@@ -111,7 +111,7 @@ type OpenQuestion = NonNullable<ThreadSource["openQuestions"]>[number];
 const CARD_KEY = "call-";
 
 /** An agent's text as the sidebar and the questions list show it, without its Markdown. */
-const bareText = (text: string) => text.replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
+export const bareText = (text: string) => text.replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
 
 function isOnList(
   { key, summary, text }: OpenQuestion,
