@@ -1049,6 +1049,14 @@ describe("ready to try", () => {
     await expect.element(button("It works")).toBeVisible();
   });
 
+  it("leads to it while questions are still waiting", async () => {
+    await using _app = await openPage(
+      inbox({ questions: [question("q1")], ready: [ready("thread-work")] }),
+    );
+    await userEvent.click(page.getByRole("link", { name: "See what is ready to try" }));
+    await expect.element(button("It works")).toBeVisible();
+  });
+
   it("goes to the questions from the sidebar menu of a phone, and uncovers them", async () => {
     await using _app = await openReady(inbox({ questions: [question("q1")] }), { width: 390 });
     await userEvent.click(page.getByRole("button", { name: /sidebar/i }).first());

@@ -569,6 +569,13 @@ function QuestionsView() {
         </Button>
       </ChiefQuestionsWaiting>
       <MissingQuestions view={view} />
+      {!nothingWaiting && view.readyCount > 0 ? (
+        <div className="pt-3">
+          <Button size="xs" variant="outline" render={<Link to="/needs-you" hash={READY_HASH} />}>
+            {gt`See what is ready to try`}
+          </Button>
+        </div>
+      ) : null}
       {groups.map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
           {group.title ? (
