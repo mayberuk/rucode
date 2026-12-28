@@ -386,6 +386,12 @@ function transcriptionFailure(error: unknown): VoiceInputFailure {
   };
 }
 
+type FailedRecording = {
+  readonly uri: string;
+  readonly ownerKey: string;
+  readonly transcription: PreparedVoiceTranscription;
+};
+
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 export class VoiceInputController {
@@ -404,11 +410,12 @@ export class VoiceInputController {
   private readonly ownedRecordingUris = new Set<string>();
   private recordingConfigured = false;
   private finishing = false;
-  private retryRecording: {
-    uri: string;
-    ownerKey: string;
-    transcription: PreparedVoiceTranscription;
-  } | null = null;
+  private retryRecording: FailedRecording | null = null;
+  /** Failures of other drafts, by owner. Their files are not in `ownedRecordingUris`. */
+  private readonly setAside = new Map<
+    string,
+    { readonly recording: FailedRecording; readonly state: VoiceInputState }
+  >();
 
   constructor(dependencies: VoiceInputControllerDependencies) {
     this.dependencies = dependencies;
@@ -421,6 +428,8 @@ export class VoiceInputController {
   async start(): Promise<void> {
     if (this.state.phase !== "idle" && this.state.phase !== "error") return;
     const initiatingDraft = this.dependencies.readDraft();
+    if (this.retryRecording && this.retryRecording.ownerKey !== initiatingDraft?.ownerKey)
+      this.setFailureAside();
     if (!initiatingDraft) {
       this.setError(msg("This draft is no longer available."), "retry", "draft-unavailable");
       return;
@@ -452,10 +461,7 @@ export class VoiceInputController {
       this.transcriptionAbortController = abortController;
 
       this.recordingHandler = this.dependencies.getRecordingHandler?.() ?? null;
-      if (
-        this.retryRecording &&
-        (this.recordingHandler || this.retryRecording.ownerKey !== initiatingDraft.ownerKey)
-      ) {
+      if (this.retryRecording && this.recordingHandler) {
         this.retryRecording = null;
         this.deleteOwnedRecordings();
       }
@@ -579,6 +585,27 @@ export class VoiceInputController {
     }
   }
 
+  /** Shows a failure that another draft's dictation set aside, so its recording can be retried. */
+  resumeFailedRecording(ownerKey: string): boolean {
+    const failed = this.setAside.get(ownerKey);
+    if (!failed || (this.state.phase !== "idle" && this.state.phase !== "error")) return false;
+    if (this.retryRecording) this.setFailureAside();
+    this.setAside.delete(ownerKey);
+    this.retryRecording = failed.recording;
+    this.rememberRecordingUri(failed.recording.uri);
+    this.setState(failed.state);
+    return true;
+  }
+
+  discardFailedRecording(ownerKey: string): void {
+    const failed = this.setAside.get(ownerKey);
+    if (!failed) return;
+    this.setAside.delete(ownerKey);
+    try {
+      this.dependencies.deleteRecording(failed.recording.uri);
+    } catch {}
+  }
+
   skipPostProcessing(): void {
     if (this.state.phase !== "post-processing") return;
     this.skipPostProcessingRequested = true;
@@ -634,6 +661,7 @@ export class VoiceInputController {
   }
 
   dispose(): void {
+    for (const ownerKey of [...this.setAside.keys()]) this.discardFailedRecording(ownerKey);
     switch (this.state.phase) {
       case "idle":
         return;
@@ -862,7 +890,19 @@ export class VoiceInputController {
   }
 
   private rememberRecordingUri(uri: string | null): void {
-    if (uri) this.ownedRecordingUris.add(uri);
+    if (!uri) return;
+    // A recorder still names its last file until it prepares the next one.
+    for (const { recording } of this.setAside.values()) if (recording.uri === uri) return;
+    this.ownedRecordingUris.add(uri);
+  }
+
+  private setFailureAside(): void {
+    const recording = this.retryRecording;
+    this.retryRecording = null;
+    // Cancelling a retry before it was sent leaves its file behind an idle state.
+    if (!recording || this.state.phase !== "error") return this.deleteOwnedRecordings();
+    this.setAside.set(recording.ownerKey, { recording, state: this.state });
+    this.ownedRecordingUris.delete(recording.uri);
   }
 
   private async releaseAudioSession(): Promise<void> {

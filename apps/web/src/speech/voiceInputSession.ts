@@ -128,6 +128,8 @@ export class VoiceInputSession {
   readonly key: SessionKey;
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
+  /** Drafts whose failed recording waits while another draft dictates, oldest first. */
+  private readonly waiting = new Map<string, VoiceInputTarget>();
   private pendingSubmission: {
     readonly ownerKey: string;
     readonly submit: (text: string) => void;
@@ -331,6 +333,7 @@ export class VoiceInputSession {
           this.pendingSubmission = null;
           if (pending.text !== undefined) pending.submit(pending.text);
         }
+        if (state.phase === "idle") this.showWaitingFailure();
       },
     });
   }
@@ -376,6 +379,9 @@ export class VoiceInputSession {
       voiceInputBlocksSubmission(this.controller.currentState) &&
       this.target?.ownerKey !== target.ownerKey;
     if (busyElsewhere) return Promise.resolve();
+    // This press answers a failure the draft could not show; the next one retries it.
+    if (this.waiting.has(target.ownerKey) && this.showFailure(target)) return Promise.resolve();
+    this.setTargetAside(target.ownerKey);
     this.pendingSubmission = null;
     this.target = target;
     this.onSpeechStatus = onSpeechStatus;
@@ -426,6 +432,11 @@ export class VoiceInputSession {
 
   /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
   ownerChanged(ownerKey: string): void {
+    const waiting = this.waiting.get(ownerKey);
+    if (waiting && !(waiting.persistent && waiting.readDraft() !== null)) {
+      this.waiting.delete(ownerKey);
+      this.controller.discardFailedRecording(ownerKey);
+    }
     if (this.target?.ownerKey !== ownerKey) return;
     if (this.target.persistent && this.target.readDraft() !== null) return;
     this.pendingSubmission = null;
@@ -435,9 +446,32 @@ export class VoiceInputSession {
   dispose(): void {
     this.disposed = true;
     this.pendingSubmission = null;
+    this.waiting.clear();
     this.controller.dispose();
     this.listeners.clear();
     this.activityListeners.clear();
+  }
+
+  private setTargetAside(nextOwnerKey: string): void {
+    const { target } = this;
+    if (target && target.ownerKey !== nextOwnerKey && this.controller.currentState.keepsRecording)
+      this.waiting.set(target.ownerKey, target);
+  }
+
+  private showFailure(target: VoiceInputTarget): boolean {
+    this.setTargetAside(target.ownerKey);
+    this.waiting.delete(target.ownerKey);
+    this.target = target;
+    this.snapshot = { ...this.snapshot, target, draftHadText: false };
+    return this.controller.resumeFailedRecording(target.ownerKey);
+  }
+
+  private showWaitingFailure(): void {
+    for (const target of [...this.waiting.values()].toReversed()) {
+      if (target.readDraft() !== null && this.showFailure(target)) return;
+      this.waiting.delete(target.ownerKey);
+      this.controller.discardFailedRecording(target.ownerKey);
+    }
   }
 
   private publish(snapshot: VoiceInputSessionSnapshot): void {

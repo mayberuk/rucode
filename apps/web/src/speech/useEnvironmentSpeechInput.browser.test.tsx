@@ -767,6 +767,70 @@ it("retries the saved dictation after switching to an audio model", async () => 
   }
 });
 
+const failInThreadA = async () => {
+  setup({ destination: "env-a" });
+  mocks.transcripts = [new Error("Offline")];
+  const screen = await render(<Probe ownerKey="thread-a" persistent />);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+  const show = (ownerKey: string) => screen.rerender(<Probe ownerKey={ownerKey} persistent />);
+  await show("thread-b");
+  return { show, [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose]() };
+};
+
+it.each([
+  { name: "cancels", end: () => act(() => mocks.voice.cancel()) },
+  { name: "finishes", end: () => act(() => mocks.voice.stop()) },
+  {
+    name: "fails and dismisses",
+    end: async () => {
+      mocks.transcripts = [new Error("Offline")];
+      await act(() => mocks.voice.stop());
+      expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+      await act(() => mocks.voice.cancel());
+    },
+  },
+])("still retries one thread's failed recording after another $name dictation", async ({ end }) => {
+  await using threads = await failInThreadA();
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await end();
+  expect(mocks.voice.state.phase).toBe("idle");
+
+  await threads.show("thread-a");
+  expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+  mocks.transcripts = ["recovered"];
+  mocks.microphoneRequests = [];
+  mocks.committed.mockClear();
+  await act(() => mocks.voice.start());
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("recovered", expect.anything());
+  expect(mocks.microphoneRequests).toEqual([]);
+  expect(mocks.voice.state.phase).toBe("idle");
+});
+
+it("shows a waiting failed recording on the first press and keeps it when a chord ends that press", async () => {
+  await using threads = await failInThreadA();
+  mocks.transcripts = [new Error("Offline")];
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.voice.state.phase).toBe("error");
+
+  await threads.show("thread-a");
+  expect(mocks.voice.state.phase).toBe("idle");
+  await act(async () => {
+    const recording = mocks.voice.bindRecording();
+    await mocks.voice.start();
+    recording.cancel();
+  });
+  expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+  expect(mocks.microphoneRequests).toHaveLength(2);
+
+  await act(() => mocks.voice.cancel());
+  await threads.show("thread-b");
+  expect(mocks.voice.state).toMatchObject({ phase: "error", keepsRecording: true });
+});
+
 it("delivers a queued submission for a persistent draft after switching owners", async () => {
   setup({ destination: "env-a" });
   const staleSubmit = vi.fn();

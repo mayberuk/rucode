@@ -812,7 +812,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       };
       return {
         stop: () => bound()?.stop() ?? Promise.resolve(),
-        cancel: () => bound()?.cancel(),
+        cancel: () => {
+          const current = bound();
+          // The press may have brought back a failed recording instead of starting a new one.
+          if (!current?.state.keepsRecording) current?.cancel();
+        },
       };
     }),
     cancel: useStableCallback(() => {
