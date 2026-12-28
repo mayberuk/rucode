@@ -1,11 +1,12 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 import type { CoordinatorSnapshot, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
-import { releaseThread } from "../../rpc/coordinator";
+import { overseeThread, releaseThread } from "../../rpc/coordinator";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -25,14 +26,16 @@ type ReleaseState =
   | { readonly kind: "failed"; readonly detail: string }
   | { readonly kind: "unconfirmed"; readonly seenSnapshotAt: string | null };
 
-function useRelease(
+/** Releases or takes back a thread, and settles a lost or late reply from the next snapshot. */
+export function useThreadMove(
+  command: typeof releaseThread | typeof overseeThread,
   environmentId: EnvironmentId,
   threadId: ThreadId,
   snapshotAt: string,
-  onReleased: () => void,
+  onDone: () => void,
 ) {
   const m = useMessages();
-  const release = useAtomCommand(releaseThread, { reportFailure: false });
+  const move = useAtomCommand(command, { reportFailure: false });
   const [state, setState] = useState<ReleaseState>({ kind: "idle" });
   const attempt = useRef(0);
 
@@ -50,12 +53,14 @@ function useRelease(
     const timer = setTimeout(() => {
       if (attempt.current === current) setState({ kind: "unconfirmed", seenSnapshotAt: null });
     }, RELEASE_UNCONFIRMED_AFTER_MS);
-    void release({ environmentId, input: { threadId } }).then((result) => {
+    void move({ environmentId, input: { threadId } }).then((result) => {
       clearTimeout(timer);
       if (attempt.current !== current) return;
       if (result._tag === "Success") {
         setState({ kind: "idle" });
-        onReleased();
+        onDone();
+      } else if (isAtomCommandOutcomeUnknown(result)) {
+        setState({ kind: "unconfirmed", seenSnapshotAt: null });
       } else {
         setState({ kind: "failed", detail: formatEnvironmentQueryError(result.cause, m) });
       }
@@ -86,7 +91,13 @@ export function CoordinatorThreadRow({
   const [open, setOpen] = useState(false);
   const readOnly = useCoordinatorReadOnly();
   const lost = feed.kind === "lost";
-  const release = useRelease(environmentId, driver.threadId, feed.snapshot.generatedAt, onReleased);
+  const release = useThreadMove(
+    releaseThread,
+    environmentId,
+    driver.threadId,
+    feed.snapshot.generatedAt,
+    onReleased,
+  );
   const { budget } = driver;
 
   // Time leads, unless only the money is over or only the money is planned.

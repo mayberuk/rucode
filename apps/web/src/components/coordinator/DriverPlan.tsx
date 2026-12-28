@@ -50,8 +50,8 @@ function NowLine({
     return label === null ? gt`Needs you` : gt`waits on ${{ label }}`;
   }
   const status = read(record.status, feed, now);
-  if (status.kind === "unknown") return <UnknownSince {...status} />;
-  if (status.value?.update) return status.value.update;
+  // A thread that never reports a status still has a stage to show.
+  if (status.kind === "known" && status.value?.update) return status.value.update;
   const stage = read(record.stage, feed, now);
   if (stage.kind === "unknown") return <UnknownSince {...stage} />;
   if (stage.value === null) return null;

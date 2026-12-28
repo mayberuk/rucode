@@ -196,10 +196,10 @@ it("says No drivers and keeps the other two parts", async () => {
   await expect.element(screen.getByText("$24 of $150 today")).toBeVisible();
 });
 
-it("puts the open question first while no Chief is on, and leaves it out once one is", async () => {
-  using scope = new DisposableStack();
-  scope.defer(() => (chief.on = false));
-  await using screen = await render(desk({ calls }));
+const forwarded = { ...calls, open: [call("decision", { waitsForChief: true })] };
+
+it("puts the open question first while no Chief is on, a forwarded one too", async () => {
+  await using screen = await render(desk({ calls: forwarded }));
   expect(sections(screen.container)).toEqual([
     "Needs you",
     "Drivers",
@@ -207,9 +207,16 @@ it("puts the open question first while no Chief is on, and leaves it out once on
     "Today",
   ]);
   await expect.element(screen.getByText("Question decision?")).toBeVisible();
+});
 
+it("with a Chief on, leaves out only the question that was forwarded to it", async () => {
+  using scope = new DisposableStack();
+  scope.defer(() => (chief.on = false));
   chief.on = true;
-  await screen.rerender(desk({ calls }));
+  await using screen = await render(desk({ calls }));
+  await expect.element(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+
+  await screen.rerender(desk({ calls: forwarded }));
   expect(sections(screen.container)).toEqual(["Drivers", "Done without asking", "Today"]);
   expect(screen.container.textContent).not.toContain("Question decision?");
 });

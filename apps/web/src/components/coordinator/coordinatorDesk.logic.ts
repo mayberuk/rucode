@@ -3,6 +3,7 @@ import type {
   CoordinatorSnapshot,
   CoordinatorThreadRecord,
   EnvironmentId,
+  OverseenReason,
   RemoteThread,
   ThreadId,
 } from "@t3tools/contracts";
@@ -37,7 +38,7 @@ export interface Driver {
   readonly troubled: boolean;
   /** Null when the driver has no plan. */
   readonly budget: DriverBudget | null;
-  /** How long it has run, set only without a plan and where something reports it. */
+  /** How long it has run, set only without a planned time and where something reports it. */
   readonly ranMinutes: number | null;
   readonly spentUsd: number | null;
 }
@@ -83,12 +84,18 @@ export function deskDrivers(
             (thread) =>
               thread.environmentId === item.environmentId && thread.threadId === item.threadId,
           ) ?? null);
+    const budget = budgetOf(record);
     return {
       ...item,
       record,
       remote,
-      budget: budgetOf(record),
-      ranMinutes: progress.kind === "running" ? progress.minutes : null,
+      budget,
+      ranMinutes:
+        progress.kind === "running"
+          ? progress.minutes
+          : budget?.time
+            ? null
+            : (record?.budget?.activeMinutes ?? null),
       spentUsd:
         record === null
           ? (remote?.spendUsd ?? null)
@@ -103,6 +110,13 @@ export interface DriverStop {
   readonly step: { readonly part: number; readonly parts: number } | null;
 }
 
+// Mirrors the server's RUN_BY_COORDINATOR: the stop switch holds no other thread.
+const STOPPABLE: ReadonlySet<OverseenReason> = new Set([
+  "launched-by-coordinator",
+  "dispatch-driver",
+  "dispatch-planner",
+]);
+
 /** Null while the driver is free to work, or is waiting on a person anyway. */
 export function driverStop(
   driver: Driver,
@@ -110,7 +124,8 @@ export function driverStop(
   now: string,
 ): DriverStop | null {
   const record = driver.record;
-  if (record === null || runState === undefined || runState === "on") return null;
+  if (record === null || !STOPPABLE.has(record.link.reason)) return null;
+  if (runState === undefined || runState === "on") return null;
   if (record.waitingOn.value?.kind === "person" || record.stage.value?.stage === "in-review") {
     return null;
   }
