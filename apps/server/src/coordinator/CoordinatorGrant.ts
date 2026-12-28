@@ -267,10 +267,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A thread launched on its own can sit in a checkout the launch found, or move to one later; both
-   * stay the person's. Only the worktree and branch its launch made count, never the thread's
-   * current ones: a branch switched to in that worktree is copied to the thread. A link made after
-   * the first run started may hold a folder the thread had already moved to.
+   * Only the worktree and branch the launch made count: a thread can also sit in a checkout the
+   * launch found, move, or switch branch. A link made after the first run started, or a launch
+   * retried after the person picked a folder, may hold a folder that is the person's.
    */
   const launchedCheckout = Effect.fn("CoordinatorGrant.launchedCheckout")(function* (
     threadId: ThreadId,
@@ -292,6 +291,13 @@ const make = Effect.gen(function* () {
       thread.worktreePath !== worktree
     )
       return { thread, alone: true, made: none };
+    // Retry cancels the failure or the stop it follows, and leaves no other trace.
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemRunId: first.id,
+      turnItemTypes: ["error", "run_interrupt_request", "run_interrupt_result"],
+      turnItemStatuses: ["cancelled"],
+    });
+    if (turnItems.length > 0) return { thread, alone: true, made: none };
     return { thread, alone: true, made: { worktree, branch: strategy.branch ?? null } };
   }, Effect.mapError(unreadable));
 
