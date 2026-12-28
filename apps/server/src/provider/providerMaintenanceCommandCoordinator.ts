@@ -189,7 +189,7 @@ export const makeProviderMaintenanceCommandCoordinator = Effect.fn(
 
 const INSTALLING_STALE_MS = 20_000;
 
-/** Tells other RuCode servers on this machine, through lock files, that an installation is replaced. */
+/** Tells this login's other RuCode servers, through lock files, that an installation is replaced. */
 export const fileInstallingMarker = (directory = lockDirectory()): InstallingMarker => {
   const prefix = (installation: Installation) => `installing-${hash(installation.provider)}-`;
   const file = (installation: LocatedInstallation) =>

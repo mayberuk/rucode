@@ -819,7 +819,10 @@ const makeReads = Effect.gen(function* () {
     const orders = yield* store
       .listRecords({ kind: "standing-order", status: "active", limit: 500 })
       .pipe(Effect.orElseSucceed(() => []));
-    const codexShare = orders.find(({ body }) => body.codexShare !== undefined)?.body.codexShare;
+    // The share set last counts: a replacement takes over an older order's date.
+    const codexShare = orders
+      .filter(({ body }) => body.codexShare !== undefined)
+      .toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]?.body.codexShare;
     return codexShare === undefined ? null : { codexShare, tolerance: ORDER_CODEX_TOLERANCE };
   });
 
