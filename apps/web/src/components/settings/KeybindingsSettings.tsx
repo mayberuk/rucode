@@ -1538,7 +1538,7 @@ function NewKeybindingSettingsRow(props: NewKeybindingProps) {
             draft={draft}
             commandOptions={commandOptions}
             allRows={allRows}
-            className="w-56"
+            className="w-56 @min-[32rem]/settings-row:w-72 [&>span]:whitespace-normal"
           />
           <KeybindingConflictWarning labels={draft.conflictLabels} />
           <NewKeybindingKeyInput draft={draft} className="w-44" />

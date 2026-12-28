@@ -5,7 +5,7 @@ import {
 import { createRef, useRef, useState, type RefObject } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import { ComposerStashMenu } from "../components/chat/ComposerStashMenu";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { registerCommands } from "../shortcuts/dispatcher";
@@ -161,10 +161,6 @@ const dictateWith = (key: string) =>
 const rightOption = dictateWith("right-option");
 
 /** Faked only after mounting, which waits on real timers. */
-function fakeClock() {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-  return { [Symbol.dispose]: () => vi.useRealTimers() };
-}
 const option = { key: "Alt", code: "AltRight", cancelable: true };
 const optionDown = () =>
   window.dispatchEvent(new KeyboardEvent("keydown", { ...option, altKey: true }));
@@ -266,7 +262,7 @@ it.each([
       editsWhileDictating={!locks}
     />,
   );
-  using _clock = fakeClock();
+  using _clock = fakeTimers();
   optionDown();
   expect(speech.start).not.toHaveBeenCalled();
   if (chordAt === undefined) vi.advanceTimersByTime(heldMs);
@@ -361,7 +357,7 @@ it("cancels a hold to talk on Escape and keeps the key from anything else", asyn
   await using _screen = await render(
     <Probe keybindings={[rightOption]} speech={speech} editsWhileDictating />,
   );
-  using _clock = fakeClock();
+  using _clock = fakeTimers();
   optionDown();
   vi.advanceTimersByTime(500);
   expect(speech.start).toHaveBeenCalledOnce();
@@ -395,7 +391,7 @@ it.each([
   await using _screen = await render(
     <Probe keybindings={[dictateWith("left-cmd")]} speech={speech} editsWhileDictating />,
   );
-  using _clock = fakeClock();
+  using _clock = fakeTimers();
   const command = { key: "Meta", code: "MetaLeft" };
   window.dispatchEvent(new KeyboardEvent("keydown", { ...command, metaKey: true }));
   vi.advanceTimersByTime(200);
