@@ -24,7 +24,6 @@ import { ReadyCard } from "./ReadyCard";
 const NOW = new Date(2026, 0, 2, 15, 0).getTime();
 const at = (hour: number, minute = 0) => new Date(2026, 0, 2, hour, minute).toISOString();
 
-
 function frozenClock() {
   vi.setSystemTime(NOW);
   return { [Symbol.dispose]: () => vi.useRealTimers() };
@@ -225,7 +224,8 @@ describe("DraftMessage", () => {
   });
 });
 
-const PICTURE = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+const PICTURE =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
 
 const ready: ReadyToTryItem = {
   threadId: ThreadId.make("notes"),
@@ -251,7 +251,9 @@ describe("ReadyCard", () => {
       <ReadyCard item={ready} onOpen={onOpen} onAnswer={onAnswer} />,
     );
     await expect.element(screen.getByRole("img")).toHaveAttribute("src", PICTURE);
-    await expect.element(screen.getByText("Open a note, change a word and close it.")).toBeVisible();
+    await expect
+      .element(screen.getByText("Open a note, change a word and close it."))
+      .toBeVisible();
 
     await screen.getByRole("button", { name: "Open" }).click();
     await screen.getByRole("button", { name: "It works" }).click();
@@ -285,7 +287,10 @@ describe("ReadyCard", () => {
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Not sent");
     await screen.getByRole("button", { name: "Try again" }).click();
 
-    expect(onAnswer.mock.calls).toEqual([[false, "The title is lost"], [false, "The title is lost"]]);
+    expect(onAnswer.mock.calls).toEqual([
+      [false, "The title is lost"],
+      [false, "The title is lost"],
+    ]);
     await expect.element(screen.getByRole("status")).toHaveTextContent("Not quite");
   });
 
@@ -297,9 +302,7 @@ describe("ReadyCard", () => {
     const notQuite = screen.getByRole("button", { name: "Not quite" });
 
     await notQuite.click();
-    await expect
-      .element(screen.getByRole("textbox", { name: "What went wrong?" }))
-      .toHaveFocus();
+    await expect.element(screen.getByRole("textbox", { name: "What went wrong?" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(notQuite).toHaveFocus();
 
@@ -365,10 +368,11 @@ describe("FinishedFold", () => {
     await line.click();
 
     await expect.element(line).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("listitem").elements().map((row) => row.textContent)).toEqual([
-      "10:00 AMFinished one",
-      "11:00 AMFinished two",
-      "12:00 PMFinished three",
-    ]);
+    expect(
+      screen
+        .getByRole("listitem")
+        .elements()
+        .map((row) => row.textContent),
+    ).toEqual(["10:00 AMFinished one", "11:00 AMFinished two", "12:00 PMFinished three"]);
   });
 });

@@ -27,7 +27,10 @@ function Draft({ card, onSend, onChange, onFocusMessageBox }: DraftMessageProps)
 
   if (state === "sent" || card.status === "answered" || card.status === "acted") {
     return (
-      <p role="status" className="mb-5 flex items-center gap-1.5 px-1 text-muted-foreground text-xs">
+      <p
+        role="status"
+        className="mb-5 flex items-center gap-1.5 px-1 text-muted-foreground text-xs"
+      >
         <CheckIcon aria-hidden className="size-3.5 shrink-0" />
         {gt`Sent to ${{ who }}`}
       </p>
