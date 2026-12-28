@@ -58,8 +58,16 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
         {items.map(({ profile, waitingCount, lostSince }) => {
           const { name } = profile;
           const Icon = PROFILE_ICONS[profile.icon];
+          // A tab showing when it was last heard has no width to spare for the wider spacing.
+          const aligned = !compact && !lostSince;
           const icon = (
-            <Icon className={cn("opacity-100", PROFILE_ICON_COLORS[profile.iconColor])} />
+            <Icon
+              className={cn(
+                "opacity-100",
+                aligned && "mx-0! size-4!",
+                PROFILE_ICON_COLORS[profile.iconColor],
+              )}
+            />
           );
           const active = profile.id === activeId;
           const count = waitingCount ?? 0;
@@ -105,6 +113,8 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                   render={
                     <ToggleGroupItem
                       value={profile.id}
+                      // Tab enters the group on the open tab, not the first one.
+                      data-composite-item-active={active ? "" : undefined}
                       aria-label={label}
                       aria-haspopup={active ? "dialog" : undefined}
                       aria-expanded={active ? editing && editor.id === profile.id : undefined}
@@ -119,9 +129,10 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                 >
                   <span
                     className={cn(
-                      "flex min-w-0 flex-1 items-center gap-1",
-                      // Puts the icon under the icon of the Chief row above.
-                      !compact && "mx-1",
+                      // At the toggle's 14px both names don't fit a 248px sidebar in a wide font.
+                      "flex min-w-0 flex-1 items-center gap-1 text-xs",
+                      // With the name's margin, starts icon and name where the sidebar rows do.
+                      !compact && "ms-1",
                       // A 12-hour time needs these pixels in a 248px sidebar.
                       shownTime && "-me-0.5",
                     )}
@@ -136,7 +147,13 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                       icon
                     )}
                     {compact && !active ? null : (
-                      <span className={cn("min-w-0 truncate", !compact && "ms-0.5")} dir="auto">
+                      <span
+                        className={cn(
+                          "min-w-0 truncate",
+                          !compact && (aligned ? "ms-1" : "ms-0.5"),
+                        )}
+                        dir="auto"
+                      >
                         {name}
                       </span>
                     )}

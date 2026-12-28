@@ -62,8 +62,9 @@ function seed<A>(atom: Atom.Atom<A>, value: A) {
 function Switcher(props: {
   items: ReadonlyArray<ProfileSwitcherItem>;
   switchTo: (profileId: string) => void;
+  openId: string;
 }) {
-  const [activeId, setActiveId] = useState("personal");
+  const [activeId, setActiveId] = useState(props.openId);
   return (
     <ProfileSwitcher
       items={props.items}
@@ -83,9 +84,11 @@ async function openSwitcher(
     width?: number;
     switchTo?: (profileId: string) => void;
     timestampFormat?: "12-hour" | "24-hour";
+    openId?: string;
   } = {},
 ) {
   const { width = 320, switchTo = () => {}, timestampFormat = "24-hour" } = options;
+  const openId = options.openId ?? "personal";
   localStorage.clear();
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat });
   appAtomRegistry.reset();
@@ -133,7 +136,7 @@ async function openSwitcher(
     await render(
       <AppAtomRegistryProvider>
         <div style={{ width }}>
-          <Switcher items={items} switchTo={switchTo} />
+          <Switcher items={items} switchTo={switchTo} openId={openId} />
         </div>
       </AppAtomRegistryProvider>,
     ),
@@ -236,6 +239,27 @@ describe("ProfileSwitcher", () => {
       expectItemsInsideRow();
     },
   );
+
+  it.each(["Personal", "Work"])(
+    "starts the %s icon and name where the sidebar rows start theirs",
+    async (name) => {
+      await using _screen = await openSwitcher([item(PERSONAL), item(WORK)], { width: 240 });
+      await userEvent.click(tab(name));
+      const left = (element: Element) => element.getBoundingClientRect().left;
+      const start = left(tab("Personal").element().closest("[data-slot=toggle-group]")!);
+      const offset = left(tab("Personal").element()) - start;
+      const from = (element: Element) => left(element) - left(tab(name).element()) + offset;
+      // A row has a 16px icon 10px in, and its name 8px after the icon.
+      expect(from(tab(name).element().querySelector("svg")!)).toBeCloseTo(10, 0);
+      expect(from(nameOf(name))).toBeCloseTo(34, 0);
+    },
+  );
+
+  it("puts the keyboard on the open tab when it was already open on load", async () => {
+    await using _screen = await openSwitcher([item(PERSONAL), item(WORK)], { openId: "work" });
+    await userEvent.tab();
+    await expect.element(tab("Work")).toHaveFocus();
+  });
 
   it("cuts an old time off before the lost workspace's name", async () => {
     await using _window = await resizeViewport(1280, 800);
