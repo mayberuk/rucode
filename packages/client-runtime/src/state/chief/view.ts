@@ -18,17 +18,6 @@ import { driverName } from "../sidebarProfiles/driverName.ts";
 import type { ResolvedChief } from "./resolve.ts";
 
 const MINUTE_MS = 60_000;
-const NOBODY_AFTER_MS = 10 * MINUTE_MS;
-const UNMERGED_AFTER_MS = 30 * MINUTE_MS;
-
-const STOPPED_STATUSES: ReadonlySet<string> = new Set([
-  "idle",
-  "completed",
-  "interrupted",
-  "failed",
-  "cancelled",
-  "rolled_back",
-]);
 
 export interface ChiefRow {
   readonly line: "set-up" | "off" | "offline" | "question" | "ready" | "under-way" | null;
@@ -110,14 +99,6 @@ export interface WorkItem {
   readonly troubled: boolean;
 }
 
-export interface NotMovingItem {
-  readonly key: string;
-  readonly workspaceId: string;
-  readonly name: string;
-  readonly reason: "nobody" | "unmerged";
-  readonly since: string;
-}
-
 interface WorkspacesInput {
   readonly workspaces: ReadonlyArray<WorkspaceWork>;
   readonly now: string;
@@ -131,47 +112,6 @@ const isDriver = (record: CoordinatorThreadRecord) =>
 
 const isFinished = (record: CoordinatorThreadRecord) =>
   record.link.releasedAt !== null || isRunFinished(record);
-
-function stalled(
-  record: CoordinatorThreadRecord,
-  nowMs: number,
-): Pick<NotMovingItem, "reason" | "since"> | null {
-  const heldUntil = record.hold?.until;
-  if (heldUntil !== undefined && Date.parse(heldUntil) > nowMs) return null;
-
-  if (record.stage.value?.stage === "ready-to-merge") {
-    const pullRequests = record.pullRequests.value ?? [];
-    const merged =
-      pullRequests.some((pr) => pr.state === "merged") &&
-      pullRequests.every((pr) => pr.state !== "open");
-    const since = record.stage.observedAt;
-    return !merged && nowMs - Date.parse(since) >= UNMERGED_AFTER_MS
-      ? { reason: "unmerged", since }
-      : null;
-  }
-
-  const status = record.status.value;
-  const run = record.run.value;
-  if (record.waitingOn.value !== null || record.group === "needs-you") return null;
-  if (status !== null && status.needs !== "nothing") return null;
-  if (run?.state === "open" && record.health !== "failed") return null;
-  // Silence alone is no proof: only a run confirmed gone, a failure or a stopped chat counts.
-  const nobody =
-    record.health === "failed" ||
-    (run?.state === "silent" && run.silenceConfirmed === "gone") ||
-    (status !== null && STOPPED_STATUSES.has(status.threadStatus));
-  if (!nobody) return null;
-
-  const activityOrHoldEnd = [
-    record.lastHeardAt,
-    run?.lastRowAt,
-    status === null ? null : record.status.observedAt,
-    heldUntil,
-  ].filter((at): at is string => at != null);
-  const since =
-    activityOrHoldEnd.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? record.link.createdAt;
-  return nowMs - Date.parse(since) >= NOBODY_AFTER_MS ? { reason: "nobody", since } : null;
-}
 
 function progressOf(record: CoordinatorThreadRecord, nowMs: number): WorkProgress {
   const budget = record.budget;
@@ -245,7 +185,7 @@ export function underWay(
       const key = keyOf(environmentId, record.threadId);
       if (seen.has(key)) return [];
       seen.add(key);
-      return isDriver(record) && !isFinished(record) && stalled(record, nowMs) === null
+      return isDriver(record) && !isFinished(record)
         ? [rankedRecord(environmentId, record, nowMs)]
         : [];
     }),
@@ -264,25 +204,6 @@ export function underWay(
       .map((ranked) => ranked.item);
     return items.length === 0 ? [] : [{ workspaceId, items }];
   });
-}
-
-export function notMoving(input: WorkspacesInput): ReadonlyArray<NotMovingItem> {
-  const nowMs = Date.parse(input.now);
-  const seen = new Set<string>();
-  return input.workspaces
-    .flatMap(({ workspaceId, environmentId, snapshot }) =>
-      (snapshot?.threads ?? []).flatMap((record) => {
-        const key = keyOf(environmentId, record.threadId);
-        if (seen.has(key)) return [];
-        seen.add(key);
-        if (!isDriver(record) || isFinished(record)) return [];
-        const stall = stalled(record, nowMs);
-        return stall === null
-          ? []
-          : [{ key, workspaceId, name: driverName({ title: record.title }), ...stall }];
-      }),
-    )
-    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
 }
 
 export function comingUp(input: {

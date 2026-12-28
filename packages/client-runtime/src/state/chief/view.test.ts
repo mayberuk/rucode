@@ -13,7 +13,6 @@ import {
   chiefRow,
   comingUp,
   finishedByDay,
-  notMoving,
   openQuestions,
   underWay,
   type WorkspaceWork,
@@ -203,116 +202,19 @@ describe("openQuestions", () => {
   });
 });
 
-describe("notMoving and underWay", () => {
-  it.each([
-    { name: "after the last activity", lastHeardAt: "2026-12-28T11:50:00.000Z", hold: null },
-    {
-      name: "after a hold expires",
-      lastHeardAt: "2026-12-28T11:30:00.000Z",
-      hold: { until: "2026-12-28T11:50:00.000Z", reason: "Wait for the release", setBy: "person" },
-    },
-  ] as const)(
-    "moves work nobody has been on for ten minutes $name to not moving",
-    ({ lastHeardAt, hold }) => {
-      const input = {
-        workspaces: [workspace("work", [{ ...stopped("Fix sync", lastHeardAt), hold }])],
-        now: NOW,
-      };
-      expect(notMoving(input)).toEqual([
-        {
-          key: "devbox:Fix sync",
-          workspaceId: "work",
-          name: "Fix sync",
-          reason: "nobody",
-          since: "2026-12-28T11:50:00.000Z",
-        },
-      ]);
-      expect(underWay(input)).toEqual([]);
-    },
-  );
-
-  it.each([
-    { lastHeardAt: "2026-12-28T11:50:00.001Z", hold: null },
-    {
-      lastHeardAt: "2026-12-28T11:30:00.000Z",
-      hold: {
-        until: "2026-12-28T11:51:00.000Z",
-        reason: "Wait for the release",
-        setBy: "person",
-      },
-    },
-  ] satisfies ReadonlyArray<{ lastHeardAt: string; hold: CoordinatorThreadRecord["hold"] }>)(
-    "keeps work under way before it has been able to start for ten minutes ($lastHeardAt)",
-    ({ lastHeardAt, hold }) => {
-      const input = {
-        workspaces: [workspace("work", [{ ...stopped("Fix sync", lastHeardAt), hold }])],
-        now: NOW,
-      };
-      expect(notMoving(input)).toEqual([]);
-      expect(underWay(input)).toEqual([
-        {
-          workspaceId: "work",
-          items: [
-            {
-              key: "devbox:Fix sync",
-              environmentId: "devbox",
-              threadId: "Fix sync",
-              name: "Fix sync",
-              progress: { kind: "running", minutes: 120 },
-              troubled: false,
-            },
-          ],
-        },
-      ]);
-    },
-  );
-
-  it.each([
-    {
-      name: "before thirty minutes",
-      states: ["open"],
-      now: "2026-12-28T11:59:59.999Z",
-      stalled: false,
-    },
-    { name: "at thirty minutes", states: ["open"], now: NOW, stalled: true },
-    { name: "no pull request", states: [], now: NOW, stalled: true },
-    { name: "a closed pull request", states: ["closed"], now: NOW, stalled: true },
-    { name: "a merged replacement", states: ["closed", "merged"], now: NOW, stalled: false },
-    { name: "a remaining open pull request", states: ["merged", "open"], now: NOW, stalled: true },
-  ] as const)("checks an unmerged part with $name", ({ states, now, stalled }) => {
-    const since = "2026-12-28T11:30:00.000Z";
-    const readyToMerge = driver("Fix sync", {
+describe("underWay", () => {
+  it("includes unfinished drivers that are idle or waiting to merge", () => {
+    const idle = stopped("Fix sync", "2026-12-28T11:00:00.000Z");
+    const readyToMerge = driver("Update settings", {
       stage: {
         ...unknown,
         value: { stage: "ready-to-merge", step: null, stageSource: "dispatch" },
         source: "dispatch-feed",
-        observedAt: since,
-      },
-      pullRequests: {
-        ...unknown,
-        value: states.map((state, index) => ({
-          number: index + 1,
-          title: "Fix sync",
-          repository: "owner/rucode",
-          state,
-          checks: "passing",
-          url: `https://example.com/pull/${index + 1}`,
-        })),
+        observedAt: "2026-12-28T11:00:00.000Z",
       },
     });
-    expect(notMoving({ workspaces: [workspace("work", [readyToMerge])], now })).toEqual(
-      stalled
-        ? [
-            {
-              key: "devbox:Fix sync",
-              workspaceId: "work",
-              name: "Fix sync",
-              reason: "unmerged",
-              since,
-            },
-          ]
-        : [],
-    );
+    const result = underWay({ workspaces: [workspace("work", [idle, readyToMerge])], now: NOW });
+    expect(result[0]?.items.map((item) => item.name)).toEqual(["Update settings", "Fix sync"]);
   });
 
   it("leaves out finished work even when a linked server still reports it", () => {
