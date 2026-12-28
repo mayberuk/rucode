@@ -74,7 +74,7 @@ const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
     ...shared,
     description:
-      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes the coordinator only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or pull request, ready-to-merge a passed gate or checks; otherwise it stays a claim and stageIgnored says why. Any thread, when its work is merged and installed, adds readyToTry. Give readBack only for a version you read from the installed copy. withdrawn takes yours back.",
+      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes them only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or PR, ready-to-merge a passed gate or checks; else it stays a claim and stageIgnored says why. Any thread, when its work is merged and installed, adds readyToTry. Give readBack only for a version you read from the installed copy. withdrawn takes yours back.",
     parameters: ReportStatusParameters,
     success: ReportStatusResult,
   }),

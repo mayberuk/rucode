@@ -238,7 +238,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a named or provider profile supplies it. Project, branch, and worktree inherit.",
+    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a named or provider profile supplies it. Project, branch, worktree inherit.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,
@@ -266,7 +266,7 @@ const ThreadListTool = Tool.make("t3_thread_list", {
 
 const ThreadReadTool = Tool.make("t3_thread_read", {
   description:
-    "Read any thread by id. Or a provider session id, to find its thread. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = position of the second-to-last one you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
+    "Read any thread by id. Or a provider session id, to find its thread. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = position of the second-to-last one you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadReadInput,
   success: OrchestratorMcpThreadReadView,
   failure: OrchestratorMcpFailure,
@@ -298,7 +298,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message a thread whose modes are within yours; if `readOnly`, its parent. Coordinator sends are batched, except another coordinator's `steer`. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. Sending to a finished child starts a new task (`taskId`). `threadId:'self'`: your own. In your reply, name it as its `link` verbatim.",
+    "Message a thread whose modes are within yours; if `readOnly`, its parent. Coordinator sends are batched, except another coordinator's `steer`. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. Sending to a finished child starts a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
