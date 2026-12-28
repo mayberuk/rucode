@@ -17,6 +17,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as OtlpUsageReceiver from "../usage/ledger/OtlpUsageReceiver.ts";
 import * as UsageFederation from "../usage/ledger/UsageFederation.ts";
 import * as UsageInsights from "../usage/ledger/UsageInsights.ts";
@@ -261,6 +262,7 @@ it.effect("a fleet read on the linking machine reaches the box over its link", (
                 }),
             }),
             Layer.succeed(OtlpUsageReceiver.OtlpUsageReceiver, { status: "off", endpoint: null }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.succeedContext(a.linking),
           ),
         ),
@@ -269,7 +271,10 @@ it.effect("a fleet read on the linking machine reaches the box over its link", (
       UsageFederation.UsageFederation,
     );
 
-    const read = yield* federation.read({ request: { _tag: "accounts" }, reach: "fleet" });
+    const read = yield* federation.read({
+      request: { _tag: "accounts", refreshStale: true },
+      reach: "fleet",
+    });
 
     assert.isFalse(read.partial);
     assert.deepEqual(read.machines, [
@@ -289,7 +294,7 @@ it.effect("a fleet read on the linking machine reaches the box over its link", (
     assert.deepEqual(read.answers, [laptopAnswer, boxAnswer]);
     // The box answers for itself; it never fans the read out to its own links.
     assert.deepEqual(yield* Ref.get(b.reads), [
-      { request: { _tag: "accounts" }, reach: "machine" },
+      { request: { _tag: "accounts", refreshStale: true }, reach: "machine" },
     ]);
     const link = yield* a.links.get(box.environmentId);
     assert.equal(link._tag === "Some" ? link.value.lastError : "missing", null);

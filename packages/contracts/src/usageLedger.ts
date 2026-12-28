@@ -312,7 +312,10 @@ export type UsageWindowResult = typeof UsageWindowResult.Type;
 
 export const UsageReadRequest = Schema.Union([
   Schema.TaggedStruct("ledger", { query: UsageLedgerQuery }),
-  Schema.TaggedStruct("accounts", {}),
+  Schema.TaggedStruct("accounts", {
+    /** Readings are only kept current while a client is watching; agents ask for a re-read. */
+    refreshStale: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct("activity", {}),
   Schema.TaggedStruct("window", { query: UsageWindowQuery }),
 ]);

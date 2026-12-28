@@ -358,6 +358,7 @@ describe("UsageReadRequest", () => {
   it.each([
     { _tag: "ledger", query: ledgerQuery },
     { _tag: "accounts" },
+    { _tag: "accounts", refreshStale: true },
     { _tag: "activity" },
     { _tag: "window", query: { accountKey, windowId: "five_hour" } },
   ])("decodes a $_tag request", (request) => {
