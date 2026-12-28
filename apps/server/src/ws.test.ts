@@ -6593,7 +6593,7 @@ const makeQuestionHarness = Effect.fnUntraced(function* (
       isOverseen: () => Effect.succeed(false),
       remoteOversightOf: () => Effect.succeed(null),
     }),
-    Layer.mock(CoordinatorCalls)({ changes: Stream.never }),
+    Layer.mock(CoordinatorCalls)({ routeQuestions: () => {}, changes: Stream.never }),
     Layer.mock(CoordinatorStore)({ listRecords: () => Effect.succeed([]) }),
     Layer.succeed(CoordinatorRegistry, {
       coordinatorThreadId: Effect.succeed(null),

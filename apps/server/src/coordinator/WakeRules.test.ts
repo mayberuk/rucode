@@ -289,6 +289,7 @@ const doubles = Layer.unwrap(
           }),
       }),
       Layer.mock(CoordinatorCalls)({
+        routeQuestions: () => {},
         changes: Stream.fromPubSub(rig.calls),
         open: Ref.get(rig.openCalls),
         supersedeForDecision: (dir, decisionId, choice) =>

@@ -49,7 +49,13 @@ const inbox = vi.hoisted(() => {
   };
   return { empty, view: empty };
 });
-const waitingChats = vi.hoisted((): Array<{ listedCount: number }> => []);
+const waitingChats = vi.hoisted(
+  (): Array<{
+    listedCount: number;
+    ask: { kind: "question" };
+    thread: { environmentId: string; id: string };
+  }> => [],
+);
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("./needsYou/useWaitingChats", () => ({ useWaitingChats: () => waitingChats }));
 vi.mock("./CommandPalette.logic", { spy: true });
@@ -226,7 +232,13 @@ describe("CommandPalette open intents", () => {
   ])("shows $count beside Needs you, as the sidebar does", async ({ needsYou, chats, count }) => {
     setup();
     inbox.view = { ...inbox.empty, needsYou, readyCount: 2 };
-    waitingChats.push(...Array.from({ length: chats }, () => ({ listedCount: 0 })));
+    waitingChats.push(
+      ...Array.from({ length: chats }, (_, index) => ({
+        listedCount: 0,
+        ask: { kind: "question" as const },
+        thread: { environmentId: "local", id: `waiting-${index}` },
+      })),
+    );
     using stack = new DisposableStack();
     stack.defer(() => {
       inbox.view = inbox.empty;

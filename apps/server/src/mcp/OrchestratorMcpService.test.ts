@@ -6483,7 +6483,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
             record: (threadId) =>
               Effect.fail(new CoordinatorError({ reason: "not_found", detail: threadId })),
           }),
-          Layer.mock(CoordinatorCalls)({}),
+          Layer.mock(CoordinatorCalls)({ routeQuestions: () => {} }),
           Layer.mock(CoordinatorGrant)({}),
           Layer.mock(DispatchFeedIngest)({}),
           Layer.mock(StandingOrders)({}),
