@@ -164,7 +164,9 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
   ledger entry on `main`, on a ref spelled `refs/heads/...`, or on an unmanaged path never counts as
   an own creation. It also refuses a branch or worktree that any thread the coordinator did not
   launch uses, so a thread the person releases and takes over stops being deletable even when its
-  branch is already on the ledger. A thread counts as launched by its link, or by its lineage while
+  branch is already on the ledger. The checkout of a thread it launched on its own, with no parent
+  thread, is refused too: Retry can bind such a thread to a folder the person picked, and nothing
+  kept proves who made it. So only delegated child threads give delete rights. A thread counts as launched by its link, or by its lineage while
   the ingest has not linked it yet; lineage counts only for a thread the person did not create and
   that was created after its coordinator was set (the server stores that moment, and when it is
   unknown no lineage counts). A person's fork of a launched thread, and a child of a thread that
