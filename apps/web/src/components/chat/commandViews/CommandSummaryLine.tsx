@@ -188,7 +188,7 @@ export function commandChipText(gt: Gt, chip: OrchestrationV2CommandSummaryChip)
     case "parts":
       return count === undefined
         ? null
-        : gt`${plural({ count }, { one: part`${{ count }} part`, other: part`${{ count }} parts` })}`;
+        : gt`${plural({ count }, { one: part`${{ count }} branch`, other: part`${{ count }} branches` })}`;
     case "flags":
       return count === undefined
         ? null
@@ -202,13 +202,13 @@ export function commandChipText(gt: Gt, chip: OrchestrationV2CommandSummaryChip)
         ? null
         : total === undefined
           ? gt`${plural({ count }, { one: part`${{ count }} stage`, other: part`${{ count }} stages` })}`
-          : gt`${{ count }} of ${{ total }} stages`;
+          : gt`${{ count }} of ${plural({ total }, { one: part`${{ total }} stage`, other: part`${{ total }} stages` })}`;
     case "approvals":
       return count === undefined
         ? null
         : total === undefined
           ? gt`${plural({ count }, { one: part`${{ count }} approval`, other: part`${{ count }} approvals` })}`
-          : gt`${{ count }} of ${{ total }} approvals`;
+          : gt`${{ count }} of ${plural({ total }, { one: part`${{ total }} approval`, other: part`${{ total }} approvals` })}`;
     case "mergedParts":
       return count === undefined
         ? null
@@ -219,8 +219,8 @@ export function commandChipText(gt: Gt, chip: OrchestrationV2CommandSummaryChip)
       return count === undefined
         ? null
         : total === undefined
-          ? gt`Wave ${{ count }}`
-          : gt`Wave ${{ count }} of ${{ total }}`;
+          ? gt`Stage ${{ count }}`
+          : gt`Stage ${{ count }} of ${{ total }}`;
     case "spendUsd":
       return count === undefined
         ? null

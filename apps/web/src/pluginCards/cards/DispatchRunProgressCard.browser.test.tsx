@@ -141,14 +141,11 @@ describe("DispatchRunProgressCard children", () => {
     expect(sequence).toEqual(["Plan", "a", "c", "Build", "b"]);
   });
 
-  it("shows the role, model, elapsed time and cost of a running child", async () => {
+  it("shows only the role and elapsed time of a running child, not its model or cost", async () => {
     setup();
     await using screen = await render(element(runCard([child()])), { router: false });
     const row = rows(screen.container)[0];
-    expect(row?.textContent).toContain("Executor");
-    expect(row?.textContent).toContain("Opus 4.7");
-    expect(row?.textContent).toContain("5m");
-    expect(row?.textContent).toContain("$1.50");
+    expect(row?.textContent).toBe("Executor5m");
   });
 
   it("advances a running child's elapsed time with the minute and stops a settled one", async () => {

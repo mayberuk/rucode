@@ -67,7 +67,7 @@ const N = ["normal"] as const;
 describe("StageTrack", () => {
   it("draws a building thread with the current segment second and a stage 2 of 6 label", async () => {
     await using screen = await render(
-      <StageTrack stage={known("building", "wave 2 · 3 of 5 phases")} size="row" />,
+      <StageTrack stage={known("building", "step 2 · 3 of 5 tasks")} size="row" />,
     );
 
     expect(segments(screen)).toEqual(
@@ -81,7 +81,7 @@ describe("StageTrack", () => {
       ),
     );
     await expect
-      .element(page.getByRole("img", { name: "Building, wave 2 · 3 of 5 phases, stage 2 of 6" }))
+      .element(page.getByRole("img", { name: "Building, step 2 · 3 of 5 tasks, stage 2 of 6" }))
       .toBeVisible();
   });
 
@@ -159,9 +159,9 @@ describe("StageTrack", () => {
 
   it("fades in the stage name and step beside the track on hover", async () => {
     await using screen = await render(
-      <StageTrack stage={known("testing", "wave 2 · 3 of 5 phases")} size="row" showStepOnHover />,
+      <StageTrack stage={known("testing", "step 2 · 3 of 5 tasks")} size="row" showStepOnHover />,
     );
-    const description = page.getByText("Testing · wave 2 · 3 of 5 phases");
+    const description = page.getByText("Testing · step 2 · 3 of 5 tasks");
 
     await expect.element(description).toHaveStyle({ opacity: "0" });
     await page.getByRole("img", { name: /^Testing/ }).hover();

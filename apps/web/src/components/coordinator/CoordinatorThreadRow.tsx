@@ -9,7 +9,7 @@ import {
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { isRemoteReportStale } from "@t3tools/shared/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages, part, plural } from "gt-react";
 import {
   ChevronDownIcon,
   CircleDashedIcon,
@@ -103,11 +103,11 @@ function ProgressMarks({ mark }: { readonly mark: ProgressMark }) {
   const gt = useGT();
   const { done, total } = mark;
   const label = {
-    phases: gt`${{ done }} of ${{ total }} phases`,
-    waves: gt`${{ done }} of ${{ total }} waves`,
-    "review-rounds": gt`${{ done }} of ${{ total }} review rounds`,
-    fixes: gt`${{ done }} of ${{ total }} fixes`,
-    workers: gt`${{ done }} of ${{ total }} workers`,
+    phases: gt`${{ done }} of ${plural({ total }, { one: part`${{ total }} task`, other: part`${{ total }} tasks` })}`,
+    waves: gt`${{ done }} of ${plural({ total }, { one: part`${{ total }} step`, other: part`${{ total }} steps` })}`,
+    "review-rounds": gt`${{ done }} of ${plural({ total }, { one: part`${{ total }} review round`, other: part`${{ total }} review rounds` })}`,
+    fixes: gt`${{ done }} of ${plural({ total }, { one: part`${{ total }} fix`, other: part`${{ total }} fixes` })}`,
+    workers: gt`${{ done }} of ${plural({ total }, { one: part`${{ total }} worker`, other: part`${{ total }} workers` })}`,
   }[mark.kind];
   const pips = total <= PIPS_MAX;
   return (
@@ -474,11 +474,11 @@ function StageClaim({ claim, now }: { readonly claim: StageClaimChip; readonly n
   let tooltip: string;
   if (claim.by === "status-tool") {
     tooltip = done
-      ? gt`Reported done at ${{ time }} by the thread's status; no merged part or pull request yet`
+      ? gt`Reported done at ${{ time }} by the thread's status; no merged branch or pull request yet`
       : gt`Reported ready to merge at ${{ time }} by the thread's status; no passed gate or checks yet`;
   } else {
     tooltip = done
-      ? gt`Reported done at ${{ time }} by the coordinator; no merged part or pull request yet`
+      ? gt`Reported done at ${{ time }} by the coordinator; no merged branch or pull request yet`
       : gt`Reported ready to merge at ${{ time }} by the coordinator; no passed gate or checks yet`;
   }
   return (

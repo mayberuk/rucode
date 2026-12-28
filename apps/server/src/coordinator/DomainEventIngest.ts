@@ -28,6 +28,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -279,9 +280,40 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const later = (delay: Duration.Duration, effect: Effect.Effect<void>) =>
     Effect.sleep(delay).pipe(Effect.andThen(effect), Effect.forkIn(scope), Effect.asVoid);
 
+  /** A schedule's fresh run is a side conversation; the coordinator's own session goes on past it. */
+  let lastRead: { readonly runId: RunId; readonly side: boolean } | null = null;
+  const isSideRun = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
+    if (lastRead?.runId === runId) return lastRead.side;
+    const { runs, turnItems } = yield* projections
+      .getThreadRecords(threadId, ["runs", "turnItems"], {
+        runIds: [runId],
+        turnItemRunIds: [runId],
+        turnItemTypes: ["user_message"],
+      })
+      .pipe(
+        Effect.catchTags({
+          ProjectionStoreThreadNotFoundError: () => Effect.succeed({ runs: [], turnItems: [] }),
+        }),
+      );
+    const run = runs.find(({ id }) => id === runId);
+    if (run === undefined) return false;
+    const side = isScheduledFreshRun(run, turnItems);
+    lastRead = { runId, side };
+    return side;
+  });
+
   const onRun = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
-    if (run.threadId === host.coordinatorThreadId() && CUT_STATUSES.has(run.status)) {
-      yield* host.emit({ kind: "coordinator-run-stopped", threadId: run.threadId, runId: run.id });
+    if (run.threadId === host.coordinatorThreadId()) {
+      const kind = CUT_STATUSES.has(run.status)
+        ? "coordinator-run-stopped"
+        : run.status === "completed"
+          ? "coordinator-run-ended"
+          : run.freshContext === true &&
+              ACTIVE_STATUSES.has(run.status) &&
+              !(yield* isSideRun(run.threadId, run.id))
+            ? "coordinator-run-fresh"
+            : null;
+      if (kind !== null) yield* host.emit({ kind, threadId: run.threadId, runId: run.id });
     }
     const continued = run.restartContinuationOfRunId;
     if (continued !== undefined && pendingFailures.delete(continued)) {
@@ -506,7 +538,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         const usage = turn.tokenUsage;
         if (
           event.threadId === host.coordinatorThreadId() &&
-          (usage !== undefined || (turn.status === "running" && turn.startedAt !== null))
+          (usage !== undefined || (turn.status === "running" && turn.startedAt !== null)) &&
+          !(event.runId !== undefined && (yield* isSideRun(event.threadId, event.runId)))
         ) {
           yield* host.emit({
             kind: "coordinator-context",

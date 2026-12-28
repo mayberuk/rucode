@@ -71,7 +71,7 @@ export const liveDispatchRunIn = Effect.fn("ThreadHandoff.liveDispatchRunIn")(fu
       if (Option.isNone(marker)) continue;
       if (yield* isPidLive(marker.value.pid, marker.value.startToken)) {
         return {
-          reason: `A dispatch wave is running in this checkout (pid ${marker.value.pid}). Let it finish or stop it, then move the thread.`,
+          reason: `A dispatch step is running in this checkout (pid ${marker.value.pid}). Let it finish or stop it, then move the thread.`,
         };
       }
     }

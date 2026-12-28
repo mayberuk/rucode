@@ -442,6 +442,20 @@ describe("waves", () => {
     expect(board.headline).toEqual({ kind: "waiting", nextPart: "part-b" });
   });
 
+  it("queues nothing once the initiative is closed", () => {
+    const board = buildInitiativeBoard(
+      inputs({
+        state: state({
+          parts: [ledgerPart("part-a", 1, "specced")],
+          waves: [ledgerWave(1, true, false)],
+          closed: true,
+        }),
+      }),
+    );
+
+    expect(board.waves[0]?.parts[0]?.status).toBe("specced");
+  });
+
   it("reports no waves as current wave 0 with no wave rows", () => {
     const board = buildInitiativeBoard(inputs());
 
@@ -522,10 +536,11 @@ describe("part status", () => {
     expect(statusOf("gate-fail", live({ alive: true, complete: false }))).toBe("running");
   });
 
-  it("is gating while that run's gate is running", () => {
-    expect(
-      statusOf("specced", live({ alive: true, complete: false, gate: gate({ state: "running" }) })),
-    ).toBe("gating");
+  it.each([false, true])("is gating while that run's gate is running, complete: %s", (complete) => {
+    const gating = live({ alive: true, complete, gate: gate({ state: "running" }) });
+    expect(statusOf("specced", gating)).toBe("gating");
+    expect(statusOf("merged", gating)).toBe("merged");
+    expect(statusOf("specced", { ...gating, alive: false })).toBe("specced");
   });
 
   it("keeps dp's status when the run is complete or dead", () => {

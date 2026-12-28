@@ -2,12 +2,13 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 
-export type PartBucket = "merged" | "review" | "progress" | "waiting" | "notStarted";
+export type PartBucket = "merged" | "review" | "progress" | "stopped" | "waiting" | "notStarted";
 
 export const PART_BUCKET_ORDER: ReadonlyArray<PartBucket> = [
   "merged",
   "review",
   "progress",
+  "stopped",
   "waiting",
   "notStarted",
 ];
@@ -41,6 +42,8 @@ export function partBucketLabel(
       return resolve(msg`${{ count }} in review`);
     case "progress":
       return resolve(msg`${{ count }} in progress`);
+    case "stopped":
+      return resolve(msg`${{ count }} not running`);
     case "waiting":
       return resolve(msg`${{ count }} waiting on you`);
     case "notStarted":

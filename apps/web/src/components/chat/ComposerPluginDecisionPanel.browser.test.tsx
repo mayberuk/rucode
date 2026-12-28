@@ -190,7 +190,7 @@ it("answers the picked option in two steps and shows recording until the decisio
   await env.publish([card]);
 
   await expect.element(screen.getByText("Close the initiative without d-1?")).toBeVisible();
-  await expect.element(screen.getByText("nov18 · wave 3")).toBeVisible();
+  await expect.element(screen.getByText("nov18 · step 3")).toBeVisible();
   await expect.element(screen.getByText(/^Recommended: Drop the wave and close$/)).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: /Keep it open/ }))
@@ -589,7 +589,7 @@ it("draws an open decision as one timeline line, its options left to the compose
       </TimelineRowCtx>
     </RegistryContext.Provider>,
   );
-  const line = screen.getByRole("button", { name: /Decision · nov18 · wave 3/ });
+  const line = screen.getByRole("button", { name: /Decision · nov18 · step 3/ });
   await expect.element(line).toHaveAttribute("aria-expanded", "false");
   await expect.element(line).toMatchTextContent(/Waiting/);
   expect(screen.container.textContent).not.toMatch(/Keep it open|Close the initiative/);

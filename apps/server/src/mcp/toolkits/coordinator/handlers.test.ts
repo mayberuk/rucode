@@ -1097,34 +1097,22 @@ it.effect("refuses a message and a handover from a caller that is not the coordi
   ),
 );
 
-it.effect("sends one fresh-context message into the coordinator's own thread on handover now", () =>
-  // Set before the layers build, or their timers replay every tick since 1970.
-  TestClock.setTime(Date.UTC(2026, 0, 2, 3, 4, 5)).pipe(
-    Effect.andThen(
-      withHarness({}, ({ sends }) =>
-        Effect.gen(function* () {
-          const result = yield* call(
-            "coordinator_handover",
-            { note: "Merge the two open parts first.", when: "now" },
-            callers.coordinator,
-          );
-          expect(result.isError).toBeFalsy();
-          expect(result.structuredContent).toStrictEqual({
-            armed: false,
-            sendAt: "2026-01-02T03:04:05.000Z",
-            sentMessageId: "message:sent",
-          });
-          expect(sends).toHaveLength(1);
-          expect(sends[0]).toMatchObject({
-            threadId: coordinatorThread,
-            freshContext: true,
-            mode: "queue",
-          });
-          expect(sends[0]?.message).toContain("Merge the two open parts first.");
-          expect(sends[0]?.message).toContain("coordinator_handover_context");
-        }),
-      ),
-    ),
+it.effect("holds a handover asked for now while the coordinator's own turn runs", () =>
+  withHarness({}, ({ sends }) =>
+    Effect.gen(function* () {
+      const result = yield* call(
+        "coordinator_handover",
+        { note: "Merge the two open parts first.", when: "now" },
+        callers.coordinator,
+      );
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toStrictEqual({
+        armed: true,
+        sendAt: null,
+        sentMessageId: null,
+      });
+      expect(sends).toEqual([]);
+    }),
   ),
 );
 

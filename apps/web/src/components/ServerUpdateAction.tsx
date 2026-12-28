@@ -122,7 +122,7 @@ async function sendConfirmingRunningWork<R extends AtomCommandResult<unknown, un
       ? []
       : [
           m(
-            msg`${plural({ runningParts }, { one: part`${{ runningParts }} part is`, other: part`${{ runningParts }} parts are` })} running in dispatch`,
+            msg`${plural({ runningParts }, { one: part`${{ runningParts }} branch is`, other: part`${{ runningParts }} branches are` })} running in dispatch`,
           ),
         ]),
     m(

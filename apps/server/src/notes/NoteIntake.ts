@@ -98,6 +98,9 @@ function atWord(text: string, limit: number): string {
   return word > 0 ? text.slice(0, word) : graphemePrefix(text, limit);
 }
 
+const shortTitle = (title: string) =>
+  title.length <= MAX_TITLE ? title : `${atWord(title, MAX_TITLE - 1).replace(/[\s.…]+$/u, "")}…`;
+
 const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
 
 /** The whole sentences that fit a stored line, or else the whole words. */
@@ -199,9 +202,7 @@ const reportsFixedFault = (
 function writeUpPatch(result: NoteWriteUpGenerationResult, { chosen, writeUp }: Note) {
   const { ask } = result;
   return {
-    ...(chosen?.includes("title")
-      ? {}
-      : { title: graphemePrefix(result.title, MAX_TITLE).trimEnd() }),
+    ...(chosen?.includes("title") ? {} : { title: shortTitle(result.title.trimEnd()) }),
     writeUp: {
       kind: writeUp !== null && chosen?.includes("kind") ? writeUp.kind : result.kind,
       gist: clip(result.gist),
@@ -374,7 +375,7 @@ const make = Effect.gen(function* () {
         attachments,
         filling: hasWriteUpInput({ said, source }),
       });
-      const title = atWord(created.title, MAX_TITLE);
+      const title = shortTitle(created.title);
       const note =
         title === created.title
           ? created

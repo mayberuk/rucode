@@ -792,8 +792,8 @@ describe("runStageLabel", () => {
     stage: fact({ stage: "done" as const, step: null, stageSource: "dispatch" as const }),
   });
 
-  it("reads Part merged while the run is open, and Done once it finished", () => {
-    expect(mSource(runStageLabel(merged, "done"))).toBe("Part merged");
+  it("reads Branch merged while the run is open, and Done once it finished", () => {
+    expect(mSource(runStageLabel(merged, "done"))).toBe("Branch merged");
     expect(mSource(runStageLabel({ ...merged, settledAt: secondsAgo(5) }, "done"))).toBe("Done");
     expect(mSource(runStageLabel(record(), "building"))).toBe("Building");
   });
@@ -1022,11 +1022,11 @@ describe("stageTrackModel", () => {
   });
 
   it("carries the stage and step of a known stage", () => {
-    expect(modelFor("testing", "wave 2 · 3 of 5 phases")).toEqual({
+    expect(modelFor("testing", "step 2 · 3 of 5 tasks")).toEqual({
       segments: ["past", "past", "current", "future", "future", "future"],
       overlay: null,
       stage: "testing",
-      step: "wave 2 · 3 of 5 phases",
+      step: "step 2 · 3 of 5 tasks",
       unknownSince: null,
     });
   });

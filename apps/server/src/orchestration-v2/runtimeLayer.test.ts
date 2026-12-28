@@ -2198,6 +2198,131 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  it.effect("sends an idle-only message after the capture, and refuses it behind a turn", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("runtime-idle-only");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make("runtime-idle-only-project"),
+        title: "Idle only",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      const send = (name: string, idleSince?: DateTime.Utc) =>
+        orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(`${threadId}:${name}`),
+            threadId,
+            messageId: MessageId.make(`${threadId}:${name}`),
+            text: name,
+            attachments: [],
+            ...(idleSince === undefined ? {} : { freshContext: true }),
+            dispatchMode: { type: "queue_after_active" },
+          })
+          .pipe(Effect.provideService(Orchestrator.OnlyIfIdleSince, idleSince));
+      const runCount = orchestrator
+        .getThreadProjection(threadId)
+        .pipe(Effect.map(({ runs }) => runs.length));
+      yield* send("first");
+      const { runs, checkpointScopes } = yield* orchestrator.getThreadProjection(threadId);
+      const run = runs[0]!;
+      const endedAt = yield* DateTime.now;
+      const refusedBehindTurn = yield* send("behind-turn", endedAt).pipe(Effect.flip);
+      assert.equal(refusedBehindTurn._tag, "OrchestratorThreadRunActiveError");
+      assert.equal(yield* runCount, 1);
+
+      yield* outbox.cancelUnsettled({
+        threadId,
+        effectTypes: ["provider-turn.start"],
+        reason: "provider start not under test",
+      });
+      const captureEffectId = `effect:checkpoint.capture:${run.id}`;
+      const captureAwaited = yield* Deferred.make<void>();
+      const awaitSettled = outbox.awaitSettled;
+      let waiters = 0;
+      const awaitSpy = vi.spyOn(outbox, "awaitSettled").mockImplementation((effectId) => {
+        // The run-end reaction waits for the capture too.
+        if (effectId === captureEffectId && ++waiters === 2) {
+          return Deferred.succeed(captureAwaited, undefined).pipe(
+            Effect.andThen(awaitSettled(effectId)),
+          );
+        }
+        return awaitSettled(effectId);
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => awaitSpy.mockRestore()));
+      yield* eventSink.writeWithEffects({
+        commandId: CommandId.make(`${threadId}:ended`),
+        events: [
+          {
+            id: EventId.make(`${threadId}:ended-event`),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: endedAt,
+            payload: { ...run, status: "completed", startedAt: endedAt, completedAt: endedAt },
+          },
+        ],
+        effects: [
+          {
+            id: captureEffectId,
+            commandId: CommandId.make(`${threadId}:capture`),
+            threadId,
+            request: {
+              type: "checkpoint.capture",
+              runId: run.id,
+              scopeId: checkpointScopes[0]!.id,
+            },
+            availableAt: DateTime.makeUnsafe(0),
+          },
+        ],
+      });
+      const sent = yield* send("after-capture", endedAt).pipe(Effect.forkScoped);
+      yield* Deferred.await(captureAwaited);
+      assert.equal(yield* runCount, 1);
+      const workerId = "runtime-idle-only-worker";
+      const claimed = yield* outbox.claimNext({ workerId });
+      assert.equal(Option.getOrThrow(claimed).id, captureEffectId);
+      yield* outbox.fail({ effectId: captureEffectId, workerId, error: "checkpoint not saved" });
+      yield* Fiber.join(sent);
+      const fresh = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+      assert.equal(fresh.userMessageId, MessageId.make(`${threadId}:after-capture`));
+      assert.notEqual(fresh.status, "queued");
+
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:fresh-ended-event`),
+            type: "run.updated",
+            threadId,
+            runId: fresh.id,
+            occurredAt: endedAt,
+            payload: {
+              ...fresh,
+              status: "completed",
+              completedAt: DateTime.addDuration(endedAt, "1 millis"),
+            },
+          },
+        ],
+      });
+      const refusedStale = yield* send("stale", endedAt).pipe(Effect.flip);
+      assert.equal(refusedStale._tag, "OrchestratorThreadRunActiveError");
+      assert.equal(yield* runCount, 2);
+    }),
+  );
+
   // regression: one coordinator's busy lock held up every other coordinator's question wake
   it.effect("wakes an idle coordinator for its task's question while another's lock is busy", () =>
     Effect.gen(function* () {

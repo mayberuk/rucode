@@ -116,8 +116,10 @@ const partStatus = (
   const base = LEDGER_STATUSES.has(part.status)
     ? (part.status as PluginInitiativePartStatus)
     : "planned";
-  if (base !== "merged" && latest !== null && latest.alive && !latest.complete) {
-    return latest.gate?.state === "running" ? "gating" : "running";
+  if (base !== "merged" && latest !== null && latest.alive) {
+    // dp gates a step only once its run is complete.
+    if (latest.gate?.state === "running") return "gating";
+    if (!latest.complete) return "running";
   }
   return inOpenedCurrentWave && UNSTARTED_STATUSES.has(base) ? "queued" : base;
 };
@@ -305,9 +307,12 @@ export function buildInitiativeBoard(
   const rawByRank = new Map(state.waves.map(({ number }) => [plan.displayOf(number), number]));
   for (const { wave } of state.parts) rawByRank.set(plan.displayOf(wave), wave);
   const backlogByPart = new Map(state.backlog?.map((entry) => [entry.part, entry]));
-  const currentOpened = state.waves.some(
-    (wave) => wave.opened && !wave.closed && plan.displayOf(wave.number) === plan.current,
-  );
+  const closed = state.closed || registry?.closed === true;
+  const currentOpened =
+    !closed &&
+    state.waves.some(
+      (wave) => wave.opened && !wave.closed && plan.displayOf(wave.number) === plan.current,
+    );
 
   const buildPart = (part: LedgerPart): PluginInitiativePart => {
     const records = inputs.records.get(part.id);
@@ -394,7 +399,6 @@ export function buildInitiativeBoard(
         compareTimes(left.raisedAt, right.raisedAt) || left.id.localeCompare(right.id),
     )
     .map(toNeedsYou);
-  const closed = state.closed || registry?.closed === true;
   const allParts = waves.flatMap((wave) => wave.parts);
 
   return {

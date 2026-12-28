@@ -12,10 +12,11 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
 import { useContext, useState, type ComponentProps } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -28,7 +29,8 @@ import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { refreshUsageRead } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Empty, EmptyTitle } from "../ui/empty";
+import { Button } from "../ui/button";
+import { Empty, EmptyContent, EmptyTitle } from "../ui/empty";
 import { useReadTimedOut } from "../usage/UsageSpendView";
 import { AddToAccountsDialog } from "./accountPools/add/AddToAccountsDialog";
 import { AccountPoolsPage } from "./accountPools/page/AccountPoolsPage";
@@ -209,6 +211,11 @@ export function AccountsSettings() {
       {isReady && environments.length === 0 ? (
         <Empty>
           <EmptyTitle>{m(copy.addAccount.noMachine)}</EmptyTitle>
+          <EmptyContent>
+            <Button size="sm" render={<Link to="/settings/connections" />}>
+              <T>Open Environments</T>
+            </Button>
+          </EmptyContent>
         </Empty>
       ) : (
         <AccountPoolsPage

@@ -403,9 +403,26 @@ export function UsagePage() {
       <RefreshIcon size="sm" refreshing={isBusy} />
     </Button>
   );
+  const environmentFilter = (
+    <UsageEnvironmentFilter
+      environments={environments}
+      selectedEnvironments={selectedEnvironments}
+      selectedEnvironmentIds={selectedEnvironmentIds}
+      onSelectionChange={setSelectedEnvironmentIds}
+      states={showingLimits ? null : selectedStates}
+      onOpenModelPrices={() => setPriceDialog({})}
+    />
+  );
+  const providerFilter = (
+    <UsageProviderFilter
+      hiddenProviders={hiddenProviders}
+      onChange={(next) => updatePreferences({ hiddenProviders: next })}
+    />
+  );
+  const showingDetail = frame !== null && detailRef !== null;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
-      {frame !== null && detailRef !== null ? (
+      {showingDetail ? (
         <UsageDetailBreadcrumb frame={frame} itemRef={detailRef} />
       ) : (
         <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
@@ -414,26 +431,19 @@ export function UsagePage() {
               <T>Usage</T>
             </h1>
           </WorkspaceBreadcrumbItem>
-          <WorkspaceBreadcrumbSeparator />
-          <WorkspaceBreadcrumbItem current={!showingLimits} className="min-w-10 shrink">
-            <UsageEnvironmentFilter
-              environments={environments}
-              selectedEnvironments={selectedEnvironments}
-              selectedEnvironmentIds={selectedEnvironmentIds}
-              onSelectionChange={setSelectedEnvironmentIds}
-              states={showingLimits ? null : selectedStates}
-              onOpenModelPrices={() => setPriceDialog({})}
-            />
+          <WorkspaceBreadcrumbSeparator className="hidden @xl/usage-header:flex" />
+          <WorkspaceBreadcrumbItem
+            current={!showingLimits}
+            className="hidden min-w-10 shrink @xl/usage-header:flex"
+          >
+            {environmentFilter}
           </WorkspaceBreadcrumbItem>
           {/* Ledger reads have no provider filter, so only the Accounts view offers one. */}
           {showingLimits ? (
             <>
-              <WorkspaceBreadcrumbSeparator />
-              <WorkspaceBreadcrumbItem current className="min-w-10">
-                <UsageProviderFilter
-                  hiddenProviders={hiddenProviders}
-                  onChange={(next) => updatePreferences({ hiddenProviders: next })}
-                />
+              <WorkspaceBreadcrumbSeparator className="hidden @xl/usage-header:flex" />
+              <WorkspaceBreadcrumbItem current className="hidden min-w-10 @xl/usage-header:flex">
+                {providerFilter}
               </WorkspaceBreadcrumbItem>
             </>
           ) : null}
@@ -535,9 +545,17 @@ export function UsagePage() {
   return (
     <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
-          {topbarContent}
-          <AppRouteModalClose />
+        <header className="@container/usage-header shrink-0 border-b ps-5 pe-2">
+          <div className="flex min-h-12 items-center gap-1">
+            {topbarContent}
+            <AppRouteModalClose />
+          </div>
+          {showingDetail ? null : (
+            <div className="flex min-w-0 items-center gap-4 pb-3 text-sm font-medium text-foreground @xl/usage-header:hidden">
+              {environmentFilter}
+              {showingLimits ? providerFilter : null}
+            </div>
+          )}
         </header>
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
