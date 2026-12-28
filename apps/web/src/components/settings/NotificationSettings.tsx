@@ -177,10 +177,10 @@ function ChiefNotificationSettings({ chief }: { chief: ResolvedChief }) {
           >
             <SelectTrigger
               size="sm"
-              className="w-full sm:w-56"
+              className="w-full sm:w-auto sm:min-w-56 sm:max-w-80"
               aria-label={gt`Chief notifications`}
             >
-              <SelectValue>{labels[profile.notify]}</SelectValue>
+              <SelectValue className="my-1 whitespace-normal">{labels[profile.notify]}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {Object.entries(labels).map(([value, label]) => (

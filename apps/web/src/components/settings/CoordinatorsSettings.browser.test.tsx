@@ -296,7 +296,11 @@ function arrange({
   environments?: Array<EnvironmentPresentation>;
   feeds?: Array<readonly [EnvironmentId, CoordinatorFeed]>;
   isReady?: boolean;
-  chief?: { connected?: boolean; memories?: ReadonlyArray<ChiefMemory> } | null;
+  chief?: {
+    connected?: boolean;
+    memories?: ReadonlyArray<ChiefMemory>;
+    notify?: "questions" | "questions-and-ready";
+  } | null;
   homes?: ReadonlyArray<EnvironmentId>;
 } = {}) {
   harness.homes = homes.map((environmentId) => ({
@@ -317,7 +321,7 @@ function arrange({
               on: true,
               createdAt: GENERATED_AT,
               maySettings: true,
-              notify: "questions",
+              notify: chief.notify ?? "questions",
             },
           },
     snapshot: { memories: chief?.memories ?? [] },
@@ -869,6 +873,27 @@ describe("CoordinatorsSettings", () => {
         input: { notify: "never" },
       });
     });
+
+    it.each([1280, 280])(
+      "shows the whole notification choice in a %ipx window, however long it is",
+      async (width) => {
+        using arranged = arrange({ chief: { notify: "questions-and-ready" } });
+        const { innerWidth, innerHeight } = window;
+        await page.viewport(width, 844);
+        try {
+          await using _screen = await render(arranged.ui);
+          const choice = page.getByText("For questions and ready work", { exact: true });
+          await expect.element(choice).toBeVisible();
+          const value = choice.element();
+          expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
+
+          value.textContent = "For questions, and for finished work that is ready for you to try";
+          expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
+        } finally {
+          await page.viewport(innerWidth, innerHeight);
+        }
+      },
+    );
 
     it.each([
       [

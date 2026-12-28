@@ -123,9 +123,9 @@ export function QuestionList({
                     return (
                       <li
                         key={card.id}
-                        className="flex min-h-9 min-w-0 items-center gap-2.5 px-1.5 text-sm"
+                        className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2.5 px-1.5 text-sm"
                       >
-                        <span className="min-w-0 flex-1 wrap-anywhere">
+                        <span className="min-w-0 flex-1 basis-48 wrap-anywhere">
                           <span className="block text-foreground">{card.short}</span>
                           <span className="flex items-center gap-1.5 empty:hidden">
                             <WorkspaceMark workspace={workspaceOf(card)} showName />
@@ -144,29 +144,31 @@ export function QuestionList({
                             </span>
                           ) : null}
                         </span>
-                        {until ? (
-                          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-                            {formatUpcomingTimestamp(
-                              until,
-                              timestampFormat,
-                              undefined,
-                              undefined,
-                              m,
-                            )}
-                          </span>
-                        ) : null}
-                        <Button
-                          size="xs"
-                          variant="ghost-muted"
-                          data-question-row
-                          aria-label={gt`Bring back: ${{ question: card.short }}`}
-                          onClick={() => {
-                            onBringBack(card.id);
-                            close();
-                          }}
-                        >
-                          {gt`Bring back`}
-                        </Button>
+                        <span className="ms-auto flex shrink-0 items-center gap-2.5">
+                          {until ? (
+                            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                              {formatUpcomingTimestamp(
+                                until,
+                                timestampFormat,
+                                undefined,
+                                undefined,
+                                m,
+                              )}
+                            </span>
+                          ) : null}
+                          <Button
+                            size="xs"
+                            variant="ghost-muted"
+                            data-question-row
+                            aria-label={gt`Bring back: ${{ question: card.short }}`}
+                            onClick={() => {
+                              onBringBack(card.id);
+                              close();
+                            }}
+                          >
+                            {gt`Bring back`}
+                          </Button>
+                        </span>
                       </li>
                     );
                   })}

@@ -11,15 +11,15 @@ describe("driverName", () => {
     ["(Working) Driver: Fix idle builds (Wave 2) · 2026-12-27", "Fix idle builds"],
     [
       "Repair the Android accessibility scanner before launch",
-      "Repair the Android accessibility scanner",
+      "Repair the Android accessibility scanner…",
     ],
     [
       "Repair all Android accessibility scanner defects",
-      "Repair all Android accessibility scanner",
+      "Repair all Android accessibility scanner…",
     ],
     [
       "Driver: ReconcileVeryLongIdentifierWithNoWordBreaksAtAll",
-      "ReconcileVeryLongIdentifierWithNoWordBre",
+      "ReconcileVeryLongIdentifierWithNoWordBre…",
     ],
     ["Round 2", "Round 2"],
     ["Fix idle builds", "Fix idle builds"],

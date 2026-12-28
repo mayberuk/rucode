@@ -19,5 +19,7 @@ export function driverName({ title, label }: { title: string; label?: string | n
   if (characters.length <= MAX_NAME_LENGTH) return name;
   const prefix = characters.slice(0, MAX_NAME_LENGTH + 1).join("");
   const boundary = prefix.lastIndexOf(" ");
-  return boundary > 0 ? prefix.slice(0, boundary) : characters.slice(0, MAX_NAME_LENGTH).join("");
+  const cut =
+    boundary > 0 ? prefix.slice(0, boundary) : characters.slice(0, MAX_NAME_LENGTH).join("");
+  return `${cut}…`;
 }

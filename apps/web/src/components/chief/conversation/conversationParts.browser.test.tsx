@@ -10,7 +10,7 @@ import {
 
 import { useRef, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../../test/render";
 
@@ -56,6 +56,12 @@ function card(id: string, fields: Partial<ChiefCard> = {}): ChiefCard {
   };
 }
 
+async function phoneWidth() {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(390, 844);
+  return { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+}
+
 type ListProps = ComponentProps<typeof QuestionList>;
 
 function List(props: Partial<ListProps>) {
@@ -99,6 +105,19 @@ describe("QuestionList", () => {
       await expect.element(row.getByText(workspace, { exact: true })).toBeVisible();
       await expect.element(row.getByText(time, { exact: true })).toBeVisible();
     }
+  });
+
+  it("gives a put-off question's title most of a phone's width", async () => {
+    using _clock = frozenClock();
+    await using _phone = await phoneWidth();
+    const title = "Print the winter timetable, or only show it online?";
+    await using screen = await render(
+      <List later={[card("put-off", { short: title, status: "later", laterUntil: at(31) })]} />,
+    );
+
+    const width = screen.getByText(title).element().getBoundingClientRect().width;
+
+    expect(width).toBeGreaterThan(window.innerWidth * 0.6);
   });
 
   it("moves with the arrow keys, picks with Enter and returns to the message box", async () => {
@@ -313,6 +332,25 @@ describe("ReadyCard", () => {
 });
 
 describe("HandedOnLines", () => {
+  it("keeps a short status on one line on a phone", async () => {
+    await using _phone = await phoneWidth();
+    const rows = [
+      {
+        key: "seats",
+        title: "Hold seats on the group booking calendar while the customer pays for them",
+        now: "Running",
+        ended: false,
+      },
+    ];
+    await using screen = await render(<HandedOnLines rows={rows} onOpen={() => {}} />);
+
+    const status = screen.getByText("Running").element();
+
+    expect(status.getBoundingClientRect().height).toBeLessThan(
+      2 * Number.parseFloat(getComputedStyle(status).lineHeight),
+    );
+  });
+
   it("shows work with its bar until it ends", async () => {
     const onOpen = vi.fn();
     const rows = [

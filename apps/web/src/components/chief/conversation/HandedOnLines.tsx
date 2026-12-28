@@ -31,8 +31,8 @@ export function HandedOnLines({
             className="group/handed flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
           >
             <WorkspaceMark workspace={row.workspace} />
-            <span className="min-w-0 truncate text-foreground/90">{row.title}</span>
-            <span className="ms-auto flex min-w-0 max-w-1/2 items-center gap-2 text-muted-foreground text-xs">
+            <span className="min-w-0 flex-1 truncate text-foreground/90">{row.title}</span>
+            <span className="flex min-w-0 max-w-1/2 items-center gap-2 text-muted-foreground text-xs">
               {row.bar}
               <span className="min-w-0 wrap-anywhere">{row.now}</span>
             </span>

@@ -155,8 +155,12 @@ function NotifyRow({
             );
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Notifications`}>
-            <SelectValue>{labels[saved.value]}</SelectValue>
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-auto sm:min-w-56 sm:max-w-80"
+            aria-label={gt`Notifications`}
+          >
+            <SelectValue className="my-1 whitespace-normal">{labels[saved.value]}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             {Object.entries(labels).map(([value, label]) => (
