@@ -4974,7 +4974,16 @@ const make = Effect.gen(function* () {
         ...(note === "" ? {} : { note }),
       } satisfies OrchestratorMcpThreadReadResult;
     }),
-    sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
+    sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, request) {
+      // No instruction tells an agent its own thread id, and a wrong guess restarts another thread.
+      const threadId = request.threadId === "self" ? scope.thread?.threadId : request.threadId;
+      if (threadId === undefined) {
+        return yield* failure(
+          "thread_credential_required",
+          "`self` is the calling thread, and this caller has none. Pass a threadId.",
+        );
+      }
+      const input = { ...request, threadId };
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
