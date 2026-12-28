@@ -359,6 +359,14 @@ describe("Desk driver stage", () => {
     expect(nowLine(screen)).toBe("Building");
   });
 
+  it("shows the stage once a report that needed nothing is past its time limit", async () => {
+    await using screen = await renderTab(
+      live(one({ ...unreported, waitingOn: fact<never>(null, "status-tool", local(12, 0), 2700) })),
+    );
+    await expand(screen, "thread-a");
+    expect(nowLine(screen)).toBe("Building");
+  });
+
   it("says since when only once the stage is unknown too", async () => {
     await using screen = await renderTab(
       live(one({ ...unreported, stage: fact<never>(null, "dispatch-feed", local(9, 0)) })),
