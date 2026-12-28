@@ -122,6 +122,7 @@ const RecordKindSchema = Schema.Literals([
   "chief-card",
   "chief-delivery",
   "question-reply",
+  "question-source",
   "question-route",
   "chief-done",
   "chief-coming-up",
@@ -166,9 +167,19 @@ const recordBodySchemas = {
     }),
     { unsafePreserveChecks: true },
   ),
-  "question-reply": ChiefReceiveAnswerParameters,
+  "question-reply": Schema.Struct({
+    ...ChiefReceiveAnswerParameters.fields,
+    checked: Schema.optionalKey(Schema.Boolean),
+    refusal: Schema.optionalKey(Schema.String),
+  }),
+  "question-source": Schema.Struct({
+    options: ChiefCard.fields.options,
+    irreversible: Schema.Boolean,
+  }),
   "question-route": Schema.Struct({
     target: EnvironmentId,
+    unreachableAt: Schema.optionalKey(IsoDateTime),
+    ref: Schema.optionalKey(ChiefReceiveAnswerParameters.fields.ref),
     answer: Schema.optionalKey(ChiefCardAnswer),
   }),
   "chief-delivery": Schema.Struct({

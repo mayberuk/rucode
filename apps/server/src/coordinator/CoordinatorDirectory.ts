@@ -2,7 +2,6 @@ import {
   CoordinatorDirectoryResult,
   type CoordinatorPeer,
   type EnvironmentId,
-  type IsoDateTime,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
 import { pickCoordinatorForSubject } from "@t3tools/shared/coordinator";
@@ -25,15 +24,16 @@ export type Resolution =
   | { readonly kind: "unreachable"; readonly peer: CoordinatorPeer }
   | { readonly kind: "none"; readonly unreachable: readonly CoordinatorPeer[] };
 
-interface LinkedChief {
+type LinkedChief = NonNullable<CoordinatorDirectoryResult["chief"]> & {
   readonly environmentId: EnvironmentId;
-  readonly createdAt: IsoDateTime;
-}
+};
 
 interface Observed {
   readonly environmentId: EnvironmentId;
   readonly peer: CoordinatorPeer | null;
   readonly chief: LinkedChief | null;
+  readonly unreachable: boolean;
+  readonly wasChief: boolean;
 }
 
 type Subject = Parameters<typeof pickCoordinatorForSubject>[1];
@@ -44,6 +44,7 @@ export class CoordinatorDirectory extends Context.Service<
     readonly peers: Effect.Effect<readonly CoordinatorPeer[]>;
     /** The Chiefs that are on, on servers linked with full access. Waits for the first answers. */
     readonly chiefs: Effect.Effect<readonly LinkedChief[]>;
+    readonly chiefRoutes?: Effect.Effect<readonly Omit<Observed, "peer">[]>;
     readonly resolveFor: (
       subject: Subject,
     ) => Effect.Effect<
@@ -82,6 +83,8 @@ const make = Effect.gen(function* () {
         environmentId,
         peer: last?.peer ? { ...last.peer, reachable: false, observedAt } : null,
         chief: null,
+        unreachable: fullAccess && link.status !== "expired",
+        wasChief: fullAccess && (last?.wasChief ?? false),
       } satisfies Observed;
     }
     const { environmentLabel, profile, chief } = response.value;
@@ -99,6 +102,8 @@ const make = Effect.gen(function* () {
               observedAt,
             },
       chief: fullAccess && chief !== undefined ? { environmentId, ...chief } : null,
+      unreachable: false,
+      wasChief: fullAccess && chief !== undefined,
     } satisfies Observed;
   });
   const scope = yield* Effect.scope;
@@ -178,6 +183,7 @@ const make = Effect.gen(function* () {
   });
   return CoordinatorDirectory.of({
     peers: read.pipe(Effect.map((known) => ("observed" in known ? peersOf(known.observed) : []))),
+    chiefRoutes: Effect.sync(() => cache?.observed ?? []),
     chiefs: Effect.gen(function* () {
       if (links.disabled !== undefined) return [];
       const { running } = yield* startRefresh;

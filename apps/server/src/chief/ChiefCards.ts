@@ -231,6 +231,7 @@ const make = Effect.gen(function* () {
                 updatedAt: card.answer.at,
                 body: {
                   ref,
+                  checked: true,
                   answer: {
                     ...card.answer,
                     text:
@@ -271,6 +272,29 @@ const make = Effect.gen(function* () {
       )
     )
       return yield* invalid("There is already a question about this work.");
+  });
+  const checkReplies = Effect.fn("ChiefCards.checkReplies")(function* (card: ChiefCard) {
+    if (!card.options.some((option) => option.tells)) return;
+    for (const ref of card.refs) {
+      if (ref.kind !== "coordinator-call" && ref.kind !== "dispatch-question") continue;
+      const source = Option.getOrNull(
+        yield* store.getRecord("question-source", workKey(ref)).pipe(Effect.mapError(failure)),
+      );
+      if (!source || source.body.irreversible)
+        return yield* invalid("Leave this decision to the person on the original question.");
+      for (const option of card.options) {
+        const original = source.body.options.find((other) => other.key === option.key);
+        if (
+          !original ||
+          original.label !== option.label ||
+          original.means.length !== option.means.length ||
+          original.means.some((meaning, index) => meaning !== option.means[index])
+        )
+          return yield* invalid(
+            "Use the original option keys, labels and meanings when forwarding an answer.",
+          );
+      }
+    }
   });
   const create = Effect.fn("ChiefCards.create")(function* (
     input: Input<"ask"> | Input<"draft">,
@@ -317,6 +341,7 @@ const make = Effect.gen(function* () {
       return yield* invalid(
         "Choose a distinct key for each option and an existing automatic answer.",
       );
+    yield* checkReplies(card);
     yield* checkRoom(card);
     const states = yield* work.read(card.refs);
     return yield* save({
@@ -384,6 +409,7 @@ const make = Effect.gen(function* () {
         : input.optionKey !== null || (input.kind === "typed" && !input.text?.trim())
     )
       return yield* invalid("Choose an option or write an answer.");
+    if (option?.tells) yield* checkReplies(card);
     const checked = yield* refresh(card, by === "time" ? "time" : undefined);
     if (checked.status === "hidden" || checked.status === "overtaken") return toCard(checked);
     const at = yield* now;

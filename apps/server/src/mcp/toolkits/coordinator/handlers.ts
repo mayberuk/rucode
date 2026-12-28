@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { ChiefDirectory } from "../../../chief/services.ts";
+import { ChiefCards, ChiefDirectory } from "../../../chief/services.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
 import { McpInvocationContext, isFullAccessLink } from "../../McpInvocationContext.ts";
@@ -87,7 +87,6 @@ const chiefHere = Effect.serviceOption(ChiefDirectory).pipe(
   Effect.flatMap((directory) =>
     Option.isNone(directory) ? Effect.succeed(null) : directory.value.here,
   ),
-  Effect.map((chief) => chief?.profile ?? null),
   Effect.orElseSucceed(() => null),
 );
 
@@ -102,7 +101,31 @@ const handlers = {
         ? service.directory({ includeSnapshot: true })
         : service.directory();
       const chief = yield* chiefHere;
-      return chief?.on ? { ...directory, chief: { createdAt: chief.createdAt } } : directory;
+      if (!chief?.profile?.on) return directory;
+      const origin =
+        scope.client.access === "full-access" ? scope.client.linkedEnvironmentId : undefined;
+      const cards = Option.getOrUndefined(yield* Effect.serviceOption(ChiefCards));
+      const openQuestions =
+        cards && origin
+          ? (yield* cards.open.pipe(Effect.orElseSucceed(() => []))).flatMap((card) =>
+              card.status === "open"
+                ? card.refs.filter(
+                    (ref) =>
+                      ref.environmentId === origin &&
+                      (ref.kind === "dispatch-question" ||
+                        (ref.kind === "thread" && ref.url?.startsWith("question:"))),
+                  )
+                : [],
+            )
+          : [];
+      return {
+        ...directory,
+        chief: {
+          createdAt: chief.profile.createdAt,
+          ...(chief.thread.status === "failed" && { failed: true }),
+          ...(openQuestions.length && { openQuestions }),
+        },
+      };
     }),
   ),
   coordinator_peer_report: McpToolAccess.writes(

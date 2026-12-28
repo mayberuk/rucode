@@ -243,6 +243,8 @@ const make = Effect.gen(function* () {
     answer: ChiefCardAnswer,
   ) {
     const call = yield* modify(id, (current, now) => {
+      if (current.dispatchDecision || !current.reverse.reversible)
+        return Effect.fail(refused("Only the person can decide this on the original call."));
       if (current.status !== "waits-for-you" || !current.waitsForChief) {
         return Effect.fail(refused("This question is no longer with Chief."));
       }

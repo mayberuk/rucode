@@ -133,9 +133,9 @@ const usageObservation = (
         window.windowId,
         resetPeriod(window.resetsAt),
       ]);
-      if (window.stale) {
+      if (window.stale || (window.usedPercent < 100 && window.runsOutAt === null)) {
         unknown.push(itemKey(place, "usage", null, subjectId));
-      } else if (window.usedPercent >= 100 || window.runsOutAt !== null) {
+      } else {
         const detail = window.usedPercent >= 100 ? "has run out" : "will run out before it resets";
         items.push({
           ...watchItem(

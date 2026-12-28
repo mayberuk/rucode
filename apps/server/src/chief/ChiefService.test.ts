@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -58,6 +59,7 @@ const fixture = (
   options: {
     readonly chiefThreadId?: ThreadId;
     readonly failSelectionOnce?: boolean;
+    readonly rejectFirstCommand?: boolean;
     readonly chats?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly linked?: ReadonlyArray<{ environmentId: EnvironmentId; createdAt: string }>;
   } = {},
@@ -124,8 +126,20 @@ const fixture = (
               }),
             getThreadShell: (id) => Effect.sync(() => chats.get(id) ?? null),
             sendToThread: (message) =>
-              Effect.sync(() => {
+              Effect.gen(function* () {
                 sent.push(message);
+                if (options.rejectFirstCommand && message.commandId === sent[0]?.commandId) {
+                  if (sent.length === 1)
+                    return yield* new Orchestrator.OrchestratorCommandRejectedError({
+                      commandId: message.commandId,
+                      commandType: "message.dispatch",
+                    });
+                  return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                    commandId: message.commandId,
+                    commandType: "message.dispatch",
+                    detail: "archived",
+                  });
+                }
                 return {} as never;
               }),
             streamReactorEvents: () => Stream.fromQueue(events),
@@ -335,6 +349,26 @@ it.effect("queues what it tells Chief, under the same id when the same thing is 
       expect(other!.commandId).not.toBe(first!.commandId);
     }).pipe(Effect.provide(f.live));
   }),
+);
+
+it.effect(
+  "reuses an uncertain command until rejection is confirmed, then retries the same wake",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ rejectFirstCommand: true });
+      yield* Effect.gen(function* () {
+        const chief = yield* Services.ChiefService;
+        yield* chief.create(input);
+        const wake = chief.tell("Check usage", "watch:usage");
+        expect(yield* Effect.isFailure(wake)).toBe(true);
+        yield* wake;
+        expect(f.sent[1]!.commandId).toBe(f.sent[0]!.commandId);
+        expect(f.sent[2]!.commandId).not.toBe(f.sent[0]!.commandId);
+        expect(f.sent[2]!.messageId).toBe(f.sent[0]!.messageId);
+        yield* chief.tell("Check work", "watch:work");
+        expect(f.sent.at(-1)?.text).toBe("Check work");
+      }).pipe(Effect.provide(f.live));
+    }),
 );
 
 it.effect("sends no wake while Chief is off, and deletes nothing", () =>

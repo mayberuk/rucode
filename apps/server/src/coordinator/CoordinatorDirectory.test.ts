@@ -328,6 +328,11 @@ it.effect("offers only reachable full-access Chiefs as older servers drop out", 
     down.add(work);
     yield* TestClock.adjust("60 seconds");
     assert.deepStrictEqual(yield* directory.chiefs, [{ environmentId: other, ...younger }]);
+    assert.isTrue(
+      (yield* directory.chiefRoutes!).some(
+        (r) => r.environmentId === work && r.unreachable && r.wasChief,
+      ),
+    );
     down.add(other);
     yield* TestClock.adjust("60 seconds");
     assert.deepStrictEqual(yield* directory.chiefs, []);

@@ -257,19 +257,30 @@ const make = Effect.gen(function* () {
     const { id: threadId, projectId } = chief.thread;
     // The chat is part of the id, so a new Chief is still told what an earlier one was.
     const id = `chief-tell:${threadId}:${key}`;
-    yield* threads
-      .sendToThread({
-        projectId,
-        threadId,
-        messageId: MessageId.make(id),
-        commandId: CommandId.make(id),
-        text,
-        mode: "queue",
-        attachments: [],
-        createdBy: "agent",
-        creationSource: "server",
-      })
-      .pipe(Effect.mapError(() => failure("not-sent", "Could not send the message to Chief.")));
+    for (let attempt = 0; ; attempt++) {
+      const commandId = CommandId.make(attempt === 0 ? id : `${id}:retry:${attempt}`);
+      const result = yield* Effect.result(
+        threads.sendToThread({
+          projectId,
+          threadId,
+          messageId: MessageId.make(id),
+          commandId,
+          text,
+          mode: "queue",
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+        }),
+      );
+      if (result._tag === "Success") return;
+      if (result.failure._tag === "OrchestratorCommandPreviouslyRejectedError") continue;
+      if (
+        result.failure._tag === "OrchestratorCommandIdConflictError" &&
+        (yield* threads.hasAcceptedReceipt(commandId))
+      )
+        return;
+      return yield* failure("not-sent", "Could not send the message to Chief.");
+    }
   });
 
   const folder = Effect.gen(function* () {

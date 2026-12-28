@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  ChiefError,
   EnvironmentId,
   EventId,
   RunId,
@@ -10,6 +11,7 @@ import {
   ThreadId,
   type ChiefWorkRef,
   type ChiefCardAnswer,
+  type CoordinatorCall,
   type ChiefReceiveAnswerParameters,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -27,6 +29,7 @@ import * as Chief from "../chief/ChiefService.ts";
 import * as Services from "../chief/services.ts";
 import * as ServerConfig from "../config.ts";
 import * as Calls from "../coordinator/CoordinatorCalls.ts";
+import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
 import * as Grant from "../coordinator/CoordinatorGrant.ts";
 import {
   decodeAnswer,
@@ -82,6 +85,11 @@ const fixture = Effect.gen(function* () {
     place: "linked" as "here" | "linked" | "off",
     reachable: true,
     acceptingReplies: true,
+    directoryDown: false,
+    refused: false,
+    canNotify: true,
+    openQuestions: [] as ChiefWorkRef[],
+    failed: false,
   };
   const messages: string[] = [];
   const replies: string[] = [];
@@ -113,8 +121,42 @@ const fixture = Effect.gen(function* () {
       ]),
     }),
     Effect.provideService(ServerEnvironment.ServerEnvironment, stubEnvironment),
+    Effect.provideService(CoordinatorDirectory, {
+      peers: Effect.succeed([]),
+      chiefs: Effect.succeed([]),
+      resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
+      chiefRoutes: Effect.sync(() =>
+        state.directoryDown
+          ? [{ environmentId: peer, unreachable: true, wasChief: true, chief: null }]
+          : state.place === "linked"
+            ? [
+                {
+                  environmentId: peer,
+                  unreachable: false,
+                  wasChief: true,
+                  chief: {
+                    environmentId: peer,
+                    createdAt: choice.at,
+                    failed: state.failed,
+                    openQuestions: state.openQuestions,
+                  },
+                },
+              ]
+            : [],
+      ),
+    }),
     Effect.provideService(Services.ChiefDirectory, {
-      here: Effect.succeed(null),
+      here: Effect.sync(() =>
+        state.place === "here"
+          ? {
+              thread: {
+                ...liveThreadShell(ThreadId.make("chief")),
+                status: state.failed ? ("failed" as const) : ("idle" as const),
+              },
+              profile: null,
+            }
+          : null,
+      ),
       find: Effect.sync(() =>
         state.place === "off"
           ? null
@@ -126,7 +168,7 @@ const fixture = Effect.gen(function* () {
     Effect.provideService(Services.ChiefService, {
       ...Chief.unavailable,
       tell: (text) =>
-        state.reachable
+        state.reachable && state.canNotify
           ? Effect.sync(() => {
               messages.push(text);
             })
@@ -145,6 +187,15 @@ const fixture = Effect.gen(function* () {
       call: (request) =>
         Effect.suspend(() => {
           sent.push({ name: request.tool, input: request.arguments });
+          if (state.refused)
+            return Effect.fail(
+              new OrchestratorMcpFailure({
+                code: "orchestration_error",
+                message: JSON.stringify(
+                  new ChiefError({ reason: "closed", detail: "The person already decided." }),
+                ),
+              }),
+            );
           return state.reachable
             ? decodeAnswer(request.success, {})
             : Effect.fail(
@@ -158,7 +209,10 @@ const fixture = Effect.gen(function* () {
   yield* store.putSetting("coordinatorThreadId", coordinator, choice.at);
   const calls = yield* Calls.CoordinatorCalls;
   const source = { kind: "repo" as const, ref: "notes", label: "notes" };
-  const raise = Effect.fnUntraced(function* (question = "Ship today?") {
+  const raise = Effect.fnUntraced(function* (
+    question = "Ship today?",
+    changes: Partial<Pick<CoordinatorCall, "dispatchDecision" | "reverse">> = {},
+  ) {
     const { call } = yield* calls.raise(
       { kind: "thread", threadId: coordinator },
       {
@@ -181,6 +235,7 @@ const fixture = Effect.gen(function* () {
         evidenceNote: "none",
         comparison: null,
         dispatchDecision: null,
+        ...changes,
       },
     );
     const ref: ChiefWorkRef = {
@@ -312,49 +367,280 @@ it.effect("stops retrying after fifteen minutes even when the peer returns", () 
   }).pipe(Effect.provide(base)),
 );
 
+const makeCards = Services.ChiefCards.pipe(
+  Effect.provide(
+    ChiefCards.layer.pipe(
+      Layer.provide(ChiefRecords.layer),
+      Layer.provide(
+        Layer.succeed(Services.ChiefService, { ...Chief.unavailable, tell: () => Effect.void }),
+      ),
+      Layer.provide(
+        Layer.succeed(Services.WorkState, {
+          changes: Stream.never,
+          read: () => Effect.succeed([]),
+        }),
+      ),
+      Layer.provide(NodeCrypto.layer),
+    ),
+  ),
+);
+const cardFor = (ref: ChiefWorkRef) => ({
+  workspaceId: null,
+  from: "Build",
+  short: "Release",
+  text: "Ship now?",
+  why: "The release is ready.",
+  options: [
+    { key: "ship", label: "Ship now", means: ["Ship now"] },
+    {
+      key: "wait",
+      label: "Wait for review",
+      means: ["Wait for review"],
+      tells: { who: "Planner", text: "Wait for Monday." },
+    },
+  ],
+  otherwise: null,
+  askAgainAt: "2027-01-01T00:00:00.000Z",
+  irreversible: false,
+  refs: [ref],
+  always: null,
+});
+const dispatch: DpQuestion = {
+  id: "111111111111-1",
+  question: "Where should the files go?",
+  for: "person",
+  initiative: null,
+  part: null,
+  decision: null,
+  options: [
+    { key: "here", label: "Here" },
+    { key: "there", label: "There" },
+  ],
+  why: "A choice is needed.",
+  open: null,
+  later: false,
+  waitsFor: null,
+  fallback: null,
+  protected: null,
+  guarded: false,
+  estimateUsd: null,
+  places: [],
+  askedBy: null,
+  earlier: null,
+  changed: null,
+  wouldPick: null,
+  raisedAt: choice.at,
+  passedAt: null,
+  endsAt: null,
+  parkedAt: null,
+  pending: null,
+};
+
+it.effect("refuses invented keys and swapped meanings before a person can answer a card", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    const { ref } = yield* f.raise();
+    const cards = yield* makeCards;
+    const draft = cardFor(ref);
+    for (const changed of [{ key: "later" }, { label: "Ship now", means: ["Ship now"] }]) {
+      const options = [draft.options[0]!, { ...draft.options[1]!, ...changed }];
+      expect(yield* Effect.flip(cards.ask({ ...draft, options }))).toMatchObject({
+        reason: "invalid-card",
+      });
+    }
+    expect(yield* cards.open).toEqual([]);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect(
+  "keeps Dispatch decisions and irreversible calls with the person even for stale routes",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.state.place = "here";
+      for (const protectedCall of [
+        { dispatchDecision: { dir: "/work/a", id: "d1" } },
+        {
+          reverse: {
+            reversible: false,
+            how: "Cannot be undone",
+            cost: "Permanent",
+            undoEstimate: null,
+          },
+        },
+      ]) {
+        const { call, ref } = yield* f.raise("Ship today?", protectedCall);
+        expect(call.waitsForChief).not.toBe(true);
+        yield* f.calls.setWaitingForChief(call.id, true);
+        for (const by of ["chief", "time"] as const)
+          expect(yield* Effect.isFailure(f.calls.answerFromChief(call.id, { ...choice, by }))).toBe(
+            true,
+          );
+        yield* f.sync;
+        expect(yield* Effect.isFailure(f.router.answerCoordinator({ ref, answer: choice }))).toBe(
+          true,
+        );
+      }
+      expect(f.messages).toEqual([]);
+      expect((yield* f.calls.open).every((c) => !c.waitsForChief)).toBe(true);
+    }).pipe(Effect.provide(base)),
+);
+
+it.effect(
+  "keeps delivered calls during a missed directory read and queues new calls for the same Chief",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const first = yield* f.raise();
+      yield* TestClock.adjust("20 minutes");
+      f.state.place = "off";
+      f.state.directoryDown = true;
+      yield* f.sync;
+      expect((yield* f.calls.open)[0]?.waitsForChief).toBe(true);
+      const next = yield* f.raise("Release on Monday?");
+      expect(f.router.pendingCalls.has(next.call.id)).toBe(true);
+      yield* TestClock.adjust("14 minutes");
+      yield* f.sync;
+      expect(f.router.pendingCalls.has(next.call.id)).toBe(true);
+      f.state.place = "linked";
+      f.state.directoryDown = false;
+      yield* f.sync;
+      expect(f.sent.map((s) => s.input.ref)).toEqual([first.ref, next.ref]);
+      yield* f.router.resolve({ ref: first.ref, answer: choice }, peer);
+      f.state.place = "off";
+      f.state.reachable = false;
+      yield* f.sync;
+      expect((yield* f.calls.open)[0]?.waitsForChief).toBe(true);
+      yield* TestClock.adjust("15 minutes");
+      yield* f.sync;
+      expect((yield* f.calls.open)[0]?.waitsForChief).toBe(false);
+    }).pipe(Effect.provide(base)),
+);
+
+it.effect("points protected Dispatch card choices to the person's original question", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    const cards = yield* makeCards;
+    const ref = {
+      kind: "dispatch-question",
+      environmentId: OWN_ENVIRONMENT,
+      id: dispatch.id,
+    } as const;
+    const draft = cardFor(ref);
+    const result = yield* f.router.sync(
+      [{ ...dispatch, guarded: true, options: draft.options }],
+      [],
+    );
+    expect(result.hidden.size).toBe(0);
+    expect((yield* Effect.flip(cards.ask(draft))).detail).toContain("original");
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect(
+  "returns unanswered questions after thirty minutes except for an open card, or immediately on failure",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.state.place = "here";
+      const other = { ...dispatch, id: "111111111111-2" };
+      const questions = [dispatch, other];
+      const cards = yield* makeCards;
+      const draft = cardFor({
+        kind: "dispatch-question",
+        environmentId: OWN_ENVIRONMENT,
+        id: other.id,
+      });
+      yield* f.router.sync(questions, []);
+      yield* cards.ask({
+        ...draft,
+        options: draft.options.map(({ key, label, means }) => ({ key, label, means })),
+      });
+      yield* TestClock.adjust("29 minutes");
+      expect((yield* f.router.sync(questions, [])).hidden.size).toBe(2);
+      yield* TestClock.adjust("1 minute");
+      expect([...(yield* f.router.sync(questions, [])).hidden]).toEqual([other.id]);
+      f.state.failed = true;
+      expect((yield* f.router.sync(questions, [])).hidden.size).toBe(0);
+      f.state.failed = false;
+      expect((yield* f.router.sync(questions, [])).hidden.size).toBe(0);
+      expect(f.messages).toHaveLength(2);
+    }).pipe(Effect.provide(base)),
+);
+
+it.effect("explains that Dispatch needs an option when Chief writes an answer", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.router.sync([dispatch], []);
+    const ref = f.sent[0]!.input.ref as ChiefWorkRef;
+    const refused = yield* Effect.flip(
+      f.router.resolve(
+        { ref, answer: { ...choice, kind: "typed", optionKey: null, text: "Here" } },
+        peer,
+      ),
+    );
+    expect(refused).toMatchObject({
+      reason: "invalid-answer",
+      detail: expect.stringContaining("option"),
+    });
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect(
+  "delivers a saved direct answer after a failed send without asking Chief to repeat it",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const { ref } = yield* f.raise();
+      f.state.acceptingReplies = false;
+      expect(yield* Effect.isFailure(f.router.resolve({ ref, answer: choice }, peer))).toBe(true);
+      f.state.acceptingReplies = true;
+      yield* f.router.deliverReplies;
+      yield* f.router.deliverReplies;
+      expect(f.replies).toHaveLength(1);
+      expect(f.replies[0]).toContain('"optionKey":"wait"');
+      expect(f.sent).toHaveLength(1);
+    }).pipe(Effect.provide(base)),
+);
+
+it.effect("returns the person's earlier choice and reports a refused card exactly once", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    const { ref, call } = yield* f.raise();
+    yield* f.calls.decide({ kind: "person" }, call.id, { action: "approve", option: "ship" });
+    expect(yield* f.router.answerCoordinator({ ref, answer: choice })).toMatchObject({
+      by: "person",
+      optionKey: "ship",
+    });
+    const other = yield* f.raise("Release on Monday?");
+    yield* f.store.putRecord({
+      kind: "question-reply",
+      id: "out",
+      createdAt: choice.at,
+      updatedAt: choice.at,
+      status: "pending",
+      threadId: null,
+      body: { ref: other.ref, answer: { ...choice, optionKey: "invalid" } },
+    });
+    yield* f.router.deliverReplies;
+    yield* f.router.deliverReplies;
+    expect(yield* f.store.listRecords({ kind: "question-reply", limit: -1 })).toEqual([]);
+    expect(f.messages).toHaveLength(3);
+    expect(f.messages.at(-1)).toContain("not delivered");
+    expect(f.messages.at(-1)).toContain("option");
+    expect(f.replies).toEqual([]);
+  }).pipe(Effect.provide(base)),
+);
+
 it.effect("routes a native card answer through tells to the original call only once", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     f.state.place = "here";
     const { ref } = yield* f.raise();
-    const cards = yield* Services.ChiefCards.pipe(
-      Effect.provide(
-        ChiefCards.layer.pipe(
-          Layer.provide(ChiefRecords.layer),
-          Layer.provide(
-            Layer.succeed(Services.ChiefService, { ...Chief.unavailable, tell: () => Effect.void }),
-          ),
-          Layer.provide(
-            Layer.succeed(Services.WorkState, {
-              changes: Stream.never,
-              read: () => Effect.succeed([]),
-            }),
-          ),
-          Layer.provide(NodeCrypto.layer),
-        ),
-      ),
-    );
-    const card = yield* cards.ask({
-      workspaceId: null,
-      from: "Build",
-      short: "Release",
-      text: "Ship now?",
-      why: "The release is ready.",
-      options: [
-        { key: "ship", label: "Ship", means: ["Publish"] },
-        {
-          key: "wait",
-          label: "Wait",
-          means: ["Hold"],
-          tells: { who: "Planner", text: "Wait for Monday." },
-        },
-      ],
-      otherwise: null,
-      askAgainAt: "2027-01-01T00:00:00.000Z",
-      irreversible: false,
-      refs: [ref],
-      always: null,
-    });
+    const cards = yield* makeCards;
+    const card = yield* cards.ask(cardFor(ref));
     const listed = ChiefQuestions.item(card, null);
     yield* ChiefQuestions.answerCard(cards, listed.id, "wait");
     yield* ChiefQuestions.answerCard(cards, listed.id, "ship");
@@ -378,11 +664,11 @@ it.effect(
       const { openQuestions } = recordAsks(
         { openQuestions: [], dismissedQuestionKeys: [], possibleQuestionAt: null },
         detectAsks(
-          "**Needs your call — 1. Where should the files go?**\n**Needs your call — 2. Which colour?**",
+          "**Needs your call — 1. Where should the files go?**\n**Needs your call — 2. Which colour?**\n**Needs your call — 3. Approve?**",
         ),
         { runId: RunId.make("one"), completedAt: thread.createdAt, answered: false },
       );
-      expect(openQuestions).toHaveLength(2);
+      expect(openQuestions).toHaveLength(3);
       yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
         id: EventId.make("created"),
         type: "thread.created",
@@ -390,43 +676,16 @@ it.effect(
         occurredAt: thread.createdAt,
         payload: { ...thread, lastVisitedAt: null, openQuestions },
       });
-      const question: DpQuestion = {
-        id: "111111111111-1",
-        question: openQuestions[0]!.text,
-        for: "person",
-        initiative: null,
-        part: null,
-        decision: null,
-        options: [
-          { key: "here", label: "Here" },
-          { key: "there", label: "There" },
-        ],
-        why: "A choice is needed.",
-        open: null,
-        later: false,
-        waitsFor: null,
-        fallback: null,
-        protected: null,
-        guarded: false,
-        estimateUsd: null,
-        places: [thread.id],
-        askedBy: null,
-        earlier: null,
-        changed: null,
-        wouldPick: null,
-        raisedAt: choice.at,
-        passedAt: null,
-        endsAt: null,
-        parkedAt: null,
-        pending: null,
-      };
+      const question = { ...dispatch, question: openQuestions[0]!.text, places: [thread.id] };
       const questions = [
         question,
-        { ...question, id: "111111111111-2", question: "Approve?", guarded: true },
+        { ...question, id: "111111111111-2", question: openQuestions[2]!.text, guarded: true },
       ];
       const routed = yield* f.router.sync(questions, []);
       expect([...routed.hidden]).toEqual([question.id]);
-      expect(routed.withChief.map((q) => q.key)).toEqual(openQuestions.map((q) => q.key));
+      expect(routed.withChief.map((q) => q.key)).toEqual(
+        openQuestions.slice(0, 2).map((q) => q.key),
+      );
       yield* f.router.sync(questions, []);
       expect(f.sent).toHaveLength(3);
       expect(f.sent[2]?.input).toMatchObject({
@@ -434,6 +693,11 @@ it.effect(
         text: openQuestions[1]!.text,
       });
       const chatRef = f.sent[2]!.input.ref as ChiefWorkRef;
+      f.state.openQuestions = [chatRef];
+      yield* TestClock.adjust("30 minutes");
+      const expired = yield* f.router.sync(questions, []);
+      expect(expired.hidden.size).toBe(0);
+      expect(expired.withChief).toEqual([{ threadId: thread.id, key: openQuestions[1]!.key }]);
       yield* f.router.resolve(
         { ref: chatRef, answer: { ...choice, kind: "typed", optionKey: null, text: "Blue" } },
         peer,
@@ -443,6 +707,55 @@ it.effect(
       f.state.place = "off";
       expect(yield* f.router.sync(questions, [])).toEqual({ hidden: new Set(), withChief: [] });
     }).pipe(Effect.provide(base)),
+);
+
+it.effect("leaves a chat with the person once Dispatch identifies it as a protected copy", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const thread = liveThreadShell(ThreadId.make("driver"), { activeRunId: null });
+    const { openQuestions } = recordAsks(
+      { openQuestions: [], dismissedQuestionKeys: [], possibleQuestionAt: null },
+      detectAsks("**Needs your call — 1. Approve?**"),
+      { runId: RunId.make("one"), completedAt: thread.createdAt, answered: false },
+    );
+    yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+      id: EventId.make("created"),
+      type: "thread.created",
+      threadId: thread.id,
+      occurredAt: thread.createdAt,
+      payload: { ...thread, lastVisitedAt: null, openQuestions },
+    });
+    yield* f.sync;
+    const ref = f.sent[0]!.input.ref as ChiefWorkRef;
+    const q = { ...dispatch, question: openQuestions[0]!.text, places: [thread.id], guarded: true };
+    expect((yield* f.router.sync([q], [])).withChief).toEqual([]);
+    expect(yield* Effect.isFailure(f.router.resolve({ ref, answer: choice }, peer))).toBe(true);
+    expect(f.dismissed).toEqual([]);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("reports a final linked refusal without resending the answer every minute", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const ref = { kind: "coordinator-call" as const, id: "call_ship", environmentId: peer };
+    yield* f.store.putRecord({
+      kind: "question-reply",
+      id: "late",
+      createdAt: choice.at,
+      updatedAt: choice.at,
+      status: "pending",
+      threadId: null,
+      body: { ref, answer: choice },
+    });
+    f.state.refused = true;
+    f.state.canNotify = false;
+    yield* f.router.deliverReplies;
+    f.state.canNotify = true;
+    yield* f.router.deliverReplies;
+    expect(f.sent).toHaveLength(1);
+    expect(f.messages).toHaveLength(1);
+    expect(f.messages[0]).toContain("The person already decided.");
+  }).pipe(Effect.provide(base)),
 );
 
 it.effect("keeps a card reply until its originating server accepts it", () =>

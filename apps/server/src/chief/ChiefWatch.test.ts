@@ -402,34 +402,61 @@ it.effect("sends no check-in without a condition, and holds conditions while Chi
   }).pipe(Effect.provide(sqlite)),
 );
 
+const forecastFor = (reset: number): UsageAccountReading => ({
+  accountKey: AccountKey.make("Team plan"),
+  providerInstanceIds: [],
+  windows: [
+    {
+      windowId: "five_hour",
+      kind: "session",
+      label: "Five-hour limit",
+      usedPercent: 80,
+      resetsAt: at(reset),
+      windowDurationMins: 300,
+      observedAt: at(0),
+      stale: false,
+      pointsPerHour: 60,
+      pace: "ahead",
+      runsOutAt: at(2 * minute),
+      unusedAtResetPercent: null,
+    },
+  ],
+  limitedUntil: null,
+  activeSessions: 1,
+  lastReadingAt: at(0),
+});
+
+it.effect("says a fluctuating forecast only once per reset even across a restart", () =>
+  Effect.gen(function* () {
+    const f = yield* setup();
+    const forecast = forecastFor(6 * minute);
+    yield* Ref.set(f.accounts, [forecast]);
+    const scope = yield* f.start();
+    yield* TestClock.adjust("90 seconds");
+    expect(f.messages[0]?.text).toContain("will run out");
+    const window = forecast.windows[0]!;
+    yield* Ref.set(f.accounts, [{ ...forecast, windows: [{ ...window, runsOutAt: null }] }]);
+    yield* TestClock.adjust("1 minute");
+    yield* Scope.close(scope, Exit.void);
+    yield* f.start();
+    yield* Ref.set(f.accounts, [forecast]);
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+    yield* Ref.set(f.accounts, [
+      {
+        ...forecast,
+        windows: [{ ...window, resetsAt: at(12 * minute), runsOutAt: at(10 * minute) }],
+      },
+    ]);
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(2);
+  }).pipe(Effect.provide(sqlite)),
+);
+
 it.effect("groups a usage forecast with a card awaiting confirmation", () =>
   Effect.gen(function* () {
     const f = yield* setup();
-    yield* Ref.set(f.accounts, [
-      {
-        accountKey: AccountKey.make("Team plan"),
-        providerInstanceIds: [],
-        windows: [
-          {
-            windowId: "five_hour",
-            kind: "session",
-            label: "Five-hour limit",
-            usedPercent: 80,
-            resetsAt: at(3 * minute),
-            windowDurationMins: 300,
-            observedAt: at(0),
-            stale: false,
-            pointsPerHour: 60,
-            pace: "ahead",
-            runsOutAt: at(2 * minute),
-            unusedAtResetPercent: null,
-          },
-        ],
-        limitedUntil: null,
-        activeSessions: 1,
-        lastReadingAt: at(0),
-      },
-    ]);
+    yield* Ref.set(f.accounts, [forecastFor(3 * minute)]);
     yield* f.start();
     const card: ChiefCard = {
       id: "card",
