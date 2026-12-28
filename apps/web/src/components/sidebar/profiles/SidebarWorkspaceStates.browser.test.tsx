@@ -1245,9 +1245,20 @@ it.each([
   // Chief's chat is listed again while it is off, so the name has to tell the row from the chat.
   const chiefRow = button(on ? /^Chief \d+ things? under way/ : /^Chief Switched off/);
   await chiefRow.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Not Chief" }).click();
+  const switchOff = page.getByRole("menuitem", { name: "Switch off Chief" });
+  const useAnother = page.getByRole("menuitem", { name: "Use another chat" });
+  await expect.element(useAnother).toBeVisible();
+  if (on) await expect.element(switchOff).toBeVisible();
+  else await expect.element(switchOff).not.toBeInTheDocument();
+  await useAnother.click();
 
-  await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: null } }]);
+  const chooser = page.getByRole("dialog", { name: "Use another chat" });
+  await expect.element(chooser).toBeVisible();
+  // Chief keeps its chat until another one is chosen.
+  expect(writes).toEqual([]);
+  // Which chooser is open outlives the sidebar, so the next case would find it still up.
+  await userEvent.keyboard("{Escape}");
+  await expect.element(chooser).not.toBeInTheDocument();
 });
 
 it("moves with the arrow keys through the tile, the rows and the shelves as drawn", async () => {
