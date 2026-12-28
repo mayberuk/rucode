@@ -417,8 +417,26 @@ describe("ChiefPanel usage placement", () => {
         ],
         underWay: [{ key: "fix", title: "Fix idle builds", state: "Building" }],
         notMoving: [{ key: "logs", title: "Move the logs", state: "Paused" }],
-        ready: [{ key: "notes", title: "Edit your notes", firstStep: "Open Notes", how: null }],
-        more: [{ key: "old", title: "Older work", firstStep: null, how: null }],
+        ready: [
+          {
+            key: "notes",
+            title: "Edit your notes",
+            firstStep: "Open Notes",
+            how: null,
+            picture: null,
+            reportedAt: "2026-12-28T12:00:00.000Z",
+          },
+        ],
+        more: [
+          {
+            key: "old",
+            title: "Older work",
+            firstStep: null,
+            how: null,
+            picture: null,
+            reportedAt: "2026-12-28T12:00:00.000Z",
+          },
+        ],
       },
     });
     await expect.element(usageLine()).toBeVisible();
