@@ -212,6 +212,7 @@ export function WorkspaceList({
           connection={connection}
           ask={coordinatorAsk}
           driverCount={drivers.length}
+          driverAsking={driverItems.some((item) => item.ask !== null)}
           nowMs={tileNowMs}
           expanded={driversOpen}
           driverListId={driverListId}

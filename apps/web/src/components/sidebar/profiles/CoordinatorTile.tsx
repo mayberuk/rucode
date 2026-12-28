@@ -26,6 +26,7 @@ export interface CoordinatorTileProps {
     | null;
   readonly ask: ThreadAsk | null;
   readonly driverCount: number;
+  readonly driverAsking?: boolean;
   readonly nowMs: number;
   readonly expanded: boolean;
   readonly driverListId: string;
@@ -67,6 +68,7 @@ export function CoordinatorTile({
   connection,
   ask,
   driverCount,
+  driverAsking = false,
   nowMs,
   expanded,
   driverListId,
@@ -125,6 +127,13 @@ export function CoordinatorTile({
         >
           {title}
         </span>
+        {count > 0 && driverAsking && !expanded ? (
+          <MessageCircleQuestionIcon
+            role="img"
+            aria-label={gt`Waiting on you`}
+            className="size-3.5 shrink-0 text-warning-foreground"
+          />
+        ) : null}
         {count > 0 ? (
           <div className="pointer-events-auto shrink-0">
             <Button

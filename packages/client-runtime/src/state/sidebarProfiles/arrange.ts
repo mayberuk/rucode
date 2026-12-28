@@ -167,11 +167,15 @@ export function isDriverTroubled(
   ask: ThreadAsk | null,
   record: CoordinatorThreadRecord | null,
 ): boolean {
+  const fact = resolveDriverFact({ record, initiative: null, idleSinceMs: null });
   return (
     ask?.kind === "failed" ||
     thread.source.status === "failed" ||
     record?.health === "failed" ||
-    resolveDriverFact({ record, initiative: null, idleSinceMs: null })?.kind === "blocker"
+    // Asking the coordinator is routine; the other blockers are trouble.
+    (fact?.kind === "blocker" &&
+      fact.waitingOn.kind !== "coordinator" &&
+      fact.waitingOn.kind !== "dispatch-decision")
   );
 }
 
