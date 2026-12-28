@@ -47,7 +47,7 @@ export function registerPushHandlers(
     if (window) {
       try {
         const focused = await window.focus();
-        if (focused.url === new URL(path, origin).href || (await focused.navigate(path))) return;
+        if (await focused.navigate(path)) return;
       } catch {
         // The window can close between listing it and bringing it to the foreground.
       }
