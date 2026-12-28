@@ -38,6 +38,7 @@ import { mapUsageRecordModel, resolveModelAliases } from "../usageAggregation.ts
 import {
   attributeSessionsToInitiatives,
   listClosedPairs,
+  readStoredRowLabels,
   type SessionTranscript,
   type TranscriptCwdCache,
 } from "../usageInitiativeAttribution.ts";
@@ -203,6 +204,7 @@ const make = Effect.gen(function* () {
   const warnedPaths = new Set<string>();
   let backfilled = false;
   let releasedClosedPairs = false;
+  let filledChildTrees = false;
   let lastIngestAt: DateTime.Utc | null = null;
   let lastPruneAtMs: number | null = null;
   let pricedWith: { readonly rates: RateTable; readonly overrides: string } | null = null;
@@ -612,6 +614,58 @@ const make = Effect.gen(function* () {
     releasedClosedPairs = true;
   });
 
+  // Every thread that has overseen another is a coordinator's, not only the current one.
+  const coordinatorThreads = sql<{ readonly thread_id: string | null }>`
+    SELECT json_extract(value_json, '$') AS thread_id FROM coordinator_kv
+    WHERE key = 'setting:coordinatorThreadId'
+    UNION SELECT overseer_thread_id FROM coordinator_links
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((rows) => new Set(rows.map((row) => row.thread_id))),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read coordinator threads for usage attribution", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+
+  // A driver chat changes sessions and the registry names only the current one, so its earlier
+  // sessions are labelled by thread.
+  const fillEmptyInitiatives = Effect.fn("UsageLedgerIngest.fillEmptyInitiatives")(function* () {
+    const { drivers, childTreeInitiative } = yield* readStoredRowLabels(initiativesRoot).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    if (!filledChildTrees) {
+      const foldersBySlug = new Map<string, Array<string>>();
+      for (const folder of yield* store.unlabelledChildTreeFolders()) {
+        const slug = childTreeInitiative(folder);
+        if (slug === undefined) continue;
+        const folders = foldersBySlug.get(slug) ?? [];
+        folders.push(folder);
+        foldersBySlug.set(slug, folders);
+      }
+      for (const [initiative, folders] of foldersBySlug) {
+        yield* store.fillFolderInitiative({ initiative, folders });
+      }
+      filledChildTrees = true;
+    }
+    if (drivers.length === 0) return;
+    const coordinators = yield* coordinatorThreads;
+    if (coordinators === undefined) return;
+    const joins = yield* joinSessions(drivers.map((driver) => driver.sessionId));
+    // Latest started first, so a thread that drove two initiatives gives each row the later one.
+    for (const { slug, sessionId, startedAt } of drivers) {
+      const threadId = joins.get(sessionId)?.threadId;
+      if (threadId === undefined || coordinators.has(threadId)) continue;
+      yield* store.fillThreadInitiative({
+        threadId,
+        since: DateTime.makeUnsafe(startedAt),
+        initiative: slug,
+      });
+    }
+  });
+
   const repriceIfChanged = Effect.fn("UsageLedgerIngest.repriceIfChanged")(function* (
     rates: RateTable,
     overrides: RateTable,
@@ -685,6 +739,7 @@ const make = Effect.gen(function* () {
       );
     }
     yield* releaseClosedPairs(files);
+    yield* fillEmptyInitiatives();
     yield* pruneIfDue(retention, now);
     yield* repriceIfChanged(rates, overrides, overridesKey, now);
     lastIngestAt = now;

@@ -229,6 +229,8 @@ const makeWorld = (options: {
       CREATE INDEX orchestration_events_v2_run_updated_idx ON orchestration_events(stream_id, sequence) WHERE application_event_version = 2 AND aggregate_kind = 'thread' AND event_type = 'run.updated';
       CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL);
       CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL, deleted_at TEXT);
+      CREATE TABLE coordinator_kv (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE coordinator_links (thread_id TEXT PRIMARY KEY, overseer_thread_id TEXT NOT NULL);
     `);
     mainDb
       .prepare("INSERT INTO projection_projects VALUES (?, ?, NULL)")
@@ -1252,6 +1254,101 @@ describe("UsageLedgerIngest", () => {
           coordinator: ["old-work", "coordinator"],
           thread: [null, "thread"],
           codex: [null, "terminal"],
+        },
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("fills empty initiative labels on stored child-tree and driver-thread rows", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({});
+      const live = (slug: string, orchestratorSession: string, worktrees: ReadonlyArray<string>) =>
+        world.write(
+          `initiatives/.live/${slug}.json`,
+          json({
+            slug,
+            orchestratorSession,
+            closed: false,
+            totalWave: 1,
+            totalRunning: 0,
+            totalSettled: 0,
+            totalCostUsd: 0,
+            started: iso(T0 + 10 * MINUTE),
+            touched: iso(T0),
+            liveUntil: iso(T0),
+            repos: [{ root: "/work/repo", worktrees }],
+          }),
+        );
+      yield* live("tabbed", "driver-now", ["/work/tabs"]);
+      yield* live("steered", "coordinator-now", []);
+      for (const [session, thread] of [
+        ["driver-now", "driver-thread"],
+        ["coordinator-now", "coordinator-thread"],
+      ] as const) {
+        world.mainDb
+          .prepare(
+            "INSERT INTO orchestration_v2_projection_run_attempts VALUES (?, ?, NULL, NULL, ?)",
+          )
+          .run(session, thread, json({ nativeThreadId: session }));
+        world.mainDb
+          .prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'project-rucode')")
+          .run(thread);
+      }
+      world.mainDb
+        .prepare("INSERT INTO coordinator_kv VALUES ('setting:coordinatorThreadId', ?)")
+        .run(json("coordinator-thread"));
+      const stored = (
+        name: string,
+        row: {
+          readonly minutes?: number;
+          readonly source?: string;
+          readonly thread?: string;
+          readonly folder?: string;
+          readonly initiative?: string;
+        },
+      ) =>
+        world.withLedger(
+          (db) =>
+            db
+              .prepare(
+                `INSERT INTO usage_records (
+                  provider, request_id, at, model, speed, environment_id, origin, source, thread_id,
+                  folder, initiative, input_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
+                  cache_read_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
+                ) VALUES ('claude', ?, ?, ?, 'standard', ?, 'transcript', ?, ?, ?, ?, 1, 0, 0, 0, 1, 0, 1, 'modelPriced')`,
+              )
+              .run(
+                name,
+                T0 + (row.minutes ?? 20) * MINUTE,
+                MODEL,
+                ENV,
+                row.source ?? "thread",
+                row.thread ?? null,
+                row.folder ?? null,
+                row.initiative ?? null,
+              ),
+          false,
+        );
+      const childTree = "~/.local/state/dispatch/child-trees/tabs-42e78233/1";
+      stored("child", { source: "terminal", folder: childTree });
+      stored("child-labelled", { source: "dispatch", folder: childTree, initiative: "other" });
+      stored("driver-earlier", { thread: "driver-thread" });
+      stored("driver-before-start", { thread: "driver-thread", minutes: 5 });
+      stored("driver-labelled", { thread: "driver-thread", initiative: "other" });
+      stored("coordinator", { thread: "coordinator-thread" });
+
+      yield* world.ingest.ingestNow();
+      assert.deepStrictEqual(
+        Object.fromEntries(
+          world.rows().map((row) => [row.request_id, [row.initiative, row.source]]),
+        ),
+        {
+          child: ["tabbed", "dispatch"],
+          "child-labelled": ["other", "dispatch"],
+          "driver-earlier": ["tabbed", "thread"],
+          "driver-before-start": [null, "thread"],
+          "driver-labelled": ["other", "thread"],
+          coordinator: [null, "thread"],
         },
       );
     }).pipe(Effect.scoped),
