@@ -483,6 +483,18 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     percent === undefined &&
     !input.burning &&
     input.threadId === undefined;
+  const hints = [
+    ...(spendOnly
+      ? [
+          "No limit windows on a spend-only call. Omit `spend` for every pool, or pass `pool` beside it for one.",
+        ]
+      : []),
+    ...(input.spend?.groupBy === "thread"
+      ? [
+          "Group `none` is spend with no thread, such as dispatch's workers and reviews; group by `initiative` to see whose it is.",
+        ]
+      : []),
+  ];
   const accountsRead = yield* read({ _tag: "accounts", refreshStale: !spendOnly });
   const readings = mergeAccountReadings(accountsRead.answers);
   const burning = input.burning ? yield* burningOn(pools, fleet, readings, now) : null;
@@ -556,11 +568,7 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
             ),
           };
         }),
-    ...(spendOnly
-      ? {
-          hint: "No limit windows on a spend-only call. Omit `spend` for every pool, or pass `pool` beside it for one.",
-        }
-      : {}),
+    ...(hints.length > 0 ? { hint: hints.join(" ") } : {}),
     burning: burning?.burning ?? null,
     thread,
     spend: spend?.spend ?? null,

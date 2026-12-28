@@ -76,14 +76,30 @@ function relativeWithin(path: Path.Path, directory: string, target: string): str
     : relative;
 }
 
-// dp names a child tree's folder after the checkout it copies: `<name>-<sha256(path), 8 hex>`.
-const childTreeFolder = (path: Path.Path, checkout: string) =>
-  `${path.basename(checkout)}-${NodeCrypto.createHash("sha256").update(checkout).digest("hex").slice(0, 8)}`;
+// Dispatch names a work folder after the checkout it copies. dp takes 8 hex of the path's sha256;
+// codex-exec.sh takes 12 hex of the git blob id of the path and its cache folder.
+function childTreeFolders(path: Path.Path, checkout: string) {
+  const name = path.basename(checkout);
+  const seed = `${checkout}\n${checkout}/.claude/work/.dp-cache`;
+  const sha256 = NodeCrypto.createHash("sha256").update(checkout).digest("hex");
+  const blob = NodeCrypto.createHash("sha1")
+    .update(`blob ${Buffer.byteLength(seed)}\0${seed}`)
+    .digest("hex");
+  return [
+    `${name}-${sha256.slice(0, 8)}`,
+    `${name.replaceAll(/[^A-Za-z0-9_.-]/g, "_")}-${blob.slice(0, 12)}`,
+  ];
+}
+
+// A fixer's copy lies in the temporary folder as `dp-fix-copy-<child tree folder>-<digits>`.
+const FIX_COPY = /^dp-fix-copy-(.+)-\d+$/;
 
 function childTreeSlug(childTrees: ReadonlyMap<string, string>, folder: string) {
   const parts = folder.split(/[/\\]/);
   const at = parts.findIndex((part, i) => part === "child-trees" && parts[i - 1] === "dispatch");
-  return at === -1 ? undefined : childTrees.get(parts[at + 1] ?? "");
+  const name =
+    at === -1 ? parts.flatMap((part) => FIX_COPY.exec(part)?.[1] ?? [])[0] : parts[at + 1];
+  return childTrees.get(name ?? "");
 }
 
 /** Resolved cwd of each transcript, valid while the file's mtime and size are unchanged. */
@@ -243,8 +259,9 @@ const readLiveRegistry = Effect.fn("UsageInitiativeAttribution.readLiveRegistry"
   drivers.sort((a, b) => b.startedAt - a.startedAt);
   const childTrees = new Map<string, string>();
   for (const { slug, checkout } of checkouts.toSorted((a, b) => b.started - a.started)) {
-    const folder = childTreeFolder(path, checkout);
-    if (!childTrees.has(folder)) childTrees.set(folder, slug);
+    for (const folder of childTreeFolders(path, checkout)) {
+      if (!childTrees.has(folder)) childTrees.set(folder, slug);
+    }
   }
   return { orchestrators, drivers, worktrees, childTrees };
 });
