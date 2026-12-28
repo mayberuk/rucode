@@ -412,6 +412,7 @@ export class CoordinatorService extends Context.Service<
     ) => Effect.Effect<{ readonly text: string }, CoordinatorError>;
     readonly turnContextFor: (
       threadId: ThreadId,
+      options?: { readonly hasChief: boolean },
     ) => Effect.Effect<TurnContext | null, CoordinatorError>;
     readonly isCoordinatorThread: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly overseerOf: (
@@ -2096,13 +2097,16 @@ const make = Effect.gen(function* () {
     return yield* evidence.attach(caller.threadId, input);
   });
 
-  const mandate = Effect.gen(function* () {
-    const active = yield* orders.list;
-    const chosen = yield* store.getSetting("routingTarget").pipe(Effect.mapError(storeFailed));
-    const hasCodexTarget =
-      Option.getOrNull(chosen) !== null || active.some((order) => order.codexShare !== undefined);
-    return { mandate: coordinatorMandate(yield* grant.entries, active, hasCodexTarget) };
-  }).pipe(
+  const mandate = Effect.fnUntraced(
+    function* (hasChief: boolean) {
+      const active = yield* orders.list;
+      const chosen = yield* store.getSetting("routingTarget").pipe(Effect.mapError(storeFailed));
+      const hasCodexTarget =
+        Option.getOrNull(chosen) !== null || active.some((order) => order.codexShare !== undefined);
+      return {
+        mandate: coordinatorMandate(yield* grant.entries, active, hasCodexTarget, hasChief),
+      };
+    },
     Effect.catch((error) =>
       Effect.logWarning("Failed to read the coordinator's permissions and orders.", {
         error,
@@ -2115,11 +2119,12 @@ const make = Effect.gen(function* () {
   ) {
     if (threadId === (yield* registry.coordinatorThreadId)) {
       return {
-        ...(yield* mandate),
+        ...(yield* mandate(hasChief)),
         key: "rucode_coordinator",
         text: coordinatorTurnContext(
           yield* calls.open.pipe(Effect.orElseSucceed(() => [])),
           yield* peers,
+          hasChief,
         ),
         overseer: null,
         standingOrders: [],
@@ -2142,6 +2147,7 @@ const make = Effect.gen(function* () {
 
   const isCoordinatorThread = Effect.fn("CoordinatorService.isCoordinatorThread")(function* (
     threadId: ThreadId,
+    { hasChief }: { readonly hasChief: boolean } = { hasChief: false },
   ) {
     const coordinatorId = yield* registry.coordinatorThreadId;
     return coordinatorId !== null && coordinatorId === threadId;
