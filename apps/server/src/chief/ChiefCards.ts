@@ -81,18 +81,39 @@ const deadline = (card: ChiefCard) =>
       ? (card.otherwise?.at ?? null)
       : null;
 const validate = Schema.is(ChiefCard);
-const question = (card: ChiefCard) =>
+/** Chief acts on these ids. Markdown shows nothing for a link definition, so its chat does not. */
+const hiddenIds = (ids: ReadonlyArray<readonly [name: string, id: string]>) =>
+  `\n\n${ids.map(([name, id]) => `[${name}]: <${id}>`).join("\n")}`;
+const question = (card: ChiefCard, { before = "", after = "" }) =>
   [
-    `From ${card.from} · ${card.short} (${card.id})`,
+    before,
+    `From ${card.from} · ${card.short}`,
     card.text,
     card.why,
     ...card.options.map((o) => `${o.key}. ${o.label} (${o.means.join(", ")})`),
-    ...card.refs.map((ref) => `${ref.kind} ${ref.environmentId} ${ref.url ?? ref.id}`),
-  ].join("\n");
+    after,
+  ]
+    .filter(Boolean)
+    .join("\n") +
+  hiddenIds([
+    ["chief-card", card.id],
+    ...card.refs.map(
+      (ref, index) =>
+        [
+          `chief-ref-${index + 1}`,
+          `${ref.kind} ${ref.environmentId} ${ref.url ?? ref.id}`,
+        ] as const,
+    ),
+  ]);
 const answerText = (answer: ChiefAnswerInput["answer"]) =>
   answer.kind === "you-decide"
     ? "You decide"
     : [answer.optionKey, answer.text].filter(Boolean).join(" · ");
+const namedAnswer = (card: ChiefCard, answer: ChiefAnswerInput["answer"]) =>
+  answerText({
+    ...answer,
+    optionKey: card.options.find((o) => o.key === answer.optionKey)?.label ?? null,
+  });
 
 const make = Effect.gen(function* () {
   const context = yield* Effect.context<never>();
@@ -387,7 +408,9 @@ const make = Effect.gen(function* () {
     if (moved && card.status !== "hidden") {
       const next = { ...updated, status: "hidden" as const };
       yield* save(next, {
-        text: `The work changed. Please confirm or withdraw this question.\n${question(card)}`,
+        text: question(card, {
+          before: "The work changed. Please confirm or withdraw this question.",
+        }),
       });
       return next;
     }
@@ -434,7 +457,11 @@ const make = Effect.gen(function* () {
     return yield* save(
       next,
       {
-        text: `${question(card)}\nAnswered by ${by} · ${answerText(input)}`,
+        text: question(card, {
+          after: card.draft
+            ? `Approved by the person to send to ${card.draft.to}. Delivery is not confirmed.`
+            : `Answered by ${by} · ${namedAnswer(card, input)}`,
+        }),
         ...(message && !replies.length ? { coordinator: `To ${message.to}\n${message.text}` } : {}),
         ...(option?.remind
           ? {
@@ -628,7 +655,9 @@ const make = Effect.gen(function* () {
           askAgainAt: card.askAgainAt ?? (yield* now),
         },
         {
-          text: `The person reopened this question. Previous answer by ${card.answer.by} · ${answerText(card.answer)}\n${question(card)}`,
+          text: question(card, {
+            before: `The person reopened this question. Previous answer by ${card.answer.by} · ${namedAnswer(card, card.answer)}`,
+          }),
         },
       );
     }, exclusive),
@@ -717,7 +746,7 @@ const make = Effect.gen(function* () {
       const report = `ready:${threadId}:${entry.reportedAt}`;
       const body = {
         ready: { threadId, reportedAt: entry.reportedAt, works },
-        text: `${entry.what ?? threadId} (${threadId})\n${works ? "It works" : "It doesn't work"}${text ? "\n" + text : ""}`,
+        text: `${entry.what ?? "Work to try"}\n${works ? "It works" : "It doesn't work"}${text ? "\n" + text : ""}${hiddenIds([["chief-thread", threadId]])}`,
       };
       const previous = Option.getOrNull(
         yield* store.getRecord("chief-delivery", report).pipe(Effect.mapError(failure)),

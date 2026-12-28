@@ -1,6 +1,5 @@
 import type { ChiefCard } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -27,12 +26,8 @@ function Draft({ card, onSend, onChange, onFocusMessageBox }: DraftMessageProps)
 
   if (state === "sent" || card.status === "answered" || card.status === "acted") {
     return (
-      <p
-        role="status"
-        className="mb-5 flex items-center gap-1.5 px-1 text-muted-foreground text-xs"
-      >
-        <CheckIcon aria-hidden className="size-3.5 shrink-0" />
-        {gt`Sent to ${{ who }}`}
+      <p role="status" className="mb-5 px-1 text-muted-foreground text-xs">
+        {gt`Approved to send to ${{ who }}`}
       </p>
     );
   }

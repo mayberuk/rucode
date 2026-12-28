@@ -6,7 +6,7 @@ import {
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { resolveChief, type ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import type { ChiefRow } from "@t3tools/client-runtime/state/chief/view";
-import type { ChiefSnapshot } from "@t3tools/contracts";
+import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -74,6 +74,14 @@ const chiefStateAtom = Atom.make((get): ChiefState => {
 /** Whether Chief is set up, on and reachable. While not, questions stay where they are without it. */
 export function useChiefOn(): boolean {
   return useAtomValue(chiefStateAtom, ({ chief }) => chief?.profile.on === true && chief.connected);
+}
+
+const NO_CARDS: ReadonlyArray<ChiefCard> = [];
+
+export function useSwitchedOffChiefCards(): ReadonlyArray<ChiefCard> {
+  return useAtomValue(chiefStateAtom, ({ chief, snapshot }) =>
+    chief?.profile.on === false && snapshot ? snapshot.cards : NO_CARDS,
+  );
 }
 
 export function useChiefLostSince(): number | null {

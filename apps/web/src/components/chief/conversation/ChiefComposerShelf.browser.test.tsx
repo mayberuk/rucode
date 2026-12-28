@@ -489,13 +489,16 @@ describe("Chief's message box", () => {
     await expect.element(editor()).toHaveTextContent("leave them");
   });
 
-  it("shows an answer once, not also what Chief was told about it", async () => {
+  it.each([
+    { name: "shows an answer once, not also what Chief was told about it", listed: true },
+    { name: "shows no id in what Chief was told about an older answer", listed: false },
+  ])("$name", async ({ listed }) => {
     const history = threadWithHistory(CHIEF, 2);
     const asked = MessageId.make(`${CHIEF}-user-1`);
     const told = MessageId.make(`chief-tell:${CHIEF}:chief-answer:1`);
     await using _chat = await openChat(
       CHIEF,
-      { cards: [answered()] },
+      { cards: listed ? [answered({ id: "tests-1f0c" })] : [] },
       {
         chief: {
           runs: history.runs.map((run) =>
@@ -509,7 +512,7 @@ describe("Chief's message box", () => {
                 ? {
                     ...item,
                     messageId: told,
-                    text: "From Compare four models · Rerun nine tests? (tests)\nAnswered by person · leave",
+                    text: "From Compare four models · Rerun nine tests?\nAnswered by person · Leave them out\n\n[chief-card]: <tests-1f0c>\n[chief-ref-1]: <thread desk 77aa>",
                     createdBy: "agent" as const,
                     creationSource: "server" as const,
                   }
@@ -519,6 +522,12 @@ describe("Chief's message box", () => {
       },
     );
 
+    if (!listed) {
+      const told = page.getByText(/Answered by person/);
+      await expect.element(told).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/tests-1f0c|77aa|chief-card|chief-ref/);
+      return;
+    }
     await expect.element(button("Change answer")).toBeVisible();
     await expect.element(page.getByText("leave them", { exact: true })).toBeVisible();
     expect(page.getByText(/Answered by person/).elements()).toHaveLength(0);

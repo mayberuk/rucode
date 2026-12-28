@@ -1,4 +1,5 @@
 import type {
+  AccountKey,
   CoordinatorSnapshot,
   EnvironmentId,
   ThreadId,
@@ -15,11 +16,13 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as Coordinator from "../coordinator/CoordinatorService.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Usage from "../usage/ledger/UsageInsights.ts";
 import { linkedCoordinatorSnapshots } from "./ChiefService.ts";
 import { ChiefCards, ChiefService } from "./services.ts";
@@ -61,10 +64,8 @@ const watchItem = (
   text: string,
   dueAt = 0,
 ): WatchItem => {
-  const workspace =
-    workspaceId === null
-      ? place.label
-      : `${place.workspaceNames?.[workspaceId] ?? workspaceId} (${place.label})`;
+  const name = workspaceId === null ? undefined : place.workspaceNames?.[workspaceId];
+  const workspace = name === undefined ? place.label : `${name} (${place.label})`;
   return {
     key: itemKey(place, kind, workspaceId, subjectId),
     text: `${workspace}: ${text}`,
@@ -121,6 +122,7 @@ const coordinatorObservations = (
 const usageObservation = (
   place: Place,
   accounts: ReadonlyArray<UsageAccountReading>,
+  names: ReadonlyMap<AccountKey, string | null>,
 ): Observation => {
   const items: WatchItem[] = [];
   const unknown: string[] = [];
@@ -136,6 +138,7 @@ const usageObservation = (
       if (window.stale || (window.usedPercent < 100 && window.runsOutAt === null)) {
         unknown.push(itemKey(place, "usage", null, subjectId));
       } else {
+        const name = names.get(account.accountKey);
         const detail = window.usedPercent >= 100 ? "has run out" : "will run out before it resets";
         items.push({
           ...watchItem(
@@ -143,7 +146,7 @@ const usageObservation = (
             "usage",
             null,
             subjectId,
-            `${account.accountKey}, ${window.label}: ${detail}`,
+            `${name ? `${name}, ` : ""}${window.label}: ${detail}`,
           ),
           expiresAt: reset,
         });
@@ -160,6 +163,8 @@ const run = Effect.gen(function* () {
   const coordinator = yield* Coordinator.CoordinatorService;
   const threads = yield* Threads.ThreadManagementService;
   const usage = yield* Usage.UsageInsights;
+  const accounts = yield* AccountRegistry.AccountRegistry;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const environment = yield* Environment.ServerEnvironment;
   const random = yield* SecureRandom.SecureRandom;
   const signal = yield* Queue.sliding<void>(1);
@@ -185,6 +190,11 @@ const run = Effect.gen(function* () {
   const observations = Effect.fn("ChiefWatch.observations")(function* () {
     const reminders = yield* store.listRecords({ kind: "chief-coming-up", limit: -1 });
     const openCards = yield* cards.open;
+    const { sidebarProfiles } = yield* settings.getSettings;
+    const home = {
+      ...here,
+      workspaceNames: Object.fromEntries(sidebarProfiles.map(({ id, name }) => [id, name])),
+    };
     return [
       ...local,
       ...linked,
@@ -195,7 +205,7 @@ const run = Effect.gen(function* () {
           reminder.kind === "reminder"
             ? [
                 watchItem(
-                  here,
+                  home,
                   "reminder",
                   reminder.workspaceId,
                   reminder.id,
@@ -212,7 +222,7 @@ const run = Effect.gen(function* () {
           card.status === "open" && (card.kind === "confirm" || card.draft !== null)
             ? [
                 watchItem(
-                  here,
+                  home,
                   "confirmation",
                   card.workspaceId,
                   card.id,
@@ -395,11 +405,15 @@ const run = Effect.gen(function* () {
   yield* Effect.gen(function* () {
     if (chiefThreadId === null) return;
     const reading = yield* usage.read({ _tag: "accounts" }).pipe(Effect.option);
+    const registry = yield* Stream.runHead(accounts.subscribe());
+    const names = new Map(
+      Option.isSome(registry) ? registry.value.accounts.map(({ key, label }) => [key, label]) : [],
+    );
     const observed =
       Option.isSome(reading) &&
       reading.value.status.state !== "unavailable" &&
       reading.value.body._tag === "accounts"
-        ? [usageObservation(here, reading.value.body.result)]
+        ? [usageObservation(here, reading.value.body.result, names)]
         : [];
     if (sameObservations(allowance, observed)) return;
     allowance = observed;

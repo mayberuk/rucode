@@ -146,6 +146,12 @@ describe("repeatsCard", () => {
   it("is true for what Chief is told about a question the chat shows", () => {
     expect(repeatsCard(told, [card()])).toBe(true);
     expect(repeatsCard(told, null)).toBe(true);
+    const withHiddenId = {
+      ...told,
+      text: "From Build · Rerun nine tests?\nAnswered by person · Leave them out\n\n[chief-card]: <tests>",
+    };
+    expect(repeatsCard(withHiddenId, [card()])).toBe(true);
+    expect(repeatsCard(withHiddenId, [card({ id: "review" })])).toBe(false);
   });
 
   it("is false once the question is no longer shown, and for anything else", () => {

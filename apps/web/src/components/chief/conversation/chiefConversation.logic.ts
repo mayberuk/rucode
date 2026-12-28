@@ -81,7 +81,14 @@ export function repeatsCard(
   cards: ReadonlyArray<ChiefCard> | null,
 ): boolean {
   if (!message.id.startsWith("chief-tell:") || !message.id.includes(":chief-answer:")) return false;
-  return cards === null || cards.some(({ id }) => message.text.includes(`(${id})`));
+  return (
+    cards === null ||
+    cards.some(
+      ({ id }) =>
+        // The first form is in chats from before the id was hidden.
+        message.text.includes(`(${id})`) || message.text.includes(`[chief-card]: <${id}>`),
+    )
+  );
 }
 
 export interface TimelineMessage {

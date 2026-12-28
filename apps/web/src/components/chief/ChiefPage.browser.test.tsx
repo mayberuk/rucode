@@ -325,6 +325,49 @@ describe("Chief's page", () => {
     await expectChiefChat();
   });
 
+  it("says how many questions wait while Chief is switched off, here and in Needs you", async () => {
+    const card = (id: string, status: ChiefCard["status"] = "open"): ChiefCard => ({
+      id,
+      kind: "question",
+      workspaceId: null,
+      from: "Build",
+      short: "Ship?",
+      text: "Should we ship today?",
+      why: "The checks passed.",
+      options: [
+        { key: "yes", label: "Ship", means: [] },
+        { key: "no", label: "Wait", means: [] },
+      ],
+      otherwise: null,
+      askAgainAt: AT,
+      irreversible: false,
+      refs: [],
+      askedAt: AT,
+      status,
+      laterUntil: null,
+      answer: null,
+      always: null,
+      draft: null,
+    });
+    const cards = [card("one"), card("two"), card("done", "answered")];
+    await using chief = await openChief({ ...OFF, cards });
+    const notice = page.getByText("2 questions are waiting. Switch Chief on to see them.");
+    await expect.element(notice).toBeVisible();
+
+    await act(() => chief.router.navigate({ to: "/needs-you" }));
+    await expect.element(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
+    await expect.element(notice).toBeVisible();
+    await page.getByRole("link", { name: "Open Chief" }).click();
+    await expect.element(page.getByRole("button", { name: "Switch on" })).toBeVisible();
+
+    await chief.push({ ...OFF, cards: [card("one")] });
+    await expect
+      .element(page.getByText("1 question is waiting. Switch Chief on to see it."))
+      .toBeVisible();
+    await chief.push(OFF);
+    await expect.element(page.getByText(/waiting/)).not.toBeInTheDocument();
+  });
+
   it("shows the next snapshot's state when the reply to switching on is lost", async () => {
     await using chief = await openChief(OFF, {
       answers: { [WS_METHODS.chiefUpdate]: () => Effect.die("The connection closed") },

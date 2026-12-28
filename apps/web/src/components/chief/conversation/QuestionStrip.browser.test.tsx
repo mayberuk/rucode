@@ -235,6 +235,40 @@ describe("QuestionStrip", () => {
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ kind: "option", optionKey: "delete" });
   });
 
+  it("shows what each choice leads to before the first press on an irreversible question", async () => {
+    const options = [
+      option("move", "Move them tonight", ["The booking page closes for about 20 minutes."]),
+      option("wait", "Not tonight", ["Not tonight"]),
+    ];
+    await using screen = await render(<Strip card={{ ...irreversibleCard, options }} />);
+
+    const move = screen.getByRole("button", { name: "Move them tonight" });
+    await expect
+      .element(move)
+      .toHaveAccessibleDescription("The booking page closes for about 20 minutes.");
+    await expect
+      .element(screen.getByText("The booking page closes for about 20 minutes."))
+      .toBeVisible();
+    expect(screen.getByText("Not tonight").elements()).toHaveLength(1);
+  });
+
+  it("shows what a row leads to beside the time it is chosen by itself", async () => {
+    using _clock = frozenClock();
+    const options = [
+      option("full", "Review them in full", ["Takes about a day."]),
+      ...threeWayCard.options.slice(1, 2),
+      option("skip", "Skip them", ["They go out unread."]),
+    ];
+    await using screen = await render(<Strip card={{ ...threeWayCard, options }} />);
+
+    await expect
+      .element(screen.getByRole("button", { name: /^Review them in full/ }))
+      .toHaveAccessibleName("Review them in full Takes about a day. 1");
+    await expect
+      .element(screen.getByRole("button", { name: /^Skip them/ }))
+      .toHaveAccessibleName("Skip them By itself: 6:00 PM · They go out unread. 3");
+  });
+
   it("answers with a number key, but not one typed in the message box", async () => {
     using _clock = frozenClock();
     const onAnswer = vi.fn(async () => {});

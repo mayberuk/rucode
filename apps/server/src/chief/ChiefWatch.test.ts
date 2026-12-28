@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  type AccountRegistrySnapshot,
   AccountKey,
   CoordinatorCallId,
   EnvironmentId,
@@ -30,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as Coordinator from "../coordinator/CoordinatorService.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
@@ -37,6 +39,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcp from "../peer/PeerMcpClient.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Usage from "../usage/ledger/UsageInsights.ts";
 import * as ChiefWatch from "./ChiefWatch.ts";
 import { ChiefCards, ChiefService } from "./services.ts";
@@ -205,6 +208,25 @@ const setup = Effect.fn("ChiefWatch.testSetup")(function* (on = true) {
             ),
           streamReactorEvents: () => Stream.fromQueue(events),
         }),
+        ServerSettings.layerTest({
+          sidebarProfiles: [
+            {
+              id: "harbor",
+              name: "Harbor Booking",
+              icon: "briefcase",
+              iconColor: "blue",
+              theme: null,
+              environmentIds: [],
+              coordinatorEnvironmentId: null,
+            },
+          ],
+        }),
+        Layer.mock(AccountRegistry.AccountRegistry)({
+          subscribe: () =>
+            Stream.succeed({
+              accounts: [{ key: AccountKey.make("claude:7f3a"), label: "Team plan" }],
+            } as unknown as AccountRegistrySnapshot),
+        }),
         Layer.mock(Environment.ServerEnvironment)({
           getDescriptor: Effect.succeed({
             environmentId: here,
@@ -319,7 +341,7 @@ it.effect("groups three conditions from two workspaces and a reminder in one mes
         at: iso(40_000),
         title: "Verify import",
         kind: "reminder",
-        workspaceId: "Imports",
+        workspaceId: "harbor",
         cardId: null,
       },
     });
@@ -328,8 +350,8 @@ it.effect("groups three conditions from two workspaces and a reminder in one mes
     yield* TestClock.adjust("1 second");
     const message = yield* Queue.take(f.sent);
     expect(message.text.split("\n").slice(1).sort()).toEqual([
-      "- Imports (Desk): Reminder due: Verify import",
-      "- Payments (Desk): Reconcile invoices: nobody has worked on this for at least 10 minutes",
+      "- Desk: Reconcile invoices: nobody has worked on this for at least 10 minutes",
+      "- Harbor Booking (Desk): Reminder due: Verify import",
       "- Quarterly reporting (Devbox): Export quarterly totals: ready to merge for at least 30 minutes and still unmerged",
     ]);
     yield* TestClock.adjust("3 minutes");
@@ -398,12 +420,12 @@ it.effect("sends no check-in without a condition, and holds conditions while Chi
     expect(f.messages).toEqual([]);
     yield* SubscriptionRef.set(f.profile, chiefSnapshot(true));
     yield* TestClock.adjust("1 minute");
-    expect((yield* Queue.take(f.sent)).text).toContain("Payments (Desk): Reconcile invoices");
+    expect((yield* Queue.take(f.sent)).text).toContain("- Desk: Reconcile invoices");
   }).pipe(Effect.provide(sqlite)),
 );
 
 const forecastFor = (reset: number): UsageAccountReading => ({
-  accountKey: AccountKey.make("Team plan"),
+  accountKey: AccountKey.make("claude:7f3a"),
   providerInstanceIds: [],
   windows: [
     {
@@ -433,7 +455,7 @@ it.effect("says a fluctuating forecast only once per reset even across a restart
     yield* Ref.set(f.accounts, [forecast]);
     const scope = yield* f.start();
     yield* TestClock.adjust("90 seconds");
-    expect(f.messages[0]?.text).toContain("will run out");
+    expect(f.messages[0]?.text).toContain("- Desk: Team plan, Five-hour limit: will run out");
     const window = forecast.windows[0]!;
     yield* Ref.set(f.accounts, [{ ...forecast, windows: [{ ...window, runsOutAt: null }] }]);
     yield* TestClock.adjust("1 minute");
@@ -489,9 +511,7 @@ it.effect("groups a usage forecast with a card awaiting confirmation", () =>
     expect(message.text).toContain(
       "Desk: Team plan, Five-hour limit: will run out before it resets",
     );
-    expect(message.text).toContain(
-      "Billing (Desk): Card needs confirming: Close the billing incident",
-    );
+    expect(message.text).toContain("- Desk: Card needs confirming: Close the billing incident");
     yield* TestClock.adjust("2 minutes");
     expect(f.messages).toHaveLength(1);
   }).pipe(Effect.provide(sqlite)),

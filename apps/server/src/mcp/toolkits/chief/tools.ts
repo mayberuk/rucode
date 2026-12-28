@@ -69,7 +69,7 @@ const chiefTools = [
     Tool.make("chief_ask", {
       ...shared,
       description:
-        "Ask the person a question with two to four choices and a reason. Irreversible actions must wait for an answer.",
+        "Ask the person a question with two to four choices and a reason. Each option shows its `means` under it, so say there what choosing it leads to. Irreversible actions must wait for an answer.",
       parameters: ChiefAskParameters,
       success: ChiefAskResult,
     }),

@@ -60,6 +60,8 @@ const ask: typeof ChiefAskParameters.Type = {
   always: null,
 };
 const yes = { kind: "option", optionKey: "yes", text: null } as const;
+/** What a person reads: Markdown shows nothing for link definitions. */
+const shown = (text = "") => text.replace(/^\[[^\]]+\]: <.*>$/gm, "").trim();
 const irreversible = { ...ask, otherwise: null, askAgainAt: at, irreversible: true };
 const database = ChiefRecords.layer.pipe(
   Layer.provideMerge(CoordinatorStore.layer),
@@ -167,6 +169,10 @@ it.effect(
       expect(f.messages).toHaveLength(1);
       for (const part of [ask.text, ask.why, "Wait for me", "Ship", "Wait"])
         expect(f.messages[0]?.text).toContain(part);
+      expect(f.messages[0]?.text).toContain(id);
+      expect(f.messages[0]?.text).toContain(ref.id);
+      for (const internal of [id, ref.id, here])
+        expect(shown(f.messages[0]?.text)).not.toContain(internal);
     }).pipe(Effect.provide(database)),
 );
 
@@ -186,7 +192,9 @@ it.effect("tells Chief while the coordinator is missing and retries only the mis
       });
       yield* Effect.result(cards.sendDraft({ cardId: id }));
       expect(f.messages).toHaveLength(1);
-      expect(f.messages[0]?.text).toContain("Ship today");
+      expect(shown(f.messages[0]?.text)).toBe(
+        "From Build · Ship\nShip today\nApproved by the person to send to Ops. Delivery is not confirmed.",
+      );
       expect(f.sent).toEqual([]);
     }).pipe(Effect.provide(f.build()));
     yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
@@ -295,7 +303,7 @@ it.effect("keeps the first device's answer and delivers its reminder and message
       f.state.fingerprint = "after release";
       const reopened = yield* cards.changeAnswer({ cardId: id });
       expect(reopened).toMatchObject({ status: "open", answer: null });
-      expect(f.messages[1]?.text).toContain("yes");
+      expect(f.messages[1]?.text).toContain("Previous answer by person · Ship\n");
       const changed = yield* cards.answer({ cardId: id, answer: { ...yes, optionKey: "no" } });
       expect(changed).toMatchObject({ status: "answered", answer: { optionKey: "no" } });
       expect(new Set(f.messages.map((m) => m.key)).size).toBe(3);
@@ -440,7 +448,9 @@ it.effect("records It works once and sends an approved draft once through the co
       expect((yield* ready.list)[0]?.doneAt).toBeNull();
       yield* cards.answerReady(input);
       expect((yield* ready.list)[0]?.doneAt).not.toBeNull();
-      expect(f.messages.map(({ text }) => text.split("\n").at(-1))).toEqual([
+      expect(f.messages[0]?.text).toContain(f.threadId);
+      expect(shown(f.messages[0]?.text)).toBe("The new release\nIt works\nLooks good");
+      expect(f.messages.map(({ text }) => shown(text).split("\n").at(-1))).toEqual([
         "Looks good",
         "Looks good",
         "Crashes",

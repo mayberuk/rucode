@@ -40,6 +40,9 @@ export type WorkspaceLook = Pick<SidebarProfile, "name" | "icon" | "iconColor">;
 const answerId = (answer: Answer) =>
   answer.kind === "option" ? `option:${answer.optionKey}` : "you-decide";
 
+const leadsTo = ({ label, means }: ChiefCardOption) =>
+  means.filter((meaning) => meaning.trim() !== label.trim()).join(" ");
+
 // Focus moves to the message box on keydown, where a held key would go on typing, even after the
 // strip has closed.
 function swallowRepeats(ownerDocument: Document, key: string) {
@@ -266,6 +269,7 @@ export function QuestionStrip({
         className="max-w-full"
         variant={isArmed ? armedLook : lit ? "default" : "secondary"}
         aria-pressed={lit}
+        aria-describedby={leadsTo(item) ? `${textId}-${position}` : undefined}
         aria-keyshortcuts={String(position)}
         onClick={(event) => press(answer, event.detail)}
       >
@@ -355,13 +359,16 @@ export function QuestionStrip({
                         selected={selected === item.key}
                         disabled={false}
                         label={item.label}
-                        description={
+                        description={[
                           isAutomatic
                             ? past
                               ? gt`Since ${{ time: automaticTime }}`
                               : gt`By itself: ${{ time: automaticTime }}`
-                            : undefined
-                        }
+                            : "",
+                          leadsTo(item),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                         descriptionIcon={
                           isAutomatic ? <Icon aria-hidden className="size-3 shrink-0" /> : undefined
                         }
@@ -372,7 +379,20 @@ export function QuestionStrip({
                     );
                   })}
                 </div>
-              ) : null}
+              ) : (
+                card.options.map((item, position) =>
+                  leadsTo(item) ? (
+                    <p
+                      key={item.key}
+                      className="text-muted-foreground text-sm leading-normal wrap-anywhere"
+                    >
+                      <span className="font-medium text-foreground">{item.label}</span>
+                      {" · "}
+                      <span id={`${textId}-${position + 1}`}>{leadsTo(item)}</span>
+                    </p>
+                  ) : null,
+                )
+              )}
               <div className="flex flex-wrap items-center gap-1.5 pt-2">
                 {asRows ? (
                   <Button

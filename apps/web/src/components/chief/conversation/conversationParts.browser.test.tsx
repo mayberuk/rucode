@@ -206,7 +206,7 @@ describe("DraftMessage", () => {
 
     await screen.getByRole("button", { name: "Send" }).click();
     expect(onSend).toHaveBeenCalledOnce();
-    await expect.element(screen.getByRole("status")).toHaveTextContent("Sent to Rishi");
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Approved to send to Rishi");
   });
 
   it("offers to try again when the message is not sent", async () => {
@@ -220,7 +220,7 @@ describe("DraftMessage", () => {
     await screen.getByRole("button", { name: "Try again" }).click();
 
     expect(onSend).toHaveBeenCalledTimes(2);
-    await expect.element(screen.getByRole("status")).toHaveTextContent("Sent to Rishi");
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Approved to send to Rishi");
   });
 });
 

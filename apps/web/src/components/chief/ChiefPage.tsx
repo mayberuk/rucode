@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
 import { ChiefSetup } from "./ChiefSetup";
 import { awaitsChiefSnapshot } from "./useChief";
 
@@ -204,6 +205,7 @@ function SwitchedOff({
     <>
       <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
       <h1 className="text-lg font-semibold">{gt`Switched off`}</h1>
+      <ChiefQuestionsWaiting />
       {failure ? (
         <p
           role="alert"
