@@ -62,6 +62,7 @@ interface ThreadState {
   readonly backgroundTasks: boolean;
   /** Any background command still runs, also one the thread does not wait for. */
   readonly commandRunning: boolean;
+  readonly lastRunEndedAt: IsoDateTime | null;
   readonly settled: boolean;
 }
 
@@ -138,7 +139,7 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
   "thread-spend": "batch",
   "person-messaged-thread": "batch",
   "agent-message": "batch",
-  "watch-due": "batch",
+  "watch-due": "now",
   "friction-flag-opened": "batch",
   "pause-reached-end": "panel",
 };
@@ -763,11 +764,25 @@ const make = Effect.gen(function* () {
         readonly open: boolean;
       }
     >();
+    const isHistory = (at: IsoDateTime) => nowMs - Date.parse(at) > PACE_WINDOW_MS;
+    const checkedOld = new Set<string>();
     for (const [newest, ...older] of Map.groupBy(runs, workOf).values()) {
-      if (newest === undefined || nowMs - Date.parse(newest.lastRowAt) > PACE_WINDOW_MS) continue;
+      if (newest === undefined) continue;
       const group = [newest, ...older];
       const running = group.filter((run) => run.state === "open");
       const open = running.length > 0;
+      if (isHistory(newest.lastRowAt)) {
+        // Work is newest first, so one lookup answers for everything older from the same place.
+        const place = newest.threadId ?? newest.dir;
+        if (open || checkedOld.has(place)) continue;
+        checkedOld.add(place);
+        const driver = yield* driverOf(newest);
+        if (driver === null || latest.has(driver.threadId)) continue;
+        const endedAt = (yield* inputs.threadState(driver.threadId))?.lastRunEndedAt;
+        if (endedAt == null || isHistory(endedAt)) continue;
+        latest.set(driver.threadId, { driver, runs: group, open });
+        continue;
+      }
       for (const run of open ? running : [newest]) {
         const driver = yield* driverOf(run);
         if (driver !== null && (open || !latest.has(driver.threadId))) {
@@ -965,11 +980,16 @@ const make = Effect.gen(function* () {
       nowMs,
     )).values()) {
       const newest = work[0]!;
-      const still = nowMs - Date.parse(newest.lastRowAt);
-      const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
-      if (open || mark === undefined || allPartsMerged(work)) continue;
+      const sinceRow = nowMs - Date.parse(newest.lastRowAt);
+      if (open || sinceRow < STANDSTILL_MARKS_MS[0]! || allPartsMerged(work)) continue;
       const state = yield* inputs.threadState(driver.threadId);
       if (state?.turnRunning !== false) continue;
+      const still =
+        state.lastRunEndedAt === null
+          ? sinceRow
+          : Math.min(sinceRow, nowMs - Date.parse(state.lastRunEndedAt));
+      const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
+      if (mark === undefined) continue;
       // A finished task starts the driver's next turn; one that outlasts the next mark may be stuck.
       if (state.backgroundTasks && mark === STANDSTILL_MARKS_MS[0]) continue;
       const waiting = openDecisionsOf(work, nowMs).toSorted((left, right) =>

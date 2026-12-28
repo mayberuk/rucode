@@ -509,6 +509,12 @@ export class OrchestratorThreadRunActiveError extends Schema.TaggedError<Orchest
   }
 }
 
+/** Refuse a message the thread would queue, or one written before a turn that ended after this time. */
+export const OnlyIfIdleSince = Context.Reference<DateTime.Utc | undefined>(
+  "t3/orchestration-v2/Orchestrator/OnlyIfIdleSince",
+  { defaultValue: () => undefined },
+);
+
 /** An agent's steer into a turn that waits on a live question, which the message never reaches. */
 export class OrchestratorSteerBlockedByQuestionError extends Schema.TaggedError<OrchestratorSteerBlockedByQuestionError>()(
   "OrchestratorSteerBlockedByQuestionError",
@@ -3878,7 +3884,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
       ]);
       // A busy session left behind by a user's fresh run would wake on its background work and
-      // take turns outside the new conversation, so it ends; its release reports that work.
+      // take turns outside the new conversation, so it ends. Nothing reports the work that ends with it.
       const endsBusySessions = freshContext && queuedMessage.scheduledTaskId === undefined;
       const busySessionIds = new Set<ProviderSessionId>();
       for (const session of endsBusySessions ? [] : releasableSessions) {
@@ -11018,6 +11024,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "Send a message without /clear to apply the merged context first.",
+      });
+    }
+    const idleSince = yield* OnlyIfIdleSince;
+    if (
+      idleSince !== undefined &&
+      (shouldQueue ||
+        accountWait !== undefined ||
+        projection.runs.some(
+          (run) => run.completedAt !== null && DateTime.isGreaterThan(run.completedAt, idleSince),
+        ))
+    ) {
+      return yield* new OrchestratorThreadRunActiveError({
+        commandId: command.commandId,
+        threadId: command.threadId,
       });
     }
     if (shouldQueue || (accountWait && dispatchMode.type !== "defer_start")) {
@@ -21606,6 +21626,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.sourcePoint.type === "latest_stable"
     ) {
       yield* awaitLatestRunCapture(command.sourceThreadId);
+    }
+    // A failed capture writes no run update, so a refusal for one would leave the sender no later
+    // event to try again on.
+    if (command.type === "message.dispatch" && (yield* OnlyIfIdleSince) !== undefined) {
+      yield* awaitLatestRunCapture(command.threadId);
     }
     if (
       command.type === "message.dispatch" &&

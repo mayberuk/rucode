@@ -125,7 +125,7 @@ const thread = (id: ThreadId, createdBy: "user" | "agent"): OrchestrationV2AppTh
 const writeRun = (
   threadId: ThreadId,
   runId: RunId,
-  status: "running" | "completed",
+  status: "queued" | "running" | "completed",
   answer?: {
     readonly ordinal: number;
     readonly startedAt: DateTime.Utc;
@@ -139,7 +139,7 @@ const writeRun = (
     return sink.write({
       events: [
         {
-          type: status === "running" ? "run.created" : "run.updated",
+          type: status === "completed" ? "run.updated" : "run.created",
           id: EventId.make(`event:${runId}:${status}`),
           threadId,
           runId,
@@ -157,13 +157,13 @@ const writeRun = (
             status,
             queuePosition: null,
             requestedAt: now,
-            startedAt: now,
-            completedAt: status === "running" ? null : end,
+            startedAt: status === "queued" ? null : now,
+            completedAt: status === "completed" ? end : null,
             checkpointId: null,
             contextHandoffId: null,
           },
         },
-        ...(answer === undefined
+        ...(answer === undefined || status === "queued"
           ? []
           : [
               {
@@ -526,6 +526,7 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
       turnRunning: false,
       backgroundTasks: false,
       commandRunning: false,
+      lastRunEndedAt: null,
       settled: false,
     };
     yield* write("thread.created", thread(driver, "agent"));
@@ -570,12 +571,29 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
         ],
       });
     yield* command({});
-    const running = { ...quiet, commandRunning: true };
+    const running = { ...quiet, commandRunning: true, lastRunEndedAt: START };
     assert.deepStrictEqual(yield* inputs.threadState(driver), running);
     yield* command({ awaited: true });
     assert.deepStrictEqual(yield* inputs.threadState(driver), {
       ...running,
       backgroundTasks: true,
+    });
+
+    const minutesLater = (minutes: number, ordinal: number) => {
+      const startedAt = DateTime.addDuration(now, `${minutes} minutes`);
+      return { ordinal, startedAt, completedAt: startedAt, text: "Done." };
+    };
+    const held = RunId.make("run:held");
+    yield* writeRun(driver, held, "queued", minutesLater(1, 2));
+    assert.include(yield* inputs.threadState(driver), {
+      turnRunning: false,
+      lastRunEndedAt: START,
+    });
+    yield* writeRun(driver, RunId.make("run:later"), "completed", minutesLater(2, 3));
+    const heldRan = minutesLater(3, 2);
+    yield* writeRun(driver, held, "completed", heldRan);
+    assert.include(yield* inputs.threadState(driver), {
+      lastRunEndedAt: DateTime.formatIso(heldRan.completedAt),
     });
 
     const settled = { ...thread(driver, "agent"), settledOverride: "settled" as const };

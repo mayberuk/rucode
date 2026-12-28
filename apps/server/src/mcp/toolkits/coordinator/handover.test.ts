@@ -5,6 +5,7 @@ import {
   MessageId,
   ProviderInstanceId,
   RunId,
+  type OrchestrationV2PendingBackgroundTask,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -27,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import { ServerEnvironment } from "../../../environment/ServerEnvironment.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { OnlyIfIdleSince } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
@@ -82,6 +84,7 @@ interface SendCall {
     readonly message: string;
     readonly mode?: string;
     readonly freshContext?: boolean;
+    readonly clientRequestId?: string;
   };
 }
 interface ReadCall {
@@ -150,6 +153,17 @@ const automaticNote =
   "Overseen threads: 2.\n- A (a): on-track, building\n- B (b): on-track, testing\nCalls: 1 wait for the person, 1 to review.\n- Proceed? (waits-for-you)\nStanding order: Check tests.";
 type Usage = Extract<Registry.RegistryChange, { kind: "coordinator-context" }>;
 
+const nativeAgent = (title: string, fields: object = {}) => ({
+  origin: "provider_native",
+  status: "running",
+  runId: "run:active",
+  providerThreadId: "provider-thread-child",
+  nativeTaskRef: { nativeId: title },
+  title,
+  prompt: "A long prompt",
+  ...fields,
+});
+
 const makeHarness = (
   options: {
     readonly window?: Window | null;
@@ -167,6 +181,7 @@ const makeHarness = (
     const failures = yield* Ref.make(options.failSends ?? 0);
     const attempts = yield* Queue.unbounded<SendCall>();
     const delivered: Array<SendCall> = [];
+    const idleSinces: Array<number | null> = [];
     const reads: Array<ReadCall> = [];
 
     const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
@@ -176,7 +191,17 @@ const makeHarness = (
       failContext: false,
       missing: false,
       note: automaticNote,
+      activeRunId: null as RunId | null,
+      queuedRuns: [] as ReadonlyArray<{
+        readonly status: "queued";
+        readonly queueHeld?: boolean;
+        readonly freshContext?: true;
+        readonly userMessageId?: string;
+      }>,
+      tasks: [] as ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+      subagents: [] as ReadonlyArray<ReturnType<typeof nativeAgent>>,
     };
+    const refusedRequests = new Set<string | undefined>();
     const coordinator = {
       handoverContext: (caller: CoordinatorService.CoordinatorCaller) =>
         Effect.gen(function* () {
@@ -235,17 +260,21 @@ const makeHarness = (
             mode: "queue",
             freshContext: true,
           });
+          const idleSince = yield* OnlyIfIdleSince;
           const call = { scope, input };
           yield* Queue.offer(attempts, call);
           const remaining = yield* Ref.get(failures);
-          if (remaining > 0) {
-            yield* Ref.set(failures, remaining - 1);
+          // A refused command id stays refused, as its stored receipt is replayed.
+          if (remaining > 0 || refusedRequests.has(input.clientRequestId)) {
+            refusedRequests.add(input.clientRequestId);
+            yield* Ref.set(failures, Math.max(0, remaining - 1));
             return yield* Effect.fail({
               _tag: "OrchestratorMcpFailure",
               code: "unavailable",
             } as never);
           }
           delivered.push(call);
+          idleSinces.push(idleSince === undefined ? null : DateTime.toEpochMillis(idleSince));
           return { messageId: sentMessageId, runId: handoverRun } as never;
         }),
     };
@@ -313,9 +342,35 @@ const makeHarness = (
                 providerInstanceId: ProviderInstanceId.make("codex"),
                 projectId: coordinatorProjectId,
                 worktreePath: options.worktreePath ?? null,
+                activeRunId: current.activeRunId,
+                activeProviderThreadId: "provider-thread-active",
               }
             : null,
         ),
+      getMessagesById: () =>
+        Effect.succeed(
+          new Map([
+            ["message:person", {}],
+            ["message:schedule", { scheduledTaskId: "task:daily" }],
+          ]),
+        ),
+      getThreadRecords: (_: ThreadId, fields: ReadonlyArray<string>) =>
+        Effect.succeed({
+          runs: fields.includes("subagents")
+            ? [
+                { id: "run:old", providerThreadId: "provider-thread-old" },
+                { id: "run:active", providerThreadId: "provider-thread-active" },
+              ]
+            : current.queuedRuns,
+          subagents: current.subagents,
+          providerThreads: [
+            {
+              id: "provider-thread-old",
+              pendingBackgroundTasks: [{ taskId: "old", kind: "command" }],
+            },
+            { id: "provider-thread-active", pendingBackgroundTasks: current.tasks },
+          ],
+        }),
     };
     const projects = {
       getById: () =>
@@ -391,16 +446,18 @@ const makeHarness = (
       window,
       attempts,
       delivered,
+      idleSinces,
       reads,
       compassBytesRead,
       armed: handover.armed,
       usage,
-      stopRun: (runId: RunId) =>
-        PubSub.publish(changes, {
-          kind: "coordinator-run-stopped",
-          threadId: coordinatorThread,
-          runId,
-        }).pipe(Effect.andThen(TestClock.adjust(0))),
+      runChange: (
+        kind: "coordinator-run-stopped" | "coordinator-run-ended" | "coordinator-run-fresh",
+        runId: RunId,
+      ) =>
+        PubSub.publish(changes, { kind, threadId: coordinatorThread, runId }).pipe(
+          Effect.andThen(TestClock.adjust(0)),
+        ),
       current,
       rotation: Registry.readRotation(coordinatorThread),
     };
@@ -1019,61 +1076,237 @@ it.effect("reads at most one byte past 12 KB of a very large compass file", () =
   ),
 );
 
-it.effect("keeps the handover armed after a failed send and retries once after 60 seconds", () =>
-  scenario({ window: lapseIn(40), failSends: 1 }, (h) =>
-    Effect.gen(function* () {
-      yield* h.as(coordinatorScope).arm(armLater);
-      yield* TestClock.adjust(40 * MINUTE);
-      yield* Queue.take(h.attempts);
-      expect(h.delivered).toHaveLength(0);
-      expect(yield* h.armed).toEqual({
-        sendAt: iso(T0 + 41 * MINUTE),
-        note: armLater.note,
-      });
-
-      yield* TestClock.adjust(60_000 - 1);
-      expect(yield* Queue.size(h.attempts)).toBe(0);
-      yield* TestClock.adjust(1);
-      yield* Queue.take(h.attempts);
-
-      yield* TestClock.adjust(3 * 60 * MINUTE);
-      expect(h.delivered).toHaveLength(1);
-      expect(yield* Queue.size(h.attempts)).toBe(0);
-      expect(yield* h.armed).toBeNull();
-    }),
-  ),
-);
-
-it.effect("gives up after the retry fails too and disarms", () =>
+it.effect("keeps a refused handover armed until a later turn ends", () =>
   scenario({ window: lapseIn(40), failSends: 2 }, (h) =>
     Effect.gen(function* () {
       yield* h.as(coordinatorScope).arm(armLater);
       yield* TestClock.adjust(40 * MINUTE);
       yield* Queue.take(h.attempts);
-      yield* TestClock.adjust(60_000);
-      yield* Queue.take(h.attempts);
-
       yield* TestClock.adjust(3 * 60 * MINUTE);
       expect(yield* Queue.size(h.attempts)).toBe(0);
-      expect(h.delivered).toHaveLength(0);
+      expect(yield* h.armed).toEqual({ sendAt: null, note: armLater.note });
+
+      yield* h.runChange("coordinator-run-ended", RunId.make("run:wake-1"));
+      expect(h.delivered).toEqual([]);
+      expect(yield* h.armed).toEqual({ sendAt: null, note: armLater.note });
+
+      yield* h.runChange("coordinator-run-ended", RunId.make("run:wake-2"));
+      expect(h.delivered).toHaveLength(1);
+      expect(sentText(h.delivered[0])).toContain(armLater.note);
       expect(yield* h.armed).toBeNull();
     }),
   ),
 );
 
-it.effect("a failed immediate send stays armed and retries after 60 seconds", () =>
-  scenario({ window: lapseIn(40), failSends: 1 }, (h) =>
-    Effect.gen(function* () {
-      const result = yield* h.as(coordinatorScope).arm({ note: "Now.", when: "now" });
-      expect(result).toEqual({ armed: true, sendAt: iso(T0 + MINUTE), sentMessageId: null });
-      expect(yield* h.armed).not.toBeNull();
+const turn = RunId.make("run:turn");
+const next = RunId.make("run:next");
 
-      yield* TestClock.adjust(60_000 - 1);
-      expect(h.delivered).toHaveLength(0);
-      yield* TestClock.adjust(1);
-      yield* Queue.take(h.attempts);
-      yield* Queue.take(h.attempts);
+it.effect.each(["automatic", "manual"] as const)(
+  "sends %s once, after the turn, with what the turn said last",
+  (kind) => {
+    const items = conversation(0, [{ person: "Is it merged?", replies: ["Checking."] }]);
+    return scenario({ pages: () => ({ items, earlierPosition: null }) }, (h) =>
+      Effect.gen(function* () {
+        h.current.activeRunId = turn;
+        if (kind === "automatic") yield* h.usage(180000);
+        else {
+          expect(yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" })).toEqual({
+            armed: true,
+            sendAt: null,
+            sentMessageId: null,
+          });
+        }
+        yield* h.usage(180001);
+        expect(yield* Queue.size(h.attempts)).toBe(0);
+        expect((yield* h.rotation).rotation).toBe("armed");
+
+        items.push(messageItem(2, "assistant_message", "agent", "It is merged."));
+        h.current.activeRunId = null;
+        yield* h.runChange("coordinator-run-ended", turn);
+        yield* h.usage(180002);
+        yield* h.runChange("coordinator-run-ended", turn);
+        yield* TestClock.adjust(3 * 60 * MINUTE);
+        expect(h.delivered).toHaveLength(1);
+        expect(sentText(h.delivered[0])).toContain("Checking.\n\nIt is merged.");
+        expect(sentText(h.delivered[0])).not.toContain("may have said more");
+      }),
+    );
+  },
+);
+
+it.effect("sends at the lapse only once the running turn has ended", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      h.current.activeRunId = turn;
+      yield* TestClock.adjust(41 * MINUTE);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      h.current.activeRunId = null;
+      yield* h.runChange("coordinator-run-stopped", turn);
       expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect.each(["started", "queued"] as const)("waits for the end of a %s next run", (state) =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.activeRunId = turn;
+      yield* h.usage(180000);
+      h.current.activeRunId = state === "started" ? next : null;
+      h.current.queuedRuns = state === "queued" ? [{ status: "queued" }] : [];
+      yield* h.runChange("coordinator-run-ended", turn);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+
+      h.current.activeRunId = null;
+      h.current.queuedRuns = [{ status: "queued", queueHeld: true }];
+      yield* h.runChange("coordinator-run-ended", next);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(h.idleSinces).toEqual([T0]);
+    }),
+  ),
+);
+
+const runningTasks = Array.from({ length: 12 }, (_, index) => ({
+  taskId: `task-${index + 1}`,
+  kind: "command" as const,
+  description: "Run checks",
+}));
+
+it.effect.each(["85% of the limit", "60 minutes"] as const)(
+  "sends in the middle of a turn at %s and names the work that was running",
+  (cause) =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const limits = { maxTokens: 240000 };
+        h.current.activeRunId = turn;
+        h.current.tasks = [
+          { taskId: "Listed agent", kind: "subagent", description: "Listed agent" },
+          ...runningTasks,
+        ];
+        h.current.subagents = [
+          nativeAgent("Audit the release"),
+          nativeAgent("Listed agent"),
+          nativeAgent("Old session", { runId: "run:old" }),
+          nativeAgent("Finished", { status: "completed" }),
+          nativeAgent("Delegated", { origin: "app_owned" }),
+        ];
+        yield* h.usage(180000, limits);
+        yield* TestClock.adjust(30 * MINUTE);
+        yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
+        yield* TestClock.adjust(30 * MINUTE - 1);
+        yield* h.usage(203999, limits);
+        expect(yield* Queue.size(h.attempts)).toBe(0);
+
+        if (cause === "60 minutes") yield* TestClock.adjust(1);
+        expect(yield* Queue.size(h.attempts)).toBe(0);
+        yield* h.usage(cause === "60 minutes" ? 203999 : 204000, limits);
+        expect(h.delivered).toHaveLength(1);
+        expect(h.idleSinces).toEqual([null]);
+        const message = sentText(h.delivered[0]);
+        expect(message).toContain(
+          "The last turn may have said more; read this thread's latest messages.",
+        );
+        expect(message).toContain("was running when this was written");
+        expect(message.match(/^- (?:subagent|shell|and).*$/gm)).toEqual([
+          "- subagent: Audit the release",
+          "- subagent: Listed agent (id Listed agent)",
+          ...Array.from({ length: 8 }, (_, index) => `- shell: Run checks (id task-${index + 1})`),
+          "- and 4 more",
+        ]);
+        expect(message).not.toContain("(id old)");
+
+        yield* h.usage(210000, limits);
+        expect(h.delivered).toHaveLength(1);
+      }),
+    ),
+);
+
+it.effect.each(["at its end", "after a second refusal", "an hour into it"] as const)(
+  "a handover refused hours ago leaves the next turn whole and goes out %s",
+  (when) =>
+    scenario({ failSends: when === "after a second refusal" ? 2 : 1 }, (h) =>
+      Effect.gen(function* () {
+        h.current.activeRunId = turn;
+        yield* h.usage(180000);
+        h.current.activeRunId = null;
+        yield* h.runChange("coordinator-run-stopped", turn);
+        yield* Queue.take(h.attempts);
+
+        yield* TestClock.adjust(5 * 60 * MINUTE);
+        const turnStartedAt = iso(T0 + 5 * 60 * MINUTE);
+        h.current.activeRunId = next;
+        yield* h.usage(180001, { turnStartedAt });
+        yield* TestClock.adjust(59 * MINUTE);
+        yield* h.usage(180002, { turnStartedAt });
+        expect(yield* Queue.size(h.attempts)).toBe(0);
+
+        if (when === "an hour into it") {
+          yield* TestClock.adjust(MINUTE);
+          yield* h.usage(180003, { turnStartedAt });
+          expect(h.idleSinces).toEqual([null]);
+          return;
+        }
+        h.current.activeRunId = null;
+        yield* h.runChange("coordinator-run-ended", next);
+        yield* Queue.take(h.attempts);
+        if (when === "at its end") {
+          expect(h.idleSinces).toEqual([T0 + 5 * 60 * MINUTE + 59 * MINUTE]);
+          return;
+        }
+        expect(h.delivered).toEqual([]);
+        h.current.activeRunId = RunId.make("run:third");
+        yield* h.usage(180003, { turnStartedAt: iso(T0 + 6 * 60 * MINUTE) });
+        expect(h.idleSinces).toEqual([null]);
+      }),
+    ),
+);
+
+it.effect("does not force a handover while a person's fresh start is queued", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.activeRunId = turn;
+      const queued = { status: "queued", freshContext: true } as const;
+      h.current.queuedRuns = [{ ...queued, userMessageId: "message:person" }];
+      yield* h.usage(204000, { maxTokens: 240000 });
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+
+      h.current.queuedRuns = [{ ...queued, userMessageId: "message:schedule" }];
+      yield* h.usage(204001, { maxTokens: 240000 });
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("drops a held handover when the person starts fresh, but not one held since", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      const fresh = RunId.make("run:start-fresh");
+      const first = RunId.make("run:first-fresh");
+      h.current.activeRunId = first;
+      yield* h.runChange("coordinator-run-fresh", first);
+      yield* h.as(coordinatorScope).arm({ note: "Old plan.", when: "now" });
+      yield* h.runChange("coordinator-run-fresh", first);
+      expect(yield* h.armed).toEqual({ sendAt: null, note: "Old plan." });
+
+      h.current.activeRunId = turn;
+      yield* h.as(coordinatorScope).arm({ note: "Old plan.", when: "now" });
+      h.current.activeRunId = fresh;
+      yield* h.runChange("coordinator-run-fresh", fresh);
+      expect(yield* h.armed).toBeNull();
+
+      yield* h.as(coordinatorScope).arm({ note: "New plan.", when: "now" });
+      yield* h.runChange("coordinator-run-fresh", fresh);
+      h.current.activeRunId = null;
+      yield* h.runChange("coordinator-run-ended", fresh);
+      expect(h.delivered.map(sentText)).toEqual([expect.stringContaining("New plan.")]);
+
+      h.current.activeRunId = handoverRun;
+      yield* h.runChange("coordinator-run-fresh", handoverRun);
+      yield* h.usage(null, { runId: handoverRun });
+      yield* h.as(coordinatorScope).arm({ note: "Third plan.", when: "now" });
+      yield* h.runChange("coordinator-run-fresh", handoverRun);
+      expect(yield* h.armed).toEqual({ sendAt: null, note: "Third plan." });
     }),
   ),
 );
@@ -1469,9 +1702,9 @@ it.effect("releases rotation when the handover run stops before its first turn",
   scenario({}, (h) =>
     Effect.gen(function* () {
       yield* h.usage(180000);
-      yield* h.stopRun(RunId.make("run:wake"));
+      yield* h.runChange("coordinator-run-stopped", RunId.make("run:wake"));
       expect((yield* h.rotation).rotation).toBe("sent");
-      yield* h.stopRun(handoverRun);
+      yield* h.runChange("coordinator-run-stopped", handoverRun);
       expect((yield* h.rotation).rotation).toBe("idle");
       expect(h.delivered).toEqual([automaticSend]);
       yield* h.usage(180001, { runId: RunId.make("run:next"), turnStartedAt: iso(T0 + 1) });
@@ -1572,25 +1805,6 @@ it.effect("preserves a manual note and its scope even on immediate rotation", ()
   ),
 );
 
-it.effect("keeps a failed immediate delivery armed for one retry despite further usage", () =>
-  scenario({ failSends: 1 }, (h) =>
-    Effect.gen(function* () {
-      yield* h.usage(180000);
-      yield* h.usage(300000);
-      expect(yield* h.armed).toEqual({ sendAt: iso(T0 + MINUTE), note: automaticNote });
-      expect(h.delivered).toEqual([]);
-      yield* TestClock.adjust(MINUTE);
-      expect(h.delivered).toEqual([automaticSend]);
-      expect(yield* h.rotation).toEqual({
-        rotation: "sent",
-        boundaryMessageId: sentMessageId,
-        usedTokens: 300000,
-        carriedOverItems: 3,
-      });
-    }),
-  ),
-);
-
 it.effect.each(["missing", "failContext"] as const)(
   "recovers on the next reading after %s",
   (key) =>
@@ -1607,18 +1821,19 @@ it.effect.each(["missing", "failContext"] as const)(
     ),
 );
 
-it.effect.each(["manual", "automatic", "retry"] as const)(
+it.effect.each(["manual", "automatic", "refused"] as const)(
   "drops %s sends if this is no longer the coordinator",
   (kind) =>
-    scenario({ window: lapseIn(10), failSends: kind === "retry" ? 1 : 0 }, (h) =>
+    scenario({ window: lapseIn(10), failSends: kind === "refused" ? 1 : 0 }, (h) =>
       Effect.gen(function* () {
         if (kind === "manual") yield* h.as(coordinatorScope).arm(armLater);
-        else yield* h.usage(kind === "retry" ? 180000 : 150000);
+        else yield* h.usage(kind === "refused" ? 180000 : 150000);
         h.current.id = strangerThread;
         yield* TestClock.adjust(15 * MINUTE);
+        yield* h.runChange("coordinator-run-ended", turn);
         expect(h.delivered).toEqual([]);
         expect(yield* h.armed).toBeNull();
-        expect(yield* Queue.size(h.attempts)).toBe(kind === "retry" ? 1 : 0);
+        expect(yield* Queue.size(h.attempts)).toBe(kind === "refused" ? 1 : 0);
       }),
     ),
 );

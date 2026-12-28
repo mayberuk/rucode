@@ -93,8 +93,32 @@ and treated as no entries so it can never stop a turn from starting.
   provider's auto-compaction was rejected: on the first day the coordinator ran at a median of 246k
   context tokens and was compacted at about 367k, five times.
 - At 150k used tokens, or 60% of the model's limit, the swap is armed for the cache lapse. At
-  180k, or 85%, it is sent at once
+  180k, or 85%, it is due at once
   ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
+- A due swap, a requested `now` included, is held until the thread has no running or waiting turn.
+  A message written during a turn misses what the turn says next, and a fresh run queued behind a
+  turn ends the session's background work. A message the person sent meanwhile runs first in the old
+  session.
+- The dispatch itself checks again, under the thread's lock, that the thread is idle and that no turn
+  has ended since the message was written. It refuses instead of queueing, because a queued fresh run
+  skips the background-work check when it starts. It first waits for the last turn's checkpoint
+  capture: a capture that fails reports nothing that could start another attempt.
+- An idle thread with background work refuses the swap, which then waits for a later turn to end. It
+  is not retried on a timer, because a retry between the work finishing and the wake that reports it
+  would lose the result.
+- A coordinator that never stops must still rotate, so a held swap can go out in the middle of a turn:
+  at 85% of the limit, or once it has been held for 60 minutes and either a turn end since then did
+  not send it or the running turn is itself an hour old. Only that path can cut work off, so its
+  message lists the background work that was running.
+- Both limits are read only when the running turn reports its token usage. A turn that sits inside one
+  long command reports nothing, so it can pass the 60 minutes by as long as that command takes. A
+  timer was rejected because it would end the session, and the command with it.
+- While the account waits for its allowance the swap is refused like any other that cannot start at
+  once, and nothing sends it when the allowance returns. The next turn runs on the old context, and
+  the swap follows at its end. Queueing it instead would skip the background-work check.
+- A person's **Start fresh** drops a held swap, which would otherwise replace the session twice. While
+  it is still queued, nothing is sent in the middle of the turn. A schedule's fresh run is a side
+  conversation the session outlives, so neither its start nor its token usage counts here.
 - Waiting for the lapse matters because a swap sent on the next wake would first pay for a cold
   turn on the full old context, which is the cost the swap exists to avoid. A model call after
   arming moves the lapse later, so the send time is re-read before it fires. With the window
@@ -104,7 +128,7 @@ and treated as no entries so it can never stop a turn from starting.
 - The automatic note is built from the coordinator's store. A handover the coordinator arms
   itself carries its own note instead, and reads live state through the overview and
   handover-context tools. The person's **Start fresh** carries no note.
-- The armed handover lives in memory: a server restart drops it. The next turn that reports usage
+- The armed or held handover lives in memory: a server restart drops it. The next turn that reports usage
   past a threshold arms it again.
 
 ## Where the grant is enforced
