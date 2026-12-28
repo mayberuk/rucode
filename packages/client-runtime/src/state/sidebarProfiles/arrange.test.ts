@@ -114,7 +114,7 @@ const empty = {
 };
 
 describe("arrangeWorkspace", () => {
-  it("puts every thread in one list and counts exactly the rows that ask, drivers included", () => {
+  it("puts every thread in one list and counts exactly the rows that ask", () => {
     const sections: Record<string, Source> = {
       plain: {},
       pinned: { pinnedAt: at("01:00") },
