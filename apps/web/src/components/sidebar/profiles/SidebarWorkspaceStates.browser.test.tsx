@@ -1203,6 +1203,49 @@ it.each([
   else await expect.element(needsYou).toBeVisible();
 });
 
+it.each([
+  { state: "on", on: true },
+  { state: "switched off", on: false },
+])("opens Chief's menu from its own row, $state", async ({ on }) => {
+  const writes: unknown[] = [];
+  using _write = answerRpc(WS_METHODS.serverUpdateSettings, (input: never) => {
+    writes.push(input);
+    // Only what was sent matters; an unanswered write would hold up the next case's.
+    return Effect.die("not answered");
+  });
+  using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
+    Stream.concat(
+      Stream.make({
+        chiefThreadId: ThreadId.make("chief"),
+        profile: {
+          on,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          maySettings: true,
+          notify: "questions",
+        },
+        cards: [],
+        comingUp: [],
+        done: [],
+        finished: [],
+        handedOn: [],
+        memories: [],
+      }),
+      Stream.never,
+    ),
+  );
+  const scene = await openScene(
+    { ...BACK, threads: [...BACK.threads, chat("chief", "Chief", "rucode", 5)] },
+    { settings: { chiefThreadId: ThreadId.make("chief") } },
+  );
+  await using _scene = scene.disposal;
+  // Chief's chat is listed again while it is off, so the name has to tell the row from the chat.
+  const chiefRow = button(on ? /^Chief \d+ things? under way/ : /^Chief Switched off/);
+  await chiefRow.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Not Chief" }).click();
+
+  await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: null } }]);
+});
+
 it("moves with the arrow keys through the tile, the rows and the shelves as drawn", async () => {
   const scene = await openScene(BACK, { openShelves: ["snoozed"] });
   await using _scene = scene.disposal;

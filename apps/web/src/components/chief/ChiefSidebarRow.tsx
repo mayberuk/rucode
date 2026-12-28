@@ -1,10 +1,16 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import { useProject, useThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
+import { canShareWithGuestAtom } from "../chat/guestShareAvailability";
 import { useSidebar } from "../ui/sidebar";
 import { ChiefRow } from "./ChiefRow";
 import { timeOrDay } from "./usageLimits.logic";
@@ -24,6 +30,19 @@ export function ChiefSidebarRow() {
   const navigate = useNavigate();
   const active = useLocation({ select: ({ pathname }) => pathname === "/chief" });
   const { isMobile, setOpenMobile } = useSidebar();
+  const threadRef = chief === null ? null : scopeThreadRef(chief.environmentId, chief.threadId);
+  const thread = useThreadShell(threadRef);
+  const project = useProject(
+    thread === null ? null : scopeProjectRef(thread.environmentId, thread.projectId),
+  );
+  const canShareWithGuest = useAtomValue(
+    canShareWithGuestAtom(chief?.environmentId ?? ("" as EnvironmentId)),
+  );
+  const { openMenu } = useThreadActionMenu({
+    threadRef,
+    projectCwd: project?.workspaceRoot ?? null,
+    canShareWithGuest,
+  });
 
   const offline = () => {
     if (server === undefined) return gt`Offline`;
@@ -71,6 +90,7 @@ export function ChiefSidebarRow() {
       text={asking ? row.text : null}
       count={asking ? row.count : null}
       active={active}
+      onMenu={openMenu}
       onOpen={() => {
         if (isMobile) setOpenMobile(false);
         void navigate({ to: "/chief" });
