@@ -16392,6 +16392,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const { steerWhenReadyRunId: _, ...queued } = updatedRun;
       updatedRun = queued;
     }
+    if (updatedRun.queueHeldByRestart === "maybe-sent" && command.text !== queuedMessage.text) {
+      updatedRun = { ...updatedRun, queueHeldByRestart: "unsent" };
+    }
     if (updatedRun !== queuedRun) {
       yield* emitEvent({
         type: "run.updated",

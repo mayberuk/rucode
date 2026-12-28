@@ -6,7 +6,9 @@ import {
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   type OrchestratorMcpEnvironmentLink,
   type ProjectId,
   type ThreadId,
@@ -17,6 +19,7 @@ import {
   NOTES_SCOPE,
   NOTES_TRACKER_KIND,
 } from "@t3tools/issue-tracker-notes/server/driver";
+import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -55,6 +58,36 @@ const THIS_MACHINE = "this machine";
 
 const SURROUNDING_QUOTES = /^["'`“”‘’„«»]+|["'`“”‘’„«»]+$/gu;
 const comparableWords = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
+
+const ANSWER_ID_PREFIX = "async-answer:";
+
+/** The text of an answer's message also holds the agent's questions; these are the user's words. */
+const answerWordsByMessageId = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+  new Map<string, string>(
+    items.flatMap((item) =>
+      item.type === "user_input_request" && item.questionAnswer !== undefined
+        ? [
+            [
+              `${ANSWER_ID_PREFIX}${item.questionAnswer.requestId}`,
+              questionAnswerEntries(item.questionAnswer, item.questions)
+                .map(({ text }) => text)
+                .join("\n"),
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+
+/** Guests, schedules and the server's own prompts also name the user as sender. */
+const isWrittenByUser = (message: OrchestrationV2ConversationMessage) =>
+  message.role === "user" &&
+  message.createdBy === "user" &&
+  message.context?.guest === undefined &&
+  message.scheduledTaskId === undefined &&
+  // Imported history is the server's record of the user's words, and it never started a run.
+  (message.creationSource !== "server" ||
+    message.runId === null ||
+    message.id.startsWith("approval-feedback:"));
 
 type ListNotesInput = Tool.Parameters<typeof IssuesToolkit.tools.list_notes>;
 type ListNotesResult = Tool.Success<typeof IssuesToolkit.tools.list_notes>;
@@ -383,28 +416,34 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** The newest message in which the user wrote these words. A guest's and the server's own are not. */
+  /** The newest message in which the user wrote these words. */
   const messageSaying = (said: string, threadId: ThreadId) => {
     const words = comparableWords(said.trim().replace(SURROUNDING_QUOTES, ""));
     if (words === "") return Effect.undefined;
-    return engine.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
-      Effect.map(
-        ({ messages }) =>
-          messages
+    return engine
+      .getThreadRecords(threadId, ["messages", "turnItems"], {
+        messageRoles: ["user"],
+        turnItemTypes: ["user_input_request"],
+      })
+      .pipe(
+        Effect.map(({ messages, turnItems }) => {
+          const answers = answerWordsByMessageId(turnItems);
+          return messages
             .toSorted(
               (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
             )
             .findLast(
               (message) =>
-                message.role === "user" &&
-                message.createdBy === "user" &&
-                message.creationSource !== "server" &&
-                message.context?.guest === undefined &&
-                comparableWords(message.text).includes(words),
-            )?.id,
-      ),
-      Effect.orElseSucceed(() => undefined),
-    );
+                isWrittenByUser(message) &&
+                comparableWords(
+                  message.id.startsWith(ANSWER_ID_PREFIX)
+                    ? (answers.get(message.id) ?? "")
+                    : message.text,
+                ).includes(words),
+            )?.id;
+        }),
+        Effect.orElseSucceed(() => undefined),
+      );
   };
 
   const createNote = Effect.fn("IssuesToolkit.createNote")(function* (

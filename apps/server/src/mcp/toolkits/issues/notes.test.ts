@@ -212,6 +212,31 @@ const messages = [
   {
     ...message("server-written", "user", "user", 0, "Work on this note: calm the sidebar"),
     creationSource: "server",
+    runId: "run",
+  },
+  {
+    ...message("scheduled", "user", "user", 0, "Check the nightly report"),
+    scheduledTaskId: "nightly",
+    runId: "run",
+  },
+  {
+    ...message("imported", "user", "user", 0, "Rename the export button"),
+    creationSource: "server",
+    runId: null,
+  },
+  message("async-answer:theme", "user", "user", 0, "Keep dark mode?\nOnly in the editor"),
+];
+
+const turnItems = [
+  {
+    type: "user_input_request",
+    questions: [],
+    questionAnswer: {
+      requestId: "theme",
+      questionTextById: { theme: "Keep dark mode?" },
+      answers: { theme: "Only in the editor" },
+      attachmentsByQuestionId: {},
+    },
   },
 ];
 
@@ -226,6 +251,7 @@ const getThreadRecords = ((
         messages: collections.includes("messages")
           ? messages.filter((entry) => options?.messageRoles?.includes(entry.role) ?? true)
           : [],
+        turnItems: collections.includes("turnItems") ? turnItems : [],
       })
     : Effect.die(`read the records of ${id}`)) as never;
 
@@ -747,6 +773,10 @@ describe("note tools", () => {
     { said: "The dock overlaps", by: "agent", messageId: "user-newest" },
     { said: "Make the header blue", by: "agent", messageId: "user-newest" },
     { said: "calm the sidebar", by: "agent", messageId: "user-newest" },
+    { said: "Check the nightly report", by: "agent", messageId: "user-newest" },
+    { said: "Keep dark mode?", by: "agent", messageId: "user-newest" },
+    { said: "Only in the editor", by: "user", messageId: "async-answer:theme" },
+    { said: "Rename the export button", by: "user", messageId: "imported" },
     { said: "The user wants a calmer sidebar", by: "agent", messageId: "user-newest" },
   ])("saves $said unchanged as said by the $by, linked to $messageId", ({ said, by, messageId }) =>
     scoped(

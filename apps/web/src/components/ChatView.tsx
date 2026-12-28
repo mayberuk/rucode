@@ -65,6 +65,7 @@ import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/thr
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
+  getAntigravitySendBlockReason,
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
   resolveThreadErrorBanner,
@@ -3271,16 +3272,33 @@ export default function ChatView(props: ChatViewProps) {
       compactionSettled,
     compactDisabled ? null : shortenBeforeMove,
   );
+  const sendDisabledReason = !canOperateThread
+    ? gt`This connection cannot change threads.`
+    : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+      threadHandoffSendBlockReason(activeThreadShell, messages) ??
+      cliSessionComposer.sendDisabledReason ??
+      (isEnvironmentChanging
+        ? gt`Preparing machine`
+        : isRevertingCheckpoint
+          ? gt`Rewinding conversation`
+          : feedbackUploading
+            ? gt`Sending feedback`
+            : threadDetailLoading
+              ? gt`Messages loading`
+              : worktreeSetupBlocksSend
+                ? gt`Preparing worktree`
+                : projectCloneSendBlockReason));
   const longChatNotice = useCloseLongChatNotice(setThreadError);
   const offersFreshChat =
-    canOperateThread &&
+    sendDisabledReason === null &&
     !activeEnvironmentUnavailable &&
-    !threadDetailLoading &&
     selectedProviderEntry !== undefined &&
-    missingWorkspace === null &&
+    getAntigravitySendBlockReason(
+      selectedProviderEntry.snapshot,
+      pendingHandoffSelection?.model ?? "",
+    ) === null &&
     pendingHandoff === null &&
     !freshSessionPending &&
-    threadHandoffSendBlockReason(activeThreadShell) === null &&
     shouldOfferFreshChat({
       thread: serverProjection?.thread ?? null,
       usedTokens: activeContextWindow?.usedTokens ?? null,
@@ -4732,26 +4750,7 @@ export default function ChatView(props: ChatViewProps) {
                               }
                               canResume={canResume && missingWorkspace === null}
                               isRevertingCheckpoint={isRevertingCheckpoint}
-                              sendDisabledReason={
-                                !canOperateThread
-                                  ? gt`This connection cannot change threads.`
-                                  : ((missingWorkspace && !queuedRunEdit.isEditing
-                                      ? gt`Workspace folder missing`
-                                      : null) ??
-                                    threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                    cliSessionComposer.sendDisabledReason ??
-                                    (isEnvironmentChanging
-                                      ? gt`Preparing machine`
-                                      : isRevertingCheckpoint
-                                        ? gt`Rewinding conversation`
-                                        : feedbackUploading
-                                          ? gt`Sending feedback`
-                                          : threadDetailLoading
-                                            ? gt`Messages loading`
-                                            : worktreeSetupBlocksSend
-                                              ? gt`Preparing worktree`
-                                              : projectCloneSendBlockReason))
-                              }
+                              sendDisabledReason={sendDisabledReason}
                               isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                               scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                               bannerItems={

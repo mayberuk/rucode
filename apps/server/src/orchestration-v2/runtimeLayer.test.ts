@@ -4702,6 +4702,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     Effect.gen(function* () {
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
       const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make(`restart-hold-${scenario}`);
       const thread = yield* queueTestThread(threadId);
       if (scenario === "follow-up") {
@@ -4774,7 +4775,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       }
       yield* recovery.recover;
-      assert.include(yield* thread.runFor("prompt"), { status: "queued", queueHeld: true });
+      const held = yield* thread.runFor("prompt");
+      assert.include(held, { status: "queued", queueHeld: true });
       const resends = yield* outbox.listByCommandId(
         CommandId.make(`command:restart-resend:${run.id}`),
       );
@@ -4782,6 +4784,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         resends.filter((effect) => effect.status === "pending"),
         [],
       );
+      const edit = (text: string) =>
+        orchestrator.dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make(`${threadId}:edit:${text}`),
+          threadId,
+          runId: run.id,
+          text,
+        });
+      yield* edit("prompt");
+      assert.equal((yield* thread.runFor("prompt")).queueHeldByRestart, held.queueHeldByRestart);
+      yield* edit("new words the agent cannot have");
+      assert.include(yield* thread.runFor("prompt"), {
+        queueHeld: true,
+        queueHeldByRestart: "unsent",
+      });
     }),
   );
 
