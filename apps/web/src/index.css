@@ -2950,6 +2950,17 @@ code {
   text-decoration: none;
 }
 
+/* Words still being dictated; the muted ones may yet change. */
+.composer-dictation-preview {
+  pointer-events: none;
+  user-select: none;
+}
+
+.composer-dictation-preview-tentative {
+  /* Some themes tint --muted-foreground until it reads like settled text. */
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+
 /* Delimiters of source restored by undo or redo, once the caret leaves it. */
 .composer-rich-marker-hidden {
   display: none;

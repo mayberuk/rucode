@@ -353,7 +353,15 @@ export function resolveChatShortcutCommand(
   return shadow !== null && projectScriptIdFromCommand(shadow) === null ? shadow : activeCommand;
 }
 
-export function formatShortcutKeyLabel(key: string): string {
+export function formatShortcutKeyLabel(key: string, platform = navigator.platform): string {
+  const [, side, modifier] = key.match(/^(left|right)-(alt|ctrl|cmd|shift)$/) ?? [];
+  if (side && modifier) {
+    const mac = isMacPlatform(platform);
+    const names: Record<string, string> = mac
+      ? { alt: "\u2325", ctrl: "\u2303", cmd: "\u2318", shift: "\u21e7" }
+      : { alt: "Alt", ctrl: "Ctrl", cmd: "Meta", shift: "Shift" };
+    return `${side === "left" ? "Left" : "Right"} ${names[modifier]}`;
+  }
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();
   if (key === "escape") return "Esc";
@@ -380,7 +388,7 @@ export function formatShortcutKeyParts(
   if (showAlt) parts.push(useMetaForMod ? "\u2325" : "Alt");
   if (showShift) parts.push(useMetaForMod ? "\u21e7" : "Shift");
   if (showMeta) parts.push(useMetaForMod ? "\u2318" : "Meta");
-  parts.push(formatShortcutKeyLabel(shortcut.key));
+  parts.push(formatShortcutKeyLabel(shortcut.key, platform));
   return parts;
 }
 

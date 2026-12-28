@@ -44,6 +44,8 @@ function client(url: string, wire: { audioEncoding?: "pcm16"; partialText?: bool
   };
 }
 
+const noCloud = { startStream: () => Effect.die("The client chose the local model.") };
+
 const withServer = Effect.fn("test.speech.withServer")(function* (
   startStream: SpeechService["Service"]["startStream"],
   run: (url: string) => Promise<void>,
@@ -54,7 +56,11 @@ const withServer = Effect.fn("test.speech.withServer")(function* (
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const socket = yield* request.upgrade;
-      yield* runSpeechSocket(socket, { startStream }).pipe(Effect.scoped);
+      yield* runSpeechSocket(
+        socket,
+        { startStream },
+        { startStream: () => Effect.die("unused") },
+      ).pipe(Effect.scoped);
       return HttpServerResponse.empty();
     }),
   );
@@ -219,10 +225,16 @@ it.effect("releases the stream when a started client goes silent", () =>
       writer: Effect.succeed({ write: () => Effect.void, writeAll: () => Effect.void }),
     });
     const stream: SpeechStream = { feed: () => Effect.never, finish: Effect.never };
-    yield* runSpeechSocket(socket, {
-      startStream: () =>
-        Effect.acquireRelease(Effect.succeed(stream), () => Deferred.succeed(released, undefined)),
-    }).pipe(Effect.scoped, Effect.forkChild);
+    yield* runSpeechSocket(
+      socket,
+      {
+        startStream: () =>
+          Effect.acquireRelease(Effect.succeed(stream), () =>
+            Deferred.succeed(released, undefined),
+          ),
+      },
+      noCloud,
+    ).pipe(Effect.scoped, Effect.forkChild);
 
     yield* TestClock.adjust("1 minute");
     expect(yield* Deferred.isDone(released)).toBe(true);
@@ -249,10 +261,16 @@ it.effect("releases the stream when the engine never answers a frame", () =>
       writer: Effect.succeed({ write: () => Effect.void, writeAll: () => Effect.void }),
     });
     const stream: SpeechStream = { feed: () => Effect.never, finish: Effect.never };
-    yield* runSpeechSocket(socket, {
-      startStream: () =>
-        Effect.acquireRelease(Effect.succeed(stream), () => Deferred.succeed(released, undefined)),
-    }).pipe(Effect.scoped, Effect.forkChild);
+    yield* runSpeechSocket(
+      socket,
+      {
+        startStream: () =>
+          Effect.acquireRelease(Effect.succeed(stream), () =>
+            Deferred.succeed(released, undefined),
+          ),
+      },
+      noCloud,
+    ).pipe(Effect.scoped, Effect.forkChild);
 
     yield* TestClock.adjust("1 minute");
     expect(yield* Deferred.isDone(released)).toBe(false);

@@ -714,7 +714,8 @@ describe("Chief's message box", () => {
     await expect.element(editor()).toHaveTextContent("half a thought");
     expect(editor().element().textContent).toBe("half a thought");
 
-    await userEvent.clear(editor());
+    // `clear` selects through the DOM, which the editor undoes for 20 ms after it takes focus.
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
     await button("Change it").click();
     await expect.element(editor()).toHaveTextContent("Change the message to Priya:");
   });

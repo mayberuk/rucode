@@ -67,6 +67,8 @@ export type VoiceInputState = {
   readonly i18nMessage?: MarkedText;
   readonly errorAction: "retry" | "settings" | null;
   readonly errorCode?: VoiceInputErrorCode;
+  /** A failed recording is kept: starting sends it again, cancelling deletes it. */
+  readonly keepsRecording?: true;
 };
 
 export type VoiceInputFailure = ReturnType<typeof messageFromError> & {
@@ -896,6 +898,7 @@ export class VoiceInputController {
       error: failure.message,
       errorAction,
       ...(failure.code === undefined ? {} : { errorCode: failure.code }),
+      ...(this.retryRecording ? { keepsRecording: true } : {}),
       ...(failure.i18nMessage === undefined ? {} : { i18nMessage: failure.i18nMessage }),
     });
   }

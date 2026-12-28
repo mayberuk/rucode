@@ -17,6 +17,7 @@ import {
   type ServerSettingsError,
   type CloudSpeechKeys,
   type CloudSpeechProvider,
+  type LiveCloudSpeechProvider,
   EnvironmentSpeechTranscriptionResult,
   type SpeechAudioEncoding,
   type SpeechTranscriptionOptions,
@@ -26,6 +27,7 @@ import { splitReadAloudSpans } from "@t3tools/shared/read-aloud";
 import {
   cloudSpeechLanguages,
   effectiveSpeechLanguage,
+  encodeSpeechPcm16,
   encodeSpeechWav,
 } from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
@@ -36,6 +38,7 @@ import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import { isEncodableFormat, MAX_SYNTHESIS_BYTES, streamingMp3Encoder } from "./synthesisAudio.ts";
@@ -43,7 +46,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
-import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
+import { openElevenLabsLive, type ElevenLabsLiveError } from "./elevenLabsLive.ts";
+import {
+  decodeSpeechPcm,
+  SpeechInvalidAudioError,
+  type SpeechStream,
+  type SpeechStreamWire,
+} from "./SpeechService.ts";
 import { alignedWords, mp3Duration, type CharacterAlignment } from "./synthesisTimings.ts";
 
 const isSynthesisError = Schema.is(SpeechSynthesisError);
@@ -219,21 +228,36 @@ const CLOUD_SYNTHESIS_TEXT_LIMIT = 1000;
 const XAI_SPEECH_RATE = 24_000;
 const SYNTHESIS_STALL_TIMEOUT = "30 seconds";
 
+const MAX_LIVE_KEYTERM_CHARACTERS = 1_000;
+
+/** Scribe accepts key terms of up to 50 characters and five words. */
+const elevenLabsKeyterms = (options: SpeechTranscriptionOptions) =>
+  speechRecognitionWords(
+    options.speechHints,
+    options.speechCustomWords.map(({ term }) => term),
+    (term) => term.length <= 50 && term.split(/\s+/).length <= 5,
+  );
+
+/** ElevenLabs drops false starts with the fillers, which could take a spoken correction cue. */
+const removesFillers = (options: SpeechTranscriptionOptions) =>
+  options.speechRemoveFillerWords && !options.speechCorrectionWord;
+
+const cleanTranscript = (text: string, language: string, options: SpeechTranscriptionOptions) => {
+  const corrected = applySpeechAliases(text, options.speechCustomWords);
+  return (
+    options.speechRemoveFillerWords
+      ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
+      : corrected
+  ).trim();
+};
+
 function elevenLabsAudioBody(audio: File, language: string, options: SpeechTranscriptionOptions) {
   const form = new FormData();
   form.set("model_id", endpoints.elevenlabs.model);
   if (language !== "auto") form.set("language_code", language);
-  // Scribe accepts key terms of up to 50 characters and five words.
-  for (const term of speechRecognitionWords(
-    options.speechHints,
-    options.speechCustomWords.map(({ term }) => term),
-    (term) => term.length <= 50 && term.split(/\s+/).length <= 5,
-  )) {
-    form.append("keyterms", term);
-  }
+  for (const term of elevenLabsKeyterms(options)) form.append("keyterms", term);
   form.set("tag_audio_events", "false");
-  // Drops fillers and false starts, which could take a spoken correction cue with them.
-  form.set("no_verbatim", String(options.speechRemoveFillerWords && !options.speechCorrectionWord));
+  form.set("no_verbatim", String(removesFillers(options)));
   form.set("file", audio);
   return HttpClientRequest.bodyFormData(form);
 }
@@ -306,6 +330,16 @@ export class CloudSpeech extends Context.Service<
       model?: string | undefined,
       encoding?: SpeechAudioEncoding | "m4a",
     ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
+    /** Transcribes while recording; the provider connection closes with the scope. */
+    readonly startStream: (
+      provider: LiveCloudSpeechProvider,
+      options: SpeechTranscriptionOptions,
+      wire: SpeechStreamWire,
+    ) => Effect.Effect<
+      SpeechStream<ElevenLabsLiveError | SpeechInvalidAudioError>,
+      CloudSpeechError | ElevenLabsLiveError | ServerSettingsError,
+      Scope.Scope
+    >;
   }
 >()("t3/speech/CloudSpeech") {}
 
@@ -876,12 +910,7 @@ export const layer = Layer.effect(
         const { text } = yield* HttpClientResponse.schemaBodyJson(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));
-        const corrected = applySpeechAliases(text, options.speechCustomWords);
-        return (
-          options.speechRemoveFillerWords
-            ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
-            : corrected
-        ).trim();
+        return cleanTranscript(text, language, options);
       },
       (effect, provider) =>
         effect.pipe(
@@ -908,6 +937,70 @@ export const layer = Layer.effect(
           ),
         ),
     );
-    return CloudSpeech.of({ configured, models, setKey, transcribe, synthesisModels, stream });
+    const startStream = Effect.fn("CloudSpeech.startStream")(function* (
+      provider: LiveCloudSpeechProvider,
+      options: SpeechTranscriptionOptions,
+      wire: SpeechStreamWire,
+    ) {
+      const source = (yield* credentials)[provider];
+      const key = yield* resolveKey(
+        source,
+        (reason, cause) => new CloudSpeechError({ provider, reason, cause }),
+      );
+      const current = (yield* credentials)[provider];
+      if (!source || !current || !sameCredential(source, current))
+        return yield* new CloudSpeechError({
+          provider,
+          reason: current ? "key-changed" : "missing-key",
+        });
+      const language = effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
+      let keytermCharacters = 0;
+      const live = yield* openElevenLabsLive({
+        key,
+        language,
+        removeFillers: removesFillers(options),
+        keyterms: elevenLabsKeyterms(options).filter(
+          (term) => (keytermCharacters += term.length) <= MAX_LIVE_KEYTERM_CHARACTERS,
+        ),
+      });
+      let sentRevision = 0;
+      const stream: SpeechStream<ElevenLabsLiveError | SpeechInvalidAudioError> = {
+        feed: Effect.fnUntraced(
+          /* Called several times a second while recording. */
+          function* (bytes: Uint8Array) {
+            const pcm = yield* Effect.try({
+              try: () =>
+                wire.audioEncoding === "pcm16" ? bytes : encodeSpeechPcm16(decodeSpeechPcm(bytes)),
+              catch: () =>
+                new SpeechInvalidAudioError({
+                  byteLength: bytes.byteLength,
+                  message: "Invalid PCM audio.",
+                }),
+            });
+            const { revision, text } = yield* live.feed(pcm);
+            if (!wire.partialText || revision === sentRevision) return { revision, text: null };
+            sentRevision = revision;
+            return {
+              revision,
+              text: {
+                committed: applySpeechAliases(text.committed, options.speechCustomWords),
+                tentative: applySpeechAliases(text.tentative, options.speechCustomWords),
+              },
+            };
+          },
+        ),
+        finish: live.finish.pipe(Effect.map((text) => cleanTranscript(text, language, options))),
+      };
+      return stream;
+    });
+    return CloudSpeech.of({
+      configured,
+      models,
+      setKey,
+      transcribe,
+      startStream,
+      synthesisModels,
+      stream,
+    });
   }),
 );

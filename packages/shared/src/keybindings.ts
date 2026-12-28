@@ -17,6 +17,7 @@ export {
   duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
+  loneModifierPress,
   matchesKeybindingShortcut,
   matchesKeybindingShortcutModifiers,
   normalizeEventKey,
@@ -201,7 +202,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
 function normalizeKeyToken(token: string): string {
   if (token === "space") return " ";
   if (token === "esc") return "escape";
-  return token;
+  return token
+    .replace(/^(left|right)-option$/, "$1-alt")
+    .replace(/^(left|right)-control$/, "$1-ctrl")
+    .replace(/^(left|right)-meta$/, "$1-cmd");
 }
 
 export function parseKeybindingShortcut(value: string): KeybindingShortcut | null {

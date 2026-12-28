@@ -1,5 +1,6 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { loneModifierPress } from "@t3tools/shared/keybindings";
 import { useEffect, useRef, type RefObject } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -13,9 +14,12 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings"
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
+import { watchKeydowns } from "../shortcuts/keydownWatchers";
 import { backgroundVoiceInput } from "./voiceInputSession";
 
 const HOLD_THRESHOLD_MS = 300;
+/** Another key or a click this soon after a lone modifier means a chord, such as Cmd+click. */
+const LONE_MODIFIER_CHORD_MS = 1_000;
 
 function shouldFinishDictationOnRelease(mode: "auto" | "hold" | "toggle", elapsedMs: number) {
   return mode === "hold" || (mode === "auto" && elapsedMs >= HOLD_THRESHOLD_MS);
@@ -42,6 +46,8 @@ type ShortcutInput = {
   disabled: boolean;
   terminalOpen: boolean;
   modelPickerOpen: boolean;
+  /** Typing goes on while this editor dictates; other editors lock, which would eat a chord's key. */
+  editsWhileDictating?: boolean;
   menuOpen?: boolean;
   /** Resolve the chord as if the preview had focus; the keys arrive relayed from its guest. */
   previewFocus?: boolean;
@@ -135,8 +141,17 @@ type HoldPress = {
   modifiers: string[];
   startedAt: number;
   mode: "auto" | "hold" | "toggle";
-  starting: Promise<void>;
-  recording: ReturnType<SpeechActions["bindRecording"]>;
+  /** A modifier pressed by itself can still turn into a chord, so it acts on release or once held. */
+  lone: "start" | "finish" | null;
+  /** Null until a lone modifier starts recording. */
+  started: {
+    ready: Promise<void>;
+    recording: ReturnType<SpeechActions["bindRecording"]>;
+  } | null;
+  start(): HoldPress["started"];
+  /** How long a lone modifier is held before it starts; null when only its release starts. */
+  startAfterMs: number | null;
+  timer?: number;
 };
 
 // The held chord outlives the editor that started it: switching threads can unmount that editor.
@@ -150,17 +165,58 @@ function releaseHold(event: KeyboardEvent | null) {
   if (event && (event.code || event.key) !== press.code && !press.modifiers.includes(event.key))
     return;
   endHold();
-  if (shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)) {
-    void press.starting.then(() => {
-      if (holdGeneration === press.generation) return press.recording.stop();
+  const { started } = press;
+  if (!started) {
+    // A tap in hold mode records nothing, but it still retries a failed transcription.
+    if (event && (press.mode !== "hold" || press.startAfterMs === null)) press.start();
+    return;
+  }
+  if (press.lone === "finish") {
+    if (event) void started.recording.stop();
+    return;
+  }
+  if (
+    press.lone ||
+    shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)
+  ) {
+    void started.ready.then(() => {
+      if (holdGeneration === press.generation) return started.recording.stop();
     });
   }
 }
-const releaseHoldOnBlur = () => releaseHold(null);
+
+// The system takes the second key of a chord such as Cmd+Tab, so only the lost focus shows it.
+function releaseHoldOnBlur() {
+  interruptLoneModifier();
+  releaseHold(null);
+}
+
+function interruptLoneModifier(event?: KeyboardEvent | MouseEvent) {
+  const press = held;
+  if (!press?.lone) return;
+  if (event && "code" in event && (event.code || event.key) === press.code) return;
+  // The hook cancels on Escape and keeps the key from closing anything else.
+  if (event && "code" in event && event.key === "Escape" && press.started) return;
+  if (press.lone === "finish" || !press.started) endHold();
+  else if (performance.now() - press.startedAt < LONE_MODIFIER_CHORD_MS) cancelHold();
+}
+
+// Ctrl+wheel zooms and Shift+wheel scrolls sideways. Neither ends a hold to talk.
+function interruptOnWheel(event: WheelEvent) {
+  const talking = held?.lone === "start" && held.started;
+  if ((event.ctrlKey || event.shiftKey) && !talking) interruptLoneModifier(event);
+}
+
+// The app's own shortcuts stop the keys they take, so the dispatcher reports them first.
+watchKeydowns(interruptLoneModifier);
 
 function endHold() {
+  held?.view.clearTimeout(held.timer);
+  held?.view.removeEventListener("wheel", interruptOnWheel, true);
   held?.view.removeEventListener("keyup", releaseHold, true);
   held?.view.removeEventListener("blur", releaseHoldOnBlur);
+  held?.view.removeEventListener("keydown", interruptLoneModifier, true);
+  held?.view.removeEventListener("pointerdown", interruptLoneModifier, true);
   held = null;
 }
 
@@ -170,7 +226,7 @@ function cancelHold() {
   const press = held;
   endHold();
   holdGeneration += 1;
-  press?.recording.cancel();
+  press?.started?.recording.cancel();
 }
 
 function beginHold(press: HoldPress) {
@@ -178,6 +234,14 @@ function beginHold(press: HoldPress) {
   held = press;
   press.view.addEventListener("keyup", releaseHold, true);
   press.view.addEventListener("blur", releaseHoldOnBlur);
+  if (!press.lone) return;
+  press.view.addEventListener("keydown", interruptLoneModifier, true);
+  press.view.addEventListener("pointerdown", interruptLoneModifier, true);
+  press.view.addEventListener("wheel", interruptOnWheel, { capture: true, passive: true });
+  if (press.started || press.startAfterMs === null) return;
+  press.timer = press.view.setTimeout(() => {
+    press.started = press.start();
+  }, press.startAfterMs);
 }
 
 export function useDictationShortcut(input: ShortcutInput) {
@@ -233,9 +297,12 @@ export function useDictationShortcut(input: ShortcutInput) {
         cancelHold();
         return;
       }
-      const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
+      const { keybindings, terminalOpen, modelPickerOpen, disabled, editsWhileDictating } =
+        current.current;
       const previewFocus = current.current.previewFocus ?? false;
-      const command = resolveShortcutCommand(event, keybindings, {
+      const lone = loneModifierPress(event, view.navigator.platform);
+      const pressed = lone ? { ...lone, target: event.target } : event;
+      const command = resolveShortcutCommand(pressed, keybindings, {
         matchCommand: (candidate) => candidate === "composer.dictation",
         readContext: () => ({
           terminalFocus: getTerminalFocusOwner(view.document) !== null,
@@ -249,13 +316,17 @@ export function useDictationShortcut(input: ShortcutInput) {
       if (command !== "composer.dictation") return;
       const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
       if (canStart && (!speech.available || disabled)) return;
-      event.preventDefault();
-      event.stopPropagation();
+      // A modifier may still become a chord, so everything else that tracks it has to see it too.
+      if (!lone) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       if (event.repeat || (!canStart && speech.state.phase !== "recording")) return;
       // macOS may omit the previous non-modifier keyup while Command is held.
       endHold();
       holdGeneration += 1;
-      if (speech.state.phase === "recording") {
+      const finishing = speech.state.phase === "recording";
+      if (finishing && !lone) {
         void speech.stop();
         return;
       }
@@ -263,11 +334,31 @@ export function useDictationShortcut(input: ShortcutInput) {
         view,
         generation: holdGeneration,
         code: event.code || event.key,
-        modifiers: ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
+        modifiers: lone
+          ? []
+          : ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
         startedAt: performance.now(),
         mode,
-        starting: speech.start(),
-        recording: speech.bindRecording(),
+        lone: lone ? (finishing ? "finish" : "start") : null,
+        started: finishing
+          ? { ready: Promise.resolve(), recording: speech.bindRecording() }
+          : lone
+            ? null
+            : { ready: speech.start(), recording: speech.bindRecording() },
+        start: () => {
+          const { speech: latest, disabled: blocked } = current.current;
+          const { phase } = latest.state;
+          if (!targets.has(id.current) || !latest.available || blocked) return null;
+          if (phase !== "idle" && phase !== "error") return null;
+          return { ready: latest.start(), recording: latest.bindRecording() };
+        },
+        // A chord during a retry would delete the kept recording, so only a clean release retries.
+        startAfterMs:
+          mode === "toggle" || speech.state.keepsRecording
+            ? null
+            : editsWhileDictating
+              ? HOLD_THRESHOLD_MS
+              : LONE_MODIFIER_CHORD_MS,
       });
     };
     const relay = (event: KeyboardEvent) => {

@@ -42,6 +42,7 @@ function setup(
     composerEditorRef: {
       current: {
         focus: vi.fn(),
+        showDictationPreview: vi.fn(),
         focusAt: vi.fn(),
         focusAtEnd: vi.fn(),
         pasteAtCodeBlockEnd: () => false,

@@ -110,6 +110,38 @@ export function normalizeEventKey(key: string): string {
   return normalized;
 }
 
+const LONE_MODIFIER_KEYS: ReadonlyMap<string, string> = new Map([
+  ["AltLeft", "left-alt"],
+  ["AltRight", "right-alt"],
+  ["ControlLeft", "left-ctrl"],
+  ["ControlRight", "right-ctrl"],
+  ["MetaLeft", "left-cmd"],
+  ["MetaRight", "right-cmd"],
+  ["ShiftLeft", "left-shift"],
+  ["ShiftRight", "right-shift"],
+]);
+
+/**
+ * A modifier pressed by itself, as an event that matches its shortcut. Only callers
+ * that can undo a press which becomes a chord should match it. Off macOS a lone Alt opens the
+ * window's menu, and the Windows key opens the system's.
+ */
+export function loneModifierPress(
+  event: Pick<ShortcutEventLike, "key" | "code"> & ShortcutModifierStateLike,
+  platform: string,
+): ShortcutEventLike | null {
+  const { key: modifier } = event;
+  if (!["Alt", "Control", "Meta", "Shift"].includes(modifier)) return null;
+  if (!isMacPlatform(platform) && (modifier === "Alt" || modifier === "Meta")) return null;
+  const others =
+    Number(event.metaKey && modifier !== "Meta") +
+    Number(event.ctrlKey && modifier !== "Control") +
+    Number(event.altKey && modifier !== "Alt") +
+    Number(event.shiftKey && modifier !== "Shift");
+  const key = others === 0 ? LONE_MODIFIER_KEYS.get(event.code ?? "") : undefined;
+  return key ? { key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false } : null;
+}
+
 export type ShortcutKeyboardLayoutMap = Pick<ReadonlyMap<string, string>, "get">;
 
 export function shortcutKeyFromEvent(

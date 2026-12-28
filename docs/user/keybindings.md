@@ -98,6 +98,29 @@ The last matching rule in `keybindings.json` wins, even across different command
 - To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
+## One key for dictation
+
+Start / finish dictation can use one key that doesn’t type text. In **Settings → Keybindings**, edit **Composer: Start or Finish Dictation**, press and release the key, then save.
+
+| Key alone                                     | Mac | Windows and Linux                | In `keybindings.json`                |
+| --------------------------------------------- | --- | -------------------------------- | ------------------------------------ |
+| F1 to F24                                     | Yes | Yes                              | `f1` to `f24`                        |
+| Left or right Ctrl, Shift                     | Yes | Yes                              | `left-ctrl`, `right-shift`           |
+| Left or right Option (Alt), Cmd (Windows key) | Yes | No, they open the system’s menus | `left-alt`, `right-alt`, `right-cmd` |
+
+- Letters, numbers, symbols, Space, Enter, Tab, Backspace, Delete, and arrow keys need a modifier. Settings says so when you press one alone.
+- On a Mac, F1 to F12 may need Fn, unless **Use F1, F2, etc. keys as standard function keys** is on in the system’s keyboard settings. Fn and Caps Lock can’t be used alone.
+- Your browser may keep some function keys for itself. The desktop app receives more of them.
+
+Tap to start and tap again to finish, or hold to talk, as set in **Settings → Voice → Advanced → Dictation shortcut**. RuCode must be the active window.
+
+A modifier waits until it can’t be part of a combination:
+
+- It starts recording when you release it, or once you hold it for 0.3 seconds (one second in comment editors). Wait a moment before you speak.
+- Quick combinations such as right Option+E, Cmd+Tab, and Cmd+click work as usual. If you hold the modifier past 0.3 seconds first, recording starts, and another key or a click within the first second discards it.
+- After a failed transcription, RuCode keeps the recording. Press and release the modifier to send it again; holding it doesn’t record.
+- A right-side modifier or a function key is easier to press by itself than left Cmd or Shift.
+
 ## Reserved and platform shortcuts
 
 - On macOS, `⌥N` (Option+N) uses the same keys as the dead key for typing ñ and ˜ on US layouts. To free it for typing, find **Notes: Capture** in **Settings → Keybindings** and choose **Unassign** for that shortcut.

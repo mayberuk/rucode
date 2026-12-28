@@ -2,18 +2,23 @@ import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
 import { mSource, msg, useGT, useMessages } from "gt-react";
 import { MicIcon, XIcon } from "lucide-react";
-import { useEffect, useEffectEvent, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, type PointerEvent, type RefObject } from "react";
 
+import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
 import { VoiceLevelLine } from "./VoiceLevelLine";
 import { VOICE_LEVEL_PILL_METER, VOICE_LEVEL_PILL_SURFACE, VoiceInputPill } from "./VoiceInputPill";
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
-import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
+import {
+  selectVoicePreview,
+  useVoiceTranscriptionDestination,
+} from "~/speech/useEnvironmentSpeechInput";
 import {
   IDLE_VOICE_STATE,
   SILENT_LEVEL_HISTORY,
   useRetainedVoiceInputSession,
+  useVoiceInputSessionActivity,
   useVoiceInputSessionSnapshot,
 } from "~/speech/voiceInputSession";
 import { Button } from "../ui/button";
@@ -288,6 +293,19 @@ export function ComposerDictationLevel(props: {
       )}
     />
   );
+}
+
+/** Passes live words to the editor here, so the composer does not re-render for each one. */
+export function ComposerDictationPreview(props: {
+  ownerKey: string;
+  editorRef: RefObject<Pick<ComposerPromptEditorHandle, "showDictationPreview"> | null>;
+}) {
+  const { session } = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
+  const preview = useVoiceInputSessionActivity(session, props.ownerKey, selectVoicePreview);
+  const { editorRef } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor draws outside React
+  useEffect(() => editorRef.current?.showDictationPreview(preview), [editorRef, preview]);
+  return null;
 }
 
 export function ComposerDictationLevelPill(props: { ownerKey: string; live: boolean }) {

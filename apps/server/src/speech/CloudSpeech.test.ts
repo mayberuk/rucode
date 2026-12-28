@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeWS from "@effect/platform-node/NodeWS";
 import { it } from "@effect/vitest";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SecretProviderId } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -14,6 +15,7 @@ import { expect, vi } from "vite-plus/test";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import { ElevenLabsLiveUrl } from "./elevenLabsLive.ts";
 
 // ElevenLabs takes its key in its own header; the others take a bearer token.
 const sentKey = (init: RequestInit | undefined) => {
@@ -440,4 +442,115 @@ it.effect(
       expect(catalogRequests).toBe(1);
     }).pipe(Effect.provide(cloudLayer), Effect.provideService(FetchHttpClient.Fetch, upstream));
   },
+);
+
+type LiveAudio = {
+  readonly message_type: string;
+  readonly audio_base_64: string;
+  readonly commit: boolean;
+  readonly sample_rate: number;
+};
+
+/** Stands in for ElevenLabs' realtime endpoint, answering each audio message from `reply`. */
+const fakeElevenLabsLive = Effect.fn("test.fakeElevenLabsLive")(function* (
+  reply: (audio: LiveAudio, index: number) => ReadonlyArray<object>,
+) {
+  const requests: Array<{ url: URL; key: unknown }> = [];
+  const audio: LiveAudio[] = [];
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() => new NodeWS.WebSocketServer({ host: "127.0.0.1", port: 0 })),
+    (server) =>
+      Effect.promise(() => {
+        for (const client of server.clients) client.terminate();
+        return new Promise<void>((resolve) => server.close(() => resolve()));
+      }),
+  );
+  server.on("connection", (socket, request) => {
+    requests.push({
+      url: new URL(request.url ?? "", "ws://127.0.0.1"),
+      key: request.headers["xi-api-key"],
+    });
+    socket.send(JSON.stringify({ message_type: "session_started", session_id: "s", config: {} }));
+    socket.on("message", (data) => {
+      const message = JSON.parse(String(data)) as LiveAudio;
+      audio.push(message);
+      for (const event of reply(message, audio.length - 1)) socket.send(JSON.stringify(event));
+    });
+  });
+  yield* Effect.promise(
+    () =>
+      new Promise<void>((resolve) => {
+        if (server.address()) resolve();
+        else server.once("listening", () => resolve());
+      }),
+  );
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("No test server port.");
+  return { url: `ws://127.0.0.1:${address.port}/live`, requests, audio };
+});
+
+const liveLayer = CloudSpeech.layer.pipe(
+  Layer.provide(SecretResolverLayer.layer),
+  Layer.provide(NodeCrypto.layerSecureRandom),
+  Layer.provide(NodeServices.layer),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+);
+const pcm16 = { audioEncoding: "pcm16", partialText: true } as const;
+
+it.live("streams ElevenLabs dictation, committing in a pause before the provider would", () =>
+  Effect.gen(function* () {
+    const upstream = yield* fakeElevenLabsLive(({ commit }, index) =>
+      commit
+        ? [{ message_type: "committed_transcript", text: index === 22 ? "Um, hello" : "roo code." }]
+        : [],
+    );
+    const service = yield* CloudSpeech.CloudSpeech;
+    yield* service.setKey("elevenlabs", Redacted.make("chosen"));
+    const stream = yield* service
+      .startStream(
+        "elevenlabs",
+        {
+          ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          speechLanguage: "en",
+          speechCustomWords: [{ term: "RuCode", aliases: ["roo code"] }],
+        },
+        pcm16,
+      )
+      .pipe(Effect.provideService(ElevenLabsLiveUrl, upstream.url));
+    const speech = new Uint8Array(new Int16Array(16_000).fill(9_000).buffer);
+    for (let second = 0; second < 22; second++) yield* stream.feed(speech);
+    yield* stream.feed(new Uint8Array(32_000));
+    yield* stream.feed(speech);
+    expect(yield* stream.finish).toBe("hello RuCode.");
+
+    expect(upstream.requests).toHaveLength(1);
+    const { url, key } = upstream.requests[0]!;
+    expect(key).toBe("chosen");
+    expect(url.searchParams.get("model_id")).toBe("scribe_v3_live");
+    expect(url.searchParams.get("audio_format")).toBe("pcm_16000");
+    expect(url.searchParams.get("commit_strategy")).toBe("manual");
+    expect(url.searchParams.get("language_code")).toBe("en");
+    expect(url.searchParams.getAll("keyterms")).toEqual(["RuCode"]);
+    expect(upstream.audio.flatMap(({ commit }, index) => (commit ? [index] : []))).toEqual([
+      22, 24,
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(liveLayer)),
+);
+
+it.live(
+  "fails live ElevenLabs dictation with the provider's error, never an empty transcript",
+  () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeElevenLabsLive(() => [
+        { message_type: "quota_exceeded", error: "Quota exceeded" },
+      ]);
+      const service = yield* CloudSpeech.CloudSpeech;
+      yield* service.setKey("elevenlabs", Redacted.make("chosen"));
+      const stream = yield* service
+        .startStream("elevenlabs", DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, pcm16)
+        .pipe(Effect.provideService(ElevenLabsLiveUrl, upstream.url));
+      yield* stream.feed(new Uint8Array(3_200));
+      expect(yield* Effect.flip(stream.finish)).toMatchObject({ type: "quota_exceeded" });
+    }).pipe(Effect.scoped, Effect.provide(liveLayer)),
 );

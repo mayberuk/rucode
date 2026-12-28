@@ -127,6 +127,8 @@ type HookInput = {
   readonly inlineSetup?: boolean | undefined;
   /** False for editors that do not show live text, sparing them its updates and the stream's partial text. */
   readonly readsActivity?: boolean | undefined;
+  /** The editor draws live text itself, without this hook re-rendering for each word. */
+  readonly showsLiveText?: boolean | undefined;
   readonly allowDraftEdits?: boolean;
   /** True for editors that draw the microphone level from this hook; each level re-renders them. */
   readonly readsLevel?: boolean | undefined;
@@ -218,7 +220,7 @@ export function useVoiceTranscriptionDestination() {
   };
 }
 
-const selectPreview = (activity: VoiceInputSessionActivity) => activity.preview;
+export const selectVoicePreview = (activity: VoiceInputSessionActivity) => activity.preview;
 const selectLevel = (activity: VoiceInputSessionActivity) => activity.level;
 
 export function useEnvironmentSpeechInput(input: HookInput) {
@@ -272,7 +274,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const preview = useVoiceInputSessionActivity(
     input.readsActivity === false ? null : session,
     input.ownerKey,
-    selectPreview,
+    selectVoicePreview,
   );
   const level = useVoiceInputSessionActivity(
     input.readsLevel ? session : null,
@@ -416,7 +418,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         clientSettings: getClientSettings(),
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,
-        partialText: current.input.readsActivity !== false,
+        partialText: current.input.showsLiveText ?? current.input.readsActivity !== false,
       };
     };
     // Once this editor shows another draft, its environment and cleanup must not see this one.

@@ -166,7 +166,7 @@ describe("environment voice input", () => {
     });
     await harness.controller.start();
     await harness.controller.stop();
-    expect(harness.controller.currentState.phase).toBe("error");
+    expect(harness.controller.currentState).toMatchObject({ phase: "error", keepsRecording: true });
     expect(harness.deleted).toEqual([]);
 
     harness.setDraft(draft({ text: "updated ", selection: { start: 8, end: 8 } }));
@@ -177,6 +177,7 @@ describe("environment voice input", () => {
     ]);
     expect(harness.recorder.record).toHaveBeenCalledOnce();
     expect(harness.commits[0]?.text).toBe("updated recovered text");
+    expect(harness.controller.currentState.keepsRecording).toBeUndefined();
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
@@ -413,6 +414,7 @@ describe("VoiceInputController", () => {
     expect(generic.controller.currentState.error).toContain("Could not start voice recording");
     expect(generic.controller.currentState.errorCode).toBe("start-failed");
     expect(generic.controller.currentState.errorAction).toBe("retry");
+    expect(generic.controller.currentState.keepsRecording).toBeUndefined();
   });
 
   it("records without a duration limit and commits one final transcript", async () => {

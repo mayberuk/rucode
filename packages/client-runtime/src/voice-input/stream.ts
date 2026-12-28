@@ -2,6 +2,7 @@
 import { msg } from "gt-i18n";
 import { translatableError } from "../errors/translatable.ts";
 import {
+  type LiveCloudSpeechProvider,
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   type SpeechAudioEncoding,
   SpeechStreamEvent,
@@ -21,6 +22,8 @@ export function openSpeechStream(input: {
   readonly audioEncoding?: SpeechAudioEncoding;
   /** False asks the environment to acknowledge audio without transcript text. */
   readonly partialText?: boolean;
+  /** Only when the environment advertises `voiceLiveCloud`. */
+  readonly cloudProvider?: LiveCloudSpeechProvider;
   readonly signal: AbortSignal;
   readonly canSend: () => boolean;
   readonly onText: (text: SpeechStreamText) => void;
@@ -121,6 +124,7 @@ export function openSpeechStream(input: {
           options: input.options,
           ...(input.audioEncoding === "pcm16" ? { audioEncoding: "pcm16" } : {}),
           ...(input.partialText === false ? { partialText: false } : {}),
+          ...(input.cloudProvider ? { cloudProvider: input.cloudProvider } : {}),
         }),
       );
   });

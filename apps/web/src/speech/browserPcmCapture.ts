@@ -23,6 +23,8 @@ const MUTE_GRACE_MS = 1_000;
 
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
+  /** Hears the audio as it is recorded; unlike `streaming`, the recording is still kept. */
+  readonly monitor?: (pcm: Float32Array) => void;
 };
 
 export function createBrowserPcmCapture(
@@ -46,6 +48,7 @@ export function createBrowserPcmCapture(
   let signal: AbortSignal | undefined;
   let stopAcceptingAudio: (() => void) | undefined;
   let feed: ((pcm: Float32Array) => void) | undefined;
+  let monitor: ((pcm: Float32Array) => void) | undefined;
   let recordingStarted: (() => void) | undefined;
   let muteTimeout: ReturnType<typeof setTimeout> | undefined;
   let stopped:
@@ -68,6 +71,7 @@ export function createBrowserPcmCapture(
     stopAcceptingAudio?.();
     stopAcceptingAudio = undefined;
     feed = undefined;
+    monitor = undefined;
     recordingStarted?.();
     recordingStarted = undefined;
     input.onLevel(0);
@@ -151,7 +155,10 @@ export function createBrowserPcmCapture(
             return;
           }
           if (feed) feed(data);
-          else chunks.push(data);
+          else {
+            chunks.push(data);
+            monitor?.(data);
+          }
         };
         node.onprocessorerror = () => {
           const error = translatableError(msg("Microphone processing failed."));
@@ -239,6 +246,9 @@ export function createBrowserPcmCapture(
               feed = prepared.streaming.feed;
               for (const chunk of chunks) feed(chunk);
               chunks = [];
+            } else if (canStream() && prepared.monitor) {
+              monitor = prepared.monitor;
+              for (const chunk of chunks) monitor(chunk);
             }
             return prepared;
           })

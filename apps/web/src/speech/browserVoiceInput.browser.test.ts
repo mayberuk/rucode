@@ -4,6 +4,7 @@ import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   EnvironmentId,
   type EnvironmentSpeechStatus,
+  type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
@@ -309,5 +310,95 @@ it.each([
     expect(sockets).toEqual(
       live ? ["wss://transcription.example.test/ws/voice?wsTicket=stream-ticket"] : [],
     );
+  },
+);
+
+it.each([
+  { live: "finishes", expected: "live words", uploads: 0 },
+  { live: "drops", expected: "uploaded words", uploads: 1 },
+])(
+  "keeps an ElevenLabs recording when its live connection $live",
+  async ({ live, expected, uploads }) => {
+    using microphone = capture();
+    let socket: (EventTarget & { sent: Array<string | Uint8Array> }) | undefined;
+    using _socket = stubGlobal(
+      "WebSocket",
+      class extends EventTarget {
+        sent: Array<string | Uint8Array> = [];
+        constructor() {
+          super();
+          socket = this;
+          queueMicrotask(() => this.dispatchEvent(new Event("open")));
+        }
+        reply(message: object) {
+          this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) }));
+        }
+        send(data: string | Uint8Array) {
+          this.sent.push(data);
+          if (typeof data !== "string") {
+            if (live === "drops") this.dispatchEvent(new Event("close"));
+            else
+              this.reply({
+                type: "update",
+                revision: 1,
+                text: { committed: "", tentative: "live" },
+              });
+          } else if (data.includes('"start"')) this.reply({ type: "ready" });
+          else this.reply({ type: "finished", text: "live words" });
+        }
+        close() {}
+      },
+    );
+    const uploaded: number[][] = [];
+    const fetch = globalThis.fetch;
+    using _network = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url.includes("/api/auth/websocket-ticket/"))
+        return Response.json({ ticket: "stream-ticket", expiresAt: "2030-01-01T00:00:00.000Z" });
+      if (request.url.includes("/api/voice/cloud/keys"))
+        return Response.json({ openai: false, xai: false, openrouter: false, elevenlabs: true });
+      if (request.url.includes("/api/voice/cloud/elevenlabs")) {
+        const { pcm } = decodeSpeechPcmRequest(new Uint8Array(await request.arrayBuffer()));
+        uploaded.push([...new Float32Array(pcm.slice().buffer)]);
+        return Response.json({ text: "uploaded words" });
+      }
+      return fetch(input, init);
+    });
+    const onText = vi.fn();
+    const onError = vi.fn();
+    const abort = new AbortController();
+    const platform = createBrowserVoiceInputPlatform({
+      prepared: {
+        ...prepared,
+        descriptor: { capabilities: { voiceLiveCloud: true } } as ExecutionEnvironmentDescriptor,
+      },
+      cloudProvider: "elevenlabs",
+      hasAudioConsent: () => true,
+      getStreamingEnabled: () => true,
+      getTranscriptionOptions: () => DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      getMicrophoneId: () => "",
+      onLevel() {},
+      onText,
+      onError,
+    });
+    using _abort = {
+      [Symbol.dispose]: () => {
+        abort.abort();
+        platform.cancelRecording();
+      },
+    };
+    const transcription = await platform.transcriber.prepare({ signal: abort.signal });
+    await platform.recorder.prepareToRecordAsync(abort.signal);
+    platform.recorder.record();
+    microphone.feed(new Float32Array([0.25]));
+    await vi.waitFor(() => expect(onText).toHaveBeenCalled());
+    microphone.feed(new Float32Array([0.5]));
+    await platform.recorder.stop();
+    await expect(
+      transcription.transcribe(platform.recorder.uri!, { signal: abort.signal }),
+    ).resolves.toBe(expected);
+    expect(JSON.parse(String(socket!.sent[0]))).toMatchObject({ cloudProvider: "elevenlabs" });
+    expect(uploaded).toEqual(Array.from({ length: uploads }, () => [0.25, 0.5]));
+    expect(onError).not.toHaveBeenCalled();
   },
 );

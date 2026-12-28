@@ -315,7 +315,12 @@ export class VoiceInputSession {
         if (this.target?.attachRecording) {
           for (const listener of registryListeners) listener();
         }
-        if (state.phase !== "recording" && state.phase !== "transcribing")
+        // Live text stays up until the finished transcript replaces it, cleanup included.
+        if (
+          state.phase !== "recording" &&
+          state.phase !== "transcribing" &&
+          state.phase !== "post-processing"
+        )
           this.publishActivity(SILENT_ACTIVITY);
         if (state.phase === "error") {
           this.pendingSubmission = null;
