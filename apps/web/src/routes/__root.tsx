@@ -43,6 +43,7 @@ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepA
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
+import { ChiefNotifications } from "../components/chief/ChiefNotifications";
 import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { BootServiceOfferCoordinator } from "../components/settings/bootService/BootServiceOfferCoordinator";
@@ -232,6 +233,7 @@ function RootRouteBranch() {
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
+      <ChiefNotifications />
       <BootServiceOfferCoordinator />
       <ConnectDeviceApprovalCoordinator />
       {isElectron ? <DesktopHostRequestNotice /> : null}

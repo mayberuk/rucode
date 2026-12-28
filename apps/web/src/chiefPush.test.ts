@@ -78,6 +78,23 @@ afterEach(() => {
 });
 
 describe("subscribeToPush", () => {
+  it.each([
+    { maxTouchPoints: 5, expected: "not-installed" },
+    { maxTouchPoints: 0, expected: "unsupported" },
+  ])(
+    "distinguishes a desktop-mode iPad from a Mac ($maxTouchPoints touch points)",
+    async ({ maxTouchPoints, expected }) => {
+      const { input, requestPermission } = setup({ hasPush: false });
+      vi.stubGlobal("navigator", {
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15",
+        platform: "MacIntel",
+        maxTouchPoints,
+      });
+      expect(await subscribeToPush(input)).toBe(expected);
+      expect(requestPermission).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([true, false])(
     "refuses an iPhone tab without prompting (push exposed: %s)",
     async (hasPush) => {

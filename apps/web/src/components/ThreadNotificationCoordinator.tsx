@@ -40,6 +40,8 @@ import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import { resolveCoordinatorThreadId } from "../threadRoutes";
 import {
+  chiefReplacesThread,
+  chiefRoutingAtom,
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
@@ -54,6 +56,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import {
   createThreadNotificationGate,
+  wentToChief,
   isSnoozedForNotification,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
@@ -252,6 +255,26 @@ export function startThreadNotifications(
     void router.navigate({ to: "/coordinator/$environmentId", params: { environmentId } });
   };
 
+  const handledByChief = (
+    environmentId: EnvironmentId,
+    state: NotificationState,
+    kind: ThreadNotificationKind,
+  ) => {
+    const routing = registry.get(chiefRoutingAtom);
+    return (
+      chiefReplacesThread(routing, environmentId, state.thread.id) ||
+      (kind === "input" &&
+        wentToChief(state.requestId, environmentId, state.thread.id, routing.questions))
+    );
+  };
+  const unsubscribeChief = registry.subscribe(chiefRoutingAtom, () => {
+    closeMatchingNotifications((key) => {
+      const { environmentId, threadId } = parseThreadKey(key);
+      const state = watched.get(environmentId)?.previous.get(threadId);
+      return state !== undefined && handledByChief(environmentId, state, "input");
+    });
+  });
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
@@ -261,6 +284,7 @@ export function startThreadNotifications(
     const { thread } = state;
     const status = kind === "card" ? "input" : state.status;
     if (
+      handledByChief(environmentId, state, kind) ||
       !inProjectScope(environmentId, thread) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -629,6 +653,7 @@ export function startThreadNotifications(
   onSettings();
 
   return () => {
+    unsubscribeChief();
     unsubscribeSettings();
     unsubscribeProjectScope();
     for (const unsubscribe of unsubscribeProjects) unsubscribe();

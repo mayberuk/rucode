@@ -40,6 +40,19 @@ export function isSnoozedForNotification(
   return effectiveSnoozed(thread, { now: new Date(completedAt).toISOString() });
 }
 
+export function wentToChief(
+  requestId: string | null,
+  environmentId: string,
+  threadId: string,
+  questions: readonly { environmentId: string; threadId: string; key: string }[],
+) {
+  if (!isRecordedQuestion(requestId)) return false;
+  const key = requestId.split(":", 2)[1];
+  return questions.some(
+    (q) => q.environmentId === environmentId && q.threadId === threadId && q.key === key,
+  );
+}
+
 export function createThreadNotificationGate<Key>(
   notify: (key: Key, kind: ThreadNotificationKind) => void,
 ) {

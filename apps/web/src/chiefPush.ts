@@ -1,3 +1,4 @@
+import { browserClientOs } from "./connection/clientMetadata";
 import { base64Bytes } from "./lib/base64";
 
 interface ChiefPushSubscription {
@@ -26,14 +27,11 @@ function waitForActivation(worker: ServiceWorker): Promise<boolean> {
   });
 }
 
-export async function subscribeToPush(input: {
-  fetchKey: () => Promise<string>;
-  save: (subscription: ChiefPushSubscription) => Promise<void>;
-}): Promise<"subscribed" | "denied" | "not-installed" | "unsupported"> {
+export function pushAvailability() {
   if (typeof navigator === "undefined") return "unsupported";
   const { standalone } = navigator as Navigator & { standalone?: boolean };
   if (
-    /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+    browserClientOs(navigator) === "iOS" &&
     !standalone &&
     !globalThis.matchMedia?.("(display-mode: standalone)").matches
   ) {
@@ -48,6 +46,15 @@ export async function subscribeToPush(input: {
     return "unsupported";
   }
 
+  return "available";
+}
+
+export async function subscribeToPush(input: {
+  fetchKey: () => Promise<string>;
+  save: (subscription: ChiefPushSubscription) => Promise<void>;
+}): Promise<"subscribed" | "denied" | "not-installed" | "unsupported"> {
+  const availability = pushAvailability();
+  if (availability !== "available") return availability;
   let permission = Notification.permission;
   if (permission === "default") {
     if (navigator.userActivation?.isActive === false) return "denied";

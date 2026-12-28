@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const SOUND_SECONDS = 0.6;
@@ -46,6 +47,19 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("replaces Chief and its coordinators' thread alerts only while Chief is on", async () => {
+  const { chiefReplacesThread } = await import("./threadNotifications");
+  const home = EnvironmentId.make("home");
+  const work = EnvironmentId.make("work");
+  const thread = ThreadId.make("coordinator");
+  const chief = { environmentId: home, threadId: ThreadId.make("chief") };
+  const routing = { chief, coordinators: new Map([[work, thread]]), questions: [] };
+  expect(chiefReplacesThread(routing, home, chief.threadId)).toBe(true);
+  expect(chiefReplacesThread(routing, work, thread)).toBe(true);
+  expect(chiefReplacesThread(routing, home, thread)).toBe(false);
+  expect(chiefReplacesThread({ ...routing, chief: null }, work, thread)).toBe(false);
 });
 
 describe("playNotificationSound", () => {

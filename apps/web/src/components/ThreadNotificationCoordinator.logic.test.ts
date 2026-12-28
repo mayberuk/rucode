@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createThreadNotificationGate,
+  wentToChief,
   isSnoozedForNotification,
   RELEASED_COMPLETION_GRACE_MS,
   type ThreadNotificationObservation,
@@ -46,6 +47,15 @@ function harness() {
   };
   return { gate, notify, observe };
 }
+
+it("leaves just the recorded question handed to Chief out of chat notifications", () => {
+  const questions = [{ environmentId: "home", threadId: "chat", key: "pilot" }];
+  expect(wentToChief("question:pilot:123", "home", "chat", questions)).toBe(true);
+  expect(wentToChief("question:pilot:123", "work", "chat", questions)).toBe(false);
+  expect(wentToChief("question:pilot:123", "home", "other", questions)).toBe(false);
+  expect(wentToChief("question:edit:123", "home", "chat", questions)).toBe(false);
+  expect(wentToChief("approval:pilot:123", "home", "chat", questions)).toBe(false);
+});
 
 describe("createThreadNotificationGate", () => {
   it("skips a completion seen while snoozed, but still notifies attention", () => {
