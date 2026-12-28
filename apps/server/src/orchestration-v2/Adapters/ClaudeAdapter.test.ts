@@ -4442,7 +4442,9 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         }
         assert.equal(h.claude.offers()[2]?.message.content, "/compact");
         // Applying waits for the turn boundary.
+        const canApply = h.runtime.canApplyPreparedCompaction!(applyInput.providerThread);
         yield* h.startTurn("Finish the steps");
+        assert.isFalse(yield* canApply);
         assert.isNull(yield* h.runtime.applyPreparedCompaction!(applyInput));
 
         yield* fileSystem.writeFileString(
@@ -4517,9 +4519,11 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         // Moving to the copy would end the agent's dev server with process 0.
         serverListening = true;
         const closesBefore = h.claude.closeCount();
+        assert.isFalse(yield* canApply);
         assert.isNull(yield* h.runtime.applyPreparedCompaction!(applyInput));
         assert.equal(h.claude.closeCount(), closesBefore);
         serverListening = false;
+        assert.isTrue(yield* canApply);
         const applied = yield* h.runtime.applyPreparedCompaction!(applyInput);
         assert.equal(applied?.nativeThreadRef?.nativeId, prepared.nativeThreadId);
         const retained = applied?.nativeMetadata?.claudeAttachmentBudget;

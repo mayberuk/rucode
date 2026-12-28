@@ -583,6 +583,7 @@ describe("BackgroundCompactionService", () => {
       const attempt = RunAttemptId.make("attempt-2");
       const counts = { runReads: 0, threadReads: 0, sessionGets: 0, prepares: 0 };
       let pinned = true;
+      let timing: { startRatio: number; applyWhen: "ready" } | undefined;
       const current = () => ({
         ...providerThread,
         nativeConversationHeadRef: pinned
@@ -607,6 +608,7 @@ describe("BackgroundCompactionService", () => {
               counts.sessionGets++;
               return Option.some({
                 compactionRequiresUnpinnedHead: true,
+                backgroundCompactionTiming: timing,
                 compactionThreshold: () => Effect.succeed(67_000),
                 prepareCompaction: () => Effect.sync(() => (counts.prepares++, null)),
               });
@@ -661,6 +663,12 @@ describe("BackgroundCompactionService", () => {
       yield* setPinned(false);
       yield* sendUsage(70_020);
       expect(counts).toEqual({ runReads: 2, threadReads: 4, sessionGets: 4, prepares: 1 });
+      // Past the default 65% of the point, short of the 85% this session asks for.
+      timing = { startRatio: 0.85, applyWhen: "ready" };
+      yield* sendUsage(50_000);
+      expect(counts.prepares).toBe(1);
+      yield* sendUsage(60_000);
+      expect(counts.prepares).toBe(2);
     }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
   );
 });

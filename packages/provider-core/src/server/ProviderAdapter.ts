@@ -1010,6 +1010,13 @@ export interface ProviderAdapterSessionRuntime {
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<ProviderAdapterPreparedCompaction | null, ProviderAdapterError, Scope.Scope>;
   /**
+   * False while leaving the source session would lose work it still owes, such as a background
+   * task. The copy is then kept for a later turn, since preparing another costs a new summary.
+   */
+  readonly canApplyPreparedCompaction?: (
+    providerThread: OrchestrationV2ProviderThread,
+  ) => Effect.Effect<boolean>;
+  /**
    * Called only while no turn runs on the provider thread. Adds what the source session gained
    * after the cut to the copy and returns the same provider thread on the copy, or null when the
    * source moved on (its cut is gone, or work would be lost) and the caller compacts as before.
