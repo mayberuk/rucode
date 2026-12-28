@@ -2970,7 +2970,15 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         assert.equal(yield* Queue.take(steps), "release");
         yield* Effect.flip(h.startTurn("Again."));
         assert.deepEqual(yield* Queue.takeAll(steps), [`claim ${homePath}`, "open", "release"]);
-      }).pipe(Effect.provideService(ClaudeHomeUse.ClaudeHomeSlot, { current: { claim } }));
+      }).pipe(
+        Effect.provideService(ClaudeHomeUse.ClaudeHomeSlot, {
+          current: {
+            claim,
+            bringConversation: () => Effect.succeed(null),
+            isOutdated: () => Effect.succeed(false),
+          },
+        }),
+      );
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

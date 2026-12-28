@@ -23,6 +23,7 @@ import { refreshUsageRead } from "../../state/usageInsights";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { ClaudeAI, OpenAI } from "../Icons";
 import { accountDisplayLabel } from "../settings/addAccountDialog.logic";
+import { ChiefFold } from "./ChiefFold";
 import { LeftBar } from "./LeftBar";
 import {
   signInKey,
@@ -34,9 +35,20 @@ import {
 } from "./usageLimits.logic";
 
 const READINGS_REFRESH_INTERVAL_MS = 2 * 60_000;
+const LOW_LEFT_PERCENT = 15;
+const RUNS_OUT_SOON_MS = 24 * 60 * 60_000;
 
-/** One bar per plan, for all of its accounts together. Renders nothing without an account. */
-export function UsageLimits({ className }: { className?: string }) {
+/**
+ * One bar per plan, for all of its accounts together. Renders nothing without an account.
+ * `onlyLow` is one closed line, shown while a plan is close to running out.
+ */
+export function UsageLimits({
+  className,
+  onlyLow = false,
+}: {
+  className?: string;
+  onlyLow?: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const { load, usage, environmentIds } = useAccountFleetWithReadings();
@@ -115,7 +127,7 @@ export function UsageLimits({ className }: { className?: string }) {
         .map((provider) => signInKey(environmentId, provider.instanceId)),
     ),
   );
-  const plans = usagePlans({
+  const allPlans = usagePlans({
     fleet,
     readings,
     settings,
@@ -125,6 +137,13 @@ export function UsageLimits({ className }: { className?: string }) {
     failed,
     now,
   });
+  const plans = onlyLow
+    ? allPlans.filter(
+        ({ left, runsOutAt }) =>
+          (left !== null && left <= LOW_LEFT_PERCENT) ||
+          (runsOutAt !== null && runsOutAt - now <= RUNS_OUT_SOON_MS),
+      )
+    : allPlans;
   if (plans.length === 0) return null;
   // A retry of a failed first reading is pending too, and must not look like the first load.
   const loading =
@@ -187,58 +206,68 @@ export function UsageLimits({ className }: { className?: string }) {
     );
   };
 
+  const bars = (
+    <div className="flex flex-col gap-1">
+      {plans.map((plan) => (
+        <div key={plan.key}>
+          {planBar(plan)}
+          {open === plan.key && !plan.off && !loading ? (
+            <div className="flex flex-col gap-1 ps-6 pt-1 pb-2 text-xs">
+              {plan.mark === null ? null : (
+                <span className="px-2 text-muted-foreground tabular-nums">
+                  {gt`${{ percent: plan.mark }}% of window time left`}
+                </span>
+              )}
+              {plan.accounts.map((account) => {
+                const fleetEntry = fleet.accounts.find(({ key }) => key === account.key)!;
+                return (
+                  <div key={account.key} className="flex flex-col gap-1">
+                    <span className="flex gap-2 px-2 pt-1 text-muted-foreground">
+                      <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
+                        {accountDisplayLabel(fleetEntry, fleet, m)}
+                      </span>
+                      {account.turn === "inUse"
+                        ? gt({ context: "the account threads are running on" })`in use`
+                        : account.turn === "next"
+                          ? gt({ context: "the account used after this one" })`next`
+                          : null}
+                    </span>
+                    {account.windows.length === 0 ? (
+                      <span className="px-2 text-foreground/80">{gt`Unknown`}</span>
+                    ) : null}
+                    {account.windows.map((line) => {
+                      const lineNote = note(line, true);
+                      return (
+                        <LeftBar
+                          key={line.id}
+                          label={windowLabel(line)}
+                          left={line.left}
+                          mark={line.mark}
+                          value={left(line.left)}
+                          {...(lineNote === undefined ? {} : { note: lineNote })}
+                          trouble={line.runsOutAt !== null}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+  if (onlyLow) {
+    return (
+      <ChiefFold title={gt`Usage limits`} count={plans.length}>
+        {bars}
+      </ChiefFold>
+    );
+  }
   const section = (
     <ThreadDetailsSection headingId="chief-usage" title={gt`Usage limits`}>
-      <div className="flex flex-col gap-1">
-        {plans.map((plan) => (
-          <div key={plan.key}>
-            {planBar(plan)}
-            {open === plan.key && !plan.off && !loading ? (
-              <div className="flex flex-col gap-1 ps-6 pt-1 pb-2 text-xs">
-                {plan.mark === null ? null : (
-                  <span className="px-2 text-muted-foreground tabular-nums">
-                    {gt`${{ percent: plan.mark }}% of window time left`}
-                  </span>
-                )}
-                {plan.accounts.map((account) => {
-                  const fleetEntry = fleet.accounts.find(({ key }) => key === account.key)!;
-                  return (
-                    <div key={account.key} className="flex flex-col gap-1">
-                      <span className="flex gap-2 px-2 pt-1 text-muted-foreground">
-                        <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
-                          {accountDisplayLabel(fleetEntry, fleet, m)}
-                        </span>
-                        {account.turn === "inUse"
-                          ? gt({ context: "the account threads are running on" })`in use`
-                          : account.turn === "next"
-                            ? gt({ context: "the account used after this one" })`next`
-                            : null}
-                      </span>
-                      {account.windows.length === 0 ? (
-                        <span className="px-2 text-foreground/80">{gt`Unknown`}</span>
-                      ) : null}
-                      {account.windows.map((line) => {
-                        const lineNote = note(line, true);
-                        return (
-                          <LeftBar
-                            key={line.id}
-                            label={windowLabel(line)}
-                            left={line.left}
-                            mark={line.mark}
-                            value={left(line.left)}
-                            {...(lineNote === undefined ? {} : { note: lineNote })}
-                            trouble={line.runsOutAt !== null}
-                          />
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        ))}
-      </div>
+      {bars}
     </ThreadDetailsSection>
   );
   return className === undefined ? section : <div className={className}>{section}</div>;

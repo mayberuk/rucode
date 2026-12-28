@@ -19321,6 +19321,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             function* (threadInput: {
               readonly providerThread: OrchestrationV2ProviderThread;
               readonly importedNativeSession?: boolean;
+              readonly sameAccountRanAt?: DateTime.Utc;
             }) {
               let resumedRoster: ReadonlyArray<OrchestrationV2PendingBackgroundTask> | undefined;
               const nativeThreadId = threadInput.providerThread.nativeThreadRef?.nativeId;
@@ -19343,9 +19344,46 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   });
                 }
                 // An unreadable transcript leaves the resume to the CLI.
-                const transcript = yield* claudeTranscriptState(nativeThreadId).pipe(
+                const readState = claudeTranscriptState(nativeThreadId).pipe(
                   Effect.orElseSucceed(() => "unreadable" as const),
                 );
+                let transcript = yield* readState;
+                const homes = (yield* ClaudeHomeSlot).current;
+                // An account that changed pool left its own conversations in the old pool's folder.
+                // Without a record that this account ran it last, it may be another owner's.
+                if (
+                  transcript === "missing" &&
+                  homes !== null &&
+                  threadInput.importedNativeSession !== true
+                ) {
+                  const notCopied =
+                    threadInput.sameAccountRanAt === undefined
+                      ? "no record that this account ran it last"
+                      : yield* homes.bringConversation({
+                          instanceId: adapterOptions.instanceId,
+                          home: path.dirname(yield* claudeProjectsDir),
+                          nativeThreadId,
+                          ranAt: threadInput.sameAccountRanAt,
+                        });
+                  if (notCopied === null) transcript = yield* readState;
+                  else {
+                    yield* Effect.logWarning(
+                      "A Claude conversation is missing from its account's folder and was not copied there",
+                      { instanceId: adapterOptions.instanceId, nativeThreadId, reason: notCopied },
+                    );
+                  }
+                } else if (
+                  transcript === "conversation" &&
+                  homes !== null &&
+                  threadInput.importedNativeSession !== true &&
+                  (yield* homes.isOutdated(path.dirname(yield* claudeProjectsDir), nativeThreadId))
+                ) {
+                  yield* Effect.logWarning(
+                    "A Claude conversation went on in another account's folder, so the older copy is not resumed",
+                    { instanceId: adapterOptions.instanceId, nativeThreadId },
+                  );
+                  transcript = "missing";
+                }
                 // This home (CLAUDE_CONFIG_DIR) has no such conversation, e.g. after a move to
                 // another instance; failing hands the thread's history to a fresh session.
                 if (

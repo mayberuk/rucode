@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ResolvedChief } from "./resolve.ts";
 import {
   chiefRow,
+  readyToTry,
   comingUp,
   finishedByDay,
   openQuestions,
@@ -66,6 +67,8 @@ const ready: ReadyToTryItem = {
   source: "report",
   failed: false,
   what: "Edit notes",
+  name: "Edit notes",
+  firstStep: "Choose Notes in the sidebar",
   how: null,
   link: null,
   installedOn: [],
@@ -134,41 +137,62 @@ const workspace = (
 ): WorkspaceWork => ({ workspaceId, environmentId: env, snapshot: { threads } });
 
 const row = (input: Partial<Parameters<typeof chiefRow>[0]>) =>
-  chiefRow({ chief, cards: [], ready: [], underWay: [], now: NOW, ...input });
+  chiefRow({ chief, cards: [], ready: [], now: NOW, ...input });
+
+const { name: _name, firstStep: _firstStep, ...unnamed } = ready;
+
+describe("readyToTry", () => {
+  it("offers three named items with a first step and keeps the rest under more", () => {
+    const named = ["a", "b", "c", "d"].map((id) => ({ ...ready, threadId: ThreadId.make(id) }));
+    const old = { ...unnamed, threadId: ThreadId.make("old") };
+    const stepless = { ...ready, threadId: ThreadId.make("stepless"), firstStep: " " };
+    const done = { ...ready, threadId: ThreadId.make("done"), doneAt: NOW };
+
+    const { first, more } = readyToTry([old, stepless, done, ...named]);
+
+    expect(first.map((item) => item.threadId)).toEqual(["a", "b", "c"]);
+    expect(more.map((item) => item.threadId)).toEqual(["d", "old", "stepless"]);
+  });
+});
 
 describe("chiefRow", () => {
-  it("shows one question's short line and no number", () => {
-    expect(row({ cards: [card("a")], ready: [ready] })).toEqual({
+  it("counts the questions before anything that is ready", () => {
+    expect(row({ cards: [card("a"), card("b")], ready: [ready] })).toEqual({
       line: "question",
-      text: "Short a",
-      count: null,
-    });
-  });
-
-  it("numbers more than one question", () => {
-    expect(row({ cards: [card("a"), card("b")] }).count).toBe(2);
-  });
-
-  it("shows the offline line with the last known values", () => {
-    expect(row({ chief: { ...chief, connected: false }, cards: [card("a"), card("b")] })).toEqual({
-      line: "offline",
-      text: "Short a",
       count: 2,
     });
   });
 
-  it("shows ready work before under way when there are no questions", () => {
-    expect(row({ ready: [ready, { ...ready, doneAt: NOW }], underWay: [{ items: [{}] }] })).toEqual(
-      { line: "ready", text: "1", count: null },
-    );
+  it("counts what Chief's own chat asks with the cards, until it is answered", () => {
+    const asked = (key: string) => ({ key, summary: `${key}?`, text: `**${key}**?` });
+    const chat = {
+      pendingRuntimeRequest: { id: "question:a", kind: "user_input" },
+      openQuestions: [asked("a"), asked("b")],
+      openQuestionCount: 2,
+    } as never;
+
+    expect(row({ chat, cards: [card("c")], ready: [ready] })).toEqual({
+      line: "question",
+      count: 3,
+    });
+    const answered = { ...(chat as object), pendingRuntimeRequest: null } as never;
+    expect(row({ chat: answered, ready: [ready] })).toEqual({ line: "ready", count: 1 });
   });
 
-  it("shows how much is under way when nothing else matches", () => {
-    expect(row({ underWay: [{ items: [{}, {}] }, { items: [{}] }] })).toEqual({
-      line: "under-way",
-      text: "3",
-      count: null,
+  it("never counts more ready work than the panel offers", () => {
+    expect(row({ ready: Array.from({ length: 11 }, () => ({ ...ready })) })).toEqual({
+      line: "ready",
+      count: 3,
     });
+  });
+
+  it("offers older work while none has a plain name, and not once some has", () => {
+    expect(row({ ready: [unnamed] })).toEqual({ line: "ready", count: 1 });
+    expect(row({ ready: [unnamed, unnamed, ready] })).toEqual({ line: "ready", count: 1 });
+  });
+
+  it("says offline whatever was waiting", () => {
+    expect(row({ chief: { ...chief, connected: false }, cards: [card("a")] }).line).toBe("offline");
   });
 
   it("says set up before there is a Chief and off when it is switched off", () => {

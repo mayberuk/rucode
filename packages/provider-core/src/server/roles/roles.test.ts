@@ -38,8 +38,8 @@ const CHIEF: HelpPage = {
     "Chief asks the coordinator to change course and fix what keeps going wrong",
   "Is it good enough to show?": "Is it good enough to show?",
   "Send it back if not.": "Chief sends unfinished work back",
-  "Use `chief_ready_to_try` only with a picture and one sentence on how to try it.":
-    "a picture and one sentence on how to try it",
+  "Use `chief_ready_to_try` only for something the person can see or use, with a picture, a plain name and the steps.":
+    "something you can see or use yourself, with a picture, a plain name and the first step",
   "What can start next?": "What can start next?",
   "Get it moving now if possible.": "Work that can start now doesn't have to wait for the rest",
   "Hold coordinators to a finish time and spending limit before each driver starts and one line comparing actual time and cost against the plan at the end.":
@@ -84,8 +84,10 @@ const CHIEF: HelpPage = {
   "Never write code, run a driver, investigate a fault yourself or merge work.":
     "never writes code, runs a driver, investigates a fault itself or merges work",
   "Never propose splitting work across accounts.": "never suggests splitting work across accounts",
-  "With no question, nothing ready to try and no due reminder, write one short line.":
-    "no question, nothing ready to try and no reminder due, Chief writes one short line",
+  "A list of open questions needs no reply.":
+    "Chief gets the open questions as one list and doesn't reply to it",
+  "With no decision needed from the person now, nothing ready to try and no due reminder, end your turn without writing to them.":
+    "no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you",
   "Keep details in your notes.": "keeps the details in its notes",
 };
 

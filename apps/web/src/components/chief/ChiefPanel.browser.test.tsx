@@ -23,15 +23,31 @@ const done = (id: string, extra: Partial<ChiefDone> = {}): ChiefDone => ({
 type Props = ComponentProps<typeof ChiefPanel>;
 
 const empty: Props = {
+  questions: [],
   ready: [],
+  more: [],
   underWay: [],
+  notMoving: [],
   comingUp: [],
   done: [],
   stale: false,
   onOpenWork: () => {},
   onUndo: async () => {},
-  onStart: () => {},
+  onAnswerQuestion: () => {},
+  onOpenReady: () => {},
+  onAnswerReady: async () => {},
+  onSayWhatIsWrong: () => undefined,
 };
+
+const report = { picture: null, reportedAt: "2026-12-28T10:00:00.000Z" };
+const notes = {
+  ...report,
+  key: "notes",
+  title: "Edit your notes",
+  firstStep: "Choose Notes in the sidebar",
+  how: "Choose Notes in the sidebar, open one and type. In a long chat, use Continue in a fresh chat above the message box.",
+};
+const fold = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) });
 
 const openDone = () => userEvent.click(page.getByRole("button", { name: /^Done for you/ }));
 const undoButton = () => page.getByRole("button", { name: "Undo: Did one" });
@@ -39,7 +55,15 @@ const undoButton = () => page.getByRole("button", { name: "Undo: Did one" });
 describe("ChiefPanel", () => {
   it("shows placeholder rows until the first snapshot settles", async () => {
     await using screen = await render(
-      <ChiefPanel {...empty} ready={null} underWay={null} comingUp={null} done={null} />,
+      <ChiefPanel
+        {...empty}
+        questions={null}
+        ready={null}
+        underWay={null}
+        notMoving={null}
+        comingUp={null}
+        done={null}
+      />,
     );
 
     await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
@@ -48,16 +72,154 @@ describe("ChiefPanel", () => {
     await expect.element(page.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
   });
 
-  it("opens ready work, work under way and a put-off question", async () => {
-    const onStart = vi.fn();
+  it("puts waiting questions above ready work, and leaves out the heading without one", async () => {
+    const onAnswerQuestion = vi.fn();
+    await using screen = await render(
+      <ChiefPanel
+        {...empty}
+        onAnswerQuestion={onAnswerQuestion}
+        questions={[{ key: "card-1", title: "Raise the limit?" }]}
+        ready={[notes]}
+      />,
+    );
+    const headings = () =>
+      page
+        .getByRole("heading")
+        .elements()
+        .map((heading) => heading.textContent);
+
+    expect(headings()).toEqual(["Waiting for your answer", "Ready to try"]);
+    await userEvent.click(page.getByRole("button", { name: "Answer now: Raise the limit?" }));
+    expect(onAnswerQuestion.mock.calls).toEqual([["card-1"]]);
+
+    await screen.rerender(<ChiefPanel {...empty} ready={[notes]} />);
+    expect(headings()).toEqual(["Ready to try"]);
+  });
+
+  it("opens ready work in place, one at a time, with one step and its answers", async () => {
+    const onOpenReady = vi.fn();
+    const onAnswerReady = vi.fn(async () => {});
+    const other = {
+      ...report,
+      key: "old",
+      title: "Older work",
+      firstStep: null,
+      how: "Open the board. In a long chat, press Continue.",
+    };
+    await using _screen = await render(
+      <ChiefPanel
+        {...empty}
+        ready={[notes]}
+        more={[other]}
+        onOpenReady={onOpenReady}
+        onAnswerReady={onAnswerReady}
+      />,
+    );
+    const row = page.getByRole("button", { name: /^Edit your notes/ });
+
+    await expect.element(page.getByText(notes.firstStep, { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "It works" })).not.toBeInTheDocument();
+    await userEvent.click(row);
+
+    await expect.element(row).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByText(notes.firstStep, { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/long chat/)).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Open", exact: true }));
+    expect(onOpenReady.mock.calls).toEqual([["notes"]]);
+
+    await userEvent.click(page.getByRole("button", { name: "Not quite" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "What went wrong?" }), "It lost a line");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.element(page.getByRole("status")).toHaveTextContent("Not quite");
+
+    await userEvent.click(fold("More to try"));
+    await userEvent.click(page.getByRole("button", { name: "Older work" }));
+    await expect.element(page.getByText("Open the board.", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/long chat/)).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "It works" }));
+    expect(onAnswerReady.mock.calls).toEqual([
+      ["notes", false, "It lost a line"],
+      ["old", true, undefined],
+    ]);
+  });
+
+  it("shows the picture and lets older work's whole test be read", async () => {
+    const older = {
+      ...report,
+      key: "old",
+      title: "Older work",
+      firstStep: null,
+      how: "Open the board. Then press Send.",
+      picture: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    };
+    await using _screen = await render(<ChiefPanel {...empty} ready={[older]} />);
+    await userEvent.click(page.getByRole("button", { name: /^Older work/ }));
+    await expect.element(page.getByRole("button", { name: "Look at the picture" })).toBeVisible();
+    await expect.element(page.getByText(/press Send/)).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Show all steps" }));
+    await expect.element(page.getByText(/press Send/)).toBeVisible();
+  });
+
+  it("asks again about a later report of work that was sent back", async () => {
+    await using screen = await render(<ChiefPanel {...empty} ready={[notes]} />);
+    await userEvent.click(page.getByRole("button", { name: /^Edit your notes/ }));
+    await userEvent.click(page.getByRole("button", { name: "Not quite" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "What went wrong?" }), "Lost a line");
+    await userEvent.click(page.getByRole("button", { name: "Send" }));
+    await expect.element(page.getByRole("status")).toHaveTextContent("Not quite");
+
+    const again = { ...notes, reportedAt: "2026-12-28T11:00:00.000Z" };
+    await screen.rerender(<ChiefPanel {...empty} ready={[again]} />);
+    await expect.element(page.getByRole("button", { name: "It works" })).toBeVisible();
+  });
+
+  it("dates kept values when only closed lines are left", async () => {
+    await using _screen = await render(
+      <ChiefPanel {...empty} stale asOf="2:31 PM" done={[done("one")]} />,
+    );
+    await expect.element(page.getByText("at 2:31 PM")).toBeVisible();
+  });
+
+  it("keeps the answers and offers another try when one is not sent", async () => {
+    const onAnswerReady = vi
+      .fn<Props["onAnswerReady"]>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(undefined);
+    await using _screen = await render(
+      <ChiefPanel {...empty} ready={[notes]} onAnswerReady={onAnswerReady} />,
+    );
+    await userEvent.click(page.getByRole("button", { name: /^Edit your notes/ }));
+
+    await userEvent.click(page.getByRole("button", { name: "It works" }));
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+
+    await expect.element(page.getByRole("status")).toHaveTextContent("It works");
+    expect(onAnswerReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("says what is wrong in the work's own chat when it can't be sent back from here", async () => {
+    const sayWhatIsWrong = vi.fn();
+    await using _screen = await render(
+      <ChiefPanel {...empty} ready={[notes]} onSayWhatIsWrong={() => sayWhatIsWrong} />,
+    );
+    await userEvent.click(page.getByRole("button", { name: /^Edit your notes/ }));
+
+    await userEvent.click(page.getByRole("button", { name: "Not quite" }));
+
+    expect(sayWhatIsWrong).toHaveBeenCalledTimes(1);
+    await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("keeps everything else closed behind a count until it is pressed", async () => {
+    const onAnswerQuestion = vi.fn();
     const onOpenWork = vi.fn();
     await using _screen = await render(
       <ChiefPanel
         {...empty}
-        onStart={onStart}
+        onAnswerQuestion={onAnswerQuestion}
         onOpenWork={onOpenWork}
-        ready={[{ key: "notes", title: "Notes can be edited" }]}
-        underWay={[{ key: "fix", title: "Fix idle builds", now: "Finding the cause" }]}
+        underWay={[{ key: "fix", title: "Fix idle builds", state: "Building" }]}
+        notMoving={[{ key: "stuck", title: "Move the logs", state: "Paused" }]}
         comingUp={[
           {
             id: "later",
@@ -70,13 +232,18 @@ describe("ChiefPanel", () => {
         ]}
       />,
     );
+    await expect.element(page.getByText("Fix idle builds")).not.toBeInTheDocument();
+    await expect.element(fold("Under way")).toHaveTextContent("Under way1");
 
-    await userEvent.click(page.getByRole("button", { name: "Open Notes can be edited" }));
+    await userEvent.click(fold("Under way"));
     await userEvent.click(page.getByRole("button", { name: /Fix idle builds/ }));
+    await userEvent.click(fold("Not moving"));
+    await userEvent.click(page.getByRole("button", { name: /Move the logs/ }));
+    await userEvent.click(fold("Coming up"));
     await userEvent.click(page.getByRole("button", { name: "Answer now: Raise the limit?" }));
 
-    expect(onStart.mock.calls).toEqual([["notes"], ["card-1"]]);
-    expect(onOpenWork.mock.calls).toEqual([["fix"]]);
+    expect(onOpenWork.mock.calls).toEqual([["fix"], ["stuck"]]);
+    expect(onAnswerQuestion.mock.calls).toEqual([["card-1"]]);
   });
 
   it("gives every coming-up title the same size and weight", async () => {
@@ -94,6 +261,7 @@ describe("ChiefPanel", () => {
         }))}
       />,
     );
+    await userEvent.click(fold("Coming up"));
 
     const styles = kinds.map((kind) => {
       const { fontSize, fontWeight, color } = getComputedStyle(
@@ -108,13 +276,14 @@ describe("ChiefPanel", () => {
     const title = "Rework the way the extension remembers every choice it has ever been given";
     await using screen = await render(
       <div style={{ width: 280 }}>
-        <ChiefPanel {...empty} underWay={[{ key: "long", title, now: "Building part 3 of 8" }]} />
+        <ChiefPanel {...empty} underWay={[{ key: "long", title, state: "Building" }]} />
       </div>,
     );
+    await userEvent.click(fold("Under way"));
     const name = page.getByText(title).element();
-    const panel = screen.container.querySelector("section")!;
+    const panel = screen.container.querySelector<HTMLElement>("section")!;
 
-    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
     expect(panel.scrollWidth).toBeLessThanOrEqual(280);
   });
 
@@ -214,18 +383,12 @@ describe("ChiefPanel", () => {
 
   it("keeps the last values with their time and disables Undo while offline", async () => {
     await using _screen = await render(
-      <ChiefPanel
-        {...empty}
-        stale
-        asOf="2:31 PM"
-        underWay={[{ key: "fix", title: "Fix idle builds", now: "Finding the cause" }]}
-        done={[done("one")]}
-      />,
+      <ChiefPanel {...empty} stale asOf="2:31 PM" ready={[notes]} done={[done("one")]} />,
     );
     await openDone();
 
-    await expect.element(page.getByText("Fix idle builds")).toBeVisible();
-    await expect.element(page.getByText("at 2:31 PM", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText(notes.title)).toBeVisible();
+    await expect.element(page.getByText("at 2:31 PM", { exact: true })).toBeVisible();
     await expect.element(undoButton()).toBeDisabled();
   });
 });

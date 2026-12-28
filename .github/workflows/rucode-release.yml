@@ -159,7 +159,9 @@ jobs:
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
           node-version-file: package.json
-          cache: true
+          # The hosted Mac twice stopped answering in this step with the 1.25 GB cache on, and a
+          # step's time limit runs on that same Mac. Installing without it takes as long.
+          cache: false
           run-install: false
 
       - name: Install dependencies

@@ -518,7 +518,8 @@ it.effect("records It works once and sends an approved draft once through the co
       const ready = yield* ReadyToTry.ReadyToTry;
       const { item } = yield* cards.readyToTry({
         threadId: f.threadId,
-        what: "The new release",
+        name: "The new release",
+        firstStep: "Open the app",
         how: "Run it",
         picture: "preview.png",
       });
@@ -596,4 +597,35 @@ it.effect(
         expect(f.messages).toEqual([]);
       }).pipe(Effect.provide(f.build()));
     }).pipe(Effect.provide(database)),
+);
+
+it.effect("titles ready work by its name when the chat cannot be found", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const entry = {
+      threadId: f.threadId,
+      reportedAt: "1970-01-01T00:00:00.000Z",
+      doneAt: null,
+      agedOutAt: null,
+    } as ReadyToTry.StoredReady;
+    const reports = Layer.succeed(ReadyToTry.ReadyToTry, {
+      report: () => Effect.void,
+      withdraw: () => Effect.void,
+      markDone: () => Effect.void,
+      undoDone: () => Effect.void,
+      list: Effect.succeed([entry]),
+      changes: Stream.empty,
+    });
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { item } = yield* cards.readyToTry({
+        threadId: f.threadId,
+        name: "The new release",
+        firstStep: "Open the app",
+        how: "Run it",
+        picture: "preview.png",
+      });
+      expect(item.threadTitle).toBe("The new release");
+    }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports))));
+  }).pipe(Effect.provide(database)),
 );

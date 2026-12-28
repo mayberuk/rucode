@@ -5,7 +5,14 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ChiefSnapshot, EnvironmentId } from "@t3tools/contracts";
+import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
+import {
+  type ChiefSnapshot,
+  type EnvironmentId,
+  ProviderInstanceId,
+  resolveEnvironmentMachineKind,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
@@ -18,16 +25,26 @@ import { chiefServersAtom } from "../../hooks/useThreadRouteTarget";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { chiefSnapshotAtomFamily, createChief, updateChief } from "../../rpc/chief";
-import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
+import { accountPools } from "../../state/accountPools";
+import {
+  useEnvironmentProvidersIgnoringCheckedAt,
+  useEnvironments,
+} from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useCoordinatorFeed, useCoordinatorThreadIds } from "../coordinator/useCoordinator";
+import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
-import { ChiefSetup } from "./ChiefSetup";
+import { ChatsFailed, ChiefSetup, ChiefSetupOn } from "./ChiefSetup";
+import { setupAccounts, setupMachines, type SetupMachine } from "./chiefSetup.logic";
 import { awaitsChiefSnapshot } from "./useChief";
+import { useChiefChats } from "./useChiefChats";
+import { useMachineOwner } from "./useMachineOwner";
 
 interface UnreadServer {
   readonly environmentId: EnvironmentId;
@@ -40,15 +57,18 @@ interface ChiefPageState {
   readonly loading: boolean;
   readonly chief: ResolvedChief | null;
   readonly snapshot: ChiefSnapshot | null;
-  /** The server a set-up goes to (the primary one, else a connected one), once it has been read. */
-  readonly setupOn: EnvironmentId | null;
+  /** The connected servers a set-up can go to, once each has been read. */
+  readonly setupOn: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
   /** Servers that may hold Chief: no snapshot, and none on its way. */
   readonly unread: ReadonlyArray<UnreadServer>;
   readonly serverCount: number;
 }
 
 const chiefPageAtom = Atom.make((get): ChiefPageState => {
-  const { catalogReady, primary, servers, chief } = get(chiefServersAtom);
+  const { catalogReady, servers, chief } = get(chiefServersAtom);
   const unread: UnreadServer[] = [];
   let pending = !catalogReady && servers.length === 0;
   for (const { environmentId, label, state, result, snapshot } of servers) {
@@ -63,16 +83,12 @@ const chiefPageAtom = Atom.make((get): ChiefPageState => {
       });
     }
   }
-  const target =
-    servers.find((server) => server.environmentId === primary) ??
-    servers.find((server) => server.connected) ??
-    servers[0];
   return {
     loading: chief === null && pending,
     chief,
     snapshot:
       servers.find((server) => server.environmentId === chief?.environmentId)?.snapshot ?? null,
-    setupOn: target?.snapshot ? target.environmentId : null,
+    setupOn: servers.filter(({ connected, snapshot }) => connected && snapshot !== null),
     unread,
     serverCount: servers.length,
   };
@@ -135,32 +151,85 @@ function LoadFailed({ server, named }: { server: UnreadServer | null; named: boo
   );
 }
 
-function Setup({ environmentId }: { environmentId: EnvironmentId }) {
+function SetupOn({
+  environmentId,
+  workspace,
+  onBusy,
+}: SetupMachine & { onBusy: (busy: boolean) => void }) {
+  const feed = useCoordinatorFeed(environmentId);
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
   const create = useAtomCommand(createChief, { reportFailure: false });
-  if (providers === undefined) return <Placeholder />;
+  const adopt = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const chats = useChiefChats(environmentId, providers, workspace);
+  const pools = useAtomValue(accountPools.fleetAtom);
+  const owner = useMachineOwner(environmentId, workspace);
+  if (feed.kind === "failed") return <ChatsFailed detail={feed.detail} retry={feed.retry} />;
+  if (providers === undefined || chats === null) return <Placeholder />;
   return (
-    <ChiefSetup
-      providers={deriveProviderInstanceEntries(providers)
-        .filter(
-          (entry) =>
-            entry.enabled && entry.installed && entry.isAvailable && entry.models.length > 0,
-        )
-        .map((entry) => ({
-          id: entry.instanceId,
-          name: entry.displayName,
-          // The server can hold only Claude to the look-up limit for every tool.
-          enforcesLimits: entry.driverKind === "claudeAgent",
-          models: entry.models.map((model) => ({ slug: model.slug, name: model.name })),
-        }))}
+    <ChiefSetupOn
+      onBusy={onBusy}
+      chats={chats}
+      accounts={setupAccounts(
+        environmentPoolBook(pools, environmentId),
+        environmentId,
+        owner,
+        deriveProviderInstanceEntries(providers),
+      )}
+      onAdopt={async (chatId) => {
+        const result = await adopt({
+          environmentId,
+          input: { patch: { chiefThreadId: ThreadId.make(chatId) } },
+        });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }}
       onCreate={async ({ providerInstanceId, model }) => {
         const result = await create({
           environmentId,
-          input: { providerInstanceId: providerInstanceId as never, model },
+          input: { providerInstanceId: ProviderInstanceId.make(providerInstanceId), model },
         });
         if (result._tag === "Failure") throw squashAtomCommandFailure(result);
       }}
     />
+  );
+}
+
+function Setup({ servers }: { servers: ChiefPageState["setupOn"] }) {
+  const { environments } = useEnvironments();
+  const coordinators = useCoordinatorThreadIds();
+  const workspaces = useAtomValue(sidebarProfilesAtom);
+  const [pickedId, setPickedId] = useState<EnvironmentId | null>(null);
+  const [busy, setBusy] = useState(false);
+  const machines = setupMachines(
+    servers.map(({ environmentId, label }) => ({
+      environmentId,
+      label,
+      kind: resolveEnvironmentMachineKind(
+        environments.find((entry) => entry.environmentId === environmentId)?.serverConfig ?? null,
+      ),
+      hasCoordinator: coordinators.has(environmentId),
+    })),
+    workspaces,
+  );
+  const machine =
+    machines.find(({ environmentId }) => environmentId === pickedId) ??
+    machines.find(({ suggested }) => suggested);
+  if (machine === undefined) return null;
+  return (
+    <ChiefSetup
+      machines={machines}
+      machineId={machine.environmentId}
+      onMachine={setPickedId}
+      busy={busy}
+    >
+      {/* Once anything here is touched, a late suggestion must not switch the machine under it. */}
+      <div
+        className="contents"
+        onPointerDownCapture={() => setPickedId(machine.environmentId)}
+        onKeyDownCapture={() => setPickedId(machine.environmentId)}
+      >
+        <SetupOn key={machine.environmentId} {...machine} onBusy={setBusy} />
+      </div>
+    </ChiefSetup>
   );
 }
 
@@ -246,14 +315,14 @@ export function ChiefPage() {
           {unread.map((server) => (
             <LoadFailed key={server.environmentId} server={server} named={serverCount > 1} />
           ))}
-          {setupOn === null ? null : (
+          {setupOn.length === 0 ? null : (
             <>
               {unread.length > 0 ? (
                 <p className="max-w-md text-center text-sm text-muted-foreground">
                   {gt`Setting up here could make a second Chief.`}
                 </p>
               ) : null}
-              <Setup environmentId={setupOn} />
+              <Setup servers={setupOn} />
             </>
           )}
         </>

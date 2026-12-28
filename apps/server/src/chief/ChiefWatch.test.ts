@@ -42,6 +42,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Usage from "../usage/ledger/UsageInsights.ts";
 import * as ChiefWatch from "./ChiefWatch.ts";
+import { workKey } from "./WorkState.ts";
 import { ChiefCards, ChiefService } from "./services.ts";
 
 const minute = 60_000;
@@ -405,6 +406,27 @@ it.effect("waits for the fifteen-minute question threshold and for Chief's turn 
     );
     yield* TestClock.adjust("5 minutes");
     expect(f.messages).toHaveLength(1);
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("still lists a question whose old record does not show Chief got it", () =>
+  Effect.gen(function* () {
+    const f = yield* setup();
+    const store = yield* Store.CoordinatorStore;
+    yield* store.putRecord({
+      kind: "question-source",
+      id: workKey({ kind: "coordinator-call", environmentId: here, id: question.id }),
+      status: null,
+      threadId: null,
+      createdAt: iso(0),
+      updatedAt: iso(0),
+      body: { options: [], irreversible: false },
+    });
+    yield* f.start();
+    const base = snapshot();
+    yield* f.change(snapshot({ calls: { ...base.calls, open: [question] } }));
+    yield* TestClock.adjust(17 * minute);
+    expect((yield* Queue.take(f.sent)).text).toContain("Which tax rules apply?");
   }).pipe(Effect.provide(sqlite)),
 );
 

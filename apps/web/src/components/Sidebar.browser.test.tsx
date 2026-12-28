@@ -58,6 +58,7 @@ import {
   readThreadShell,
   useProjects,
   useQuietThreadShells,
+  useThreadShell,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
@@ -3057,16 +3058,10 @@ describe("sidebar thread project name", () => {
 
 describe("sidebar needs you", () => {
   it.each([
-    { name: "with something ready to try", readyCount: 2, label: "Needs you 4" },
-    { name: "with nothing ready to try", readyCount: 0, label: "Needs you 4" },
-    { name: "with only older work", readyCount: 0, olderTotal: 1, label: "Needs you 4" },
-    {
-      name: "with a list it could not read",
-      readyCount: 0,
-      failed: true,
-      label: "Needs you 4+ Couldn't read every question",
-    },
-  ])("counts questions and waiting chats in one row above the list, $name", async (view) => {
+    { name: "with something ready to try", readyCount: 2 },
+    { name: "with only older work", readyCount: 0, olderTotal: 1 },
+    { name: "with a list it could not read", readyCount: 0, failed: true },
+  ])("draws no row for questions or finished work, $name", async (view) => {
     const web = project("web");
     const asking = { ...threadShell(web.id, 0), hasPendingApprovals: true };
     using stack = new DisposableStack();
@@ -3092,23 +3087,17 @@ describe("sidebar needs you", () => {
       </SidebarProvider>,
     );
 
-    const needsYou = screen.getByRole("link", { name: view.label, exact: true });
-    await expect.element(needsYou).toBeVisible();
     await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
-    const first = screen.container.querySelector("[data-thread-item]")!;
-    expect(needsYou.element().compareDocumentPosition(first)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    const readyRow = screen.getByRole("link", { name: /^Ready to try/ }).elements();
-    expect(readyRow.map((link) => link.ariaLabel)).toEqual(
-      view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
-    );
+    expect(screen.getByRole("link", { name: /^(Needs you|Ready to try)/ }).elements()).toEqual([]);
   });
 });
 
 describe("sidebar Chief", () => {
   const environmentId = EnvironmentId.make("local");
-  const chiefSnapshot = (profile: { on: boolean } | null): ChiefSnapshot => ({
+  const chiefSnapshot = (
+    profile: { on: boolean } | null,
+    cards: ReadonlyArray<object>,
+  ): ChiefSnapshot => ({
     chiefThreadId: profile === null ? null : ThreadId.make("chief-chat"),
     profile:
       profile === null
@@ -3119,14 +3108,15 @@ describe("sidebar Chief", () => {
             maySettings: true,
             notify: "questions",
           },
-    cards: [],
+    cards: cards as ChiefSnapshot["cards"],
     comingUp: [],
     done: [],
     finished: [],
     handedOn: [],
     memories: [],
   });
-  const answered = (profile: { on: boolean } | null) => AsyncResult.success(chiefSnapshot(profile));
+  const answered = (profile: { on: boolean } | null, cards: ReadonlyArray<object> = []) =>
+    AsyncResult.success(chiefSnapshot(profile, cards));
   const connection = (phase: "connected" | "offline") =>
     AsyncResult.success([{ phase }, Option.none()] as const);
 
@@ -3179,11 +3169,34 @@ describe("sidebar Chief", () => {
       .elements()
       .map((link) => link.ariaLabel);
 
-  it("leaves out Needs you and Ready to try while Chief is on", async () => {
-    using _stack = setup(answered({ on: true }));
+  const waiting = { id: "card-1", kind: "question", status: "open", otherwise: null, askedAt: "" };
+  const work = (index: number, fields: object) => ({
+    environmentId,
+    threadId: `work-${index}`,
+    doneAt: null,
+    agedOutAt: null,
+    ...fields,
+  });
+  const told = { name: "Edit your notes", firstStep: "Choose Notes in the sidebar" };
+
+  it.each([
+    { waits: "a question and ready work", cards: [waiting], ready: 11, line: "1 question" },
+    { waits: "eleven things to try", cards: [], ready: 11, line: "3 to try" },
+    // With no item that has a plain name, the older ones are the ready list.
+    { waits: "only work without a plain name", cards: [], ready: 0, line: "1 to try" },
+  ])("says at most one short thing under Chief with $waits", async ({ cards, ready, line }) => {
+    using _stack = setup(answered({ on: true }, cards));
+    inbox.view = {
+      ...inbox.empty,
+      ready: [
+        work(0, { what: "Copy a repository for a backtest" }),
+        ...Array.from({ length: ready }, (_, index) => work(index + 1, told)),
+      ] as never,
+    };
     await using screen = await render(ui());
 
-    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    await expect.element(chiefRow(screen)).toBeVisible();
+    expect(chiefRow(screen).element().textContent).toBe(`Chief${line}`);
     expect(rowsBelow(screen)).toEqual([]);
   });
 
@@ -3223,7 +3236,7 @@ describe("sidebar Chief", () => {
       screen.container.querySelector(`[data-sidebar-row="${environmentId}:${chief.id}"]`);
 
     await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
-    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    await expect.element(chiefRow(screen)).toHaveAccessibleName("Chief");
     expect(listed()).toBeNull();
 
     await userEvent.fill(screen.getByRole("combobox", { name: "Search threads" }), "Chief");
@@ -3257,34 +3270,72 @@ describe("sidebar Chief", () => {
     await using screen = await render(ui());
 
     await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
-    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    await expect.element(chiefRow(screen)).toHaveAccessibleName("Chief");
     expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(filter);
   });
 
   it.each([
     { name: "there is no Chief", profile: null, line: "Set up" },
     { name: "Chief is switched off", profile: { on: false }, line: "Switched off" },
-  ])("keeps Needs you and Ready to try when $name", async ({ profile, line }) => {
+  ])("draws no rows below Chief when $name", async ({ profile, line }) => {
     using _stack = setup(answered(profile));
     await using screen = await render(ui());
 
     await expect.element(chiefRow(screen)).toHaveTextContent(`Chief${line}`);
-    expect(rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+    expect(rowsBelow(screen)).toEqual([]);
   });
 
-  it("shows no second line, and keeps both rows, until the server answers", async () => {
+  it.each([
+    { name: "a chat", id: "thread-1" },
+    { name: "Chief's own chat", id: "chief-chat" },
+  ])("marks the open question of $name while Chief is switched off", async ({ id }) => {
+    using _stack = setup(answered({ on: false }));
+    const web = project("web");
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...threadShell(web.id, 1),
+        id: ThreadId.make(id),
+        title: "Asking",
+        hasPendingUserInput: true,
+      },
+    ]);
+    await using screen = await render(ui());
+
+    await expect.element(screen.getByText("Input", { exact: true })).toBeVisible();
+  });
+
+  it("says Chief's own chat has questions, ahead of anything ready", async () => {
+    using stack = setup(answered({ on: true }));
+    const chief = { ...threadShell(project("web").id, 0), id: ThreadId.make("chief-chat") };
+    const asked = (key: string) => ({ key, summary: `${key}?` });
+    vi.mocked(useThreadShell).mockReturnValue({
+      ...chief,
+      source: {
+        ...chief.source,
+        pendingRuntimeRequest: { id: "question:a", kind: "user_input" },
+        openQuestions: [asked("a"), asked("b")],
+      } as never,
+    });
+    stack.defer(() => void vi.mocked(useThreadShell).mockRestore());
+    inbox.view = { ...inbox.empty, ready: [work(1, told)] as never };
+    await using screen = await render(ui());
+
+    await expect.element(chiefRow(screen)).toHaveTextContent("Chief2 questions");
+  });
+
+  it("shows no second line, and draws no rows, until the server answers", async () => {
     using _stack = setup(AsyncResult.initial(true));
     await using screen = await render(ui());
 
     await expect.element(chiefRow(screen)).toBeVisible();
     expect(chiefRow(screen).element().textContent).toBe("Chief");
-    expect(rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
+    expect(rowsBelow(screen)).toEqual([]);
 
     await act(() =>
-      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), answered({ on: true })),
+      appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), answered({ on: true }, [waiting])),
     );
 
-    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    await expect.element(chiefRow(screen)).toHaveTextContent("Chief1 question");
     expect(rowsBelow(screen)).toEqual([]);
   });
 
@@ -3311,10 +3362,10 @@ describe("sidebar Chief", () => {
     expect(text()).toBe("ChiefSet up");
   });
 
-  it("gives Needs you and Ready to try back while Chief's server is offline", async () => {
+  it("draws no rows while Chief's server is offline", async () => {
     using _stack = setup(answered({ on: true }));
     await using screen = await render(ui());
-    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    await expect.element(chiefRow(screen)).toHaveAccessibleName("Chief");
     expect(rowsBelow(screen)).toEqual([]);
     const report = (phase: "connected" | "offline") =>
       act(() =>
@@ -3322,8 +3373,8 @@ describe("sidebar Chief", () => {
       );
 
     await report("offline");
-    await expect.poll(() => rowsBelow(screen)).toEqual(["Needs you 3", "Ready to try 2"]);
-    expect(chiefRow(screen).element().textContent).toMatch(/offline/i);
+    await expect.poll(() => chiefRow(screen).element().textContent).toMatch(/offline/i);
+    expect(rowsBelow(screen)).toEqual([]);
 
     await report("connected");
     await expect.poll(() => rowsBelow(screen)).toEqual([]);
@@ -3336,7 +3387,7 @@ describe("sidebar Chief", () => {
     );
     stack.defer(() => void vi.mocked(useEnvironment).mockRestore());
     await using screen = await render(ui());
-    await expect.element(chiefRow(screen)).toHaveTextContent("ChiefNothing under way");
+    await expect.element(chiefRow(screen)).toHaveAccessibleName("Chief");
 
     await act(() =>
       appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection("offline")),

@@ -1,27 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale } from "gt-react";
 import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useOpenLink } from "~/browser/useOpenLink";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
 import { Button, InlineButton } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import { useComposerDraftStore } from "~/composerDraftStore";
 import { useEnvironmentConnected } from "~/state/environments";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
-import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { InboxItem, Receipt, RowMeta } from "./InboxItem";
+import { useOpenReady } from "./useOpenReady";
 import type { InboxReadyItem } from "./useQuestionInbox";
 
 /** One line for each version, however many places have it. */
@@ -53,9 +48,7 @@ export function ReadyRow(props: {
   const list = new Intl.ListFormat(useLocale(), { type: "conjunction" });
   const copies = installs(item.installedOn);
   const alike = new Set(copies.map(({ copy }) => copy)).size === 1;
-  const navigate = useNavigate();
-  const openLink = useOpenLink(null);
-  const threadRef = scopeThreadRef(environmentId, threadId);
+  const { pageOf, openPage, openThread, sayWhatIsWrong } = useOpenReady();
   const canOperate = useAtomValue(questionInboxEnvironment.readyDone.permissionAtom(environmentId));
   const readyDone = useAtomCommand(questionInboxEnvironment.readyDone, { reportFailure: false });
   const readyUndoDone = useAtomCommand(questionInboxEnvironment.readyUndoDone, {
@@ -90,23 +83,8 @@ export function ReadyRow(props: {
   };
 
   const title = item.what ?? item.threadTitle;
-  const openThread = () =>
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
-  const sayWhatIsWrong = () => {
-    const drafts = useComposerDraftStore.getState();
-    if (!drafts.getComposerDraft(threadRef)?.prompt.trim()) {
-      drafts.setPrompt(threadRef, gt`I tried “${{ title }}” and it doesn't work: `);
-    }
-    openThread();
-  };
-
   const link = item.link !== null && /^https?:\/\//i.test(item.link) ? item.link : null;
-  // A pull request shows the code, which is no way to try the work.
-  const page = link !== null && parsePullRequestReference(link) === null ? link : null;
-  const openIt = (url: string) =>
-    void openLink(url).catch(() =>
-      toastManager.add({ type: "error", title: gt`Could not open the link` }),
-    );
+  const page = pageOf(item);
   const canReport = canOperate && !props.older;
 
   if (item.doneAt !== null && !props.older) {
@@ -175,7 +153,7 @@ export function ReadyRow(props: {
         ))}
         <div className="flex flex-wrap items-center gap-2">
           {page !== null ? (
-            <Button className="max-sm:w-full" onClick={() => openIt(page)}>
+            <Button className="max-sm:w-full" onClick={() => openPage(page)}>
               <ExternalLinkIcon aria-hidden />
               {gt`Open the page`}
             </Button>
@@ -195,7 +173,7 @@ export function ReadyRow(props: {
                 variant="secondary"
                 className="max-sm:flex-1"
                 disabled={offline}
-                onClick={sayWhatIsWrong}
+                onClick={() => sayWhatIsWrong(item)}
               >
                 {gt`It doesn't work`}
               </Button>
@@ -214,13 +192,13 @@ export function ReadyRow(props: {
             tone="muted"
             touchTarget="padded"
             className="min-w-0 shrink"
-            onClick={openThread}
+            onClick={() => openThread(item)}
           >
             <MessageSquareIcon aria-hidden className="me-1 size-3.5 shrink-0" />
             <span className="truncate">{gt`Open chat “${{ name: item.threadTitle }}”`}</span>
           </InlineButton>
           {link !== null && page === null ? (
-            <InlineButton tone="muted" touchTarget="padded" onClick={() => openIt(link)}>
+            <InlineButton tone="muted" touchTarget="padded" onClick={() => openPage(link)}>
               <ExternalLinkIcon aria-hidden className="me-1 size-3.5" />
               {gt`See the code change`}
             </InlineButton>

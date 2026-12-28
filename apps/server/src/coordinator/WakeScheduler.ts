@@ -268,6 +268,8 @@ const make = Effect.gen(function* () {
   /** Not stored: a restored urgent batch has waited through a restart and goes out at once. */
   let urgentAt: number | null = null;
   let retryAt: number | null = null;
+  /** The earliest time planned for what waits. A turn that renews the cache must not move it later. */
+  let promisedAt: number | null = null;
   let nextAt: number | null = null;
   let window: Fact<CacheWindow> | null = null;
   let lastWake: WakeDigest | null = (yield* listWakes(1))[0] ?? null;
@@ -311,25 +313,29 @@ const make = Effect.gen(function* () {
       now: yield* DateTime.nowAsDate,
     });
     if (at === null) return;
+    let plannedAt = at.getTime();
+    if (!urgent) {
+      plannedAt = Math.min(plannedAt, promisedAt ?? Infinity);
+      // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
+      if (pending.every((item) => item.ruleId === "agent-message")) {
+        const rule = Option.getOrNull(
+          yield* store
+            .getRecord("rule-state", "agent-message")
+            .pipe(Effect.orElseSucceed(Option.none)),
+        );
+        if (rule?.body.snoozedUntil != null)
+          plannedAt = Math.max(plannedAt, Date.parse(rule.body.snoozedUntil));
+      }
+      promisedAt = plannedAt;
+    }
     const spokeAt = yield* activity.lastMessageAt(coordinator);
     // A message from the person takes along what was queued before it, or asking after an item would delay it.
     if (spokeAt !== null && pendingSince !== null && Date.parse(pendingSince) <= spokeAt) {
       nextAt = Math.max(yield* Clock.currentTimeMillis, retryAt ?? 0);
       return;
     }
-    nextAt = Math.max(at.getTime(), urgentAt ?? 0, retryAt ?? 0);
-    // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
-    if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
-      const rule = Option.getOrNull(
-        yield* store
-          .getRecord("rule-state", "agent-message")
-          .pipe(Effect.orElseSucceed(Option.none)),
-      );
-      if (rule?.body.snoozedUntil != null)
-        nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
-    }
-    if (nextAt !== null && spokeAt !== null)
-      nextAt = Math.max(nextAt, spokeAt + Duration.toMillis(PERSON_QUIET));
+    nextAt = Math.max(plannedAt, urgentAt ?? 0, retryAt ?? 0);
+    if (spokeAt !== null) nextAt = Math.max(nextAt, spokeAt + Duration.toMillis(PERSON_QUIET));
   });
 
   const flush = Effect.gen(function* () {
@@ -364,6 +370,7 @@ const make = Effect.gen(function* () {
     urgent = urgent && rulesWait;
     urgentAt = null;
     retryAt = null;
+    if (pending.length === 0) promisedAt = null;
     // The message is out, so a failed write must not put the batch back and send it twice.
     yield* store
       .inTransaction(
@@ -466,6 +473,7 @@ const make = Effect.gen(function* () {
       urgent = false;
       urgentAt = null;
       retryAt = null;
+      promisedAt = null;
       nextAt = null;
     }).pipe(Effect.uninterruptible),
   );

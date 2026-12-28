@@ -1,5 +1,7 @@
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -25,6 +27,19 @@ export class ClaudeHomeSlot extends Context.Reference<{
      * until the scope closes, because Claude writes its session file only some time after it starts.
      */
     readonly claim: (home: string) => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * Copies the conversation `instanceId` itself ran at `ranAt` from another Claude home into
+     * `home`, if the home is still signed in to the account it had then. Null once copied,
+     * otherwise why not.
+     */
+    readonly bringConversation: (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly home: string;
+      readonly nativeThreadId: string;
+      readonly ranAt: DateTime.Utc;
+    }) => Effect.Effect<string | null>;
+    /** Whether another Claude home holds the same conversation with more after it. */
+    readonly isOutdated: (home: string, nativeThreadId: string) => Effect.Effect<boolean>;
   } | null;
 }>("t3/accounts/switching/ClaudeHomeSlot", { defaultValue: () => ({ current: null }) }) {}
 

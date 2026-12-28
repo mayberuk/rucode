@@ -569,6 +569,13 @@ function QuestionsView() {
         </Button>
       </ChiefQuestionsWaiting>
       <MissingQuestions view={view} />
+      {!nothingWaiting && view.readyCount + view.olderTotal > 0 ? (
+        <div className="pt-3">
+          <Button size="xs" variant="outline" render={<Link to="/needs-you" hash={READY_HASH} />}>
+            {gt`See what is ready to try`}
+          </Button>
+        </div>
+      ) : null}
       {groups.map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
           {group.title ? (
@@ -618,7 +625,7 @@ function QuestionsView() {
           title={gt`Nothing needs you right now`}
           description={gt`Questions from your agents show up here once you can answer them.`}
         >
-          {view.readyCount > 0 ? (
+          {view.readyCount + view.olderTotal > 0 ? (
             <Button variant="outline" render={<Link to="/needs-you" hash={READY_HASH} />}>
               {gt`See what is ready to try`}
             </Button>
@@ -702,7 +709,7 @@ function OneQuestionView({ only }: { only: string }) {
   );
 }
 
-/** Two lists behind one route, so that each sidebar row opens a page of its own. */
+/** Two lists behind one route, the second under the `#ready-to-try` hash. */
 export function NeedsYouPage() {
   const ready = useLocation({ select: ({ hash }) => hash === READY_HASH });
   const only = useSearch({

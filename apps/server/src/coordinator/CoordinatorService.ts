@@ -53,7 +53,10 @@ import {
   REMOTE_THREAD_PULL_REQUESTS_MAX,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  COORDINATOR_ROLE_INSTRUCTIONS,
+  coordinatorContextText,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   isRemoteReportStale,
   isRunFinished,
@@ -121,6 +124,7 @@ import {
 import { makeInitiativeParts } from "./unstartedParts.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
 import { PeerStatusForward } from "./PeerStatusForward.ts";
+import { renderWaiting } from "./wakeDigest.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 export type CoordinatorCaller =
@@ -282,6 +286,8 @@ export class CoordinatorService extends Context.Service<
       threadId: ThreadId,
       environmentId?: EnvironmentId,
     ) => Effect.Effect<void, CoordinatorError>;
+    readonly endWatchForChief: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+    readonly syncChiefWatch: Effect.Effect<void, CoordinatorError>;
     readonly reportStatus: (
       caller: CoordinatorCaller,
       threadId: ThreadId,
@@ -453,6 +459,9 @@ export const unavailable: CoordinatorService["Service"] = {
   setCoordinatorThread: refuseUnconfigured,
   oversee: refuseUnconfigured,
   release: refuseUnconfigured,
+  // Without a coordinator nothing is watched, so choosing Chief must not fail.
+  endWatchForChief: () => Effect.void,
+  syncChiefWatch: Effect.void,
   peerReport: refuseUnconfigured,
   remoteOversightOf: () => Effect.succeed(null),
   reportStatus: refuseUnconfigured,
@@ -2218,8 +2227,12 @@ const make = Effect.gen(function* () {
     { hasChief }: { readonly hasChief: boolean } = { hasChief: false },
   ) {
     if (threadId === (yield* registry.coordinatorThreadId)) {
+      const waiting = yield* scheduler.pending;
       return {
         ...(yield* mandate(hasChief)),
+        ...(waiting.length === 0
+          ? {}
+          : { waiting: coordinatorContextText(renderWaiting(waiting)) }),
         key: "rucode_coordinator",
         text: coordinatorTurnContext(
           yield* calls.open.pipe(Effect.orElseSucceed(() => [])),
@@ -2268,6 +2281,10 @@ const make = Effect.gen(function* () {
     setCoordinatorThread,
     oversee,
     release,
+    endWatchForChief: Effect.fn("CoordinatorService.endWatchForChief")((threadId: ThreadId) =>
+      mutating(registry.endWatchForChief(threadId)),
+    ),
+    syncChiefWatch: mutating(registry.syncChiefWatch),
     peerReport,
     remoteOversightOf,
     reportStatus,

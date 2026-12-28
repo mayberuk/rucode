@@ -166,7 +166,6 @@ it("lists both logins in one list and draws no switcher while no workspace is se
     workRow("work-audit"),
     workRow("work-question"),
   ]);
-  await expect.element(page.getByRole("link", { name: "Needs you 2", exact: true })).toBeVisible();
   await expect.element(page.getByRole("group", { name: "Workspace" })).not.toBeInTheDocument();
 });
 

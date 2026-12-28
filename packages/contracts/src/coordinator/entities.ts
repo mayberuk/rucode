@@ -638,6 +638,8 @@ export const TurnContext = Schema.Struct({
   text: TurnContextText,
   /** The coordinator's own permissions and standing orders; absent for overseen threads. */
   mandate: Schema.optionalKey(TurnContextText),
+  /** The coordinator's undelivered wake items; absent when none wait. */
+  waiting: Schema.optionalKey(TurnContextText),
   overseer: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
   standingOrders: Schema.Array(StandingOrder),
 });

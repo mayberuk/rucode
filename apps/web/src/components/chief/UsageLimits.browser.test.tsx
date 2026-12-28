@@ -86,6 +86,8 @@ async function setup(
     readonly read?: Promise<Read>;
     readonly disabled?: boolean;
     readonly panel?: ComponentProps<typeof ChiefPanel>;
+    /** Also draws the full bars, which show when the readings are in. */
+    readonly besidePanel?: boolean;
   } = {},
 ) {
   const keys = options.accounts ?? [first, second];
@@ -202,7 +204,8 @@ async function setup(
   const screen = stack.use(
     await render(
       <AppAtomRegistryProvider>
-        {options.panel ? <ChiefPanel {...options.panel} /> : <UsageLimits />}
+        {options.panel ? <ChiefPanel {...options.panel} /> : null}
+        {options.panel && !options.besidePanel ? null : <UsageLimits />}
       </AppAtomRegistryProvider>,
     ),
   );
@@ -357,14 +360,20 @@ describe("usage limits gone out of date", () => {
 });
 
 const emptyPanel: ComponentProps<typeof ChiefPanel> = {
+  questions: [],
   ready: [],
+  more: [],
   underWay: [],
+  notMoving: [],
   comingUp: [],
   done: [],
   stale: false,
   onOpenWork: () => {},
   onUndo: async () => {},
-  onStart: () => {},
+  onAnswerQuestion: () => {},
+  onOpenReady: () => {},
+  onAnswerReady: async () => {},
+  onSayWhatIsWrong: () => undefined,
 };
 
 const headings = (container: HTMLElement) =>
@@ -374,11 +383,16 @@ const headings = (container: HTMLElement) =>
       document.getElementById(section.getAttribute("aria-labelledby")!)?.textContent,
   );
 
+const usageLine = () => page.getByRole("button", { name: /^Usage limits/ });
+const nearlyOut = () => Promise.resolve([reading(first, 95), reading(second, 96)]);
+
 describe("ChiefPanel usage placement", () => {
   it("orders the sections as agreed", async () => {
     await using app = await setup({
+      read: nearlyOut(),
       panel: {
         ...emptyPanel,
+        questions: [{ key: "limit", title: "Raise the limit?" }],
         done: [
           {
             id: "one",
@@ -401,27 +415,63 @@ describe("ChiefPanel usage placement", () => {
             workspaceId: null,
           },
         ],
-        underWay: [{ key: "fix", title: "Fix idle builds", now: "Finding the cause" }],
-        ready: [{ key: "notes", title: "Notes can be edited" }],
+        underWay: [{ key: "fix", title: "Fix idle builds", state: "Building" }],
+        notMoving: [{ key: "logs", title: "Move the logs", state: "Paused" }],
+        ready: [
+          {
+            key: "notes",
+            title: "Edit your notes",
+            firstStep: "Open Notes",
+            how: null,
+            picture: null,
+            reportedAt: "2026-12-28T12:00:00.000Z",
+          },
+        ],
+        more: [
+          {
+            key: "old",
+            title: "Older work",
+            firstStep: null,
+            how: null,
+            picture: null,
+            reportedAt: "2026-12-28T12:00:00.000Z",
+          },
+        ],
       },
     });
-    await expect.element(planButton()).toBeVisible();
+    await expect.element(usageLine()).toBeVisible();
 
     expect(headings(app.screen.container)).toEqual([
+      "Waiting for your answer",
       "Ready to try",
+      "More to try",
       "Under way",
+      "Not moving",
       "Usage limits",
       "Coming up",
       "Done for you",
     ]);
   });
 
-  it("shows only the usage limits when every section is empty", async () => {
-    await using app = await setup({ panel: emptyPanel });
-    await expect.element(planButton()).toBeVisible();
+  it("shows only the usage limits when a plan is nearly out and every section is empty", async () => {
+    await using app = await setup({ read: nearlyOut(), panel: emptyPanel });
+    await expect.element(usageLine()).toBeVisible();
 
     expect(headings(app.screen.container)).toEqual(["Usage limits"]);
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+    await userEvent.click(usageLine());
+    await expect.element(planButton()).toBeVisible();
+  });
+
+  it("leaves the usage limits out while there is plenty left", async () => {
+    await using _app = await setup({
+      read: Promise.resolve([reading(first, 59), reading(second, 1)]),
+      panel: emptyPanel,
+      besidePanel: true,
+    });
+    await expect.element(planButton()).toBeVisible();
+
+    await expect.element(usageLine()).not.toBeInTheDocument();
   });
 });
 

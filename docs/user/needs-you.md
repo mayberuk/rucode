@@ -1,10 +1,10 @@
 # Needs you
 
-When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for questions it has passed to you and work that's **Ready to try**. Answer a card above the message box, or pick a question from the list there. Your own chats still show their own questions and approvals. In the native iOS and Android apps, find **Needs you** and **Ready to try** in the thread list.
+When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for questions it has passed to you and work that's **Ready to try**. Answer a card above the message box, or pick a question from the list there. Your own chats still show their own questions and approvals. On web and desktop, the **Ready to try** list still opens from the command palette. In the native iOS and Android apps, find **Needs you** and **Ready to try** in the thread list.
 
 ## When Chief is off
 
-On web and desktop, choose **Needs you** in the sidebar or command palette. It gathers questions that can be answered now and threads that wait in their own chat, across your connected machines. **Ready to try** opens its own list. A workspace coordinator can also show questions in its [desk](./coordinator.md#follow-drivers-and-decisions).
+On web and desktop, open the **…** menu at the bottom of the sidebar and choose **Needs you**, or find it in the command palette. It gathers questions that can be answered now and threads that wait in their own chat, across your connected machines. **Ready to try** is its own list: find it in the command palette, or choose **See what is ready to try** on the **Needs you** page. A workspace coordinator can also show questions in its [desk](./coordinator.md#follow-drivers-and-decisions).
 
 ## What counts
 
@@ -60,7 +60,7 @@ choosing one shows the command to run.
 A thread reports here once its work is merged and installed, with how to try it. A report is
 refused while a linked pull request is still open.
 
-In Chief, choose **It works** after trying the result, or **Not quite** to say what went wrong. In the separate **Ready to try** list, **It doesn't work** opens the thread with a message started for you. **It works** hides the entry there. Use **Undo** to bring it back or open **Older** to find past reports.
+In Chief, **Ready to try** offers at most three things, each with its first step. Press one to open it, then choose **It works** after trying it, or **Not quite** to say what went wrong. **Open** leads to the rest of the work. Everything else is under **More to try**. In the separate **Ready to try** list, **It doesn't work** opens the thread with a message started for you. **It works** hides the entry there. Use **Undo** to bring it back or open **Older** to find past reports.
 
 ## When a thread settles
 

@@ -219,6 +219,8 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 const row = (title: string) => page.getByRole("button", { name: title, exact: false }).first();
 const text = (value: string) => page.getByText(value, { exact: true });
 const pageRoot = () => document.querySelector<HTMLElement>('[data-page="needs-you"]')!;
+/** The count beside the open list's name. */
+const pageCount = () => pageRoot().querySelector("h1")?.nextElementSibling?.textContent;
 const READY_PATH = "/needs-you#ready-to-try";
 /** Opens the list of finished work. */
 const openReady = (first: QuestionInboxState, options: Parameters<typeof openPage>[1] = {}) =>
@@ -844,9 +846,7 @@ describe("chats waiting for you", () => {
       .toBeVisible();
     await expect.element(row("Fix retries", inList)).toBeVisible();
     await expect.element(row("Review retries", "What about other")).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
-      .toBeVisible();
+    await expect.poll(pageCount).toBe("2");
 
     // The coordinator asks what is on its card, whichever chat the card is about.
     const card = { threads: fix, askedBy: ThreadId.make(OTHER), question: "What about other?" };
@@ -863,9 +863,7 @@ describe("chats waiting for you", () => {
     await app.push(inbox());
     await expect.element(main().getByText("What about other?")).toBeVisible();
     await expect.element(main().getByText("What about work?")).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
-      .toBeVisible();
+    await expect.poll(pageCount).toBe("2");
     await userEvent.click(main().getByRole("link", { name: /^Review retries/ }));
     await vi.waitFor(() => expect(app.router.state.location.pathname).toContain(OTHER));
   });
@@ -895,9 +893,7 @@ describe("chats waiting for you", () => {
     });
     await expect.element(main().getByText("What about work?")).toBeVisible();
     await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
-      .toBeVisible();
+    await expect.poll(pageCount).toBe("2");
   });
 });
 
@@ -930,22 +926,20 @@ describe("with Chief on", () => {
     );
     await expect.element(text("Should we merge q1?")).toBeVisible();
     await expect.element(text("Shall I restart it?")).not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("link", { name: "Needs you 1", exact: true }))
-      .toBeVisible();
+    await expect.poll(pageCount).toBe("1");
     expect(app.router.state.location.pathname).toBe("/needs-you");
 
     await app.push(inbox({ chiefThreadId: CHIEF, questions: [chiefCard] }));
     await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
-    await expect.element(page.getByRole("link", { name: /^Needs you/ })).not.toBeInTheDocument();
   });
 
-  it("sends the finished work to Chief's page", async () => {
-    await using app = await openPage(inbox({ chiefThreadId: CHIEF, questions: [question("q1")] }), {
-      beforeOpen: chiefOn,
-      path: READY_PATH,
-    });
-    await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
+  it("still shows the finished work", async () => {
+    await using app = await openPage(
+      inbox({ chiefThreadId: CHIEF, ready: [ready("thread-work")] }),
+      { beforeOpen: chiefOn, path: READY_PATH },
+    );
+    await expect.element(button("It works")).toBeVisible();
+    expect(app.router.state.location.pathname).toBe("/needs-you");
   });
 });
 
@@ -1044,34 +1038,44 @@ describe("ready to try", () => {
   it("stands apart from the questions, and the empty question list leads to it", async () => {
     const finished = [ready("thread-work")];
     await using app = await openPage(inbox({ questions: [question("q1")], ready: finished }));
-    const heading = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
-    const sidebarRow = (name: string) => page.getByRole("link", { name, exact: true });
     await expect.element(text("Should we merge q1?")).toBeVisible();
     await expect.element(text("Change from thread-work")).not.toBeInTheDocument();
 
-    await userEvent.click(sidebarRow("Ready to try 1"));
-    await expect.element(heading("Ready to try")).toBeVisible();
-    await expect.element(button("It works")).toBeVisible();
-    await expect.element(text("Should we merge q1?")).not.toBeInTheDocument();
-    await expect.element(sidebarRow("Ready to try 1")).toHaveAttribute("data-active", "true");
-    await expect.element(sidebarRow("Needs you 1")).not.toHaveAttribute("data-active", "true");
-    await expect.element(sidebarRow("Ready to try 1")).toHaveAttribute("aria-current", "page");
-    await expect.element(sidebarRow("Needs you 1")).not.toHaveAttribute("aria-current");
-
-    await userEvent.click(sidebarRow("Needs you 1"));
-    await expect.element(heading("Needs you")).toBeVisible();
     await app.push(inbox({ ready: finished }));
-    await userEvent.click(sidebarRow("See what is ready to try"));
-    await expect.element(heading("Ready to try")).toBeVisible();
+    await userEvent.click(page.getByRole("link", { name: "See what is ready to try" }));
+
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: "Ready to try", exact: true }))
+      .toBeVisible();
+    await expect.element(button("It works")).toBeVisible();
   });
 
-  it("uncovers the page when its row is pressed in the sidebar of a phone", async () => {
-    await using _app = await openPage(inbox({ ready: [ready("thread-work")] }), { width: 390 });
-    await userEvent.click(page.getByRole("button", { name: /sidebar/i }).first());
-    const readyRow = page.getByRole("link", { name: "Ready to try 1", exact: true });
-    await userEvent.click(readyRow);
+  it("leads to it while questions are still waiting", async () => {
+    await using _app = await openPage(
+      inbox({ questions: [question("q1")], ready: [ready("thread-work")] }),
+    );
+    await userEvent.click(page.getByRole("link", { name: "See what is ready to try" }));
     await expect.element(button("It works")).toBeVisible();
-    await expect.element(readyRow).not.toBeInTheDocument();
+  });
+
+  it("leads to it when only older finished work is left, with and without a question", async () => {
+    await using app = await openPage(inbox({ questions: [question("q1")], olderTotal: 1 }));
+    const link = page.getByRole("link", { name: "See what is ready to try" });
+    await expect.element(link).toBeVisible();
+    await app.push(inbox({ olderTotal: 1 }));
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
+    await expect.element(link).toBeVisible();
+  });
+
+  it("goes to the questions from the sidebar menu of a phone, and uncovers them", async () => {
+    await using _app = await openReady(inbox({ questions: [question("q1")] }), { width: 390 });
+    await userEvent.click(page.getByRole("button", { name: /sidebar/i }).first());
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await userEvent.click(more);
+    await userEvent.click(page.getByRole("menuitem", { name: "Needs you", exact: true }));
+
+    await expect.element(more).not.toBeInTheDocument();
+    await expect.element(button("Merge it")).toBeVisible();
   });
 
   it("asks for the older entries when Older is opened", async () => {
@@ -1304,7 +1308,7 @@ describe("states", () => {
       await expect.element(text("Should we merge remote?")).toBeVisible();
       await app.push(inbox({ questions: [question("local")], olderTotal: 1 }));
       await expect.element(button("Merge it")).toBeEnabled();
-      await expect.element(page.getByRole("link", { name: "Needs you 3" })).toBeVisible();
+      await expect.poll(pageCount).toBe("3");
       return {
         app,
         drop: () => act(() => second.drop()),
@@ -1325,8 +1329,7 @@ describe("states", () => {
       for (const id of ["remote", "second", "local"]) {
         await expect.element(text(`Should we merge ${id}?`)).toBeVisible();
       }
-      expect(pageRoot().querySelector("h1")?.nextElementSibling?.textContent).toBe("3");
-      await expect.element(page.getByRole("link", { name: "Needs you 3" })).toBeVisible();
+      expect(pageCount()).toBe("3");
       await expect.element(button("Merge it")).toBeDisabled();
       await expect.element(button("Close without answering")).toBeDisabled();
       await expect.element(page.getByText(NO_ANSWER, { exact: false })).toBeVisible();
@@ -1338,7 +1341,7 @@ describe("states", () => {
       await userEvent.click(row("Should we merge local?"));
       await expect.element(button("Merge it")).toBeEnabled();
 
-      await userEvent.click(page.getByRole("link", { name: "Ready to try 1" }));
+      await act(() => app.router.navigate({ to: "/needs-you", hash: "ready-to-try" }));
       await expect.element(text(LAST_SEEN)).toBeVisible();
       await expect.element(text("Change from thread-remote")).toBeVisible();
       await expect.element(button("It works")).toBeDisabled();
@@ -1395,7 +1398,7 @@ describe("states", () => {
       await reconnect(inbox({ questions: [question("remote")] }));
       await expect.element(text(LAST_SEEN)).not.toBeInTheDocument();
       await expect.element(text("Should we merge second?")).not.toBeInTheDocument();
-      await expect.element(page.getByRole("link", { name: "Needs you 2" })).toBeVisible();
+      await expect.poll(pageCount).toBe("2");
       await expect.element(row("Should we merge remote?")).toHaveAttribute("aria-expanded", "true");
       await expect.element(button("Merge it")).toBeEnabled();
       await expect.element(page.getByText(NO_ANSWER, { exact: false })).not.toBeInTheDocument();

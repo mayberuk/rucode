@@ -158,7 +158,7 @@ function HandedOn({
     environmentId,
     snapshot: feed.kind === "live" || feed.kind === "lost" ? feed.snapshot : null,
   }));
-  const { underWay } = useChiefWork(workspaces, { chief: null, cards: [], ready: [] });
+  const underWay = useChiefWork(workspaces);
   const live = new Map(underWay.flatMap(({ items }) => items).map((item) => [item.key, item]));
 
   const nowLine = (key: string) => {

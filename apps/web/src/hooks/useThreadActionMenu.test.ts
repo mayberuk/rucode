@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   isClaude: false,
   chiefThreadId: null as string | null,
   previousChief: null as { archivedAt: string | null; deletedAt: string | null } | null,
+  choosers: [] as string[],
   commandResult: null as unknown,
   commandOptions: [] as unknown[],
   latestUserMessageAt: "2026-12-20T10:00:00.000Z" as string | null,
@@ -131,6 +132,13 @@ vi.mock("gt-react", async (importOriginal) => {
 });
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../state/linkAddress", () => ({ readLinkOrigin: () => "https://app.t3.codes" }));
+vi.mock("../rpc/chief", () => ({
+  readChiefSwitchedOff: () => false,
+  updateChief: "update-chief",
+}));
+vi.mock("../components/chief/ChiefChooserDialog", () => ({
+  openChiefChooser: (environmentId: string) => void state.choosers.push(environmentId),
+}));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: "app-registry" }));
 vi.mock("../state/threadRecap", () => ({
   openThreadRecap: (...args: unknown[]) => {
@@ -265,6 +273,7 @@ beforeEach(() => {
   state.settingsGranted = new Set();
   state.isClaude = false;
   state.chiefThreadId = null;
+  state.choosers = [];
   state.previousChief = null;
   state.effects = [];
   state.latestRun = null;
@@ -575,7 +584,7 @@ describe("thread menu Chief actions", () => {
   const offeredIds = () =>
     (state.show.mock.calls[0]![0] as ReadonlyArray<{ id: string }>)
       .map((item) => item.id)
-      .filter((id) => id === "make-chief" || id === "not-chief");
+      .filter((id) => id.endsWith("-chief"));
   const written = (chiefThreadId: string | null) => ({
     command: "update-settings",
     value: { environmentId: "secondary", input: { patch: { chiefThreadId } } },
@@ -593,6 +602,7 @@ describe("thread menu Chief actions", () => {
   };
 
   beforeEach(() => {
+    state.granted.add("secondary");
     state.settingsGranted.add("secondary");
     state.isClaude = true;
     state.feed = { kind: "unavailable", reason: "not-configured" };
@@ -653,13 +663,14 @@ describe("thread menu Chief actions", () => {
     expect(state.toasts).toEqual([]);
   });
 
-  it("clears Chief with Not Chief", async () => {
+  it("opens the chooser for another chat and leaves Chief as it is", async () => {
     state.chiefThreadId = "thread";
 
-    await choose("not-chief");
+    await choose("change-chief");
 
-    expect(offeredIds()).toEqual(["not-chief"]);
-    expect(state.commandCalls).toEqual([written(null)]);
+    expect(offeredIds()).toEqual(["change-chief", "switch-off-chief"]);
+    expect(state.choosers).toEqual(["secondary"]);
+    expect(state.commandCalls).toEqual([]);
   });
 
   it("offers neither without the settings permission, even with operate", async () => {

@@ -777,7 +777,7 @@ const make = Effect.gen(function* () {
       return {
         item: {
           ...entry,
-          threadTitle: thread?.title ?? input.what,
+          threadTitle: thread?.title ?? input.name,
           settled: thread?.settledOverride === "settled",
         },
       };

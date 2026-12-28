@@ -109,7 +109,7 @@ A thread stays the same thread when its account changes.
 - Accounts you add in RuCode use the instructions, rules, settings, skills, commands, agents and plugins of your main Claude folder. A work account's admins may therefore see your shared rules.
 - MCP servers you added in Claude Code, and folders you trusted there, do not follow a move.
 - A Claude pool's project memory follows the pool.
-- A Claude account in one pool shares that pool's saved conversations. One in several pools keeps its own, so moves to or from it use a summary.
+- A Claude account in one pool shares that pool's saved conversations. One in several pools keeps its own, so moves to or from it use a summary. An account that changes pool gets a conversation it ran itself back when you continue it.
 
 A settings file that signs in on its own, for example with an API key, is not shared. Anything an account's folder already held is kept there in a folder whose name starts with `set-aside`. See [Thread handoff](./thread-handoff.md).
 

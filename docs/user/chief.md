@@ -4,7 +4,22 @@
 
 Talk to **Chief** above the workspace switcher. One Chief looks after your work across all your workspaces and linked machines. Tell it what you want, change a priority or ask what's ready to try.
 
+Update every linked machine first. To set Chief up, open it and choose the machine it runs on. If that machine has a chat called Chief, Chief continues it. Otherwise it starts a new one. A machine set to work accounts, or in the Work workspace made for you, offers only company accounts.
+
+The panel beside the chat starts with the questions waiting for your answer, then up to three things to try. Press one for its first step and to say whether it works. Everything else stays closed behind a count. Questions Chief asks in its own chat are in that list too, and the **Chief** row counts them; press one to go to it.
+
 Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
+
+## Choose, change or switch off Chief
+
+On web and desktop, **Chief** shows **Set up** until you have one. Pick an existing Claude chat and choose **Use this chat**, or start a new one. A chat your coordinator watches can be picked too: the coordinator stops watching it.
+
+The menu on the **Chief** row has these two choices and **Copy link**. Chief's chat has them in its own menu too.
+
+- **Use another chat** picks a different one. The current chat stays Chief until you do.
+- **Switch off Chief** keeps the chat. Switch it on again in **Settings → Chief and coordinators**.
+
+When you choose another chat or switch Chief off, a chat the coordinator was watching before goes back to being watched. Switch Chief on again and the watch ends again.
 
 ## How work gets done
 
@@ -17,7 +32,7 @@ Each time Chief wakes, it checks every initiative.
 - **Is someone on it?** Chief gets the coordinator to start approved work that's ready.
 - **What is it waiting for?** Chief answers what it can and keeps other work moving.
 - **Is it going in circles or costing too much?** Chief asks the coordinator to change course and fix what keeps going wrong.
-- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** comes with a picture and one sentence on how to try it.
+- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** is something you can see or use yourself, with a picture, a plain name and the first step.
 - **What can start next?** Work that can start now doesn't have to wait for the rest.
 
 Chief makes at most five look-ups per turn and hands longer jobs to a coordinator or a small helper. Chief's own tools, chats, helpers, tool searches and notes don't count. Calls a helper makes don't count either. RuCode stops Chief at that limit. Where it can only stop Chief's use of RuCode's tools, Chief counts its own commands and file reads. Chief keeps just the helper's answer. When planning, small helpers do the reading and the chat keeps only their answers.
@@ -66,7 +81,7 @@ The answer goes back through the coordinator to the driver. Chief checks the wor
 
 Chief drafts messages for you. Nothing goes out until you press **Send**.
 
-Every promise becomes a reminder under **Coming up**. With no question, nothing ready to try and no reminder due, Chief writes one short line and keeps the details in its notes.
+Every promise becomes a reminder under **Coming up**. Chief gets the open questions as one list and doesn't reply to it. With no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you and keeps the details in its notes.
 
 You can let Chief change settings and connections on linked machines. On its own, Chief makes only changes it can undo to keep work moving. It waits for your approval before granting access or buying anything. Turn that permission off and Chief shows you where to make the change yourself.
 

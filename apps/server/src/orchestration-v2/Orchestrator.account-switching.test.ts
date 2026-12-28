@@ -21,6 +21,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -42,6 +43,10 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const nativeSwitch = vi.hoisted(() => ({ codex: false }));
@@ -119,7 +124,7 @@ const layerTest = layerFor(
   ]),
 );
 // One continuation key for both logins, so a move resumes the native thread and ends its session.
-const layerSharedHistory = layerFor(
+const sharingHistory = (registry: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>) =>
   Layer.effect(
     ProviderAdapterRegistry.ProviderAdapterRegistryV2,
     Effect.map(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) => ({
@@ -132,13 +137,13 @@ const layerSharedHistory = layerFor(
           capabilities: CodexProviderCapabilities,
         }),
     })),
-  ).pipe(
-    Layer.provide(
-      ProviderAdapterRegistry.layerFromAdapters([
-        makeBusyAdapter(mainInstanceId),
-        makeBusyAdapter(spareInstanceId),
-      ]),
-    ),
+  ).pipe(Layer.provide(registry));
+const layerSharedHistory = layerFor(
+  sharingHistory(
+    ProviderAdapterRegistry.layerFromAdapters([
+      makeBusyAdapter(mainInstanceId),
+      makeBusyAdapter(spareInstanceId),
+    ]),
   ),
 );
 
@@ -1555,3 +1560,138 @@ it.effect("a usage-limit continuation the planner keeps in place is not sent una
     assert.strictEqual(projection.runs[0]!.id, failed.id);
   }).pipe(withPlanner(planner));
 });
+
+it.effect.each([
+  {
+    name: "a session both accounts ran belongs to the one that ran it last",
+    shared: true,
+    expected: [
+      { on: spareInstanceId, session: "codex", ranAtMinute: undefined },
+      { on: spareInstanceId, session: "codex", ranAtMinute: 1 },
+      { on: mainInstanceId, session: "codex", ranAtMinute: undefined },
+    ],
+  },
+  {
+    name: "an account that gets its thread back resumes its own older session",
+    shared: false,
+    expected: [
+      { on: spareInstanceId, session: "codex_account_1", ranAtMinute: 1 },
+      { on: mainInstanceId, session: "codex", ranAtMinute: 0 },
+    ],
+  },
+  {
+    name: "a delivered turn that failed hides the older one",
+    shared: false,
+    moves: false,
+    failing: 2,
+    expected: [
+      { on: mainInstanceId, session: "codex", ranAtMinute: 0 },
+      { on: mainInstanceId, session: "codex", ranAtMinute: undefined },
+      { on: mainInstanceId, session: "codex", ranAtMinute: 2 },
+    ],
+  },
+])("a resume says when the same account last ran the session: $name", (testCase) =>
+  Effect.gen(function* () {
+    const { shared, expected, moves = true, failing } = testCase;
+    nativeSwitch.codex = shared;
+    const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const resumes: Array<{ on: string; session: string; ranAtMinute: number | undefined }> = [];
+    const adapterFor = (
+      instanceId: ProviderInstanceId,
+    ): ProviderAdapter.ProviderAdapter["Service"] => {
+      const adapter = makeCapturingCodexAdapter(captured, {
+        response: "Done",
+        modelSelection: { ...mainSelection, instanceId },
+      });
+      return {
+        ...adapter,
+        instanceId,
+        openSession: (input) =>
+          Effect.map(adapter.openSession(input), (session) => ({
+            ...session,
+            instanceId,
+            providerSession: { ...session.providerSession, providerInstanceId: instanceId },
+            events: Stream.map(session.events, (event) =>
+              event.type === "turn.terminal" && event.runOrdinal === failing
+                ? {
+                    ...event,
+                    status: "failed" as const,
+                    failureItemOrdinal: event.runOrdinal * 100 + 2,
+                    failure: {
+                      class: "provider_error" as const,
+                      message: "Failed midway",
+                      code: null,
+                      retryable: null,
+                    },
+                  }
+                : event,
+            ),
+            ensureThread: (threadInput) =>
+              Effect.map(session.ensureThread(threadInput), (thread) => ({
+                ...thread,
+                providerInstanceId: instanceId,
+                nativeThreadRef: { driver: codexDriver, nativeId: instanceId, strength: "strong" },
+              })),
+            resumeThread: (resume) => {
+              const at = resume.sameAccountRanAt;
+              resumes.push({
+                on: instanceId,
+                session: resume.providerThread.nativeThreadRef?.nativeId ?? "none",
+                ranAtMinute: at === undefined ? undefined : DateTime.toEpochMillis(at) / 60_000,
+              });
+              return session.resumeThread(resume);
+            },
+          })),
+      };
+    };
+    const registry = ProviderAdapterRegistry.layerFromAdapters([
+      adapterFor(mainInstanceId),
+      adapterFor(spareInstanceId),
+    ]);
+    const planner = stubPlanner({
+      turnStarts: moves
+        ? [
+            { _tag: "stay" },
+            moveToSpare,
+            { _tag: "stay" },
+            { ...moveToSpare, modelSelection: mainSelection },
+          ]
+        : [],
+    });
+
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      yield* orchestrator.dispatch(create());
+      for (const turn of [1, 2, 3, 4]) {
+        yield* orchestrator.dispatch({
+          ...send,
+          commandId: CommandId.make(`send:${turn}`),
+          messageId: MessageId.make(`message:${turn}`),
+        });
+        yield* orchestrator.streamStoredEvents.pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.ordinal === turn &&
+              event.payload.status === (turn === failing ? "failed" : "completed"),
+          ),
+          Stream.runHead,
+        );
+        yield* sessions.closeInstance(mainInstanceId);
+        yield* sessions.closeInstance(spareInstanceId);
+        yield* TestClock.adjust("1 minute");
+      }
+      assert.deepEqual(resumes, expected);
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "account-switching" },
+          shared ? sharingHistory(registry) : registry,
+          { databaseLayer: layerDatabase },
+        ),
+      ),
+      Effect.provideService(AccountTurnPlannerSlot, { current: planner.service }),
+    );
+  }),
+);

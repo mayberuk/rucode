@@ -91,7 +91,8 @@ it("requires a picture and trial instructions when Chief marks work ready", () =
   const decode = Schema.decodeUnknownSync(ChiefReadyToTryParameters);
   const report = {
     threadId: "thread-1",
-    what: "Billing",
+    name: "Billing",
+    firstStep: "Open Billing",
     how: "Open Billing and add a card.",
     picture: "/api/assets/billing.png",
   };
