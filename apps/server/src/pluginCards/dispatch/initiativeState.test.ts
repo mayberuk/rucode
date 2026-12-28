@@ -25,7 +25,17 @@ const legacyShow = {
 
 const expectedLegacy = {
   initiative: { slug: "alpha", title: "Alpha rollout", repos: [] },
-  parts: [{ id: "part-a", title: "Parser", repo: "app", zone: [], wave: 0, status: "specced" }],
+  parts: [
+    {
+      id: "part-a",
+      title: "Parser",
+      repo: "app",
+      zone: [],
+      dependsOn: [],
+      wave: 0,
+      status: "specced",
+    },
+  ],
   waves: [{ number: 0, opened: true, closed: false, parts: ["part-a"] }],
   progress: [
     {

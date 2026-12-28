@@ -40,7 +40,7 @@ const latestOf = (times: ReadonlyArray<IsoDateTime | null | undefined>, first: I
   );
 
 /** Parts with a written, approved plan that everything before them allows to start. */
-export function readyParts(state: DispatchInitiativeState): ReadonlyArray<ReadyPart> {
+function readyParts(state: DispatchInitiativeState): ReadonlyArray<ReadyPart> {
   if (state.closed) return [];
   const statuses = new Map(state.parts.map(({ id, status }) => [id, status]));
   const progress = (id: string) => state.progress.findLast(({ part }) => part === id);

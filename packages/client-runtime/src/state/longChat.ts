@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 
 /** At 150,000 more than half of ordinary chats would get the offer; at 250,000 about 40% do. */
-export const LONG_CHAT_MIN_TOKENS = 250_000;
+const LONG_CHAT_MIN_TOKENS = 250_000;
 
 export interface FreshChatOfferInput {
   /** Null for a draft, and until the server's copy of the thread has loaded. */
