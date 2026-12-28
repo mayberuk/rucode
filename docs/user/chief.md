@@ -12,15 +12,15 @@ A goal like “Redesign the extension” is an **initiative**. Chief gives the g
 
 Each time Chief wakes, it checks every initiative.
 
-- **Is someone on it?** Chief gets the coordinator to start work that's ready.
+- **Is someone on it?** Chief gets the coordinator to start approved work that's ready.
 - **What is it waiting for?** Chief answers what it can and keeps other work moving.
-- **Is it going in circles or costing too much?** Chief asks the coordinator to change course.
+- **Is it going in circles or costing too much?** Chief asks the coordinator to change course and fix what keeps going wrong.
 - **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** comes with a picture and one sentence on how to try it.
 - **What can start next?** Work that can start now doesn't have to wait for the rest.
 
-Chief makes at most five look-ups per turn and hands longer jobs to a coordinator or a small helper. Chief's own tools, chats, helpers, tool searches and notes don't count. A helper answers one question and moves on. When planning, small helpers do the reading and the chat keeps only their answers.
+Chief makes at most five look-ups per turn and hands longer jobs to a coordinator or a small helper. Chief's own tools, chats, helpers, tool searches and notes don't count. Chief keeps just the helper's answer. When planning, small helpers do the reading and the chat keeps only their answers.
 
-Chief never writes code, runs a driver, investigates a fault itself or merges work. It never suggests splitting work across accounts.
+Chief edits files only in its own folder. It never writes code, runs a driver, investigates a fault itself or merges work. It never suggests splitting work across accounts.
 
 ## Time and cost
 
@@ -34,23 +34,25 @@ Every driver gets a finish time and a spending limit before it starts. Each time
 - Is the model bigger than needed?
 - Is the driver past its finish time or spending faster than it progresses?
 
-The coordinator clears delays, changes course after a second failure and uses a smaller model when it can. It tells Chief if the work needs more than you agreed to.
+The coordinator starts approved work, clears delays, changes course after a second failure and uses the smallest model that can do the job. If costs rise or the machine gets busy, it checks your standing orders and corrects waste. It tells Chief if the work needs more than you agreed to.
 
 When a driver finishes, the coordinator reports one line comparing actual time and cost against the plan. Chief asks the coordinator for any missing figures.
 
 ## How a question reaches you
 
-1. A driver asks its coordinator. The coordinator answers what your permissions allow. If it can't decide, it sends the question to Chief. It groups steps only you can do into one request.
+1. A driver asks its coordinator. The coordinator answers what your permissions allow. If it can't decide, it sends the question to Chief. At the start of each part, it groups steps only you can do into one request for Chief.
 2. Chief remembers your decisions and preferences. Within those limits, Chief decides what it can undo. Chief acts first, then tells you what it chose.
-3. Only questions you alone can answer reach you, and only when the answer is needed now. Even after a day away, you can see what the question is about, why it matters, what happens without an answer and when.
+3. Only questions you alone can answer reach you, and only when the answer is needed now. Chief leaves out internal names and tells you when waiting is the only safe choice. Even after a day away, you can see what the question is about, why it matters, what happens without an answer and when.
 
-The answer goes back through the coordinator to the driver. Chief checks the work again before repeating a question. It keeps the question only if it's still open and needed. Otherwise it withdraws it.
+The answer goes back through the coordinator to the driver. Chief checks the work again before repeating a question. It keeps the question only if it's still open and needed. Otherwise it withdraws it and tells you in one line.
 
-**You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. Chief drafts messages for you. Nothing goes out until you press **Send**.
+**You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. It never sets a default or offers **Always** for these decisions.
 
-Every promise becomes a reminder under **Coming up**. With no question, nothing ready to try and no reminder due, Chief writes one short line.
+Chief drafts messages for you. Nothing goes out until you press **Send**.
 
-You can let Chief change settings and connections on linked machines. It waits for your approval before granting access or buying anything. Turn that permission off and Chief shows you where to make the change yourself.
+Every promise becomes a reminder under **Coming up**. With no question, nothing ready to try and no reminder due, Chief writes one short line and keeps the details in its notes.
+
+You can let Chief change settings and connections on linked machines. On its own, Chief makes only changes it can undo to keep work moving. It waits for your approval before granting access or buying anything. Turn that permission off and Chief shows you where to make the change yourself.
 
 ## Without Chief
 
