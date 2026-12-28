@@ -19372,6 +19372,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       { instanceId: adapterOptions.instanceId, nativeThreadId, reason: notCopied },
                     );
                   }
+                } else if (
+                  transcript === "conversation" &&
+                  homes !== null &&
+                  threadInput.importedNativeSession !== true &&
+                  (yield* homes.isOutdated(path.dirname(yield* claudeProjectsDir), nativeThreadId))
+                ) {
+                  yield* Effect.logWarning(
+                    "A Claude conversation went on in another account's folder, so the older copy is not resumed",
+                    { instanceId: adapterOptions.instanceId, nativeThreadId },
+                  );
+                  transcript = "missing";
                 }
                 // This home (CLAUDE_CONFIG_DIR) has no such conversation, e.g. after a move to
                 // another instance; failing hands the thread's history to a fresh session.

@@ -1654,8 +1654,7 @@ const make = Effect.gen(function* () {
     yield* lookAgain;
   });
 
-  /** The largest copy of a transcript in another home; transcripts only grow, so it holds the most. */
-  const findConversation = Effect.fnUntraced(function* (home: string, transcript: string) {
+  const homesExcept = Effect.fnUntraced(function* (home: string) {
     const current = yield* settings.getSettings;
     const homes = new Set<string>();
     for (const instanceId of [
@@ -1672,6 +1671,14 @@ const make = Effect.gen(function* () {
       homes.add(path.join(createdHomesPath, name));
     }
     homes.delete(home);
+    return homes;
+  });
+
+  /** The largest copy of a transcript in these homes; transcripts only grow, so it holds the most. */
+  const findConversation = Effect.fnUntraced(function* (
+    homes: Iterable<string>,
+    transcript: string,
+  ) {
     let found: { projects: string; folder: string; size: bigint } | undefined;
     for (const other of homes) {
       const projects = path.join(other, PROJECTS);
@@ -1705,7 +1712,7 @@ const make = Effect.gen(function* () {
       // Finishing the home's setup can replace its `projects` folder.
       yield* claim(home);
       const transcript = `${nativeThreadId}.jsonl`;
-      const found = yield* findConversation(home, transcript);
+      const found = yield* findConversation(yield* homesExcept(home), transcript);
       if (found === undefined) return "no other home has it";
       const from = path.join(found.projects, found.folder);
       const to = path.join(home, PROJECTS, found.folder);
@@ -1736,11 +1743,33 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const isOutdated = Effect.fn("ClaudeTranscriptOverlay.isOutdated")(
+    function* (home: string, nativeThreadId: string) {
+      const transcript = `${nativeThreadId}${TRANSCRIPT}`;
+      const own = yield* findConversation([home], transcript);
+      if (own === undefined) return false;
+      const ownFile = path.join(own.projects, own.folder, transcript);
+      const goesOn = Effect.fnUntraced(function* (file: string) {
+        const { size } = yield* fs.stat(file);
+        // Through a shared folder it can be the same file, still being written.
+        if (size <= own.size || (yield* fs.realPath(file)) === (yield* fs.realPath(ownFile)))
+          return false;
+        return yield* startsWith(file, ownFile);
+      });
+      for (const other of yield* homesExcept(home)) {
+        const file = path.join(other, PROJECTS, own.folder, transcript);
+        if (yield* goesOn(file).pipe(Effect.orElseSucceed(() => false))) return true;
+      }
+      return false;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const homeSlot = yield* ClaudeHomeUse.ClaudeHomeSlot;
   const previousSlot = homeSlot.current;
   yield* Effect.acquireRelease(
     Effect.sync(() => {
-      homeSlot.current = { claim, bringConversation };
+      homeSlot.current = { claim, bringConversation, isOutdated };
     }),
     () =>
       Effect.sync(() => {

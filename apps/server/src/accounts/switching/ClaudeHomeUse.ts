@@ -38,6 +38,8 @@ export class ClaudeHomeSlot extends Context.Reference<{
       readonly nativeThreadId: string;
       readonly ranAt: DateTime.Utc;
     }) => Effect.Effect<string | null>;
+    /** Whether another Claude home holds the same conversation with more after it. */
+    readonly isOutdated: (home: string, nativeThreadId: string) => Effect.Effect<boolean>;
   } | null;
 }>("t3/accounts/switching/ClaudeHomeSlot", { defaultValue: () => ({ current: null }) }) {}
 

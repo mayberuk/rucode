@@ -1689,7 +1689,9 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
   );
 
   /** An account that ran a conversation in a pool, left it, and had its link cut by a restart. */
-  const leftPool = Effect.fn("test.leftPool")(function* () {
+  const leftPool = Effect.fn("test.leftPool")(function* (
+    nextPool: Parameters<typeof setup>[0] = {},
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const test = yield* setup({
       claudeAgent: {
@@ -1700,8 +1702,10 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
           "projects/-stale/session-9.jsonl": "{}",
         },
       },
+      ...nextPool,
       claudeAgent_account_1: added,
     });
+    for (const other of Object.keys(nextPool)) test.movePool(other, workPool);
     const instanceId = id("claudeAgent_account_1");
     const home = test.homes[instanceId]!;
     yield* test.ensure;
@@ -1839,6 +1843,43 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
       expect([pool[`projects/-workspace/${later}`], ...setAside(later)]).toEqual(
         warnings === 0 ? ["a later agent"] : [undefined, "a later agent"],
       );
+    }),
+  );
+
+  it.effect.each([
+    { name: "went on", elsewhere: `${conversation}a later turn`, resumes: false },
+    { name: "is shorter", elsewhere: conversation.slice(0, 20), resumes: true },
+    { name: "is different", elsewhere: `another start\n${conversation}`, resumes: true },
+  ])("back in its pool, resumes $resumes when the copy left elsewhere $name", (testCase) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { homes, home, instanceId, ensure, movePool, resumeWith } = yield* leftPool({
+        claudeAgent_account_0: added,
+      });
+      yield* resumeWith({ sameAccountRanAt: now });
+      const file = "projects/-workspace/session-9.jsonl";
+      const other = homes.claudeAgent_account_0!;
+      expect(yield* fs.realPath(`${home}/projects`)).toBe(`${other}/projects`);
+      yield* fs.writeFileString(`${other}/${file}`, testCase.elsewhere);
+      movePool(instanceId, personalPool);
+      yield* ensure;
+      const before = [yield* readTree(homes.claudeAgent!), yield* readTree(other)];
+
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") logged.push(message);
+      });
+      const resumed = yield* resumeWith({ sameAccountRanAt: now }).pipe(
+        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        Effect.result,
+      );
+      expect(resumed).toMatchObject(
+        testCase.resumes
+          ? { _tag: "Success" }
+          : { _tag: "Failure", failure: { _tag: "ProviderAdapterResumeThreadError" } },
+      );
+      expect(logged).toHaveLength(testCase.resumes ? 0 : 1);
+      expect([yield* readTree(homes.claudeAgent!), yield* readTree(other)]).toEqual(before);
     }),
   );
 
