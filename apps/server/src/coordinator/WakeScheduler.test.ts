@@ -169,6 +169,18 @@ const question = item({
   source: "rucode-events",
 });
 
+const messageOf = (text: string) =>
+  item({
+    ruleId: "agent-message",
+    fact: { kind: "agent-message", text: "sent a message" },
+    message: {
+      senderThreadId: worker,
+      senderTitle: "Fix the sidebar",
+      environmentLabel: "local",
+      text,
+    },
+  });
+
 const DEADLINE_LINE = "- Fix the sidebar: review was due [deadline-passed; status-tool at 10:30Z]";
 const IDLE_LINE =
   "- Write the docs: idle with nothing to wait on [idle-nothing-to-wait-on; rucode-events at 10:30Z]";
@@ -273,6 +285,79 @@ describe("pacing a batch to the cache window", () => {
         DEADLINE_LINE,
       ]);
       assert.strictEqual(wake!.createdAt, at(3 * 60 + 30));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a turn that renews the cache does not move a batch past its first planned time", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(deadline, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(40 * 60 - 60));
+
+      yield* TestClock.adjust("35 minutes");
+      yield* Ref.set(rig.window, window(3600, 35 * 60 + 3600));
+      yield* scheduler.enqueue(idle, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(40 * 60 - 60));
+      yield* TestClock.adjust("4 minutes");
+      yield* Queue.take(rig.sent);
+      assert.deepStrictEqual((yield* scheduler.lastWake)!.items, [deadline, idle]);
+
+      yield* scheduler.enqueue(drift, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(35 * 60 + 3600 - 60));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("what does not fit a wake keeps the planned time when the cache was renewed", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      const messages = Array.from({ length: 5 }, (_, index) => messageOf(`${index}`.repeat(4000)));
+      for (const message of messages) yield* scheduler.enqueue(message, false);
+      yield* TestClock.adjust("35 minutes");
+      yield* Ref.set(rig.window, window(3600, 35 * 60 + 3600));
+      yield* TestClock.adjust("4 minutes");
+      yield* Queue.take(rig.sent);
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      const wakes = yield* scheduler.listWakes(5);
+      assert.deepStrictEqual(
+        wakes.map(({ createdAt }) => createdAt),
+        [at(39 * 60), at(39 * 60)],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a snoozed message does not set the time of what joins it", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const snooze = (snoozedUntil: string) =>
+        store.putRecord({
+          kind: "rule-state",
+          id: "agent-message",
+          status: "active",
+          threadId: null,
+          createdAt: at(0),
+          updatedAt: at(0),
+          body: {
+            id: "agent-message",
+            effect: "batch",
+            defaultEffect: "batch",
+            snoozedUntil,
+            lastFiredAt: null,
+          },
+        });
+      yield* scheduler.enqueue(messageOf("before the snooze"), false);
+      yield* snooze(at(8 * 3600));
+      yield* scheduler.enqueue(messageOf("after the snooze"), false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(8 * 3600));
+
+      yield* TestClock.adjust("110 minutes");
+      yield* Ref.set(rig.window, window(3600, 110 * 60 + 3600));
+      yield* scheduler.replan;
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(8 * 3600));
+      yield* scheduler.enqueue(deadline, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(110 * 60 + 3600 - 60));
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
     }).pipe(Effect.provide(testLayer)),
   );
 

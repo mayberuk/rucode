@@ -2,6 +2,7 @@ import type { CoordinatorError, ThreadId } from "@t3tools/contracts";
 import {
   COORDINATOR_APP_CONTEXT_KEY,
   COORDINATOR_MANDATE_CONTEXT_KEY,
+  COORDINATOR_WAITING_CONTEXT_KEY,
   RUCODE_FLAG_INSTRUCTION,
   RUCODE_FLAG_RESERVE_BYTES,
   coordinatorContextText,
@@ -67,6 +68,14 @@ const providerFor =
                 {
                   key: COORDINATOR_MANDATE_CONTEXT_KEY,
                   text: coordinatorContextText(turnContext.mandate),
+                },
+              ]),
+          ...(turnContext.waiting === undefined
+            ? []
+            : [
+                {
+                  key: COORDINATOR_WAITING_CONTEXT_KEY,
+                  text: coordinatorContextText(turnContext.waiting),
                 },
               ]),
         ];
