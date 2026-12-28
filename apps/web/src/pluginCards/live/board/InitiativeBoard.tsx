@@ -118,7 +118,6 @@ export function InitiativeBoard({
             <WaveGroup
               key={wave.number}
               wave={wave}
-              closed={board.closed}
               previousName={previousWave(board, wave.number)?.name ?? null}
               now={now}
               onOpenPart={setSelectedPartId}

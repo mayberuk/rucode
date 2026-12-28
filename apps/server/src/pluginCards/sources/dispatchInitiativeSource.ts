@@ -1,4 +1,4 @@
-import { lowestStageAwaitingReview, type DispatchInitiativeCardData } from "@t3tools/contracts";
+import type { DispatchInitiativeCardData } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
@@ -8,7 +8,7 @@ import type {
   PluginCardSourceFactory,
   RecognizableCommand,
 } from "../core/PluginCardSource.ts";
-import { readInitiativeState } from "../dispatch/initiativeState.ts";
+import { readInitiativeState, type DispatchInitiativeStage } from "../dispatch/initiativeState.ts";
 import { dispatchInitiativesRoot } from "../dispatch/liveRegistry.ts";
 import { isInitiativeSlug } from "../live/dispatchLiveSummary.ts";
 import { commandSegments, invokes, positionals } from "./shared/commandText.ts";
@@ -32,6 +32,15 @@ const recognize = (command: RecognizableCommand) => {
     }
   }
   return Array.from(slugs, (key) => ({ kind: CARD_KIND, key }) as const);
+};
+
+const lowestStageAwaitingReview = (stages: ReadonlyArray<DispatchInitiativeStage>) => {
+  let lowest: number | null = null;
+  for (const stage of stages) {
+    if (stage.state !== "review" || !stage.needsPerson || stage.approval !== null) continue;
+    if (lowest === null || stage.number < lowest) lowest = stage.number;
+  }
+  return lowest;
 };
 
 export const dispatchInitiativeSource: PluginCardSourceFactory = Effect.gen(function* () {

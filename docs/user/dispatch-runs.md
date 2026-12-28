@@ -7,8 +7,8 @@ Questions recorded for you are also listed in [Needs you](./needs-you.md), where
 On web and desktop, select **Board** in the sidebar (or run **Open board** from the command
 palette). The Board holds the initiatives you choose to keep on it across your connected
 environments. Its columns are **Parked**, **Later**, **Next**, **Now** and **Done**. Use the
-environment and project filters to narrow the view, or select a card to see its stages, branches,
-spend and the decisions waiting on you.
+environment and project filters to narrow the view, or select a card to see its waves, parts, spend
+and the decisions waiting on you.
 
 The devbox summary at the top of the Board shows what needs you, how much of your weekly allowance
 you've used and when it may run out, and which work you could pause. It comes from the connected
@@ -36,8 +36,8 @@ open it, but you can't move or close it until the environment reconnects. Moving
 also off on an environment whose board placements can't be read, and a note above the list says
 when dispatch is missing or can't be read on an environment.
 
-**Review open initiatives** lists every open initiative with its last activity, how many
-branches have merged and a suggested way to close it, which is the quickest way to clear out old ones.
+**Review open initiatives** lists every open initiative with its last activity, how many parts have
+merged and a suggested way to close it, which is the quickest way to clear out old ones.
 
 ## Close an initiative
 

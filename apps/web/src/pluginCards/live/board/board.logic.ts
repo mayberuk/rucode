@@ -1,6 +1,5 @@
 import {
   EnvironmentId,
-  lowestStageAwaitingReview,
   PluginCardError,
   type PluginBoardColumn,
   type PluginBoardEdit,
@@ -13,7 +12,6 @@ import {
   type PluginInitiativeGate,
   type PluginInitiativeHeadline,
   type PluginInitiativeMergeRequest,
-  type PluginInitiativePart,
   type PluginInitiativePhase,
   type PluginInitiativeWave,
   type PluginLiveState,
@@ -171,71 +169,6 @@ export function previousWave(
 
 const SETTLED_STATUSES: ReadonlySet<string> = new Set(["gate-pass", "mr-open", "merged"]);
 const WAITING_STATUSES: ReadonlySet<string> = new Set(["planned", "briefed", "specced", "queued"]);
-
-/** A stopped run leaves its branch waiting again, so the status alone doesn't prove nothing ran. */
-export function branchUnstarted({
-  status,
-  startedAt,
-  gate,
-  cost,
-  phases,
-}: PluginInitiativePart): boolean {
-  return (
-    WAITING_STATUSES.has(status) &&
-    startedAt === null &&
-    gate === null &&
-    cost.usd === null &&
-    phases.every(({ state }) => state === "pending")
-  );
-}
-
-export function branchStopped(part: PluginInitiativePart): boolean {
-  return WAITING_STATUSES.has(part.status) && !branchUnstarted(part);
-}
-
-export function waveUnstarted({ parts }: PluginInitiativeWave): boolean {
-  return parts.every(branchUnstarted);
-}
-
-const WORKING_STATUSES: ReadonlySet<string> = new Set(["running", "gating", "gate-fail"]);
-
-export function waveStopped({ parts }: PluginInitiativeWave): boolean {
-  return parts.some(branchStopped) && !parts.some(({ status }) => WORKING_STATUSES.has(status));
-}
-
-/** "queued" means the run opened the branch's stage, but a branch in an earlier stage may go first. */
-export function runStartsNext(board: PluginInitiativeBoard, partId: string): boolean {
-  const parts = board.waves.flatMap(({ parts }) => parts);
-  const part = parts.find(({ id }) => id === partId);
-  return (
-    part?.status === "queued" &&
-    branchUnstarted(part) &&
-    !parts.some(({ status, wave }) => wave < part.wave && WAITING_STATUSES.has(status))
-  );
-}
-
-export function nextBranchStopped(board: PluginInitiativeBoard, nextPart: string | null): boolean {
-  return board.waves.some(({ parts }) =>
-    parts.some((part) => part.id === nextPart && branchStopped(part)),
-  );
-}
-
-export function stageAwaitingApproval({ waves }: PluginInitiativeBoard): number | null {
-  return lowestStageAwaitingReview(
-    waves.flatMap(({ number, stage }) => (stage === undefined ? [] : [{ number, ...stage }])),
-  );
-}
-
-/** `currentWave` counts rows, while a row's number comes from the plan and can skip. */
-export function currentStage({
-  waves,
-  currentWave,
-}: PluginInitiativeBoard): { readonly number: number; readonly total: number | null } | null {
-  const row = waves[currentWave - 1];
-  if (row === undefined) return null;
-  const counted = waves.every(({ number }, index) => number === index + 1);
-  return { number: row.number, total: counted ? waves.length : null };
-}
 
 /** The headline the server picks once no decision is open, in the server's priority order. */
 export function headlineWithoutDecisions(board: PluginInitiativeBoard): PluginInitiativeHeadline {

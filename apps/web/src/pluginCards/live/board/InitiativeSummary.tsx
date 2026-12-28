@@ -28,14 +28,12 @@ import {
   partBucketLabel,
   type PartBucket,
 } from "../initiativeProgress.logic";
-import { branchStopped } from "./board.logic";
 import { PART_STATUS_LOOK, type BoardLook } from "./boardLook";
 
 const BUCKET_LOOK: Readonly<Record<PartBucket, BoardLook & { readonly segment: string }>> = {
   merged: { ...PART_STATUS_LOOK.merged, segment: "bg-success" },
   review: { ...PART_STATUS_LOOK["mr-open"], segment: "bg-info/40" },
   progress: { ...PART_STATUS_LOOK.running, segment: "bg-info" },
-  stopped: { ...PART_STATUS_LOOK.queued, segment: "bg-muted-foreground/60" },
   waiting: {
     icon: SignpostIcon,
     className: "text-warning-foreground",
@@ -79,15 +77,10 @@ export function PartsBar({
     merged: [],
     review: [],
     progress: [],
-    stopped: [],
     waiting: [],
     notStarted: [],
   };
-  for (const part of parts) {
-    const bucket = partBucket(part.status, waiting.has(part.id));
-    const stopped = bucket === "notStarted" && branchStopped(part);
-    partsByBucket[stopped ? "stopped" : bucket].push(part.id);
-  }
+  for (const { id, status } of parts) partsByBucket[partBucket(status, waiting.has(id))].push(id);
   const buckets = PART_BUCKET_ORDER.filter((bucket) => partsByBucket[bucket].length > 0).map(
     (bucket) => ({
       bucket,
@@ -101,7 +94,7 @@ export function PartsBar({
     <div className="flex flex-col gap-1.5">
       <div
         role="img"
-        aria-label={gt`${plural({ count: parts.length }, { one: gtPart`${{ count: parts.length }} branch`, other: gtPart`${{ count: parts.length }} branches` })}: ${{ states: buckets.map(({ label }) => label).join(", ") }}`}
+        aria-label={gt`${plural({ count: parts.length }, { one: gtPart`${{ count: parts.length }} part`, other: gtPart`${{ count: parts.length }} parts` })}: ${{ states: buckets.map(({ label }) => label).join(", ") }}`}
         className="flex gap-0.5"
       >
         {buckets.flatMap(({ parts, segment }) =>

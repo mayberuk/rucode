@@ -7,7 +7,6 @@ import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import {
-  branchStopped,
   failedCheckCount,
   failedPhase,
   formatCost,
@@ -20,8 +19,6 @@ import { PART_STATUS_LOOK, PHASE_SEGMENT_CLASS, PHASE_STATE_LOOK } from "./board
 export function usePartStatusText(): (part: PluginInitiativePart) => string {
   const gt = useGT();
   return (part) => {
-    if (branchStopped(part))
-      return gt({ context: "a branch that started and stopped" })`Not running`;
     switch (part.status) {
       case "planned":
         return gt`Planned`;
