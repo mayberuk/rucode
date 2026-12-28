@@ -1475,6 +1475,8 @@ const make = Effect.gen(function* () {
         .inTransaction(
           Effect.gen(function* () {
             for (const link of released) yield* store.putLink(link);
+            // Removing a coordinator releases its threads, those paused for Chief included.
+            if (releaseLinks) yield* store.putSetting("chiefEndedWatches", [], now);
             const value = yield* writeSettings(released.length);
             yield* store.putSetting("coordinatorSince", since, now);
             yield* store.putSetting("coordinatorThreadId", threadId, now);
