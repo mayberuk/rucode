@@ -975,17 +975,29 @@ describe("the snapshot a person sees", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("lists at most 100 threads", () =>
+  it.effect("lists at most 100 threads, a failed one before other finished ones", () =>
     Effect.gen(function* () {
       yield* begin;
       const rig = yield* Rig;
+      const failed = ThreadId.make("thread:many-104");
       yield* Ref.set(
         rig.records,
-        Array.from({ length: 105 }, (_, index) => record(ThreadId.make(`thread:many-${index}`))),
+        Array.from({ length: 105 }, (_, index) => {
+          const threadId = ThreadId.make(`thread:many-${index}`);
+          return record(threadId, {
+            settledAt: at(-index),
+            health: threadId === failed ? "failed" : "ok",
+          });
+        }),
       );
       const service = yield* CoordinatorService;
       const snapshot = yield* service.snapshot(person);
       assert.strictEqual(snapshot.threads.length, 100);
+      assert.strictEqual(snapshot.threadTotal, 105);
+      assert.include(
+        snapshot.threads.map(({ threadId }) => threadId),
+        failed,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 });

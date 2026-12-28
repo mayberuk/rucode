@@ -360,25 +360,30 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
 
   /** Null when no regular file is there. Never follows a link, and never reads an oversized file. */
   const readNoteText = Effect.fnUntraced(function* (operation: string, file: string) {
-    const before = yield* fs.lstat(file).pipe(
-      Effect.catchIf(isNotFound, () => Effect.succeed(null)),
-      failedOn(operation),
-    );
-    if (before === null) return null;
-    if (before.type === "SymbolicLink") {
-      return yield* fail(operation, "failed", "The note is a link, and notes do not follow links.");
+    // Saves rename over the note without blocking readers, so a read that lost that race repeats.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const before = yield* fs.lstat(file).pipe(
+        Effect.catchIf(isNotFound, () => Effect.succeed(null)),
+        failedOn(operation),
+      );
+      if (before === null) return null;
+      if (before.type === "SymbolicLink") {
+        return yield* fail(
+          operation,
+          "failed",
+          "The note is a link, and notes do not follow links.",
+        );
+      }
+      if (before.type !== "File") return null;
+      if (Number(before.size) > MAX_NOTE_BYTES) {
+        return yield* fail(operation, "failed", "The note file is over 1 MiB, so it is not read.");
+      }
+      const text = yield* fs.readFileString(file).pipe(failedOn(operation));
+      // The read follows a link swapped in after the first check; this catches the swap.
+      const after = yield* fs.lstat(file).pipe(failedOn(operation));
+      if (sameFile(before, after)) return { text, info: before };
     }
-    if (before.type !== "File") return null;
-    if (Number(before.size) > MAX_NOTE_BYTES) {
-      return yield* fail(operation, "failed", "The note file is over 1 MiB, so it is not read.");
-    }
-    const text = yield* fs.readFileString(file).pipe(failedOn(operation));
-    // The read follows a link swapped in after the first check; this catches the swap.
-    const after = yield* fs.lstat(file).pipe(failedOn(operation));
-    if (!sameFile(before, after)) {
-      return yield* fail(operation, "failed", "The note changed while it was being read.");
-    }
-    return { text, info: before };
+    return yield* fail(operation, "failed", "The note changed while it was being read.");
   });
 
   const toNote = Effect.fnUntraced(function* (file: string, key: string, note: CachedNote) {

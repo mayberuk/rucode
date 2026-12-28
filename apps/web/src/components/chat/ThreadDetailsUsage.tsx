@@ -34,12 +34,14 @@ import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useId, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
 
+import { draftLaunchAccount, useComposerDraftStore, type DraftId } from "../../composerDraftStore";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { accountPools } from "../../state/accountPools";
 import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { useAccountFleet } from "../../state/accounts";
 import { useAccountFleetWithReadings } from "../../state/accountSwitching";
 import { useQuietThreadShell } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
@@ -731,6 +733,40 @@ function useThreadDetailsAccount({
       return entry === null ? m(msg("Unknown account")) : accountDisplayLabel(entry, fleet, m);
     },
     m,
+  );
+}
+
+/** A new chat has no thread shell yet, so its picked or pinned account names the sign-in to show. */
+export function useDraftAccountInstanceId(
+  environmentId: EnvironmentId,
+  draftId: DraftId | undefined,
+  instanceId: ProviderInstanceId | null,
+  cwd: string | null,
+): ProviderInstanceId | null {
+  const choice = useComposerDraftStore((store) =>
+    draftId ? draftLaunchAccount(store.getDraftSession(draftId)).choice : undefined,
+  );
+  const book = useAtomValue(accountPools.fleetAtom, (sync) =>
+    environmentPoolBook(sync, environmentId),
+  );
+  const { fleet } = useAccountFleet();
+  const providers = useProvidersForCwd(environmentId, cwd);
+  if (!choice || choice._tag === "automatic") return instanceId;
+  const driver = providers.find((row) => row.instanceId === instanceId)?.driver;
+  const signedIn = [
+    ...fleet.accounts.flatMap((account) => account.signIns),
+    ...(book?.instances ?? []),
+  ].filter(
+    (row) =>
+      row.environmentId === environmentId &&
+      row.accountKey === choice.accountKey &&
+      providers.some(
+        (provider) =>
+          provider.instanceId === row.instanceId && provider.driver === driver && provider.enabled,
+      ),
+  );
+  return (
+    (signedIn.find((row) => row.instanceId === instanceId) ?? signedIn[0])?.instanceId ?? instanceId
   );
 }
 

@@ -1214,6 +1214,118 @@ describe("CoordinatorGrant creation ledger", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("owns a launched thread's worktree and branch only when the launch made it", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const config = yield* ServerConfig.ServerConfig;
+      const sink = yield* EventSink.EventSinkV2;
+      const launch = Effect.fnUntraced(function* (
+        name: string,
+        type: "worktree" | "existing" | "unnamed" | "unstarted",
+      ) {
+        const id = ThreadId.make(`thread:${name}`);
+        const worktreePath = NodePath.join(config.worktreesDir, "rucode", name);
+        const created = threadCreated(id, worktreePath, `feature/${name}`, null, {
+          createdBy: "agent",
+        });
+        const launchedThread = {
+          ...created.payload,
+          launchedFrom: { threadId: coordinator },
+        };
+        const run = subagentRun(id, "completed");
+        assert(run.type === "run.created");
+        yield* sink.write({
+          events: [
+            { ...created, payload: launchedThread },
+            {
+              ...run,
+              payload: {
+                ...run.payload,
+                ...(type === "unstarted" ? { startedAt: null } : {}),
+                workspacePreparation:
+                  type === "existing"
+                    ? { type: "existing_worktree", worktreePath }
+                    : {
+                        type: "worktree",
+                        baseRef: "main",
+                        ...(type === "unnamed" ? {} : { branch: `feature/${name}` }),
+                      },
+              },
+            },
+          ],
+        });
+        yield* registry.oversee({
+          threadId: id,
+          reason: "launched-by-coordinator",
+          createdBy: "coordinator",
+        });
+        const change = (step: string, payload: Partial<typeof launchedThread>) =>
+          sink.write({
+            events: [
+              {
+                ...created,
+                type: "thread.metadata-updated",
+                id: EventId.make(`event:${id}:${step}`),
+                payload: { ...launchedThread, ...payload },
+              },
+            ],
+          });
+        return { worktreePath, change };
+      });
+      const { worktreePath: made } = yield* launch("made", "worktree");
+      const { worktreePath: found } = yield* launch("found", "existing");
+      const switched = yield* launch("switched", "worktree");
+      yield* switched.change("switch", { branch: "feature/theirs" });
+      const moved = yield* launch("moved", "worktree");
+      const theirs = NodePath.join(config.worktreesDir, "rucode", "theirs");
+      yield* moved.change("move", { branch: "feature/moved-to", worktreePath: theirs });
+      const unnamed = yield* launch("unnamed", "unnamed");
+      const unstarted = yield* launch("unstarted", "unstarted");
+      yield* TestClock.adjust("1 second");
+      const linkedLate = yield* launch("linked-late", "worktree");
+      // A helper works in its launched parent's checkout and is not linked.
+      yield* sink.write({
+        events: [
+          threadCreated(
+            ThreadId.make("thread:made-helper"),
+            made,
+            "feature/made",
+            ThreadId.make("thread:made"),
+            { createdBy: "agent" },
+          ),
+        ],
+      });
+
+      for (const [kind, path, own] of [
+        ["worktree", made, true],
+        ["branch", "feature/made", true],
+        ["worktree", found, false],
+        ["branch", "feature/found", false],
+        ["worktree", switched.worktreePath, true],
+        ["branch", "feature/theirs", false],
+        ["worktree", theirs, false],
+        ["branch", "feature/moved-to", false],
+        ["worktree", unnamed.worktreePath, true],
+        ["branch", "feature/unnamed", false],
+        ["worktree", unstarted.worktreePath, false],
+        ["worktree", linkedLate.worktreePath, false],
+      ] as const) {
+        assert.strictEqual(yield* grant.isOwnCreation({ kind, path }), own, `${kind} ${path}`);
+      }
+      for (const [kind, path] of [
+        ["branch", "feature/theirs"],
+        ["worktree", theirs],
+      ] as const) {
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asCoordinator, { kind, path })),
+          "grant_refused",
+          path,
+        );
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("never owns a protected branch or an unmanaged worktree, even on a launched link", () =>
     Effect.gen(function* () {
       const grant = yield* setup;

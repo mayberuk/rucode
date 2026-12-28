@@ -10,6 +10,7 @@ import {
   RunId,
   ThreadId,
   type CoordinatorErrorReason,
+  type OverviewResult,
   type OrchestratorMcpThreadSendInput,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -1009,6 +1010,135 @@ it.effect("shapes the plain results the tools wrap around the service's answer",
   ),
 );
 
+const none = { value: null, source: "coordinator", observedAt: dueAt, budgetSeconds: null };
+
+const listed = (id: string, fields: object) => ({
+  threadId: ThreadId.make(id),
+  projectId: "project-1",
+  title: id,
+  link: {
+    threadId: ThreadId.make(id),
+    overseerThreadId: coordinatorThread,
+    reason: "dispatch-driver",
+    createdAt: dueAt,
+    createdBy: "auto",
+    releasedAt: null,
+  },
+  settledAt: null,
+  provider: none,
+  helpers: none,
+  status: none,
+  stage: none,
+  health: "ok",
+  group: "on-track",
+  waitingOn: none,
+  nextExpected: none,
+  spend: none,
+  run: none,
+  progress: none,
+  pullRequests: none,
+  stageClaim: null,
+  hold: null,
+  lastHeardAt: null,
+  ...fields,
+});
+
+const card = (id: string, fields: object) => ({
+  ...draft,
+  grantRequest: undefined,
+  id,
+  createdAt: dueAt,
+  status: "to-review",
+  chosen: "ship",
+  reverse: { reversible: true, how: "Revert it.", cost: "None", undoEstimate: null },
+  evidence: [],
+  evidenceNote: "none",
+  grantEntryId: null,
+  outsideGrant: false,
+  comparison: null,
+  dispatchDecision: null,
+  actedAt: null,
+  reviewedAt: null,
+  previousStatus: null,
+  askWhy: [],
+  helperThreadId: null,
+  repeats: 1,
+  ...fields,
+});
+
+it.effect("cuts the overview down and says what it left out", () => {
+  const fired = { at: dueAt, threadId: null, summary: "idle" };
+  const asked = [{ at: dueAt, question: "Why?", answer: null, answeredAt: null }];
+  const snapshot = {
+    generatedAt: dueAt,
+    coordinatorThreadId: coordinatorThread,
+    sources: [],
+    threads: [
+      listed("open", {}),
+      listed("finished", { settledAt: dueAt }),
+      listed("broken", { settledAt: dueAt, health: "failed" }),
+      listed("warned", { settledAt: dueAt, health: "attention" }),
+    ],
+    threadTotal: 132,
+    calls: {
+      open: [
+        card("call_waiting", { status: "waits-for-you", chosen: null }),
+        card("call_asked", { askWhy: asked }),
+        card("call_review", {}),
+      ],
+      reviewedToday: [],
+      implementationToday: [],
+      counts: { waitsForYou: 1, toReview: 2 },
+    },
+    rules: [
+      {
+        id: "thread-failed",
+        effect: "now",
+        defaultEffect: "now",
+        snoozedUntil: null,
+        firesToday: [fired, fired],
+        lastFiredAt: dueAt,
+      },
+    ],
+    cacheWindow: none,
+    nextBatchAt: null,
+    pendingBatch: 0,
+    watches: [],
+    grant: [],
+    standingOrders: [],
+    host: none,
+    spend: none,
+    modelMix: none,
+    flags: { open: 0, latest: [] },
+    lastWake: null,
+    delegate: none,
+  };
+  return withHarness({ snapshot: () => Effect.succeed(snapshot) }, () =>
+    Effect.gen(function* () {
+      const result = yield* call("coordinator_overview", {}, callers.coordinator);
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      const answer = result.structuredContent as unknown as OverviewResult;
+      expect(answer.snapshot.threads.map(({ threadId }) => threadId)).toEqual([
+        "open",
+        "broken",
+        "warned",
+      ]);
+      expect(answer.snapshot.threads[0]).not.toHaveProperty("status");
+      expect(answer.snapshot.calls.open.slice(0, 2)).toEqual(snapshot.calls.open.slice(0, 2));
+      expect(answer.snapshot.calls.open[2]).toStrictEqual({
+        id: "call_review",
+        threadId: otherThread,
+        question: draft.question,
+        status: "to-review",
+        chosen: "ship",
+      });
+      expect(answer.snapshot.rules[0]?.firesToday).toBe(2);
+      expect(answer.leftOut).toEqual({ settledThreads: 129, reviewCardDetails: 1 });
+      expect(answer.notStarted).toEqual([]);
+    }),
+  );
+});
+
 const overseenRecord = (threadId: ThreadId, overseerThreadId: ThreadId) => ({
   threadId,
   link: { threadId, overseerThreadId, releasedAt: null },
@@ -1335,6 +1465,10 @@ const reportWith = Effect.fnUntraced(function* (
       calls.push(["ready", ...input]);
       return options.refuse === undefined ? Effect.void : Effect.fail(options.refuse);
     },
+    withdraw: (...input) => {
+      calls.push(["withdraw", ...input]);
+      return Effect.void;
+    },
   });
   const layer = options.coordinator === false ? harness.withoutCoordinator : harness.layer;
   const result = yield* call("coordinator_report_status", args, scope).pipe(
@@ -1442,6 +1576,18 @@ it.effect("refuses a status without a ready report where no coordinator runs", (
       detail: "The coordinator is not running here.",
     });
     expect(calls).toEqual([]);
+  }),
+);
+
+it.effect("takes back the ready item and records the status", () =>
+  Effect.gen(function* () {
+    const args = { ...statusOnly, readyToTry: { withdrawn: "Nothing to try." } };
+    const { calls, result } = yield* reportWith(args, callers.overseen);
+    expect(result.structuredContent).toStrictEqual(recordedStatus);
+    expect(calls).toStrictEqual([
+      ["withdraw", overseenThread, "Nothing to try."],
+      statusCall(overseenThread),
+    ]);
   }),
 );
 

@@ -706,7 +706,11 @@ const launchesThread = McpToolAccess.startsThreads(
             },
           )
         : {};
-      const launchedFrom = McpInvocationContext.callerThread(scope);
+      const sender = McpInvocationContext.callerThread(scope);
+      const launchedFrom =
+        sender !== undefined && scope.client?.senderCoordinates === true
+          ? { ...sender, coordinates: true }
+          : sender;
       const result = yield* ThreadMessageIntake.launchThread({
         ...account,
         commandId,

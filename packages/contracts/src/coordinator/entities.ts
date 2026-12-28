@@ -893,6 +893,8 @@ export const CoordinatorSnapshot = Schema.Struct({
   peers: Schema.optionalKey(Schema.Array(CoordinatorPeer)),
   sources: Schema.Array(SourceHealth),
   threads: Schema.Array(CoordinatorThreadRecord).check(Schema.isMaxLength(100)),
+  /** How many threads there are, `threads` being the first 100. */
+  threadTotal: Schema.optionalKey(NonNegativeInt),
   calls: Schema.Struct({
     open: Schema.Array(CoordinatorCall).check(Schema.isMaxLength(50)),
     reviewedToday: Schema.Array(CallSummary),

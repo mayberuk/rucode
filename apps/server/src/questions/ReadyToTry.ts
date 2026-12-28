@@ -29,9 +29,11 @@ const SHOWN_MS = 14 * DAY_MS;
 /** The pull request sync tries a new link within a minute, so one unread for longer has failed. */
 const FIRST_READ_MS = 5 * 60_000;
 
-const StoredEntry = Schema.Struct(
-  Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled", "unreadPullRequests"]),
-);
+const StoredEntry = Schema.Struct({
+  ...Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled", "unreadPullRequests"]),
+  /** Why the thread took the item back. The file keeps it, and no list shows it. */
+  withdrawn: Schema.optionalKey(Schema.String),
+});
 export interface StoredReady extends Schema.Schema.Type<typeof StoredEntry> {}
 
 const ReadyFile = Schema.fromJsonString(
@@ -52,6 +54,11 @@ export class ReadyToTry extends Context.Reference<{
     threadId: ThreadId,
     report: ReadyToTryReport,
   ) => Effect.Effect<void, QuestionInboxError>;
+  /** The thread taking back its own current entry, which leaves the person's lists. */
+  readonly withdraw: (
+    threadId: ThreadId,
+    reason: string,
+  ) => Effect.Effect<void, QuestionInboxError>;
   readonly markDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   readonly undoDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   /** Every entry ever stored, oldest first; the older ones have `agedOutAt`. */
@@ -60,6 +67,7 @@ export class ReadyToTry extends Context.Reference<{
 }>("t3/questions/ReadyToTry", {
   defaultValue: () => ({
     report: () => notAvailable,
+    withdraw: () => notAvailable,
     markDone: () => notAvailable,
     undoDone: () => notAvailable,
     list: Effect.succeed([]),
@@ -233,6 +241,25 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const withdraw = Effect.fn("ReadyToTry.withdraw")(function* (threadId: ThreadId, reason: string) {
+    let refusal: string | null = null;
+    yield* change(threadId, (entries, now) => {
+      const live = ageOut(entries, now);
+      const current = currentOf(live, threadId);
+      if (current === undefined) refusal = "You have no ready to try item to withdraw.";
+      else if (current.doneAt !== null)
+        refusal = "The person already marked your ready to try item done, so it stays.";
+      else {
+        const agedOutAt = DateTime.formatIso(now);
+        return replace(live, current, { ...current, agedOutAt, withdrawn: reason });
+      }
+      return entries;
+    });
+    if (refusal !== null) {
+      return yield* new QuestionInboxError({ reason: "refused", detail: refusal });
+    }
+  });
+
   const markDone = Effect.fn("ReadyToTry.markDone")((threadId: ThreadId) =>
     change(threadId, (entries, now) => {
       const current = currentOf(entries, threadId);
@@ -262,7 +289,7 @@ const make = Effect.gen(function* () {
       Effect.withSpan("ReadyToTry.list"),
     );
 
-  return { report, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
+  return { report, withdraw, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
 });
 
 /**

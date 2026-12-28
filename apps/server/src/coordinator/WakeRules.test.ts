@@ -275,7 +275,7 @@ const doubles = Layer.unwrap(
           lastHeardAt: at(0),
           budgetSeconds: 60,
         })),
-        latestLaunchAfter: (dir, part, wave, after, until) =>
+        latestLaunchAfter: ({ dir, part, wave }, after, until) =>
           Effect.map(Ref.get(rig.recovery), (recovery) => {
             if (recovery === "unknown") return undefined;
             if (after < at(-86400)) return null;
@@ -2553,6 +2553,11 @@ describe("approved parts nobody started", () => {
       const { rules } = yield* begin;
       yield* ticks(1);
       assert.deepStrictEqual(yield* summaries(rules), []);
+      const listed = yield* rules.unstartedParts;
+      assert.deepStrictEqual(
+        listed.map(({ initiative, part }) => [initiative, part]),
+        [["refresh", "icons"]],
+      );
       yield* ticks(2);
       assert.lengthOf(yield* summaries(rules), 1);
     }).pipe(Effect.provide(testLayer)),

@@ -34,7 +34,7 @@ import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
-import { candidateOf, lineageReason } from "./autoOversee.ts";
+import { candidateOf, isLaunchedAlone, lineageReason } from "./autoOversee.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { GRANT_SEED } from "./grantSeed.ts";
 
@@ -267,6 +267,35 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * A thread launched on its own can sit in a checkout the launch found, or move to one later; both
+   * stay the person's. Only the worktree and branch its launch made count, never the thread's
+   * current ones: a branch switched to in that worktree is copied to the thread. A link made after
+   * the first run started may hold a folder the thread had already moved to.
+   */
+  const launchedCheckout = Effect.fn("CoordinatorGrant.launchedCheckout")(function* (
+    threadId: ThreadId,
+    link: { readonly workdir: string | null; readonly createdAt: string } | undefined,
+  ) {
+    const thread = yield* projections.findThread(threadId);
+    const none = { worktree: null, branch: null };
+    if (thread === null || !isLaunchedAlone(thread)) return { thread, alone: false, made: none };
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+    const first = runs.toSorted((left, right) => left.ordinal - right.ordinal)[0];
+    const strategy = first?.workspacePreparation;
+    const worktree = link?.workdir ?? null;
+    if (
+      link === undefined ||
+      worktree === null ||
+      strategy?.type !== "worktree" ||
+      first?.startedAt == null ||
+      Date.parse(link.createdAt) > first.startedAt.epochMilliseconds ||
+      thread.worktreePath !== worktree
+    )
+      return { thread, alone: true, made: none };
+    return { thread, alone: true, made: { worktree, branch: strategy.branch ?? null } };
+  }, Effect.mapError(unreadable));
+
+  /**
    * A shell is the coordinator's while its link says so, or, before the ingest links it, while its
    * lineage does and the person did not create it. Anything unclear is the person's.
    */
@@ -284,6 +313,8 @@ const make = Effect.gen(function* () {
       coordinatorThreadId: yield* registry.coordinatorThreadId,
       coordinatorSince: yield* registry.coordinatorSince,
       linkOf: (threadId: ThreadId) => links.get(threadId),
+      // Who may be linked is narrower than whose checkout it is: a helper shares its launcher's.
+      launchedAlone: () => false,
     };
     const launchedByCoordinator = (shell: Parameters<typeof candidateOf>[0]) => {
       const link = links.get(shell.id);
@@ -295,12 +326,17 @@ const make = Effect.gen(function* () {
     const wanted =
       kind === "worktree" ? normalizePath(yield* realLocation(path)) : path.toLowerCase();
     for (const shell of [...snapshot.threads, ...snapshot.archivedThreads]) {
-      if (launchedByCoordinator(shell)) continue;
-      if (kind === "branch") {
-        if (shell.branch !== null && shell.branch.toLowerCase() === wanted) return true;
-      } else if (shell.worktreePath !== null) {
-        if (normalizePath(yield* realLocation(shell.worktreePath)) === wanted) return true;
-      }
+      const opens =
+        kind === "branch"
+          ? shell.branch?.toLowerCase() === wanted
+          : shell.worktreePath !== null &&
+            normalizePath(yield* realLocation(shell.worktreePath)) === wanted;
+      if (!opens) continue;
+      if (!launchedByCoordinator(shell)) return true;
+      const { alone, made } = yield* launchedCheckout(shell.id, links.get(shell.id));
+      if (!alone) continue;
+      if (kind === "worktree" ? made.worktree === null : made.branch?.toLowerCase() !== wanted)
+        return true;
     }
     return false;
   });
@@ -331,33 +367,22 @@ const make = Effect.gen(function* () {
     const ledger = yield* store
       .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
       .pipe(Effect.mapError(storeFailed));
-    if (target.kind === "branch") {
-      if (ledger.some(({ body }) => body.kind === "branch" && body.path === target.path))
-        return true;
-      const launched = (yield* activeLinks).filter(
-        (link) => link.reason === "launched-by-coordinator" && link.workdir !== null,
-      );
-      for (const link of launched) {
-        const thread = yield* projections
-          .findThread(link.threadId)
-          .pipe(Effect.mapError(unreadable));
-        if (thread?.branch === target.path) return true;
-      }
-      return false;
-    }
-    if (!isAbsolutePath(target.path)) return false;
-    const canonical = normalizePath(target.path);
-    if (
-      ledger.some(({ body }) => body.kind === target.kind && normalizePath(body.path) === canonical)
-    )
+    if (target.kind !== "branch" && !isAbsolutePath(target.path)) return false;
+    const key = (path: string) => (target.kind === "branch" ? path : normalizePath(path));
+    const wanted = key(target.path);
+    if (ledger.some(({ body }) => body.kind === target.kind && key(body.path) === wanted))
       return true;
-    if (target.kind !== "worktree") return false;
-    const launched = (yield* activeLinks).filter(
-      (link) => link.reason === "launched-by-coordinator",
-    );
-    return launched.some(
-      (link) => link.workdir !== null && normalizePath(link.workdir) === canonical,
-    );
+    if (target.kind === "folder") return false;
+    for (const link of yield* activeLinks) {
+      if (link.reason !== "launched-by-coordinator") continue;
+      const { thread, alone, made } = yield* launchedCheckout(link.threadId, link);
+      const workdir = alone ? made.worktree : link.workdir;
+      if (workdir === null) continue;
+      const branch = alone ? made.branch : thread?.branch;
+      if (target.kind === "branch" ? branch === target.path : normalizePath(workdir) === wanted)
+        return true;
+    }
+    return false;
   });
 
   const isOwnCreation = Effect.fn("CoordinatorGrant.isOwnCreation")(function* (

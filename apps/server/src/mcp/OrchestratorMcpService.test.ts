@@ -6601,6 +6601,49 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
       ),
   );
 
+  it.effect('sends to the calling thread as "self", and refuses it from a client', () => {
+    const caller = liveThreadShell(ThreadId.make("thread:caller"));
+    const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];
+    return Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const input = { threadId: ThreadId.make("self"), message: "Go on.", freshContext: true };
+      const sent = yield* mcp.sendToThread(
+        {
+          ...client,
+          client: undefined,
+          thread: {
+            threadId: caller.id,
+            providerSessionId: "session",
+            providerInstanceId: caller.providerInstanceId,
+          },
+        },
+        input,
+      );
+      assert.equal(sent.threadId, caller.id);
+      assert.deepEqual(
+        sends.map(({ threadId }) => threadId),
+        [caller.id],
+      );
+      const refused = yield* mcp.sendToThread(client, input).pipe(Effect.flip);
+      assert.equal(refused.code, "thread_credential_required");
+    }).pipe(
+      Effect.provide(
+        service([caller], {
+          getThreadRecords: () => Effect.succeed(idleThreadProjection(caller)),
+          getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(caller)),
+          sendToThread: (input) =>
+            Effect.sync(() => sends.push(input)).pipe(
+              Effect.as({
+                dispatch: emptyDispatchResult,
+                delivery: "started",
+                run: { id: RunId.make("run:1"), status: "running" },
+              } as ThreadManagementService.ThreadManagementSendResult),
+            ),
+        }),
+      ),
+    );
+  });
+
   it.effect("queues a linked coordinator's steer behind a coordinator's open question", () => {
     const busy = liveThreadShell(ThreadId.make("thread:asking-coordinator"));
     const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];

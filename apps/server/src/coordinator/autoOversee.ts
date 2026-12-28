@@ -29,20 +29,34 @@ export interface OverseeCandidate {
   readonly parentThreadId: ThreadId | null;
   readonly relationshipToParent: OrchestrationV2AppThread["lineage"]["relationshipToParent"];
   readonly delegatedFromThreadId: ThreadId | null;
+  /** Only a launch from this machine; another machine's thread ids mean nothing here. */
+  readonly launchedFromThreadId: ThreadId | null;
   readonly createdBy: OrchestrationV2Actor;
   readonly createdAt: IsoDateTime;
 }
 
+type LaunchOrigin = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom"> &
+  Partial<Pick<OrchestrationV2AppThread, "launchedFrom">>;
+
+const localLauncher = ({ launchedFrom }: LaunchOrigin): ThreadId | null =>
+  launchedFrom === undefined || launchedFrom.environmentId !== undefined
+    ? null
+    : launchedFrom.threadId;
+
+/** Launched as a top-level thread of its own, so its link passes nothing down. */
+export const isLaunchedAlone = (thread: LaunchOrigin): boolean =>
+  localLauncher(thread) !== null &&
+  thread.lineage.parentThreadId === null &&
+  thread.delegatedFrom === undefined;
+
 export const candidateOf = (
-  thread: Pick<
-    OrchestrationV2AppThread,
-    "id" | "lineage" | "delegatedFrom" | "createdBy" | "createdAt"
-  >,
+  thread: LaunchOrigin & Pick<OrchestrationV2AppThread, "id" | "createdBy" | "createdAt">,
 ): OverseeCandidate => ({
   threadId: thread.id,
   parentThreadId: thread.lineage.parentThreadId,
   relationshipToParent: thread.lineage.relationshipToParent,
   delegatedFromThreadId: thread.delegatedFrom?.threadId ?? null,
+  launchedFromThreadId: localLauncher(thread),
   createdBy: thread.createdBy,
   createdAt: DateTime.formatIso(thread.createdAt),
 });
@@ -53,6 +67,7 @@ export interface OverseeState {
   readonly coordinatorSince: IsoDateTime | null;
   /** Released links included: a released thread is never linked again automatically. */
   readonly linkOf: (threadId: ThreadId) => OverseenLink | undefined;
+  readonly launchedAlone: (threadId: ThreadId) => boolean;
 }
 
 /**
@@ -77,6 +92,8 @@ export function lineageReason(
   const coordinator = state.coordinatorThreadId;
   if (coordinator === null || candidate.threadId === coordinator) return null;
   if (isPairSeatThreadId(candidate.threadId)) return null;
+  if (createdByCoordinatorEra(candidate, state) && candidate.launchedFromThreadId === coordinator)
+    return "launched-by-coordinator";
   const launchers = createdByCoordinatorEra(candidate, state)
     ? [
         candidate.relationshipToParent === "fork" ? null : candidate.parentThreadId,
@@ -90,7 +107,8 @@ export function lineageReason(
       link !== undefined &&
       link.releasedAt === null &&
       link.overseerThreadId === coordinator &&
-      link.reason === "launched-by-coordinator"
+      link.reason === "launched-by-coordinator" &&
+      !state.launchedAlone(launcher)
     ) {
       return "launched-by-coordinator";
     }
