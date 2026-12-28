@@ -39,6 +39,8 @@ import {
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { projectEnvironment } from "~/state/projects";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { PlanEstimateCard, usePlanCardState } from "../plan/PlanEstimateCard";
+import { matchesProposedPlan } from "../plan/planCard.logic";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 
@@ -100,7 +102,14 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
       );
     },
   });
-  const title = proposedPlanTitle(planMarkdown) ?? gt`Proposed plan`;
+  const heading = proposedPlanTitle(planMarkdown);
+  const title = heading ?? gt`Proposed plan`;
+  const planState = usePlanCardState(environmentId, threadRef?.threadId ?? null, (state) =>
+    matchesProposedPlan(state, planMarkdown, heading),
+  );
+  const [showText, setShowText] = useState(false);
+  // Find and citation jumps land in the plan's own text, so it has to be on the page for them.
+  const textShown = planState === null || showText || findActive || expandKey !== null;
   const canCollapse = planMarkdown.length > 900 || planMarkdown.split(/\r\n?|\n/, 21).length > 20;
   const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
   const collapsedPreview = canCollapse
@@ -205,6 +214,11 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             <EllipsisIcon aria-hidden="true" className="size-4" />
           </MenuTrigger>
           <MenuPopup align="end">
+            {planState === null ? null : (
+              <MenuItem onClick={() => setShowText((shown) => !shown)}>
+                {showText ? gt`Hide plan text` : gt`Show plan text`}
+              </MenuItem>
+            )}
             <MenuItem onClick={handleCopyPlan}>
               {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
             </MenuItem>
@@ -220,24 +234,40 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
           </MenuPopup>
         </Menu>
       </div>
-      <div className="mt-4">
-        <div
-          ref={revealRef}
-          className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
-          data-thread-find-text="true"
-          data-thread-find-fold={isCollapsed ? "" : undefined}
-        >
-          {showPreview ? (
-            <ChatMarkdown
-              text={collapsedPreview ?? ""}
-              cwd={cwd}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              isStreaming={false}
-              headingLevelOffset={3}
-            />
-          ) : citationSource ? (
-            <AssistantCitationSource {...citationSource}>
+      {planState === null ? null : (
+        <div className="mt-4">
+          <PlanEstimateCard environmentId={environmentId} state={planState} />
+        </div>
+      )}
+      {textShown ? (
+        <div className="mt-4">
+          <div
+            ref={revealRef}
+            className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
+            data-thread-find-text="true"
+            data-thread-find-fold={isCollapsed ? "" : undefined}
+          >
+            {showPreview ? (
+              <ChatMarkdown
+                text={collapsedPreview ?? ""}
+                cwd={cwd}
+                environmentId={environmentId}
+                threadRef={threadRef}
+                isStreaming={false}
+                headingLevelOffset={3}
+              />
+            ) : citationSource ? (
+              <AssistantCitationSource {...citationSource}>
+                <ChatMarkdown
+                  text={displayedPlanMarkdown}
+                  cwd={cwd}
+                  environmentId={environmentId}
+                  threadRef={threadRef}
+                  isStreaming={false}
+                  headingLevelOffset={3}
+                />
+              </AssistantCitationSource>
+            ) : (
               <ChatMarkdown
                 text={displayedPlanMarkdown}
                 cwd={cwd}
@@ -246,34 +276,25 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
                 isStreaming={false}
                 headingLevelOffset={3}
               />
-            </AssistantCitationSource>
-          ) : (
-            <ChatMarkdown
-              text={displayedPlanMarkdown}
-              cwd={cwd}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              isStreaming={false}
-              headingLevelOffset={3}
-            />
-          )}
-          {isCollapsed ? (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card/95 via-card/80 to-transparent" />
+            )}
+            {isCollapsed ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card/95 via-card/80 to-transparent" />
+            ) : null}
+          </div>
+          {canCollapse ? (
+            <div className="mt-4 flex justify-center">
+              <Button
+                size="sm"
+                variant="outline"
+                data-scroll-anchor-ignore
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? gt`Collapse plan` : gt`Expand plan`}
+              </Button>
+            </div>
           ) : null}
         </div>
-        {canCollapse ? (
-          <div className="mt-4 flex justify-center">
-            <Button
-              size="sm"
-              variant="outline"
-              data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? gt`Collapse plan` : gt`Expand plan`}
-            </Button>
-          </div>
-        ) : null}
-      </div>
+      ) : null}
 
       <Dialog
         open={isSaveDialogOpen}
