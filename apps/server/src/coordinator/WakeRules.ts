@@ -7,6 +7,8 @@ import {
   type CoordinatorRuleState,
   type CoordinatorSource,
   type CoordinatorThreadRecord,
+  type CoordinatorSnapshot,
+  type CoordinatorWatchCondition,
   type DispatchRunView,
   type Fact,
   type FrictionFlag,
@@ -30,6 +32,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -109,6 +112,7 @@ export class WakeRules extends Context.Service<
     /** Follows every change source and checks the clock-driven rules every 30 s. */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly states: Effect.Effect<ReadonlyArray<CoordinatorRuleState>, CoordinatorError>;
+    readonly budgetWatch: Effect.Effect<NonNullable<CoordinatorSnapshot["budgetWatch"]>>;
     readonly peerReport: (
       report: RemoteThread,
     ) => Effect.Effect<PeerReportResult, CoordinatorError>;
@@ -200,6 +204,9 @@ const duration = (ms: number) => {
 
 /** A run outside any initiative is one with the other runs of its folder. */
 const workOf = (run: DispatchRunView) => run.initiative ?? run.dir;
+const gatesByPart = (runs: ReadonlyArray<DispatchRunView>) =>
+  Map.groupBy(runs, (run) => JSON.stringify([workOf(run), run.part]));
+const checkSubject = (part: string, check: string) => JSON.stringify([part, check]);
 
 interface OpenDecision {
   readonly id: string;
@@ -308,6 +315,8 @@ const make = Effect.gen(function* () {
   const inputs = yield* WakeInputs;
   const startedAt = yield* nowIso;
   const lastReadAt = new Map<RuleId, IsoDateTime>();
+  const driverConditions = yield* Ref.make<ReadonlyArray<CoordinatorWatchCondition> | null>(null);
+  const checkConditions = yield* Ref.make<ReadonlyArray<CoordinatorWatchCondition> | null>(null);
 
   const requirePerson = (caller: GrantCaller) =>
     caller.kind === "person"
@@ -959,13 +968,23 @@ const make = Effect.gen(function* () {
     driverOf: FindDriver,
     nowMs: number,
   ) {
-    const parts = Map.groupBy(runs, (run) => JSON.stringify([workOf(run), run.part]));
-    for (const [part, partRuns] of parts) {
+    const conditions: CoordinatorWatchCondition[] = [];
+    const fires: Fire[] = [];
+    for (const [part, partRuns] of gatesByPart(runs)) {
       for (const { checks, length, reachedBy, newest } of failingStreaks(partRuns)) {
-        if (nowMs - Date.parse(newest.lastRowAt) > PACE_WINDOW_MS) continue;
         const driver = yield* driverOf(newest);
         if (driver === null) continue;
-        yield* fire({
+        for (const check of checks) {
+          conditions.push({
+            kind: "check-twice",
+            subjectId: checkSubject(part, check),
+            projectId: driver.projectId,
+            title: driver.title,
+            detail: `${check} failed twice in a row in ${newest.part}`,
+          });
+        }
+        if (nowMs - Date.parse(newest.lastRowAt) > PACE_WINDOW_MS) continue;
+        fires.push({
           ruleId: "thread-failed",
           threadId: driver.threadId,
           threadTitle: driver.title,
@@ -984,6 +1003,8 @@ const make = Effect.gen(function* () {
         });
       }
     }
+    yield* Ref.set(checkConditions, conditions);
+    yield* Effect.forEach(fires, fire, { discard: true });
   });
 
   const checkStandstills = Effect.fnUntraced(function* (
@@ -1378,6 +1399,33 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const activeBudgets = Effect.fn("WakeRules.activeBudgets")(function* (
+    record: CoordinatorThreadRecord,
+    nowMs: number,
+  ) {
+    const state = yield* inputs.threadState(record.threadId);
+    const idleSince =
+      state &&
+      !state.turnRunning &&
+      !state.backgroundTasks &&
+      !state.commandRunning &&
+      !state.settled
+        ? state.lastRunEndedAt
+        : null;
+    return budgetChanges([], [{ ...record, idleSince }], nowMs);
+  });
+
+  const budgetWatch = Effect.gen(function* () {
+    const readable = (yield* registry.sourceHealth).state === "live";
+    return {
+      drivers: readable ? yield* Ref.get(driverConditions) : null,
+      checks:
+        readable && (yield* ingest.health).state === "live"
+          ? yield* Ref.get(checkConditions)
+          : null,
+    };
+  });
+
   const checkBudgets = Effect.fn("WakeRules.checkBudgets")(function* (
     records: ReadonlyArray<CoordinatorThreadRecord>,
     nowMs: number,
@@ -1386,26 +1434,37 @@ const make = Effect.gen(function* () {
     const said = new Map(
       facts.filter((row) => row.factKey === "budgetSaid").map((row) => [row.threadId, row.value]),
     );
-    for (const record of records) {
-      if (holdActive(record, nowMs)) continue;
+    const active = yield* Effect.forEach(
+      records.filter((record) => !holdActive(record, nowMs)),
+      (record) => activeBudgets(record, nowMs).pipe(Effect.map((changes) => ({ record, changes }))),
+    );
+    yield* Ref.set(
+      driverConditions,
+      active.flatMap(({ record, changes }) =>
+        changes.flatMap(({ what, detail }) =>
+          what === "nobody" || what === "unmerged"
+            ? [
+                {
+                  kind: what,
+                  subjectId: record.threadId,
+                  projectId: record.projectId,
+                  title: record.title,
+                  detail,
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+    for (const { record, changes } of active) {
       const { threadId, link } = record;
-      const state = yield* inputs.threadState(threadId);
-      const idleSince =
-        state &&
-        !state.turnRunning &&
-        !state.backgroundTasks &&
-        !state.commandRunning &&
-        !state.settled
-          ? state.lastRunEndedAt
-          : null;
-      const active = budgetChanges([], [{ ...record, idleSince }], nowMs);
       const previous = said.get(threadId);
-      if (!previous && active.length === 0) continue;
+      if (!previous && changes.length === 0) continue;
       const keys = Array.isArray(previous)
         ? previous.filter((key): key is string => typeof key === "string")
         : [];
       const keyOf = (what: string) => paceKey(record, threadId, link.createdAt, what);
-      const kept = keys.filter((key) => active.some(({ what }) => keyOf(what) === key));
+      const kept = keys.filter((key) => changes.some(({ what }) => keyOf(what) === key));
       const now = yield* nowIso;
       const save = () =>
         store.putFact({
@@ -1417,7 +1476,7 @@ const make = Effect.gen(function* () {
           budgetSeconds: null,
         });
       if (kept.length !== keys.length) yield* save().pipe(Effect.mapError(storeFailed));
-      for (const { what, detail } of active) {
+      for (const { what, detail } of changes) {
         const key = keyOf(what);
         if (kept.includes(key)) continue;
         const money = what === "past-plan" || what === "spending-faster";
@@ -1572,6 +1631,7 @@ const make = Effect.gen(function* () {
       );
     }),
     states,
+    budgetWatch,
     peerReport,
     agentMessage,
     setEffect: Effect.fn("WakeRules.setEffect")(function* (caller) {

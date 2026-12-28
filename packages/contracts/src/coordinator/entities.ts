@@ -898,6 +898,15 @@ export const CoordinatorSession = Schema.Struct({
 });
 export type CoordinatorSession = typeof CoordinatorSession.Type;
 
+const CoordinatorWatchCondition = Schema.Struct({
+  kind: Schema.Literals(["nobody", "unmerged", "check-twice"]),
+  subjectId: Schema.String,
+  projectId: ProjectId,
+  title: Schema.String,
+  detail: Schema.String,
+});
+export type CoordinatorWatchCondition = typeof CoordinatorWatchCondition.Type;
+
 export const CoordinatorSnapshot = Schema.Struct({
   generatedAt: IsoDateTime,
   coordinatorThreadId: Schema.NullOr(ThreadId),
@@ -909,6 +918,13 @@ export const CoordinatorSnapshot = Schema.Struct({
   peers: Schema.optionalKey(Schema.Array(CoordinatorPeer)),
   sources: Schema.Array(SourceHealth),
   threads: Schema.Array(CoordinatorThreadRecord).check(Schema.isMaxLength(100)),
+  budgetWatch: Schema.optionalKey(
+    Schema.Struct({
+      drivers: Schema.NullOr(Schema.Array(CoordinatorWatchCondition)),
+      checks: Schema.NullOr(Schema.Array(CoordinatorWatchCondition)),
+    }),
+  ),
+  workspaceNames: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   calls: Schema.Struct({
     open: Schema.Array(CoordinatorCall).check(Schema.isMaxLength(50)),
     reviewedToday: Schema.Array(CallSummary),

@@ -57,7 +57,7 @@ export const unavailable = ChiefService.of({
   folder: Effect.succeed(null),
 });
 
-const linkedSnapshots = Effect.gen(function* () {
+export const linkedCoordinatorSnapshots = Effect.gen(function* () {
   const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const client = yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient);
   if (Option.isNone(links) || Option.isNone(client) || links.value.disabled !== undefined)
@@ -79,9 +79,8 @@ const linkedSnapshots = Effect.gen(function* () {
           Effect.orElseSucceed(() => null),
           Effect.map((entry) =>
             entry?.environmentId === environmentId &&
-            entry.threadId !== null &&
-            entry.snapshot?.coordinatorThreadId === entry.threadId
-              ? entry.snapshot
+            (entry.threadId === null || entry.snapshot?.coordinatorThreadId === entry.threadId)
+              ? entry
               : null,
           ),
         ),
@@ -112,7 +111,9 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
         ),
       )
     : Option.none();
-  const linked = yield* linkedSnapshots;
+  const linked = (yield* linkedCoordinatorSnapshots).flatMap(({ threadId, snapshot }) =>
+    threadId !== null && snapshot ? [snapshot] : [],
+  );
   return {
     snapshot: snapshot.value,
     coordinators:

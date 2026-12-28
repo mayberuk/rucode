@@ -83,6 +83,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -947,6 +948,7 @@ const make = Effect.gen(function* () {
 
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
   const control = yield* Effect.serviceOption(StopControl);
   const lifecycle = Option.isSome(control) ? control.value.lifecycle : yield* Semaphore.make(1);
   const profile = store
@@ -1228,6 +1230,21 @@ const make = Effect.gen(function* () {
 
     const coordinatorThreadId = yield* registry.coordinatorThreadId;
     const spend = fresh(yield* reads.spend, sources, now);
+    const budgetWatch =
+      coordinatorThreadId === null ? { drivers: [], checks: [] } : yield* rules.budgetWatch;
+    const projectIds = [
+      ...new Set([
+        ...(budgetWatch.drivers ?? []).map(({ projectId }) => projectId),
+        ...(budgetWatch.checks ?? []).map(({ projectId }) => projectId),
+        ...threads
+          .filter(({ threadId }) => waitingByThread.has(threadId))
+          .map(({ projectId }) => projectId),
+      ]),
+    ];
+    const workspaces =
+      projectIds.length > 0 && Option.isSome(projects)
+        ? yield* projects.value.list({ projectIds }).pipe(Effect.orElseSucceed(() => []))
+        : [];
     const snapshot: CoordinatorSnapshot = {
       generatedAt,
       ...(Option.isSome(stopSwitch)
@@ -1245,6 +1262,14 @@ const make = Effect.gen(function* () {
       session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
       threads: threads.slice(0, THREAD_CAP),
+      budgetWatch,
+      ...(workspaces.length > 0
+        ? {
+            workspaceNames: Object.fromEntries(
+              workspaces.map(({ projectId, title }) => [projectId, title]),
+            ),
+          }
+        : {}),
       calls: {
         open: open.slice(0, OPEN_CALL_CAP),
         reviewedToday: yield* calls.reviewedToday,

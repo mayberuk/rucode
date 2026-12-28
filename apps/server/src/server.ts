@@ -176,6 +176,7 @@ import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as Iter8SessionKeepAlive from "./iter8/Iter8SessionKeepAlive.ts";
 import * as JarvisCli from "./jarvis/JarvisCli.ts";
 import { layerChief, layerCoordinatorInputs } from "./chief/ChiefLive.ts";
+import * as ChiefWatch from "./chief/ChiefWatch.ts";
 import * as ChiefTurn from "./chief/ChiefTurn.ts";
 import { CoordinatorLive } from "./coordinator/CoordinatorLive.ts";
 import * as JarvisToday from "./jarvis/JarvisToday.ts";
@@ -1213,7 +1214,8 @@ const layerAccountSwitching = AccountSwitchReactor.layer.pipe(
   Layer.provideMerge(layerUsageLedger),
 );
 
-const layerRuntimeCoreDependencies = layerAccountSwitching.pipe(
+const layerRuntimeCoreDependencies = ChiefWatch.layer.pipe(
+  Layer.provideMerge(layerAccountSwitching),
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(

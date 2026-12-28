@@ -204,6 +204,15 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 const settingSchemas = {
   chiefThreadId: Schema.NullOr(ThreadId),
   chiefProfile: Schema.NullOr(ChiefProfile),
+  chiefWatch: Schema.Struct({
+    said: Schema.Record(Schema.String, Schema.String),
+    pending: Schema.NullOr(
+      Schema.Struct({
+        id: Schema.String,
+        text: Schema.String,
+      }),
+    ),
+  }),
   chiefSetup: Schema.NullOr(
     Schema.Struct({
       threadId: ThreadId,
