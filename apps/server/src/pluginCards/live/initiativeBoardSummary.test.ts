@@ -536,10 +536,11 @@ describe("part status", () => {
     expect(statusOf("gate-fail", live({ alive: true, complete: false }))).toBe("running");
   });
 
-  it("is gating while that run's gate is running", () => {
-    expect(
-      statusOf("specced", live({ alive: true, complete: false, gate: gate({ state: "running" }) })),
-    ).toBe("gating");
+  it.each([false, true])("is gating while that run's gate is running, complete: %s", (complete) => {
+    const gating = live({ alive: true, complete, gate: gate({ state: "running" }) });
+    expect(statusOf("specced", gating)).toBe("gating");
+    expect(statusOf("merged", gating)).toBe("merged");
+    expect(statusOf("specced", { ...gating, alive: false })).toBe("specced");
   });
 
   it("keeps dp's status when the run is complete or dead", () => {

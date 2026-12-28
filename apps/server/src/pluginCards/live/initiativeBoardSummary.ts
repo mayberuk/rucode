@@ -116,8 +116,10 @@ const partStatus = (
   const base = LEDGER_STATUSES.has(part.status)
     ? (part.status as PluginInitiativePartStatus)
     : "planned";
-  if (base !== "merged" && latest !== null && latest.alive && !latest.complete) {
-    return latest.gate?.state === "running" ? "gating" : "running";
+  if (base !== "merged" && latest !== null && latest.alive) {
+    // dp gates a step only once its run is complete.
+    if (latest.gate?.state === "running") return "gating";
+    if (!latest.complete) return "running";
   }
   return inOpenedCurrentWave && UNSTARTED_STATUSES.has(base) ? "queued" : base;
 };
