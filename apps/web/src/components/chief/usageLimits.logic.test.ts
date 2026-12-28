@@ -255,6 +255,24 @@ describe("usagePlans", () => {
   });
 });
 
+describe("usage limits gone out of date", () => {
+  it("counts only the accounts that are switched on", () => {
+    const [plan] = plans(
+      fleetOf(account(home, "Home", homeBox), account(workA, "Org five", homeBox)),
+      [reading(home, [week(40, 24)])],
+      new Set([signInKey(homeBox, ProviderInstanceId.make("org-five"))]),
+    );
+
+    expect(plan).toMatchObject({ name: "Personal", left: 60, off: false, staleAt: null });
+  });
+
+  it("drops a reset that has passed from an account's window", () => {
+    const [plan] = plans(fleetOf(account(home, "Home", homeBox)), [reading(home, [week(40, -1)])]);
+
+    expect(plan!.accounts[0]!.windows[0]).toMatchObject({ left: 60, resetsAt: null });
+  });
+});
+
 describe("usageWhen", () => {
   const at = new Date(2026, 11, 24, 12).getTime();
   const on = (day: number) => new Date(2026, 11, day, 17).getTime();

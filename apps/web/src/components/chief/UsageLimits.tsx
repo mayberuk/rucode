@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId, type UsageAccountReading } from "@t3tools/contracts";
+import {
+  type AccountRegistrySnapshot,
+  EnvironmentId,
+  type UsageAccountReading,
+} from "@t3tools/contracts";
+import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
@@ -12,6 +17,7 @@ import {
   useAccountFleetWithReadings,
   useAccountSwitchingSettings,
 } from "../../state/accountSwitching";
+import { useEnvironments } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { refreshUsageRead } from "../../state/usageInsights";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
@@ -33,7 +39,8 @@ const READINGS_REFRESH_INTERVAL_MS = 2 * 60_000;
 export function UsageLimits({ className }: { className?: string }) {
   const gt = useGT();
   const m = useMessages();
-  const { fleet, usage, environmentIds } = useAccountFleetWithReadings();
+  const { load, usage, environmentIds } = useAccountFleetWithReadings();
+  const { environments } = useEnvironments();
   const settings = useAccountSwitchingSettings();
   const { knownBook } = useAtomValue(accountPools.fleetAtom);
   const workspaces = usePrimarySettings((shared) => shared.sidebarProfiles);
@@ -46,8 +53,27 @@ export function UsageLimits({ className }: { className?: string }) {
     at: number | null;
     readings: ReadonlyArray<UsageAccountReading>;
   }>({ at: null, readings: [] });
+  const [machines, setMachines] = useState<ReadonlyArray<AccountRegistrySnapshot>>([]);
+
+  // A machine that stops answering keeps the accounts it last reported.
+  const offline = machines.filter(
+    ({ environmentId }) =>
+      !load.snapshots.some((snapshot) => snapshot.environmentId === environmentId) &&
+      environments.some(
+        (environment) => environment.environmentId === environmentId && environment.entry.enabled,
+      ),
+  );
+  const known = [...load.snapshots, ...offline];
+  if (
+    known.length !== machines.length ||
+    known.some((snapshot, index) => snapshot !== machines[index])
+  ) {
+    setMachines(known);
+  }
+  const fleet = mergeAccountFleet(known);
 
   const failed = new Set([
+    ...offline.map(({ environmentId }) => environmentId),
     ...usage.failedEnvironments,
     ...usage.missingMachines.map(({ environmentId }) => environmentId),
     ...usage.unavailable.map(({ environmentId }) => environmentId),
@@ -100,7 +126,12 @@ export function UsageLimits({ className }: { className?: string }) {
     now,
   });
   if (plans.length === 0) return null;
-  const loading = lastRead.at === null && usage.value === null && usage.pending;
+  // A retry of a failed first reading is pending too, and must not look like the first load.
+  const loading =
+    lastRead.at === null &&
+    usage.value === null &&
+    usage.pending &&
+    usage.failedEnvironments.length === 0;
 
   const left = (percent: number) => gt`${{ percent }}% left`;
   const runsOut = (at: number, detailed: boolean) =>
