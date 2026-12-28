@@ -1,11 +1,12 @@
 import { ClockArrowUpIcon } from "lucide-react";
 import { useMessages } from "gt-react";
+import { useState } from "react";
 
 import { resolveServerSelfUpdateCapability } from "~/versionSkew";
 import { ServerUpdateWaiting, waitingUpdateLabel } from "../ServerUpdateAction";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import type { UpdateEverythingMachine } from "./updateEverything.logic";
 
 export function SidebarUpdateWaiting({
@@ -14,6 +15,8 @@ export function SidebarUpdateWaiting({
   readonly machines: ReadonlyArray<UpdateEverythingMachine>;
 }) {
   const m = useMessages();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const [open, setOpen] = useState(false);
   const waiting = machines.flatMap((machine) =>
     machine.connected && machine.updateState.status === "waiting"
       ? [{ ...machine, updateState: machine.updateState }]
@@ -28,7 +31,7 @@ export function SidebarUpdateWaiting({
       data-sidebar-update=""
       className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0"
     >
-      <Popover>
+      <Popover open={open} onOpenChange={setOpen}>
         <SharedTooltipTrigger
           render={
             <PopoverTrigger
@@ -51,6 +54,10 @@ export function SidebarUpdateWaiting({
                   serverLabel={machine.label}
                   selfUpdate={resolveServerSelfUpdateCapability(machine.serverConfig)}
                   state={machine.updateState}
+                  onOpenThread={() => {
+                    setOpen(false);
+                    if (isMobile) setOpenMobile(false);
+                  }}
                 />
               </div>
             ))}

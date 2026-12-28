@@ -12,7 +12,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render, type Screen } from "../../test/render";
@@ -104,6 +104,13 @@ vi.mock(import("~/state/use-atom-command"), async (original) => {
 });
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
+  Link: (({
+    params,
+    to: _to,
+    ...props
+  }: ComponentProps<"a"> & { params: { threadId: string }; to: string }) => (
+    <a {...props} href={`#${params.threadId}`} />
+  )) as never,
   useNavigate: (() => vi.fn()) as never,
   useRouter: (() => ({ latestLocation: { pathname: "/" } })) as never,
 }));
@@ -610,7 +617,7 @@ describe("updating while work is running", () => {
         status: "waiting" as const,
         fromVersion: "0.0.30",
         targetVersion: "0.0.31",
-        waitingFor: [work(1), work(2, true), work(3), work(4), work(5)],
+        waitingFor: [work(1), work(2), work(3), work(4), work(5, true)],
         unreadable: false,
       };
       testState.updateState = state;
@@ -628,11 +635,14 @@ describe("updating while work is running", () => {
       );
       expect(screen.container.textContent).toContain("Update waiting for 5 threads");
       expect([...screen.container.querySelectorAll("li")].map((row) => row.textContent)).toEqual([
+        "Thread 5needs your answer",
         "Thread 1",
-        "Thread 2needs your answer",
-        "Thread 3",
+        "Thread 2",
         "+2 more",
       ]);
+      expect(
+        [...screen.container.querySelectorAll("li a")].map((link) => link.getAttribute("href")),
+      ).toEqual(["#thread:5", "#thread:1", "#thread:2"]);
 
       await click(screen, "Cancel");
       expect(testState.cancelUpdateWhenIdle).toHaveBeenCalledWith({

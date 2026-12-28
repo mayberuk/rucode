@@ -27,6 +27,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { Link } from "@tanstack/react-router";
 import { CircleArrowUpIcon, XIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -434,8 +435,10 @@ export function ServerUpdateWaiting({
   serverLabel,
   selfUpdate,
   state,
+  onOpenThread,
 }: Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate"> & {
   readonly state: WaitingServerUpdate;
+  readonly onOpenThread?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -446,6 +449,10 @@ export function ServerUpdateWaiting({
   const update = useServerUpdate();
   const cancel = useAtomCommand(serverEnvironment.cancelUpdateWhenIdle);
   const hidden = state.waitingFor.length - WAITING_NAMES_SHOWN;
+  // Only a person can end these waits, so they are never among the hidden ones.
+  const answersFirst = state.waitingFor.toSorted(
+    (a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true),
+  );
   return (
     <div className="mt-1 min-w-0 space-y-1.5 text-xs">
       <div className="flex items-center gap-2 font-medium text-foreground">
@@ -454,16 +461,29 @@ export function ServerUpdateWaiting({
       </div>
       {state.waitingFor.length > 0 ? (
         <ul className="ps-3.5 text-muted-foreground">
-          {state.waitingFor.slice(0, WAITING_NAMES_SHOWN).map((work, index) => (
-            <li key={work.threadId ?? `task-${index}`} className="flex min-w-0 gap-2">
-              <span dir="auto" className="truncate">
-                {work.title ?? (work.threadId === null ? gt`Scheduled task` : gt`Untitled thread`)}
-              </span>
-              {work.needsAnswer ? (
-                <span className="shrink-0 text-warning-foreground">
-                  <T>needs your answer</T>
-                </span>
-              ) : null}
+          {answersFirst.slice(0, WAITING_NAMES_SHOWN).map((work, index) => (
+            <li key={work.threadId ?? `task-${index}`} className="pointer-coarse:leading-9">
+              {work.threadId === null ? (
+                <div dir="auto" className="truncate">
+                  {work.title ?? gt`Scheduled task`}
+                </div>
+              ) : (
+                <Link
+                  to="/$environmentId/$threadId"
+                  params={{ environmentId, threadId: work.threadId }}
+                  onClick={onOpenThread}
+                  className="group flex w-fit max-w-full gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <span dir="auto" className="truncate group-hover:underline">
+                    {work.title ?? gt`Untitled thread`}
+                  </span>
+                  {work.needsAnswer ? (
+                    <span className="shrink-0 text-warning-foreground">
+                      <T>needs your answer</T>
+                    </span>
+                  ) : null}
+                </Link>
+              )}
             </li>
           ))}
           {hidden > 0 ? <li>{gt`+${{ hidden }} more`}</li> : null}
