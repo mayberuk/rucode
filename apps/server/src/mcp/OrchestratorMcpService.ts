@@ -3887,14 +3887,15 @@ const make = Effect.gen(function* () {
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         yield* refuseRemoteProfile(scope, input.target);
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, accountNotice } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
-        return yield* input.mode === "wait"
+        const reply = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
+        return { ...reply, ...(accountNotice !== undefined && { accountNotice }) };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (

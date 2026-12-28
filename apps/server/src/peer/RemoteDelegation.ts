@@ -97,6 +97,39 @@ const RemoteCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 });
 
 /**
+ * The account sentence for a thread launched on a linked machine. Its reply names only the
+ * sign-in it runs on, so a machine that sends no sentence is compared by sign-in alone.
+ */
+export const remoteAccountNotice = Effect.fn("RemoteDelegation.remoteAccountNotice")(function* (
+  forwarding: PeerForwarding.PeerForwarding["Service"],
+  scope: McpInvocationContext.McpInvocationScope,
+  environmentId: EnvironmentId,
+  asked: {
+    readonly account?: string | undefined;
+    readonly providerInstanceId?: ProviderInstanceId | undefined;
+  },
+  launched: {
+    readonly modelSelection: { readonly instanceId: ProviderInstanceId };
+    readonly accountNotice?: string | undefined;
+  },
+) {
+  const named = asked.account ?? asked.providerInstanceId;
+  if (named === undefined) return undefined;
+  if (launched.accountNotice !== undefined) return launched.accountNotice;
+  const used = launched.modelSelection.instanceId;
+  if (named === used) return undefined;
+  // An account name or email never equals the sign-in it runs on; only a sign-in id can differ.
+  if (named !== asked.providerInstanceId) {
+    const there = yield* forwarding
+      .call(scope, RemoteCapabilitiesTool, environmentId, {})
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (!there?.providers.some((provider) => provider.providerInstanceId === named))
+      return undefined;
+  }
+  return `Asked for ${named}, but it runs on ${used} there.`;
+});
+
+/**
  * `delegate_task` to a linked environment. The task's child is an ordinary
  * thread there, launched through the link; the parent here records the task
  * like a local one, without a child thread, and a follower completes it when
@@ -112,7 +145,10 @@ export class RemoteDelegation extends Context.Service<
           readonly environmentId: EnvironmentId;
         };
       },
-    ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
+    ) => Effect.Effect<
+      { readonly taskId: NodeId; readonly accountNotice?: string },
+      OrchestratorMcpFailure
+    >;
     /**
      * A `t3_thread_send` there that started or queued a run on the thread of
      * one of this thread's tasks that has its result: like a follow-up to a
@@ -323,8 +359,9 @@ const make = Effect.gen(function* () {
         `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(target.environmentId)}:${encodeURIComponent(key)}`,
       );
       const inherited = parent.thread.modelSelection;
+      const isRetry = yield* threads.hasReceipt(commandId);
       // A retry of a recorded task may name no model; it still resolves to that task.
-      if (target.model === undefined && !(yield* threads.hasReceipt(commandId))) {
+      if (target.model === undefined && !isRetry) {
         return yield* refuseUnnamedModel(
           orchestratorMcpModelRequired({
             fields: ["target.model"],
@@ -359,7 +396,7 @@ const make = Effect.gen(function* () {
       const checked = yield* checkAccountRequest({
         work: "delegate",
         thread: parent.thread,
-        request: (yield* threads.hasReceipt(commandId))
+        request: isRetry
           ? {}
           : { account: target.account, pool: target.pool, instanceId: target.providerInstanceId },
         runsOn: instanceId,
@@ -526,7 +563,11 @@ const make = Effect.gen(function* () {
         });
       }
       yield* followOne(scope.thread.threadId, taskId).pipe(Effect.forkIn(followers));
-      return { taskId };
+      // The thread there may have moved since the first call, so a retry says nothing.
+      const accountNotice = isRetry
+        ? undefined
+        : yield* remoteAccountNotice(forwarding, scope, target.environmentId, target, launched);
+      return { taskId, ...(accountNotice !== undefined && { accountNotice }) };
     },
   );
 

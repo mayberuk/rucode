@@ -65,6 +65,7 @@ import { firstLineTitle } from "../../firstLineTitle.ts";
 import { cleanAgentTitle } from "./agentTitle.ts";
 import { launcherFor, recordDriverLaunch } from "./initiativeLaunch.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
   dispatchFailure,
@@ -899,7 +900,25 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           `${environmentId}:${launched.threadId}`,
         );
         return launched;
-      }).pipe(Effect.orElseSucceed(() => launched)),
+      }).pipe(
+        Effect.orElseSucceed(() => launched),
+        // Last: this can ask the machine there again, and nothing above may wait for its answer.
+        Effect.andThen(
+          Effect.gen(function* () {
+            const { scope } = yield* loadCaller();
+            const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+            if (Option.isNone(forwarding)) return launched;
+            const accountNotice = yield* RemoteDelegation.remoteAccountNotice(
+              forwarding.value,
+              scope,
+              environmentId,
+              { account: input.account, providerInstanceId: input.modelSelection?.instanceId },
+              launched,
+            );
+            return { ...launched, ...(accountNotice !== undefined && { accountNotice }) };
+          }).pipe(Effect.orElseSucceed(() => launched)),
+        ),
+      ),
   ),
   t3_thread_import: McpToolAccess.startsThreads(
     (input) => input,
