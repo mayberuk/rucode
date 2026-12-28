@@ -521,6 +521,33 @@ export function useAddNote(
   return { environmentId, save };
 }
 
+/** `toServerClock` can run ahead of the host by one network delay, which would hide a real change. */
+const SERVER_CLOCK_MARGIN_MS = 5_000;
+
+const changeStart = (environmentId: EnvironmentId) =>
+  toServerClock(environmentId, Date.now()) - SERVER_CLOCK_MARGIN_MS;
+
+/** Setting the current status returns the unchanged note, including its old history. */
+const statusChanged = (note: Note, status: NoteSetStatusInput["status"], startedAt: number) => {
+  const last = note.history.at(-1);
+  return (
+    last?.event === (status === "open" ? "reopened" : status) && Date.parse(last.at) >= startedAt
+  );
+};
+
+const wasWorkedOn = (changed: Note) => {
+  const before = changed.history.at(-2)?.event;
+  return before === "picked-up" || before === "broke-again";
+};
+
+/** Null for a note that holds a fix link: closing by hand never supplies one, so another close owns it. */
+const undoOfClose = (closed: Note): NoteSetStatusInput | null =>
+  closed.built
+    ? null
+    : wasWorkedOn(closed) && closed.picked
+      ? { key: closed.key, status: "picked-up", threadId: closed.picked.threadId }
+      : { key: closed.key, status: "open" };
+
 /** What can be done to a note, from its ticket and from Five at a time. */
 export function useNoteActions() {
   const gt = useGT();
@@ -549,17 +576,12 @@ export function useNoteActions() {
       setStatus({ environmentId, input: { key, status: "open" } }, signal && { signal }),
     );
 
-  const undoClose = async (ref: NoteRef, before: Note): Promise<void> => {
-    const { environmentId, key } = ref;
-    const threadId = before.status === "picked-up" ? before.picked?.threadId : undefined;
+  const undoClose = async (
+    environmentId: EnvironmentId,
+    input: NoteSetStatusInput,
+  ): Promise<void> => {
     const settled = await settleWithin(
-      () =>
-        threadId === undefined
-          ? reopen(ref)
-          : thenIssues(
-              environmentId,
-              setStatus({ environmentId, input: { key, status: "picked-up", threadId } }),
-            ),
+      () => thenIssues(environmentId, setStatus({ environmentId, input })),
       NOTE_ACTION_DEADLINE_MS,
     );
     if (settled.status === "ok" && settled.value._tag === "Success") return;
@@ -571,7 +593,7 @@ export function useNoteActions() {
       type: "error",
       title: gt`The state could not be changed`,
       description: readableFailure(failure, gt`The server did not answer.`),
-      actionProps: { children: gt`Retry`, onClick: () => void undoClose(ref, before) },
+      actionProps: { children: gt`Retry`, onClick: () => void undoClose(environmentId, input) },
     });
   };
 
@@ -589,25 +611,30 @@ export function useNoteActions() {
     stop: ({ environmentId, key }: NoteRef, signal: AbortSignal) =>
       thenIssues(environmentId, stop({ environmentId, input: { key } }, { signal })),
     reopen,
-    close: async (environmentId: EnvironmentId, note: Note, signal: AbortSignal) => {
-      const ref = { environmentId, key: note.key };
+    close: async ({ environmentId, key }: NoteRef, signal: AbortSignal) => {
+      const startedAt = changeStart(environmentId);
       const result = await thenIssues(
         environmentId,
-        setStatus({ environmentId, input: { key: note.key, status: "closed" } }, { signal }),
+        setStatus({ environmentId, input: { key, status: "closed" } }, { signal }),
       );
       if (result._tag === "Success") {
+        const undo = statusChanged(result.value, "closed", startedAt)
+          ? undoOfClose(result.value)
+          : null;
         const toastId = toastManager.add({
           type: "success",
           title: gt({ context: "note status" })`Closed`,
           timeout: UNDO_MS,
-          data: { actionVariant: "outline" },
-          actionProps: {
-            children: gt`Undo`,
-            onClick: () => {
-              toastManager.close(toastId);
-              void undoClose(ref, note);
+          ...(undo && {
+            data: { actionVariant: "outline" as const },
+            actionProps: {
+              children: gt`Undo`,
+              onClick: () => {
+                toastManager.close(toastId);
+                void undoClose(environmentId, undo);
+              },
             },
-          },
+          }),
         });
       }
       return result;
@@ -630,9 +657,6 @@ type Change = {
   input: NoteSetStatusInput | NoteComesBackInput;
 };
 
-/** `toServerClock` can run ahead of the host by one network delay, which would hide a real change. */
-const SERVER_CLOCK_MARGIN_MS = 5_000;
-
 const bulkPermissions = Atom.family((ids: string) =>
   Atom.make((get) => {
     const environments = JSON.parse(ids) as EnvironmentId[];
@@ -654,7 +678,7 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
   const setComesBack = useAtomCommand(batch.setComesBack, { reportFailure: false });
 
   const applyOne = async ({ environmentId, input }: Change) => {
-    const startedAt = toServerClock(environmentId, Date.now()) - SERVER_CLOCK_MARGIN_MS;
+    const startedAt = changeStart(environmentId);
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const settled = await settleWithin(
@@ -672,13 +696,9 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
     if (isAtomCommandOutcomeUnknown(settled.value)) return "unknown" as const;
     if (settled.value._tag === "Failure") return null;
     const note = settled.value.value;
-    if ("status" in input) {
-      // Setting the current status returns the unchanged note, including its old history.
-      const last = note.history.at(-1);
-      const event = input.status === "open" ? "reopened" : input.status;
-      if (last?.event !== event || Date.parse(last.at) < startedAt) return "unchanged" as const;
-    }
-    return note;
+    return "status" in input && !statusChanged(note, input.status, startedAt)
+      ? ("unchanged" as const)
+      : note;
   };
 
   const apply = async (changes: ReadonlyArray<Change>) => {
@@ -738,6 +758,7 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
     );
     const restore: Change[] = [];
     const failed: string[] = [];
+    let count = 0;
     targets.forEach(({ environmentId, row }, index) => {
       const result = results[index];
       const { key } = row;
@@ -746,27 +767,20 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
         return;
       }
       if (result === "unchanged") return;
-      // A bulk close never supplies a fix link. A concurrent close that did owns it.
-      if (action === "close" && result.built) return;
-      let input: Change["input"];
+      count += 1;
+      let input: Change["input"] | null;
       if (action === "someday" || action === "open") {
         input = { key, comesBack: row.comesBack, someday: row.someday };
       } else if (action === "reopen") {
-        input = {
-          key,
-          status: "closed",
-          ...(row.built ? { built: row.built } : {}),
-        };
+        // Work had started again since the list was read, so the listed fix did not hold.
+        input = wasWorkedOn(result)
+          ? null
+          : { key, status: "closed", ...(row.built ? { built: row.built } : {}) };
       } else {
-        const before = result.history.at(-2)?.event;
-        input =
-          (before === "picked-up" || before === "broke-again") && result.picked
-            ? { key, status: "picked-up", threadId: result.picked.threadId }
-            : { key, status: "open" };
+        input = undoOfClose(result);
       }
-      restore.push({ environmentId, input });
+      if (input) restore.push({ environmentId, input });
     });
-    const count = restore.length;
     const success =
       action === "close"
         ? gt`${plural({ count }, { one: part`Closed ${{ count }} note`, other: part`Closed ${{ count }} notes` })}`
@@ -793,6 +807,10 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
         ? {
             description: issues,
             timeout: UNDO_MS,
+          }
+        : {}),
+      ...(restore.length > 0
+        ? {
             data: { actionVariant: "outline" as const },
             actionProps: {
               children: gt`Undo`,

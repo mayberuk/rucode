@@ -691,24 +691,33 @@ describe("the list", () => {
     expect(notes.calls.setStatus).toHaveLength(6);
   });
 
-  it("restores the fix link on Undo of Reopen and leaves an already reopened note alone", async () => {
+  it("restores the fix link on Undo of Reopen and leaves notes alone that moved on meanwhile", async () => {
     const built = { label: "#84", url: "https://example.org/84" };
     await using notes = await openNotes("/notes?tab=closed", [
       makeNote("done", { status: "closed", closedAt: daysAgo(1), built }),
       makeNote("already", { status: "closed", closedAt: daysAgo(1) }),
+      makeNote("broke-again", { status: "closed", closedAt: daysAgo(1), built }),
     ]);
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await title("done").click();
     await title("already").click();
+    await title("broke-again").click();
     notes.change("already", {
       status: "open",
       closedAt: null,
       history: [{ event: "reopened", at: daysAgo(0) }],
     });
-    await page.getByRole("button", { name: "Reopen 2 notes" }).click();
+    notes.change("broke-again", {
+      status: "picked-up",
+      closedAt: null,
+      built: null,
+      picked: { threadId: WORK },
+      history: [{ event: "broke-again", at: daysAgo(0) }],
+    });
+    await page.getByRole("button", { name: "Reopen 3 notes" }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("done")).toBeVisible();
-    expect(notes.calls.setStatus.slice(2)).toEqual([{ key: "done", status: "closed", built }]);
+    expect(notes.calls.setStatus.slice(3)).toEqual([{ key: "done", status: "closed", built }]);
   });
 
   it("keeps the reminder both ways and leaves a picked-up note open on Move to Someday", async () => {
@@ -1215,6 +1224,38 @@ describe("a ticket", () => {
       { key: "one-day", status: "closed" },
       { key: "one-day", status: "open" },
     ]);
+  });
+
+  it("offers no Undo for another's close, and restores a working chat the open ticket had not heard of", async () => {
+    await using notes = await openNotes("/notes", [makeNote("started"), makeNote("fixed")]);
+    const undo = page.getByRole("button", { name: "Undo" });
+
+    await title("fixed").click();
+    await expect.element(ticketHeading("Title of fixed")).toBeVisible();
+    notes.change("fixed", {
+      status: "closed",
+      closedAt: daysAgo(0),
+      built: { label: "#95", url: "https://example.org/95" },
+      history: [{ event: "closed", at: daysAgo(0) }],
+    });
+    await ticket().getByRole("button", { name: "Close it" }).click();
+    await expect.element(ticket().getByRole("button", { name: "Reopen" })).toBeVisible();
+    expect(undo.query()).toBeNull();
+
+    await title("started").click();
+    await expect.element(ticketHeading("Title of started")).toBeVisible();
+    notes.change("started", {
+      status: "picked-up",
+      picked: { threadId: WORK },
+      history: [{ event: "picked-up", at: daysAgo(0) }],
+    });
+    await ticket().getByRole("button", { name: "Close it" }).click();
+    await undo.click();
+    await vi.waitFor(() =>
+      expect(notes.calls.setStatus.slice(2)).toEqual([
+        { key: "started", status: "picked-up", threadId: WORK },
+      ]),
+    );
   });
 
   it("offers Undo for 6 seconds, then stays Closed", async () => {

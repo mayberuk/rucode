@@ -399,7 +399,9 @@ function FiveScreen(props: {
       onLater={({ environmentId, note }, signal) =>
         actions.later({ environmentId, key: note.key }, today, signal)
       }
-      onClose={({ environmentId, note }, signal) => actions.close(environmentId, note, signal)}
+      onClose={({ environmentId, note }, signal) =>
+        actions.close({ environmentId, key: note.key }, signal)
+      }
       onComesBack={({ environmentId, note }, value, signal) =>
         actions.setComesBack({ environmentId, key: note.key }, value, signal)
       }
@@ -757,8 +759,7 @@ function OpenTicket(props: {
                   : {}),
                 start: () => start(),
                 stop: () => void run("stop", (signal) => actions.stop(ref, signal)),
-                close: () =>
-                  void run("close", (signal) => actions.close(environmentId, note, signal)),
+                close: () => void run("close", (signal) => actions.close(ref, signal)),
                 reopen: () => void run("reopen", (signal) => actions.reopen(ref, signal)),
                 setComesBack: (value) =>
                   void run("comesBack", (signal) => actions.setComesBack(ref, value, signal)),
