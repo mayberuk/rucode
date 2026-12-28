@@ -150,11 +150,12 @@ const OverviewThread = Schema.Struct({
 });
 export type OverviewThread = typeof OverviewThread.Type;
 const { firesToday: _fires, ...ruleFields } = CoordinatorRuleState.fields;
+const { threadTotal: _total, ...snapshotFields } = CoordinatorSnapshot.fields;
 
 /** The snapshot cut to fit a tool result. */
 export const OverviewResult = Schema.Struct({
   snapshot: Schema.Struct({
-    ...CoordinatorSnapshot.fields,
+    ...snapshotFields,
     threads: Schema.Array(OverviewThread).check(Schema.isMaxLength(100)),
     calls: Schema.Struct({
       ...calls.fields,

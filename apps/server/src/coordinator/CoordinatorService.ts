@@ -1178,6 +1178,16 @@ const make = Effect.gen(function* () {
     const firstFinished = threads.findIndex(isRunFinished);
     const openThreadCount = firstFinished < 0 ? threads.length : firstFinished;
     const closedThreadCount = records.length - openThreadCount;
+    const finished = threads.slice(openThreadCount);
+    const needsLook = ({ health }: CoordinatorThreadRecord) =>
+      health === "failed" || health === "attention";
+    const listed = new Set(
+      [
+        ...threads.slice(0, openThreadCount),
+        ...finished.filter(needsLook),
+        ...finished.filter((thread) => !needsLook(thread)),
+      ].slice(0, THREAD_CAP),
+    );
 
     const flagList = yield* reads.flags;
     const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
@@ -1191,7 +1201,8 @@ const make = Effect.gen(function* () {
       remoteThreads,
       session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
-      threads: threads.slice(0, THREAD_CAP),
+      threads: threads.filter((thread) => listed.has(thread)),
+      threadTotal: threads.length,
       calls: {
         open: open.slice(0, OPEN_CALL_CAP),
         reviewedToday: yield* calls.reviewedToday,

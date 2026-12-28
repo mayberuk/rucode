@@ -72,6 +72,10 @@ export interface IngestHost {
     threadId: ThreadId,
     thread: OrchestrationV2AppThread,
   ) => Effect.Effect<void, CoordinatorError>;
+  readonly recordLaunchedWorkdir: (
+    threadId: ThreadId,
+    workdir: string,
+  ) => Effect.Effect<void, CoordinatorError>;
   readonly refreshHelpers: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
   readonly setPullRequest: (
     threadId: ThreadId,
@@ -425,6 +429,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       if (reason !== null) yield* host.autoOversee(thread.id, reason);
       yield* onRecordedQuestions(thread);
       if (!host.isOverseen(thread.id)) return;
+      if (thread.worktreePath !== null)
+        yield* host.recordLaunchedWorkdir(thread.id, thread.worktreePath);
       if (
         event.type === "thread.model-selection-updated" ||
         event.type === "thread.provider-switched"

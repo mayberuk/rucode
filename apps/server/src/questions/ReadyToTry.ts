@@ -31,7 +31,7 @@ const FIRST_READ_MS = 5 * 60_000;
 
 const StoredEntry = Schema.Struct({
   ...Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled", "unreadPullRequests"]),
-  /** Why the thread took the item back. */
+  /** Why the thread took the item back. The file keeps it, and no list shows it. */
   withdrawn: Schema.optionalKey(Schema.String),
 });
 export interface StoredReady extends Schema.Schema.Type<typeof StoredEntry> {}
@@ -54,7 +54,7 @@ export class ReadyToTry extends Context.Reference<{
     threadId: ThreadId,
     report: ReadyToTryReport,
   ) => Effect.Effect<void, QuestionInboxError>;
-  /** The thread taking back its own current entry, which moves it to the older ones. */
+  /** The thread taking back its own current entry, which leaves the person's lists. */
   readonly withdraw: (
     threadId: ThreadId,
     reason: string,

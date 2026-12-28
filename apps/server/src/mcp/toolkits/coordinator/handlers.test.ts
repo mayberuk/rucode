@@ -1079,6 +1079,7 @@ it.effect("cuts the overview down and says what it left out", () => {
       listed("broken", { settledAt: dueAt, health: "failed" }),
       listed("warned", { settledAt: dueAt, health: "attention" }),
     ],
+    threadTotal: 132,
     calls: {
       open: [
         card("call_waiting", { status: "waits-for-you", chosen: null }),
@@ -1132,7 +1133,7 @@ it.effect("cuts the overview down and says what it left out", () => {
         chosen: "ship",
       });
       expect(answer.snapshot.rules[0]?.firesToday).toBe(2);
-      expect(answer.leftOut).toEqual({ settledThreads: 1, reviewCardDetails: 1 });
+      expect(answer.leftOut).toEqual({ settledThreads: 129, reviewCardDetails: 1 });
       expect(answer.notStarted).toEqual([]);
     }),
   );

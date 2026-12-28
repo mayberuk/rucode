@@ -22,7 +22,7 @@ const withoutEmptyFacts = (thread: CoordinatorThreadRecord) =>
  * details of cards already acted on and each rule's fires.
  */
 export const overviewOf = (
-  snapshot: CoordinatorSnapshot,
+  { threadTotal, ...snapshot }: CoordinatorSnapshot,
   notStarted: ReadonlyArray<UnstartedPart>,
 ): OverviewResult => {
   const threads = snapshot.threads.filter(
@@ -45,7 +45,10 @@ export const overviewOf = (
       calls: { ...snapshot.calls, open },
       rules: snapshot.rules.map((rule) => ({ ...rule, firesToday: rule.firesToday.length })),
     },
-    leftOut: { settledThreads: snapshot.threads.length - threads.length, reviewCardDetails },
+    leftOut: {
+      settledThreads: (threadTotal ?? snapshot.threads.length) - threads.length,
+      reviewCardDetails,
+    },
     notStarted,
   };
 };

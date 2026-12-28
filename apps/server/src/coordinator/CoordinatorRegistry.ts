@@ -709,10 +709,13 @@ const make = Effect.gen(function* () {
   const writeLink = Effect.fnUntraced(function* (link: OverseenLink) {
     const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
     if (thread === null) return yield* notFound(link.threadId);
-    const stored: StoredLink = { ...link, workdir: thread.worktreePath };
+    const alone = isLaunchedAlone(thread);
+    // Delete rights follow a launched thread's first folder, so linking it again keeps that one.
+    const first = alone ? links.get(link.threadId)?.workdir : null;
+    const stored: StoredLink = { ...link, workdir: first ?? thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
     links.set(link.threadId, stored);
-    if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
+    if (alone) launchedAlone.add(link.threadId);
     yield* seedLinkFacts(thread);
     yield* emit({ kind: "record-changed", threadId: link.threadId });
     return link;
@@ -955,6 +958,18 @@ const make = Effect.gen(function* () {
           now,
         ),
       ),
+    // A launch is linked before it has made its worktree.
+    recordLaunchedWorkdir: Effect.fn("CoordinatorRegistry.recordLaunchedWorkdir")(function* (
+      threadId,
+      workdir,
+    ) {
+      const link = activeLink(threadId);
+      if (link === undefined || link.workdir !== null || !launchedAlone.has(threadId)) return;
+      const stored: StoredLink = { ...link, workdir };
+      yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
+      links.set(threadId, stored);
+      yield* emit({ kind: "record-changed", threadId });
+    }, writeLock.withPermit),
     refreshHelpers,
     setPullRequest: Effect.fn("CoordinatorRegistry.setPullRequest")(function* (threadId, link) {
       const entry = pullRequestFact(link);

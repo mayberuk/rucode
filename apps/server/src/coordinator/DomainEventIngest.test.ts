@@ -67,19 +67,16 @@ const stores = Layer.mergeAll(
   usageTestLayer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
-const testLayer = registryLayer.pipe(
-  Layer.provideMerge(
-    directoryLayer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(PeerLinks)({ list: Effect.succeed([]) }),
-          Layer.mock(PeerMcpClient)({}),
-        ),
-      ),
-      Layer.provideMerge(infra),
+const infraWithDirectory = directoryLayer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(PeerLinks)({ list: Effect.succeed([]) }),
+      Layer.mock(PeerMcpClient)({}),
     ),
   ),
+  Layer.provideMerge(infra),
 );
+const testLayer = registryLayer.pipe(Layer.provideMerge(infraWithDirectory));
 const setProfile = Effect.flatMap(CoordinatorStore.CoordinatorStore, (store) =>
   store.putSetting(
     "coordinatorProfile",
@@ -104,6 +101,7 @@ const threadCreated = (
     readonly createdBy?: "user" | "agent";
     readonly createdAt?: string;
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink>;
+    readonly worktreePath?: string;
     readonly type?: "thread.created" | "thread.metadata-updated";
   } = {},
 ) =>
@@ -123,7 +121,7 @@ const threadCreated = (
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: null,
+      worktreePath: options.worktreePath ?? null,
       activeProviderThreadId: null,
       ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
       lineage: {
@@ -1485,6 +1483,71 @@ describe("automatic oversight", () => {
       assert.isFalse(linked.includes(helper));
       assert.isFalse(linked.includes(second));
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a launched thread keeps its first folder, and starts nothing overseen after a restart",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(START));
+        yield* write(threadCreated(coordinator), threadCreated(worker));
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const launched = ThreadId.make("thread:launched");
+        const helper = ThreadId.make("thread:helper");
+        const inFolder = (worktreePath: string) => {
+          const event = threadCreated(launched, {
+            launchedFrom: coordinator,
+            createdBy: "agent",
+            worktreePath,
+            type: "thread.metadata-updated",
+          });
+          return { ...event, id: EventId.make(`${event.id}:${worktreePath}`) };
+        };
+        const linkedAfter = (...steps: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const registry = Context.get(yield* Layer.build(registryLayer), CoordinatorRegistry);
+              if ((yield* registry.coordinatorThreadId) === null) {
+                yield* registry.setCoordinatorThread(coordinator);
+                yield* setProfile;
+                yield* registry.oversee({
+                  threadId: worker,
+                  reason: "marked-by-person",
+                  createdBy: "person",
+                });
+              }
+              const changes = yield* watchChanges(registry);
+              yield* registry.start();
+              for (const step of steps) {
+                const sentinel = userMessage(
+                  worker,
+                  `after-${step.id}`,
+                  "2026-12-13T10:00:03.000Z",
+                );
+                yield* write(step, sentinel);
+                assert.deepStrictEqual(
+                  yield* Queue.take(changes),
+                  personMessage(worker, "2026-12-13T10:00:03.000Z"),
+                );
+              }
+              return (yield* registry.records).map((record) => record.threadId);
+            }),
+          );
+
+        yield* linkedAfter(
+          threadCreated(launched, { launchedFrom: coordinator, createdBy: "agent" }),
+          inFolder("/work/launched"),
+          inFolder("/work/elsewhere"),
+        );
+        const link = (yield* store.listLinks()).find(({ threadId }) => threadId === launched);
+        assert.strictEqual(link?.workdir, "/work/launched");
+
+        const linked = yield* linkedAfter(
+          threadCreated(helper, { parent: launched, createdBy: "agent" }),
+        );
+        assert.include(linked, launched);
+        assert.notInclude(linked, helper);
+      }).pipe(Effect.provide(infraWithDirectory)),
   );
 
   it.effect("a person's fork and a thread older than the coordinator are not overseen", () =>
