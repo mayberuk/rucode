@@ -880,10 +880,15 @@ it.effect.each([
   }),
 );
 
-const launchLayer = Effect.fnUntraced(function* () {
+const launchLayer = Effect.fnUntraced(function* (
+  accounts: { readonly used: number; readonly book?: AccountPoolBook } = { used: 50 },
+) {
   const sessionId = AuthSessionId.make("terminal-session");
   const dependencies = Layer.mergeAll(
-    yield* accountPlanning(50),
+    yield* accountPlanning(
+      accounts.used,
+      accounts.book && { book: accounts.book, spent: new Set<ProviderInstanceId>() },
+    ),
     Layer.succeed(LauncherTidying.LauncherTidying, { launched: () => Effect.void }),
     DocumentText.layer.pipe(Layer.provide(NodeServices.layer)),
     Layer.succeed(EnvironmentAuth.EnvironmentAuth, {
@@ -967,6 +972,47 @@ it.effect("a thread an agent launches with a pool follows it over the named inst
         providerInstanceId: primaryId,
         accountChoice: { _tag: "automatic" },
         accountPool: { poolId: focusedPool, from: "thread" },
+      });
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...agentScope,
+        thread: undefined,
+        client: { sessionId: "agent-session", label: "Claude Code", access: "full-access" },
+      }),
+    );
+  }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
+);
+
+it.effect("a launch that names an account at its limit says which one the pool picked", () =>
+  Effect.gen(function* () {
+    const personal = { removed: false, crossingAcceptedAt: null, stamp };
+    const book: AccountPoolBook = {
+      ...ownersBook,
+      memberships: [accountKey, earlierAccount].map((key, order) => ({
+        accountKey: key,
+        poolId,
+        existence: personal,
+        settings: { backup: false, order, keep: null, stamp },
+      })),
+      instances: ownersBook.instances.map((row) =>
+        row.instanceId === copyId ? { ...row, accountKey: earlierAccount } : row,
+      ),
+    };
+    const { layer } = yield* launchLayer({ used: 100, book });
+    yield* Effect.gen(function* () {
+      const [launched] = yield* (yield* ProjectToolkit)
+        .handle("t3_thread_launch", {
+          projectId: yield* seedProject(),
+          title: "Named",
+          account: accountKey,
+          modelSelection: { instanceId: primaryId, model: "gpt-5" },
+          workspaceStrategy: { type: "root" },
+        })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(launched?.result).toMatchObject({
+        modelSelection: { instanceId: copyId },
+        accountNotice: `Asked for ${accountKey}, but the account pool picked ${copyId}: ${accountKey} is at its usage limit.`,
       });
     }).pipe(
       Effect.provide(layer),

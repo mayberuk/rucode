@@ -799,8 +799,20 @@ const launchesThread = McpToolAccess.startsThreads(
           runId: run.id,
           link,
         });
+      const accountNotice =
+        choosing && fresh
+          ? yield* OrchestrationMcp.namedAccountNotice(
+              {
+                account: input.account,
+                providerInstanceId: explicitInstance ? modelSelection.instanceId : undefined,
+              },
+              account.choice?.accountKey,
+              run ?? thread,
+            )
+          : undefined;
       return {
         threadId: thread.id,
+        ...(accountNotice && { accountNotice }),
         link,
         projectId: thread.projectId,
         modelSelection: thread.modelSelection,

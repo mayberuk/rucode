@@ -4,6 +4,7 @@ import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   AuthSessionId,
   CommandId,
+  type AccountKey,
   type PoolBookPool,
   type ThreadPoolChoice,
   ProviderDriverKind,
@@ -1739,19 +1740,21 @@ const PASSED_OVER: Partial<Record<AccountBlock, string>> = {
   notAllowedHere: "is not allowed for automatic use on this machine",
 };
 
-/** Says why a new thread is not running on the instance the agent named; nothing when it is. */
-const namedAccountNotice = Effect.fn("OrchestratorMcpService.namedAccountNotice")(function* (
-  target: OrchestratorMcpTarget | undefined,
+/** Says why a new thread is not running on the account the agent named; nothing when it is. */
+export const namedAccountNotice = Effect.fn("OrchestratorMcpService.namedAccountNotice")(function* (
+  target: Pick<OrchestratorMcpTarget, "account" | "providerInstanceId"> | undefined,
+  resolved: AccountKey | undefined,
   run: Pick<OrchestrationV2Run, "accountWait" | "modelSelection">,
 ) {
-  const asked = target?.providerInstanceId;
-  if (!asked || target.account || target.pool) return;
+  const asked = target?.account ?? target?.providerInstanceId;
+  if (!asked) return;
   const { instanceId: used, model } = run.modelSelection;
   const { current } = yield* AccountTurnPlanner.AccountTurnPlannerSlot;
   if (!current?.waitSnapshot || (used === asked && !run.accountWait)) return;
   const snapshot = yield* current.waitSnapshot;
   const { book, registry, readings } = snapshot;
-  const key = instanceAccountKey(snapshot, asked);
+  const own = target?.providerInstanceId;
+  const key = resolved ?? (own && instanceAccountKey(snapshot, own));
   if (key && !run.accountWait && instanceAccountKey(snapshot, used) === key) return;
   const poolId = key && primaryPools(book).get(key)?.id;
   const block =
@@ -1767,12 +1770,10 @@ const namedAccountNotice = Effect.fn("OrchestratorMcpService.namedAccountNotice"
       now: yield* DateTime.now,
       poolId,
     }).find((candidate) => candidate.accountKey === key)?.block;
-  const reason = key
-    ? ((block && PASSED_OVER[block]) ?? "was not picked by its account pool")
-    : "is not signed in";
+  const reason = key ? block && PASSED_OVER[block] : "is not signed in";
   return run.accountWait
-    ? `Asked for ${asked}; the run is on ${used} but waiting to start: ${asked} ${reason}.`
-    : `Asked for ${asked} but using ${used}: ${asked} ${reason}.`;
+    ? `Asked for ${asked}; the run is on ${used} but waiting to start: ${asked} ${reason ?? "was not picked by its account pool"}.`
+    : `Asked for ${asked}, but the account pool picked ${used}${reason ? `: ${asked} ${reason}` : ""}.`;
 });
 
 export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAccountChoice")(
@@ -4120,7 +4121,11 @@ const make = Effect.gen(function* () {
           // A retry replays the first call's events, and today's readings may not explain them.
           const accountNotice =
             childRunEvent?.event.type === "run.created" && !isRetryOfAcceptedDelegation
-              ? yield* namedAccountNotice(input.target, childRunEvent.event.payload)
+              ? yield* namedAccountNotice(
+                  input.target,
+                  account.choice?.accountKey,
+                  childRunEvent.event.payload,
+                )
               : undefined;
           if (
             childThreadId !== null &&
@@ -4600,7 +4605,11 @@ const make = Effect.gen(function* () {
               const accountNotice =
                 launch.isRetry || created.replayed
                   ? undefined
-                  : yield* namedAccountNotice(request.target, run ?? projection.thread);
+                  : yield* namedAccountNotice(
+                      request.target,
+                      account.choice?.accountKey,
+                      run ?? projection.thread,
+                    );
               // A retry leaves the thread's group to the user. One that raced the first call
               // only shows as a replay.
               if (!launch.isRetry && !created.replayed)
