@@ -120,6 +120,12 @@ function cleanupContext({ text, selection }: DraftInput): DraftInput {
   };
 }
 
+type RecordingPreferences = {
+  readonly cleanup: SpeechPostProcessingOptions | null;
+  readonly cleanupGrant: string | null;
+  readonly cleanupPrepared: PreparedConnection | null;
+};
+
 /**
  * The browser has one microphone, so every editor shares one dictation per destination. The
  * recording belongs to the target that started it, not to whichever editor is mounted now.
@@ -128,6 +134,13 @@ export class VoiceInputSession {
   readonly key: SessionKey;
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
+  /** Drafts whose failed recording waits while another draft dictates, oldest first. */
+  private readonly waiting = new Map<
+    string,
+    { readonly target: VoiceInputTarget; readonly preferences: RecordingPreferences | undefined }
+  >();
+  /** Read when a recording starts; its retry reuses them. */
+  private preferences: RecordingPreferences | undefined;
   private pendingSubmission: {
     readonly ownerKey: string;
     readonly submit: (text: string) => void;
@@ -152,13 +165,6 @@ export class VoiceInputSession {
   constructor(key: SessionKey) {
     this.key = key;
     const hasAudioConsent = key.grantId ? bindAudioGrant(key.grantId) : () => false;
-    let recordingPreferences:
-      | {
-          readonly cleanup: SpeechPostProcessingOptions | null;
-          readonly cleanupGrant: string | null;
-          readonly cleanupPrepared: PreparedConnection | null;
-        }
-      | undefined;
     const platformInput = {
       hasAudioConsent,
       getStatusListener: () => this.onSpeechStatus,
@@ -178,7 +184,7 @@ export class VoiceInputSession {
           project: context.projectWords,
           hints: [cue, context.projectName ?? ""],
         });
-        recordingPreferences = {
+        this.preferences = {
           cleanupGrant,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
@@ -225,7 +231,7 @@ export class VoiceInputSession {
       transcript,
       options,
     ) => {
-      const preferences = recordingPreferences;
+      const { preferences } = this;
       if (
         !preferences?.cleanup ||
         !hasAudioConsent() ||
@@ -250,6 +256,7 @@ export class VoiceInputSession {
     };
     this.controller = new VoiceInputController({
       retryFailedRecording: true,
+      setFailedRecordingsAside: true,
       recorder: platform.recorder,
       canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
       getRecordingHandler: () => {
@@ -331,6 +338,7 @@ export class VoiceInputSession {
           this.pendingSubmission = null;
           if (pending.text !== undefined) pending.submit(pending.text);
         }
+        if (state.phase === "idle") this.showWaitingFailure();
       },
     });
   }
@@ -376,6 +384,10 @@ export class VoiceInputSession {
       voiceInputBlocksSubmission(this.controller.currentState) &&
       this.target?.ownerKey !== target.ownerKey;
     if (busyElsewhere) return Promise.resolve();
+    // This press answers a failure the draft could not show; the next one retries it.
+    // Only a dictation can wait, so a draft that now takes raw audio must not attach one instead.
+    if (this.showFailure({ ...target, attachRecording: null })) return Promise.resolve();
+    this.setTargetAside(target.ownerKey);
     this.pendingSubmission = null;
     this.target = target;
     this.onSpeechStatus = onSpeechStatus;
@@ -426,6 +438,11 @@ export class VoiceInputSession {
 
   /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
   ownerChanged(ownerKey: string): void {
+    const waiting = this.waiting.get(ownerKey)?.target;
+    if (waiting && !(waiting.persistent && waiting.readDraft() !== null)) {
+      this.waiting.delete(ownerKey);
+      this.controller.discardFailedRecording(ownerKey);
+    }
     if (this.target?.ownerKey !== ownerKey) return;
     if (this.target.persistent && this.target.readDraft() !== null) return;
     this.pendingSubmission = null;
@@ -435,9 +452,35 @@ export class VoiceInputSession {
   dispose(): void {
     this.disposed = true;
     this.pendingSubmission = null;
+    this.waiting.clear();
     this.controller.dispose();
     this.listeners.clear();
     this.activityListeners.clear();
+  }
+
+  private setTargetAside(nextOwnerKey: string): void {
+    const { target } = this;
+    if (target && target.ownerKey !== nextOwnerKey && this.controller.currentState.keepsRecording)
+      this.waiting.set(target.ownerKey, { target, preferences: this.preferences });
+  }
+
+  private showFailure(target: VoiceInputTarget): boolean {
+    const waiting = this.waiting.get(target.ownerKey);
+    if (!waiting) return false;
+    this.setTargetAside(target.ownerKey);
+    this.preferences = waiting.preferences;
+    this.waiting.delete(target.ownerKey);
+    this.target = target;
+    this.snapshot = { ...this.snapshot, target, draftHadText: false };
+    return this.controller.resumeFailedRecording(target.ownerKey);
+  }
+
+  private showWaitingFailure(): void {
+    for (const { target } of [...this.waiting.values()].toReversed()) {
+      if (target.readDraft() !== null && this.showFailure(target)) return;
+      this.waiting.delete(target.ownerKey);
+      this.controller.discardFailedRecording(target.ownerKey);
+    }
   }
 
   private publish(snapshot: VoiceInputSessionSnapshot): void {

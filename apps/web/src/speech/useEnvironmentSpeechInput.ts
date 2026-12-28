@@ -660,18 +660,22 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       latestRef.current.destinationSession === destinationSession &&
       latestRef.current.input.ownerKey === owner &&
       !latestRef.current.input.disabled;
+    const cancelStart = () => {
+      if (destinationSession.ownerKey === owner && !destinationSession.state.keepsRecording)
+        destinationSession.cancel();
+    };
     const handleStatus = async (latestStatus: EnvironmentSpeechStatus) => {
       if (!stillCurrent()) return;
       setStatus({ prepared, value: latestStatus });
       if (!latestStatus.supported) {
-        destinationSession.cancel();
+        cancelStart();
         toastManager.add({
           type: "error",
           title: m(msg("Voice input is not available")),
           description: latestStatus.reason,
         });
       } else if (latestStatus.state === "missing-model") {
-        destinationSession.cancel();
+        cancelStart();
         await loadSetupCatalog(prepared, latestStatus.modelId, latestStatus.benchmarkTier, request);
       }
     };
@@ -812,7 +816,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       };
       return {
         stop: () => bound()?.stop() ?? Promise.resolve(),
-        cancel: () => bound()?.cancel(),
+        cancel: () => {
+          const current = bound();
+          // The press may have brought back a failed recording instead of starting a new one.
+          if (!current?.state.keepsRecording) current?.cancel();
+        },
       };
     }),
     cancel: useStableCallback(() => {

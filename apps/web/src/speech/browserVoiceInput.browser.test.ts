@@ -1,6 +1,10 @@
 import { BearerConnectionTarget } from "@t3tools/client-runtime/connection";
-import { VoiceInputController } from "@t3tools/client-runtime/voice-input";
 import {
+  VOICE_AUDIO_GRANT_STORAGE_KEY,
+  VoiceInputController,
+} from "@t3tools/client-runtime/voice-input";
+import {
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   EnvironmentId,
   type EnvironmentSpeechStatus,
@@ -12,6 +16,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { stubGlobal } from "../../test/render";
 import { createBrowserPcmCapture } from "./browserPcmCapture";
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { chooseAudioDestination } from "./voiceConsent";
+import { VoiceInputSession, type VoiceInputTarget } from "./voiceInputSession";
 
 vi.mock("../connection/runtime", async () => {
   const [{ Atom }, { layerRemoteHttpClient }] = await Promise.all([
@@ -199,6 +205,105 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
   await vi.waitFor(() => expect(microphone.stopTrack).toHaveBeenCalledTimes(2));
   expect(requests).toHaveLength(2);
   expect(platform.recorder.uri).toBeNull();
+});
+
+/** The first upload fails and every later one succeeds. */
+function sessionWithFailedFirstUpload() {
+  const resources = new DisposableStack();
+  const microphone = resources.use(capture());
+  const uploads: number[][] = [];
+  const fetch = globalThis.fetch;
+  resources.use(
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url === `${prepared.httpBaseUrl}/api/voice/status`) return Response.json(status);
+      if (request.url !== `${prepared.httpBaseUrl}/api/voice/transcribe`) return fetch(input, init);
+      const { pcm } = decodeSpeechPcmRequest(new Uint8Array(await request.arrayBuffer()));
+      uploads.push([...new Float32Array(pcm.slice().buffer)]);
+      return uploads.length === 1
+        ? new Response(null, { status: 503 })
+        : Response.json({ text: "words" });
+    }),
+  );
+  chooseAudioDestination({ kind: "environment", environmentId: prepared.environmentId });
+  resources.defer(() => localStorage.removeItem(VOICE_AUDIO_GRANT_STORAGE_KEY));
+  const { id } = JSON.parse(localStorage.getItem(VOICE_AUDIO_GRANT_STORAGE_KEY)!);
+  const session = resources.adopt(
+    new VoiceInputSession({
+      prepared,
+      grantId: id,
+      cloudProvider: undefined,
+      cloudModel: undefined,
+    }),
+    (session) => session.dispose(),
+  );
+  return {
+    session,
+    uploads,
+    editor(ownerKey: string) {
+      return {
+        ownerKey,
+        label: null,
+        persistent: false,
+        open: null,
+        readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
+        commitDraft: vi.fn<VoiceInputTarget["commitDraft"]>(),
+        readContext: () => ({
+          environmentId: prepared.environmentId,
+          projectName: null,
+          projectWords: [],
+          clientSettings: { ...DEFAULT_CLIENT_SETTINGS, speechStreaming: false },
+          cleanup: false,
+          cleanupPrepared: null,
+          partialText: true,
+        }),
+      } satisfies VoiceInputTarget;
+    },
+    async dictate(target: VoiceInputTarget, sample: number) {
+      await session.start(target);
+      expect(session.state.phase).toBe("recording");
+      microphone.feed(new Float32Array([sample]));
+      await session.stop();
+    },
+    [Symbol.dispose]: () => resources.dispose(),
+  };
+}
+
+it("retries a draft's own failed audio after another draft has dictated", async () => {
+  using dictation = sessionWithFailedFirstUpload();
+  const { session, uploads } = dictation;
+  const [first, second] = [dictation.editor("first"), dictation.editor("second")];
+
+  await dictation.dictate(first, 0.25);
+  await dictation.dictate(second, 0.5);
+  expect(second.commitDraft).toHaveBeenCalledOnce();
+  expect(session.getSnapshot()).toMatchObject({
+    target: { ownerKey: "first" },
+    state: { phase: "error", keepsRecording: true },
+  });
+
+  await session.start(first);
+  expect(first.commitDraft).toHaveBeenCalledOnce();
+  expect(uploads).toEqual([[0.25], [0.5], [0.25]]);
+  expect(session.state.phase).toBe("idle");
+});
+
+it("drops a waiting failed recording when its editor goes away", async () => {
+  using dictation = sessionWithFailedFirstUpload();
+  const { session } = dictation;
+  using create = vi.spyOn(URL, "createObjectURL");
+  using revoke = vi.spyOn(URL, "revokeObjectURL");
+  const [first, second] = [dictation.editor("first"), dictation.editor("second")];
+
+  await dictation.dictate(first, 0.25);
+  const failedUri = create.mock.results[0]!.value;
+  await session.start(second);
+  expect(revoke).not.toHaveBeenCalledWith(failedUri);
+  session.ownerChanged("first");
+  expect(revoke).toHaveBeenCalledWith(failedUri);
+
+  await session.stop();
+  expect(session.getSnapshot().target?.ownerKey).toBe("second");
 });
 
 it("streams the opening audio in order when the destination becomes ready during capture", async () => {

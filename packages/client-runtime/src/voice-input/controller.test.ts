@@ -197,6 +197,65 @@ describe("environment voice input", () => {
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
+  const failFor = async (owners: readonly string[], setFailedRecordingsAside = true) => {
+    const harness = createHarness({
+      retryFailedRecording: true,
+      setFailedRecordingsAside,
+      getTranscriber: () => ({
+        prepare: async () =>
+          preparedTranscription(async () => {
+            throw new Error("failed");
+          }),
+      }),
+    });
+    for (const ownerKey of owners) {
+      harness.recorder.uri = `file:///${ownerKey}.m4a`;
+      harness.setDraft(draft({ ownerKey }));
+      await harness.controller.start();
+      await harness.controller.stop();
+      expect(harness.controller.currentState.keepsRecording).toBe(true);
+    }
+    return harness;
+  };
+
+  it("deletes a draft's failed audio when another draft records, unless it is set aside", async () => {
+    const { controller, deleted } = await failFor(["a", "b"], false);
+    expect(deleted).toEqual(["file:///a.m4a"]);
+    expect(controller.resumeFailedRecording("a")).toBe(false);
+  });
+
+  it("keeps each draft's failed audio until that draft gives it up", async () => {
+    const { controller, deleted } = await failFor(["a", "b", "c"]);
+    expect(deleted).toEqual([]);
+    controller.cancel();
+    expect(deleted).toEqual(["file:///c.m4a"]);
+    expect(controller.resumeFailedRecording("a")).toBe(true);
+    expect(controller.currentState).toMatchObject({ phase: "error", keepsRecording: true });
+    controller.cancel();
+    expect(deleted).toEqual(["file:///c.m4a", "file:///a.m4a"]);
+    controller.discardFailedRecording("b");
+    expect(deleted).toEqual(["file:///c.m4a", "file:///a.m4a", "file:///b.m4a"]);
+    expect(controller.resumeFailedRecording("b")).toBe(false);
+  });
+
+  it("keeps failed audio the recorder still names when the next draft cannot start", async () => {
+    const harness = await failFor(["a"]);
+    harness.setDraft(draft({ ownerKey: "b" }));
+    harness.recorder.prepareToRecordAsync.mockRejectedValueOnce(new Error("device busy"));
+    await harness.controller.start();
+    expect(harness.controller.currentState).toMatchObject({ errorCode: "start-failed" });
+    expect(harness.controller.currentState.keepsRecording).toBeUndefined();
+    expect(harness.deleted).toEqual([]);
+    expect(harness.controller.resumeFailedRecording("a")).toBe(true);
+  });
+
+  it("deletes every draft's failed audio when disposed", async () => {
+    const { controller, deleted } = await failFor(["a", "b"]);
+    expect(deleted).toEqual([]);
+    controller.dispose();
+    expect(deleted.toSorted()).toEqual(["file:///a.m4a", "file:///b.m4a"]);
+  });
+
   it("flushes capture before finishing a stream and commits once without a file", async () => {
     const events: string[] = [];
     const harness = createHarness({
