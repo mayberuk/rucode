@@ -56,6 +56,8 @@ import {
   WakeScheduler,
   layer as schedulerLayer,
 } from "./WakeScheduler.ts";
+import { recordLaunch } from "./launchRecord.ts";
+import type { InitiativeParts } from "./unstartedParts.ts";
 
 const START = Date.parse("2026-12-13T10:30:00.000Z");
 const at = (seconds: number) => DateTime.formatIso(DateTime.makeUnsafe(START + seconds * 1000));
@@ -198,6 +200,8 @@ class Rig extends Context.Service<
     readonly flags: Ref.Ref<ReadonlyArray<FrictionFlag> | null>;
     readonly mix: Ref.Ref<ModelMix | null>;
     readonly window: Ref.Ref<CacheWindow>;
+    /** What the initiative "refresh" reads as. */
+    readonly initiative: Ref.Ref<InitiativeParts | null>;
     /** One entry for each urgent item the scheduler has taken in. */
     readonly urgent: Queue.Queue<void>;
     readonly sent: Queue.Queue<{ readonly messageId: MessageId; readonly text: string }>;
@@ -226,6 +230,7 @@ const rigLayer = Layer.effect(
       machine: yield* Ref.make<HostView | null>(null),
       flags: yield* Ref.make<ReadonlyArray<FrictionFlag> | null>(null),
       mix: yield* Ref.make<ModelMix | null>(null),
+      initiative: yield* Ref.make<InitiativeParts | null>(null),
       window: yield* Ref.make<CacheWindow>({
         windowSeconds: 3600,
         lastModelCallAt: at(-600),
@@ -329,6 +334,8 @@ const doubles = Layer.unwrap(
           modelMix: Effect.flatMap(Ref.get(rig.mix), (value) =>
             observedNow(value, "usage-pricing", 600),
           ),
+          initiativeParts: (slug) =>
+            slug === "refresh" ? Ref.get(rig.initiative) : Effect.succeed(null),
         }),
       ),
       Layer.succeed(
@@ -2486,6 +2493,102 @@ describe("clock-driven rules", () => {
         "- host: Codex took 20% of the last 24 hours against a 50% target (tolerance 15%) [routing-drift; usage-pricing at 10:31Z]",
         SENTINEL_LINE("10:32"),
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("approved parts nobody started", () => {
+  const ready = (part: string, minutesAgo: number) => ({
+    part,
+    since: at(-minutesAgo * 60),
+    stamp: at(-minutesAgo * 60),
+  });
+  /** `shell` is being built in the worker's folder; `parts` are the ones that could start. */
+  const building = Effect.fnUntraced(function* (
+    parts: InitiativeParts["ready"],
+    building: Partial<DispatchRunView> = {},
+  ) {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* store.putDispatchRun({
+      pid: 1,
+      openedAt: at(-7200),
+      view: run({
+        part: "shell",
+        initiative: "refresh",
+        state: "open",
+        outcome: null,
+        lastRowAt: at(-30),
+        ...building,
+      }),
+    });
+    const rig = yield* Rig;
+    yield* Ref.set(rig.initiative, { ids: ["shell", "icons", "rows"], ready: parts });
+  });
+  const summaries = (rules: WakeRules["Service"]) =>
+    Effect.map(firesOf(rules, "idle-nothing-to-wait-on"), ({ firesToday }) =>
+      firesToday.map(({ summary }) => summary).toSorted(),
+    );
+
+  it.effect("wakes once for each part ready over an hour, also after a restart", () =>
+    Effect.gen(function* () {
+      yield* building([ready("icons", 61), ready("rows", 61)]);
+      yield* begin;
+      yield* ticks(3);
+      yield* sentinel;
+      const lines = linesOf((yield* nextMessage).text).filter((line) => line.includes("refresh"));
+      assert.lengthOf(lines, 2);
+      const restarted = Context.get(yield* Layer.build(Layer.fresh(rulesLayer)), WakeRules);
+      yield* restarted.start();
+      yield* ticks(3);
+      const fired = yield* summaries(restarted);
+      assert.lengthOf(fired, 2);
+      assert.include(fired[0], "refresh: part icons could start 1 h 1 min ago");
+      assert.include(fired[1], "refresh: part rows could start 1 h 1 min ago");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("waits for the full hour", () =>
+    Effect.gen(function* () {
+      yield* building([ready("icons", 59)]);
+      const { rules } = yield* begin;
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* summaries(rules), []);
+      yield* ticks(2);
+      assert.lengthOf(yield* summaries(rules), 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    { name: "a run already names the part", part: "shell", run: {} },
+    { name: "a live run goes by a name no part has", part: "icons", run: { part: "wave-1" } },
+    { name: "a driver's folder is named after the part", part: "sidebar", run: {} },
+  ])("stays silent when $name", (testCase) =>
+    Effect.gen(function* () {
+      yield* building([ready(testCase.part, 61)], testCase.run);
+      const { rules } = yield* begin;
+      yield* ticks(3);
+      assert.deepStrictEqual(yield* summaries(rules), []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("finds a launched driver that ran nothing, and waits while it works", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* recordLaunch(store, parent, {
+        initiativeId: "refresh",
+        launcherThreadId: coordinator,
+        orchestratorSession: null,
+        providerInstance: null,
+        recordedAt: at(-7200),
+      });
+      const { rules, rig } = yield* begin;
+      yield* Ref.set(rig.threadStates, new Map([[parent, { ...quiet, turnRunning: true }]]));
+      yield* Ref.set(rig.initiative, { ids: ["icons"], ready: [ready("icons", 61)] });
+      yield* ticks(2);
+      assert.deepStrictEqual(yield* summaries(rules), []);
+      yield* Ref.set(rig.threadStates, new Map());
+      yield* ticks(2);
+      assert.lengthOf(yield* summaries(rules), 1);
     }).pipe(Effect.provide(testLayer)),
   );
 });

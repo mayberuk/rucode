@@ -618,6 +618,7 @@ const receivingLayer = Layer.unwrap(
         Layer.provideMerge(realRules),
         Layer.provideMerge(realScheduler),
         Layer.provideMerge(wakeInputsLayer),
+        Layer.provide(Layer.merge(NodeServices.layer, Layer.mock(ProcessRunner)({}))),
         Layer.provideMerge(readsLayer),
         Layer.provideMerge(
           Layer.mergeAll(
