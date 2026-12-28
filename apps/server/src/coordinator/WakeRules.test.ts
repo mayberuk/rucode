@@ -790,7 +790,7 @@ describe("holds, snoozes and effects", () => {
         "person-messaged-thread": "batch",
         "agent-message": "batch",
         "person-acted-on-call": "now",
-        "watch-due": "batch",
+        "watch-due": "now",
         "friction-flag-opened": "batch",
       });
     }).pipe(Effect.provide(testLayer)),
@@ -2131,35 +2131,69 @@ describe("the machine view", () => {
 });
 
 describe("clock-driven rules", () => {
-  it.effect("a due watch fires once and is marked fired", () =>
+  const gateWatch: CoordinatorWatch = {
+    id: WatchId.make("watch_gate"),
+    label: "Gate result",
+    condition: "the gate has settled",
+    dueAt: at(90),
+    threadId: worker,
+    createdAt: at(-60),
+    removedAt: null,
+    firedAt: null,
+  };
+
+  it.effect("a due watch wakes at its due time, once, with the next batch far off", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
-      const watch: CoordinatorWatch = {
-        id: WatchId.make("watch_gate"),
-        label: "Gate result",
-        condition: "the gate has settled",
-        dueAt: at(90),
-        threadId: worker,
-        createdAt: at(-60),
-        removedAt: null,
-        firedAt: null,
-      };
-      const removed = { ...watch, id: WatchId.make("watch_removed"), removedAt: at(-1) };
-      yield* Ref.set(rig.watches, [watch, removed]);
+      const removed = { ...gateWatch, id: WatchId.make("watch_removed"), removedAt: at(-1) };
+      yield* Ref.set(rig.watches, [gateWatch, removed]);
       yield* ticks(2);
-      yield* sentinel;
-      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:31")]);
-      yield* ticks(3);
-      yield* sentinel;
+      yield* TestClock.adjust("29 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* TestClock.adjust("6 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 1);
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
         "- Fix the sidebar: Gate result: the gate has settled [watch-due; coordinator at 10:31Z]",
-        SENTINEL_LINE("10:32"),
       ]);
+      yield* ticks(10);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
       assert.deepStrictEqual(
         (yield* Ref.get(rig.watches)).map((entry) => entry.firedAt),
         [at(9999), null],
       );
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    { defaultEffect: "batch", wakes: 1 },
+    { defaultEffect: "now", wakes: 0 },
+  ] as const)(
+    "a watch due while the server was down, stored as batch over a default of $defaultEffect, wakes $wakes times",
+    ({ defaultEffect, wakes }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        yield* store.putRecord({
+          kind: "rule-state",
+          id: "watch-due",
+          status: null,
+          threadId: null,
+          createdAt: at(-3600),
+          updatedAt: at(-3600),
+          body: {
+            id: "watch-due",
+            effect: "batch",
+            defaultEffect,
+            snoozedUntil: null,
+            lastFiredAt: at(-3600),
+          },
+        });
+        const { sent, watches } = yield* Rig;
+        yield* Ref.set(watches, [{ ...gateWatch, dueAt: at(-300) }]);
+        yield* begin;
+        yield* TestClock.adjust("5 seconds");
+        assert.strictEqual(yield* Queue.size(sent), wakes);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a passed deadline fires once however many checks see it", () =>

@@ -139,7 +139,7 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
   "thread-spend": "batch",
   "person-messaged-thread": "batch",
   "agent-message": "batch",
-  "watch-due": "batch",
+  "watch-due": "now",
   "friction-flag-opened": "batch",
   "pause-reached-end": "panel",
 };
