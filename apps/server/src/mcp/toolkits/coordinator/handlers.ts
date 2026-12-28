@@ -108,14 +108,13 @@ const handlers = {
       const openQuestions =
         cards && origin
           ? (yield* cards.open.pipe(Effect.orElseSucceed(() => []))).flatMap((card) =>
-              card.status === "open"
-                ? card.refs.filter(
-                    (ref) =>
-                      ref.environmentId === origin &&
-                      (ref.kind === "dispatch-question" ||
-                        (ref.kind === "thread" && ref.url?.startsWith("question:"))),
-                  )
-                : [],
+              card.refs.filter(
+                (ref) =>
+                  ref.environmentId === origin &&
+                  (ref.kind === "coordinator-call" ||
+                    ref.kind === "dispatch-question" ||
+                    (ref.kind === "thread" && ref.url?.startsWith("question:"))),
+              ),
             )
           : [];
       return {

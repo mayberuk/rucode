@@ -539,7 +539,7 @@ it.effect("points protected Dispatch card choices to the person's original quest
 );
 
 it.effect(
-  "returns unanswered questions after thirty minutes except for an open card, or immediately on failure",
+  "returns unanswered questions after thirty minutes or a failed turn, except one Chief still shows",
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -553,20 +553,33 @@ it.effect(
         id: other.id,
       });
       yield* f.router.sync(questions, []);
-      yield* cards.ask({
+      const card = yield* cards.ask({
         ...draft,
         options: draft.options.map(({ key, label, means }) => ({ key, label, means })),
       });
+      yield* cards.later({ cardId: card.id, until: "2027-01-01T00:00:00.000Z" });
       yield* TestClock.adjust("29 minutes");
       expect((yield* f.router.sync(questions, [])).hidden.size).toBe(2);
       yield* TestClock.adjust("1 minute");
       expect([...(yield* f.router.sync(questions, [])).hidden]).toEqual([other.id]);
       f.state.failed = true;
-      expect((yield* f.router.sync(questions, [])).hidden.size).toBe(0);
+      expect([...(yield* f.router.sync(questions, [])).hidden]).toEqual([other.id]);
       f.state.failed = false;
-      expect((yield* f.router.sync(questions, [])).hidden.size).toBe(0);
+      expect([...(yield* f.router.sync(questions, [])).hidden]).toEqual([other.id]);
       expect(f.messages).toHaveLength(2);
     }).pipe(Effect.provide(base)),
+);
+
+it.effect("returns a coordinator's call that Chief has not shown after thirty minutes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    yield* f.raise();
+    yield* f.sync;
+    yield* TestClock.adjust("30 minutes");
+    yield* f.sync;
+    expect((yield* f.calls.open)[0]?.waitsForChief).toBe(false);
+  }).pipe(Effect.provide(base)),
 );
 
 it.effect("explains that Dispatch needs an option when Chief writes an answer", () =>

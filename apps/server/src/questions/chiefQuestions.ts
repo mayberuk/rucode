@@ -199,8 +199,16 @@ export const make = Effect.gen(function* () {
     const linked = known.find((r) => r.environmentId === to)?.chief;
     const open = yield* Effect.cached(
       to === here
-        ? store.listRecords({ kind: "chief-card", status: "open", limit: -1 }).pipe(
-            Effect.map((rows) => rows.flatMap((row) => row.body.refs)),
+        ? Effect.all([
+            Effect.forEach(["open", "later", "hidden"] as const, (status) =>
+              store.listRecords({ kind: "chief-card", status, limit: -1 }),
+            ),
+            store.listRecords({ kind: "question-reply", status: "pending", limit: -1 }),
+          ]).pipe(
+            Effect.map(([cards, replies]) => [
+              ...cards.flat().flatMap((row) => row.body.refs),
+              ...replies.map((row) => row.body.ref),
+            ]),
             Effect.orElseSucceed(() => []),
           )
         : Effect.succeed(linked?.openQuestions ?? []),
@@ -229,12 +237,13 @@ export const make = Effect.gen(function* () {
     const unavailable = !to && offline.has(destination);
     const since = sent ? last.body.unreachableAt : last?.createdAt;
     const expired = since && Date.parse(at) - Date.parse(since) >= RETRY_MS;
+    // An outage has its own limit above, and restarts this one when the server is back.
+    const overdue =
+      sent && !last.body.unreachableAt && Date.parse(at) - Date.parse(last.updatedAt) >= ANSWER_MS;
     const needsPerson =
-      question.ref.kind !== "coordinator-call" &&
-      (batch.failed ||
-        (sent &&
-          Date.parse(at) - Date.parse(last.updatedAt) >= ANSWER_MS &&
-          !(yield* batch.open).some((ref) => keyOf(ref) === id)));
+      (batch.failed || overdue) &&
+      !offline.has(destination) &&
+      !(yield* batch.open).some((ref) => keyOf(ref) === id);
     if (needsPerson || expired || (destination !== to && !unavailable)) {
       if (last) yield* store.putRecord({ ...last, status: "returned", updatedAt: at });
       return "person";
@@ -243,6 +252,7 @@ export const make = Effect.gen(function* () {
       if (unavailable !== !!last.body.unreachableAt) {
         yield* store.putRecord({
           ...last,
+          updatedAt: at,
           body: { target: destination, ...(unavailable && { unreachableAt: at }) },
         });
       }
