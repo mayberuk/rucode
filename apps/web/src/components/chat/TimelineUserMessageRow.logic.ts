@@ -1,5 +1,11 @@
 import { type ChatFileAttachment, type ChatImageAttachment } from "../../types";
-import type { ComposerContextRecord, KnownComposerContextRecord } from "@t3tools/contracts";
+import {
+  ChiefReceiveQuestionParameters,
+  type ComposerContextRecord,
+  type KnownComposerContextRecord,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { asKnownContextRecord } from "~/lib/composerContextRecords";
@@ -9,6 +15,19 @@ export function userMessageFileLabel(
   resolve: MessageResolver = mSource,
 ) {
   return file.source?._tag === "pasted-text" ? resolve(msg("Pasted text")) : file.name;
+}
+
+const decodeForwardedQuestion = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ChiefReceiveQuestionParameters),
+);
+const HIDDEN_CHIEF_IDS = /\n\n(?:\[chief-[a-z0-9-]+\]: <.*>(?:\n|$))+$/;
+
+/** What people see of a message the server wrote for Chief, which also holds ids for it to act on. */
+export function serverMessageText(text: string, resolve: MessageResolver = mSource): string {
+  const question = Option.getOrNull(decodeForwardedQuestion(text));
+  return question
+    ? resolve(msg`A question from ${{ from: question.from }}: ${{ question: question.text }}`)
+    : text.replace(HIDDEN_CHIEF_IDS, "");
 }
 
 const LONE_IMAGE_MAX_HEIGHT_PX = 192;

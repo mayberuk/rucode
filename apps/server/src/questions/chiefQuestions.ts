@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Stream from "effect/Stream";
 
+import { hiddenIds } from "../chief/ChiefCards.ts";
 import * as Services from "../chief/services.ts";
 import { workKey } from "../chief/WorkState.ts";
 import * as Calls from "../coordinator/CoordinatorCalls.ts";
@@ -519,7 +520,7 @@ export const make = Effect.gen(function* () {
       }
       if (reason) {
         const notice = chief.tell(
-          `Answer not delivered for ${keyOf(ref)}: ${reason}`,
+          `An answer was not delivered. ${reason}${hiddenIds([["chief-ref", keyOf(ref)]])}`,
           "reply-refused:" + row.id,
         );
         if (!(yield* Effect.isSuccess(notice))) continue;

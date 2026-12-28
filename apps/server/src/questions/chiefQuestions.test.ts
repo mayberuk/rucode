@@ -767,7 +767,10 @@ it.effect("reports a final linked refusal without resending the answer every min
     yield* f.router.deliverReplies;
     expect(f.sent).toHaveLength(1);
     expect(f.messages).toHaveLength(1);
-    expect(f.messages[0]).toContain("The person already decided.");
+    expect(f.messages[0]?.split("\n\n")).toEqual([
+      "An answer was not delivered. The person already decided.",
+      expect.stringMatching(/^\[chief-ref\]: <.*call_ship.*>$/),
+    ]);
   }).pipe(Effect.provide(base)),
 );
 

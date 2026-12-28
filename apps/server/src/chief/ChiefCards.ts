@@ -82,7 +82,7 @@ const deadline = (card: ChiefCard) =>
       : null;
 const validate = Schema.is(ChiefCard);
 /** Chief acts on these ids. Markdown shows nothing for a link definition, so its chat does not. */
-const hiddenIds = (ids: ReadonlyArray<readonly [name: string, id: string]>) =>
+export const hiddenIds = (ids: ReadonlyArray<readonly [name: string, id: string]>) =>
   `\n\n${ids.map(([name, id]) => `[${name}]: <${id}>`).join("\n")}`;
 const question = (card: ChiefCard, { before = "", after = "" }) =>
   [

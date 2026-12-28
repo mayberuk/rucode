@@ -533,6 +533,37 @@ describe("Chief's message box", () => {
     expect(page.getByText(/Answered by person/).elements()).toHaveLength(0);
   });
 
+  it("shows a question forwarded to Chief as a sentence", async () => {
+    const history = threadWithHistory(CHIEF, 1);
+    const text = JSON.stringify({
+      ref: { kind: "coordinator-call", environmentId: "desk-77aa", id: "call_ship" },
+      from: "Coordinator",
+      text: "Ship today?",
+      why: "Reviews are open.",
+      options: [{ key: "ship", label: "Ship", means: ["Release it"] }],
+      irreversible: false,
+    });
+    await using _chat = await openChat(
+      CHIEF,
+      {},
+      {
+        chief: {
+          runs: history.runs,
+          items: history.items.map((item) =>
+            item.type === "user_message"
+              ? { ...item, text, createdBy: "agent" as const, creationSource: "server" as const }
+              : item,
+          ),
+        },
+      },
+    );
+
+    await expect
+      .element(page.getByText("A question from Coordinator: Ship today?", { exact: true }))
+      .toBeVisible();
+    expect(document.body.textContent).not.toMatch(/desk-77aa|call_ship/);
+  });
+
   it("leaves a queued message being edited alone when an answer is pressed", async () => {
     const history = threadWithHistory(CHIEF, 1);
     const queued = {
