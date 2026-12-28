@@ -612,7 +612,9 @@ function CoordinatorSection({
         className="size-3 shrink-0"
         aria-hidden
       />
-      <span className="truncate">{model === null ? line : `${line} · ${model}`}</span>
+      <span className="min-w-0 wrap-anywhere @min-[32rem]/settings-row:truncate">
+        {model === null ? line : `${line} · ${model}`}
+      </span>
     </span>
   );
 
@@ -733,8 +735,10 @@ function CoordinatorSection({
       <SettingsRow
         title={gt`Runs on`}
         control={
-          <>
-            {runsOn(profile === null ? null : modelName(profile, providers))}
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[32rem]/settings-row:contents">
+            <div className="w-full min-w-0 @min-[32rem]/settings-row:contents">
+              {runsOn(profile === null ? null : modelName(profile, providers))}
+            </div>
             {profile === null ? null : (
               <Button
                 size="sm"
@@ -760,7 +764,7 @@ function CoordinatorSection({
                 {gt`Start fresh`}
               </Button>
             )}
-          </>
+          </div>
         }
       >
         {profile === null ? null : <ScopeChips scope={profile.scope} />}

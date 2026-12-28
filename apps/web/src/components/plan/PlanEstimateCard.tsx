@@ -256,7 +256,7 @@ function CheckedRow({ check }: { check: NonNullable<PlanEstimate["check"]> }) {
   const label = (
     <>
       <CheckIcon aria-hidden className="size-4 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate text-start font-normal text-foreground/90">
+      <span className="min-w-0 flex-1 text-start font-normal text-foreground/90 sm:truncate">
         {gt`Checked for time and cost`}
       </span>
       <span className="text-xs font-normal text-muted-foreground tabular-nums">{summary}</span>
@@ -269,7 +269,7 @@ function CheckedRow({ check }: { check: NonNullable<PlanEstimate["check"]> }) {
         render={
           <Button
             variant="ghost"
-            size="sm"
+            size="sm-multiline"
             className="-mx-2.5 w-[calc(100%+1.25rem)] justify-start pointer-coarse:min-h-11"
           />
         }

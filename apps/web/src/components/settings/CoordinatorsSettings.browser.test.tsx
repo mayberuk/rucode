@@ -404,6 +404,32 @@ describe("CoordinatorsSettings", () => {
     });
   });
 
+  it.each([
+    { width: 390, place: "above" },
+    { width: 1280, place: "beside" },
+  ])("shows where it runs $place its buttons in a $width px window", async ({ width, place }) => {
+    using arranged = arrange();
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(width, 844);
+    try {
+      await using _screen = await render(arranged.ui);
+      const row = rowOf(PERSONAL);
+      const value = row.getByText("devbox · biruk · Opus 5.5");
+      await expect.element(value).toBeVisible();
+      const text = value.element();
+      const edit = row.getByRole("button", { name: "Edit" }).element().getBoundingClientRect();
+
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      if (place === "above") {
+        expect(edit.top).toBeGreaterThanOrEqual(text.getBoundingClientRect().bottom);
+      } else {
+        expect(edit.left).toBeGreaterThanOrEqual(text.getBoundingClientRect().right);
+      }
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
+  });
+
   describe("creating a coordinator", () => {
     it("calls create with the chosen name, scope, provider, model and budget and shows the new row", async () => {
       using arranged = arrange();
