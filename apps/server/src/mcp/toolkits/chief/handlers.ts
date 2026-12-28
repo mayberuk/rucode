@@ -51,7 +51,7 @@ const chiefWrite = <P, A, I, S>(
   run: (service: S, input: P) => Effect.Effect<A, ChiefError>,
 ) =>
   McpToolAccess.either(
-    () => Invocation.chiefToolVisible(false),
+    () => Invocation.chiefToolVisible(false, false),
     McpToolAccess.writesWithCapability((input: P) =>
       requireChief.pipe(
         Effect.andThen(available(key)),
