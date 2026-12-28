@@ -77,7 +77,9 @@ export const ChiefAnswerCoordinatorParameters = Schema.Struct({
   ref: ChiefWorkRef,
   answer: ChiefAnswerInput.fields.answer,
 });
-export const ChiefAnswerCoordinatorResult = NoFields;
+export const ChiefAnswerCoordinatorResult = Schema.Struct({
+  answer: Schema.optionalKey(ChiefCardAnswer),
+});
 
 export const ChiefChangeSettingParameters = Schema.Struct({
   environmentId: ChiefWorkRef.fields.environmentId,
@@ -105,7 +107,7 @@ export const ChiefReceiveAnswerParameters = Schema.Struct({
   ref: ChiefWorkRef,
   answer: ChiefCardAnswer,
 });
-export const ChiefReceiveAnswerResult = NoFields;
+export const ChiefReceiveAnswerResult = ChiefAnswerCoordinatorResult;
 
 export const ChiefWorkStateParameters = Schema.Struct({
   ref: ChiefWorkRef,

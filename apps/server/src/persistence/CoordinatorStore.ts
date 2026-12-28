@@ -1,5 +1,7 @@
 import {
   ChiefCard,
+  ChiefCardAnswer,
+  ChiefReceiveAnswerParameters,
   ChiefComingUp,
   ChiefCreateInput,
   ChiefDone,
@@ -119,6 +121,8 @@ const RecordKindSchema = Schema.Literals([
   "remote-thread",
   "chief-card",
   "chief-delivery",
+  "question-reply",
+  "question-route",
   "chief-done",
   "chief-coming-up",
   "chief-finished",
@@ -152,6 +156,11 @@ const recordBodySchemas = {
     }),
     { unsafePreserveChecks: true },
   ),
+  "question-reply": ChiefReceiveAnswerParameters,
+  "question-route": Schema.Struct({
+    target: EnvironmentId,
+    answer: Schema.optionalKey(ChiefCardAnswer),
+  }),
   "chief-delivery": Schema.Struct({
     text: Schema.String,
     coordinator: Schema.optionalKey(Schema.String),
