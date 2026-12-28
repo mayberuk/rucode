@@ -104,19 +104,26 @@ const withoutPresentation = ({
 const runtimeEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
   Equal.equals(withoutPresentation(a), withoutPresentation(b));
 
-// Only a catalog edit can leave an old provider alive. Never delay a credential,
-// permission, executable, environment, disable or removal change.
-function catalogOnly(a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean {
-  const omitModels = (config: unknown) => {
+// Only a catalog or compact window edit can leave an old provider alive. Never delay a
+// credential, permission, executable, environment, disable or removal change.
+function openSessionsMayFinish(a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean {
+  const omitDeferrable = (config: unknown) => {
     // The first custom model turns an implicit default instance into an explicit config.
     if (config == null) return {};
     if (typeof config !== "object" || Array.isArray(config)) return config;
-    const { customModels: _models, ...rest } = config as Record<string, unknown>;
+    const {
+      customModels: _models,
+      autoCompactWindow: _window,
+      ...rest
+    } = config as Record<string, unknown>;
     return rest;
   };
   return (
     a.usageAccess === b.usageAccess &&
-    runtimeEqual({ ...a, config: omitModels(a.config) }, { ...b, config: omitModels(b.config) })
+    runtimeEqual(
+      { ...a, config: omitDeferrable(a.config) },
+      { ...b, config: omitDeferrable(b.config) },
+    )
   );
 }
 
@@ -618,15 +625,15 @@ const makeReconcile = <R>(input: {
       for (const live of draining) {
         const id = live.instance.instanceId;
         const next = configMap[id];
-        if (next && !rebuild.has(id) && catalogOnly(live.entry, next)) continue;
+        if (next && !rebuild.has(id) && openSessionsMayFinish(live.entry, next)) continue;
         draining.delete(live);
         yield* Scope.close(live.scope, Exit.void);
       }
 
-      // New sessions see the replacement while open sessions finish on the old catalog.
+      // New sessions see the replacement while open sessions finish on the old settings.
       const removedIds: Array<ProviderInstanceId> = [];
       const replacedIds = new Set<ProviderInstanceId>();
-      const catalogChanges = new Map<ProviderInstanceId, LiveEntry>();
+      const superseded = new Map<ProviderInstanceId, LiveEntry>();
       for (const [instanceId, live] of previousEntries) {
         if (!nextKeys.has(instanceId)) {
           removedIds.push(instanceId);
@@ -638,13 +645,17 @@ const makeReconcile = <R>(input: {
           (nextEntry !== undefined && !runtimeEqual(live.entry, nextEntry))
         ) {
           replacedIds.add(instanceId);
-          if (nextEntry && !rebuild.has(instanceId) && catalogOnly(live.entry, nextEntry)) {
-            catalogChanges.set(instanceId, live);
+          if (
+            nextEntry &&
+            !rebuild.has(instanceId) &&
+            openSessionsMayFinish(live.entry, nextEntry)
+          ) {
+            superseded.set(instanceId, live);
           }
         }
       }
       // Keep the published catalog available until its replacement is ready.
-      const retiredIds = [...removedIds, ...replacedIds].filter((id) => !catalogChanges.has(id));
+      const retiredIds = [...removedIds, ...replacedIds].filter((id) => !superseded.has(id));
       if (retiredIds.length > 0) {
         const remaining = new Map(previousEntries);
         for (const id of retiredIds) remaining.delete(id);
@@ -768,7 +779,7 @@ const makeReconcile = <R>(input: {
         yield* Ref.set(state.entries, builtEntries);
         // Stop admission on every old adapter before waiting for any driver's finalizers.
         const closing: Array<Scope.Closeable> = [];
-        for (const live of catalogChanges.values()) {
+        for (const live of superseded.values()) {
           if (yield* live.drain(() => draining.delete(live))) draining.add(live);
           else closing.push(live.scope);
         }

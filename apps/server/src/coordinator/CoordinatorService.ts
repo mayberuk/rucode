@@ -119,7 +119,7 @@ import {
   StandingOrders,
   coordinatorMandate,
   coordinatorTurnContext,
-  unreachedOrdersWarning,
+  standingOrdersFit,
 } from "./StandingOrders.ts";
 import { makeInitiativeParts } from "./unstartedParts.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
@@ -819,7 +819,10 @@ const makeReads = Effect.gen(function* () {
     const orders = yield* store
       .listRecords({ kind: "standing-order", status: "active", limit: 500 })
       .pipe(Effect.orElseSucceed(() => []));
-    const codexShare = orders.find(({ body }) => body.codexShare !== undefined)?.body.codexShare;
+    // The share set last counts: a replacement takes over an older order's date.
+    const codexShare = orders
+      .filter(({ body }) => body.codexShare !== undefined)
+      .toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]?.body.codexShare;
     return codexShare === undefined ? null : { codexShare, tolerance: ORDER_CODEX_TOLERANCE };
   });
 
@@ -2084,7 +2087,7 @@ const make = Effect.gen(function* () {
   });
 
   // Never fails: the order is already saved, and a failed tool call would invite setting it twice.
-  const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
+  const standingOrderFit = Effect.fn("CoordinatorService.standingOrderFit")(function* (
     id: StandingOrderId,
   ) {
     return yield* Effect.all([
@@ -2093,14 +2096,21 @@ const make = Effect.gen(function* () {
       registry.overseenThreadIds,
       registry.coordinatorThreadId,
     ]).pipe(
-      Effect.map(([active, identity, overseen, coordinator]) =>
-        unreachedOrdersWarning(active, id, identity, overseen, coordinator),
-      ),
+      Effect.map(([active, identity, overseen, coordinator]) => {
+        const { bytesLeft, warning } = standingOrdersFit(
+          active,
+          id,
+          identity,
+          overseen,
+          coordinator,
+        );
+        return warning === null ? { bytesLeft } : { bytesLeft, warning };
+      }),
       Effect.catch((error) =>
         Effect.logWarning("Failed to check which standing orders reach threads.", { error }).pipe(
-          Effect.as(
-            `${id} is saved, but whether every standing order still reaches its threads could not be checked.`,
-          ),
+          Effect.as({
+            warning: `${id} is saved, but whether every standing order still reaches its threads could not be checked.`,
+          }),
         ),
       ),
     );
@@ -2111,8 +2121,7 @@ const make = Effect.gen(function* () {
     input: StandingOrderInput,
   ) {
     const order = yield* upsertStandingOrder(caller, input);
-    const warning = yield* standingOrderWarning(order.id);
-    return warning === null ? { order } : { order, warning };
+    return { order, ...(yield* standingOrderFit(order.id)) };
   });
 
   const activeStandingOrder = (id: StandingOrderId) =>

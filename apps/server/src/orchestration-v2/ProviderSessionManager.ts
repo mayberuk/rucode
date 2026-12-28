@@ -4046,7 +4046,7 @@ export const layerWithOptions = (
               const superseded =
                 adapter.superseded === undefined ? undefined : yield* Deferred.make<void>();
               if (requestIdleRelease && adapter.superseded && superseded) {
-                // A model-list edit lets the running turn finish, then reopens on the new catalog.
+                // A model-list or compact window edit lets the running turn finish, then reopens on the new one.
                 yield* adapter.superseded.pipe(
                   Effect.andThen(Deferred.succeed(superseded, undefined)),
                   Effect.andThen(Deferred.succeed(requestIdleRelease, undefined)),

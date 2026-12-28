@@ -606,6 +606,30 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }).pipe(Effect.provide(layerTest)),
     );
 
+    it.effect("lets a running helper finish when the preset's compact window changes", () =>
+      Effect.gen(function* () {
+        const { mutator, launchAdapter, launch } = yield* setup(preset());
+        const first = (yield* launchAdapter)!;
+        const retired = yield* first.retired!.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.gen(function* () {
+          const harness = yield* AdapterHarness.open(first, {
+            modelSelection: { instanceId: accountId, model: "claude-sonnet-5-6" },
+          });
+          const thread = yield* harness.ensureThread();
+          yield* thread.turn("Before");
+
+          yield* mutator.reconcile({
+            [accountId]: account,
+            [presetId]: preset({ autoCompactWindow: "444000" }),
+          });
+          expect((yield* launch()).settings).toMatchObject({ autoCompactWindow: 444_000 });
+          yield* thread.turn("After");
+          expect(retired.pollUnsafe()).toBeUndefined();
+        }).pipe(Effect.scoped);
+        yield* Fiber.join(retired);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
     it.effect("retires with either instance and picks up an edited preset", () =>
       Effect.gen(function* () {
         const { mutator, launchAdapter, launch } = yield* setup(preset());

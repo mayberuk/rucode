@@ -334,36 +334,44 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
         ),
       );
 
+  const steerOrStart = Effect.fnUntraced(function* (
+    prefixed: Extract<Message, { readonly text: string }>,
+  ) {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    // OrchestratorMcpService reports an idle thread and an archived one with the same code.
+    return yield* send(prefixed, "steer", key).pipe(
+      Effect.catchIf(
+        (failure) => failure.code === "thread_not_sendable",
+        (failure) =>
+          Effect.gen(function* () {
+            const shell = yield* threads
+              .getThreadShell(threadId)
+              .pipe(Effect.mapError(unavailable));
+            if (shell === null || shell.archivedAt !== null) return yield* failure;
+            const sent = yield* send(prefixed, "auto", key);
+            return { ...sent, steerFellBack: true };
+          }),
+      ),
+    );
+  });
+
   switch (message.kind) {
     case "answer": {
       if (message.request !== null) {
         yield* answerRequest(threadId, message.request.requestId, message.request.answers);
         return result("answered-request", null);
       }
-      const sending = send(message, "auto", key);
+      // An automatic send queues behind messages that already wait, while the asker holds its turn
+      // open for this one.
+      const needs = record.status.value?.needs ?? "nothing";
+      const sending = needs === "nothing" ? send(message, "auto", key) : steerOrStart(message);
       // Questions asked since the report may be the person's to answer, so they stay listed.
       return yield* (yield* personWroteSince(threadId, record.status.observedAt))
         ? sending
         : settlingQuestions(threadId, sending);
     }
-    case "directive": {
-      const threads = yield* ThreadManagementService.ThreadManagementService;
-      // OrchestratorMcpService reports an idle thread and an archived one with the same code.
-      return yield* send(message, "steer", key).pipe(
-        Effect.catchIf(
-          (failure) => failure.code === "thread_not_sendable",
-          (failure) =>
-            Effect.gen(function* () {
-              const shell = yield* threads
-                .getThreadShell(threadId)
-                .pipe(Effect.mapError(unavailable));
-              if (shell === null || shell.archivedAt !== null) return yield* failure;
-              const sent = yield* send(message, "auto", key);
-              return { ...sent, steerFellBack: true };
-            }),
-        ),
-      );
-    }
+    case "directive":
+      return yield* steerOrStart(message);
     case "heads-up":
       return yield* send(message, "queue", key);
     case "stop": {

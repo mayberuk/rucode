@@ -331,6 +331,11 @@ export const StandingOrderParameters = Schema.Union([
 export type StandingOrderParameters = typeof StandingOrderParameters.Type;
 export const StandingOrderResult = Schema.Struct({
   order: StandingOrder,
+  bytesLeft: Schema.optionalKey(
+    Schema.Int.annotate({
+      description: "Room left for standing orders in the fullest thread; below zero is too much.",
+    }),
+  ),
   warning: Schema.optionalKey(Schema.String),
 });
 
