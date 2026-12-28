@@ -3,6 +3,7 @@ import { useGT, useLocale } from "gt-react";
 import { CircleAlertIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { commandOutcome } from "./CoordinatorProfileDialog";
@@ -93,24 +94,29 @@ export function MemoryList<M extends Memory>({
             const removed = gone.has(item.id);
             const at = new Date(item.at);
             return (
-              <li key={item.id} className="group/told flex min-h-8 items-center gap-3">
+              <li
+                key={item.id}
+                className="group/told flex min-h-8 flex-wrap items-center gap-x-3 @min-[32rem]/settings-row:flex-nowrap"
+              >
                 <span
-                  className={
-                    removed
-                      ? "min-w-0 text-sm wrap-anywhere text-muted-foreground line-through"
-                      : "min-w-0 text-sm wrap-anywhere text-foreground/90"
-                  }
+                  className={cn(
+                    "w-full min-w-0 text-sm wrap-anywhere @min-[32rem]/settings-row:w-auto",
+                    removed ? "text-muted-foreground line-through" : "text-foreground/90",
+                  )}
                 >
                   {item.text}
                 </span>
                 {item.note === undefined ? null : (
-                  <span className="shrink-0 text-xs text-muted-foreground">{item.note}</span>
+                  <span className="max-w-full shrink-0 text-xs text-muted-foreground @min-[32rem]/settings-row:max-w-none">
+                    {item.note}
+                  </span>
                 )}
-                <span className="flex-1" />
+                <span className="hidden flex-1 @min-[32rem]/settings-row:block" />
                 {removed ? (
                   <Button
                     size="xs"
                     variant="ghost-muted"
+                    className="ms-auto @min-[32rem]/settings-row:ms-0"
                     disabled={disabled || busy}
                     onClick={() => void restore(item)}
                   >
@@ -121,7 +127,7 @@ export function MemoryList<M extends Memory>({
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {at.toDateString() === today ? gt`Today` : day.format(at)}
                     </span>
-                    <span className="opacity-0 group-hover/told:opacity-100 has-focus-visible:opacity-100 pointer-coarse:opacity-100">
+                    <span className="ms-auto opacity-0 @min-[32rem]/settings-row:ms-0 group-hover/told:opacity-100 has-focus-visible:opacity-100 pointer-coarse:opacity-100">
                       <Button
                         size="xs"
                         variant="ghost-muted"

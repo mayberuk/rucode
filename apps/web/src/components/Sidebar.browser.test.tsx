@@ -146,12 +146,13 @@ const inbox = vi.hoisted(() => {
     needsYou: 0,
     readyCount: 0,
     olderTotal: 0,
-    questions: [],
+    questionTotal: 0,
+    unreadable: 0,
+    questions: [] as ReadonlyArray<{ environmentId: string; id: string; threadId: string }>,
     ready: [],
-    loading: [],
     problems: [],
   };
-  return { empty, view: empty, failed: false, incomplete: false, skeleton: false };
+  return { empty, view: empty, loading: [], failed: false, incomplete: false, skeleton: false };
 });
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 // Only the needs-you route renders the page, and that test is about which page it picks.
@@ -3137,7 +3138,18 @@ describe("sidebar Chief", () => {
     const web = project("web");
     vi.mocked(useProjects).mockReturnValue([web]);
     vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(web.id, 0)]);
-    inbox.view = { ...inbox.empty, needsYou: 3, readyCount: 2 };
+    const chiefCards = ["chief:card-1", "chief:card-2", "chief:card-3"].map((id) => ({
+      environmentId,
+      id,
+      threadId: "chief-chat",
+    }));
+    inbox.view = {
+      ...inbox.empty,
+      needsYou: 3,
+      questionTotal: 3,
+      questions: chiefCards,
+      readyCount: 2,
+    };
     appAtomRegistry.set(coordinatorTest.environments, environments);
     appAtomRegistry.set(coordinatorTest.connectionAtom(environmentId), connection("connected"));
     appAtomRegistry.set(chiefTest.snapshotAtom(environmentId), result);

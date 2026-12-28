@@ -1213,6 +1213,34 @@ describe("CoordinatorsSettings", () => {
         input: { text: "No messages at night", workspaceId: WORK },
       });
     });
+
+    it.each([
+      { width: 390, place: "under" },
+      { width: 1280, place: "beside" },
+    ])("puts the date $place the text in a $width px window", async ({ width, place }) => {
+      const text =
+        "Tidepool ships on Wednesdays, so never start anything risky there on a Tuesday.";
+      using arranged = remembering([{ ...order(text), createdAt: "2026-03-04T12:00:00.000Z" }]);
+      const { innerWidth, innerHeight } = window;
+      await page.viewport(width, 844);
+      try {
+        await using _screen = await render(arranged.ui);
+        await expect.element(page.getByText(text)).toBeVisible();
+        const words = page.getByText(text).element().getBoundingClientRect();
+        const date = page.getByText("Mar 4", { exact: true }).element().getBoundingClientRect();
+        const list = page.getByRole("list", { name: "Remembered" }).element();
+
+        if (place === "under") {
+          expect(date.top).toBeGreaterThanOrEqual(words.bottom);
+          expect(words.width).toBeCloseTo(list.clientWidth, 0);
+        } else {
+          expect(date.left).toBeGreaterThanOrEqual(words.right);
+          expect(date.top).toBeLessThan(words.bottom);
+        }
+      } finally {
+        await page.viewport(innerWidth, innerHeight);
+      }
+    });
   });
 
   describe("an offline server", () => {
