@@ -49,27 +49,42 @@ export interface UpdateEverythingMachine {
 export interface RestartingMachine {
   readonly environmentId: EnvironmentId;
   readonly continuesThreads: boolean;
+  /** Its own question comes next and offers to wait, so confirming here interrupts nothing yet. */
+  readonly asksNext: boolean;
+}
+
+/** A track switch checked the database just now, so it cannot wait. */
+export function offersIdleUpdate(
+  target: Pick<ServerUpdateTarget, "channel" | "targetDatabaseMigration">,
+  config: Pick<ServerConfig, "environment"> | undefined,
+): boolean {
+  return (
+    target.channel === undefined &&
+    target.targetDatabaseMigration === undefined &&
+    config?.environment.capabilities.serverUpdateWhenIdle === true
+  );
 }
 
 export function collectRestartingMachines(
   machines: ReadonlyArray<UpdateEverythingMachine>,
-  servers: ReadonlyArray<Pick<ServerUpdateTarget, "environmentId">>,
+  servers: ReadonlyArray<
+    Pick<ServerUpdateTarget, "environmentId" | "channel" | "targetDatabaseMigration">
+  >,
   installsLocal: boolean,
 ): RestartingMachine[] {
-  const updated = new Set(servers.map((server) => server.environmentId));
+  const updated = new Map(servers.map((server) => [server.environmentId, server]));
   return machines.flatMap((machine) => {
     const config = machine.serverConfig;
-    if (
-      config === null ||
-      !machine.connected ||
-      !(updated.has(machine.environmentId) || (installsLocal && machine.hostedByThisApp))
-    ) {
+    const server = updated.get(machine.environmentId);
+    const restartsWithApp = installsLocal && machine.hostedByThisApp;
+    if (config === null || !machine.connected || !(server !== undefined || restartsWithApp)) {
       return [];
     }
     return [
       {
         environmentId: machine.environmentId,
         continuesThreads: config.settings.continueThreadsAfterServerUpdate === true,
+        asksNext: !restartsWithApp && server !== undefined && offersIdleUpdate(server, config),
       },
     ];
   });

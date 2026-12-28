@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   collectChannelSwitchTargets,
+  collectRestartingMachines,
   localSwitchBlockReason,
   collectServerUpdateTargets,
   describeUpdateCapsule,
@@ -66,6 +67,37 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
     },
   };
 }
+
+describe("collectRestartingMachines", () => {
+  it("says a server asks next only when its own question can offer to wait", () => {
+    const base = machine("devbox", "0.1.16", "boot-service");
+    const environment = base.serverConfig!.environment;
+    const waits: UpdateEverythingMachine = {
+      ...base,
+      serverConfig: {
+        ...base.serverConfig!,
+        environment: {
+          ...environment,
+          capabilities: { ...environment.capabilities, serverUpdateWhenIdle: true },
+        },
+      },
+    };
+    const asksNext = (
+      candidate: UpdateEverythingMachine,
+      { channel, installsLocal = false }: { channel?: "nightly"; installsLocal?: boolean } = {},
+    ) =>
+      collectRestartingMachines(
+        [candidate],
+        [{ environmentId: candidate.environmentId, ...(channel ? { channel } : {}) }],
+        installsLocal,
+      ).map((restarting) => restarting.asksNext);
+
+    expect(asksNext(waits)).toEqual([true]);
+    expect(asksNext(base)).toEqual([false]);
+    expect(asksNext(waits, { channel: "nightly" })).toEqual([false]);
+    expect(asksNext({ ...waits, hostedByThisApp: true }, { installsLocal: true })).toEqual([false]);
+  });
+});
 
 describe("resolveFleetTargetVersion", () => {
   it("moves servers to a newer release on this app's track only", () => {

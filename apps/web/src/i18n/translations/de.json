@@ -13622,6 +13622,7 @@
   "3d9a2f6b9c114039": "Anbieter",
   "f4baf8deafbb227d": "Übersprungen",
   "f938bb483eb3d189": "startet zuletzt neu",
+  "6f172e237852fbef": "Danach wählst du, ob laufende Threads erst fertig werden.",
   "eb61a3b5f74c6a29": [["count", "plural", { "one": [["count"], " braucht dich"], "other": [["count"], " brauchen dich"] }]],
   "809e875b6292fcef": [["count"], " veraltet"],
   "bfe23aa1c53a03d3": [["count"], " pausiert"],

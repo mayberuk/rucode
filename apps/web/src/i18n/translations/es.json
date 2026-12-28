@@ -13380,6 +13380,7 @@
   "3d9a2f6b9c114039": "Proveedores",
   "f4baf8deafbb227d": "Omitido",
   "f938bb483eb3d189": "se reinicia el último",
+  "6f172e237852fbef": "Después eliges si los hilos en curso terminan primero.",
   "eb61a3b5f74c6a29": [["count", "plural", { "one": [["count"], " te necesita"], "other": [["count"], " te necesitan"] }]],
   "809e875b6292fcef": [["count"], " desactualizados"],
   "bfe23aa1c53a03d3": [["count"], " en pausa"],

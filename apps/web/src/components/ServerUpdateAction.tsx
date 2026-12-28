@@ -42,6 +42,7 @@ import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
+import { offersIdleUpdate } from "./sidebar/updateEverything.logic";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
@@ -209,13 +210,12 @@ export type ServerUpdateOutcome =
   | { readonly status: "updated" | "skipped" | "waiting" }
   | { readonly status: "failed"; readonly message: string };
 
-/** A track switch checked the database just now, so it cannot wait, and a wait is offered once. */
+/** A wait is offered once. */
 function idleUpdateSupport(target: ServerUpdateTarget): "none" | "offer" | "waiting" {
-  if (target.channel !== undefined || target.targetDatabaseMigration !== undefined) return "none";
   const config = appAtomRegistry
     .get(environmentPresentations.serverConfigsAtom)
     .get(target.environmentId);
-  if (config?.environment.capabilities.serverUpdateWhenIdle !== true) return "none";
+  if (!offersIdleUpdate(target, config)) return "none";
   const state = appAtomRegistry.get(serverEnvironment.updateStateAtom(target.environmentId));
   return state.status === "waiting" && state.targetVersion === target.targetVersion
     ? "waiting"

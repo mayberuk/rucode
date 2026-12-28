@@ -13112,6 +13112,7 @@
   "3d9a2f6b9c114039": "Leverantörer",
   "f4baf8deafbb227d": "Överhoppad",
   "f938bb483eb3d189": "startar om sist",
+  "6f172e237852fbef": "Välj sedan om pågående trådar ska bli klara först.",
   "eb61a3b5f74c6a29": [["count", "plural", { "one": [["count"], " behöver dig"], "other": [["count"], " behöver dig"] }]],
   "809e875b6292fcef": [["count"], " inaktuella"],
   "bfe23aa1c53a03d3": [["count"], " pausade"],

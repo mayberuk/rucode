@@ -13338,6 +13338,7 @@
   "3d9a2f6b9c114039": "Provedores",
   "f4baf8deafbb227d": "Ignorado",
   "f938bb483eb3d189": "reinicia por último",
+  "6f172e237852fbef": "Em seguida, escolha se as threads em execução terminam primeiro.",
   "eb61a3b5f74c6a29": [["count", "plural", { "one": [["count"], " precisa de você"], "other": [["count"], " precisam de você"] }]],
   "809e875b6292fcef": [["count"], " desatualizados"],
   "bfe23aa1c53a03d3": [["count"], " pausados"],

@@ -14176,6 +14176,7 @@
   "3d9a2f6b9c114039": "Dostawcy",
   "f4baf8deafbb227d": "Pominięte",
   "f938bb483eb3d189": "uruchamia się ponownie jako ostatni",
+  "6f172e237852fbef": "Następnie wybierzesz, czy działające wątki mają najpierw skończyć pracę.",
   "eb61a3b5f74c6a29": [["count", "plural", { "one": [["count"], " wymaga uwagi"], "few": [["count"], " wymagają uwagi"], "many": [["count"], " wymaga uwagi"], "other": [["count"], " wymaga uwagi"] }]],
   "809e875b6292fcef": [["count"], " nieaktualne"],
   "bfe23aa1c53a03d3": [["count"], " wstrzymane"],
