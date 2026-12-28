@@ -832,8 +832,10 @@ export const layer: Layer.Layer<
       readonly applyPreparedCompaction: NonNullable<
         ProviderAdapter.ProviderAdapterSessionRuntime["applyPreparedCompaction"]
       >;
+      readonly canApply: ProviderAdapter.ProviderAdapterSessionRuntime["canApplyPreparedCompaction"];
       readonly discard: ProviderAdapter.ProviderAdapterSessionRuntime["discardPreparedCompaction"];
       readonly sessionThreshold: number | undefined;
+      readonly timing: ProviderAdapter.ProviderAdapterSessionRuntime["backgroundCompactionTiming"];
       readonly message: "compaction" | "other_slash" | "normal";
       readonly run: OrchestrationV2Run;
       readonly rootNode: OrchestrationV2ExecutionNode;
@@ -895,10 +897,18 @@ export const layer: Layer.Layer<
             message: input.message,
             usageByRun,
             sessionThreshold: input.sessionThreshold,
+            timing: input.timing,
           })
         : null;
       // Kept for a later turn only while it still fits the session and nothing asked to compact.
       if (reason === null && matches && input.message !== "compaction") return "unused" as const;
+      if (
+        reason === "compaction_ready" &&
+        input.canApply !== undefined &&
+        !(yield* input.canApply(providerThread))
+      ) {
+        return "unused" as const;
+      }
       // Keep the copy visible to invalidation until the write. The taker owns all cleanup.
       let committed = false;
       const applyTaken = Effect.gen(function* () {
@@ -1886,11 +1896,13 @@ export const layer: Layer.Layer<
         const applied = yield* applyPreparedCompaction({
           compaction: preparedCompaction,
           applyPreparedCompaction: session.applyPreparedCompaction!,
+          canApply: session.canApplyPreparedCompaction,
           discard: session.discardPreparedCompaction,
           sessionThreshold: yield* (
             session.compactionThreshold?.(preparedCompaction.sourceNativeThreadId) ??
             Effect.undefined
           ),
+          timing: session.backgroundCompactionTiming,
           message: isCompactionCommandMessage(providerMessage)
             ? "compaction"
             : isSlashCommandMessage(providerMessage)

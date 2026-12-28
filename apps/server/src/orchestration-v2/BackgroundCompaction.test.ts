@@ -142,6 +142,18 @@ it("counts only growth in the space left after adopting a compacted copy", () =>
   ).toBe(true);
 });
 
+it("prepares a copy at the share of the compaction point the provider asks for", () => {
+  const timing = { startRatio: 0.85, applyWhen: "ready" } as const;
+  const at = (usedTokens: number) =>
+    shouldPrepareBackgroundCompaction(
+      { ...usage(usedTokens, 1), autoCompactThreshold: 100_000 },
+      undefined,
+      undefined,
+      timing,
+    );
+  expect([at(84_999), at(85_000)]).toEqual([false, true]);
+});
+
 describe("invalidatesBackgroundCompaction", () => {
   it("drops the compaction once the session moves on", () => {
     const otherNative = {
@@ -293,6 +305,19 @@ describe("backgroundCompactionApplyReason", () => {
     expect(reason("other_slash", due)).toBeNull();
     expect(reason("normal", withoutPoint, 67_000)).toBe("compaction_due");
     expect(reason("normal", [usage(66_000, 2)])).toBeNull();
+  });
+
+  it("applies to the next ordinary run under ready timing, while the copy still fits", () => {
+    const reason = (message: "normal" | "other_slash", afterTokenCount: number) =>
+      backgroundCompactionApplyReason({
+        compaction: { ...compaction, prepared: { ...compaction.prepared, afterTokenCount } },
+        message,
+        usageByRun: [usage(50_000, 1), usage(50_100, 2)],
+        timing: { startRatio: 0.85, applyWhen: "ready" },
+      });
+    expect(reason("normal", 8_000)).toBe("compaction_ready");
+    expect(reason("other_slash", 8_000)).toBeNull();
+    expect(reason("normal", 66_999)).toBe("does_not_fit");
   });
 
   it("counts the whole tail from the cut, including tool calls already in flight", () => {
@@ -558,6 +583,7 @@ describe("BackgroundCompactionService", () => {
       const attempt = RunAttemptId.make("attempt-2");
       const counts = { runReads: 0, threadReads: 0, sessionGets: 0, prepares: 0 };
       let pinned = true;
+      let timing: { startRatio: number; applyWhen: "ready" } | undefined;
       const current = () => ({
         ...providerThread,
         nativeConversationHeadRef: pinned
@@ -582,6 +608,7 @@ describe("BackgroundCompactionService", () => {
               counts.sessionGets++;
               return Option.some({
                 compactionRequiresUnpinnedHead: true,
+                backgroundCompactionTiming: timing,
                 compactionThreshold: () => Effect.succeed(67_000),
                 prepareCompaction: () => Effect.sync(() => (counts.prepares++, null)),
               });
@@ -636,6 +663,12 @@ describe("BackgroundCompactionService", () => {
       yield* setPinned(false);
       yield* sendUsage(70_020);
       expect(counts).toEqual({ runReads: 2, threadReads: 4, sessionGets: 4, prepares: 1 });
+      // Past the default 65% of the point, short of the 85% this session asks for.
+      timing = { startRatio: 0.85, applyWhen: "ready" };
+      yield* sendUsage(50_000);
+      expect(counts.prepares).toBe(1);
+      yield* sendUsage(60_000);
+      expect(counts.prepares).toBe(2);
     }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
   );
 });

@@ -399,6 +399,12 @@ const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
 // A /compact of a large session takes minutes; one still running after this is stuck.
 const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
+// Claude compacts mid-turn, for about a minute, and a copy can only be swapped in between turns.
+// Replayed on 683 real compactions, this avoided 71% of them with 3k tokens replayed after the
+// summary; the shared default avoided 56% with 83k.
+const CLAUDE_BACKGROUND_COMPACTION_TIMING: ProviderAdapter.ProviderAdapterBackgroundCompactionTiming =
+  { startRatio: 0.85, applyWhen: "ready" };
+
 // Claude Code's isEnvTruthy.
 function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
@@ -8542,6 +8548,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   tokenUsage,
                   autoCompactThresholds.get(context.nativeThreadId),
                   adoptedCompaction.inputTokens,
+                  CLAUDE_BACKGROUND_COMPACTION_TIMING,
                 )
               )
                 adoptedCompactions.delete(context.nativeThreadId);
@@ -19023,6 +19030,34 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
         );
 
+        // Closing the source drops what its process still owes the agent, such as an idle task
+        // outcome waiting for its wake turn.
+        const compactionSourceBusy = Effect.fnUntraced(function* (
+          providerThread: OrchestrationV2ProviderThread,
+          source: string,
+        ) {
+          return (
+            (yield* Ref.get(activeTurn)) !== null ||
+            scheduledWakeupsByNativeThread.has(source) ||
+            sessionCronsByNativeThread.has(source) ||
+            ((yield* Ref.get(wakeBuffers)).get(source)?.messages.length ?? 0) > 0 ||
+            (yield* owedWakeTasksForNativeThread(source)).length > 0 ||
+            (yield* hasPendingBackgroundWorkForThread(providerThread, { includeSubagents: true }))
+          );
+        });
+
+        const canApplyPreparedCompaction = Effect.fn("ClaudeAdapter.canApplyPreparedCompaction")(
+          function* (providerThread: OrchestrationV2ProviderThread) {
+            const source = providerThread.nativeThreadRef?.nativeId;
+            if (source == null) return true;
+            const live = yield* Ref.get(queryContext);
+            if (live?.nativeThreadId === source && (yield* live.query.hasListeningServer)) {
+              return false;
+            }
+            return !(yield* compactionSourceBusy(providerThread, source));
+          },
+        );
+
         const applyPreparedCompaction = Effect.fn("ClaudeAdapter.applyPreparedCompaction")(
           function* (applyInput: {
             readonly providerThread: OrchestrationV2ProviderThread;
@@ -19040,20 +19075,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ) {
               return null;
             }
-            // Closing the source drops what its process still owes the agent, such as an idle
-            // task outcome waiting for its wake turn.
-            const sourceBusy = Effect.gen(function* () {
-              return (
-                (yield* Ref.get(activeTurn)) !== null ||
-                scheduledWakeupsByNativeThread.has(source) ||
-                sessionCronsByNativeThread.has(source) ||
-                ((yield* Ref.get(wakeBuffers)).get(source)?.messages.length ?? 0) > 0 ||
-                (yield* owedWakeTasksForNativeThread(source)).length > 0 ||
-                (yield* hasPendingBackgroundWorkForThread(providerThread, {
-                  includeSubagents: true,
-                }))
-              );
-            });
+            const sourceBusy = compactionSourceBusy(providerThread, source);
             if (yield* sourceBusy) return null;
             const copyTranscript = yield* readTranscript(prepared.nativeThreadId, { digest: true });
             const copyEntries = copyTranscript?.entries;
@@ -19350,7 +19372,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               message: { ...turnInput.message, text: "/compact" },
             }),
           compactionRequiresUnpinnedHead: true,
+          backgroundCompactionTiming: CLAUDE_BACKGROUND_COMPACTION_TIMING,
           prepareCompaction,
+          canApplyPreparedCompaction,
           applyPreparedCompaction,
           discardPreparedCompaction,
           compactionThreshold: (nativeThreadId: string) =>
