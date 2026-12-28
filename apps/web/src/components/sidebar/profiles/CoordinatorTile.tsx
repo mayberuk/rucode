@@ -19,10 +19,11 @@ export interface CoordinatorTileProps {
   readonly environmentId: EnvironmentId | null;
   readonly name: string | null;
   readonly feed: CoordinatorFeed & { readonly lostSince?: Date };
-  readonly connection: Pick<
-    EnvironmentConnectionPresentation,
-    "phase" | "error" | "awaitingApproval"
-  > | null;
+  readonly connection:
+    | (Pick<EnvironmentConnectionPresentation, "phase" | "error"> & {
+        readonly awaitingApproval?: boolean | undefined;
+      })
+    | null;
   readonly ask: ThreadAsk | null;
   readonly driverCount: number;
   readonly nowMs: number;
@@ -52,7 +53,7 @@ function CoordinatorQuestion({
     <>
       <MessageCircleQuestionIcon
         aria-hidden
-        className="size-3.5 shrink-0 text-warning-foreground"
+        className="ms-px size-3.5 shrink-0 text-warning-foreground"
       />
       <AskWords text={text} onOpen={onOpen} />
     </>
@@ -143,14 +144,12 @@ export function CoordinatorTile({
         <div
           id={`${id}-detail`}
           className={cn(
-            "pointer-events-none relative -mt-1.5 flex min-w-0 items-center gap-2 pe-2 pb-1.5 text-xs text-secondary-label",
-            question === null
-              ? "ps-[calc(var(--sidebar-row-content-inset)+--spacing(6))]"
-              : "ps-[calc(var(--sidebar-row-content-inset)+1px)] any-pointer-coarse:mt-0 any-pointer-coarse:[&_button]:min-h-11",
+            "pointer-events-none relative -mt-1.5 flex min-w-0 items-center gap-2 ps-(--sidebar-row-content-inset) pe-2 pb-1.5 text-xs text-secondary-label",
+            question !== null && "any-pointer-coarse:mt-0 any-pointer-coarse:[&_button]:min-h-11",
           )}
         >
           {question === null ? (
-            <span className="min-w-0 truncate">{offlineText}</span>
+            <span className="ms-6 min-w-0 truncate">{offlineText}</span>
           ) : (
             <CoordinatorQuestion ask={question} onOpen={onOpenAsk} />
           )}
