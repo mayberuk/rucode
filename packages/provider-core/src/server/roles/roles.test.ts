@@ -38,8 +38,8 @@ const CHIEF: HelpPage = {
     "Chief asks the coordinator to change course and fix what keeps going wrong",
   "Is it good enough to show?": "Is it good enough to show?",
   "Send it back if not.": "Chief sends unfinished work back",
-  "Use `chief_ready_to_try` only with a picture and one sentence on how to try it.":
-    "a picture and one sentence on how to try it",
+  "Use `chief_ready_to_try` only for something the person can see or use, with a picture, a plain name and the steps.":
+    "something you can see or use yourself, with a picture, a plain name and the steps",
   "What can start next?": "What can start next?",
   "Get it moving now if possible.": "Work that can start now doesn't have to wait for the rest",
   "Hold coordinators to a finish time and spending limit before each driver starts and one line comparing actual time and cost against the plan at the end.":

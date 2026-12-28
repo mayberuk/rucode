@@ -134,8 +134,9 @@ const setup = Effect.gen(function* () {
 
 const goTo = (time: string) => TestClock.setTime(Date.parse(time));
 
-const report = (what: string): ReadyToTryReport => ({
-  what,
+const report = (name: string): ReadyToTryReport => ({
+  name,
+  firstStep: "Open Settings",
   how: "Open Settings and press Export.",
   link: "https://acme.test/export",
   installedOn: [{ place: "Build server", item: "acme", version: "1.4.0", readBack: "1.4.0" }],
@@ -146,6 +147,8 @@ const reported = (what: string, reportedAt: string, fields: object = {}) => ({
   source: "report",
   failed: false,
   what,
+  name: what,
+  firstStep: "Open Settings",
   how: "Open Settings and press Export.",
   link: "https://acme.test/export",
   installedOn: [{ place: "Build server", item: "acme", version: "1.4.0", checked: true }],
@@ -195,12 +198,14 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       Effect.gen(function* () {
         const { store } = yield* setup;
         yield* store.report(threadId, {
-          what: "CSV export",
+          name: "CSV export",
+          firstStep: "Press Export",
           how: "Press Export.",
           installedOn: [{ place: "Build server", item: "acme" }],
         });
         expect(yield* store.list).toEqual([
           reported("CSV export", EVENING, {
+            firstStep: "Press Export",
             how: "Press Export.",
             link: null,
             installedOn: [{ place: "Build server", item: "acme", version: null, checked: false }],

@@ -1488,7 +1488,8 @@ it.effect("passes the remote environment through release without routing the com
 );
 
 const readyToTry = {
-  what: "CSV export on the reports page",
+  name: "CSV export for reports",
+  firstStep: "Open Reports",
   how: "Open Reports and press Export.",
   link: "https://acme.test/reports",
   installedOn: [{ place: "Staging", item: "acme-reports", version: "1.8.0", readBack: "1.8.0" }],
@@ -1665,7 +1666,10 @@ it.effect.each([
     { installedOn: Array.from({ length: 9 }, () => installedCopy) },
     ["installedOn"],
   ],
-  ["121 characters of what", { what: "x".repeat(121) }, ["what"]],
+  ["no name", { name: " " }, ["name"]],
+  ["a name of seven words", { name: "Export every report to CSV right away" }, ["name"]],
+  ["no first step", { firstStep: " " }, ["firstStep"]],
+  ["a first step that says there is none", { firstStep: "Nothing to try" }, ["firstStep"]],
   ["281 characters of how", { how: "x".repeat(281) }, ["how"]],
 ] as const)("refuses a ready report with %s", ([, fields, [field]]) =>
   Effect.gen(function* () {

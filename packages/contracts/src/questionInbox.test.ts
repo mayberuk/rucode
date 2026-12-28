@@ -145,6 +145,8 @@ describe("question inbox limits", () => {
     ],
     ["what", decodeReadyOption, 120, (n) => ({ ...ready, what: text(n) })],
     ["how", decodeReadyOption, 280, (n) => ({ ...ready, how: text(n) })],
+    ["name", decodeReadyOption, 60, (n) => ({ ...ready, name: text(n) })],
+    ["firstStep", decodeReadyOption, 120, (n) => ({ ...ready, firstStep: text(n) })],
     ["link", decodeReadyOption, 2048, (n) => ({ ...ready, link: text(n) })],
     ["picture", decodeReadyOption, 2048, (n) => ({ ...ready, picture: text(n) })],
     ["place", decodeCopy, 60, (n) => ({ ...copy, place: text(n) })],

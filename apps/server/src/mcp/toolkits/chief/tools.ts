@@ -105,7 +105,8 @@ const chiefTools = [
   named(
     Tool.make("chief_ready_to_try", {
       ...shared,
-      description: "Show the person what is ready to try, with a picture and steps.",
+      description:
+        "Show the person what is ready to try, with a picture and steps. Only what the person can see or use themselves counts, never a tool or script for agents. name says what they get in at most six plain words ('Edit your notes'), not a chat title; firstStep is the first thing they do ('Choose Notes in the sidebar'); how lists every step.",
       parameters: ChiefReadyToTryParameters,
       success: ChiefReadyToTryResult,
     }),

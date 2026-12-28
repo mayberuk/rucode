@@ -518,7 +518,8 @@ it.effect("records It works once and sends an approved draft once through the co
       const ready = yield* ReadyToTry.ReadyToTry;
       const { item } = yield* cards.readyToTry({
         threadId: f.threadId,
-        what: "The new release",
+        name: "The new release",
+        firstStep: "Open the app",
         how: "Run it",
         picture: "preview.png",
       });

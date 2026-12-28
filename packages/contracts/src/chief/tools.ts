@@ -58,7 +58,6 @@ export const ChiefDraftMessageResult = ChiefAskResult;
 
 export const ChiefReadyToTryParameters = Schema.Struct({
   ...ReadyToTryReport.fields,
-  how: ReadyToTryReport.fields.how.check(isNonBlank),
   installedOn: Schema.optionalKey(ReadyToTryReport.fields.installedOn),
   threadId: ChiefFinished.fields.threadId,
   picture: ReadyToTryItem.fields.picture.schema.check(isNonBlank),

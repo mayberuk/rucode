@@ -387,8 +387,12 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
         "Questions reach a coordinator on another server too.",
       );
       expect(description("coordinator_report_status")).toContain(
-        "Any thread, when its work is merged and installed, adds readyToTry. Give readBack only for a version you read from the installed copy.",
+        "Any thread, when its work is merged and installed, adds readyToTry. Only what the person can see or use themselves counts, never a tool or script for agents.",
       );
+      for (const ready of ["coordinator_report_status", "chief_ready_to_try"]) {
+        expect(description(ready)).toContain("name says what they get in at most six plain words");
+        expect(description(ready)).toContain("firstStep is the first thing they do");
+      }
     }),
   );
 
