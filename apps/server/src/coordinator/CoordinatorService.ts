@@ -2116,6 +2116,7 @@ const make = Effect.gen(function* () {
 
   const turnContextFor = Effect.fn("CoordinatorService.turnContextFor")(function* (
     threadId: ThreadId,
+    { hasChief }: { readonly hasChief: boolean } = { hasChief: false },
   ) {
     if (threadId === (yield* registry.coordinatorThreadId)) {
       return {
@@ -2147,7 +2148,6 @@ const make = Effect.gen(function* () {
 
   const isCoordinatorThread = Effect.fn("CoordinatorService.isCoordinatorThread")(function* (
     threadId: ThreadId,
-    { hasChief }: { readonly hasChief: boolean } = { hasChief: false },
   ) {
     const coordinatorId = yield* registry.coordinatorThreadId;
     return coordinatorId !== null && coordinatorId === threadId;
