@@ -249,6 +249,20 @@ export function isTopLevelThread(
   return lineage.relationshipToParent !== null || lineage.parentThreadId == null;
 }
 
+/** The one rule for which chats are offered as Chief. */
+export function canBecomeChief(
+  chief: { readonly isTopLevel: boolean; readonly isClaude: boolean },
+  coordinator: ThreadActionMenuState["coordinator"],
+): boolean {
+  // An answer is recorded by quoting it from the chat's Claude transcript, so one posted on another
+  // agent's thread, the coordinator's or an overseen one cannot be recorded.
+  if (!chief.isTopLevel || !chief.isClaude) return false;
+  return (
+    !coordinator ||
+    (coordinator.available && !coordinator.isCoordinator && !coordinator.isCoordinated)
+  );
+}
+
 function buildChiefMenuItems(
   state: Pick<ThreadActionMenuState, "chief" | "coordinator">,
   resolve: MessageResolver,
@@ -258,16 +272,7 @@ function buildChiefMenuItems(
   if (chief.isChief) {
     return [{ id: "not-chief", label: resolve(msg("Not Chief")), icon: "message-square" }];
   }
-  if (!chief.isTopLevel) return [];
-  // An answer is recorded by quoting it from the chat's Claude transcript, so one posted on another
-  // agent's thread, the coordinator's or an overseen one cannot be recorded.
-  if (!chief.isClaude) return [];
-  if (
-    coordinator &&
-    (!coordinator.available || coordinator.isCoordinator || coordinator.isCoordinated)
-  ) {
-    return [];
-  }
+  if (!canBecomeChief(chief, coordinator)) return [];
   return [{ id: "make-chief", label: resolve(msg("Make this Chief")), icon: "message-square" }];
 }
 

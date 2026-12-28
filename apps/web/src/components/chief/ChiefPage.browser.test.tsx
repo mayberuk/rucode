@@ -7,9 +7,11 @@ import {
   type ChiefSnapshot,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
+  ProviderInstanceId,
   type QuestionInboxState,
 } from "@t3tools/contracts";
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -21,8 +23,11 @@ import "~/index.css";
 import {
   addSecondEnvironment,
   answerRpc,
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   fakeDriver,
+  type FakeThread,
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
@@ -41,6 +46,7 @@ const CHIEF = ThreadId.make("thread-chief");
 const CHIEF_REF = { environmentId: ENVIRONMENT_ID, threadId: CHIEF };
 const STUDIO = EnvironmentId.make("environment-studio");
 const WORKER = ThreadId.make("thread-worker");
+const CLAUDE = ProviderInstanceId.make("claudeAgent");
 const AT = "2026-12-20T09:00:00.000Z";
 
 const snapshot = (fields: Partial<ChiefSnapshot> = {}): ChiefSnapshot => ({
@@ -73,6 +79,61 @@ const DONE = snapshot({
   ],
 });
 
+/** A coordinator's snapshot that oversees one chat. */
+const overseeing = (coordinatorThreadId: ThreadId, threadId: ThreadId) => {
+  const unknown = { value: null, source: "unknown", observedAt: AT, budgetSeconds: null };
+  return {
+    generatedAt: AT,
+    coordinatorThreadId,
+    sources: [],
+    threads: [
+      {
+        threadId,
+        projectId: "project-render",
+        title: "Driver work",
+        displayName: null,
+        worktreePath: null,
+        branch: null,
+        link: { source: "launched", linkedAt: AT, releasedAt: null, note: null },
+        provider: unknown,
+        helpers: unknown,
+        status: unknown,
+        stage: unknown,
+        health: "ok",
+        group: "on-track",
+        waitingOn: unknown,
+        nextExpected: unknown,
+        spend: unknown,
+        run: unknown,
+        progress: unknown,
+        pullRequests: unknown,
+        stageClaim: null,
+        hold: null,
+        lastHeardAt: AT,
+      },
+    ],
+    calls: {
+      open: [],
+      reviewedToday: [],
+      implementationToday: [],
+      counts: { waitsForYou: 0, toReview: 0 },
+    },
+    rules: [],
+    watches: [],
+    grant: [],
+    standingOrders: [],
+    pendingBatch: 0,
+    nextBatchAt: null,
+    cacheWindow: unknown,
+    host: unknown,
+    spend: unknown,
+    modelMix: unknown,
+    flags: { open: 0, latest: [] },
+    lastWake: null,
+    delegate: unknown,
+  } as unknown as CoordinatorSnapshot;
+};
+
 async function openChief(
   first: ChiefSnapshot | null,
   options: {
@@ -84,6 +145,8 @@ async function openChief(
     readonly pair?: (stack: AsyncDisposableStack) => Promise<void>;
     readonly keepPanelState?: boolean;
     readonly answers?: Record<string, (input: never) => unknown>;
+    readonly chats?: ReadonlyArray<FakeThread>;
+    readonly providers?: ReadonlyArray<unknown>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -106,9 +169,13 @@ async function openChief(
     }),
   );
   stack.use(
-    installFakeEnvironment([{ ...threadWithHistory(CHIEF, 0), title: "Chief chat" }], {
-      settings: { chiefThreadId: CHIEF },
-    }),
+    installFakeEnvironment(
+      [{ ...threadWithHistory(CHIEF, 0), title: "Chief chat" }, ...(options.chats ?? [])],
+      {
+        settings: { chiefThreadId: CHIEF },
+        ...(options.providers ? { providers: options.providers } : {}),
+      },
+    ),
   );
   const answers: Record<string, (input: never) => unknown> = {
     [WS_METHODS.chiefSubscribe]: () => {
@@ -303,6 +370,63 @@ describe("Chief's page", () => {
 
     await chief.push(snapshot());
     await expectChiefChat();
+  });
+
+  it("offers only the chats that can be Chief, newest first, and names the chosen one", async () => {
+    const claude = (id: string, title: string, hour: number, extra: Partial<FakeThread> = {}) => ({
+      ...threadWithHistory(id, 1, { instanceId: CLAUDE, model: "claude-opus-4-6" }),
+      title,
+      shell: {
+        latestUserMessageAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+        updatedAt: DateTime.makeUnsafe(`2026-12-20T0${hour}:00:00.000Z`),
+      },
+      ...extra,
+    });
+    const archived = claude("thread-archived", "Archived plan", 8);
+    const writes: unknown[] = [];
+    await using chief = await openChief(NO_CHIEF, {
+      providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+      chats: [
+        claude("thread-older", "Older plan", 2),
+        claude("thread-release", "Release plan", 5),
+        claude("thread-helper", "Helper run", 6, {
+          providerSubagentOf: ThreadId.make("thread-release"),
+        }),
+        claude("thread-side", "Side note", 6, { sideChatOf: ThreadId.make("thread-release") }),
+        { ...archived, shell: { ...archived.shell, archivedAt: DateTime.makeUnsafe(AT) } },
+        claude("thread-driver", "Driver work", 7),
+        claude("thread-coordinator", "Desk", 7),
+      ],
+      answers: {
+        [WS_METHODS.coordinatorSubscribe]: () =>
+          Stream.concat(
+            Stream.succeed(
+              overseeing(ThreadId.make("thread-coordinator"), ThreadId.make("thread-driver")),
+            ),
+            Stream.never,
+          ),
+        [WS_METHODS.serverUpdateSettings]: (input: never) => {
+          writes.push(input);
+          return Effect.die("not answered");
+        },
+      },
+    });
+
+    await page.getByRole("combobox", { name: "Chat" }).click();
+    await expect.element(page.getByRole("option", { name: "Release plan" })).toBeVisible();
+    await expect
+      .poll(() =>
+        page
+          .getByRole("option")
+          .elements()
+          .map((option) => option.textContent),
+      )
+      .toEqual(["Release plan", "Older plan"]);
+    await page.getByRole("option", { name: "Older plan" }).click();
+    await page.getByRole("button", { name: "Use this chat" }).click();
+
+    await expect.poll(() => writes).toMatchObject([{ patch: { chiefThreadId: "thread-older" } }]);
+    expect(chief.calls.create).toEqual([]);
   });
 
   it("switches a switched-off Chief on", async () => {
