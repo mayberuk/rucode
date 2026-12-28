@@ -189,6 +189,11 @@ it("keeps a decision when its optional choice or wait details are malformed", ()
   ).toStrictEqual({ ...descriptor, needs: [need] });
 });
 
+it("keeps a need whose key is the whole text of a long question", () => {
+  const need = { ...estimate.needs[0]!, key: "Probe: ".padEnd(1600, "a") };
+  expect(decode({ ...estimate, needs: [need] }).needs).toStrictEqual([need]);
+});
+
 it("keeps a need when its optional preview link is malformed", () => {
   const need = {
     key: "sign-in",

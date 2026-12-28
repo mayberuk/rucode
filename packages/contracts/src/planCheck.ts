@@ -82,7 +82,8 @@ const EstimatePart = Schema.Struct({
 });
 
 const estimateNeedFields = {
-  key: Id,
+  // Dispatch's key is the question's whole text, and it matches answers on it.
+  key: Text(4096).check(isNonBlank),
   part: Id,
   text: Text(500),
   why: Text(500),
