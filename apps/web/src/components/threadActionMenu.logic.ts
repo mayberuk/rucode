@@ -52,7 +52,7 @@ export type ThreadActionMenuId =
   | CoordinatorMenuId
   | ChiefMenuId;
 
-export type ChiefMenuId = "make-chief" | "not-chief";
+export type ChiefMenuId = "make-chief" | "change-chief" | "switch-off-chief";
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
@@ -129,6 +129,7 @@ export interface ThreadActionMenuState {
   /** Null without the settings permission, which offers neither Chief item. */
   readonly chief?: {
     readonly isChief: boolean;
+    readonly isOn: boolean;
     readonly isTopLevel: boolean;
     readonly isClaude: boolean;
   } | null;
@@ -270,7 +271,18 @@ function buildChiefMenuItems(
   const { chief, coordinator } = state;
   if (!chief) return [];
   if (chief.isChief) {
-    return [{ id: "not-chief", label: resolve(msg("Not Chief")), icon: "message-square" }];
+    return [
+      { id: "change-chief", label: resolve(msg("Use another chat")), icon: "message-square" },
+      ...(chief.isOn
+        ? [
+            {
+              id: "switch-off-chief" as const,
+              label: resolve(msg("Switch off Chief")),
+              icon: "message-square",
+            },
+          ]
+        : []),
+    ];
   }
   if (!canBecomeChief(chief, coordinator)) return [];
   return [{ id: "make-chief", label: resolve(msg("Make this Chief")), icon: "message-square" }];
@@ -310,7 +322,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-thread-id",
     // These write a server setting, which has its own permission.
     "make-chief",
-    "not-chief",
+    "change-chief",
+    "switch-off-chief",
   ].includes(action);
 }
 

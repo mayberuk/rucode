@@ -5,13 +5,7 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
-import {
-  AuthSettingsWriteScope,
-  type ChiefSnapshot,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { type ChiefSnapshot, type EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
@@ -24,15 +18,10 @@ import { chiefServersAtom } from "../../hooks/useThreadRouteTarget";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { chiefSnapshotAtomFamily, createChief, updateChief } from "../../rpc/chief";
-import { useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { isClaudeThread } from "../cliSession.logic";
-import { useCoordinatorFeed, useCoordinatorThreadIds } from "../coordinator/useCoordinator";
-import { canBecomeChief, coordinatorMenuState, isTopLevelThread } from "../threadActionMenu.logic";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
@@ -40,6 +29,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChiefQuestionsWaiting } from "./ChiefQuestionsWaiting";
 import { ChiefSetup } from "./ChiefSetup";
 import { awaitsChiefSnapshot } from "./useChief";
+import { useChiefChats } from "./useChiefChats";
 
 interface UnreadServer {
   readonly environmentId: EnvironmentId;
@@ -145,36 +135,6 @@ function LoadFailed({ server, named }: { server: UnreadServer | null; named: boo
       ) : null}
     </>
   );
-}
-
-/** The chats set-up offers to make Chief, newest first. Null while that is not known yet. */
-function useChiefChats(
-  environmentId: EnvironmentId,
-  providers: ReadonlyArray<ServerProvider> | undefined,
-) {
-  const threads = useQuietThreadShells();
-  const feed = useCoordinatorFeed(environmentId);
-  const coordinatorThreadId = useCoordinatorThreadIds().get(environmentId);
-  const mayChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  if (providers === undefined) return null;
-  if (!mayChange) return [];
-  const claude = threads.filter(
-    (thread) =>
-      thread.environmentId === environmentId &&
-      thread.archivedAt === null &&
-      isClaudeThread(thread, providers),
-  );
-  // Offering a new chat before the coordinator is read would hide the chats there are.
-  if (claude.length > 0 && feed.kind === "loading") return null;
-  const open = claude.filter(
-    (thread) =>
-      thread.id !== coordinatorThreadId &&
-      canBecomeChief(
-        { isTopLevel: isTopLevelThread(thread.lineage), isClaude: true },
-        coordinatorMenuState(feed, thread.id),
-      ),
-  );
-  return sortThreads(open, "updated_at").map(({ id, title }) => ({ id, name: title }));
 }
 
 function Setup({ environmentId }: { environmentId: EnvironmentId }) {

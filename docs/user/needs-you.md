@@ -1,6 +1,6 @@
 # Needs you
 
-When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for questions it has passed to you and work that's **Ready to try**. Answer a card above the message box, or pick a question from the list there. Your own chats still show their own questions and approvals. In the native iOS and Android apps, find **Needs you** and **Ready to try** in the thread list.
+When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for questions it has passed to you and work that's **Ready to try**. Answer a card above the message box, or pick a question from the list there. Your own chats still show their own questions and approvals. On web and desktop, the **Ready to try** list still opens from the command palette. In the native iOS and Android apps, find **Needs you** and **Ready to try** in the thread list.
 
 ## When Chief is off
 

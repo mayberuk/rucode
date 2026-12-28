@@ -17,7 +17,11 @@ export function ChiefSetup({
   onCreate,
 }: {
   /** The chats that can become Chief, in the order offered. */
-  chats: ReadonlyArray<{ readonly id: ThreadId; readonly name: string }>;
+  chats: ReadonlyArray<{
+    readonly id: ThreadId;
+    readonly name: string;
+    readonly watched?: boolean;
+  }>;
   providers: ReadonlyArray<{
     readonly id: string;
     readonly name: string;
@@ -25,7 +29,8 @@ export function ChiefSetup({
     readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string }>;
   }>;
   onAdopt: (threadId: ThreadId) => Promise<void>;
-  onCreate: (input: { providerInstanceId: string; model: string }) => Promise<void>;
+  /** Absent when replacing Chief, which only an existing chat can do. */
+  onCreate?: (input: { providerInstanceId: string; model: string }) => Promise<void>;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -44,7 +49,7 @@ export function ChiefSetup({
   const model = provider?.models.find(({ slug }) => slug === modelSlug) ?? provider?.models[0];
 
   const chat = chats.find(({ id }) => id === chatId);
-  const picking = chats.length > 0 && !wantsNew;
+  const picking = onCreate === undefined || (chats.length > 0 && !wantsNew);
 
   const send = async (request: () => Promise<void>) => {
     if (sending.current) return;
@@ -75,12 +80,14 @@ export function ChiefSetup({
 
   return (
     <div className="flex w-full max-w-md flex-col gap-5">
-      <div className="flex flex-col gap-2">
-        <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
-        <h1 className="text-lg font-semibold">
-          <T>One agent to talk to</T>
-        </h1>
-      </div>
+      {onCreate ? (
+        <div className="flex flex-col gap-2">
+          <ConciergeBellIcon aria-hidden className="size-6 text-muted-foreground" />
+          <h1 className="text-lg font-semibold">
+            <T>One agent to talk to</T>
+          </h1>
+        </div>
+      ) : null}
       {picking ? (
         <>
           <CatalogCombobox
@@ -94,6 +101,11 @@ export function ChiefSetup({
             showIds={false}
             touchRows
           />
+          {chat?.watched ? (
+            <p className="text-sm text-muted-foreground">
+              <T>The coordinator stops watching it.</T>
+            </p>
+          ) : null}
           {alert}
           <Button
             disabled={pending || chat === undefined}
@@ -101,9 +113,11 @@ export function ChiefSetup({
           >
             <T>Use this chat</T>
           </Button>
-          <Button variant="outline" disabled={pending} onClick={() => offer(true)}>
-            <T>Start a new chat</T>
-          </Button>
+          {onCreate ? (
+            <Button variant="outline" disabled={pending} onClick={() => offer(true)}>
+              <T>Start a new chat</T>
+            </Button>
+          ) : null}
         </>
       ) : provider ? (
         <>
@@ -153,7 +167,7 @@ export function ChiefSetup({
           <Button
             disabled={pending || !model}
             onClick={() =>
-              model
+              model && onCreate
                 ? void send(() => onCreate({ providerInstanceId: provider.id, model: model.slug }))
                 : undefined
             }

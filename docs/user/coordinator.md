@@ -16,7 +16,7 @@ In **Settings → Coordinators and machines**, turn off **Coordinate this worksp
 
 An active **Daily limit** counts spending by the coordinator and its drivers. Reaching it pauses their work for the rest of the day unless you raise the limit above today's spend. If an older budget says it isn't stopping work, save it to make it an active limit.
 
-Use **Use Chief** in **Settings → Chief** to switch Chief off. Coordinators can still work and bring their questions to you directly.
+Use **Use Chief** in **Settings → Chief and coordinators**, or **Switch off Chief** in the menu on the **Chief** row, to switch Chief off. Coordinators can still work and bring their questions to you directly.
 
 ## Follow drivers and decisions
 
