@@ -96,7 +96,7 @@ interface WorkspaceArrangementInput {
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly contentRef: RefObject<HTMLElement | null>;
   readonly routeReveal: SidebarRouteReveal;
-  /** Set up and switched on: questions are asked there instead of on the sidebar's rows. */
+  /** Set up, on and reachable: questions are asked there instead of on the sidebar's rows. */
   readonly chiefOn: boolean;
 }
 

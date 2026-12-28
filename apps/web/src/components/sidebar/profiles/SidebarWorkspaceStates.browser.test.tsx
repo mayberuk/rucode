@@ -51,6 +51,7 @@ await installFakeDriver();
 // The route loads ChatView lazily; importing it here keeps its first load out of the timeout.
 await import("~/components/ChatView");
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
+const { chiefSnapshotAtomFamily } = await import("~/rpc/chief");
 const { finishTestAfter, openApp } = await import("../../../../test/openApp");
 const { coordinatorRowsAtom, OPEN_DRIVER_FOLDS_KEY } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
@@ -436,7 +437,8 @@ async function openScene(
     }),
   );
   await page.viewport(options.viewportWidth ?? 1400, options.height ?? 900);
-  // The subscription outlives a test, and would still hold the last one's snapshot.
+  // Subscriptions outlive a test, and would still hold the last one's snapshot.
+  appAtomRegistry.refresh(chiefSnapshotAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }));
   refreshCoordinatorFeed(ENVIRONMENT_ID);
   if (options.macbookHostsCoordinator) refreshCoordinatorFeed(MACBOOK);
   const app = stack.use(
@@ -1021,10 +1023,11 @@ it.each([
   );
   const scene = await openScene(BACK, { settings: { chiefThreadId: ThreadId.make("chief") } });
   await using _scene = scene.disposal;
-  await expect.element(workspace("Personal")).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: /^Chief/ }))
-    .toHaveTextContent(on ? "under way" : "Switched off");
+    .poll(() => page.getByRole("button", { name: /^Chief/ }).element().textContent)
+    .toContain(on ? "under way" : "Switched off");
+  // Without a Chief to ask it, the coordinator's question waits on Personal.
+  await expect.element(workspace(on ? "Personal" : "Personal, 1 waiting")).toBeVisible();
   await expect.poll(() => words(tile())?.length).toBe(on ? 2 : 3);
 });
 

@@ -1,4 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  presentConnectionState,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { resolveChief, type ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import type { ChiefRow } from "@t3tools/client-runtime/state/chief/view";
@@ -23,6 +27,17 @@ interface ChiefState {
   readonly lostSince: number | null;
 }
 
+/** Whether a server's first snapshot may still come. Retries don't count, or the row would flicker. */
+export function awaitsChiefSnapshot(
+  connection: SupervisorConnectionState | undefined,
+  result: AsyncResult.AsyncResult<ChiefSnapshot, unknown>,
+): boolean {
+  if (result._tag !== "Initial") return false;
+  if (connection === undefined) return true;
+  const { phase } = presentConnectionState(connection);
+  return phase === "available" || phase === "connecting" || phase === "connected";
+}
+
 // Kept alive so an offline server's last snapshot outlives a closed sidebar.
 const chiefStateAtom = Atom.make((get): ChiefState => {
   const catalog = get(environmentCatalog.catalogValueAtom);
@@ -33,17 +48,12 @@ const chiefStateAtom = Atom.make((get): ChiefState => {
   const lostAt = new Map<string, number>();
   const servers = environmentIds.map((environmentId) => {
     const connection = get(environmentConnectionAtom(connectionAtomRuntime, environmentId));
-    const phase = Option.getOrNull(AsyncResult.value(connection))?.[0].phase;
+    const state = Option.getOrNull(AsyncResult.value(connection))?.[0];
     const result = get(chiefSnapshotAtomFamily({ environmentId, input: {} }));
     const snapshot = Option.getOrNull(AsyncResult.value(result));
-    const onItsWay =
-      phase === undefined ||
-      phase === "available" ||
-      phase === "connecting" ||
-      phase === "connected";
-    if (snapshot === null && result._tag !== "Failure" && onItsWay) pending = true;
+    if (awaitsChiefSnapshot(state, result)) pending = true;
     if (connection._tag === "Success") lostAt.set(environmentId, connection.timestamp);
-    return { environmentId, connected: phase === "connected", snapshot };
+    return { environmentId, connected: state?.phase === "connected", snapshot };
   });
   const chief = resolveChief({ primary: get(primaryEnvironmentIdAtom), servers });
   const previous = Option.getOrNull(get.self<ChiefState>());
@@ -61,9 +71,9 @@ const chiefStateAtom = Atom.make((get): ChiefState => {
   };
 }).pipe(Atom.keepAlive, Atom.withLabel("web-chief-state"));
 
-/** Whether Chief is set up and switched on. Changes far less often than `useChief`'s row. */
+/** Whether Chief is set up, on and reachable. While not, questions stay where they are without it. */
 export function useChiefOn(): boolean {
-  return useAtomValue(chiefStateAtom, ({ chief }) => chief?.profile.on === true);
+  return useAtomValue(chiefStateAtom, ({ chief }) => chief?.profile.on === true && chief.connected);
 }
 
 export function useChiefLostSince(): number | null {
