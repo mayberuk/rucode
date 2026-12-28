@@ -1,8 +1,10 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -681,7 +683,6 @@ const finding = {
 const planCheckFrom = (reply: string) =>
   fromRunner("Stub", (request) => {
     assert.strictEqual(request.operation, "checkPlan");
-    assert.strictEqual(request.cwd, process.cwd());
     assert.strictEqual(request.responseTimeout, "3 minutes");
     assert.deepEqual(request.modelSelection, planInput.modelSelection);
     assert.include(request.prompt, planInput.plan);
@@ -689,6 +690,26 @@ const planCheckFrom = (reply: string) =>
     assert.include(request.prompt, planInput.otherWork);
     return decodeJsonReply(request, "Stub", reply);
   }).checkPlan(planInput);
+
+it.effect("runs a plan check without a cwd in a fresh directory and removes it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    let cwd: string | undefined;
+    const textGeneration = fromRunner("Stub", (request) =>
+      Effect.gen(function* () {
+        cwd = request.cwd;
+        assert.notStrictEqual(cwd, process.cwd());
+        assert.deepEqual(yield* fs.readDirectory(cwd).pipe(Effect.orDie), []);
+        return yield* decodeJsonReply(request, "Stub", '{"findings":[]}');
+      }),
+    );
+
+    yield* textGeneration.checkPlan(planInput);
+
+    assert.isDefined(cwd);
+    assert.isFalse(yield* fs.exists(cwd));
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
 
 it.effect.each([
   { name: "has no findings when nothing should change", findings: [], expected: [] },
@@ -700,7 +721,10 @@ it.effect.each([
       { ...finding, change: undefined },
       { ...finding, question: 5 },
     ],
-    expected: [{ ...finding, question: 1 }, { ...finding, question: 5 }],
+    expected: [
+      { ...finding, question: 1 },
+      { ...finding, question: 5 },
+    ],
   },
   {
     name: "drops only the finding whose change is null",

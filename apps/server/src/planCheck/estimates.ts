@@ -35,16 +35,22 @@ function lastEstimate(output: string): PlanEstimate | null {
   // toolItemStorage keeps both ends, so the missing middle could contain a newer estimate.
   if (/\n\[\d+ characters removed\]\n/.test(output)) return null;
 
+  // Match a JSON prefix so stray braces in prose don't hide the next object.
+  const jsonString = /"(?:[^"\\\r\n]|\\[^\r\n])*"/.source;
+  const containerStart = new RegExp(
+    String.raw`\{(?=\s*(?:\}|${jsonString}\s*:))|\[(?=\s*(?:[[{\]\d-]|${jsonString}\s*[,\]]|(?:true|false|null)\b))`,
+    "g",
+  );
   let found: PlanEstimate | null = null;
-  for (let start = 0; start < output.length; start += 1) {
-    if (output[start] !== "{" && output[start] !== "[") continue;
+  for (let match = containerStart.exec(output); match; match = containerStart.exec(output)) {
+    const start = match.index;
     const end = containerEnd(output, start);
-    if (end === null) continue;
+    if (end === null) break;
+    containerStart.lastIndex = end;
+    if (match[0] === "[") continue;
     const object = decodeJson(output.slice(start, end));
     if (Option.isNone(object)) continue;
     found = Option.getOrNull(decodeEstimate(object.value)) ?? found;
-    // Skip nested estimates in another command's JSON, but tolerate stray braces in warnings.
-    start = end - 1;
   }
   return found;
 }

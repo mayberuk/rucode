@@ -79,9 +79,27 @@ describe("newestEstimate", () => {
   it.each([
     ["plain warnings", "warning: no history for tier standard\nwarning: using built-in prices\n"],
     ["a warning with an open brace and quote", 'warning: skipped "{" in spec.md, "\n'],
+    ["a warning with an open bracket and quote", 'warning: skipped "[" in spec.md, "\n'],
     ["a warning with a whole object", 'warning: ignored {"tier":"huge"}\n'],
   ])("reads the estimate after %s", (_name, warnings) => {
     expect(newestEstimate([ran(`${warnings}${printed}`)])).toEqual({ estimate, at });
+  });
+
+  it("reads the estimate after unmatched punctuation with a linear scan", () => {
+    const output = `${"{".repeat(10_000)}\n${printed}`;
+    let remainingReads = 4 * output.length;
+    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Count character reads without relying on wall-clock timing.
+    const measuredOutput = new Proxy(Object(output) as object, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key, target);
+        if (typeof key === "string" && /^\d+$/.test(key) && --remainingReads < 0) {
+          throw new Error("The scan exceeded four character reads per input character.");
+        }
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    expect(newestEstimate([ran(measuredOutput as unknown as string)])).toEqual({ estimate, at });
   });
 
   it("reads the estimate before other text", () => {
@@ -119,14 +137,19 @@ describe("newestEstimate", () => {
     ["is another command's JSON", ran(print({ v: 1, type: "plan-status", parts: [] }))],
     ["is an entry in another command's array", ran(print([estimate]))],
     ["sits inside another command's JSON", ran(print({ v: 1, type: "log", entries: [estimate] }))],
+    [
+      "sits inside another command's cut-off JSON",
+      ran(print({ v: 1, type: "log", entries: [estimate] }).slice(0, -5)),
+    ],
+    ["sits inside another command's cut-off array", ran(print([estimate]).slice(0, -1))],
   ])("returns none when the object %s", (_name, command) => {
     expect(newestEstimate([command])).toBeNull();
   });
 
   it("passes over a newer command without a readable estimate", () => {
-    expect(
-      newestEstimate([ran(printed), ran(print(later).slice(0, -2), { at: laterAt })]),
-    ).toEqual({ estimate, at });
+    expect(newestEstimate([ran(printed), ran(print(later).slice(0, -2), { at: laterAt })])).toEqual(
+      { estimate, at },
+    );
   });
 
   it("reads a command whose provider reports no exit code", () => {

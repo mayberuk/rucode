@@ -2,6 +2,11 @@ import * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Provider text operations run without an Effect platform service context.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Provider text operations run without an Effect platform service context.
+import * as NodePath from "node:path";
 
 import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@t3tools/contracts";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
@@ -362,9 +367,32 @@ export function fromRunner(
   const checkPlan: NonNullable<ProviderTextGeneration["checkPlan"]> = Effect.fn(
     `${name}.checkPlan`,
   )(function* (input) {
+    const cwd =
+      input.cwd ??
+      (yield* Effect.acquireRelease(
+        Effect.tryPromise({
+          try: () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-plan-check-")),
+          catch: (cause) =>
+            new TextGenerationError({
+              operation: "checkPlan",
+              detail: "Could not create a temporary directory for the plan check.",
+              cause,
+            }),
+        }),
+        (directory) =>
+          Effect.tryPromise({
+            try: () => NodeFSP.rm(directory, { recursive: true, force: true }),
+            catch: (cause) =>
+              new TextGenerationError({
+                operation: "checkPlan",
+                detail: "Could not remove the temporary directory for the plan check.",
+                cause,
+              }),
+          }).pipe(Effect.ignore({ log: true })),
+      ));
     const { findings } = yield* run({
       operation: "checkPlan",
-      cwd: input.cwd ?? process.cwd(),
+      cwd,
       modelSelection: input.modelSelection,
       responseTimeout: PLAN_CHECK_TIMEOUT,
       ...buildPlanCheckPrompt(input),
@@ -379,7 +407,7 @@ export function fromRunner(
         }))
         .filter(({ found, change }) => found && change),
     };
-  });
+  }, Effect.scoped);
 
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
