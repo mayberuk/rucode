@@ -29,7 +29,7 @@ import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
 import { findQuotedTurn } from "../pluginCards/dispatch/decisionAnswer.ts";
 import { locateDp } from "../pluginCards/runs/dpCommand.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { ChiefService } from "../chief/services.ts";
 import {
   answerByButton,
   answerQuestion,
@@ -162,7 +162,16 @@ const make = Effect.gen(function* () {
   const holds = yield* ExternalSessionHolds;
   const coordinator = yield* CoordinatorService;
   const calls = yield* CoordinatorCalls;
-  const settings = yield* ServerSettings.ServerSettingsService;
+  const chief = yield* ChiefService;
+  const activeChief = chief.current.pipe(
+    Effect.map((current) => (current?.on ? current.threadId : null)),
+    Effect.tapError((error) =>
+      Effect.logWarning("Could not read Chief's chat", { reason: error.reason }),
+    ),
+    Effect.mapError(
+      () => new QuestionInboxError({ reason: "failed", detail: "Cannot read Chief's chat." }),
+    ),
+  );
   const scope = yield* Scope.Scope;
   const services = (yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
@@ -249,13 +258,10 @@ const make = Effect.gen(function* () {
       const place = yield* quotablePlace(threadId);
       if (place !== null) return place;
     }
-    const { chiefThreadId } = yield* settings.getSettings.pipe(
-      Effect.mapError(
-        (error) => new QuestionInboxError({ reason: "failed", detail: error.message }),
-      ),
-    );
-    const chief = chiefThreadId === null ? null : yield* quotablePlace(chiefThreadId);
-    return chief ?? (yield* new QuestionInboxError({ reason: "nowhere-to-answer" }));
+    const chiefThreadId = yield* activeChief;
+    const place = chiefThreadId === null ? null : yield* quotablePlace(chiefThreadId);
+    if (place === null) return yield* new QuestionInboxError({ reason: "nowhere-to-answer" });
+    return place;
   });
 
   const isUnderWay = Effect.fn("QuestionAnswers.isUnderWay")(
@@ -307,6 +313,8 @@ const make = Effect.gen(function* () {
         isUsable: Effect.succeed(true),
       } satisfies AnswerPost;
     }
+    if (!askingThreads(question).includes(threadId) && (yield* activeChief) !== threadId)
+      return yield* new QuestionInboxError({ reason: "nowhere-to-answer" });
     const messageId = yield* send(question.id, { threadId, projectId }, text).pipe(
       Effect.mapError(
         (error) => new QuestionInboxError({ reason: "failed", detail: error.message }),

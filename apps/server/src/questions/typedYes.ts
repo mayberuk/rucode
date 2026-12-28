@@ -24,7 +24,7 @@ import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { ChiefService } from "../chief/services.ts";
 import { answerLatest, type DpQuestion, listQuestions, showQuestion } from "./dpQuestions.ts";
 import { answerText, makeAnswerMessages, optionLine } from "./passAnswerOn.ts";
 import { plainQuestion } from "./plainQuestion.ts";
@@ -91,7 +91,10 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const index = yield* PluginThreadIndex;
   const coordinator = yield* CoordinatorService;
-  const settings = yield* ServerSettings.ServerSettingsService;
+  const chief = yield* ChiefService;
+  const activeChief = chief.current.pipe(
+    Effect.map((current) => (current?.on ? current.threadId : null)),
+  );
   const { passOn } = yield* makeAnswerMessages;
   const services = (yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
@@ -241,6 +244,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     const isAnswered = read.value.some(({ id, pending }) => id === asked.id && pending !== null);
     if (latest === null || isAnswered) return yield* onChanged.pipe(Effect.as(false));
     if (latest.id !== asked.id) return yield* refuse(LATEST_CHANGED).pipe(Effect.as(false));
+    if ((yield* activeChief) !== message.threadId) return yield* onChanged.pipe(Effect.as(false));
     return yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
       Effect.matchEffect({
         onSuccess: () =>
@@ -304,10 +308,10 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     const receive = Effect.fnUntraced(
       function* (message: OrchestrationV2ConversationMessage) {
         if (!isTypedYes(message) || DateTime.toEpochMillis(message.createdAt) < startedAt) return;
-        const { chiefThreadId } = yield* settings.getSettings;
         // Marked before Chief's state is read: a repeat must not be judged by a later state.
-        if (message.threadId !== chiefThreadId || handled.has(message.id)) return;
+        if (handled.has(message.id)) return;
         handled.add(message.id);
+        if (message.threadId !== (yield* activeChief)) return;
         const shell = yield* projections.getThreadShell(message.threadId);
         if (shell === null || asksItself(shell) || (yield* answersCard(message))) return;
         // Also keeps a missing or old dp, and an ordinary yes to Chief, from leaving a message.

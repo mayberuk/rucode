@@ -26,7 +26,14 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
 import { workKey, type WorkChange } from "./WorkState.ts";
-import { ChiefCards, ChiefRecords, ChiefService, WorkState, notAvailable } from "./services.ts";
+import {
+  ChiefCards,
+  ChiefDirectory,
+  ChiefRecords,
+  ChiefService,
+  WorkState,
+  notAvailable,
+} from "./services.ts";
 
 export const unavailable = ChiefCards.of({
   ask: notAvailable,
@@ -94,6 +101,12 @@ const make = Effect.gen(function* () {
   const random = optional(SecureRandom.SecureRandom);
   if (!store || !records || !work || !random) return unavailable;
   const chief = optional(ChiefService);
+  const directory = optional(ChiefDirectory);
+  const activeChief = Effect.gen(function* () {
+    const local = directory && (yield* directory.here);
+    if (!local || local.profile?.on === false) return yield* notAvailable();
+    return local.thread.id;
+  });
   const wake = optional(WakeScheduler.WakeDelivery);
   const projections = optional(ProjectionStore.ProjectionStoreV2);
   const ready = yield* ReadyToTry.ReadyToTry;
@@ -119,14 +132,11 @@ const make = Effect.gen(function* () {
     text: string,
     key: string,
   ) {
-    if (target === "chiefThreadId") {
-      if (chief) return yield* chief.tell(text, key);
-      const profile = Option.getOrNull(
-        yield* store.getSetting("chiefProfile").pipe(Effect.mapError(failure)),
-      );
-      if (!profile?.on) return yield* notAvailable();
-    }
-    const thread = Option.getOrNull(yield* store.getSetting(target).pipe(Effect.mapError(failure)));
+    if (target === "chiefThreadId" && chief) return yield* chief.tell(text, key);
+    const thread =
+      target === "chiefThreadId"
+        ? yield* activeChief
+        : Option.getOrNull(yield* store.getSetting(target).pipe(Effect.mapError(failure)));
     if (!wake || !thread) return yield* notAvailable();
     yield* wake.deliver({ threadId: thread, messageId: MessageId.make(key), text }).pipe(
       Effect.tapError((error) => Effect.logWarning("Chief message failed", { reason: error._tag })),
@@ -609,6 +619,7 @@ const make = Effect.gen(function* () {
     ),
     receiveAnswer: Effect.fn("ChiefCards.receiveAnswer")(({ ref, answer }) => relay(ref, answer)),
     receiveQuestion: Effect.fn("ChiefCards.receiveQuestion")(function* ({ ref, ...input }) {
+      yield* activeChief;
       yield* create({
         ...input,
         refs: [ref],

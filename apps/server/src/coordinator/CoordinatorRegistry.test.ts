@@ -32,6 +32,7 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -1218,6 +1219,55 @@ describe("CoordinatorRegistry links", () => {
       yield* registry.release(launched);
       assert.strictEqual(runs(launched, "agent", coordinator), false);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("drops an existing driver link on Chief adoption and refuses explicit oversight", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.release(worker);
+      yield* registry.oversee({
+        threadId: worker,
+        reason: "dispatch-driver",
+        createdBy: "coordinator",
+      });
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        chiefThreadId: worker,
+      });
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+      assert.strictEqual(yield* registry.overseenReason(worker), null);
+      assert.deepStrictEqual(yield* registry.records, []);
+      const error = yield* Effect.flip(
+        registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" }),
+      );
+      assert.strictEqual(error.reason, "grant_refused");
+    }).pipe(Effect.provide(testLayer.pipe(Layer.provideMerge(ServerSettings.layerTest())))),
+  );
+
+  it.effect("does not restore a driver link for a chat named Chief before restart", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting("coordinatorThreadId", coordinator, START);
+      yield* store.putLink({
+        threadId: worker,
+        overseerThreadId: coordinator,
+        createdAt: START,
+        releasedAt: null,
+        workdir: WORKTREE,
+        reason: "dispatch-driver",
+        createdBy: "auto",
+      });
+      yield* Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+        assert.strictEqual(yield* registry.overseenReason(worker), null);
+        assert.deepStrictEqual(yield* registry.records, []);
+        assert.isNotNull((yield* store.listLinks())[0]?.releasedAt);
+      }).pipe(
+        Effect.provide(
+          registryLayer.pipe(Layer.provide(ServerSettings.layerTest({ chiefThreadId: worker }))),
+        ),
+      );
+    }).pipe(Effect.provide(infra)),
   );
 
   describe("coordinatorSince at start-up", () => {

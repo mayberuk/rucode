@@ -1,6 +1,7 @@
 import {
   ChiefCard,
   ChiefComingUp,
+  ChiefCreateInput,
   ChiefDone,
   ChiefFinished,
   ChiefHandedOn,
@@ -8,6 +9,7 @@ import {
   ChiefProfile,
   ChiefPushSubscribeInput,
   PlanCheckState,
+  ProjectId,
   CommandId,
   CoordinatorCall,
   CoordinatorProfile,
@@ -192,6 +194,14 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 const settingSchemas = {
   chiefThreadId: Schema.NullOr(ThreadId),
   chiefProfile: Schema.NullOr(ChiefProfile),
+  chiefSetup: Schema.NullOr(
+    Schema.Struct({
+      threadId: ThreadId,
+      projectId: ProjectId,
+      worktreePath: Schema.String,
+      input: ChiefCreateInput,
+    }),
+  ),
   coordinatorThreadId: Schema.NullOr(ThreadId),
   coordinatorProfile: Schema.NullOr(CoordinatorProfile),
   coordinatorRemoval: Schema.NullOr(
@@ -264,6 +274,7 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   readonly createdFrom?: IsoDateTime;
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
+  readonly remindersDueBy?: IsoDateTime;
   readonly limit: number;
 }
 
@@ -565,6 +576,7 @@ const make = Effect.gen(function* () {
       threadId: Schema.NullOr(ThreadId),
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
+      remindersDueBy: Schema.NullOr(IsoDateTime),
       limit: Schema.Number,
     }),
     Result: RecordRow,
@@ -575,7 +587,14 @@ const make = Effect.gen(function* () {
         AND ${input.threadId === null ? sql`1 = 1` : sql`thread_id = ${input.threadId}`}
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
-      ORDER BY created_at DESC, id DESC
+      ORDER BY ${
+        input.remindersDueBy === null
+          ? sql``
+          : sql`
+        (julianday(created_at) <= julianday(${input.remindersDueBy})
+          AND json_extract(body_json, '$.kind') = 'reminder') DESC,`
+      }
+        created_at DESC, id DESC
       LIMIT ${input.limit}
     `,
   });
@@ -836,6 +855,7 @@ const make = Effect.gen(function* () {
         threadId: input.threadId ?? null,
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
+        remindersDueBy: input.remindersDueBy ?? null,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
       return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));

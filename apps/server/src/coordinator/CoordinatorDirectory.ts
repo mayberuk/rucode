@@ -81,7 +81,7 @@ const make = Effect.gen(function* () {
       return {
         environmentId,
         peer: last?.peer ? { ...last.peer, reachable: false, observedAt } : null,
-        chief: fullAccess ? (last?.chief ?? null) : null,
+        chief: null,
       } satisfies Observed;
     }
     const { environmentLabel, profile, chief } = response.value;
@@ -178,10 +178,11 @@ const make = Effect.gen(function* () {
   });
   return CoordinatorDirectory.of({
     peers: read.pipe(Effect.map((known) => ("observed" in known ? peersOf(known.observed) : []))),
-    chiefs: read.pipe(
-      Effect.flatMap((known) =>
-        "observed" in known ? Effect.succeed(known.observed) : known.ready,
-      ),
+    chiefs: Effect.gen(function* () {
+      if (links.disabled !== undefined) return [];
+      const { running } = yield* startRefresh;
+      return running ? yield* Fiber.join(running.fiber) : (cache?.observed ?? []);
+    }).pipe(
       Effect.map((observed) => observed.flatMap(({ chief }) => (chief === null ? [] : [chief]))),
     ),
     resolveFor,

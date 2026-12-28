@@ -302,23 +302,34 @@ it.effect("marks a directory that never answers unreachable so a turn can start"
   }).pipe(Effect.provide(live));
 });
 
-it.effect(
-  "lists the Chiefs on servers linked with full access and remembers one that is down",
-  () => {
-    let down = false;
-    const chief = { createdAt: "2026-12-01T00:00:00.000Z" };
-    const { live } = fixture({
-      links: [{ ...link(), access: "full-access" }, link(other)],
-      reply: (environmentId) =>
-        down ? failure : { ...answer, environmentId, profile: null, threadId: null, chief },
-    });
-    return Effect.gen(function* () {
-      const directory = yield* CoordinatorDirectory;
-      const listed = [{ environmentId: work, ...chief }];
-      assert.deepStrictEqual(yield* directory.chiefs, listed);
-      down = true;
-      yield* TestClock.adjust("60 seconds");
-      assert.deepStrictEqual(yield* directory.chiefs, listed);
-    }).pipe(Effect.provide(live));
-  },
-);
+it.effect("offers only reachable full-access Chiefs as older servers drop out", () => {
+  const down = new Set<EnvironmentId>();
+  const chief = { createdAt: "2026-12-01T00:00:00.000Z" };
+  const younger = { createdAt: "2026-12-02T00:00:00.000Z" };
+  const links: PeerLinkSummary[] = [{ ...link(), access: "full-access" }, link(other)];
+  const { live } = fixture({
+    links,
+    reply: (environmentId) =>
+      down.has(environmentId)
+        ? failure
+        : {
+            ...answer,
+            environmentId,
+            profile: null,
+            threadId: null,
+            chief: environmentId === work ? chief : younger,
+          },
+  });
+  return Effect.gen(function* () {
+    const directory = yield* CoordinatorDirectory;
+    const listed = [{ environmentId: work, ...chief }];
+    assert.deepStrictEqual(yield* directory.chiefs, listed);
+    links[1] = { ...link(other), access: "full-access" };
+    down.add(work);
+    yield* TestClock.adjust("60 seconds");
+    assert.deepStrictEqual(yield* directory.chiefs, [{ environmentId: other, ...younger }]);
+    down.add(other);
+    yield* TestClock.adjust("60 seconds");
+    assert.deepStrictEqual(yield* directory.chiefs, []);
+  }).pipe(Effect.provide(live));
+});

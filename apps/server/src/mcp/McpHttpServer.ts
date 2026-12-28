@@ -558,7 +558,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const currentChief =
-      limited.thread === undefined || Option.isNone(chief)
+      (limited.thread === undefined && !McpInvocationContext.isFullAccessLink(limited)) ||
+      Option.isNone(chief)
         ? null
         : yield* chief.value.current.pipe(Effect.orElseSucceed(() => null));
     const coordinatorRole =

@@ -339,11 +339,13 @@ export const isFullAccessLink = (scope: McpInvocationScope) => {
   return modes.runtimeMode === "full-access" && modes.interactionMode === "default";
 };
 
-export const chiefToolVisible = (linked: boolean): boolean => {
+export const chiefToolVisible = (linked: boolean, needsLocalChief: boolean): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   if (!scope) return false;
-  return linked ? isFullAccessLink(scope) : isChief(scope, scope.chiefThreadId);
+  return linked
+    ? isFullAccessLink(scope) && (!needsLocalChief || scope.chiefThreadId !== undefined)
+    : isChief(scope, scope.chiefThreadId);
 };
 
 const hasCoordinatorRole = (...roles: ReadonlyArray<"coordinator" | "overseen">): boolean => {

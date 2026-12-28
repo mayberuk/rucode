@@ -195,6 +195,23 @@ it.effect.each([
   }).pipe(Effect.provide(services({ driver, maySettings: false }))),
 );
 
+it.effect("keeps due reminders in the overview and turn ahead of a full page of future ones", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const { comingUp } = yield* Services.ChiefRecords;
+    const due = reminder("Ship today", at);
+    yield* comingUp.put(due);
+    for (let i = 0; i < 100; i++)
+      yield* comingUp.put(reminder(`Future ${i}`, "2026-12-29T09:00:00.000Z"));
+    const overview = yield* comingUp.list;
+    expect(overview).toHaveLength(100);
+    expect(overview).toContainEqual(due);
+    const entries = yield* (yield* context).entriesFor(chiefThread);
+    expect(entries?.[1]?.text).toContain(due.title);
+    expect(entries?.[1]?.text).not.toContain("Future");
+  }).pipe(Effect.provide(services())),
+);
+
 it.effect("still sends the role when cards cannot be read", () =>
   Effect.gen(function* () {
     const entries = yield* (yield* context).entriesFor(chiefThread);

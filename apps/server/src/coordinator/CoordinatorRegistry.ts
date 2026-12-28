@@ -741,6 +741,36 @@ const make = Effect.gen(function* () {
     return true;
   });
 
+  const chiefId = Option.isNone(settings)
+    ? Effect.succeed(null)
+    : settings.value.getSettings.pipe(
+        Effect.map((current) => current.chiefThreadId),
+        Effect.mapError(unreadable),
+      );
+  const releaseLink = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const link = activeLink(threadId);
+    if (link === undefined) return yield* releaseRemote(threadId);
+    const released = { ...link, releasedAt: yield* nowIso };
+    yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
+    links.set(threadId, released);
+    yield* emit({ kind: "record-changed", threadId });
+    return true;
+  }, writeLock.withPermit);
+
+  if (Option.isSome(settings)) {
+    const selections = yield* settings.value.subscribeChanges;
+    const selected = yield* chiefId;
+    if (selected !== null) yield* releaseLink(selected);
+    yield* selections.pipe(
+      Stream.map((current) => current.chiefThreadId),
+      Stream.changes,
+      Stream.runForEach((id) =>
+        id === null ? Effect.void : releaseLink(id).pipe(Effect.ignore({ log: true })),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+  }
+
   const scope = yield* Effect.scope;
   const pendingOversight = new Set<ThreadId>();
   const autoOversee: IngestHost["autoOversee"] = Effect.fn("CoordinatorRegistry.autoOversee")(
@@ -752,9 +782,7 @@ const make = Effect.gen(function* () {
         threadId === coordinatorThreadId
       )
         return;
-      const chiefThreadId = Option.isNone(settings)
-        ? null
-        : (yield* settings.value.getSettings.pipe(Effect.mapError(unreadable))).chiefThreadId;
+      if (threadId === (yield* chiefId)) return;
       const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
       if (thread === null) return;
       const project = Option.isSome(projects)
@@ -792,7 +820,7 @@ const make = Effect.gen(function* () {
               {
                 coordinatorThreadId,
                 coordinatorSince,
-                chiefThreadId,
+                chiefThreadId: yield* chiefId,
                 linkOf: (id) => links.get(id),
               },
               now,
@@ -1277,8 +1305,14 @@ const make = Effect.gen(function* () {
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
     const open = yield* openStagesByThread();
     const records: Array<CoordinatorThreadRecord> = [];
+    const selected = yield* chiefId;
     for (const link of links.values()) {
-      if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
+      if (
+        link.releasedAt !== null ||
+        link.threadId === selected ||
+        (only !== undefined && link.threadId !== only)
+      )
+        continue;
       const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
       if (thread === null || thread.deletedAt !== null) continue;
       const facts = new Map(
@@ -1391,6 +1425,12 @@ const make = Effect.gen(function* () {
               detail: "no coordinator thread is set",
             });
           }
+          if (threadId === (yield* chiefId)) {
+            return yield* new CoordinatorError({
+              reason: "grant_refused",
+              detail: "Chief cannot be overseen.",
+            });
+          }
           const existing = activeLink(threadId);
           if (existing !== undefined) {
             if (existing.reason === reason && existing.overseerThreadId === coordinatorThreadId) {
@@ -1461,19 +1501,7 @@ const make = Effect.gen(function* () {
       },
     ),
     release: Effect.fn("CoordinatorRegistry.release")(function* (threadId) {
-      yield* writeLock.withPermit(
-        Effect.gen(function* () {
-          const link = activeLink(threadId);
-          if (link === undefined) {
-            if (yield* releaseRemote(threadId)) return;
-            return yield* notFound(threadId);
-          }
-          const released = { ...link, releasedAt: yield* nowIso };
-          yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
-          links.set(threadId, released);
-          yield* emit({ kind: "record-changed", threadId });
-        }),
-      );
+      if (!(yield* releaseLink(threadId))) return yield* notFound(threadId);
     }),
     setCoordinatorThread: Effect.fn("CoordinatorRegistry.setCoordinatorThread")(
       (threadId, writeSettings = Effect.void) =>
@@ -1646,11 +1674,19 @@ const make = Effect.gen(function* () {
       yield* emit({ kind: "record-changed", threadId });
       return { nextExpected };
     }),
-    overseenThreadIds: Effect.sync(() =>
-      Array.from(links.keys()).filter((id) => activeLink(id) !== undefined),
+    overseenThreadIds: chiefId.pipe(
+      Effect.map((selected) =>
+        Array.from(links.keys()).filter((id) => id !== selected && activeLink(id) !== undefined),
+      ),
+      Effect.orElseSucceed(() => []),
     ),
     overseenReason: Effect.fn("CoordinatorRegistry.overseenReason")((threadId) =>
-      Effect.sync(() => activeLink(threadId)?.reason ?? null),
+      chiefId.pipe(
+        Effect.map((selected) =>
+          threadId === selected ? null : (activeLink(threadId)?.reason ?? null),
+        ),
+        Effect.orElseSucceed(() => null),
+      ),
     ),
     hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
       if (activeLink(threadId) === undefined) return null;

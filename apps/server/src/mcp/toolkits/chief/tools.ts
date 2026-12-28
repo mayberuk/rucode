@@ -195,4 +195,4 @@ const linkedNames: ReadonlySet<string> = new Set(linkedTools.map((tool) => tool.
 
 export const isListed = (name: string): boolean =>
   !Object.hasOwn(ChiefToolkit.tools, name) ||
-  McpInvocationContext.chiefToolVisible(linkedNames.has(name));
+  McpInvocationContext.chiefToolVisible(linkedNames.has(name), name === "chief_receive_question");

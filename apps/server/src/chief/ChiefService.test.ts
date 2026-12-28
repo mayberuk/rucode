@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  ServerSettingsError,
   ThreadId,
   type ChiefSnapshot,
   type OrchestrationV2DomainEvent,
@@ -18,6 +19,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
+import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -55,6 +57,7 @@ const chat = (id: ThreadId, overrides: Partial<OrchestrationV2ThreadShell> = {})
 const fixture = (
   options: {
     readonly chiefThreadId?: ThreadId;
+    readonly failSelectionOnce?: boolean;
     readonly chats?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly linked?: ReadonlyArray<{ environmentId: EnvironmentId; createdAt: string }>;
   } = {},
@@ -64,12 +67,33 @@ const fixture = (
     const commands: OrchestrationV2ServerCommand[] = [];
     const sent: ThreadManagement.ThreadManagementSendInput[] = [];
     const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
-    const live = ChiefService.layer.pipe(
-      Layer.provideMerge(ChiefDirectory.layer),
+    let failSelection = options.failSelectionOnce;
+    const settings = Layer.effect(
+      ServerSettings.ServerSettingsService,
+      Effect.map(ServerSettings.ServerSettingsService, (service) => ({
+        ...service,
+        updateSettings: (patch, guard) => {
+          if (failSelection && patch.chiefThreadId) {
+            failSelection = false;
+            return Effect.fail(
+              new ServerSettingsError({
+                settingsPath: "<memory>",
+                operation: "write-file",
+                cause: "disk full",
+              }),
+            );
+          }
+          return service.updateSettings(patch, guard);
+        },
+      })),
+    ).pipe(
+      Layer.provide(ServerSettings.layerTest({ chiefThreadId: options.chiefThreadId ?? null })),
+    );
+    const inputs = ChiefDirectory.layer.pipe(
       Layer.provideMerge(ChiefRecords.layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Layer.succeed(Services.ChiefCards, ChiefCards.unavailable),
+          settings,
           Layer.succeed(CoordinatorDirectory, {
             peers: Effect.succeed([]),
             chiefs: Effect.succeed(options.linked ?? []),
@@ -84,6 +108,7 @@ const fixture = (
             namedProjectsRoot: "/projects",
             ensureScratchProject: Effect.succeed({ projectId: scratch }),
             isScratchProject: (id) => Effect.succeed(id === scratch),
+            folderForThread: ({ threadId }) => Effect.succeedSome(`/scratch/${threadId}`),
           }),
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server; the commands Chief sends them are under test.
           Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -105,13 +130,16 @@ const fixture = (
               }),
             streamReactorEvents: () => Stream.fromQueue(events),
           }),
-          ServerSettings.layerTest({ chiefThreadId: options.chiefThreadId ?? null }),
           CoordinatorStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
           NodeCrypto.layer,
         ),
       ),
     );
-    return { live, chats, commands, sent, events };
+    const service = ChiefService.layer.pipe(
+      Layer.provide(Layer.succeed(Services.ChiefCards, ChiefCards.unavailable)),
+    );
+    const live = service.pipe(Layer.provideMerge(inputs));
+    return { live, inputs, service, chats, commands, sent, events };
   });
 
 const gone = {
@@ -140,8 +168,10 @@ it.effect("creates one chat in Chief's own folder, however often it is asked", (
         type: "thread.create",
         threadId: first.threadId,
         projectId: scratch,
+        worktreePath: `/scratch/${first.threadId}`,
         modelSelection: { instanceId: "claudeAgent", model: "model-a" },
       });
+      expect(yield* chief.folder).toBe(`/scratch/${first.threadId}`);
       const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
       expect(settings.chiefThreadId).toBe(first.threadId);
       expect(yield* chief.current).toEqual({
@@ -149,6 +179,108 @@ it.effect("creates one chat in Chief's own folder, however often it is asked", (
         threadId: first.threadId,
         on: true,
       });
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("resumes setup after a restart between creating and selecting the chat", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ failSelectionOnce: true });
+    const create = Effect.flatMap(Services.ChiefService, (chief) => chief.create(input));
+    yield* Effect.gen(function* () {
+      expect(yield* Effect.flip(create.pipe(Effect.provide(f.service)))).toMatchObject({
+        reason: "not-created",
+      });
+      expect(f.chats.size).toBe(1);
+      const [created] = f.chats.keys();
+      const retried = yield* create.pipe(Effect.provide(f.service));
+      expect(retried.threadId).toBe(created);
+      expect(f.commands).toHaveLength(1);
+    }).pipe(Effect.provide(f.inputs));
+  }),
+);
+
+it.effect("keeps a pending answer until there is an active local Chief after restart", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const at = freshProfile.createdAt;
+      yield* store.putSetting("chiefThreadId", ThreadId.make("former"), at);
+      yield* store.putSetting("chiefProfile", { ...freshProfile, notify: "questions" }, at);
+      yield* store.putRecord({
+        kind: "chief-delivery",
+        id: "pending",
+        status: "pending",
+        threadId: null,
+        createdAt: at,
+        updatedAt: at,
+        body: { text: "Wait for me" },
+      });
+      const delivered: ThreadId[] = [];
+      const cards = ChiefCards.layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            Layer.succeed(Services.WorkState, {
+              changes: Stream.never,
+              read: () => Effect.succeed([]),
+            }),
+            Layer.succeed(WakeScheduler.WakeDelivery, {
+              deliver: ({ threadId }) =>
+                Effect.sync(() => {
+                  delivered.push(threadId);
+                }),
+            }),
+          ),
+        ),
+      );
+      const restart = Effect.scoped(Layer.build(cards));
+      yield* restart;
+      expect(delivered).toEqual([]);
+      expect(Option.isSome(yield* store.getRecord("chief-delivery", "pending"))).toBe(true);
+      yield* settings.updateSettings({ chiefThreadId: named });
+      yield* restart;
+      expect(delivered).toEqual([named]);
+      expect(Option.isNone(yield* store.getRecord("chief-delivery", "pending"))).toBe(true);
+    }).pipe(Effect.provide(f.inputs));
+  }),
+);
+
+it.effect("rejects a linked question without consuming a card while Chief is off", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chiefThreadId: named, chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      yield* chief.update({ on: false });
+      const cards = yield* Services.ChiefCards.pipe(
+        Effect.provide(
+          ChiefCards.layer.pipe(
+            Layer.provide(
+              Layer.succeed(Services.WorkState, {
+                changes: Stream.never,
+                read: () => Effect.succeed([]),
+              }),
+            ),
+          ),
+        ),
+      );
+      const question = {
+        ref: { kind: "pull-request" as const, environmentId: desk, id: "pr:1" },
+        from: "Build",
+        text: "Ship?",
+        why: "Ready",
+        options: [
+          { key: "yes", label: "Ship", means: ["release"] },
+          { key: "no", label: "Wait", means: ["hold"] },
+        ],
+        irreversible: false,
+      };
+      expect(yield* Effect.isFailure(cards.receiveQuestion(question))).toBe(true);
+      expect(yield* cards.open).toEqual([]);
+      yield* chief.update({ on: true });
+      yield* cards.receiveQuestion(question);
+      expect(yield* cards.open).toHaveLength(1);
     }).pipe(Effect.provide(f.live));
   }),
 );

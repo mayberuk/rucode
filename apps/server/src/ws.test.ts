@@ -115,6 +115,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { type QuestionInboxState } from "@t3tools/contracts";
 import * as Logger from "effect/Logger";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Chief from "./chief/ChiefService.ts";
+import { ChiefService } from "./chief/services.ts";
 import { CoordinatorCalls } from "./coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry } from "./coordinator/CoordinatorRegistry.ts";
 import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
@@ -6644,6 +6646,12 @@ const makeQuestionHarness = Effect.fnUntraced(function* (
     ServerSettings.ServerSettingsService.layerTest(
       options.askerIsChief === true ? { chiefThreadId: ASKER } : {},
     ),
+    Layer.succeed(ChiefService, {
+      ...Chief.unavailable,
+      current: Effect.succeed(
+        options.askerIsChief ? { threadId: ASKER, environmentId: desk, on: true } : null,
+      ),
+    }),
     ProcessRunner.layer,
     NodeCrypto.layerDigest,
     Layer.succeed(HostProcess.HomeDirectory, root),

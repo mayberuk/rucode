@@ -2330,7 +2330,8 @@ it.effect(
         expect(yield* listed(ordinary)).toEqual([]);
         expect(yield* listed(yield* connect("outside"))).toEqual([]);
         expect(yield* listed(yield* connect("outsideLinked"))).toEqual([]);
-        expect(yield* listed(yield* connect("fullLink"))).toEqual([
+        const fullLink = yield* connect("fullLink");
+        expect(yield* listed(fullLink)).toEqual([
           "chief_apply_setting",
           "chief_receive_answer",
           "chief_receive_question",
@@ -2383,6 +2384,7 @@ it.effect(
           });
         }
         world.chiefOn = false;
+        expect(yield* listed(fullLink)).not.toContain("chief_receive_question");
         expect(yield* listed(chief)).toEqual([]);
         for (const rpc of [chief, ordinary]) {
           const refused = yield* decodeToolAnswer(yield* rpc("tools/call", overview));

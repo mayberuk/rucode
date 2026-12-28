@@ -144,7 +144,10 @@ const make = Effect.gen(function* () {
       .inTransaction(
         store
           .putSetting("chiefThreadId", threadId, at)
-          .pipe(Effect.andThen(store.putSetting("chiefProfile", profile, at))),
+          .pipe(
+            Effect.andThen(store.putSetting("chiefProfile", profile, at)),
+            Effect.andThen(store.putSetting("chiefSetup", null, at)),
+          ),
       )
       .pipe(Effect.mapError(() => failure("store-failed", "Could not save Chief's settings.")));
     yield* PubSub.publish(profileChanges, undefined);
@@ -183,30 +186,57 @@ const make = Effect.gen(function* () {
     };
   }).pipe(Effect.withSpan("ChiefService.current"));
 
-  const create = Effect.fn("ChiefService.create")(function* (input: ChiefCreateInput) {
-    const existing = yield* adopted;
-    if (existing !== null) return { threadId: existing.thread.id, profile: existing.profile };
+  const prepare = Effect.fn("ChiefService.prepare")(function* (input: ChiefCreateInput) {
     const { projectId } = yield* folders.ensureScratchProject.pipe(
       Effect.mapError(() => failure("not-created", "Cannot prepare a folder for Chief.")),
     );
     const threadId = ThreadId.make(yield* random.uuidV4());
-    yield* threads
-      .dispatch({
-        type: "thread.create",
-        commandId: CommandId.make(`chief-create:${threadId}`),
-        projectId,
-        threadId,
-        title: "Chief",
-        titleRenamed: true,
-        modelSelection: { instanceId: input.providerInstanceId, model: input.model },
-        runtimeMode: DEFAULT_RUNTIME_MODE,
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "server",
-      })
-      .pipe(Effect.mapError(() => failure("not-created", "Cannot create Chief's chat.")));
+    const folder = yield* folders
+      .folderForThread({ projectId, threadId, text: "Chief" })
+      .pipe(Effect.mapError(() => failure("not-created", "Cannot prepare a folder for Chief.")));
+    if (Option.isNone(folder))
+      return yield* failure("not-created", "Cannot prepare a folder for Chief.");
+    const setup = { threadId, projectId, worktreePath: folder.value, input };
+    yield* store
+      .putSetting("chiefSetup", setup, DateTime.formatIso(yield* DateTime.now))
+      .pipe(Effect.mapError(() => failure("store-failed", "Could not save Chief's setup.")));
+    return setup;
+  });
+
+  const create = Effect.fn("ChiefService.create")(function* (request: ChiefCreateInput) {
+    const existing = yield* adopted;
+    if (existing !== null) return { threadId: existing.thread.id, profile: existing.profile };
+    const pending = Option.getOrNull(
+      yield* store
+        .getSetting("chiefSetup")
+        .pipe(Effect.mapError(() => failure("store-failed", "Could not read Chief's setup."))),
+    );
+    const chat =
+      pending &&
+      (yield* threads
+        .getThreadShell(pending.threadId)
+        .pipe(Effect.mapError(() => failure("not-created", "Cannot read Chief's chat."))));
+    const resume =
+      pending && (chat === null || (chat.archivedAt === null && chat.deletedAt === null));
+    const { threadId, projectId, worktreePath, input } = resume ? pending : yield* prepare(request);
+    if (!resume || chat === null)
+      yield* threads
+        .dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`chief-create:${threadId}`),
+          projectId,
+          threadId,
+          title: "Chief",
+          titleRenamed: true,
+          modelSelection: { instanceId: input.providerInstanceId, model: input.model },
+          runtimeMode: DEFAULT_RUNTIME_MODE,
+          interactionMode: "default",
+          branch: null,
+          worktreePath,
+          createdBy: "user",
+          creationSource: "server",
+        })
+        .pipe(Effect.mapError(() => failure("not-created", "Cannot create Chief's chat.")));
     yield* settings
       .updateSettings({ chiefThreadId: threadId })
       .pipe(Effect.mapError(() => failure("not-created", "Cannot make the new chat Chief.")));

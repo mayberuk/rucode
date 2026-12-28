@@ -38,7 +38,14 @@ const make = Effect.gen(function* () {
     kind: K,
     limit: number,
   ) =>
-    store.listRecords({ kind, limit }).pipe(
+    now.pipe(
+      Effect.flatMap((at) =>
+        store.listRecords({
+          kind,
+          limit,
+          ...(kind === "chief-coming-up" ? { remindersDueBy: at } : {}),
+        }),
+      ),
       Effect.map((rows) => rows.map((row) => row.body)),
       Effect.mapError(storeFailure),
     );
