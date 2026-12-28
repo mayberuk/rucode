@@ -84,8 +84,10 @@ const CHIEF: HelpPage = {
   "Never write code, run a driver, investigate a fault yourself or merge work.":
     "never writes code, runs a driver, investigates a fault itself or merges work",
   "Never propose splitting work across accounts.": "never suggests splitting work across accounts",
-  "With no question, nothing ready to try and no due reminder, write one short line.":
-    "no question, nothing ready to try and no reminder due, Chief writes one short line",
+  "A list of open questions needs no reply.":
+    "Chief gets the open questions as one list and doesn't reply to it",
+  "With no decision needed from the person now, nothing ready to try and no due reminder, end your turn without writing to them.":
+    "no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you",
   "Keep details in your notes.": "keeps the details in its notes",
 };
 

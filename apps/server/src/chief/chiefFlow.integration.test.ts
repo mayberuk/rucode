@@ -38,7 +38,6 @@ const question = "Ship today?";
 const decodeQuestion = Schema.decodeUnknownEffect(ChiefReceiveQuestionParameters);
 const decodeWork = Schema.decodeUnknownEffect(ChiefWorkStateParameters);
 const decodeReply = Schema.decodeUnknownEffect(ChiefReceiveAnswerParameters);
-const readQuestion = Schema.decodeEffect(Schema.fromJsonString(ChiefReceiveQuestionParameters));
 
 const services = (local: ReturnType<typeof server>, call: PeerMcpClient["Service"]["call"]) =>
   Chief.layer.pipe(
@@ -142,11 +141,14 @@ it.effect(
         );
         expect(call.waitsForChief).toBe(true);
         yield* origin.questions.sync([], [call]);
-        const { turn } = yield* local.turn(chief);
-        const { ref, options, ...input } = yield* readQuestion(turn.message.text);
+        const [saved] = yield* (yield* Store.CoordinatorStore).listRecords({
+          kind: "question-source",
+          status: "waiting",
+          limit: -1,
+        });
+        const { ref, options, ...input } = saved!.body.question!;
         expect(ref).toEqual({ kind: "coordinator-call", environmentId: box, id: call.id });
         expect(input.text).toBe(question);
-        expect((yield* (yield* OrchestratorV2).getThreadProjection(chief)).runs).toHaveLength(1);
         const cards = yield* ChiefCards;
         const card = yield* cards.ask({
           ...input,

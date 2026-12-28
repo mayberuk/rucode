@@ -2,6 +2,7 @@ import {
   ChiefCard,
   ChiefCardAnswer,
   ChiefReceiveAnswerParameters,
+  ChiefReceiveQuestionParameters,
   ChiefComingUp,
   ChiefCreateInput,
   ChiefDone,
@@ -177,6 +178,7 @@ const recordBodySchemas = {
   "question-source": Schema.Struct({
     options: ChiefCard.fields.options,
     irreversible: Schema.Boolean,
+    question: Schema.optionalKey(ChiefReceiveQuestionParameters),
   }),
   "question-route": Schema.Struct({
     target: EnvironmentId,
@@ -214,7 +216,7 @@ const recordBodySchemas = {
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
   (typeof recordBodySchemas)[Kind]["Type"];
 
-interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorRecordKind> {
+export interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorRecordKind> {
   readonly kind: Kind;
   readonly id: string;
   readonly status: string | null;

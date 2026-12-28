@@ -8,7 +8,6 @@ import {
   MessageId,
   QuestionInboxError,
   ThreadId,
-  isListedThreadLineage,
   type ChiefAnswerCoordinatorParameters,
   type ChiefCard,
   type ChiefCardAnswer,
@@ -17,9 +16,9 @@ import {
   type CoordinatorCall,
   type EnvironmentId,
   type QuestionInboxItem,
-  type QuestionInboxState,
 } from "@t3tools/contracts";
 
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -56,11 +55,10 @@ interface DeliveryBatch {
 const PREFIX = "chief:";
 const isQuestion = Schema.is(ChiefReceiveQuestionParameters);
 const isCallId = Schema.is(CoordinatorCallId);
-const encodeQuestion = Schema.encodeEffect(Schema.fromJsonString(ChiefReceiveQuestionParameters));
 const encodeReply = Schema.encodeEffect(Schema.fromJsonString(ChiefReceiveAnswerParameters));
-const copyKey = (threadId: string, text: string) => JSON.stringify([threadId, text]);
 const RETRY_MS = 15 * 60_000;
-const ANSWER_MS = 30 * 60_000;
+/** How long Chief has before a question goes back to the person. */
+export const ANSWER_MS = 30 * 60_000;
 const decodeRefusal = Schema.decodeUnknownOption(Schema.fromJsonString(ChiefError));
 const limits = { runtimeMode: "full-access", interactionMode: "default" } as const;
 const keyOf = (ref: ChiefWorkRef) => JSON.stringify([ref.environmentId, ref.kind, ref.id, ref.url]);
@@ -149,26 +147,28 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => undefined),
   );
 
-  const receiveQuestion = Effect.fn("ChiefQuestions.receiveQuestion")(function* (input: Question) {
-    if (input.ref.kind === "coordinator-call" || input.ref.kind === "dispatch-question") {
+  /** Saves the question for ChiefWatch, which sends Chief one list of them. */
+  const receiveQuestion = Effect.fn("ChiefQuestions.receiveQuestion")(
+    function* (input: Question) {
+      const current = yield* chief.current;
+      if (!current?.on) return yield* Services.notAvailable();
       const at = yield* now;
-      yield* store
-        .putRecord({
-          kind: "question-source",
-          id: workKey(input.ref),
-          status: null,
-          threadId: null,
-          createdAt: at,
-          updatedAt: at,
-          body: { options: input.options, irreversible: input.irreversible },
-        })
-        .pipe(Effect.mapError(failed));
-    }
-    yield* chief.tell(
-      yield* encodeQuestion(input).pipe(Effect.mapError(failed)),
-      "question:" + keyOf(input.ref),
-    );
-  });
+      // Only a chat asks more than one question under the same work.
+      const id = input.ref.kind === "thread" ? keyOf(input.ref) : workKey(input.ref);
+      const saved = Option.getOrNull(yield* store.getRecord("question-source", id));
+      const told = saved?.status === "told" && saved.threadId === current.threadId;
+      yield* store.putRecord({
+        kind: "question-source",
+        id,
+        status: told ? "told" : "waiting",
+        threadId: told ? current.threadId : null,
+        createdAt: saved?.createdAt ?? at,
+        updatedAt: at,
+        body: { options: input.options, irreversible: input.irreversible, question: input },
+      });
+    },
+    Effect.mapError((error) => (error._tag === "ChiefError" ? error : failed())),
+  );
   const send = Effect.fn("ChiefQuestions.send")(function* (to: EnvironmentId, question: Question) {
     if (to === here) return yield* receiveQuestion(question);
     if (!peers) return yield* Services.notAvailable();
@@ -245,8 +245,13 @@ export const make = Effect.gen(function* () {
       (batch.failed || overdue) &&
       !offline.has(destination) &&
       !(yield* batch.open).some((ref) => keyOf(ref) === id);
-    if (needsPerson || expired || (destination !== to && !unavailable)) {
+    if (needsPerson || expired) {
       if (last) yield* store.putRecord({ ...last, status: "returned", updatedAt: at });
+      return "person";
+    }
+    // Forgotten, not returned: the next Chief to be switched on is offered it again.
+    if (destination !== to && !unavailable) {
+      if (last) yield* store.removeRecord("question-route", id);
       return "person";
     }
     if (sent) {
@@ -529,81 +534,67 @@ export const make = Effect.gen(function* () {
     }
   }).pipe(Effect.ignore({ log: true }));
 
-  const returnCopy = Effect.fn("ChiefQuestions.returnCopy")(
-    function* (ref: ChiefWorkRef) {
-      const route = Option.getOrNull(yield* store.getRecord("question-route", keyOf(ref)));
-      if (route && !route.body.answer && route.status !== "returned")
-        yield* store.putRecord({ ...route, status: "returned", updatedAt: yield* now });
-    },
-    (effect, ref) => lock.withLock(keyOf(ref), effect),
-  );
+  /** A saved question that is settled or back with the person must not reach Chief any more. */
+  const dropSettled = Effect.fn("ChiefQuestions.dropSettled")(function* (
+    offered: ReadonlySet<string> | null,
+  ) {
+    const waiting = yield* store.listRecords({
+      kind: "question-source",
+      status: "waiting",
+      limit: -1,
+    });
+    for (const { id, body } of waiting) {
+      const ref = body.question?.ref;
+      if (ref?.environmentId !== here) continue;
+      if (ref.kind === "dispatch-question" && offered === null) continue;
+      const drop = Effect.gen(function* () {
+        const route = Option.getOrNull(yield* store.getRecord("question-route", keyOf(ref)));
+        const open =
+          ref.kind === "dispatch-question"
+            ? offered?.has(ref.id)
+            : Option.getOrNull(yield* store.getRecord("call", ref.id))?.body.status ===
+              "waits-for-you";
+        if (open && route?.status === "sent") return;
+        yield* store.removeRecord("question-source", id);
+        // Chief never saw it, so an answer that is undone may offer it again.
+        if (route?.status === "sent") yield* store.removeRecord("question-route", route.id);
+      });
+      yield* lock.withLock(keyOf(ref), drop);
+    }
+  });
 
+  /** `questions` is null when Dispatch could not be read, which settles nothing. */
   const sync = Effect.fn("ChiefQuestions.sync")(function* (
-    questions: readonly DpQuestion[],
+    questions: readonly DpQuestion[] | null,
     waiting: readonly CoordinatorCall[],
   ) {
     const batch = yield* batchFor;
+    const at = yield* Clock.currentTimeMillis;
     const hidden = new Set<string>();
-    const withChief: Array<NonNullable<QuestionInboxState["withChief"]>[number]> = [];
+    const offered = new Set<string>();
     const open = new Set(waiting.map((call) => call.id));
     for (const id of pendingCalls) if (!open.has(id)) pendingCalls.delete(id);
     for (const call of waiting) yield* routeCall(call, batch);
-    if (!batch.to && !batch.previous && !batch.offline.size) return { hidden, withChief };
     const handOver = (question: Question) =>
       lock.withLock(keyOf(question.ref), offer(batch, question));
-    const copies = new Map<string, boolean>();
-    for (const q of questions) {
+    for (const q of questions ?? []) {
+      const expired = q.parkedAt !== null || (q.endsAt !== null && Date.parse(q.endsAt) <= at);
+      if (q.for !== "person" || q.pending || expired || plainQuestion(q).later) continue;
       const protectedQuestion = q.protected !== null || q.guarded || q.decision !== null;
-      if (q.for === "person" && !q.pending && !plainQuestion(q).later) {
-        const status = yield* handOver({
-          ref: { environmentId: here, kind: "dispatch-question", id: q.id },
-          from: "Dispatch",
-          text: q.question,
-          why: q.why ?? "",
-          options: q.options.map(optionOf),
-          irreversible: protectedQuestion,
-        });
-        if (status === "sent" && !protectedQuestion) hidden.add(q.id);
-      }
-      for (const place of q.places) {
-        const copy = copyKey(place, q.question);
-        copies.set(copy, copies.get(copy) !== false && hidden.has(q.id));
-      }
+      const status = yield* handOver({
+        ref: { environmentId: here, kind: "dispatch-question", id: q.id },
+        from: "Dispatch",
+        text: q.question,
+        why: q.why ?? "",
+        options: q.options.map(optionOf),
+        irreversible: protectedQuestion,
+      });
+      if (status !== "sent") continue;
+      offered.add(q.id);
+      if (!protectedQuestion) hidden.add(q.id);
     }
-    const local = yield* chief.current.pipe(Effect.orElseSucceed(() => null));
-    const active = yield* projections.listActiveThreads(undefined, true);
-    for (const thread of active) {
-      if (thread.id === local?.threadId || !isListedThreadLineage(thread.lineage)) continue;
-      const shell = yield* projections.getThreadShell(thread.id);
-      for (const q of shell?.openQuestions ?? []) {
-        if (q.key.startsWith("call-")) continue;
-        const text = q.text ?? q.summary;
-        const ref = {
-          kind: "thread",
-          environmentId: here,
-          id: thread.id,
-          url: chatKey(q),
-        } as const;
-        const copy = copies.get(copyKey(thread.id, text));
-        if (copy !== undefined) {
-          if (copy) withChief.push({ threadId: thread.id, key: q.key });
-          yield* returnCopy(ref);
-          continue;
-        }
-        if (
-          (yield* handOver({
-            ref,
-            from: truncate(thread.title, 120),
-            text,
-            why: "",
-            options: [],
-            irreversible: false,
-          })) === "sent"
-        )
-          withChief.push({ threadId: thread.id, key: q.key });
-      }
-    }
-    return { hidden, withChief };
+    yield* dropSettled(questions && offered);
+    return { hidden };
   });
   const changes = (yield* store.subscribeRecordChanges).pipe(
     Stream.filter((kind) => kind === "question-reply"),

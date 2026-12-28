@@ -21,22 +21,32 @@ import * as Coordinator from "../coordinator/CoordinatorService.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { ANSWER_MS } from "../questions/chiefQuestions.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Usage from "../usage/ledger/UsageInsights.ts";
+import { hiddenIds } from "./ChiefCards.ts";
 import { linkedCoordinatorSnapshots } from "./ChiefService.ts";
 import { ChiefCards, ChiefService } from "./services.ts";
+import { workKey } from "./WorkState.ts";
 
 const MINUTE = 60_000;
 const QUESTION_WAIT = 15 * MINUTE;
 const SOURCE_REFRESH = "30 seconds";
+/** Half of what one message to a provider may hold; what does not fit goes in the next list. */
+const LIST_MAX_CHARS = 60_000;
 
 interface WatchItem {
   readonly key: string;
   readonly text: string;
   readonly dueAt: number;
   readonly expiresAt?: number;
+  /** The coordinator's call behind it, as `workKey` writes it. */
+  readonly call?: string;
+  readonly question?: SavedQuestion;
 }
+
+type SavedQuestion = CoordinatorStore.CoordinatorRecord<"question-source">;
 
 interface Observation {
   readonly scope: string;
@@ -96,14 +106,17 @@ const coordinatorObservations = (
     .filter((call) => call.status === "waits-for-you")
     .map((call) => {
       const projectId = call.threadId === null ? null : (projects.get(call.threadId) ?? null);
-      return watchItem(
-        place,
-        "coordinator-question",
-        projectId,
-        call.id,
-        `Unanswered coordinator question: ${call.question}`,
-        Date.parse(call.createdAt) + QUESTION_WAIT,
-      );
+      return {
+        ...watchItem(
+          place,
+          "coordinator-question",
+          projectId,
+          call.id,
+          `Unanswered coordinator question: ${call.question}`,
+          Date.parse(call.createdAt) + QUESTION_WAIT,
+        ),
+        call: workKey({ kind: "coordinator-call", environmentId: place.id, id: call.id }),
+      };
     });
   const observations: Observation[] = [{ scope: scope("coordinator-question"), items: questions }];
   for (const name of ["drivers", "checks"] as const) {
@@ -195,10 +208,39 @@ const run = Effect.gen(function* () {
       ...here,
       workspaceNames: Object.fromEntries(sidebarProfiles.map(({ id, name }) => [id, name])),
     };
+    const saved = yield* store.listRecords({
+      kind: "question-source",
+      oldestFirst: true,
+      limit: -1,
+    });
+    const now = yield* Clock.currentTimeMillis;
+    const expiresAt = ({ updatedAt }: SavedQuestion) => Date.parse(updatedAt) + ANSWER_MS;
+    const waiting = saved.filter((row) => row.status === "waiting" && expiresAt(row) > now);
+    const heard = new Set(
+      [...waiting, ...saved.filter((row) => row.status !== "waiting")].map(({ id }) => id),
+    );
     return [
-      ...local,
-      ...linked,
+      ...[...local, ...linked].map((observed) => ({
+        ...observed,
+        items: observed.items.filter(({ call }) => call === undefined || !heard.has(call)),
+      })),
       ...allowance,
+      {
+        scope: "questions",
+        items: waiting.flatMap((row): WatchItem[] => {
+          const { question } = row.body;
+          if (question === undefined) return [];
+          return [
+            {
+              key: itemKey(home, "question", null, row.id),
+              text: `Question from ${question.from}: ${question.text.replace(/\s+/g, " ").trim()}`,
+              dueAt: 0,
+              expiresAt: expiresAt(row),
+              question: row,
+            },
+          ];
+        }),
+      },
       {
         scope: "reminders",
         items: reminders.flatMap(({ body: reminder }) =>
@@ -267,7 +309,7 @@ const run = Effect.gen(function* () {
     const readings: ReadonlyArray<Observation> = yield* observations();
     const now = yield* Clock.currentTimeMillis;
     const byScope = new Map(readings.map((reading) => [reading.scope, reading]));
-    const active = new Map<string, { readonly scope: string; readonly text: string }>();
+    const active = new Map<string, WatchItem & { readonly scope: string }>();
     let nextDue = Infinity;
     for (const { scope, items } of readings) {
       for (const item of items) {
@@ -276,7 +318,7 @@ const run = Effect.gen(function* () {
           nextDue = Math.min(nextDue, item.expiresAt);
         }
         if (item.dueAt > now) nextDue = Math.min(nextDue, item.dueAt);
-        else active.set(item.key, { scope, text: item.text });
+        else active.set(item.key, { ...item, scope });
       }
     }
     const said = Object.entries(saved.said);
@@ -309,25 +351,45 @@ const run = Effect.gen(function* () {
     if (batchAt > now) return Math.min(nextDue, batchAt);
     if (!(yield* ready(current.threadId))) return nextDue;
 
+    let size = 0;
+    const listed = unsaid.filter(([, { text, question }]) => {
+      size += text.length + JSON.stringify(question?.body.question ?? "").length;
+      return size <= LIST_MAX_CHARS;
+    });
+    const questions = listed.flatMap(([, { question }]) => question ?? []);
     const pending = {
       id: `watch:${yield* random.uuidV4()}`,
-      text: ["These need your attention:", ...unsaid.map(([, item]) => `- ${item.text}`)].join(
-        "\n",
-      ),
+      text:
+        ["These need your attention:", ...listed.map(([, item]) => `- ${item.text}`)].join("\n") +
+        (questions.length === 0
+          ? ""
+          : hiddenIds(
+              questions.map(({ body }, index) => [
+                `chief-question-${index + 1}`,
+                JSON.stringify(body.question),
+              ]),
+            )),
     };
-    yield* persist(
-      {
-        said: {
-          ...saved.said,
-          ...Object.fromEntries(unsaid.map(([key, item]) => [key, item.scope])),
-        },
-        pending,
-      },
-      now,
+    // Together, so a restart in between neither loses a question nor lists it twice.
+    yield* store.inTransaction(
+      Effect.gen(function* () {
+        for (const question of questions)
+          yield* store.putRecord({ ...question, status: "told", threadId: current.threadId });
+        yield* persist(
+          {
+            said: {
+              ...saved.said,
+              ...Object.fromEntries(listed.map(([key, item]) => [key, item.scope])),
+            },
+            pending,
+          },
+          now,
+        );
+      }),
     );
-    batchAt = null;
+    batchAt = listed.length < unsaid.length ? now + MINUTE : null;
     yield* deliver(pending, now);
-    return retryAt === 0 ? nextDue : Math.min(nextDue, retryAt);
+    return Math.min(nextDue, batchAt ?? Infinity, retryAt || Infinity);
   });
 
   const chiefState = chief.snapshot.pipe(
@@ -367,7 +429,7 @@ const run = Effect.gen(function* () {
   yield* Stream.mergeAll(
     [
       recordChanges.pipe(
-        Stream.filter((kind) => kind === "chief-coming-up"),
+        Stream.filter((kind) => kind === "chief-coming-up" || kind === "question-source"),
         Stream.map(() => undefined),
       ),
       cards.changes.pipe(Stream.map(() => undefined)),
