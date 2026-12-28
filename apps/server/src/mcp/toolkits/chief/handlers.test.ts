@@ -9,6 +9,7 @@ import * as Chief from "../../../chief/ChiefService.ts";
 import * as ChiefSettings from "../../../chief/ChiefSettings.ts";
 import * as WorkState from "../../../chief/WorkState.ts";
 import { ChiefService } from "../../../chief/services.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { ToolCallGate } from "../../../orchestration-v2/ToolCallGate.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
@@ -170,6 +171,33 @@ it.effect("refuses another chat even when its discovery scope claims the Chief r
       });
     }
   }).pipe(Effect.provide(toolkit)),
+);
+
+it.effect("refuses Chief reminders from a restricted linked chat with the Chief-only message", () =>
+  Effect.gen(function* () {
+    const scope = { ...local, thread: { ...thread, threadId: ThreadId.make("linked-chat") } };
+    const response = yield* call(scope, "chief_remind", {
+      at: "2026-11-02T10:00:00.000Z",
+      title: "Check alerts",
+      workspaceId: null,
+    });
+    expect(response.isError).toBe(true);
+    const block = response.content[0];
+    expect(block?.type === "text" && JSON.parse(block.text)).toMatchObject({
+      code: "capability_denied",
+      message: "Only Chief can use this tool.",
+    });
+  }).pipe(
+    Effect.updateService(ThreadManagement.ThreadManagementService, (threads) => ({
+      ...threads,
+      getThreadShell: (id) =>
+        Effect.succeed({
+          ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+          linkOrigin: { sessionId: "linked", label: "Peer", access: "auto" },
+        }),
+    })),
+    Effect.provide(Layer.merge(toolkit, McpToolAccessTestkit.liveThreadsLayer)),
+  ),
 );
 
 it.effect("accepts linked work reads only from the server itself with full access", () =>

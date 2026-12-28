@@ -236,6 +236,7 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   readonly createdFrom?: IsoDateTime;
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
+  readonly oldestFirst?: boolean;
   readonly limit: number;
 }
 
@@ -313,7 +314,7 @@ export class CoordinatorStore extends Context.Service<
       kind: CoordinatorRecordKind,
       id: string,
     ) => Effect.Effect<void, CoordinatorStoreError>;
-    /** Newest `createdAt` first. */
+    /** Newest `createdAt` first by default. */
     readonly listRecords: <Kind extends CoordinatorRecordKind>(
       input: ListRecordsInput<Kind>,
     ) => Effect.Effect<ReadonlyArray<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
@@ -530,6 +531,7 @@ const make = Effect.gen(function* () {
       threadId: Schema.NullOr(ThreadId),
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
+      oldestFirst: Schema.Boolean,
       limit: Schema.Number,
     }),
     Result: RecordRow,
@@ -540,7 +542,7 @@ const make = Effect.gen(function* () {
         AND ${input.threadId === null ? sql`1 = 1` : sql`thread_id = ${input.threadId}`}
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
-      ORDER BY created_at DESC, id DESC
+      ORDER BY ${input.oldestFirst ? sql`created_at ASC, id ASC` : sql`created_at DESC, id DESC`}
       LIMIT ${input.limit}
     `,
   });
@@ -796,6 +798,7 @@ const make = Effect.gen(function* () {
         threadId: input.threadId ?? null,
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
+        oldestFirst: input.oldestFirst ?? false,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
       return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));

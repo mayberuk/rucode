@@ -38,7 +38,7 @@ const make = Effect.gen(function* () {
     kind: K,
     limit: number,
   ) =>
-    store.listRecords({ kind, limit }).pipe(
+    store.listRecords({ kind, limit, oldestFirst: kind === "chief-coming-up" }).pipe(
       Effect.map((rows) => rows.map((row) => row.body)),
       Effect.mapError(storeFailure),
     );

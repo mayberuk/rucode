@@ -50,11 +50,15 @@ const chiefWrite = <P, A, I, S>(
   key: Context.Key<I, S>,
   run: (service: S, input: P) => Effect.Effect<A, ChiefError>,
 ) =>
-  McpToolAccess.writesWithCapability((input: P) =>
-    requireChief.pipe(
-      Effect.andThen(available(key)),
-      Effect.flatMap((service) => run(service, input)),
+  McpToolAccess.either(
+    () => Invocation.chiefToolVisible(false),
+    McpToolAccess.writesWithCapability((input: P) =>
+      requireChief.pipe(
+        Effect.andThen(available(key)),
+        Effect.flatMap((service) => run(service, input)),
+      ),
     ),
+    McpToolAccess.reads(() => Effect.fail(denied)),
   );
 
 const linkedWrite = <P, A, I, S>(
