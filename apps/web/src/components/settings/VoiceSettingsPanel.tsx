@@ -2008,7 +2008,7 @@ export function VoiceSettingsPanel() {
             {liveCloud ? (
               <StreamingTranscriptionRow
                 supported
-                description={gt`Shows your words as you speak. The provider receives audio while you record, so cancelling can’t take it back.`}
+                description={gt`Shows your words as you speak. ElevenLabs receives audio while you record, so cancelling can’t take it back.`}
               />
             ) : null}
           </AdvancedGroup>

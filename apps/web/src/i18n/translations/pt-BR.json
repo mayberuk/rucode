@@ -12687,7 +12687,7 @@
   "668fb6a958fc31ba": "Remover palavras de preenchimento",
   "0d6a19b554e8592c": "Indisponível com o Apple Speech.",
   "a72926e04273ad08": "Remove “hã” e “é…” das transcrições.",
-  "5deb1edd164d4b16": "Mostra suas palavras enquanto você fala. O provedor recebe o áudio durante a gravação, então cancelar não desfaz o envio.",
+  "f4081d37cf0b0d85": "Mostra suas palavras enquanto você fala. O ElevenLabs recebe o áudio durante a gravação, então cancelar não desfaz o envio.",
   "d1ea42d0cb13accf": "Dicionário",
   "855880dd1df18bb9": "Seu dicionário",
   "4aff6a945816a99f": "Nomes e termos para escrever do seu jeito, salvos neste dispositivo.",

@@ -12197,7 +12197,7 @@
   "668fb6a958fc31ba": "Remove filler words",
   "0d6a19b554e8592c": "Not available with Apple Speech.",
   "a72926e04273ad08": "Drop “um” and “uh” from transcripts.",
-  "5deb1edd164d4b16": "Shows your words as you speak. The provider receives audio while you record, so cancelling can’t take it back.",
+  "f4081d37cf0b0d85": "Shows your words as you speak. ElevenLabs receives audio while you record, so cancelling can’t take it back.",
   "d1ea42d0cb13accf": "Dictionary",
   "855880dd1df18bb9": "Your dictionary",
   "4aff6a945816a99f": "Names and terms to spell your way, saved on this device.",

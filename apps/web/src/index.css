@@ -2958,7 +2958,7 @@ code {
 
 .composer-dictation-preview-tentative {
   /* Some themes tint --muted-foreground until it reads like settled text. */
-  color: color-mix(in srgb, currentColor 62%, transparent);
+  color: color-mix(in srgb, currentColor 72%, transparent);
 }
 
 /* Delimiters of source restored by undo or redo, once the caret leaves it. */
