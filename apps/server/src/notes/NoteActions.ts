@@ -15,12 +15,14 @@ import {
   type ChatAttachment,
   type Note,
   type NoteAnswerInput,
+  type NoteChanged,
   type NoteComesBackInput,
   type NoteKeyInput,
   type NoteLaterInput,
   type NoteMatch,
   type NoteRow,
   type NoteSetStatusInput,
+  type NoteUndoInput,
   type NotesFiveInput,
   type NotesListInput,
   type NotesListResult,
@@ -54,6 +56,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -110,9 +113,11 @@ export class NoteActions extends Context.Service<
         /** The user or an agent with full access asks. Absent counts as neither. */
         readonly trusted?: boolean;
       },
-    ) => Effect.Effect<Note, NoteError>;
+    ) => Effect.Effect<NoteChanged, NoteError>;
     readonly later: (input: NoteLaterInput) => Effect.Effect<Note, NoteError>;
-    readonly setComesBack: (input: NoteComesBackInput) => Effect.Effect<Note, NoteError>;
+    readonly setComesBack: (input: NoteComesBackInput) => Effect.Effect<NoteChanged, NoteError>;
+    /** Puts back what `setStatus` or `setComesBack` replaced, unless the note has moved since. */
+    readonly undo: (input: NoteUndoInput) => Effect.Effect<Note, NoteError>;
     readonly answer: (input: NoteAnswerInput) => Effect.Effect<Note, NoteError>;
     readonly search: (input: NotesSearchInput) => Effect.Effect<NotesSearchResult, NoteError>;
     /**
@@ -162,6 +167,17 @@ const ListCursor = Schema.fromJsonString(
 );
 const decodeCursor = Schema.decodeEffect(ListCursor);
 const encodeCursor = Schema.encodeEffect(ListCursor);
+
+const placeOf = (note: Note): NoteUndoInput["before"] => ({
+  status: note.status,
+  someday: note.someday,
+  comesBack: note.comesBack,
+  picked: note.picked,
+  built: note.built,
+  brokeAgain: note.brokeAgain,
+  trustedClose: note.trustedClose === true,
+});
+const lastChangeOf = (note: Note) => note.history.at(-1)?.at ?? null;
 
 const toRow = (note: Note): NoteRow => ({
   key: note.key,
@@ -278,6 +294,32 @@ const make = Effect.gen(function* () {
     });
     const [refusal] = refusals;
     return refusal === undefined ? note : yield* refusal;
+  });
+
+  /** `update` that says how to undo it. `before` comes from the same read as the change. */
+  const move = Effect.fnUntraced(function* (
+    key: string,
+    decide: (note: Note) => NotePatch | null,
+  ): Effect.fn.Return<NoteChanged, NoteError> {
+    const replaced: Note[] = [];
+    const note = yield* notes.update(key, (current) => {
+      const patch = decide(current);
+      if (patch !== null) replaced.push(current);
+      return patch;
+    });
+    const [before] = replaced;
+    return {
+      ...note,
+      undo:
+        before === undefined
+          ? null
+          : {
+              key: note.key,
+              before: placeOf(before),
+              after: placeOf(note),
+              changedAt: lastChangeOf(note),
+            },
+    };
   });
 
   const list: NoteActions["Service"]["list"] = Effect.fn("NoteActions.list")(function* (input) {
@@ -808,7 +850,7 @@ const make = Effect.gen(function* () {
         if (threadId === undefined) {
           return yield* invalid("Picked up needs the thread that works on the note.");
         }
-        return yield* notes.update(key, (note) =>
+        return yield* move(key, (note) =>
           note.status === "picked-up" && note.picked?.threadId === threadId
             ? null
             : {
@@ -820,7 +862,7 @@ const make = Effect.gen(function* () {
               },
         );
       }
-      return yield* notes.update(key, (note) =>
+      return yield* move(key, (note) =>
         note.status === status && built === undefined
           ? null
           : { status, trustedClose: trusted, ...(built === undefined ? {} : { built }) },
@@ -843,7 +885,27 @@ const make = Effect.gen(function* () {
     if (comesBack?.type === "note" && comesBack.key === key) {
       return yield* invalid("A note cannot wait for itself.");
     }
-    return yield* notes.update(key, () => ({ comesBack, someday }));
+    return yield* move(key, (note) =>
+      note.someday === someday && Equal.equals(note.comesBack, comesBack)
+        ? null
+        : { comesBack, someday },
+    );
+  });
+
+  const undo: NoteActions["Service"]["undo"] = Effect.fn("NoteActions.undo")(function* ({
+    key,
+    before,
+    after,
+    changedAt,
+  }) {
+    return yield* change(key, (note) => {
+      const place = placeOf(note);
+      // A second try after a lost answer finds its own work done.
+      if (Equal.equals(place, before)) return null;
+      return Equal.equals(place, after) && lastChangeOf(note) === changedAt
+        ? before
+        : invalid("This note has changed since, so it was left as it is.");
+    });
   });
 
   const answer: NoteActions["Service"]["answer"] = Effect.fn("NoteActions.answer")(function* ({
@@ -870,6 +932,7 @@ const make = Effect.gen(function* () {
     setStatus,
     later,
     setComesBack,
+    undo,
     answer,
     search,
     startRepeat,

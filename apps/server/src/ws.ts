@@ -4042,6 +4042,7 @@ export const layerWsRpc = (
             noteActions.setStatus({ ...input, trusted: true }),
           [WS_METHODS.notesLater]: (input) => noteActions.later(input),
           [WS_METHODS.notesSetComesBack]: (input) => noteActions.setComesBack(input),
+          [WS_METHODS.notesUndo]: (input) => noteActions.undo(input),
           [WS_METHODS.notesAnswer]: (input) => noteActions.answer(input),
           [WS_METHODS.notesEdit]: (input) => noteIntake.edit(input),
           [WS_METHODS.questionInboxSubscribe]: () =>

@@ -125,6 +125,11 @@ export function createNoteEnvironmentAtoms<R, E>(
         label: "environment-data:notes:batch-comes-back",
         tag: WS_METHODS.notesSetComesBack,
       }),
+      undo: createEnvironmentRpcCommand(runtime, {
+        ...serial,
+        label: "environment-data:notes:batch-undo",
+        tag: WS_METHODS.notesUndo,
+      }),
     },
     setStatus: createEnvironmentRpcCommand(runtime, {
       ...command,

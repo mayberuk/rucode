@@ -284,6 +284,7 @@ import {
   Note,
   NoteAddInput,
   NoteAnswerInput,
+  NoteChanged,
   NoteComesBackInput,
   NoteEditInput,
   NoteError,
@@ -291,6 +292,7 @@ import {
   NoteLaterInput,
   NoteSetStatusInput,
   NoteStartInput,
+  NoteUndoInput,
   NotesFiveInput,
   NotesListInput,
   NotesListResult,
@@ -978,6 +980,7 @@ export const WS_METHODS = {
   notesSetStatus: "notes.setStatus",
   notesLater: "notes.later",
   notesSetComesBack: "notes.setComesBack",
+  notesUndo: "notes.undo",
   notesAnswer: "notes.answer",
   notesEdit: "notes.edit",
   questionInboxSubscribe: "questionInbox.subscribe",
@@ -2046,7 +2049,7 @@ const WsNotesStopRpc = Rpc.make(WS_METHODS.notesStop, {
 
 const WsNotesSetStatusRpc = Rpc.make(WS_METHODS.notesSetStatus, {
   payload: NoteSetStatusInput,
-  success: Note,
+  success: NoteChanged,
   error: NoteRpcError,
 });
 
@@ -2058,6 +2061,12 @@ const WsNotesLaterRpc = Rpc.make(WS_METHODS.notesLater, {
 
 const WsNotesSetComesBackRpc = Rpc.make(WS_METHODS.notesSetComesBack, {
   payload: NoteComesBackInput,
+  success: NoteChanged,
+  error: NoteRpcError,
+});
+
+const WsNotesUndoRpc = Rpc.make(WS_METHODS.notesUndo, {
+  payload: NoteUndoInput,
   success: Note,
   error: NoteRpcError,
 });
@@ -3627,6 +3636,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsNotesSetStatusRpc,
   WsNotesLaterRpc,
   WsNotesSetComesBackRpc,
+  WsNotesUndoRpc,
   WsNotesAnswerRpc,
   WsNotesEditRpc,
   WsQuestionInboxSubscribeRpc,

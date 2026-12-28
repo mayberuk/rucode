@@ -6,6 +6,7 @@ import {
   WS_METHODS,
   type Note,
   type NoteAddInput,
+  type NoteChanged,
   type NoteEditInput,
   type NoteComesBackInput,
   type NoteKeyInput,
@@ -13,6 +14,7 @@ import {
   type NoteSetStatusInput,
   type NotesListInput,
   type NoteStartInput,
+  type NoteUndoInput,
   type ServerConfig,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -118,6 +120,16 @@ const rowOf = (note: Note): NoteRow => ({
   closedAt: note.closedAt,
 });
 
+const placeOf = (note: Note): NoteUndoInput["before"] => ({
+  status: note.status,
+  someday: note.someday,
+  comesBack: note.comesBack,
+  picked: note.picked,
+  built: note.built,
+  brokeAgain: note.brokeAgain,
+  trustedClose: false,
+});
+
 const notFound = (key: string) =>
   Effect.fail(new NoteError({ reason: "not_found", detail: `No note ${key}.` }));
 
@@ -154,11 +166,19 @@ async function openNotes(
     stop: [] as NoteKeyInput[],
     setStatus: [] as NoteSetStatusInput[],
     setComesBack: [] as NoteComesBackInput[],
+    undo: [] as string[],
   };
   const change = (key: string, fields: Partial<Note>) => {
     const note = { ...held.get(key)!, ...fields };
     held.set(key, note);
     return note;
+  };
+  const move = (before: Note, fields: Partial<Note>): NoteChanged => {
+    const note = change(before.key, fields);
+    return {
+      ...note,
+      undo: { key: note.key, before: placeOf(before), after: placeOf(note), changedAt: null },
+    };
   };
   const onKey = (key: string, answer: (note: Note) => Note) => {
     const note = held.get(key);
@@ -246,10 +266,9 @@ async function openNotes(
       calls.setStatus.push(input);
       if (input.key === options.refuseStatusFor) return notFound(input.key);
       return onKey(input.key, (note) => {
-        if (note.status === input.status) return note;
-        // The host's clock is a little behind this device's.
-        const at = new Date(NOW.getTime() - 1_000).toISOString();
-        return change(input.key, {
+        if (note.status === input.status) return { ...note, undo: null };
+        const at = NOW.toISOString();
+        return move(note, {
           status: input.status,
           closedAt: input.status === "closed" ? at : null,
           built: input.built ?? null,
@@ -269,9 +288,20 @@ async function openNotes(
     },
     [WS_METHODS.notesSetComesBack]: (input: NoteComesBackInput) => {
       calls.setComesBack.push(input);
-      return onKey(input.key, () =>
-        change(input.key, { someday: input.someday, comesBack: input.comesBack }),
+      return onKey(input.key, (note) =>
+        move(note, { someday: input.someday, comesBack: input.comesBack }),
       );
+    },
+    [WS_METHODS.notesUndo]: ({ key, before, after }: NoteUndoInput) => {
+      calls.undo.push(key);
+      const note = held.get(key);
+      if (note === undefined) return notFound(key);
+      const { trustedClose: _, ...place } = before;
+      return JSON.stringify(placeOf(note)) === JSON.stringify(after)
+        ? Effect.succeed(
+            change(key, { ...place, closedAt: place.status === "closed" ? daysAgo(0) : null }),
+          )
+        : Effect.fail(new NoteError({ reason: "invalid", detail: "This note has changed since." }));
     },
   };
   for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));
@@ -667,13 +697,8 @@ describe("the list", () => {
       status: "closed",
       closedAt: daysAgo(0),
       built: { label: "#95", url: "https://example.org/95" },
-      history: [{ at: daysAgo(0), event: "closed" }],
     });
-    notes.change("working", {
-      status: "picked-up",
-      picked: { threadId: WORK },
-      history: [{ at: daysAgo(0), event: "picked-up" }],
-    });
+    notes.change("working", { status: "picked-up", picked: { threadId: WORK } });
     const before = notes.calls.list.length;
     await page.getByRole("button", { name: "Close 4 notes" }).click();
     await expect.element(page.getByText("Could not change 1 note.")).toBeVisible();
@@ -682,42 +707,33 @@ describe("the list", () => {
     expect(notes.calls.list.length).toBe(before + 1);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("waiting")).toBeVisible();
-    expect.soft(notes.calls.setStatus.slice(4)).toEqual(
-      expect.arrayContaining([
-        { key: "working", status: "picked-up", threadId: WORK },
-        { key: "waiting", status: "open" },
-      ]),
-    );
-    expect(notes.calls.setStatus).toHaveLength(6);
+    expect(row("working")!.textContent).toContain("Picked up");
+    expect(notes.calls.undo.toSorted()).toEqual(["waiting", "working"]);
   });
 
-  it("restores the fix link on Undo of Reopen and leaves notes alone that moved on meanwhile", async () => {
+  it("restores the fix link on Undo of Reopen and says which notes moved on meanwhile", async () => {
     const built = { label: "#84", url: "https://example.org/84" };
     await using notes = await openNotes("/notes?tab=closed", [
       makeNote("done", { status: "closed", closedAt: daysAgo(1), built }),
       makeNote("already", { status: "closed", closedAt: daysAgo(1) }),
-      makeNote("broke-again", { status: "closed", closedAt: daysAgo(1), built }),
+      makeNote("started", { status: "closed", closedAt: daysAgo(1), built }),
     ]);
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await title("done").click();
     await title("already").click();
-    await title("broke-again").click();
-    notes.change("already", {
-      status: "open",
-      closedAt: null,
-      history: [{ event: "reopened", at: daysAgo(0) }],
-    });
-    notes.change("broke-again", {
-      status: "picked-up",
-      closedAt: null,
-      built: null,
-      picked: { threadId: WORK },
-      history: [{ event: "broke-again", at: daysAgo(0) }],
-    });
+    await title("started").click();
+    notes.change("already", { status: "open", closedAt: null });
     await page.getByRole("button", { name: "Reopen 3 notes" }).click();
+    await expect.element(page.getByText("Reopened 2 notes")).toBeVisible();
+    notes.change("started", { status: "picked-up", picked: { threadId: WORK } });
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("done")).toBeVisible();
-    expect(notes.calls.setStatus.slice(3)).toEqual([{ key: "done", status: "closed", built }]);
+    await expect
+      .element(page.getByText("1 note has changed since and was left as it is."))
+      .toBeVisible();
+    expect(page.getByRole("button", { name: "Retry" }).query()).toBeNull();
+    expect(title("started").query()).toBeNull();
+    expect(notes.calls.undo).toEqual(["done", "started"]);
   });
 
   it("keeps the reminder both ways and leaves a picked-up note open on Move to Someday", async () => {
@@ -734,10 +750,8 @@ describe("the list", () => {
     await expect.element(page.getByText("1 picked-up note stayed open.")).toBeVisible();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("waiting")).toBeVisible();
-    expect(notes.calls.setComesBack).toEqual([
-      { key: "waiting", someday: true, comesBack },
-      { key: "waiting", someday: false, comesBack },
-    ]);
+    expect(notes.calls.setComesBack).toEqual([{ key: "waiting", someday: true, comesBack }]);
+    expect(notes.calls.undo).toEqual(["waiting"]);
   });
 
   it("attaches the note of a row dragged onto a message box", async () => {
@@ -1220,10 +1234,7 @@ describe("a ticket", () => {
     await undo.click();
 
     await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of one-day", "Dec 24"]]));
-    expect(notes.calls.setStatus).toEqual([
-      { key: "one-day", status: "closed" },
-      { key: "one-day", status: "open" },
-    ]);
+    expect(notes.calls.undo).toEqual(["one-day"]);
   });
 
   it("offers no Undo for another's close, and restores a working chat the open ticket had not heard of", async () => {
@@ -1236,26 +1247,19 @@ describe("a ticket", () => {
       status: "closed",
       closedAt: daysAgo(0),
       built: { label: "#95", url: "https://example.org/95" },
-      history: [{ event: "closed", at: daysAgo(0) }],
     });
     await ticket().getByRole("button", { name: "Close it" }).click();
+    await expect.element(page.getByRole("dialog").getByText("Closed")).toBeVisible();
     await expect.element(ticket().getByRole("button", { name: "Reopen" })).toBeVisible();
     expect(undo.query()).toBeNull();
 
     await title("started").click();
     await expect.element(ticketHeading("Title of started")).toBeVisible();
-    notes.change("started", {
-      status: "picked-up",
-      picked: { threadId: WORK },
-      history: [{ event: "picked-up", at: daysAgo(0) }],
-    });
+    notes.change("started", { status: "picked-up", picked: { threadId: WORK } });
     await ticket().getByRole("button", { name: "Close it" }).click();
     await undo.click();
-    await vi.waitFor(() =>
-      expect(notes.calls.setStatus.slice(2)).toEqual([
-        { key: "started", status: "picked-up", threadId: WORK },
-      ]),
-    );
+    await expect.element(ticket().getByText("Picked up", { exact: true })).toBeVisible();
+    expect(notes.calls.undo).toEqual(["started"]);
   });
 
   it("offers Undo for 6 seconds, then stays Closed", async () => {

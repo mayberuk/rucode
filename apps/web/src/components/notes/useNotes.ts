@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   isAtomCommandOutcomeUnknown,
   isAwaitingAnswer,
@@ -12,8 +11,7 @@ import {
   type Note,
   type NoteAnswerInput,
   type NoteEditInput,
-  type NoteSetStatusInput,
-  type NoteComesBackInput,
+  type NoteUndoInput,
   type NoteRow,
   type NotesListResult,
   type ProjectId,
@@ -521,32 +519,109 @@ export function useAddNote(
   return { environmentId, save };
 }
 
-/** `toServerClock` can run ahead of the host by one network delay, which would hide a real change. */
-const SERVER_CLOCK_MARGIN_MS = 5_000;
+type Sent<A> = { readonly note: A } | "unknown" | "refused" | "failed";
 
-const changeStart = (environmentId: EnvironmentId) =>
-  toServerClock(environmentId, Date.now()) - SERVER_CLOCK_MARGIN_MS;
+/** Each machine takes its changes one after the other and refreshes its lists once. */
+function useBatch() {
+  const registry = useContext(RegistryContext);
+  return async <C extends { readonly environmentId: EnvironmentId }, A, E>(
+    changes: ReadonlyArray<C>,
+    send: (change: C, options: { signal: AbortSignal }) => Promise<AtomCommandResult<A, E>>,
+  ) => {
+    const sendOne = async (change: C): Promise<Sent<A>> => {
+      const controller = new AbortController();
+      const settled = await settleWithin(
+        () => send(change, { signal: controller.signal }),
+        NOTE_ACTION_DEADLINE_MS,
+      );
+      if (settled.status === "timed-out") {
+        controller.abort();
+        return "unknown";
+      }
+      if (settled.status === "failed") return "failed";
+      if (isAtomCommandOutcomeUnknown(settled.value)) return "unknown";
+      if (settled.value._tag === "Success") return { note: settled.value.value };
+      return noteErrorReason(squashAtomCommandFailure(settled.value)) === "invalid"
+        ? "refused"
+        : "failed";
+    };
+    const queues = new Map<EnvironmentId, Promise<unknown>>();
+    const results = await Promise.all(
+      changes.map((change) => {
+        const last = queues.get(change.environmentId) ?? Promise.resolve();
+        const next = last.then(() => sendOne(change));
+        queues.set(change.environmentId, next);
+        return next;
+      }),
+    );
+    for (const id of queues.keys()) {
+      noteEnvironment.batch.refresh(registry, id);
+      refreshIssueLists(id);
+    }
+    return results;
+  };
+}
 
-/** Setting the current status returns the unchanged note, including its old history. */
-const statusChanged = (note: Note, status: NoteSetStatusInput["status"], startedAt: number) => {
-  const last = note.history.at(-1);
-  return (
-    last?.event === (status === "open" ? "reopened" : status) && Date.parse(last.at) >= startedAt
-  );
-};
+function useBatchMessages() {
+  const gt = useGT();
+  return {
+    unconfirmed: gt`The changes may have gone through. Check the notes before trying again.`,
+    failure: (count: number) =>
+      gt`${plural({ count }, { one: part`Could not change ${{ count }} note.`, other: part`Could not change ${{ count }} notes.` })}`,
+  };
+}
 
-const wasWorkedOn = (changed: Note) => {
-  const before = changed.history.at(-2)?.event;
-  return before === "picked-up" || before === "broke-again";
-};
+type Undo = { readonly environmentId: EnvironmentId; readonly input: NoteUndoInput };
 
-/** Null for a note that holds a fix link: closing by hand never supplies one, so another close owns it. */
-const undoOfClose = (closed: Note): NoteSetStatusInput | null =>
-  closed.built
-    ? null
-    : wasWorkedOn(closed) && closed.picked
-      ? { key: closed.key, status: "picked-up", threadId: closed.picked.threadId }
-      : { key: closed.key, status: "open" };
+/** The Undo button for a toast, which only the server can fill: this page may show an old note. */
+function useUndoAction() {
+  const gt = useGT();
+  const send = useBatch();
+  const { unconfirmed, failure } = useBatchMessages();
+  const undoNote = useAtomCommand(noteEnvironment.batch.undo, { reportFailure: false });
+
+  const undo = async (changes: ReadonlyArray<Undo>) => {
+    const results = await send(changes, undoNote);
+    const failed = changes.filter((_, index) => results[index] === "failed");
+    const refused = results.filter((result) => result === "refused").length;
+    const notes = [
+      refused > 0
+        ? gt`${plural({ count: refused }, { one: part`${{ count: refused }} note has changed since and was left as it is.`, other: part`${{ count: refused }} notes have changed since and were left as they are.` })}`
+        : null,
+      results.includes("unknown") ? unconfirmed : null,
+    ].filter((value) => value !== null);
+    if (failed.length === 0) {
+      if (notes.length > 0) toastManager.add({ type: "warning", title: notes.join(" ") });
+      return;
+    }
+    const id = toastManager.add({
+      type: "error",
+      title: failure(failed.length),
+      ...(notes.length > 0 ? { description: notes.join(" ") } : {}),
+      actionProps: {
+        children: gt`Retry`,
+        onClick: () => {
+          toastManager.close(id);
+          void undo(failed);
+        },
+      },
+    });
+  };
+
+  return (changes: ReadonlyArray<Undo>, closeToast: () => void) =>
+    changes.length === 0
+      ? {}
+      : {
+          data: { actionVariant: "outline" as const },
+          actionProps: {
+            children: gt`Undo`,
+            onClick: () => {
+              closeToast();
+              void undo(changes);
+            },
+          },
+        };
+}
 
 /** What can be done to a note, from its ticket and from Five at a time. */
 export function useNoteActions() {
@@ -559,6 +634,7 @@ export function useNoteActions() {
   const later = useAtomCommand(noteEnvironment.later, options);
   const setComesBack = useAtomCommand(noteEnvironment.setComesBack, options);
   const answer = useAtomCommand(noteEnvironment.answer, options);
+  const undoAction = useUndoAction();
 
   // The composer lists the same notes as issues.
   const thenIssues = async <A, E>(
@@ -576,27 +652,6 @@ export function useNoteActions() {
       setStatus({ environmentId, input: { key, status: "open" } }, signal && { signal }),
     );
 
-  const undoClose = async (
-    environmentId: EnvironmentId,
-    input: NoteSetStatusInput,
-  ): Promise<void> => {
-    const settled = await settleWithin(
-      () => thenIssues(environmentId, setStatus({ environmentId, input })),
-      NOTE_ACTION_DEADLINE_MS,
-    );
-    if (settled.status === "ok" && settled.value._tag === "Success") return;
-    const failure =
-      settled.status === "ok" && settled.value._tag === "Failure"
-        ? squashAtomCommandFailure(settled.value)
-        : null;
-    toastManager.add({
-      type: "error",
-      title: gt`The state could not be changed`,
-      description: readableFailure(failure, gt`The server did not answer.`),
-      actionProps: { children: gt`Retry`, onClick: () => void undoClose(environmentId, input) },
-    });
-  };
-
   return {
     edit: (environmentId: EnvironmentId, input: NoteEditInput, signal: AbortSignal) =>
       thenIssues(environmentId, edit({ environmentId, input }, { signal })),
@@ -612,29 +667,19 @@ export function useNoteActions() {
       thenIssues(environmentId, stop({ environmentId, input: { key } }, { signal })),
     reopen,
     close: async ({ environmentId, key }: NoteRef, signal: AbortSignal) => {
-      const startedAt = changeStart(environmentId);
       const result = await thenIssues(
         environmentId,
         setStatus({ environmentId, input: { key, status: "closed" } }, { signal }),
       );
       if (result._tag === "Success") {
-        const undo = statusChanged(result.value, "closed", startedAt)
-          ? undoOfClose(result.value)
-          : null;
+        const { undo } = result.value;
         const toastId = toastManager.add({
           type: "success",
           title: gt({ context: "note status" })`Closed`,
           timeout: UNDO_MS,
-          ...(undo && {
-            data: { actionVariant: "outline" as const },
-            actionProps: {
-              children: gt`Undo`,
-              onClick: () => {
-                toastManager.close(toastId);
-                void undoClose(environmentId, undo);
-              },
-            },
-          }),
+          ...undoAction(undo ? [{ environmentId, input: undo }] : [], () =>
+            toastManager.close(toastId),
+          ),
         });
       }
       return result;
@@ -652,10 +697,6 @@ export function useNoteActions() {
 }
 
 export type BulkAction = "close" | "reopen" | "someday" | "open";
-type Change = {
-  environmentId: EnvironmentId;
-  input: NoteSetStatusInput | NoteComesBackInput;
-};
 
 const bulkPermissions = Atom.family((ids: string) =>
   Atom.make((get) => {
@@ -669,117 +710,43 @@ const bulkPermissions = Atom.family((ids: string) =>
 
 export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
   const gt = useGT();
-  const registry = useContext(RegistryContext);
   const { batch } = noteEnvironment;
+  const send = useBatch();
+  const { unconfirmed, failure } = useBatchMessages();
+  const undoAction = useUndoAction();
   const permissions = useAtomValue(
     bulkPermissions(JSON.stringify([...new Set(notes.map((note) => note.environmentId))])),
   );
   const setStatus = useAtomCommand(batch.setStatus, { reportFailure: false });
   const setComesBack = useAtomCommand(batch.setComesBack, { reportFailure: false });
 
-  const applyOne = async ({ environmentId, input }: Change) => {
-    const startedAt = changeStart(environmentId);
-    const controller = new AbortController();
-    const options = { signal: controller.signal };
-    const settled = await settleWithin(
-      () =>
-        "status" in input
-          ? setStatus({ environmentId, input }, options)
-          : setComesBack({ environmentId, input }, options),
-      NOTE_ACTION_DEADLINE_MS,
-    );
-    if (settled.status === "timed-out") {
-      controller.abort();
-      return "unknown" as const;
-    }
-    if (settled.status === "failed") return null;
-    if (isAtomCommandOutcomeUnknown(settled.value)) return "unknown" as const;
-    if (settled.value._tag === "Failure") return null;
-    const note = settled.value.value;
-    return "status" in input && !statusChanged(note, input.status, startedAt)
-      ? ("unchanged" as const)
-      : note;
-  };
-
-  const apply = async (changes: ReadonlyArray<Change>) => {
-    // Each machine serializes writes. Time only the request, not its wait behind the batch.
-    const queues = new Map<EnvironmentId, Promise<unknown>>();
-    const results = await Promise.all(
-      changes.map((change) => {
-        const last = queues.get(change.environmentId) ?? Promise.resolve();
-        const next = last.then(() => applyOne(change));
-        queues.set(change.environmentId, next);
-        return next;
-      }),
-    );
-    for (const id of queues.keys()) {
-      batch.refresh(registry, id);
-      refreshIssueLists(id);
-    }
-    return results;
-  };
-
-  const unconfirmed = gt`The changes may have gone through. Check the notes before trying again.`;
-  const failure = (count: number) =>
-    gt`${plural({ count }, { one: part`Could not change ${{ count }} note.`, other: part`Could not change ${{ count }} notes.` })}`;
-  const undo = async (changes: ReadonlyArray<Change>) => {
-    const results = await apply(changes);
-    const failed = changes.filter((_, index) => results[index] === null);
-    const unknown = results.includes("unknown");
-    if (failed.length === 0) {
-      if (unknown) toastManager.add({ type: "warning", title: unconfirmed });
-    } else {
-      const id = toastManager.add({
-        type: "error",
-        title: failure(failed.length),
-        ...(unknown ? { description: unconfirmed } : {}),
-        actionProps: {
-          children: gt`Retry`,
-          onClick: () => {
-            toastManager.close(id);
-            void undo(failed);
-          },
-        },
-      });
-    }
-  };
-
   const run = async (action: BulkAction) => {
     const targets = notes.filter(({ row }) => action !== "someday" || row.status !== "picked-up");
     const skipped = notes.length - targets.length;
-    const results = await apply(
-      targets.map(({ environmentId, row }) => ({
-        environmentId,
-        input:
-          action === "close" || action === "reopen"
-            ? { key: row.key, status: action === "close" ? "closed" : "open" }
-            : { key: row.key, comesBack: row.comesBack, someday: action === "someday" },
-      })),
+    const results = await send(targets, ({ environmentId, row: { key, comesBack } }, options) =>
+      action === "close" || action === "reopen"
+        ? setStatus(
+            { environmentId, input: { key, status: action === "close" ? "closed" : "open" } },
+            options,
+          )
+        : setComesBack(
+            { environmentId, input: { key, comesBack, someday: action === "someday" } },
+            options,
+          ),
     );
-    const restore: Change[] = [];
+    const restore: Undo[] = [];
     const failed: string[] = [];
     let count = 0;
     targets.forEach(({ environmentId, row }, index) => {
-      const result = results[index];
-      const { key } = row;
-      if (!result || result === "unknown") {
-        failed.push(noteId({ environmentId, key }));
+      const result = results[index]!;
+      if (typeof result === "string") {
+        failed.push(noteId({ environmentId, key: row.key }));
         return;
       }
-      if (result === "unchanged") return;
+      const { undo } = result.note;
+      if (undo === null) return;
       count += 1;
-      let input: Change["input"] | null;
-      if (action === "someday" || action === "open") {
-        input = { key, comesBack: row.comesBack, someday: row.someday };
-      } else if (action === "reopen") {
-        // Work had started again since the list was read, so the listed fix did not hold.
-        input = wasWorkedOn(result)
-          ? null
-          : { key, status: "closed", ...(row.built ? { built: row.built } : {}) };
-      } else {
-        input = undoOfClose(result);
-      }
-      if (input) restore.push({ environmentId, input });
+      if (undo) restore.push({ environmentId, input: undo });
     });
     const success =
       action === "close"
@@ -789,8 +756,8 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
           : action === "open"
             ? gt`Moved to Open`
             : gt`Moved to Someday`;
-    const rejected = results.filter((result) => result === null).length;
     const unknown = results.includes("unknown");
+    const rejected = failed.length - results.filter((result) => result === "unknown").length;
     const issues = [
       rejected > 0 ? failure(rejected) : null,
       unknown ? unconfirmed : null,
@@ -809,18 +776,7 @@ export function useBulkNotes(notes: ReadonlyArray<ListedNote>) {
             timeout: UNDO_MS,
           }
         : {}),
-      ...(restore.length > 0
-        ? {
-            data: { actionVariant: "outline" as const },
-            actionProps: {
-              children: gt`Undo`,
-              onClick: () => {
-                toastManager.close(toastId);
-                void undo(restore);
-              },
-            },
-          }
-        : {}),
+      ...undoAction(restore, () => toastManager.close(toastId)),
     });
     return failed;
   };

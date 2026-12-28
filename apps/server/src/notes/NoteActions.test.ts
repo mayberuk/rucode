@@ -8,6 +8,7 @@ import {
   RunId,
   ThreadId,
   type Note,
+  type NoteChanged,
   type NoteError,
   type NoteSource,
   type OrchestrationV2Run,
@@ -1040,7 +1041,8 @@ it.layer(layer)("NoteActions", (it) => {
         const error = yield* Effect.flip(app.actions.stop({ key: note.key }));
         expect(error.reason).toBe("invalid");
         expect(own.picked).toEqual({ threadId: talk });
-        expect(yield* app.notes.get(note.key)).toEqual(own);
+        const { undo: _, ...kept } = own;
+        expect(yield* app.notes.get(note.key)).toEqual(kept);
         expect(app.interrupts).toEqual([]);
       }),
     );
@@ -1083,6 +1085,89 @@ it.layer(layer)("NoteActions", (it) => {
         const error = yield* Effect.flip(app.actions.setStatus({ key: before.key, ...input }));
         expect(error.reason).toBe("invalid");
         expect(yield* app.notes.get(before.key)).toEqual(before);
+      }),
+    );
+  });
+
+  describe("undo", () => {
+    const undoOf = ({ undo }: NoteChanged) => undo ?? expect.fail("Nothing to undo.");
+
+    it.effect("puts back a fix that did not hold, with its thread, and may be asked twice", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.actions.setStatus({ key, status: "picked-up", threadId: talk });
+        const brokeAgain = { key: "report", at: START, earlier: pullRequest };
+        yield* app.notes.update(key, () => ({ brokeAgain }));
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "closed" }));
+        const back = {
+          status: "picked-up",
+          picked: { threadId: talk },
+          brokeAgain,
+          closedAt: null,
+        };
+        expect(yield* app.actions.undo(undo)).toMatchObject(back);
+        expect(yield* app.actions.undo(undo)).toMatchObject(back);
+      }),
+    );
+
+    it.effect("puts back the fix link the note really had when it was reopened", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.actions.setStatus({ key, status: "closed", built: pullRequest });
+        const undo = undoOf(yield* app.actions.setStatus({ key, status: "open", trusted: true }));
+        const closed = yield* app.actions.undo(undo);
+        expect(closed).toMatchObject({ status: "closed", built: pullRequest });
+        // No one with full access closed it, so Undo must not say so.
+        expect(closed.trustedClose).not.toBe(true);
+      }),
+    );
+
+    it.effect("has nothing to undo when someone else was first", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        yield* app.actions.setStatus({ key, status: "closed" });
+        yield* app.actions.setComesBack({ key, comesBack: null, someday: true });
+        expect((yield* app.actions.setStatus({ key, status: "closed" })).undo).toBeNull();
+        expect(
+          (yield* app.actions.setComesBack({ key, comesBack: null, someday: true })).undo,
+        ).toBeNull();
+      }),
+    );
+
+    it.effect.each([
+      {
+        name: "gave the closed note its fix link",
+        mine: { status: "closed" },
+        theirs: [{ status: "closed", built: pullRequest }],
+      },
+      {
+        name: "reopened and closed the note again",
+        mine: { status: "closed" },
+        theirs: [{ status: "open" }, { status: "closed" }],
+      },
+      {
+        name: "started on the reopened note",
+        mine: { status: "open" },
+        theirs: [{ status: "picked-up", threadId: talk }],
+      },
+    ] as const)("leaves the note alone when an agent $name since", ({ mine, theirs }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { key } = yield* app.add("Fix the widget");
+        if (mine.status === "open") {
+          yield* app.actions.setStatus({ key, status: "closed", built: pullRequest });
+        }
+        const undo = undoOf(yield* app.actions.setStatus({ key, ...mine }));
+        for (const step of theirs) {
+          yield* TestClock.adjust("1 second");
+          yield* app.actions.setStatus({ key, ...step });
+        }
+        const before = yield* app.notes.get(key);
+        expect((yield* Effect.flip(app.actions.undo(undo))).reason).toBe("invalid");
+        expect(yield* app.notes.get(key)).toEqual(before);
       }),
     );
   });

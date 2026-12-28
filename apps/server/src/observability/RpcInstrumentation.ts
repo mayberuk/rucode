@@ -277,6 +277,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.notesSetStatus]: "issues",
   [WS_METHODS.notesLater]: "issues",
   [WS_METHODS.notesSetComesBack]: "issues",
+  [WS_METHODS.notesUndo]: "issues",
   [WS_METHODS.notesAnswer]: "issues",
   [WS_METHODS.notesEdit]: "issues",
   [WS_METHODS.questionInboxSubscribe]: "questions",
