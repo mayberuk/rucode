@@ -31,5 +31,8 @@ export function movedDeadline(input: {
   if (DateTime.isGreaterThan(DateTime.makeUnsafe(input.deadline), until)) return input.deadline;
 
   const localUntil = DateTime.makeZonedUnsafe(until, { timeZone: input.timeZone });
-  return DateTime.formatIso(localHour(localUntil, 23));
+  const sameDayDeadline = localHour(localUntil, 23);
+  return DateTime.formatIso(
+    DateTime.isGreaterThan(sameDayDeadline, until) ? sameDayDeadline : localHour(localUntil, 23, 1),
+  );
 }

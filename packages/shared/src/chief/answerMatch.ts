@@ -28,11 +28,10 @@ export function matchAnswer(
   if (!line) return null;
   if (HAND_BACK.includes(line)) return { kind: "you-decide" };
 
-  const match = options.find(
-    (option, index) =>
-      line === String(index + 1) ||
-      line === plainly(option.label) ||
-      option.means.some((meaning) => line === plainly(meaning)),
-  );
+  const match =
+    options.find(
+      (option) =>
+        line === plainly(option.label) || option.means.some((meaning) => line === plainly(meaning)),
+    ) ?? options.find((_, index) => line === String(index + 1));
   return match ? { kind: "option", key: match.key } : null;
 }
