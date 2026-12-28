@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { getMessages, type M, msg, part, plural, setLocale } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render, type Screen } from "../../test/render";
 import { AskLine } from "../components/sidebar/profiles/AskLine";
@@ -287,20 +287,22 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
         undefined,
         text.local,
       );
+      using _server = serverState();
       await using screen = await render(
-        <ProfileSwitcher
-          items={[
-            { profile: PROFILE, waitingCount: 0, lostSince: HEARD },
-            { profile: { ...PROFILE, id: "work", name }, waitingCount: count, lostSince: null },
-          ]}
-          activeId="personal"
-          nowMs={NOW}
-          switchTo={() => {}}
-        />,
+        <AppAtomRegistryProvider>
+          <ProfileSwitcher
+            items={[
+              { profile: PROFILE, waitingCount: 0, lostSince: HEARD },
+              { profile: { ...PROFILE, id: "work", name }, waitingCount: count, lostSince: null },
+            ]}
+            activeId="personal"
+            nowMs={NOW}
+            switchTo={() => {}}
+          />
+        </AppAtomRegistryProvider>,
         { locale },
       );
 
-      await names(screen, text.translated(msg`Edit workspace`));
       await names(screen, text.translated(msg`${{ name: "Personal" }}, last heard ${{ time }}`));
       await names(
         screen,
@@ -311,6 +313,8 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
           )}`,
         ),
       );
+      await page.getByRole("button", { pressed: true }).click();
+      await shows(screen, text.translated(msg`Edit workspace`));
     });
 
     it("in the workspace editor", async () => {

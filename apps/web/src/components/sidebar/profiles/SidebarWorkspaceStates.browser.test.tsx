@@ -645,7 +645,7 @@ it.each([...WIDTHS, { width: 390, compact: false }])(
 it.each(WIDTHS)("Edit workspace, at $width px", async ({ width }) => {
   const scene = await openScene(BACK, { width });
   await using _scene = scene.disposal;
-  await button("Edit workspace").click();
+  await page.getByRole("button", { name: /^Personal/, pressed: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit workspace" });
   await expect.element(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Personal");
   for (const label of ["Icon", "Icon colour"]) {
@@ -672,7 +672,7 @@ it.each([256, 240].flatMap((width) => [4, 5, 8].map((total) => ({ width, total }
     await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
     const item = workspace("Personal, 3 waiting").element();
     const box = item.getBoundingClientRect();
-    expect(item.querySelector("[data-slot=badge]")).toBeNull();
+    expect(item.querySelector("[data-slot=workspace-slot]")!.textContent).toBe("");
     const icon = item.querySelector("svg")!.getBoundingClientRect();
     expect(icon.width).toBeGreaterThan(0);
     expect(icon.left).toBeGreaterThanOrEqual(box.left - 0.5);
