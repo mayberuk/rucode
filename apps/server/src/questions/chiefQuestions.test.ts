@@ -8,6 +8,7 @@ import {
   RunId,
   type OrchestrationV2Command,
   OrchestratorMcpFailure,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
   type ChiefWorkRef,
   type ChiefCardAnswer,
@@ -108,6 +109,10 @@ const fixture = Effect.gen(function* () {
   const dismissed: string[] = [];
   const chief = Services.ChiefService.of({
     ...Chief.unavailable,
+    // ChiefWatch reads the coordinator's calls only while the snapshot names a Chief chat.
+    snapshot: Chief.unavailable.snapshot.pipe(
+      Stream.map((snapshot) => ({ ...snapshot, chiefThreadId: ThreadId.make("chief") })),
+    ),
     current: Effect.sync(() =>
       state.place === "here" && state.reachable
         ? { environmentId: OWN_ENVIRONMENT, threadId: ThreadId.make("chief"), on: true }
@@ -620,6 +625,53 @@ it.effect("gives an unsent question back while Chief is off and sends it once Ch
     yield* f.router.sync([dispatch], []);
     yield* TestClock.adjust("2 minutes");
     expect(f.messages).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("does not send a question late once Chief's thirty minutes are over", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    f.state.chiefBusy = true;
+    yield* f.startWatch;
+    const { call } = yield* f.raise("Ship on Friday?");
+    yield* f.router.sync([dispatch], [call]);
+    yield* TestClock.adjust("29 minutes");
+    expect(f.messages).toEqual([]);
+    // No run event here, so only the watch's own timer for the expiry can wake it.
+    f.state.chiefBusy = false;
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+    expect(listed(f.messages[0])).toEqual([
+      expect.stringContaining("Unanswered coordinator question: Ship on Friday?"),
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(base)),
+);
+
+it.effect("splits long questions into several lists that each fit in one message", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.place = "here";
+    yield* f.startWatch;
+    const names = Array.from({ length: 60 }, (_, index) => `Long question ${index + 10}:`);
+    yield* f.router.sync(
+      names.map((name, index) => ({
+        ...dispatch,
+        id: `333333333333-${index + 10}`,
+        question: `${name} ${"x".repeat(1_900)}`,
+      })),
+      [],
+    );
+    yield* TestClock.adjust("20 minutes");
+    expect(f.messages.length).toBeGreaterThan(1);
+    for (const message of f.messages)
+      expect(message.length).toBeLessThanOrEqual(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+    expect(
+      f.messages
+        .flatMap(listed)
+        .map((line) => /Long question \d+:/.exec(line)?.[0])
+        .toSorted(),
+    ).toEqual(names);
   }).pipe(Effect.scoped, Effect.provide(base)),
 );
 
