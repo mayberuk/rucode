@@ -1630,7 +1630,10 @@ const pinRoutes: ReadonlyArray<PinRoute> = [
 type SentCall = { readonly tool: string; readonly params: Record<string, any> };
 
 /** The laptop's real toolkits, planner and orchestrator; what goes to the box is only recorded. */
-const pinLayer = Effect.fnUntraced(function* (sent: Array<SentCall>) {
+const pinLayer = Effect.fnUntraced(function* (
+  sent: Array<SentCall>,
+  reply: { readonly runsOn?: ProviderInstanceId; readonly accountNotice?: string } = {},
+) {
   const { layer: _, dependencies } = yield* launchLayer();
   const linked = Layer.mergeAll(
     Layer.effect(
@@ -1658,9 +1661,10 @@ const pinLayer = Effect.fnUntraced(function* (sent: Array<SentCall>) {
               threadId: ThreadId.make("box-thread"),
               link: "[Research](thread:box-thread)",
               projectId: "project:box",
-              modelSelection: { instanceId: copyId, model },
+              modelSelection: { instanceId: reply.runsOn ?? copyId, model },
               runId: null,
               status: null,
+              ...(reply.accountNotice && { accountNotice: reply.accountNotice }),
             };
           })) as PeerForwarding.PeerForwarding["Service"]["call"],
         waitForThread: () => Effect.never,
@@ -1867,6 +1871,91 @@ it.effect.each([
         ]),
       ).toBe(expected);
     }),
+);
+
+const ownNotice = `Asked for ${primaryId}, but the account pool picked ${copyId}: ${primaryId} is at its usage limit.`;
+const movedNotice = (asked: string) => `Asked for ${asked}, but it runs on ${copyId} there.`;
+
+it.effect.each(
+  (["delegate_task", "t3_thread_launch"] as const).flatMap((tool) =>
+    [
+      {
+        name: "a sign-in an older machine moved",
+        named: { instance: primaryId },
+        reply: {},
+        notice: movedNotice(primaryId),
+      },
+      {
+        name: "an account given as a sign-in id an older machine moved",
+        named: { account: primaryId },
+        reply: {},
+        notice: movedNotice(primaryId),
+      },
+      {
+        name: "the sign-in asked for",
+        named: { instance: primaryId },
+        reply: { runsOn: primaryId },
+        notice: undefined,
+      },
+      {
+        name: "an account name, which a reply cannot be compared with",
+        named: { account: "Spare" },
+        reply: {},
+        notice: undefined,
+      },
+      {
+        name: "a machine that says so itself",
+        named: { instance: primaryId },
+        reply: { accountNotice: ownNotice },
+        notice: ownNotice,
+      },
+    ].map((entry) => ({ ...entry, tool })),
+  ),
+)("$tool to a linked machine: $name", ({ tool, named, reply, notice }) =>
+  Effect.gen(function* () {
+    const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+    const { account, instance } = named as { account?: string; instance?: ProviderInstanceId };
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      yield* seedProject();
+      yield* startParent(yield* ThreadManagement.ThreadManagementService, slot);
+      const call = server.callTool({
+        name: tool,
+        arguments:
+          tool === "delegate_task"
+            ? {
+                task: "Research",
+                clientRequestId: "linked",
+                target: {
+                  environmentId: box,
+                  projectId: "project:box",
+                  model: "gpt-5",
+                  ...(account && { account }),
+                  ...(instance && { providerInstanceId: instance }),
+                },
+              }
+            : {
+                environmentId: box,
+                projectId: "project:box",
+                title: "Research",
+                ...(account && { account }),
+                ...(instance && { modelSelection: { instanceId: instance, model: "gpt-5" } }),
+              },
+      });
+      const result = yield* call;
+      expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+      expect((result.structuredContent as { accountNotice?: string }).accountNotice).toBe(notice);
+      // A retry of a recorded task replays it, and where its thread is now may not explain it.
+      if (tool === "delegate_task")
+        expect((yield* call).structuredContent).not.toHaveProperty("accountNotice");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(yield* pinLayer([], reply)),
+      Effect.provideService(AccountTurnPlannerSlot, slot),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, agentScope),
+    );
+  }),
 );
 
 /** Why a forwarded tool that can name an account needs no pin check on this machine. */
