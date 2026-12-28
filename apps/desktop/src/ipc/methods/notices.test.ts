@@ -40,6 +40,7 @@ import type * as Electron from "electron";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { DesktopWindow } from "../../window/DesktopWindow.ts";
 import { installNotices, isKeptOpenForNotices } from "./notices.ts";
 
 const input = {
@@ -57,7 +58,7 @@ const send = vi.fn();
 const reveal = vi.fn();
 const mainWindow = {
   isDestroyed: () => false,
-  webContents: { send },
+  webContents: { send, isLoadingMainFrame: () => false, isCrashed: () => false },
 } as unknown as Electron.BrowserWindow;
 
 type Call = (channel: string, payload: unknown) => Promise<unknown>;
@@ -78,7 +79,13 @@ function withNotices(platform: NodeJS.Platform, body: (call: Call) => Effect.Eff
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real service drives native windows; only which window is sent to and revealed matters here.
         Layer.mock(ElectronWindow.ElectronWindow)({
           main: Effect.succeedSome(mainWindow),
-          reveal: (window) => Effect.sync(() => reveal(window)),
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Reopening needs a native window; DesktopWindow.test.ts covers its lifecycle.
+        Layer.mock(DesktopWindow)({
+          revealOrCreateMain: Effect.sync(() => {
+            reveal(mainWindow);
+            return mainWindow;
+          }),
         }),
         DesktopIpc.layerTest({
           handle: (channel, handler) => {

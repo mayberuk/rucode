@@ -127,7 +127,8 @@ function accountWindows(
   );
   return (rolling.length > 0 ? rolling : blocking).map((window) => {
     const shaped = providerWindow(window);
-    const resetsAt = window.resetsAt === null ? null : millis(window.resetsAt);
+    const reset = window.resetsAt === null ? null : millis(window.resetsAt);
+    const resetsAt = reset !== null && reset > now ? reset : null;
     const runsOutAt = window.runsOutAt === null ? null : millis(window.runsOutAt);
     return {
       id: window.windowId,
@@ -237,18 +238,20 @@ export function usagePlans(input: {
 
   return groups.flatMap(({ accounts, key, name, provider }): UsagePlan[] => {
     if (accounts.length === 0) return [];
-    const members = accounts.flatMap((account) => {
-      const reading = readingOf.get(account.key);
-      return reading ? [{ account, reading }] : [];
-    });
-    const window = combined(provider, members, now, accounts.length);
-    const resetsAt = window
-      ? ((nextPoolReset(window, now) ?? window.resets.find(({ at }) => at > now))?.at ?? null)
-      : null;
     const enabled = accounts.flatMap((account) => {
       const signIns = account.signIns.filter(signInEnabled);
       return signIns.length === 0 ? [] : [{ ...account, signIns }];
     });
+    // A switched-off account reports no limits, so requiring it would leave the plan without a number.
+    const enabledKeys = new Set(enabled.map((account) => account.key));
+    const members = enabled.flatMap((account) => {
+      const reading = readingOf.get(account.key);
+      return reading ? [{ account, reading }] : [];
+    });
+    const window = combined(provider, members, now, enabled.length);
+    const resetsAt = window
+      ? ((nextPoolReset(window, now) ?? window.resets.find(({ at }) => at > now))?.at ?? null)
+      : null;
     // Workspace totals can span pools, but switching still follows each pool's login boundaries.
     const pools = [...groupBy(enabled, effectivePoolKey)].map(([poolKey, members]) => {
       const known = fleet.pools.find(({ key }) => key === poolKey);
@@ -311,9 +314,11 @@ export function usagePlans(input: {
       account,
       windows: accountWindows(readingOf.get(account.key), now, readingFailed(account)),
     }));
-    const staleTimes = windowsByAccount.flatMap(({ windows }) =>
+    const staleTimes = windowsByAccount.flatMap(({ account, windows }) =>
       windows.flatMap((line) =>
-        line.kind === window?.kind && line.staleAt !== null ? [line.staleAt] : [],
+        enabledKeys.has(account.key) && line.kind === window?.kind && line.staleAt !== null
+          ? [line.staleAt]
+          : [],
       ),
     );
     return [

@@ -9,12 +9,23 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
+const noticeListeners = vi.hoisted(() => new Map<string, (details?: unknown) => void>());
+
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
+  Notification: class {
+    static isSupported = () => true;
+    on(event: string, listener: (details?: unknown) => void) {
+      noticeListeners.set(event, listener);
+    }
+    show() {}
+    close() {}
+  },
   session: {
     fromPartition: vi.fn(() => ({
       getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),
@@ -46,9 +57,15 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import {
+  NOTICE_EVENT_CHANNEL,
+  QUIT_SHORTCUT_CHANNEL,
+  SHOW_NOTICE_CHANNEL,
+  SNAP_SHOT_EVENT_CHANNEL,
+} from "../ipc/channels.ts";
+import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
-import { keepOpenForNotices } from "../ipc/methods/notices.ts";
+import { installNotices, keepOpenForNotices } from "../ipc/methods/notices.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
 import {
@@ -88,6 +105,7 @@ function makeFakeBrowserWindow() {
     copyImageAt: vi.fn(),
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
+    isCrashed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
     getZoomLevel: vi.fn(() => zoomLevel),
     getZoomFactor: vi.fn(() => 1.2 ** zoomLevel),
@@ -158,6 +176,7 @@ function makeFakeBrowserWindow() {
     window: window as unknown as Electron.BrowserWindow,
     getBounds: window.getBounds,
     getNormalBounds: window.getNormalBounds,
+    isLoadingMainFrame: webContents.isLoadingMainFrame,
     hide: window.hide,
     isDestroyed: window.isDestroyed,
     isFullScreen: window.isFullScreen,
@@ -343,6 +362,7 @@ function layerTest(input: {
   } satisfies ElectronWindow.ElectronWindow["Service"]);
 
   return DesktopWindow.layer.pipe(
+    Layer.provideMerge(layerElectronWindow),
     Layer.provide(
       Layer.mergeAll(
         layerDesktopAssets,
@@ -378,7 +398,6 @@ function layerTest(input: {
           showItemInFolder: () => Effect.void,
         } satisfies ElectronShell.ElectronShell["Service"]),
         layerElectronTheme,
-        layerElectronWindow,
         Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, {
           enabled: input.primaryPasteEnabled ?? true,
         }),
@@ -1071,6 +1090,89 @@ describe("DesktopWindow", () => {
         assert.deepEqual(answers, [false, true]);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect.each(["closed", "reloading"] as const)(
+    "delivers notice interactions when the main window is %s",
+    (state) =>
+      Effect.gen(function* () {
+        noticeListeners.clear();
+        const fake = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make(Option.none<Electron.BrowserWindow>());
+        const onReveal = vi.fn();
+        const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+        const layer = layerTest({ window: fake.window, createCount, mainWindow, onReveal });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          yield* installNotices();
+          const showNotice = handlers.get(SHOW_NOTICE_CHANNEL)!;
+          const shown = yield* Effect.promise(async () =>
+            showNotice(
+              { sender: { id: 1 } },
+              {
+                id: "card-1",
+                title: "Shop",
+                body: "Bill monthly?",
+                actions: [{ key: "monthly", label: "Monthly" }],
+                replyPlaceholder: "Reply",
+              },
+            ),
+          );
+          assert.isTrue(shown);
+          fake.windowListeners.get("ready-to-show")!();
+          onReveal.mockClear();
+          fake.send.mockClear();
+          fake.isLoadingMainFrame.mockReturnValue(true);
+
+          if (state === "closed") {
+            fake.windowListeners.get("closed")!();
+            noticeListeners.get("click")!();
+          } else {
+            noticeListeners.get("action")!({ actionIndex: 0 });
+            noticeListeners.get("reply")!({ reply: "quarterly" });
+          }
+          assert.equal(yield* Ref.get(createCount), state === "closed" ? 2 : 1);
+          assert.deepEqual(fake.send.mock.calls, []);
+
+          fake.isLoadingMainFrame.mockReturnValue(false);
+          for (const [event, listener] of fake.webContentsOnce.mock.calls) {
+            if (event === "did-finish-load") listener();
+          }
+          if (state === "closed") {
+            fake.windowListeners.get("ready-to-show")!();
+            assert.deepEqual(fake.send.mock.calls, [
+              [NOTICE_EVENT_CHANNEL, { id: "card-1", kind: "open" }],
+            ]);
+            assert.deepEqual(onReveal.mock.calls, [[fake.window]]);
+          } else {
+            assert.deepEqual(fake.send.mock.calls, [
+              [NOTICE_EVENT_CHANNEL, { id: "card-1", kind: "action", key: "monthly" }],
+              [NOTICE_EVENT_CHANNEL, { id: "card-1", kind: "reply", text: "quarterly" }],
+            ]);
+            assert.deepEqual(onReveal.mock.calls, []);
+          }
+        }).pipe(
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provide(
+            Layer.merge(
+              layer,
+              DesktopIpc.layerTest({
+                handle: (channel, handler) => {
+                  handlers.set(channel, handler);
+                },
+                removeHandler: (channel) => {
+                  handlers.delete(channel);
+                },
+                on: vi.fn(),
+                removeAllListeners: vi.fn(),
+              }),
+            ),
+          ),
+        );
+      }),
   );
 
   it.effect("delivers capture completion and late errors without taking focus back", () =>

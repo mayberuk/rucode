@@ -20,6 +20,7 @@ import "~/index.css";
 import {
   answerRpc,
   CLAUDE_PROVIDER,
+  dropConnection,
   ENVIRONMENT_ID as devbox,
   installFakeDriver,
   installFakeEnvironment,
@@ -165,8 +166,10 @@ async function setup(
     ),
   );
   let read = options.read ?? Promise.resolve([reading(first, 59, {}, 1), reading(second, 1)]);
+  let reads = 0;
   stack.use(
     answerRpc(WS_METHODS.usageRead, (input: { request: UsageReadRequest; reach: string }) => {
+      reads += 1;
       expect([input.request._tag, input.reach]).toEqual(["accounts", "fleet"]);
       return Effect.promise(() => read).pipe(
         Effect.flatMap((value) => {
@@ -206,6 +209,11 @@ async function setup(
   const owned = stack.move();
   return {
     screen,
+    reads: () => reads,
+    holdRefresh() {
+      read = new Promise(() => {});
+      refreshUsageRead([devbox], { _tag: "accounts" });
+    },
     failRefresh() {
       read = Promise.resolve("failed");
       refreshUsageRead([devbox], { _tag: "accounts" });
@@ -317,6 +325,34 @@ describe("UsageLimits", () => {
       expect(state._tag).toBe("Success");
     });
     expect(app.screen.container.querySelector("section")).toBeNull();
+  });
+});
+
+describe("usage limits gone out of date", () => {
+  it("keeps the last values with their time when the machine disconnects", async () => {
+    await using _app = await setup();
+    await expect.element(planButton()).toHaveAccessibleName("Personal 70% left resets Tue");
+
+    using _dropped = await dropConnection();
+    await expect.element(planButton()).toHaveAccessibleName("Personal 70% left at 12:00 PM");
+    await userEvent.click(planButton());
+    await expect.element(page.getByText("Home account")).toBeVisible();
+    await expect.element(page.getByText("41% left")).toBeVisible();
+  });
+
+  it("stays Unknown and open while a failed first reading is retried", async () => {
+    await using app = await setup({ read: Promise.resolve("failed") });
+    await expect.element(planButton()).toHaveAccessibleName("Personal Unknown");
+    await userEvent.click(planButton());
+    await expect.element(page.getByText("Home account")).toBeVisible();
+
+    const before = app.reads();
+    app.holdRefresh();
+    await vi.waitFor(() => expect(app.reads()).toBeGreaterThan(before));
+
+    expect(planButton().query()?.getAttribute("aria-expanded")).toBe("true");
+    expect(page.getByText("Home account").query()).not.toBeNull();
+    expect(app.screen.container.textContent).toContain("Unknown");
   });
 });
 

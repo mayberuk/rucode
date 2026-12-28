@@ -43,7 +43,7 @@ const make = Effect.gen(function* () {
         store.listRecords({
           kind,
           limit,
-          ...(kind === "chief-coming-up" ? { remindersDueBy: at } : {}),
+          ...(kind === "chief-coming-up" ? { oldestFirst: true, remindersDueBy: at } : {}),
         }),
       ),
       Effect.map((rows) => rows.map((row) => row.body)),

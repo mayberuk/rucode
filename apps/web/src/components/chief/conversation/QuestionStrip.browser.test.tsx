@@ -225,7 +225,9 @@ describe("QuestionStrip", () => {
     await using screen = await render(<Strip card={irreversibleCard} onAnswer={onAnswer} />);
     settle();
 
-    expect(screen.getByRole("group").element().querySelectorAll("svg.lucide-clock")).toHaveLength(0);
+    expect(screen.getByRole("group").element().querySelectorAll("svg.lucide-clock")).toHaveLength(
+      0,
+    );
     await userEvent.dblClick(screen.getByRole("button", { name: "Delete them" }));
     expect(onAnswer).not.toHaveBeenCalled();
 
@@ -331,5 +333,41 @@ describe("QuestionStrip", () => {
 
     expect(onLater).toHaveBeenCalledExactlyOnceWith(new Date(2026, 0, 5, 8).toISOString());
     await expect.element(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  });
+
+  describe("right after a press", () => {
+    it("types nothing into the message box while the answering number key is held", async () => {
+      using _clock = frozenClock();
+      const onAnswer = vi.fn(async () => {});
+      await using screen = await render(<Strip onAnswer={onAnswer} />);
+      settle();
+      const messageBox = screen.getByRole("textbox", { name: "Message" });
+
+      await userEvent.keyboard("{2>4/}");
+      await expect.element(messageBox).toHaveFocus();
+      expect(onAnswer).toHaveBeenCalledOnce();
+      await expect.element(messageBox).toHaveValue("");
+
+      await userEvent.keyboard("2");
+      await expect.element(messageBox).toHaveValue("2");
+    });
+
+    it("shows the question being put off until Later is sent", async () => {
+      using _clock = frozenClock();
+      const sending = Promise.withResolvers<void>();
+      await using screen = await render(<Strip onLater={() => sending.promise} />);
+
+      await screen.getByRole("button", { name: "Later" }).click();
+      await page.getByRole("menuitem", { name: /In an hour/ }).click();
+
+      await expect.element(screen.getByRole("status")).toHaveTextContent("Later · 4:00 PM");
+      const rerun = screen.getByRole("button", { name: "Rerun them" });
+      await expect.element(rerun).not.toBeInTheDocument();
+      await expect.element(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+
+      sending.reject(new Error("offline"));
+      await expect.element(screen.getByRole("alert")).toHaveTextContent("Not sent");
+      await expect.element(rerun).toBeVisible();
+    });
   });
 });

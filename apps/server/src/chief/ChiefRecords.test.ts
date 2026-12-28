@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, type ChiefDone } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -20,6 +21,27 @@ const schema = Effect.gen(function* () {
     yield* sql`SELECT migration_id FROM effect_sql_migrations ORDER BY migration_id`;
   return { tables, migrations };
 });
+
+it.effect("lists the 100 soonest Chief reminders in due order", () =>
+  Effect.gen(function* () {
+    const { comingUp } = yield* Services.ChiefRecords;
+    const times = Array.from({ length: 101 }, (_, i) =>
+      DateTime.formatIso(DateTime.makeUnsafe((i + 1) * 1000)),
+    );
+    for (const at of times.toReversed()) {
+      yield* comingUp.remind({ at, title: "Check alerts", workspaceId: null });
+    }
+    expect((yield* comingUp.list).map((entry) => entry.at)).toEqual(times.slice(0, 100));
+  }).pipe(
+    Effect.provide(
+      ChiefRecords.layer.pipe(
+        Layer.provide(CoordinatorStore.layer),
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  ),
+);
 
 it.effect("keeps Chief's records and their reversals across restarts in the existing tables", () =>
   Effect.gen(function* () {

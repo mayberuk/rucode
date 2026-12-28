@@ -276,6 +276,7 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
   readonly remindersDueBy?: IsoDateTime;
+  readonly oldestFirst?: boolean;
   readonly limit: number;
 }
 
@@ -359,7 +360,7 @@ export class CoordinatorStore extends Context.Service<
       never,
       Scope.Scope
     >;
-    /** Newest `createdAt` first. */
+    /** Newest `createdAt` first by default. */
     readonly listRecords: <Kind extends CoordinatorRecordKind>(
       input: ListRecordsInput<Kind>,
     ) => Effect.Effect<ReadonlyArray<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
@@ -578,6 +579,7 @@ const make = Effect.gen(function* () {
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
       remindersDueBy: Schema.NullOr(IsoDateTime),
+      oldestFirst: Schema.Boolean,
       limit: Schema.Number,
     }),
     Result: RecordRow,
@@ -595,7 +597,7 @@ const make = Effect.gen(function* () {
         (julianday(created_at) <= julianday(${input.remindersDueBy})
           AND json_extract(body_json, '$.kind') = 'reminder') DESC,`
       }
-        created_at DESC, id DESC
+        ${input.oldestFirst ? sql`created_at ASC, id ASC` : sql`created_at DESC, id DESC`}
       LIMIT ${input.limit}
     `,
   });
@@ -857,6 +859,7 @@ const make = Effect.gen(function* () {
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
         remindersDueBy: input.remindersDueBy ?? null,
+        oldestFirst: input.oldestFirst ?? false,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
       return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));

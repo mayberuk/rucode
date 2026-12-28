@@ -40,6 +40,22 @@ export type WorkspaceLook = Pick<SidebarProfile, "name" | "icon" | "iconColor">;
 const answerId = (answer: Answer) =>
   answer.kind === "option" ? `option:${answer.optionKey}` : "you-decide";
 
+// Focus moves to the message box on keydown, where a held key would go on typing, even after the
+// strip has closed.
+function swallowRepeats(ownerDocument: Document, key: string) {
+  const listener = (event: KeyboardEvent) => {
+    if (event.key !== key) return;
+    if (event.type === "keydown" && event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    ownerDocument.removeEventListener("keydown", listener, true);
+    ownerDocument.removeEventListener("keyup", listener, true);
+  };
+  ownerDocument.addEventListener("keydown", listener, true);
+  ownerDocument.addEventListener("keyup", listener, true);
+}
+
 export function WorkspaceMark({
   workspace,
   showName = false,
@@ -116,9 +132,7 @@ export function QuestionStrip({
     setShownCard(card.id);
     setPicked(null);
     setArmed(null);
-    setSends((current) =>
-      new Map([...current].filter(([, send]) => send.state !== "sent")),
-    );
+    setSends((current) => new Map([...current].filter(([, send]) => send.state !== "sent")));
   } else if (picked && picked.typed !== typed) {
     setPicked(null);
     setArmed(null);
@@ -129,10 +143,7 @@ export function QuestionStrip({
   }, [card.id]);
 
   const current = sends.get(card.id);
-  const answering =
-    current && current.state !== "failed" && current.request.kind === "answer"
-      ? current.request.answer
-      : null;
+  const pending = current && current.state !== "failed" ? current.request : null;
   const asRows =
     card.options.length > 2 ||
     card.options.some((option) => option.label.length > BUTTON_LABEL_LIMIT);
@@ -143,13 +154,7 @@ export function QuestionStrip({
     ? formatUpcomingTimestamp(automatic.at, timestampFormat, undefined, undefined, m)
     : "";
   const past = card.status === "acted";
-  const askedTime = formatDayAwareTimestamp(
-    card.askedAt,
-    timestampFormat,
-    undefined,
-    undefined,
-    m,
-  );
+  const askedTime = formatDayAwareTimestamp(card.askedAt, timestampFormat, undefined, undefined, m);
   const labelOf = (answer: Answer) =>
     answer.kind === "you-decide"
       ? gt`You decide`
@@ -191,7 +196,7 @@ export function QuestionStrip({
   };
 
   const onDigit = useEffectEvent((event: KeyboardEvent) => {
-    if (answering || event.defaultPrevented || event.repeat) return;
+    if (pending || event.defaultPrevented || event.repeat) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target;
     if (isInSideChatPane(target) || isEditableFocused(target)) return;
@@ -201,6 +206,7 @@ export function QuestionStrip({
     if (!option) return;
     event.preventDefault();
     if (!asRows) {
+      swallowRepeats(ownerDocument, event.key);
       press({ kind: "option", optionKey: option.key }, 0);
       return;
     }
@@ -253,10 +259,10 @@ export function QuestionStrip({
         <span aria-hidden className="text-xs tabular-nums opacity-60">
           {position}
         </span>
-        <span className="min-w-0 wrap-anywhere">{isArmed ? confirmLabel(item.label) : item.label}</span>
-        {automatic?.optionKey === item.key ? (
-          <ByItself time={automaticTime} past={past} />
-        ) : null}
+        <span className="min-w-0 wrap-anywhere">
+          {isArmed ? confirmLabel(item.label) : item.label}
+        </span>
+        {automatic?.optionKey === item.key ? <ByItself time={automaticTime} past={past} /> : null}
       </Button>
     );
   };
@@ -274,23 +280,16 @@ export function QuestionStrip({
           tabIndex={-1}
           onKeyDown={onKeyDown}
           // Read by the composer's type-to-focus, which then leaves these digits alone.
-          data-pending-user-input-options={answering ? undefined : card.options.length}
+          data-pending-user-input-options={pending ? undefined : card.options.length}
           className="flex min-w-0 flex-col gap-1 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
             <WorkspaceMark workspace={workspace} />
             <span className="min-w-0 truncate">{card.from}</span>
             <span aria-hidden>·</span>
-            <span className="shrink-0 tabular-nums">
-              {gt`asked ${{ time: askedTime }}`}
-            </span>
+            <span className="shrink-0 tabular-nums">{gt`asked ${{ time: askedTime }}`}</span>
             {total > 1 ? (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                className="ms-auto"
-                onClick={onOpenList}
-              >
+              <Button size="xs" variant="ghost-muted" className="ms-auto" onClick={onOpenList}>
                 {gt`${{ position: index + 1 }} of ${{ total }}`}
                 <ChevronDownIcon />
               </Button>
@@ -300,10 +299,21 @@ export function QuestionStrip({
             {card.text}
           </p>
           <p className="text-muted-foreground text-sm leading-normal wrap-anywhere">{card.why}</p>
-          {answering ? (
+          {pending ? (
             <p role="status" className="flex items-center gap-1.5 pt-2 text-foreground text-sm">
-              <CheckIcon aria-hidden className="size-4 shrink-0" />
-              {labelOf(answering)}
+              {pending.kind === "answer" ? (
+                <>
+                  <CheckIcon aria-hidden className="size-4 shrink-0" />
+                  {labelOf(pending.answer)}
+                </>
+              ) : (
+                <>
+                  <ClockIcon aria-hidden className="size-4 shrink-0" />
+                  {gt({ context: "put a question off" })`Later`}
+                  {" · "}
+                  {formatUpcomingTimestamp(pending.until, timestampFormat, undefined, undefined, m)}
+                </>
+              )}
             </p>
           ) : (
             <>
@@ -383,9 +393,12 @@ export function QuestionStrip({
                     {youDecideArmed ? confirmLabel(gt`You decide`) : gt`You decide`}
                   </Button>
                   <LaterMenu
-                    onLater={(until) => send({ kind: "later", until })}
+                    onLater={(until) => {
+                      // The menu has to be gone first, or its focus trap takes focus back.
+                      flushSync(() => send({ kind: "later", until }));
+                      onFocusMessageBox?.();
+                    }}
                     timestampFormat={timestampFormat}
-                    onFocusMessageBox={onFocusMessageBox}
                   />
                 </span>
               </div>
