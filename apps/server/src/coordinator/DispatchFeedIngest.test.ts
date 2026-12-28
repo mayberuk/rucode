@@ -389,7 +389,7 @@ describe("DispatchFeedIngest stages", () => {
         let facts = yield* h.facts();
         assert.deepStrictEqual(facts.get("stage")?.value, {
           stage: "building",
-          step: "wave 1 · 0 of 2 phases",
+          step: "step 1 · 0 of 2 tasks",
           stageSource: "dispatch",
         });
         assert.strictEqual(facts.get("stage")?.source, "dispatch-feed");
@@ -403,7 +403,7 @@ describe("DispatchFeedIngest stages", () => {
         facts = yield* h.facts();
         assert.deepStrictEqual(facts.get("stage")?.value, {
           stage: "building",
-          step: "wave 1 · 1 of 2 phases",
+          step: "step 1 · 1 of 2 tasks",
           stageSource: "dispatch",
         });
         assert.deepStrictEqual(facts.get("progress")?.value, [
@@ -520,7 +520,7 @@ describe("DispatchFeedIngest stages", () => {
         assert.deepStrictEqual((yield* h.current).phases, { total: 2, passed: 1, failed: 0 });
         assert.deepStrictEqual((yield* h.facts()).get("stage")?.value, {
           stage: "building",
-          step: "wave 1 · 1 of 2 phases",
+          step: "step 1 · 1 of 2 tasks",
           stageSource: "dispatch",
         });
       }),

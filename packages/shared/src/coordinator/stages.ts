@@ -80,7 +80,7 @@ export function stageFromDispatch(run: DispatchRunView): StageValue | null {
       ? dispatchStage("fixing")
       : dispatchStage(
           "building",
-          `wave ${run.wave} · ${run.phases.passed} of ${run.phases.total} phases`,
+          `step ${run.wave} · ${run.phases.passed} of ${run.phases.total} ${run.phases.total === 1 ? "task" : "tasks"}`,
         );
   }
   switch (run.outcome) {

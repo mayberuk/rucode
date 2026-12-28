@@ -306,7 +306,7 @@ export function FiveAtATime(props: {
 
   return (
     <section
-      aria-label={gt`Five at a time`}
+      aria-label={gt`Review five at a time`}
       className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background text-foreground"
     >
       <WorkspacePageHeader electron={isElectron}>
@@ -319,7 +319,7 @@ export function FiveAtATime(props: {
         >
           <ArrowLeftIcon />
         </Button>
-        <h1 className="truncate font-medium text-sm">{gt`Five at a time`}</h1>
+        <h1 className="truncate font-medium text-sm">{gt`Review five at a time`}</h1>
       </WorkspacePageHeader>
       <div className="mx-auto flex min-h-0 w-full max-w-160 flex-1 flex-col px-4 pb-4">
         {content}

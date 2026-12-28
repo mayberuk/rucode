@@ -51,7 +51,7 @@ it.effect("a wave run whose process is alive holds the checkout", () =>
       const f = yield* fixture;
       yield* f.wave("wave-run-1.json.alive", { pid: process.pid });
       const found = yield* f.check();
-      expect(found?.reason).toContain("A dispatch wave is running in this checkout");
+      expect(found?.reason).toContain("A dispatch step is running in this checkout");
       expect(found?.reason).toContain(`pid ${process.pid}`);
     }),
   ).pipe(provide),

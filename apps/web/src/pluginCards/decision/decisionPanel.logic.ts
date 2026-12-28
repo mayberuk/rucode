@@ -104,8 +104,8 @@ export function decisionContextLabel(
   resolve: MessageResolver = mSource,
 ): string {
   return data.initiative === null
-    ? resolve(msg`wave ${{ wave: data.wave }}`)
-    : resolve(msg`${{ initiative: data.initiative }} · wave ${{ wave: data.wave }}`);
+    ? resolve(msg`step ${{ step: data.wave }}`)
+    : resolve(msg`${{ initiative: data.initiative }} · step ${{ step: data.wave }}`);
 }
 
 function optionLabel(data: DispatchDecisionCardData, key: string): string {

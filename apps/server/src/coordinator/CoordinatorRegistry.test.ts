@@ -366,7 +366,7 @@ describe("CoordinatorRegistry stage precedence", () => {
 
       assert.deepStrictEqual(yield* stageOf(registry), {
         stage: "building",
-        step: "wave 2 · 1 of 3 phases",
+        step: "step 2 · 1 of 3 tasks",
         stageSource: "dispatch",
       });
       const refused = yield* registry.setStage(worker, { stage: "testing" }).pipe(Effect.result);

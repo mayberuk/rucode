@@ -14,7 +14,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages, part, plural } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -93,7 +93,7 @@ function DriverRow({
       words = gt`Draft · idle ${{ duration: formatDuration(nowMs - fact.sinceMs, m) }}`;
       break;
     case "parts":
-      words = gt`${{ merged: fact.merged }} of ${{ total: fact.total }} parts merged`;
+      words = gt`${{ merged: fact.merged }} of ${plural({ total: fact.total }, { one: part`${{ total: fact.total }} branch`, other: part`${{ total: fact.total }} branches` })} merged`;
       break;
     case "blocker":
       words = fact.waitingOn.label;

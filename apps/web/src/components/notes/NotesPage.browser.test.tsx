@@ -578,7 +578,9 @@ describe("the list", () => {
     expect(page.getByText("Open Environments").element().closest("a")?.pathname).toBe(
       "/settings/connections",
     );
-    await expect.element(page.getByRole("button", { name: "Five at a time" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Review five at a time" }))
+      .toBeDisabled();
   });
 
   it("keeps its rows and a line being written when the connection is lost", async () => {
@@ -1129,13 +1131,13 @@ describe("Five at a time", () => {
     using _five = answerRpc(WS_METHODS.notesFive, () => Effect.succeed([makeNote("waiting")]));
     await expect.element(title("waiting")).toBeVisible();
 
-    await page.getByRole("button", { name: "Five at a time" }).click();
+    await page.getByRole("button", { name: "Review five at a time" }).click();
     await expect.element(page.getByText("1 of 1", { exact: true })).toBeVisible();
     expect(notes.router.state.location.search).toMatchObject({ five: true });
 
     await userEvent.keyboard("{Escape}");
     await expect.element(title("waiting")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Five at a time" })).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Review five at a time" })).toHaveFocus();
     expect(notes.router.state.location.pathname).toBe("/notes");
   });
 
@@ -1144,7 +1146,7 @@ describe("Five at a time", () => {
       beforeOpen: dropConnection,
     });
 
-    const five = page.getByRole("region", { name: "Five at a time" });
+    const five = page.getByRole("region", { name: "Review five at a time" });
     await expect.element(five.getByText("Notes unavailable", { exact: true })).toBeVisible();
     expect(five.getByText("Open Environments").element().closest("a")?.pathname).toBe(
       "/settings/connections",
@@ -1158,7 +1160,7 @@ describe("Five at a time", () => {
       exit: "its Back button",
       leave: () =>
         page
-          .getByRole("region", { name: "Five at a time" })
+          .getByRole("region", { name: "Review five at a time" })
           .getByRole("button", { name: "Back" })
           .click(),
     },
@@ -1170,7 +1172,7 @@ describe("Five at a time", () => {
         beforeOpen: dropConnection,
         open: openInBrowserHistory,
       });
-      const five = page.getByRole("region", { name: "Five at a time" });
+      const five = page.getByRole("region", { name: "Review five at a time" });
       await expect.element(five.getByText("Notes unavailable", { exact: true })).toBeVisible();
 
       await leave();
@@ -1189,7 +1191,7 @@ describe("Five at a time", () => {
       Effect.succeed([makeNote("first"), makeNote("second")]),
     );
     await expect.element(title("waiting")).toBeVisible();
-    await page.getByRole("button", { name: "Five at a time" }).click();
+    await page.getByRole("button", { name: "Review five at a time" }).click();
     await expect.element(page.getByText("1 of 2", { exact: true })).toBeVisible();
     const heading = () => ticket().getByRole("heading", { level: 2 }).element().textContent;
     const before = heading();

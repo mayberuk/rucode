@@ -63,22 +63,22 @@ If RuCode can't confirm whether dispatch closed it, the card moves only when dis
 close, so check the Board before trying again. If the initiative's checkout changed while the
 dialog was open, close the dialog and review the refreshed card.
 
-## Follow a wave in the chat
+## Follow a run in the chat
 
-When a chat launches a wave of an initiative's part, a **Run** card appears in its timeline and
-updates while dp works.
+A branch's plan is split into steps, and each step holds one or more tasks. When a chat starts a
+step, a **Run** card appears in its timeline and updates while dispatch works.
 
 | Element                                                                     | What it encodes                                                                                                                  |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Title: part, wave, "2 of 5 phases", cost                                    | Which wave this is, how many of its phases are done, and what the run has spent                                                  |
+| Title: branch, step, "2 of 5 tasks"                                         | Which step this is and how many of its tasks are done                                                                            |
 | Outcome at the top right                                                    | **Running**, **Passed**, **Failed** or **Aborted**, with the reason underneath once it has ended                                 |
-| One row per phase                                                           | A check for done, a dashed circle for running, an empty circle for waiting, a cross for failed, an alert sign for not responding |
-| "no heartbeat" or "attempt 2" beside a phase                                | The agent has stopped reporting, or the phase is on its second or later try                                                      |
-| Indented rows under a phase                                                 | The agents that worked on it: executor, reviewer, fixer or judge, with engine and model                                          |
+| One row per task                                                            | A check for done, a dashed circle for running, an empty circle for waiting, a cross for failed, an alert sign for not responding |
+| "no heartbeat" or "attempt 2" beside a task                                 | The agent has stopped reporting, or the task is on its second or later try                                                       |
+| Indented rows under a task                                                  | The agents that worked on it: executor, reviewer, fixer or judge                                                                 |
 | Dot before an agent: blue, grey, red with a cross, amber with an alert sign | Running, done or waiting, failed, not responding                                                                                 |
-| Time and cost at the end of an agent row                                    | How long it has run, or ran, and what it cost                                                                                    |
+| Time at the end of an agent row                                             | How long it has run, or ran                                                                                                      |
 | Copy button on an agent row                                                 | Copies the path of its transcript                                                                                                |
-| "3 earlier agents" above a phase's rows                                     | A phase keeps its six newest agents; retries and reviewers beyond that are counted, not listed                                   |
+| "3 earlier agents" above a task's rows                                      | A task keeps its six newest agents; retries and reviewers beyond that are counted, not listed                                    |
 
 Hover an agent row, or move to it with the keyboard, to see what it is doing now and how many turns
 it has taken. A row with neither shows nothing extra.
@@ -100,7 +100,7 @@ When the tries end without a fix, the last line says who acts next:
 
 If a run's record is damaged, one line says **This run's progress can't be read**. RuCode then can't tell whether the work goes on, so ask the main agent to check.
 
-Once a step is fixed and its checks have not failed, the card folds into one line, such as **Ticket page · Step 3 of 7 · Fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same part passes that step or a later one. Open the line to see the tries and any earlier check failure.
+Once a step is fixed and its checks have not failed, the card folds into one line, such as **Ticket page · Step 3 of 7 · Fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same branch passes that step or a later one. Open the line to see the tries and any earlier check failure.
 
 This needs a dispatch version with the fix loop switched on. Without it, the ordinary run card stays.
 

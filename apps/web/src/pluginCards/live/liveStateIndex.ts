@@ -113,7 +113,7 @@ function spendMetric(
 }
 
 const waveLabel = (wave: PluginLiveInitiative["wave"], resolve: MessageResolver) =>
-  resolve(msg`Wave ${{ current: wave.current }} of ${{ total: wave.total }}`);
+  resolve(msg`Stage ${{ current: wave.current }} of ${{ total: wave.total }}`);
 
 const noneValue = (resolve: MessageResolver) =>
   resolve(msg({ context: "a metric with nothing to count" })`None`);

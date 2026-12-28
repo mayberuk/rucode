@@ -95,9 +95,7 @@ const fromDispatch = (stage: CoordinatorStage, step: string | null = null): Stag
 
 describe("stageFromDispatch", () => {
   it("maps an open wave run with no failed phase to building with the wave and phase progress", () => {
-    expect(stageFromDispatch(runView())).toEqual(
-      fromDispatch("building", "wave 3 · 2 of 5 phases"),
-    );
+    expect(stageFromDispatch(runView())).toEqual(fromDispatch("building", "step 3 · 2 of 5 tasks"));
   });
 
   it("treats a silent wave run like an open one, since silence is shown by freshness", () => {
