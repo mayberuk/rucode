@@ -831,7 +831,7 @@ function RefusedKeyMessage({ label }: { label: string }) {
   return (
     <p
       role="alert"
-      className="-mt-1 pb-3 text-xs text-warning-foreground @min-[32rem]/settings-row:text-end"
+      className="pt-1 pb-3 text-xs text-balance text-warning-foreground @min-[32rem]/settings-row:-mt-1 @min-[32rem]/settings-row:pt-0 @min-[32rem]/settings-row:text-end"
     >
       {label
         ? gt`${{ key: label }} can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ${{ example }}.`
