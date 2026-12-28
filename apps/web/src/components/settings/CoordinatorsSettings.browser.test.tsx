@@ -958,13 +958,20 @@ describe("CoordinatorsSettings", () => {
       return arranged;
     };
 
-    it("turns merging on without granting a release the person didn't press", async () => {
-      using arranged = arrangeGrant([entry("merge", false), entry("publish", false)]);
+    it("names the release while merging is off, and turns both back on", async () => {
+      using arranged = arrangeGrant([
+        entry("merge", false, { repositories: ["github.com/mayberuk/cc-plugins"] }),
+        entry("publish", false, { repositories: ["github.com/mayberuk/rucode"] }),
+      ]);
       await using _screen = await render(arranged.ui);
 
+      await expect.element(page.getByText("cc-plugins · also releases rucode")).toBeVisible();
       await press("Merge when checks pass");
 
-      expect(sent()).toEqual([["merge", true]]);
+      expect(sent()).toEqual([
+        ["merge", true],
+        ["publish", true],
+      ]);
     });
 
     it("turns releasing off together with merging", async () => {

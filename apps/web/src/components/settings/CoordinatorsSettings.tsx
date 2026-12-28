@@ -396,6 +396,7 @@ function GrantSwitch({
   title,
   value,
   raises,
+  alsoRaises,
   alsoLowers,
   disabled,
 }: {
@@ -405,7 +406,9 @@ function GrantSwitch({
   readonly value: string;
   /** The entries this switch's words name: it turns these on and off. */
   readonly raises: ReadonlyArray<GrantEntry>;
-  /** Entries it only ever turns off, because its words don't name them. */
+  /** Entries its line names only while it is off: it turns these back on. */
+  readonly alsoRaises: ReadonlyArray<GrantEntry>;
+  /** Entries it turns off with its own. */
   readonly alsoLowers: ReadonlyArray<GrantEntry>;
   readonly disabled: boolean;
 }) {
@@ -415,7 +418,7 @@ function GrantSwitch({
     snapshot,
   );
   const press = (enabled: boolean) => {
-    const targets = (enabled ? raises : [...raises, ...alsoLowers]).filter(
+    const targets = [...raises, ...(enabled ? alsoRaises : alsoLowers)].filter(
       (entry) => entry.enabled !== enabled,
     );
     void saved.save(
@@ -469,7 +472,9 @@ function GrantSwitches({
     allowed.filter((entry) => actions.includes(entry.action));
   const merges = of("merge");
   const releases = of("publish");
-  const released = repositoryNames(releases.filter((entry) => entry.enabled));
+  // While merging is off its line names every release, so switching it on may restore them.
+  const merging = merges.some((entry) => entry.enabled);
+  const released = repositoryNames(merging ? releases.filter((entry) => entry.enabled) : releases);
   const raise = of("raise-spend-ceiling");
   const percent = Math.round((raise[0]?.limits.maxRaiseFraction ?? 0.25) * 100);
   const restarts = of("restart-rucode", "stop-process");
@@ -502,6 +507,7 @@ function GrantSwitches({
         .filter((part) => part !== "")
         .join(" · "),
       raises: merges,
+      alsoRaises: merging ? [] : releases,
       alsoLowers: releases,
     },
     {
@@ -525,6 +531,7 @@ function GrantSwitches({
         {switches.map(({ key, ...entry }) => (
           <GrantSwitch
             key={key}
+            alsoRaises={[]}
             alsoLowers={[]}
             {...entry}
             environmentId={environmentId}
