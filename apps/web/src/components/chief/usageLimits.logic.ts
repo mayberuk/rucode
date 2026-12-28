@@ -154,7 +154,6 @@ function combined(
     readonly reading: UsageAccountReading;
   }>,
   now: number,
-  count: number,
 ) {
   const accounts: ReadonlyArray<LimitAccount> = members.map(({ account, reading }) => ({
     key: account.key,
@@ -172,7 +171,7 @@ function combined(
     },
   }));
   const windows = (collectLimitPools(accounts, now)[0]?.windows ?? []).filter(
-    (window) => window.members.length === count,
+    (window) => window.members.length === members.length,
   );
   const rolling = windows.filter(({ kind }) => kind === "session" || kind === "weekly");
   const [first, ...rest] = rolling.length > 0 ? rolling : windows;
@@ -242,13 +241,12 @@ export function usagePlans(input: {
       const signIns = account.signIns.filter(signInEnabled);
       return signIns.length === 0 ? [] : [{ ...account, signIns }];
     });
-    // A switched-off account reports no limits, so requiring it would leave the plan without a number.
     const enabledKeys = new Set(enabled.map((account) => account.key));
     const members = enabled.flatMap((account) => {
       const reading = readingOf.get(account.key);
       return reading ? [{ account, reading }] : [];
     });
-    const window = combined(provider, members, now, enabled.length);
+    const window = combined(provider, members, now);
     const resetsAt = window
       ? ((nextPoolReset(window, now) ?? window.resets.find(({ at }) => at > now))?.at ?? null)
       : null;
@@ -271,10 +269,19 @@ export function usagePlans(input: {
         known && !serverManaged && poolSwitchingState(pool, scopedFleet, settings) === "automatic";
       const gaps = automatic
         ? [forecastSwitchingCoverage(pool, scopedFleet, readings, settings, at).gap]
-        : members.map(
-            (account) =>
-              forecastPoolCoverage(pool, { ...scopedFleet, accounts: [account] }, readings, at).gap,
-          );
+        : members.map((account) => {
+            const reading = readingOf.get(account.key);
+            const usedUp =
+              reading &&
+              blockingWindows(reading.windows).some(({ usedPercent }) => usedPercent >= 100);
+            return forecastPoolCoverage(
+              pool,
+              { ...scopedFleet, accounts: [account] },
+              // The forecast skips idle accounts, which would read a used-up one as having room.
+              usedUp ? [{ ...reading, activeSessions: 1 }] : readings,
+              at,
+            ).gap;
+          });
       const routes =
         input.book && serverManaged
           ? forecastPoolRuns({

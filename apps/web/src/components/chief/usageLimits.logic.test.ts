@@ -223,6 +223,28 @@ describe("usagePlans", () => {
     expect(atReset!.accounts[0]!.windows[0]!.runsOutAt).toBeNull();
   });
 
+  it("counts an idle account that is already used up as unavailable until its reset", () => {
+    const fleet = fleetOf(
+      account(workA, "Org five", workBox),
+      account(workB, "Enterprise", workBox),
+    );
+    const active = reading(workB, [week(59, 144, { runsOutAt: utc(now + 48 * HOUR) })], 1);
+    const [usedUp] = plans(fleet, [reading(workA, [week(100, 120)]), active]);
+    const [withRoom] = plans(fleet, [reading(workA, [week(99, 120)]), active]);
+
+    expect(usedUp!.runsOutAt).toBe(now + 48 * HOUR);
+    expect(withRoom!.runsOutAt).toBeNull();
+  });
+
+  it("gives a number from the accounts that have a reading", () => {
+    const [plan] = plans(
+      fleetOf(account(workA, "Org five", workBox), account(workB, "Enterprise", workBox)),
+      [reading(workA, [week(40, 24)])],
+    );
+
+    expect(plan).toMatchObject({ left: 60, resetsAt: now + 24 * HOUR });
+  });
+
   it("leaves out a plan with no account signed in, and everything without accounts", () => {
     expect(plans(fleetOf(account(home, "Home", homeBox, "expired")), [])).toEqual([]);
     expect(plans(fleetOf(account(home, "Home", homeBox, "mismatch")), [])).toEqual([]);

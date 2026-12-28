@@ -358,7 +358,6 @@ describe("usage limits gone out of date", () => {
 
 const emptyPanel: ComponentProps<typeof ChiefPanel> = {
   ready: [],
-  notMoving: [],
   underWay: [],
   comingUp: [],
   done: [],
@@ -403,7 +402,6 @@ describe("ChiefPanel usage placement", () => {
           },
         ],
         underWay: [{ key: "fix", title: "Fix idle builds", now: "Finding the cause" }],
-        notMoving: [{ key: "work", title: "5 jobs in Work", why: "Stopped at the daily limit" }],
         ready: [{ key: "notes", title: "Notes can be edited" }],
       },
     });
@@ -411,7 +409,6 @@ describe("ChiefPanel usage placement", () => {
 
     expect(headings(app.screen.container)).toEqual([
       "Ready to try",
-      "Not moving",
       "Under way",
       "Usage limits",
       "Coming up",

@@ -81,8 +81,19 @@ describe("newestEstimate", () => {
     ["a warning with an open brace and quote", 'warning: skipped "{" in spec.md, "\n'],
     ["a warning with an open bracket and quote", 'warning: skipped "[" in spec.md, "\n'],
     ["a warning with a whole object", 'warning: ignored {"tier":"huge"}\n'],
+    ["a coloured warning", "\u001b[33mwarning\u001b[0m: no history\n"],
+    ["a colour reset on the estimate's first line", "\u001b[0m"],
+    ["a warning with a half-open range", "warning: range [0, 5) used\n"],
+    ["a warning with an unclosed bracket and quote", 'warning: [3" pipe] x\n'],
+    ["a warning quoting cut-off JSON", 'warning: ignored {"tier":"hu...\n'],
   ])("reads the estimate after %s", (_name, warnings) => {
     expect(newestEstimate([ran(`${warnings}${printed}`)])).toEqual({ estimate, at });
+  });
+
+  it("reads the estimate between an unclosed bracket and a stray closing brace", () => {
+    const output = `warning: range [0, 5) used\n${printed}\nDone in 2s }\n`;
+
+    expect(newestEstimate([ran(output)])).toEqual({ estimate, at });
   });
 
   it("reads the estimate after unmatched punctuation with a linear scan", () => {

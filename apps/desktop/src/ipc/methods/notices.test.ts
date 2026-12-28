@@ -2,6 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { beforeEach, describe, expect, vi } from "vite-plus/test";
 import { it } from "@effect/vitest";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const native = vi.hoisted(() => {
@@ -63,7 +65,14 @@ const mainWindow = {
 
 type Call = (channel: string, payload: unknown) => Promise<unknown>;
 
-function withNotices(platform: NodeJS.Platform, body: (call: Call) => Effect.Effect<void>) {
+function withNotices(
+  platform: NodeJS.Platform,
+  body: (call: Call) => Effect.Effect<void>,
+  windows: {
+    readonly main: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    readonly createMainIfBackendReady: Effect.Effect<void>;
+  } = { main: Effect.succeedSome(mainWindow), createMainIfBackendReady: Effect.void },
+) {
   const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
   const call: Call = async (channel, payload) =>
     handlers.get(channel)!({ sender: { id: 1 } }, payload);
@@ -78,10 +87,11 @@ function withNotices(platform: NodeJS.Platform, body: (call: Call) => Effect.Eff
       Layer.mergeAll(
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real service drives native windows; only which window is sent to and revealed matters here.
         Layer.mock(ElectronWindow.ElectronWindow)({
-          main: Effect.succeedSome(mainWindow),
+          main: windows.main,
         }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Reopening needs a native window; DesktopWindow.test.ts covers its lifecycle.
         Layer.mock(DesktopWindow)({
+          createMainIfBackendReady: windows.createMainIfBackendReady,
           revealOrCreateMain: Effect.sync(() => {
             reveal(mainWindow);
             return mainWindow;
@@ -159,6 +169,32 @@ describe("desktop notices", () => {
       }),
     ),
   );
+
+  it.effect("holds a reply until the backend is ready to open a window", () => {
+    let backendReady = false;
+    let window = Option.none<Electron.BrowserWindow>();
+    return withNotices(
+      "darwin",
+      (call) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() => call("desktop:show-notice", input));
+          native.created[0]!.listeners.get("reply")!({ reply: "quarterly" });
+          yield* TestClock.adjust("1 minute");
+          expect(send).not.toHaveBeenCalled();
+          backendReady = true;
+          yield* TestClock.adjust("1 second");
+          expect(send.mock.calls).toEqual([
+            ["desktop:notice-event", { id: "card-1", kind: "reply", text: "quarterly" }],
+          ]);
+        }),
+      {
+        main: Effect.sync(() => window),
+        createMainIfBackendReady: Effect.sync(() => {
+          if (backendReady) window = Option.some(mainWindow);
+        }),
+      },
+    );
+  });
 
   it.effect.each(["win32", "linux"] as const)("shows only the title and body on %s", (platform) =>
     withNotices(platform, (call) =>
