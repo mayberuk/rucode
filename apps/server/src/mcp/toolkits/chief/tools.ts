@@ -1,4 +1,6 @@
 import {
+  ChiefCoordinatorSummary,
+  ChiefHistoryLeftOut,
   ChiefOverviewResult,
   ChiefAskParameters,
   ChiefAskResult,
@@ -27,7 +29,6 @@ import {
   ChiefApplySettingParameters,
   ChiefApplySettingResult,
   ChiefError,
-  CoordinatorSnapshot,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -56,10 +57,12 @@ const chiefTools = [
   named(
     Tool.make("chief_overview", {
       ...shared,
-      description: "Read questions, reminders, recent actions and coordinator status together.",
+      description:
+        "Read questions, reminders, recent actions and coordinator status together. Coordinators are summarized: unfinished or failed work and questions waiting for the person. `leftOut` counts what did not fit.",
       success: ChiefOverviewResult.mapFields((fields) => ({
         ...fields,
-        coordinators: Schema.Array(CoordinatorSnapshot),
+        coordinators: Schema.Array(ChiefCoordinatorSummary),
+        leftOut: Schema.optionalKey(ChiefHistoryLeftOut),
       })),
     }),
     "Read Chief’s overview",

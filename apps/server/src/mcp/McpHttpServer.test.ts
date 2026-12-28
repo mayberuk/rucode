@@ -2363,10 +2363,17 @@ it.effect(
             handedOn: [],
             memories: [],
           },
-          coordinators: [
-            coordinatorSnapshot("thread-coordinator"),
-            coordinatorSnapshot("remote-coordinator"),
-          ],
+          coordinators: ["Here", "Remote"].map((machine) => ({
+            environmentId: machine === "Here" ? environmentId : "remote",
+            machine,
+            coordinator: null,
+            answered: true,
+            state: "on",
+            spentTodayUsd: null,
+            work: [],
+            questions: [],
+            callsToReview: 0,
+          })),
         });
         for (const token of ["outsideLinked", "fullLink"]) {
           const rpc = yield* connect(token);
