@@ -15097,5 +15097,6 @@
   "af82430ae1f4707a": "Visa en avisering när en maskin vill ansluta. Om du stänger aviseringen eller avslår förfrågan tystas nya aviseringar i 24 timmar.",
   "01a419e11bbdf6df": "Lägg till maskin",
   "db97f5806fa2df30": "Rapporterat namn",
-  "53af0c9eb1148622": ["Rapporterat: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }]
+  "53af0c9eb1148622": ["Rapporterat: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }],
+  "f4a579ecdab3adfd": ["Hela planen: ", ["title"]]
 }

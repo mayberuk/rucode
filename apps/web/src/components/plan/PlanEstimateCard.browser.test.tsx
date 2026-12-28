@@ -1,5 +1,6 @@
 import {
   ChiefError,
+  NodeId,
   type OrchestrationV2TurnItem,
   PlanId,
   type PlanCheckState,
@@ -13,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -21,6 +23,9 @@ import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import {
   answerRpc,
   dropConnection,
@@ -137,35 +142,56 @@ const choiceNeeds = (suggested: string | null): PlanEstimate["needs"] => [
 
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:30.000Z");
 
-function planThread(): FakeThread {
-  const thread = threadWithHistory(threadId, 1);
-  const message = {
-    id: TurnItemId.make("plan-item"),
+const PLAN_TEXT = "# Search across every chat\n\nThe plan in words.";
+
+/** A chat with one proposal per turn, as the server records them: a timeline item and a plan. */
+function planThread(proposals: ReadonlyArray<string>): FakeThread {
+  const thread = threadWithHistory(threadId, proposals.length);
+  const plans = proposals.map((markdown, turn) => ({
+    id: PlanId.make(`plan-${turn}`),
     threadId,
-    runId: RunId.make(`${threadId}-run-0`),
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 10,
-    status: "completed",
-    title: null,
-    startedAt: AT,
-    completedAt: AT,
-    updatedAt: AT,
-    type: "proposed_plan",
-    planId: PlanId.make("plan"),
-    markdown: "# Search across every chat\n\nThe plan in words.",
-    streaming: false,
-  } satisfies OrchestrationV2TurnItem;
-  return { ...thread, items: [...thread.items, message] };
+    runId: RunId.make(`${threadId}-run-${turn}`),
+    nodeId: NodeId.make(`plan-node-${turn}`),
+    kind: "proposed_plan" as const,
+    status: "active" as const,
+    markdown,
+  }));
+  const messages = plans.map(
+    (plan, turn) =>
+      ({
+        id: TurnItemId.make(`plan-item-${turn}`),
+        threadId,
+        runId: plan.runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 10 + turn,
+        status: "completed",
+        title: null,
+        startedAt: AT,
+        completedAt: AT,
+        updatedAt: AT,
+        type: "proposed_plan",
+        planId: plan.id,
+        markdown: plan.markdown,
+        streaming: false,
+      }) satisfies OrchestrationV2TurnItem,
+  );
+  return { ...thread, items: [...thread.items, ...messages], plans };
 }
 
 /** The app on a chat with a plan message, its server answering the plan methods. */
 async function openPlan(
   first: PlanCheckState | null,
-  options: { readonly refuse?: boolean; readonly cards?: ReadonlyArray<unknown> } = {},
+  options: {
+    readonly refuse?: boolean;
+    /** Holds the refusal back until it resolves. */
+    readonly hold?: Promise<void>;
+    readonly cards?: ReadonlyArray<unknown>;
+    readonly proposals?: ReadonlyArray<string>;
+  } = {},
 ) {
   const stack = new AsyncDisposableStack();
   finishTestAfter(stack);
@@ -185,14 +211,17 @@ async function openPlan(
   };
   const started: PlanStartInput[] = [];
   const stopped: PlanStopInput[] = [];
-  stack.use(installFakeEnvironment([planThread()]));
+  stack.use(installFakeEnvironment([planThread(options.proposals ?? [PLAN_TEXT])]));
   stack.use(answerRpc(WS_METHODS.plansSubscribe, () => updates));
   stack.use(
     answerRpc(WS_METHODS.plansStart, (input: PlanStartInput) => {
       started.push(input);
-      return options.refuse
-        ? Effect.fail(new ChiefError({ reason: "plan-changed", detail: "server text" }))
-        : Effect.succeed(planState());
+      const refusal = Effect.fail(
+        new ChiefError({ reason: "plan-changed", detail: "server text" }),
+      );
+      const { hold } = options;
+      if (hold) return Effect.promise(() => hold).pipe(Effect.andThen(refusal));
+      return options.refuse ? refusal : Effect.succeed(planState());
     }),
   );
   stack.use(
@@ -382,40 +411,230 @@ it("keeps the last values and disables Start while its server is offline", async
   expect(figures()).toContain("6 h·$52");
 });
 
-it("gives a dispatch plan card the estimate in place of its own Approve", async () => {
-  const card = {
-    id: "card-1",
+const dispatchCard = (
+  overrides: {
+    readonly task?: string;
+    readonly status?: string;
+    readonly steps?: ReadonlyArray<string>;
+  } = {},
+) => {
+  const task = overrides.task ?? "search";
+  return {
+    id: `card-${task}`,
     kind: "dispatch.plan",
     threadId,
     placement: { type: "time", at: "2026-03-17T19:12:31.000Z" },
     updatedAt: "2026-03-17T19:12:31.000Z",
-    actions: [{ id: "approve", label: "Approve", type: "message", message: "Go" }],
+    actions: [
+      { id: "request-changes", label: "Request changes", type: "message", message: "Change it" },
+      { id: "approve", label: "Approve", type: "message", message: "Go" },
+    ],
     data: {
-      task: "search",
-      specPath: "/repo/.claude/plans/search.md",
+      task,
+      specPath: `/repo/.claude/plans/${task}.md`,
       dir: "/repo",
-      status: "draft",
+      status: overrides.status ?? "draft",
       wave: { current: 0, total: 1 },
-      phases: ["Index the messages", "Results on the web", "Final check"].map((name, index) => ({
-        id: String(index + 1),
-        name,
-        wave: 1,
-        tier: "standard",
-        status: "pending",
-        risk: false,
-      })),
+      phases: (overrides.steps ?? ["Index the messages", "Results on the web", "Final check"]).map(
+        (name, index) => ({
+          id: String(index + 1),
+          name,
+          wave: 1,
+          tier: "standard",
+          status: "pending",
+          risk: false,
+        }),
+      ),
       initiative: null,
       part: null,
     },
   } as const;
-  await using _app = await openPlan(planState(), { cards: [card] });
+};
+
+const planRegion = () => page.getByRole("region", { name: "Plan" });
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+const starts = () => startButton().elements().length;
+
+it("gives a dispatch plan card the estimate in place of its own Approve", async () => {
+  await using _app = await openPlan(planState(), { cards: [dispatchCard()] });
 
   // The plan message and the dispatch card both belong to the one plan.
-  await expect.element(page.getByRole("region", { name: "Plan" })).toBeVisible();
+  await expect.element(planRegion()).toBeVisible();
+  await expect.element(planRegion().getByText("$52", { exact: true })).toBeVisible();
+  await expect.element(button("Approve")).not.toBeInTheDocument();
+});
+
+it("keeps Request changes on an estimated draft until its Start is pressed", async () => {
+  await using app = await openPlan(planState(), { cards: [dispatchCard()] });
+
+  await expect.element(planRegion().getByText("$52", { exact: true })).toBeVisible();
+  await expect.element(button("Request changes")).toBeVisible();
+  await expect.element(button("Approve")).not.toBeInTheDocument();
+
+  app.push(planState({ start: { state: "held", choices: [] } }));
+  await expect.element(button("Request changes")).not.toBeInTheDocument();
+});
+
+it("offers no Start on a plan card that is past draft", async () => {
+  await using _app = await openPlan(planState(), {
+    proposals: ["# Something else"],
+    cards: [dispatchCard({ status: "completed" })],
+  });
+
+  await expect.element(planRegion().getByText("Final check")).toBeVisible();
+  await expect.element(startButton()).not.toBeInTheDocument();
+});
+
+it("offers Start only on the newest of two proposals with one title", async () => {
+  await using _app = await openPlan(planState(), {
+    proposals: [
+      "# Search across every chat\n\nIndex only the titles.",
+      "# Search across every chat\n\nIndex every message.",
+    ],
+  });
+
+  await shown("Index only the titles.").toBeVisible();
+  await shown("$52").toBeVisible();
+  expect(starts()).toBe(1);
+  await expect.element(page.getByText("Index every message.")).not.toBeInTheDocument();
+});
+
+const twoParts: PlanEstimate = {
+  ...estimate,
+  parts: [
+    part("web", "Web", [step("1", "Page", "claude-sonnet-5-5", 0, 100)]),
+    part("server", "Server", [step("1", "Route", "claude-sonnet-5-6", 0, 100)]),
+  ],
+};
+
+it("offers no Start on a part's own card when Start would approve every part", async () => {
+  await using _app = await openPlan(planState({ estimate: twoParts, title: "Web" }), {
+    proposals: ["# Web\n\nThe page, after the Server work."],
+    cards: [
+      dispatchCard({ task: "web", steps: ["Page"] }),
+      dispatchCard({ task: "server", steps: ["Route"] }),
+    ],
+  });
+
+  await shown("The page, after the Server work.").toBeVisible();
+  await expect.element(planRegion().first().getByText("Page")).toBeVisible();
+  await expect.element(startButton()).not.toBeInTheDocument();
+});
+
+it("says that Start covers the whole plan when the plan has parts", async () => {
+  await using _app = await openPlan(planState({ estimate: twoParts }), {
+    cards: [dispatchCard({ task: "web", steps: ["Page"] })],
+  });
+
+  await shown("Whole plan: Search across every chat").toBeVisible();
+  expect(starts()).toBe(1);
+});
+
+it("shows the version when two models of one family would read alike", async () => {
+  await using _app = await openPlan(
+    planState({
+      estimate: {
+        ...estimate,
+        parts: [
+          part("web", "Web", [
+            step("1", "a", "claude-sonnet-5-5", 0, 100),
+            step("2", "b", "claude-sonnet-5-6", 0, 100),
+          ]),
+          part("phone", "Phone", [step("1", "c", "claude-opus-5-6", 0, 100)]),
+        ],
+      },
+    }),
+  );
+
+  await shown("$52").toBeVisible();
+  expect(bars()).toEqual(["WebSonnet 5.5, Sonnet 5.6Sonnet 5.5, Sonnet 5.6", "PhoneOpusOpus"]);
+});
+
+it("keeps both ends of a finish range that runs from noon to two", async () => {
+  const previous = getClientSettings();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat: "12-hour" });
+  try {
+    await using _app = await openPlan(
+      planState({
+        estimate: {
+          ...estimate,
+          finish: {
+            likelyAt: new Date(2099, 2, 2, 12, 0).toISOString(),
+            lateAt: new Date(2099, 2, 2, 14, 0).toISOString(),
+            basis: "history",
+            text: "early afternoon",
+          },
+        },
+      }),
+    );
+
+    await shown("$52").toBeVisible();
+    expect(figures()).toMatch(/12:00\sPM – 2:00\sPM/);
+  } finally {
+    __setClientSettingsForTests(previous);
+  }
+});
+
+it.each([
+  { name: "another title", estimated: estimate },
+  { name: "another title and no parts", estimated: { ...estimate, parts: [] } },
+])("drops Start when the chat's plan becomes one with $name", async ({ estimated }) => {
+  await using app = await openPlan(planState({ estimate: estimated }));
+  await expect.element(startButton()).toBeEnabled();
+
+  app.push(planState({ planKey: "key-2", title: "Billing", estimate: estimated }));
+
+  await shown("The plan in words.").toBeVisible();
+  await expect.element(startButton()).not.toBeInTheDocument();
+});
+
+const archived: PlanEstimate["needs"] = choiceNeeds(null)!.map((need) => ({
+  ...need,
+  text: "Include archived chats",
+}));
+
+it.each([
+  { name: "the plan is revised", needs: choiceNeeds(null), question: "Include settled chats" },
+  { name: "the question is reworded", needs: archived, question: "Include archived chats" },
+])("asks again after $name", async ({ needs, question }) => {
+  await using app = await openPlan(
+    planState({ estimate: { ...estimate, needs: choiceNeeds(null) } }),
+  );
+  await page.getByRole("combobox", { name: "Include settled chats" }).click();
+  await page.getByRole("option", { name: "No" }).click();
+  await expect.element(startButton()).toBeEnabled();
+
+  app.push(planState({ planKey: "key-2", estimate: { ...estimate, needs } }));
+
+  await expect.element(page.getByRole("combobox", { name: question })).toHaveTextContent("Choose");
+  await expect.element(startButton()).toBeDisabled();
+});
+
+it("keeps the reason for a refused Start when the replacement arrives first", async () => {
+  const hold = Promise.withResolvers<void>();
+  await using app = await openPlan(planState(), { hold: hold.promise });
+
+  await startButton().click();
+  app.push(
+    planState({
+      planKey: "key-2",
+      title: "Billing",
+      estimate: {
+        ...estimate,
+        likelyMinutes: 480,
+        parts: [part("billing", "Billing", [step("9", "Charge the card", null, 0, 100)])],
+      },
+    }),
+  );
+  await expect.element(startButton()).not.toBeInTheDocument();
+  hold.resolve();
+
   await expect
-    .element(page.getByRole("region", { name: "Plan" }).getByText("$52", { exact: true }))
-    .toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    .element(page.getByRole("alert").filter({ hasText: "The plan changed" }))
+    .toHaveTextContent("The plan changed. Look again before starting.");
+  await shown("Billing").toBeVisible();
+  await shown("8 h").toBeVisible();
+  await expect.element(startButton()).not.toBeInTheDocument();
 });
 
 it("goes back to the plan's text when the estimate goes away", async () => {

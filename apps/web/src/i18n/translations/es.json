@@ -15369,5 +15369,6 @@
   "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
   "01a419e11bbdf6df": "Añadir máquina",
   "db97f5806fa2df30": "Nombre declarado",
-  "53af0c9eb1148622": ["Informado: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }]
+  "53af0c9eb1148622": ["Informado: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }],
+  "f4a579ecdab3adfd": ["Plan completo: ", ["title"]]
 }

@@ -1,4 +1,10 @@
-import type { PlanCheckState, PlanEstimate } from "@t3tools/contracts";
+import type {
+  OrchestrationV2PlanArtifact,
+  PlanCheckState,
+  PlanEstimate,
+  PlanId,
+  RunId,
+} from "@t3tools/contracts";
 
 type Parts = NonNullable<PlanEstimate["parts"]>;
 type Needs = NonNullable<PlanEstimate["needs"]>;
@@ -125,8 +131,32 @@ export function changeRows(items: ReadonlyArray<CheckItem>) {
   });
 }
 
-export const partKey = (state: PlanCheckState) =>
-  JSON.stringify((state.estimate?.parts ?? []).map((part) => part.id).sort());
+/** Whether a proposal is still open and nothing was proposed after it. */
+export function isCurrentProposal(
+  planId: PlanId,
+  thread: {
+    readonly plans: ReadonlyArray<OrchestrationV2PlanArtifact>;
+    readonly runs: ReadonlyArray<{ readonly id: RunId; readonly ordinal: number }>;
+    readonly visibleTurnItems: ReadonlyArray<{
+      readonly item: { readonly type: string; readonly planId?: PlanId };
+    }>;
+  },
+): boolean {
+  const plan = thread.plans.find((entry) => entry.id === planId);
+  if (plan?.status !== "active") return false;
+  const ordinals = new Map(thread.runs.map((run) => [run.id, run.ordinal]));
+  const ordinal = (runId: RunId | null) => (runId === null ? -1 : (ordinals.get(runId) ?? -1));
+  // Loaded history can have a gap holding the newest proposal; the plan records do not.
+  const replaced = thread.plans.some(
+    (other) =>
+      other.kind === "proposed_plan" &&
+      other.status !== "superseded" &&
+      ordinal(other.runId) > ordinal(plan.runId),
+  );
+  // Plan records cannot order two proposals of one run; the items can.
+  const last = thread.visibleTurnItems.findLast(({ item }) => item.type === "proposed_plan");
+  return !replaced && last?.item.planId === planId;
+}
 
 const plain = (text: string) =>
   text.toLowerCase().replace(/[`*_]/g, "").replace(/\s+/g, " ").trim();
@@ -140,6 +170,11 @@ export function matchesProposedPlan(
   if (!hasEstimate(state.estimate)) return false;
   const parts = state.estimate.parts ?? [];
   const heading = title === null ? "" : plain(title);
+  if (parts.length > 1) {
+    // Start approves every part, so only the whole plan's own heading will do: a heading that is
+    // a part's name belongs to that part, even when the server titled the plan after it.
+    return heading === plain(state.title) && parts.every((part) => plain(part.name) !== heading);
+  }
   if (heading !== "") {
     if (heading === plain(state.title)) return true;
     if (parts.length === 1 && heading === plain(parts[0]!.name)) return true;
@@ -153,17 +188,27 @@ export function matchesProposedPlan(
 export function matchesDispatchPlan(
   state: PlanCheckState,
   card: {
-    readonly task: string;
+    readonly specPath: string;
     readonly part: string | null;
+    readonly initiative: string | null;
     readonly phases: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   },
 ): boolean {
   if (!hasEstimate(state.estimate)) return false;
+  // Start approves every part, so a spec's card fits only an estimate of that spec alone.
+  const [part, ...others] = state.estimate.parts ?? [];
+  if (part === undefined || others.length > 0) return false;
+  // dp names a part after the spec's partOf or file name, which may carry the initiative prefix.
+  const file = card.specPath.split(/[\\/]/).at(-1)!.replace(/\.md$/, "");
+  const ofSpec =
+    part.id === card.part ||
+    part.id === file ||
+    (card.initiative !== null && `${card.initiative}-${part.id}` === file);
   const phases = new Set(card.phases.map((phase) => JSON.stringify([phase.id, phase.name.trim()])));
-  return (state.estimate.parts ?? []).some((part) =>
-    part.steps.length === 0
-      ? part.id === card.task || part.id === card.part
-      : part.steps.length === phases.size &&
-        part.steps.every((step) => phases.has(JSON.stringify([step.id, step.name.trim()]))),
+  return (
+    ofSpec &&
+    (part.steps.length === 0 ||
+      (part.steps.length === phases.size &&
+        part.steps.every((step) => phases.has(JSON.stringify([step.id, step.name.trim()])))))
   );
 }

@@ -15444,5 +15444,6 @@
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
   "db97f5806fa2df30": "Nom déclaré",
-  "53af0c9eb1148622": ["Indiqué : ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }]
+  "53af0c9eb1148622": ["Indiqué : ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }],
+  "f4a579ecdab3adfd": ["Plan complet : ", ["title"]]
 }

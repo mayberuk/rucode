@@ -1,10 +1,18 @@
-import { EnvironmentId, type PlanCheckState, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  NodeId,
+  type PlanCheckState,
+  PlanId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import * as plansRpc from "~/rpc/plans";
+import * as entities from "~/state/entities";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 
 const writeFile = vi.hoisted(() =>
@@ -12,6 +20,7 @@ const writeFile = vi.hoisted(() =>
 );
 
 vi.mock(import("~/rpc/plans"), { spy: true });
+vi.mock(import("~/state/entities"), { spy: true });
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: (() => true) as never,
@@ -68,6 +77,7 @@ const planCard = (estimate: PlanCheckState["estimate"]) => {
     state,
     ui: (
       <ProposedPlanCard
+        planId={PlanId.make("plan")}
         planMarkdown={"# Search\n\n- Index the messages"}
         environmentId={environmentId}
         threadRef={{ environmentId, threadId: state.threadId }}
@@ -78,10 +88,32 @@ const planCard = (estimate: PlanCheckState["estimate"]) => {
   };
 };
 
-const withPlanState = (state: PlanCheckState) =>
-  vi
+/** The chat's state, with the card's proposal as the one it is waiting on. */
+const withPlanState = (state: PlanCheckState) => {
+  const planId = PlanId.make("plan");
+  const runId = RunId.make("run");
+  vi.spyOn(entities, "useQuietThreadProjection").mockReturnValue({
+    environmentId,
+    projection: {
+      plans: [
+        {
+          id: planId,
+          threadId: state.threadId,
+          runId,
+          nodeId: NodeId.make("node"),
+          kind: "proposed_plan",
+          status: "active",
+          markdown: "",
+        },
+      ],
+      runs: [{ id: runId, ordinal: 1 }],
+      visibleTurnItems: [{ item: { type: "proposed_plan", planId } }],
+    },
+  } as never);
+  return vi
     .spyOn(plansRpc, "planCheckStateAtomFamily")
     .mockReturnValue(Atom.make(AsyncResult.success(state)) as never);
+};
 
 it("leads with hours and dollars when the plan has an estimate", async () => {
   const card = planCard({

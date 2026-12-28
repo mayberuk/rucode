@@ -16334,5 +16334,6 @@
   "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
   "01a419e11bbdf6df": "Dodaj maszynę",
   "db97f5806fa2df30": "Zgłoszona nazwa",
-  "53af0c9eb1148622": ["Zgłoszone: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }]
+  "53af0c9eb1148622": ["Zgłoszone: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", RuCode ", { "i": 3, "v": "v" }],
+  "f4a579ecdab3adfd": ["Cały plan: ", ["title"]]
 }

@@ -20,7 +20,11 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { withUniqueKeys } from "~/pluginCards/cards/shared/cardFormat.logic";
-import { agentModelFamily, useAgentModelCatalog } from "~/pluginCards/live/agentModels.logic";
+import {
+  agentModelFamily,
+  agentModelName,
+  useAgentModelCatalog,
+} from "~/pluginCards/live/agentModels.logic";
 import { planCheckStateAtomFamily, startPlan, stopPlan } from "~/rpc/plans";
 import { useEnvironmentConnected } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
@@ -37,7 +41,6 @@ import {
   changeRows,
   formatDollars,
   hasEstimate,
-  partKey,
   pickedOptions,
   planBars,
   planChoices,
@@ -45,12 +48,15 @@ import {
   type PlanChoiceRow,
 } from "./planCard.logic";
 
-/** The chat's plan state, when it is the one for the plan `matches` recognizes. */
-export function usePlanCardState(
+/**
+ * The chat's plan as one card may see it. It lives above the estimate so a refused Start is still
+ * explained after the plan it was for has been replaced.
+ */
+export function usePlanCard(
   environmentId: EnvironmentId,
   threadId: ThreadId | null,
   matches: (state: PlanCheckState) => boolean,
-): PlanCheckState | null {
+) {
   const { data } = useEnvironmentQuery(
     threadId === null ? null : planCheckStateAtomFamily({ environmentId, input: { threadId } }),
   );
@@ -58,12 +64,38 @@ export function usePlanCardState(
   const [last, setLast] = useState<PlanCheckState | null>(null);
   if (data !== null && data !== last) setLast(data);
   const state = data ?? (connected ? null : last);
-  const key = state === null ? null : partKey(state);
-  const matched = state !== null && matches(state);
-  // A changed plan can rename its steps; the same parts are still the same plan.
-  const [matchedKey, setMatchedKey] = useState<string | null>(null);
-  if (matched && key !== matchedKey) setMatchedKey(key);
-  return hasEstimate(state?.estimate ?? null) && (matched || key === matchedKey) ? state : null;
+  const start = useAtomCommand(startPlan, { reportFailure: false });
+  const stop = useAtomCommand(stopPlan, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<"changed" | "start" | "stop" | null>(null);
+
+  const press = async (
+    kind: "start" | "stop",
+    pressed: PlanCheckState,
+    choices: PlanCheckState["start"]["choices"],
+  ) => {
+    setPending(true);
+    setProblem(null);
+    const target = { threadId: pressed.threadId, planKey: pressed.planKey };
+    const result = await (kind === "start"
+      ? start({ environmentId, input: { ...target, choices } })
+      : stop({ environmentId, input: target }));
+    setPending(false);
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    setProblem(isChiefError(error) && error.reason === "plan-changed" ? "changed" : kind);
+  };
+
+  const tied = state !== null && hasEstimate(state.estimate) && matches(state) ? state : null;
+  return {
+    tied,
+    /** After a refused Start, the plan that took this card's place: to read, not to start. */
+    replacement: tied === null && problem === "changed" ? state : null,
+    shown: tied !== null || problem === "changed",
+    pending,
+    problem,
+    press,
+  };
 }
 
 const isChiefError = Schema.is(ChiefError);
@@ -113,12 +145,19 @@ function Timeline({
   const catalog = useAgentModelCatalog(environmentId);
   const total = Math.max(1, ...bars.map((bar) => bar.to));
   const at = (minute: number) => Math.min(100, (minute / total) * 100);
+  const labels = bars.map((bar) =>
+    bar.models.map((model) => ({
+      family: agentModelFamily(model, catalog, messages),
+      name: agentModelName(model, catalog, messages),
+    })),
+  );
+  // Two versions of one family would read as one model, so those keep their versions.
+  const label = ({ family, name }: { family: string; name: string }) =>
+    labels.flat().some((other) => other.family === family && other.name !== name) ? name : family;
   return (
     <div className="flex flex-col gap-3.5 sm:gap-1.5">
-      {bars.map((bar) => {
-        const models = [
-          ...new Set(bar.models.map((model) => agentModelFamily(model, catalog, messages))),
-        ].join(", ");
+      {bars.map((bar, index) => {
+        const models = [...new Set(labels[index]!.map(label))].join(", ");
         return (
           <div key={bar.key} data-slot="plan-bar" className={rowClass}>
             <span className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-foreground/90">
@@ -327,10 +366,10 @@ function Choice({
 /** The body of a plan card whose chat has a plan state: the estimate, the check and Start. */
 export function PlanEstimateCard({
   environmentId,
-  state,
+  plan,
 }: {
   environmentId: EnvironmentId;
-  state: PlanCheckState;
+  plan: ReturnType<typeof usePlanCard>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -340,14 +379,20 @@ export function PlanEstimateCard({
   const time = useActiveTime();
   const connected = useEnvironmentConnected(environmentId);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const start = useAtomCommand(startPlan, { reportFailure: false });
-  const stop = useAtomCommand(stopPlan, { reportFailure: false });
   const [picks, setPicks] = useState<ReadonlyMap<string, string>>(new Map());
-  const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<"changed" | "start" | "stop" | null>(null);
+  const { tied, pending, problem } = plan;
 
-  const { estimate } = state;
-  if (estimate === null) return null;
+  const alert = (text: string) => (
+    <p role="alert" className="flex items-center gap-2 pt-2 text-sm text-foreground/90">
+      <TriangleAlertIcon aria-hidden className="size-4 shrink-0" />
+      {text}
+    </p>
+  );
+  const state = tied ?? plan.replacement;
+  const estimate = state?.estimate ?? null;
+  if (state === null || estimate === null) {
+    return problem === "changed" ? alert(gt`The plan changed. Look again before starting.`) : null;
+  }
 
   const checking = state.check.state === "running";
   const phase = state.start.state;
@@ -355,9 +400,17 @@ export function PlanEstimateCard({
   const bars = planBars(estimate);
   const choices = planChoices(needs);
   const locked = phase === "held" || phase === "started";
+  // A pick answers one question of one revision; a changed one has to be answered again.
+  const question = ({ key, text, options }: PlanChoiceRow) =>
+    JSON.stringify([state.planKey, key, text, options]);
   const { picked, send, undecided } = pickedOptions(
     choices,
-    picks,
+    new Map(
+      choices.flatMap((choice) => {
+        const pick = picks.get(question(choice));
+        return pick === undefined ? [] : [[choice.key, pick] as const];
+      }),
+    ),
     locked ? state.start.choices : [],
   );
   const tasks = needs.filter((need) => need.kind === "do");
@@ -367,30 +420,23 @@ export function PlanEstimateCard({
     formatUpcomingTimestamp(at, timestampFormat, Date.parse(now), undefined, messages);
   const finish = estimate.finish;
   const from = finish ? stamp(finish.likelyAt) : "";
-  const to = !finish
-    ? ""
-    : new Date(finish.likelyAt).toDateString() === new Date(finish.lateAt).toDateString()
-      ? formatShortTimestamp(finish.lateAt, timestampFormat, locale)
-      : stamp(finish.lateAt);
-  const range = to === "" || from.endsWith(to) ? from : `${from} – ${to}`;
+  const clock = (at: string) => formatShortTimestamp(at, timestampFormat, locale);
+  let range = from;
+  if (finish) {
+    const sameDay =
+      new Date(finish.likelyAt).toDateString() === new Date(finish.lateAt).toDateString();
+    if (!sameDay) range = `${from} – ${stamp(finish.lateAt)}`;
+    else if (clock(finish.likelyAt) !== clock(finish.lateAt)) {
+      range = `${from} – ${clock(finish.lateAt)}`;
+    }
+  }
   const figures = [
     estimate.likelyMinutes == null ? null : time(estimate.likelyMinutes),
     estimate.dollars == null ? null : formatDollars(estimate.dollars.likely, locale),
   ].filter((figure) => figure !== null);
   const headed = range !== "" || figures.length > 0;
-
-  const press = async (kind: "start" | "stop") => {
-    setPending(true);
-    setProblem(null);
-    const target = { threadId: state.threadId, planKey: state.planKey };
-    const result = await (kind === "start"
-      ? start({ environmentId, input: { ...target, choices: send } })
-      : stop({ environmentId, input: target }));
-    setPending(false);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    setProblem(isChiefError(error) && error.reason === "plan-changed" ? "changed" : kind);
-  };
+  const wholePlan = (estimate.parts?.length ?? 0) > 1;
+  const press = (kind: "start" | "stop") => void plan.press(kind, state, send);
 
   let checkRow: ReactNode = null;
   if (checking) {
@@ -411,7 +457,7 @@ export function PlanEstimateCard({
   }
 
   const stopButton = (
-    <Button size="sm" variant="ghost-muted" disabled={blocked} onClick={() => void press("stop")}>
+    <Button size="sm" variant="ghost-muted" disabled={blocked} onClick={() => press("stop")}>
       {gt({ context: "verb, stop a plan" })`Stop`}
     </Button>
   );
@@ -419,6 +465,11 @@ export function PlanEstimateCard({
 
   return (
     <div>
+      {wholePlan || tied === null ? (
+        <p dir="auto" className="pb-2 text-sm font-medium wrap-anywhere text-foreground">
+          {wholePlan ? gt`Whole plan: ${{ title: state.title }}` : state.title}
+        </p>
+      ) : null}
       {headed ? (
         <div
           data-slot="plan-figures"
@@ -476,65 +527,66 @@ export function PlanEstimateCard({
       {checkRow === null ? null : (
         <div className="mt-4 border-t border-border/60 pt-2">{checkRow}</div>
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-border/60 pt-4 text-sm text-foreground/90">
-        {choices.length === 0 ? null : (
-          <div className="flex min-w-0 flex-col items-start gap-2">
-            {choices.map((choice) => (
-              <Choice
-                key={choice.key}
-                choice={choice}
-                picked={picked.get(choice.key)}
-                disabled={locked}
-                onPick={(option) => setPicks((old) => new Map(old).set(choice.key, option))}
-              />
-            ))}
-          </div>
-        )}
-        <span className="ms-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-          {connected ? null : <span className="text-muted-foreground">{gt`Offline`}</span>}
-          {phase === "started" ? (
-            <>
-              {stopButton}
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <CheckIcon aria-hidden className="size-4" />
-                {gt({ context: "status of a plan" })`Started`}
-              </span>
-            </>
-          ) : phase === "held" ? (
-            <>
-              <span className="text-muted-foreground">
-                {checking ? gt`Starts after the check` : gt`Starting`}
-              </span>
-              {stopButton}
-            </>
-          ) : (
-            <>
-              {phase === "stopped" ? (
-                <span className="text-muted-foreground">
-                  {gt({ context: "status of a plan" })`Stopped`}
-                </span>
-              ) : null}
-              <Button
-                size="sm"
-                disabled={blocked || undecided.length > 0}
-                onClick={() => void press("start")}
-              >
-                {gt({ context: "verb, start a plan" })`Start`}
-              </Button>
-            </>
+      {tied === null ? null : (
+        <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-border/60 pt-4 text-sm text-foreground/90">
+          {choices.length === 0 ? null : (
+            <div className="flex min-w-0 flex-col items-start gap-2">
+              {choices.map((choice) => (
+                <Choice
+                  key={choice.key}
+                  choice={choice}
+                  picked={picked.get(choice.key)}
+                  disabled={locked}
+                  onPick={(option) => setPicks((old) => new Map(old).set(question(choice), option))}
+                />
+              ))}
+            </div>
           )}
-        </span>
-      </div>
-      {changed || problem !== null ? (
-        <p role="alert" className="flex items-center gap-2 pt-2 text-sm text-foreground/90">
-          <TriangleAlertIcon aria-hidden className="size-4 shrink-0" />
-          {changed
-            ? gt`The plan changed. Look again before starting.`
-            : problem === "stop"
-              ? gt`Could not stop`
-              : gt`Could not start`}
-        </p>
-      ) : null}
+          <span className="ms-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            {connected ? null : <span className="text-muted-foreground">{gt`Offline`}</span>}
+            {phase === "started" ? (
+              <>
+                {stopButton}
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <CheckIcon aria-hidden className="size-4" />
+                  {gt({ context: "status of a plan" })`Started`}
+                </span>
+              </>
+            ) : phase === "held" ? (
+              <>
+                <span className="text-muted-foreground">
+                  {checking ? gt`Starts after the check` : gt`Starting`}
+                </span>
+                {stopButton}
+              </>
+            ) : (
+              <>
+                {phase === "stopped" ? (
+                  <span className="text-muted-foreground">
+                    {gt({ context: "status of a plan" })`Stopped`}
+                  </span>
+                ) : null}
+                <Button
+                  size="sm"
+                  disabled={blocked || undecided.length > 0}
+                  onClick={() => press("start")}
+                >
+                  {gt({ context: "verb, start a plan" })`Start`}
+                </Button>
+              </>
+            )}
+          </span>
+        </div>
+      )}
+      {changed || problem !== null
+        ? alert(
+            changed
+              ? gt`The plan changed. Look again before starting.`
+              : problem === "stop"
+                ? gt`Could not stop`
+                : gt`Could not start`,
+          )
+        : null}
     </div>
   );
 }

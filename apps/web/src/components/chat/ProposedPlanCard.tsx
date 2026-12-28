@@ -11,6 +11,7 @@ import {
 import {
   AuthFilesystemWriteScope,
   type EnvironmentId,
+  type PlanId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import {
@@ -39,12 +40,14 @@ import {
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { projectEnvironment } from "~/state/projects";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { PlanEstimateCard, usePlanCardState } from "../plan/PlanEstimateCard";
-import { matchesProposedPlan } from "../plan/planCard.logic";
+import { PlanEstimateCard, usePlanCard } from "../plan/PlanEstimateCard";
+import { isCurrentProposal, matchesProposedPlan } from "../plan/planCard.logic";
+import { useQuietThreadProjection } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 
 export const ProposedPlanCard = memo(function ProposedPlanCard({
+  planId,
   planMarkdown,
   environmentId,
   threadRef,
@@ -53,6 +56,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   findActive = false,
   citationSource,
 }: {
+  planId?: PlanId | undefined;
   planMarkdown: string;
   environmentId: EnvironmentId;
   threadRef?: ScopedThreadRef | undefined;
@@ -104,9 +108,15 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   });
   const heading = proposedPlanTitle(planMarkdown);
   const title = heading ?? gt`Proposed plan`;
-  const planState = usePlanCardState(environmentId, threadRef?.threadId ?? null, (state) =>
-    matchesProposedPlan(state, planMarkdown, heading),
+  const thread = useQuietThreadProjection(threadRef ?? null);
+  const current =
+    planId !== undefined && thread !== null && isCurrentProposal(planId, thread.projection);
+  const plan = usePlanCard(
+    environmentId,
+    threadRef?.threadId ?? null,
+    (state) => current && matchesProposedPlan(state, planMarkdown, heading),
   );
+  const planState = plan.tied;
   const [showText, setShowText] = useState(false);
   // Find and citation jumps land in the plan's own text, so it has to be on the page for them.
   const textShown = planState === null || showText || findActive || expandKey !== null;
@@ -234,11 +244,11 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
           </MenuPopup>
         </Menu>
       </div>
-      {planState === null ? null : (
+      {plan.shown ? (
         <div className="mt-4">
-          <PlanEstimateCard environmentId={environmentId} state={planState} />
+          <PlanEstimateCard environmentId={environmentId} plan={plan} />
         </div>
-      )}
+      ) : null}
       {textShown ? (
         <div className="mt-4">
           <div

@@ -1,4 +1,11 @@
-import { type PlanCheckState, type PlanEstimate, ThreadId } from "@t3tools/contracts";
+import {
+  NodeId,
+  type PlanCheckState,
+  type PlanEstimate,
+  PlanId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,6 +13,7 @@ import {
   axisTicks,
   formatDollars,
   hasEstimate,
+  isCurrentProposal,
   matchesDispatchPlan,
   matchesProposedPlan,
   pickedOptions,
@@ -135,7 +143,8 @@ describe("choices", () => {
 
 describe("matching a plan to its state", () => {
   const card = {
-    task: "search",
+    specPath: "/repo/.claude/plans/search.md",
+    initiative: null,
     part: null,
     phases: [
       { id: "1", name: "Index the messages" },
@@ -157,5 +166,74 @@ describe("matching a plan to its state", () => {
     expect(matchesProposedPlan(state(single), "text", "Search across every chat")).toBe(true);
     expect(matchesProposedPlan(state(single), "- Final check", "Something else")).toBe(false);
     expect(matchesProposedPlan(state(null), named, "Search across every chat")).toBe(false);
+  });
+});
+
+describe("what a card's Start would approve", () => {
+  const whole = estimate([
+    part("web", "Web", [step("1", "Page", null)]),
+    part("server", "Server", [step("1", "Route", null)]),
+  ]);
+  const spec = (name: string, phase: string) => ({
+    specPath: `/repo/.claude/plans/${name}.md`,
+    initiative: null,
+    part: null,
+    phases: [{ id: "1", name: phase }],
+  });
+
+  it("is never one part's card when the estimate has several", () => {
+    expect(matchesDispatchPlan(state(whole), spec("web", "Page"))).toBe(false);
+    expect(matchesDispatchPlan(state(whole), spec("server", "Route"))).toBe(false);
+    expect(matchesProposedPlan(state(whole), "Web and Server", "Web")).toBe(false);
+    // The server titles a plan without an initiative after its first part.
+    expect(matchesProposedPlan({ ...state(whole), title: "Web" }, "Web, Server", "Web")).toBe(
+      false,
+    );
+    expect(matchesProposedPlan(state(whole), "Web and Server", "Another change")).toBe(false);
+    expect(matchesProposedPlan(state(whole), "text", "Search across every chat")).toBe(true);
+  });
+
+  it("is a spec's card only for that spec's own part", () => {
+    const one = state(estimate([part("web", "Web", [step("1", "Page", null)])]));
+    expect(matchesDispatchPlan(one, spec("web", "Page"))).toBe(true);
+    expect(matchesDispatchPlan(one, spec("admin", "Page"))).toBe(false);
+    expect(matchesDispatchPlan(one, { ...spec("search-web", "Page"), initiative: "search" })).toBe(
+      true,
+    );
+    expect(matchesDispatchPlan(one, { ...spec("w", "Page"), part: "web" })).toBe(true);
+  });
+});
+
+describe("the proposal a chat is waiting on", () => {
+  const runs = [1, 2].map((ordinal) => ({ id: RunId.make(`run-${ordinal}`), ordinal }));
+  const plan = (id: string, run: number, status: "active" | "completed" | "draft" = "active") => ({
+    id: PlanId.make(id),
+    threadId: ThreadId.make("thread-1"),
+    runId: RunId.make(`run-${run}`),
+    nodeId: NodeId.make(`node-${id}`),
+    kind: "proposed_plan" as const,
+    status,
+    markdown: "",
+  });
+  const item = (id: string) => ({ item: { type: "proposed_plan", planId: PlanId.make(id) } });
+  const current = (id: string, plans: ReturnType<typeof plan>[], loaded: string[]) =>
+    isCurrentProposal(PlanId.make(id), { plans, runs, visibleTurnItems: loaded.map(item) });
+
+  it("is the newest one, while it is open", () => {
+    const both = [plan("old", 1), plan("new", 2)];
+    expect(current("old", both, ["old", "new"])).toBe(false);
+    expect(current("new", both, ["old", "new"])).toBe(true);
+    expect(current("new", [plan("new", 2, "completed")], ["new"])).toBe(false);
+    expect(current("new", [plan("new", 2, "draft")], ["new"])).toBe(false);
+  });
+
+  it("is not an older one whose successor is outside the loaded history", () => {
+    expect(current("old", [plan("old", 1), plan("new", 2)], ["old"])).toBe(false);
+  });
+
+  it("is the later of two from one run", () => {
+    const both = [plan("first", 1), plan("second", 1)];
+    expect(current("first", both, ["first", "second"])).toBe(false);
+    expect(current("second", both, ["first", "second"])).toBe(true);
   });
 });

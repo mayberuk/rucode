@@ -1,6 +1,6 @@
 import { useGT, useMessages } from "gt-react";
 
-import { PlanEstimateCard, usePlanCardState } from "~/components/plan/PlanEstimateCard";
+import { PlanEstimateCard, usePlanCard } from "~/components/plan/PlanEstimateCard";
 import { matchesDispatchPlan } from "~/components/plan/planCard.logic";
 import { Badge } from "~/components/ui/badge";
 import { PluginCardShell } from "../core/PluginCardShell";
@@ -27,9 +27,16 @@ export function DispatchPlanCard({
   const messages = useMessages();
   const data = card.data;
   const showStatus = !isDraftPlan(data);
-  const planState = usePlanCardState(environmentId, threadRef.threadId, (state) =>
-    matchesDispatchPlan(state, data),
+  const plan = usePlanCard(
+    environmentId,
+    threadRef.threadId,
+    // Past draft there is nothing left to start unless this plan's Start was already pressed.
+    (state) =>
+      matchesDispatchPlan(state, data) && (isDraftPlan(data) || state.start.state !== "idle"),
   );
+  const startState = plan.tied?.start.state;
+  const awaitsDecision =
+    startState === undefined || startState === "idle" || startState === "stopped";
   return (
     <PluginCardShell
       label={gt({ context: "noun, an agent's work plan" })`Plan`}
@@ -43,11 +50,12 @@ export function DispatchPlanCard({
         </span>
       }
     >
-      {planState !== null ? (
+      {plan.shown ? (
         <div className="px-3 pb-2.5">
-          <PlanEstimateCard environmentId={environmentId} state={planState} />
+          <PlanEstimateCard environmentId={environmentId} plan={plan} />
         </div>
-      ) : (
+      ) : null}
+      {plan.tied !== null ? null : (
         <div className="flex flex-col gap-3 px-3 pb-2.5">
           {phasesByWave(data.phases).map((group) => (
             <div key={group.wave}>
@@ -80,7 +88,7 @@ export function DispatchPlanCard({
           ))}
         </div>
       )}
-      {planState === null && hasPlanFooter(card) ? (
+      {awaitsDecision && hasPlanFooter(card) ? (
         <div className="flex justify-end gap-2 px-3 pb-2.5">
           <PluginCardActionButton
             card={card}
@@ -89,13 +97,15 @@ export function DispatchPlanCard({
             variant="outline"
             size="sm"
           />
-          <PluginCardActionButton
-            card={card}
-            actionId="approve"
-            threadRef={threadRef}
-            variant="default"
-            size="sm"
-          />
+          {plan.tied !== null ? null : (
+            <PluginCardActionButton
+              card={card}
+              actionId="approve"
+              threadRef={threadRef}
+              variant="default"
+              size="sm"
+            />
+          )}
         </div>
       ) : null}
     </PluginCardShell>
