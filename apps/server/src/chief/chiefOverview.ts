@@ -12,7 +12,7 @@ import type {
 import { singleLine } from "../coordinator/StandingOrders.ts";
 
 /** Claude Code saves a longer tool result to a file, and Chief reads this one on every wake. */
-export const CHIEF_OVERVIEW_MAX_CHARS = 20_000;
+const CHIEF_OVERVIEW_MAX_CHARS = 20_000;
 const READ_WITH = "t3_thread_list with this environmentId, or the Coordinator page";
 /** Lower is more urgent. Work at `ATTENTION` outlasts Chief's own history when both cannot fit. */
 const ATTENTION = 0;
@@ -156,7 +156,7 @@ export const coordinatorDraft = (
   };
 };
 
-export const unansweredDraft = (from: {
+const unansweredDraft = (from: {
   readonly environmentId: EnvironmentId;
   readonly machine: string;
 }): CoordinatorDraft => ({
