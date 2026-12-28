@@ -1,0 +1,415 @@
+import {
+  ChiefError,
+  EnvironmentId,
+  ThreadId,
+  WS_METHODS,
+  type ChiefCard,
+  type ChiefSnapshot,
+  type CoordinatorSnapshot,
+  type CoordinatorThreadRecord,
+  type QuestionInboxState,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { describe, expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import {
+  answerRpc,
+  ENVIRONMENT_ID,
+  installFakeDriver,
+  installFakeEnvironment,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+import { act } from "../../../test/render";
+
+await installFakeDriver();
+const { finishTestAfter, openApp } = await import("../../../test/openApp");
+const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { useRightPanelStore } = await import("~/rightPanelStore");
+
+const CHIEF = ThreadId.make("thread-chief");
+const WORKER = ThreadId.make("thread-worker");
+const AT = "2026-12-20T09:00:00.000Z";
+
+const snapshot = (fields: Partial<ChiefSnapshot> = {}): ChiefSnapshot => ({
+  chiefThreadId: CHIEF,
+  profile: { on: true, createdAt: AT, maySettings: true, notify: "questions" },
+  cards: [],
+  comingUp: [],
+  done: [],
+  finished: [],
+  handedOn: [],
+  memories: [],
+  ...fields,
+});
+const NO_CHIEF = snapshot({ chiefThreadId: null, profile: null });
+const OFF = snapshot({
+  profile: { on: false, createdAt: AT, maySettings: true, notify: "questions" },
+});
+const DONE = snapshot({
+  done: [
+    {
+      id: "done-1",
+      at: AT,
+      title: "Filed the restart bug",
+      why: "You asked for it",
+      from: null,
+      to: null,
+      environmentId: ENVIRONMENT_ID,
+      undo: "available",
+    },
+  ],
+});
+
+async function openChief(
+  first: ChiefSnapshot | null,
+  options: {
+    readonly width?: number;
+    /** Replaces the first subscription's stream; later ones send the current snapshot. */
+    readonly firstSubscription?: Stream.Stream<ChiefSnapshot, ChiefError>;
+    readonly answers?: Record<string, (input: never) => unknown>;
+  } = {},
+) {
+  await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
+  await page.viewport(options.width ?? 1600, 900);
+  appAtomRegistry.reset();
+  stack.defer(() => appAtomRegistry.reset());
+  useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+
+  let latest = first;
+  const listeners = new Set<(next: ChiefSnapshot) => void>();
+  const calls = { subscribe: 0, create: [] as unknown[], update: [] as unknown[] };
+  const live = Stream.callback<ChiefSnapshot>((queue) =>
+    Effect.sync(() => {
+      const listener = (next: ChiefSnapshot) => void Queue.offerUnsafe(queue, next);
+      listeners.add(listener);
+      if (latest !== null) listener({ ...latest });
+    }),
+  );
+  stack.use(
+    installFakeEnvironment([{ ...threadWithHistory(CHIEF, 0), title: "Chief chat" }], {
+      settings: { chiefThreadId: CHIEF },
+    }),
+  );
+  const answers: Record<string, (input: never) => unknown> = {
+    [WS_METHODS.chiefSubscribe]: () => {
+      calls.subscribe += 1;
+      return calls.subscribe === 1 ? (options.firstSubscription ?? live) : live;
+    },
+    ...options.answers,
+  };
+  for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));
+  const screen = stack.use(await openApp("/chief"));
+  const owned = stack.move();
+  return {
+    router: screen.router,
+    calls,
+    push: (next: ChiefSnapshot) =>
+      act(() => {
+        latest = next;
+        for (const listener of listeners) listener(next);
+      }),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+const header = () => document.querySelector<HTMLElement>("[data-chat-header]");
+const panel = () => document.querySelector<HTMLElement>("aside[data-thread-details-panel]");
+const composer = () =>
+  document.querySelector<HTMLElement>('[data-chat-column] [contenteditable="true"]');
+const toggle = () => page.getByRole("button", { name: "Toggle thread details panel" });
+
+async function expectChiefChat() {
+  await expect.poll(() => header()?.textContent).toBe("Chief");
+}
+
+/** The panel sits wholly to the right of the message box, so it covers none of the conversation. */
+async function expectBesideConversation() {
+  await expect
+    .poll(() => {
+      const box = composer()?.getBoundingClientRect();
+      const side = panel()?.getBoundingClientRect();
+      return box && side ? box.right <= side.left : null;
+    })
+    .toBe(true);
+}
+
+describe("Chief's page", () => {
+  it("shows a placeholder until the snapshot arrives", async () => {
+    await using chief = await openChief(null);
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Set up Chief" }))
+      .not.toBeInTheDocument();
+
+    await chief.push(snapshot());
+    await expectChiefChat();
+  });
+
+  it("shows why the snapshot could not load and asks again", async () => {
+    await using chief = await openChief(NO_CHIEF, {
+      firstSubscription: Stream.fail(
+        new ChiefError({ reason: "failed", detail: "The store cannot be read." }),
+      ),
+    });
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("failed: The store cannot be read.");
+
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect.element(page.getByRole("button", { name: "Set up Chief" })).toBeVisible();
+    expect(chief.calls.subscribe).toBe(2);
+  });
+
+  it("sets Chief up with the chosen provider and then shows its chat", async () => {
+    const create: unknown[] = [];
+    await using chief = await openChief(NO_CHIEF, {
+      answers: {
+        [WS_METHODS.chiefCreate]: (input: never) => {
+          create.push(input);
+          return Effect.succeed(snapshot());
+        },
+      },
+    });
+    await page.getByRole("button", { name: "Set up Chief" }).click();
+    await expect.poll(() => create).toEqual([{ providerInstanceId: "codex", model: "gpt-5.4" }]);
+
+    await chief.push(snapshot());
+    await expectChiefChat();
+  });
+
+  it("switches a switched-off Chief on", async () => {
+    const update: unknown[] = [];
+    await using chief = await openChief(OFF, {
+      answers: {
+        [WS_METHODS.chiefUpdate]: (input: never) => {
+          update.push(input);
+          return Effect.succeed(snapshot());
+        },
+      },
+    });
+    await expect.element(page.getByRole("heading", { name: "Switched off" })).toBeVisible();
+    expect(composer()).toBeNull();
+
+    await page.getByRole("button", { name: "Switch on" }).click();
+    await expect.poll(() => update).toEqual([{ on: true }]);
+    await chief.push(snapshot());
+    await expectChiefChat();
+  });
+
+  it("shows the next snapshot's state when the reply to switching on is lost", async () => {
+    await using chief = await openChief(OFF, {
+      answers: { [WS_METHODS.chiefUpdate]: () => Effect.die("The connection closed") },
+    });
+    await page.getByRole("button", { name: "Switch on" }).click();
+
+    // The server's next snapshot still says off, so the control comes back with no error.
+    await expect.poll(() => chief.calls.subscribe).toBe(2);
+    await expect.element(page.getByRole("button", { name: "Switch on" })).toBeEnabled();
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+
+    await chief.push(snapshot());
+    await expectChiefChat();
+  });
+
+  it("heads Chief's chat with its name only and leaves the message box ready", async () => {
+    await using _chief = await openChief(DONE);
+    await expectChiefChat();
+    await expect.poll(composer).not.toBeNull();
+    await userEvent.click(composer()!);
+    await userEvent.keyboard("hello");
+    expect(composer()!.textContent).toBe("hello");
+
+    await expect.poll(panel).not.toBeNull();
+    for (const area of [header()!, panel()!]) {
+      expect(area.textContent).not.toMatch(/repository|branch|model/i);
+      expect(area.textContent).not.toContain("GPT-5.4");
+    }
+  });
+
+  it("starts with the panel open beside the conversation in a wide window", async () => {
+    await using _chief = await openChief(DONE, { width: 1600 });
+    await expectChiefChat();
+    await expect.element(page.getByRole("button", { name: /^Done for you/ })).toBeVisible();
+    await expectBesideConversation();
+  });
+
+  it.each([1360, 1100])(
+    "starts with the panel closed at %i px and opens it beside the conversation",
+    async (width) => {
+      await using _chief = await openChief(DONE, { width });
+      await expectChiefChat();
+      await expect.element(toggle()).toBeVisible();
+      await expect.poll(panel).toBeNull();
+
+      await toggle().click();
+      await expect.element(page.getByRole("button", { name: /^Done for you/ })).toBeVisible();
+      await expectBesideConversation();
+      await userEvent.click(composer()!);
+      await expect.element(page.getByRole("button", { name: /^Done for you/ })).toBeVisible();
+      await expectBesideConversation();
+
+      await toggle().click();
+      await expect.poll(panel).toBeNull();
+    },
+  );
+
+  it("offers the panel as a sheet called Status on a phone", async () => {
+    await using _chief = await openChief(DONE, { width: 390 });
+    await expectChiefChat();
+    await expect.element(page.getByRole("dialog", { name: "Status" })).not.toBeInTheDocument();
+
+    await toggle().click();
+    const sheet = page.getByRole("dialog", { name: "Status" });
+    await expect.element(sheet).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: /^Done for you/ })).toBeVisible();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(sheet).not.toBeInTheDocument();
+  });
+});
+
+describe("Chief's panel", () => {
+  it("undoes what Chief did and brings a put-off question back", async () => {
+    const undo: unknown[] = [];
+    const bringBack: unknown[] = [];
+    const card = {
+      id: "card-1",
+      kind: "question",
+      short: "Who turns on the limit?",
+      workspaceId: null,
+      status: "later",
+      laterUntil: "2099-01-01T00:00:00.000Z",
+    } as unknown as ChiefCard;
+    await using _chief = await openChief(snapshot({ ...DONE, cards: [card] }), {
+      answers: {
+        [WS_METHODS.chiefUndo]: (input: never) => {
+          undo.push(input);
+          return Effect.succeed(snapshot());
+        },
+        [WS_METHODS.chiefBringBack]: (input: never) => {
+          bringBack.push(input);
+          return Effect.succeed(snapshot());
+        },
+      },
+    });
+    await expectChiefChat();
+
+    await page.getByRole("button", { name: "Answer now: Who turns on the limit?" }).click();
+    await expect.poll(() => bringBack).toEqual([{ cardId: "card-1" }]);
+
+    await page.getByRole("button", { name: /^Done for you/ }).click();
+    await page.getByRole("button", { name: "Undo: Filed the restart bug" }).click();
+    await expect.poll(() => undo).toEqual([{ doneId: "done-1" }]);
+  });
+
+  it("shows what is under way and what is ready, and opens a ready chat", async () => {
+    const unknown = { value: null, source: "unknown", observedAt: AT, budgetSeconds: null };
+    const record = {
+      threadId: WORKER,
+      projectId: "project-render",
+      title: "Fix idle builds",
+      link: {
+        threadId: WORKER,
+        overseerThreadId: ThreadId.make("thread-coordinator"),
+        reason: "launched-by-coordinator",
+        createdAt: AT,
+        createdBy: "auto",
+        releasedAt: null,
+      },
+      provider: unknown,
+      helpers: unknown,
+      status: {
+        value: { threadStatus: "running", update: "Finding the cause", needs: "nothing" },
+        source: "status-tool",
+        observedAt: AT,
+        budgetSeconds: null,
+      },
+      stage: unknown,
+      health: "ok",
+      group: "on-track",
+      waitingOn: unknown,
+      nextExpected: unknown,
+      spend: unknown,
+      run: unknown,
+      progress: unknown,
+      pullRequests: unknown,
+      stageClaim: null,
+      hold: null,
+      lastHeardAt: AT,
+    } as unknown as CoordinatorThreadRecord;
+    const coordinator = {
+      generatedAt: AT,
+      coordinatorThreadId: ThreadId.make("thread-coordinator"),
+      sources: [],
+      threads: [record],
+      calls: {
+        open: [],
+        reviewedToday: [],
+        implementationToday: [],
+        counts: { waitsForYou: 0, toReview: 0 },
+      },
+      rules: [],
+      watches: [],
+      grant: [],
+      standingOrders: [],
+      pendingBatch: 0,
+      nextBatchAt: null,
+      cacheWindow: unknown,
+      host: unknown,
+      spend: unknown,
+      modelMix: unknown,
+      flags: { open: 0, latest: [] },
+      lastWake: null,
+      delegate: unknown,
+    } as unknown as CoordinatorSnapshot;
+    const inbox: QuestionInboxState = {
+      status: "ok",
+      asOf: AT,
+      chiefThreadId: null,
+      questions: [],
+      questionTotal: 0,
+      parked: [],
+      notCounted: { coordinator: 0, agents: 0 },
+      ready: [
+        {
+          threadId: WORKER,
+          threadTitle: "Notes",
+          source: "report",
+          failed: false,
+          what: "Notes can be edited",
+          how: null,
+          link: null,
+          installedOn: [],
+          reportedAt: AT,
+          doneAt: null,
+          agedOutAt: null,
+          settled: false,
+        },
+      ],
+      olderTotal: 0,
+      lastRefusal: null,
+    };
+    await using chief = await openChief(snapshot(), {
+      answers: {
+        [WS_METHODS.coordinatorSubscribe]: () =>
+          Stream.concat(Stream.succeed(coordinator), Stream.never),
+        [WS_METHODS.questionInboxSubscribe]: () =>
+          Stream.concat(Stream.succeed(inbox), Stream.never),
+      },
+    });
+    await expectChiefChat();
+    await expect.element(page.getByText("Under way")).toBeVisible();
+    await expect.element(page.getByText("Finding the cause")).toBeVisible();
+
+    await page.getByRole("button", { name: "Open Notes can be edited" }).click();
+    await expect
+      .poll(() => chief.router.state.location.pathname)
+      .toBe(`/${EnvironmentId.make(ENVIRONMENT_ID)}/${WORKER}`);
+  });
+});
