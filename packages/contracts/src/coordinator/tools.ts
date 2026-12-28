@@ -7,6 +7,7 @@ import {
   PositiveInt,
   ProjectId,
   ThreadId,
+  TrimmedNonEmptyString,
 } from "../baseSchemas.ts";
 import {
   CallDraft,
@@ -66,6 +67,11 @@ export type ReadyToTryReport = typeof ReadyToTryReport.Type;
 
 export const ReportStatusParameters = Schema.Struct({
   stage: Schema.optionalKey(CoordinatorStage),
+/** Not null: some clients fill every optional field. */
+const ReadyToTryWithdrawal = Schema.Struct({
+  withdrawn: TrimmedNonEmptyString.check(Schema.isMaxLength(280)),
+});
+
   step: Schema.optionalKey(Text(120)),
   update: Text(200),
   needs: StatusNeeds,
@@ -73,7 +79,7 @@ export const ReportStatusParameters = Schema.Struct({
   nextExpected: Schema.optionalKey(Schema.Struct({ label: Text(120), dueAt: IsoDateTime })),
   nextReportBy: Schema.optionalKey(IsoDateTime),
   spendCeilingUsd: Schema.optionalKey(Schema.Number),
-  readyToTry: Schema.optionalKey(ReadyToTryReport),
+  readyToTry: Schema.optionalKey(Schema.Union([ReadyToTryReport, ReadyToTryWithdrawal])),
 });
 export type ReportStatusParameters = typeof ReportStatusParameters.Type;
 

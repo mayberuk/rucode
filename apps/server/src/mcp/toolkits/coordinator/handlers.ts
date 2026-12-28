@@ -56,7 +56,13 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
     const { caller, service } = yield* reporter;
     return yield* service.reportStatus(caller, caller.threadId, status);
   }
-  const kept = yield* Effect.result((yield* ReadyToTry).report(thread.threadId, readyToTry));
+  const items = yield* ReadyToTry;
+  const withdrawing = "withdrawn" in readyToTry;
+  const kept = yield* Effect.result(
+    withdrawing
+      ? items.withdraw(thread.threadId, readyToTry.withdrawn)
+      : items.report(thread.threadId, readyToTry),
+  );
   const refusal = Result.isSuccess(kept)
     ? null
     : (kept.failure.detail ?? "The ready to try report could not be saved. Send it again.");
@@ -69,7 +75,7 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
       overseer: null,
       stageIgnored: null,
       woke: false,
-      message: `${refusal ?? "The ready to try report was kept."} No status was recorded: ${detail}`,
+      message: `${refusal ?? (withdrawing ? "The ready to try item was withdrawn." : "The ready to try report was kept.")} No status was recorded: ${detail}`,
     } satisfies ReportStatusResult;
   }
   const { caller, service } = role.success;

@@ -1464,11 +1464,26 @@ it.effect.each([
     expect(error.message).toContain(`at ["readyToTry"]["${field}"]`);
   }),
 );
+    withdraw: (...input) => {
+      calls.push(["withdraw", ...input]);
+      return Effect.void;
+    },
 
 it.effect("drops a thread's own claim that a copy was checked", () =>
   Effect.gen(function* () {
     const claimed = { ...readyToTry, installedOn: [{ ...installedCopy, checked: true }] };
     const { calls } = yield* reportWith({ ...statusOnly, readyToTry: claimed }, callers.overseen);
     expect(calls[0]).toStrictEqual(["ready", overseenThread, readyToTry]);
+  }),
+);
+it.effect("takes back the ready item and records the status", () =>
+  Effect.gen(function* () {
+    const args = { ...statusOnly, readyToTry: { withdrawn: "Nothing to try." } };
+    const { calls, result } = yield* reportWith(args, callers.overseen);
+    expect(result.structuredContent).toStrictEqual(recordedStatus);
+    expect(calls).toStrictEqual([
+      ["withdraw", overseenThread, "Nothing to try."],
+      statusCall(overseenThread),
+    ]);
   }),
 );
