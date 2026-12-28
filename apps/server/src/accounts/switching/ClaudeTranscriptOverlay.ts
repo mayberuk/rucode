@@ -108,6 +108,8 @@ const CONVERSATION_ENTRIES: ReadonlySet<string> = new Set([
   "session-env",
   "paste-cache",
 ]);
+const TRANSCRIPT = ".jsonl";
+const COMPARE_BYTES = 256 * 1024;
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 
 /** What a link replaced: moved to `at`, or a link to `to`. Null when there was nothing. */
@@ -464,11 +466,93 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  /** Moves what `into` lacks and leaves every name it already has where it is. */
+  const startsWith = Effect.fnUntraced(function* (file: string, start: string) {
+    const { size } = yield* fs.stat(start);
+    if ((yield* fs.stat(file)).size < size) return false;
+    const whole = yield* fs.open(file);
+    const part = yield* fs.open(start);
+    for (let position = 0n; position < size;) {
+      const left = Option.getOrNull(yield* whole.readAlloc(COMPARE_BYTES, { position }));
+      const right = Option.getOrNull(yield* part.readAlloc(COMPARE_BYTES, { position }));
+      if (left === null || right === null) return false;
+      const length = Math.min(left.length, right.length);
+      if (Buffer.compare(left.subarray(0, length), right.subarray(0, length)) !== 0) return false;
+      position += BigInt(length);
+    }
+    return true;
+  }, Effect.scoped);
+
+  /** Puts `source` in the place of `target`, which stays at `replaced`. The name is never empty. */
+  const replaceFile = Effect.fnUntraced(function* (
+    source: string,
+    target: string,
+    replaced: string,
+    undo: Undo[],
+  ) {
+    yield* fs.makeDirectory(path.dirname(replaced), { recursive: true, mode: 0o700 });
+    yield* fs.link(target, replaced);
+    yield* fs
+      .rename(source, target)
+      .pipe(Effect.tapError(() => fs.remove(replaced).pipe(Effect.ignore)));
+    undo.push(fs.link(target, source).pipe(Effect.andThen(fs.rename(replaced, target))));
+  });
+
+  /** Brings a conversation's own folder up to the one in `from`; what only `into` has stays. */
+  const replaceFolder = Effect.fnUntraced(function* (
+    from: string,
+    into: string,
+    replaced: string,
+    undo: Undo[],
+  ): Effect.fn.Return<void, PlatformError.PlatformError> {
+    for (const name of yield* fs.readDirectory(from)) {
+      const [source, target, old] = [from, into, replaced].map((folder) => path.join(folder, name));
+      const type = Option.getOrUndefined(yield* entryType(source!));
+      if (type !== "Directory" && type !== "File") continue;
+      const taken = Option.getOrUndefined(yield* entryType(target!));
+      if (taken === undefined) {
+        const move = type === "File" ? moveFile : fs.rename;
+        yield* move(source!, target!);
+        undo.push(move(target!, source!));
+      } else if (type === taken) {
+        yield* (type === "File" ? replaceFile : replaceFolder)(source!, target!, old!, undo);
+      }
+    }
+  });
+
+  /** One transcript in both homes: the one that continues the other takes the name. */
+  const mergeTranscript = Effect.fnUntraced(function* (
+    source: string,
+    target: string,
+    replaced: string,
+    undo: Undo[],
+  ) {
+    if (!(yield* startsWith(source, target))) {
+      if (yield* startsWith(target, source)) return;
+      return yield* Effect.logWarning("Two Claude homes continued one conversation differently", {
+        nativeThreadId: path.basename(source, TRANSCRIPT),
+      });
+    }
+    const [own, pools, old] = [source, target, replaced].map((file) =>
+      file.slice(0, -TRANSCRIPT.length),
+    );
+    // Before the transcript: after a stop, the next start finds the pair again and goes on.
+    if (
+      Option.contains(yield* entryType(own!), "Directory") &&
+      Option.contains(yield* entryType(pools!), "Directory")
+    )
+      yield* replaceFolder(own!, pools!, old!, undo);
+    yield* replaceFile(source, target, replaced, undo);
+  });
+
+  /**
+   * Moves what `into` lacks and leaves every name it already has where it is, except a transcript
+   * that the one in `from` continues. What that replaces goes to `replaced`.
+   */
   const mergeFolder = Effect.fnUntraced(function* (
     from: string,
     into: string,
     level: MergeLevel,
+    replaced: string,
     undo: Undo[],
   ): Effect.fn.Return<void, PlatformError.PlatformError> {
     for (const name of yield* fs.readDirectory(from)) {
@@ -482,6 +566,12 @@ const make = Effect.gen(function* () {
         undo.push(move(target, source));
         continue;
       }
+      if (level === "project" && type === "File" && name.endsWith(TRANSCRIPT)) {
+        if (Option.contains(yield* entryType(target), "File")) {
+          yield* mergeTranscript(source, target, path.join(replaced, name), undo);
+        }
+        continue;
+      }
       const inner =
         level === "projects"
           ? "project"
@@ -490,7 +580,7 @@ const make = Effect.gen(function* () {
             : null;
       if (type !== "Directory" || inner === null) continue;
       if ((yield* fs.stat(target)).type !== "Directory") continue;
-      yield* mergeFolder(source, target, inner, undo);
+      yield* mergeFolder(source, target, inner, path.join(replaced, name), undo);
     }
   });
 
@@ -554,13 +644,20 @@ const make = Effect.gen(function* () {
     const entryPath = path.join(state.home.home, name);
     const undo: Undo[] = [];
     yield* Effect.gen(function* () {
+      const setAsideFolder = yield* state.setAsideFolder;
       if (merge === "plugins") {
         yield* movePluginData(state, entryPath, target, undo);
         yield* bringPluginData(state.realHome, target);
       } else if (merge !== null) {
-        yield* mergeFolder(entryPath, target, merge, undo);
+        const replaced = path.join(setAsideFolder, "replaced");
+        undo.push(
+          exists(replaced).pipe(
+            Effect.flatMap((made) => (made ? removeEmptyFolders(replaced) : Effect.void)),
+          ),
+        );
+        yield* mergeFolder(entryPath, target, merge, path.join(replaced, name), undo);
       }
-      const setAside = path.join(yield* state.setAsideFolder, name);
+      const setAside = path.join(setAsideFolder, name);
       yield* recordLink(state, name, target, { _tag: "content", at: setAside });
       yield* fs.rename(entryPath, setAside);
       undo.push(

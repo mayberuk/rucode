@@ -1579,8 +1579,20 @@ it.effect.each([
       { on: mainInstanceId, session: "codex", ranAtMinute: 0 },
     ],
   },
-])("a resume says when the same account last ran the session: $name", ({ shared, expected }) =>
+  {
+    name: "a delivered turn that failed hides the older one",
+    shared: false,
+    moves: false,
+    failing: 2,
+    expected: [
+      { on: mainInstanceId, session: "codex", ranAtMinute: 0 },
+      { on: mainInstanceId, session: "codex", ranAtMinute: undefined },
+      { on: mainInstanceId, session: "codex", ranAtMinute: 2 },
+    ],
+  },
+])("a resume says when the same account last ran the session: $name", (testCase) =>
   Effect.gen(function* () {
+    const { shared, expected, moves = true, failing } = testCase;
     nativeSwitch.codex = shared;
     const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
     const resumes: Array<{ on: string; session: string; ranAtMinute: number | undefined }> = [];
@@ -1599,6 +1611,21 @@ it.effect.each([
             ...session,
             instanceId,
             providerSession: { ...session.providerSession, providerInstanceId: instanceId },
+            events: Stream.map(session.events, (event) =>
+              event.type === "turn.terminal" && event.runOrdinal === failing
+                ? {
+                    ...event,
+                    status: "failed" as const,
+                    failureItemOrdinal: event.runOrdinal * 100 + 2,
+                    failure: {
+                      class: "provider_error" as const,
+                      message: "Failed midway",
+                      code: null,
+                      retryable: null,
+                    },
+                  }
+                : event,
+            ),
             ensureThread: (threadInput) =>
               Effect.map(session.ensureThread(threadInput), (thread) => ({
                 ...thread,
@@ -1622,12 +1649,14 @@ it.effect.each([
       adapterFor(spareInstanceId),
     ]);
     const planner = stubPlanner({
-      turnStarts: [
-        { _tag: "stay" },
-        moveToSpare,
-        { _tag: "stay" },
-        { ...moveToSpare, modelSelection: mainSelection },
-      ],
+      turnStarts: moves
+        ? [
+            { _tag: "stay" },
+            moveToSpare,
+            { _tag: "stay" },
+            { ...moveToSpare, modelSelection: mainSelection },
+          ]
+        : [],
     });
 
     yield* Effect.gen(function* () {
@@ -1645,7 +1674,7 @@ it.effect.each([
             ({ event }) =>
               event.type === "run.updated" &&
               event.payload.ordinal === turn &&
-              event.payload.status === "completed",
+              event.payload.status === (turn === failing ? "failed" : "completed"),
           ),
           Stream.runHead,
         );

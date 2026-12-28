@@ -769,6 +769,14 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
     "projects/-workspace/memory/MEMORY.md": "added memory",
     "projects/-workspace/memory/topic.md": "added topic",
   };
+  const agentFile = "projects/-workspace/session-1/subagents/agent-1.jsonl";
+  /** `session-1` in the main home, and the same conversation after the added one continued it. */
+  const mainWithSession = { ...mainFiles, [agentFile]: "agent" };
+  const continuedSession = {
+    "projects/-workspace/session-1.jsonl": `${mainFiles["projects/-workspace/session-1.jsonl"]}, continued`,
+    [agentFile]: "agent, continued",
+    "projects/-workspace/session-1/subagents/agent-2.jsonl": "a later agent",
+  };
   const contentsOf = (tree: Record<string, TreeEntry>) =>
     Object.values(tree).flatMap((entry) => (entry.type === "file" ? [entry.content] : []));
   const filesOf = (tree: Record<string, TreeEntry>) =>
@@ -966,8 +974,8 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { homes, ensure, ensureWhen } = yield* setup({
-        claudeAgent: main,
-        claudeAgent_account_1: { ...added, files: usedFiles },
+        claudeAgent: { ...main, files: mainWithSession },
+        claudeAgent_account_1: { ...added, files: { ...usedFiles, ...continuedSession } },
       });
       const failing = ["plugins", "tasks", "projects"];
       const mainBefore = yield* readTree(homes.claudeAgent!);
@@ -991,6 +999,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
       const addedAfter = yield* readTree(homes.claudeAgent_account_1!);
       expect(failingPart(yield* readTree(homes.claudeAgent!))).toEqual(failingPart(mainBefore));
       expect(failingPart(addedAfter)).toEqual(failingPart(addedBefore));
+      expect(Object.keys(addedAfter).filter((name) => name.includes("/replaced"))).toEqual([]);
       expect(linksOf(addedAfter)).toEqual(
         linksTo(
           homes.claudeAgent!,
@@ -1010,7 +1019,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
   };
   const mainWithPluginData = {
     ...main,
-    files: { ...mainFiles, "plugins/data/both/state.json": "main both" },
+    files: { ...mainWithSession, "plugins/data/both/state.json": "main both" },
   };
   /** A server that stops at the given change to the disk. */
   const dyingAt = (steps: number, fs: FileSystem.FileSystem) => {
@@ -1037,7 +1046,10 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
         const dying = dyingAt(steps, fs);
         const { root, homes, machine, ensure, ensureWhen } = yield* setup({
           claudeAgent: mainWithPluginData,
-          claudeAgent_account_1: { ...added, files: { ...usedFiles, ...pluginFiles } },
+          claudeAgent_account_1: {
+            ...added,
+            files: { ...usedFiles, ...pluginFiles, ...continuedSession },
+          },
         });
         machine.setupHomes = [id("claudeAgent_account_1")];
         const before = contentsOf(yield* readTree(root));
@@ -1053,6 +1065,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
         );
         expect(filesOf(yield* readTree(homes.claudeAgent!))).toMatchObject({
           ...mainFiles,
+          ...continuedSession,
           "projects/-workspace/session-3.jsonl": "added session 3",
           "plugins/data/both/state.json": "main both",
           "plugins/data/only-added/state.json": "added only",
@@ -1785,6 +1798,47 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
       expect(yield* modeOf("")).toBe(0o700);
       expect(yield* modeOf("session-9")).toBe(0o700);
       expect(yield* modeOf("session-9.jsonl")).toBe(0o600);
+    }),
+  );
+
+  it.effect.each([
+    { name: "keeps the turns it ran in between", inPool: conversation, warnings: 0 },
+    { name: "keeps the pool's when both went on", inPool: `${conversation}pool`, warnings: 1 },
+  ])("an account that moves to another pool and back $name", ({ inPool, warnings }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { homes, home, instanceId, ensure, movePool, resumeWith } = yield* leftPool();
+      yield* resumeWith({ sameAccountRanAt: now });
+      const session = "projects/-workspace/session-9";
+      const longer = `${conversation}a turn in the other pool`;
+      yield* fs.writeFileString(`${home}/${session}.jsonl`, longer);
+      yield* fs.writeFileString(`${home}/${session}/subagents/agent-2.jsonl`, "a later agent");
+      yield* fs.writeFileString(`${homes.claudeAgent!}/${session}.jsonl`, inPool);
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") logged.push(message);
+      });
+
+      movePool(instanceId, personalPool);
+      yield* ensure.pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+      expect((yield* resumeWith({ sameAccountRanAt: now })).nativeThreadRef?.nativeId).toBe(
+        "session-9",
+      );
+      const pool = filesOf(yield* readTree(homes.claudeAgent!));
+      const after = yield* readTree(home);
+      const setAside = (name: string) =>
+        Object.entries(filesOf(after)).flatMap(([file, content]) =>
+          file.startsWith("set-aside-") && file.endsWith(name) ? [content] : [],
+        );
+      expect(linksOf(after)).toMatchObject(linksTo(homes.claudeAgent!, ["projects"]));
+      expect(logged).toHaveLength(warnings);
+      expect([pool[`${session}.jsonl`], ...setAside("session-9.jsonl")]).toEqual(
+        warnings === 0 ? [longer, conversation] : [inPool, longer],
+      );
+      const later = "session-9/subagents/agent-2.jsonl";
+      expect([pool[`projects/-workspace/${later}`], ...setAside(later)]).toEqual(
+        warnings === 0 ? ["a later agent"] : [undefined, "a later agent"],
+      );
     }),
   );
 

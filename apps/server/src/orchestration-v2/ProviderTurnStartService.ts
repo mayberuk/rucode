@@ -361,8 +361,8 @@ const nativeSessionLoadFailed = (error: unknown): boolean =>
 
 /**
  * When the run's account last ran the thread's native session, if no other account started it since.
- * Attempts prove it: the provider thread names only one account. A failed one may never have had
- * the conversation.
+ * Attempts prove it: the provider thread names only one account. The newest delivered one decides,
+ * and proves nothing if it failed: a resume that never found the conversation counts as delivered.
  */
 const nativeSessionLastRanAt = (
   projection: Pick<OrchestrationV2ThreadProjection, "attempts" | "providerTurns">,
@@ -381,7 +381,7 @@ const nativeSessionLastRanAt = (
     .toSorted((a, b) => DateTime.Order(b.startedAt, a.startedAt));
   for (const { id, providerInstanceId, startedAt, status } of started) {
     if (providerInstanceId !== run.providerInstanceId) return undefined;
-    if (status !== "failed" && delivered.has(id)) return startedAt;
+    if (delivered.has(id)) return status === "failed" ? undefined : startedAt;
   }
   return undefined;
 };
