@@ -86,6 +86,12 @@ export const ChiefChangeSettingParameters = Schema.Struct({
   setting: Schema.String.check(Schema.isBetweenLength(1, 256)),
   valueJson: Schema.String.check(Schema.isMaxLength(8000)),
   why: ChiefDone.fields.why,
+  ask: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Ask the person with a card instead of changing it now. Their yes applies the change.",
+    }),
+  ),
 });
 export const ChiefChangeSettingResult = Schema.Union([
   Schema.Struct({ done: ChiefDone }),
@@ -122,7 +128,9 @@ export const ChiefWorkStateResult = Schema.Struct({
   more: Schema.optionalKey(Schema.Array(WorkStateEntry).check(Schema.isMaxLength(99))),
 });
 
-export const ChiefApplySettingParameters = ChiefChangeSettingParameters.mapFields(
-  Struct.omit(["environmentId"]),
-);
+export const ChiefApplySettingParameters = Schema.Struct({
+  ...Struct.omit(ChiefChangeSettingParameters.fields, ["environmentId", "ask"]),
+  /** Refuse unless the setting still has this value, so an undo keeps a later change. */
+  onlyIfJson: Schema.optionalKey(ChiefChangeSettingParameters.fields.valueJson),
+});
 export const ChiefApplySettingResult = Schema.Struct({ done: ChiefDone });
