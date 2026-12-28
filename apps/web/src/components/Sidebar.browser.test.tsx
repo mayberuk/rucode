@@ -3181,7 +3181,8 @@ describe("sidebar Chief", () => {
   it.each([
     { waits: "a question and ready work", cards: [waiting], ready: 11, line: "1 question" },
     { waits: "eleven things to try", cards: [], ready: 11, line: "3 to try" },
-    { waits: "only work without a plain name", cards: [], ready: 0, line: "" },
+    // With no item that has a plain name, the older ones are the ready list.
+    { waits: "only work without a plain name", cards: [], ready: 0, line: "1 to try" },
   ])("says at most one short thing under Chief with $waits", async ({ cards, ready, line }) => {
     using _stack = setup(answered({ on: true }, cards));
     inbox.view = {

@@ -602,6 +602,7 @@ describe("thread menu Chief actions", () => {
   };
 
   beforeEach(() => {
+    state.granted.add("secondary");
     state.settingsGranted.add("secondary");
     state.isClaude = true;
     state.feed = { kind: "unavailable", reason: "not-configured" };
