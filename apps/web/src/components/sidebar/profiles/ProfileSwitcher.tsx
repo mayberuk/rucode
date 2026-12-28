@@ -92,7 +92,8 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
               key={profile.id}
               className={cn(
                 "flex items-center pointer-coarse:min-w-11",
-                compact ? (active ? "min-w-17 flex-1" : "shrink-0") : "flex-auto",
+                // The open tab's basis must be its content, or the row never wraps for a long name.
+                compact ? (active ? "min-w-17 flex-auto" : "shrink-0") : "flex-auto",
                 !compact && (anyLost ? "min-w-14" : "min-w-16"),
                 !compact && anyLost && !time && "shrink-[999999]",
               )}
@@ -113,7 +114,15 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                   <span
                     className={cn("flex min-w-0 items-center", compact ? "gap-0.5" : "gap-1.5")}
                   >
-                    {icon}
+                    {compact && !active && time ? (
+                      // Over the icon's corner, so a crowded row gives up no width to it.
+                      <span className="relative flex">
+                        {icon}
+                        <ClockIcon className="absolute end-0 -bottom-1 size-2.5 rounded-full bg-background text-foreground opacity-100" />
+                      </span>
+                    ) : (
+                      icon
+                    )}
                     {compact && !active ? (
                       badge
                     ) : (
