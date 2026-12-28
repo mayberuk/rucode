@@ -1,10 +1,12 @@
 import {
+  EnvironmentId,
   ThreadId,
   WS_METHODS,
   type ChiefCard,
   type ChiefSnapshot,
   type DesktopNoticeEvent,
   type DesktopNoticeInput,
+  type QuestionInboxState,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -15,18 +17,21 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import {
+  addSecondEnvironment,
   answerRpc,
+  fakeDriver,
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../../test/render";
+import type { InboxReadyItem } from "../needsYou/useQuestionInbox";
 import { openNotices } from "./chiefNotifications.logic";
 
 await installFakeDriver();
-const { NoticeHost } = await import("./ChiefNotifications");
+const { ChiefNotifications, NoticeHost } = await import("./ChiefNotifications");
 const { openApp } = await import("../../../test/openApp");
-const { appAtomRegistry } = await import("../../rpc/atomRegistry");
+const { AppAtomRegistryProvider, appAtomRegistry } = await import("../../rpc/atomRegistry");
 
 const at = "2026-12-20T09:00:00Z";
 const card: ChiefCard = {
@@ -368,4 +373,167 @@ it("asks for browser permission when Chief notifications are chosen, and shows w
       ),
     )
     .toBeVisible();
+});
+
+/**
+ * Waits for the connection to Chief's server, which reads more of the desktop bridge than
+ * `desktop()` has: call that after this, then `push` the snapshot that mounts the notices.
+ */
+async function connectChief() {
+  const subscribed = Promise.withResolvers<(snapshot: ChiefSnapshot) => void>();
+  await using stack = new AsyncDisposableStack();
+  stack.use(
+    answerRpc(WS_METHODS.chiefSubscribe, () =>
+      Stream.callback<ChiefSnapshot>((queue) =>
+        Effect.sync(() =>
+          subscribed.resolve((snapshot) => void Queue.offerUnsafe(queue, snapshot)),
+        ),
+      ),
+    ),
+  );
+  const screen = stack.use(
+    await render(
+      <AppAtomRegistryProvider>
+        <ChiefNotifications />
+      </AppAtomRegistryProvider>,
+    ),
+  );
+  const push = await subscribed.promise;
+  const owned = stack.move();
+  return {
+    screen,
+    push: (snapshot: ChiefSnapshot) => act(() => push(snapshot)),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+it("shows a question once, with its buttons, when permission arrives after it", async () => {
+  appAtomRegistry.reset();
+  using _reset = { [Symbol.dispose]: () => appAtomRegistry.reset() };
+  using _server = installFakeEnvironment([threadWithHistory("chief", 0)], {
+    settings: { chiefThreadId: "chief", phoneQuietHoursEnabled: false },
+  });
+  const permission = Promise.withResolvers<void>();
+  const serve = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes("/api/auth/session")) await permission.promise;
+    return serve(input, init);
+  };
+  await using chief = await connectChief();
+  using bridge = desktop();
+  await chief.push(delivery().snapshot);
+  await vi.waitFor(async () =>
+    expect(
+      (await navigator.locks.query()).held?.some(({ name }) => name === "chief-notifications"),
+    ).toBe(true),
+  );
+  await act(() => permission.resolve());
+  await vi.waitFor(() =>
+    expect(bridge.showNotice).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: "pilot",
+        actions: [
+          { key: "start", label: "Start" },
+          { key: "no", label: "No" },
+        ],
+        replyPlaceholder: "Reply",
+      }),
+    ),
+  );
+  expect(bridge.showNotice).toHaveBeenCalledOnce();
+});
+
+const laptop = EnvironmentId.make("environment-laptop");
+const readyWork = (name: string): InboxReadyItem => ({
+  environmentId: laptop,
+  threadId: ThreadId.make(name),
+  threadTitle: name,
+  source: "report",
+  failed: false,
+  what: `Try ${name}`,
+  how: null,
+  link: null,
+  installedOn: [],
+  reportedAt: at,
+  doneAt: null,
+  agedOutAt: null,
+  settled: false,
+});
+const inbox = (ready: QuestionInboxState["ready"]): QuestionInboxState => ({
+  status: "ok",
+  asOf: at,
+  chiefThreadId: null,
+  questions: [],
+  questionTotal: 0,
+  parked: [],
+  notCounted: { coordinator: 0, agents: 0 },
+  ready,
+  olderTotal: 0,
+  lastRefusal: null,
+});
+
+it.each([
+  ["keeps ready work announced", false],
+  ["holds an answer to ready work", true],
+])("%s until its machine connects", async (_name, tapped) => {
+  const known = readyWork("known");
+  const knownId = `ready:${laptop}:known:${at}`;
+  appAtomRegistry.reset();
+  using _reset = { [Symbol.dispose]: () => appAtomRegistry.reset() };
+  using _server = installFakeEnvironment([threadWithHistory("chief", 0)], {
+    settings: { chiefThreadId: "chief", phoneQuietHoursEnabled: false },
+  });
+  using _inbox = answerRpc(WS_METHODS.questionInboxSubscribe, () =>
+    Stream.concat(Stream.succeed(inbox([])), Stream.never),
+  );
+  const connected = Promise.withResolvers<void>();
+  const connect = fakeDriver.connect;
+  using _driver = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
+    entry.target.environmentId === laptop
+      ? Effect.andThen(
+          Effect.promise(() => connected.promise),
+          connect(entry),
+        )
+      : connect(entry),
+  );
+  const answerReady = vi.fn((_input: unknown) => Effect.never);
+  await using _laptop = await addSecondEnvironment([], {
+    environmentId: laptop,
+    label: "Laptop",
+    answers: {
+      [WS_METHODS.questionInboxSubscribe]: () =>
+        Stream.concat(Stream.succeed(inbox([known, readyWork("new")])), Stream.never),
+      [WS_METHODS.chiefAnswerReady]: answerReady,
+    },
+  });
+  await using chief = await connectChief();
+  using bridge = desktop();
+  const restore = await reloadAfter(bridge, {
+    ...delivery(),
+    notices: openNotices({
+      cards: [],
+      ready: [known],
+      notify: "questions-and-ready",
+      workspace: String,
+      m: mSource,
+    }),
+  });
+  restore();
+  const { snapshot } = delivery();
+  await chief.push({
+    ...snapshot,
+    profile: { ...snapshot.profile!, notify: "questions-and-ready" },
+  });
+  const shown = () => bridge.showNotice.mock.calls.map(([notice]) => notice.id);
+  await vi.waitFor(() => expect(shown()).toEqual(["pilot"]));
+  if (tapped) bridge.receive({ kind: "action", key: "works", id: knownId });
+  expect(bridge.removeNotice).not.toHaveBeenCalled();
+
+  await act(() => connected.resolve());
+  await vi.waitFor(() => expect(shown()).toContain(`ready:${laptop}:new:${at}`));
+  expect(shown()).toEqual(["pilot", `ready:${laptop}:new:${at}`]);
+  expect(bridge.removeNotice).not.toHaveBeenCalled();
+  expect(chief.screen.router?.state.location.pathname).toBe("/");
+  if (tapped) await vi.waitFor(() => expect(answerReady).toHaveBeenCalledOnce());
 });

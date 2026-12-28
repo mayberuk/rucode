@@ -1,6 +1,11 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { isAtomCommandOutcomeUnknown, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { ChiefSnapshot, DesktopNoticeEvent, EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ChiefSnapshot,
+  type DesktopNoticeEvent,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
@@ -15,9 +20,11 @@ import {
   chiefSnapshotAtomFamily,
   sendChiefDraft,
 } from "../../rpc/chief";
+import { useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { questionInboxEnvironment } from "../../state/questionInbox";
 import { primaryServerSettingsAtom, serverEnvironment } from "../../state/server";
+import { useEnvironmentScopeDenied } from "../../state/session";
 import { chiefRoutingAtom } from "../../threadNotifications";
 import { useCoordinatorThreadIds } from "../coordinator/useCoordinator";
 import { useQuestionInbox, type InboxReadyItem } from "../needsYou/useQuestionInbox";
@@ -34,7 +41,8 @@ import { useChief } from "./useChief";
 
 export function ChiefNotifications() {
   const state = useChief();
-  const { view } = useQuestionInbox();
+  const { view, readable } = useQuestionInbox();
+  const { isReady, environments } = useEnvironments();
   const coordinators = useCoordinatorThreadIds();
   const registry = useContext(RegistryContext);
   const chief = state.status === "ready" && state.chief?.profile.on ? state.chief : null;
@@ -45,14 +53,21 @@ export function ChiefNotifications() {
 
   if (!chief || chief.profile.notify === "never" || state.status !== "ready" || !state.snapshot)
     return null;
+  if (!isReady) return null;
+  const missing = environments.filter(
+    ({ entry, environmentId }) => entry.enabled && !readable.includes(environmentId),
+  );
+  const connecting = missing.filter(({ connection }) =>
+    ["available", "connecting"].includes(connection.phase),
+  );
   return (
     <ChiefDelivery
       key={chief.environmentId}
       environmentId={chief.environmentId}
       snapshot={state.snapshot}
       ready={view.ready}
-      loading={view.loading}
-      unread={[...view.loading, ...view.problems.map((problem) => problem.environmentId)]}
+      loading={[...view.loading, ...connecting.map((machine) => machine.environmentId)]}
+      unread={[...missing, ...view.problems].map((machine) => machine.environmentId)}
       connected={chief.connected}
     />
   );
@@ -91,6 +106,7 @@ function ChiefDelivery({
   const onPage = useLocation({ select: (location) => location.pathname === "/chief" });
   const navigate = useNavigate();
   const canAnswer = useAtomValue(answerChiefCard.permissionAtom(environmentId));
+  const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const notices = openNotices({
     cards: snapshot.cards,
     ready,
@@ -153,7 +169,9 @@ function ChiefDelivery({
         (route?.environmentId === environmentId && route.threadId === snapshot.chiefThreadId)
       }
       quiet={
-        !settings || (settings.phoneQuietHoursEnabled && schedule.isPending && !schedule.data)
+        !settings ||
+        !(canAnswer || denied) ||
+        (settings.phoneQuietHoursEnabled && schedule.isPending && !schedule.data)
           ? null
           : quietNow(settings, new Date(`${minute}:00Z`), schedule.data?.timeZone)
       }
@@ -169,7 +187,7 @@ interface Delivery {
   /** Machines whose ready work may be missing from `notices`. */
   unread: readonly EnvironmentId[];
   connected: boolean;
-  /** Null until the quiet hours are known. */
+  /** Null until the quiet hours and the permission to answer are known. */
   quiet: boolean | null;
   viewing: boolean;
   canAnswer: boolean;
@@ -310,9 +328,10 @@ function createHost() {
     const { notices, snapshot, connected, quiet, m, canAnswer, unread } = current;
     if (!owner || quiet === null) return;
     const wanted = new Map<string, Notice>();
-    for (const id of attempts.keys()) if (!notices.has(id)) attempts.delete(id);
+    const gone = (id: string) => !notices.has(id) && !isFrom(id, unread);
+    for (const id of attempts.keys()) if (gone(id)) attempts.delete(id);
     for (const id of announced.keys()) {
-      if (notices.has(id) || isFrom(id, unread)) continue;
+      if (!gone(id)) continue;
       remember(id, null);
       // A banner shown before a reload is in the system's list but not in `showing`.
       if (!showing.has(id)) remove(id);
@@ -365,7 +384,7 @@ function createHost() {
       else wanted.set(id, notice);
     }
     const { show: added, update, remove: closed } = noticeChanges(showing, wanted);
-    for (const id of closed) remove(id);
+    for (const id of closed) if (notices.has(id) || gone(id)) remove(id);
     for (const notice of [...added, ...update]) {
       const { id } = notice.input;
       const attempt = attempts.get(id);
