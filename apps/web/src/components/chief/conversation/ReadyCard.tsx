@@ -109,12 +109,11 @@ function Ready({ item, onOpen, onAnswer }: ReadyCardProps) {
           ) : null}
         </span>
         {asking ? (
-          <form
+          // Not a form: this sits inside the message box's own, and the page reloads on a nested submit.
+          <div
+            role="group"
+            aria-label={gt`What went wrong?`}
             className="flex flex-wrap items-center gap-1.5 pt-1.5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              answer(false, wrong.trim());
-            }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.preventDefault();
@@ -129,14 +128,19 @@ function Ready({ item, onOpen, onAnswer }: ReadyCardProps) {
               placeholder={gt`What went wrong?`}
               value={wrong}
               onChange={(event) => setWrong(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                answer(false, wrong.trim());
+              }}
             />
-            <Button size="sm" variant="secondary" type="submit">
+            <Button size="sm" variant="secondary" onClick={() => answer(false, wrong.trim())}>
               {gt({ context: "button that sends a message" })`Send`}
             </Button>
             <Button size="sm" variant="ghost-muted" onClick={cancel}>
               {gt`Cancel`}
             </Button>
-          </form>
+          </div>
         ) : null}
       </div>
     </div>
