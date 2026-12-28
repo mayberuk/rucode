@@ -189,8 +189,18 @@ export function branchUnstarted({
   );
 }
 
+export function branchStopped(part: PluginInitiativePart): boolean {
+  return WAITING_STATUSES.has(part.status) && !branchUnstarted(part);
+}
+
 export function waveUnstarted({ parts }: PluginInitiativeWave): boolean {
   return parts.every(branchUnstarted);
+}
+
+const WORKING_STATUSES: ReadonlySet<string> = new Set(["running", "gating", "gate-fail"]);
+
+export function waveStopped({ parts }: PluginInitiativeWave): boolean {
+  return parts.some(branchStopped) && !parts.some(({ status }) => WORKING_STATUSES.has(status));
 }
 
 /** "queued" means the run opened the branch's stage, but a branch in an earlier stage may go first. */
@@ -201,6 +211,12 @@ export function runStartsNext(board: PluginInitiativeBoard, partId: string): boo
     part?.status === "queued" &&
     branchUnstarted(part) &&
     !parts.some(({ status, wave }) => wave < part.wave && WAITING_STATUSES.has(status))
+  );
+}
+
+export function nextBranchStopped(board: PluginInitiativeBoard, nextPart: string | null): boolean {
+  return board.waves.some(({ parts }) =>
+    parts.some((part) => part.id === nextPart && branchStopped(part)),
   );
 }
 

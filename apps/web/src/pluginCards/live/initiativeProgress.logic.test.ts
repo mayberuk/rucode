@@ -31,7 +31,14 @@ describe("partBucket", () => {
 });
 
 it("orders the buckets from merged through not started", () => {
-  expect(PART_BUCKET_ORDER).toEqual(["merged", "review", "progress", "waiting", "notStarted"]);
+  expect(PART_BUCKET_ORDER).toEqual([
+    "merged",
+    "review",
+    "progress",
+    "stopped",
+    "waiting",
+    "notStarted",
+  ]);
 });
 
 describe("partBucketLabel", () => {

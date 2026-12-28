@@ -1109,10 +1109,10 @@ it.each<{
         },
       },
     ],
-    sentence: "Branch 1 is next.",
+    sentence: "Branch 1 started but isn't running.",
     summary: "Stage 1 of 1 · 0 of 1 merged",
-    row: "Stage 1 in the initiative · in progress 0 of 1 settled",
-    bar: "1 branch: 1 in progress",
+    row: "Stage 1 in the initiative · not running 0 of 1 settled",
+    bar: "1 branch: 1 not running",
   },
   {
     name: "a branch whose stage the run has not opened",
@@ -1181,6 +1181,93 @@ it.each<{
       .element(screen.getByRole("button", { name: shown.row, exact: true }))
       .toBeVisible();
     await expect.element(screen.getByRole("img", { name: shown.bar, exact: true })).toBeVisible();
+  },
+);
+
+const stoppedPart = part("part-b", {
+  title: "Search filters",
+  status: "queued",
+  cost: { usd: 1.2, state: "incomplete" },
+});
+
+it.each([
+  {
+    name: "a stage that waits for approval",
+    waves: [wave(1, "", "active", [part("part-b")], { stage: reviewed()! })],
+    chat: ThreadId.make("thread-lead"),
+    sentence: "Approve stage 1 in the initiative's chat.",
+  },
+  {
+    name: "a stopped branch",
+    waves: [wave(1, "", "active", [stoppedPart])],
+    chat: ThreadId.make("thread-lead"),
+    sentence: "Search filters started but isn't running. Open the initiative's chat to go on.",
+  },
+  {
+    name: "a stopped branch whose chat is unknown",
+    waves: [wave(1, "", "active", [stoppedPart])],
+    chat: null,
+    sentence: "Search filters started but isn't running.",
+  },
+  {
+    name: "a branch that starts next",
+    waves: [wave(1, "", "active", [part("part-b", { title: "Search filters", status: "queued" })])],
+    chat: ThreadId.make("thread-lead"),
+    sentence: "Search filters starts next.",
+  },
+])(
+  "links the headline to the initiative's chat only when it sends you there: $name",
+  async (row) => {
+    using env = setupSummaryPage();
+    using _list = vi
+      .spyOn(liveAtoms, "useBoardEnvironments")
+      .mockReturnValue([
+        readyEnvironment(secondEnvironmentId, [
+          { ...liveInitiative("alpha", "Alpha"), orchestratorThreadId: row.chat },
+        ]),
+      ]);
+    const view = board({ headline: { kind: "waiting", nextPart: "part-b" }, waves: row.waves });
+    // This fixture supplies the board route.
+    await using screen = await render(env.ui(view), { router: false });
+    await expect.element(screen.getByText(row.sentence, { exact: true })).toBeVisible();
+    const link = screen.getByRole("link", { name: "Open chat" });
+    if (row.chat !== null && !row.sentence.endsWith("next.")) {
+      await expect.element(link).toHaveAttribute("href", "/env-b/thread-lead");
+    } else {
+      await expect.element(link).not.toBeInTheDocument();
+    }
+  },
+);
+
+it.each(["queued", "specced"] as const)(
+  "calls a stopped %s branch not running beside one that runs",
+  async (status) => {
+    await page.viewport(1000, 700);
+    await using screen = await render(
+      screenFor(
+        board({
+          headline: { kind: "running", part: "part-a", phase: null, nextPart: "part-b" },
+          waves: [
+            wave(1, "", "active", [
+              part("part-a", { title: "Share links", status: "running" }),
+              { ...stoppedPart, status },
+            ]),
+          ],
+        }),
+      ),
+    );
+    await expect
+      .element(screen.getByText("Share links is running.", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("group", { name: "Search filters, Not running", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("img", { name: "2 branches: 1 in progress, 1 not running" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /^Stage 1 in the initiative · in progress/ }))
+      .toBeVisible();
   },
 );
 
@@ -1886,6 +1973,10 @@ it.each(["planned", "briefed", "backlog"] as const)(
       status: backlog ? "planned" : state,
       wave: 4,
       repo: "checkout",
+      startedAt: null,
+      gate: null,
+      cost: { usd: null, state: "unknown" },
+      phases: partDetails().phases.map((phase) => ({ ...phase, state: "pending" })),
       ...(backlog
         ? {
             backlog: {
@@ -2173,9 +2264,7 @@ it("updates the open sheet with the selected part and closes it when that part l
 });
 
 it("explains what is still missing for an unsplit planned part without empty sections or actions", async () => {
-  await using screen = await render(
-    sheetBoard([part("part-a", { title: "", cost: { usd: 0, state: "exact" } })]),
-  );
+  await using screen = await render(sheetBoard([part("part-a", { title: "" })]));
   await screen.getByRole("button", { name: "part-a, Planned. Open details" }).click();
   const dialog = page.getByRole("dialog", { name: "part-a" });
   await expect
@@ -2221,7 +2310,7 @@ it("uses missing-time labels for invalid timestamps carried by a snapshot", asyn
     gate: { state: "passed", at: "invalid", checks: [] },
   });
   await using screen = await render(sheetBoard([row]));
-  await screen.getByRole("button", { name: "part-a, Planned. Open details" }).click();
+  await screen.getByRole("button", { name: /^part-a, .*Open details$/ }).click();
   const dialog = page.getByRole("dialog", { name: "part-a" });
   await expect.element(dialog.getByText("Not started", { exact: true })).toBeVisible();
   await expect.element(dialog.getByText("No activity yet", { exact: true })).toBeVisible();
@@ -2265,7 +2354,7 @@ it.each([
 ] as const)("shows a %s gate with no check details", async (state, at, label) => {
   const row = part("part-a", { gate: { state, at, checks: [] } });
   await using screen = await render(sheetBoard([row]));
-  await screen.getByRole("button", { name: "part-a, Planned. Open details" }).click();
+  await screen.getByRole("button", { name: /^part-a, .*Open details$/ }).click();
   const dialog = page.getByRole("dialog", { name: "part-a" });
   await expect.element(dialog.getByText(label, { exact: true })).toBeVisible();
   await expect.element(dialog.getByText("No check details yet", { exact: true })).toBeVisible();
