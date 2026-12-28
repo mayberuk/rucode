@@ -859,59 +859,67 @@ const launchesThread = McpToolAccess.startsThreads(
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
-  t3_thread_launch: McpToolAccess.afterForwarding(launchesThread, (input, environmentId, there) => {
-    // The fallback below keeps the account sentence once it is added.
-    let launched = there;
-    return Effect.gen(function* () {
-      const { scope, threads, caller } = yield* loadCaller();
-      const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-      const accountNotice = Option.isNone(forwarding)
-        ? undefined
-        : yield* RemoteDelegation.remoteAccountNotice(
-            forwarding.value,
-            scope,
+  t3_thread_launch: McpToolAccess.afterForwarding(
+    launchesThread,
+    (input, environmentId, launched) =>
+      Effect.gen(function* () {
+        const { scope, threads, caller } = yield* loadCaller();
+        const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+        if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
+          yield* notifyWhenLaunchEnds(
+            {
+              callerId: caller.id,
+              threadId: launched.threadId,
+              projectId: launched.projectId,
+              runId: launched.runId,
+              link: launched.link,
+            },
             environmentId,
-            { account: input.account, providerInstanceId: input.modelSelection?.instanceId },
-            there,
           );
-      launched = { ...there, ...(accountNotice !== undefined && { accountNotice }) };
-      if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
-        yield* notifyWhenLaunchEnds(
-          {
-            callerId: caller.id,
-            threadId: launched.threadId,
-            projectId: launched.projectId,
-            runId: launched.runId,
-            link: launched.link,
-          },
-          environmentId,
+        // A task or a workflow step there belongs to its run here, not to a group. An initiative's
+        // driver is recorded and filed by the machine that runs it.
+        if (
+          caller === undefined ||
+          Option.isNone(forwarding) ||
+          input.delegatedFrom !== undefined ||
+          input.workflowRun !== undefined ||
+          input.initiative !== undefined
+        )
+          return launched;
+        // The machine there refuses while its Thread groups is off, and an older one has no such tool.
+        yield* SpawnGroup.groupSpawnedThread(
+          scope,
+          threads,
+          caller.id,
+          (group) =>
+            forwarding.value.call(scope, ThreadToolkit.tools.t3_thread_group, environmentId, {
+              threadId: launched.threadId,
+              action: "group",
+              group,
+            }),
+          `${environmentId}:${launched.threadId}`,
         );
-      // A task or a workflow step there belongs to its run here, not to a group. An initiative's
-      // driver is recorded and filed by the machine that runs it.
-      if (
-        caller === undefined ||
-        Option.isNone(forwarding) ||
-        input.delegatedFrom !== undefined ||
-        input.workflowRun !== undefined ||
-        input.initiative !== undefined
-      )
         return launched;
-      // The machine there refuses while its Thread groups is off, and an older one has no such tool.
-      yield* SpawnGroup.groupSpawnedThread(
-        scope,
-        threads,
-        caller.id,
-        (group) =>
-          forwarding.value.call(scope, ThreadToolkit.tools.t3_thread_group, environmentId, {
-            threadId: launched.threadId,
-            action: "group",
-            group,
-          }),
-        `${environmentId}:${launched.threadId}`,
-      );
-      return launched;
-    }).pipe(Effect.orElseSucceed(() => launched));
-  }),
+      }).pipe(
+        Effect.orElseSucceed(() => launched),
+        // Last: this can ask the machine there again, and nothing above may wait for its answer.
+        Effect.andThen(
+          Effect.gen(function* () {
+            const { scope } = yield* loadCaller();
+            const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+            if (Option.isNone(forwarding)) return launched;
+            const accountNotice = yield* RemoteDelegation.remoteAccountNotice(
+              forwarding.value,
+              scope,
+              environmentId,
+              { account: input.account, providerInstanceId: input.modelSelection?.instanceId },
+              launched,
+            );
+            return { ...launched, ...(accountNotice !== undefined && { accountNotice }) };
+          }).pipe(Effect.orElseSucceed(() => launched)),
+        ),
+      ),
+  ),
   t3_thread_import: McpToolAccess.startsThreads(
     (input) => input,
     (input, { runtimeMode, interactionMode, linkOrigin }) =>
