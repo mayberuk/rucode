@@ -3,6 +3,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import {
   AccountKey,
   AccountPoolKey,
+  ChatAttachmentId,
   EnvironmentId,
   CommandId,
   MessageId,
@@ -25,6 +26,12 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
+import { StopSwitch } from "../chief/services.ts";
+import { createPendingAttachmentId } from "../attachmentStore.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import { unavailable } from "../coordinator/StopSwitch.ts";
+import { CoordinatorThread } from "./IdleCompaction.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -243,6 +250,70 @@ const preparationSettled = (threadId: ThreadId) =>
     );
     return yield* threads.getThreadProjection(threadId);
   });
+
+it.live.each(["This coordinator is switched off.", "This coordinator reached today's limit."])(
+  "refuses only the stopped coordinator's launches with %s",
+  (reason) =>
+    withGitRepo("launch-switch-", ({ repo }) => {
+      const id = ThreadId.make("coordinator");
+      return Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const request = {
+          ...launchInput({ command: "new-driver", thread: "driver" }),
+          launchedFrom: { threadId: id },
+        };
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const pending = ChatAttachmentId.make(createPendingAttachmentId()!);
+        yield* fs.writeFile(path.join(attachmentsDir, pending + ".png"), new Uint8Array([1, 2, 3]));
+        const before = yield* fs.readDirectory(attachmentsDir);
+        const error = yield* Effect.flip(
+          ThreadMessageIntake.launchThread({
+            ...request,
+            createdBy: "agent",
+            initialMessage: {
+              messageId: MessageId.make("new-driver:message"),
+              text: "Start",
+              attachments: [
+                {
+                  type: "image",
+                  id: pending,
+                  name: "screen.png",
+                  mimeType: "image/png",
+                  sizeBytes: 3,
+                },
+              ],
+            },
+          }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provide(NodeServices.layer)))),
+        );
+        assert.strictEqual(error.message, reason);
+        assert.deepStrictEqual(yield* fs.readDirectory(attachmentsDir), before);
+        const result = yield* launches.launch(request);
+        assert.strictEqual(result.threadId, "driver");
+        const unrelated = yield* launches.launch({
+          ...launchInput({ command: "other-driver" }),
+          createdBy: "agent",
+          launchedFrom: { threadId: ThreadId.make("other") },
+        });
+        assert.notStrictEqual(unrelated.threadId, result.threadId);
+      }).pipe(
+        Effect.provide(
+          makeLaunchFixture({ workspaceRoot: repo }).layer.pipe(
+            Layer.provide(
+              Layer.merge(
+                Layer.succeed(CoordinatorThread, { read: Effect.succeed(id) }),
+                Layer.succeed(StopSwitch, {
+                  ...unavailable,
+                  mayStart: Effect.succeed({ allowed: false, reason }),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+    }),
+);
 
 it.live("leaves delegated tasks and workflow agent steps out of the top-level list", () =>
   withGitRepo("launch-top-level-", ({ repo }) =>

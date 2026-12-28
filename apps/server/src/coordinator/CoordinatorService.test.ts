@@ -1,5 +1,6 @@
 import {
   CommandId,
+  NodeId,
   EnvironmentId,
   CoordinatorCallId,
   CoordinatorError,
@@ -56,6 +57,12 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
+import { StopSwitch } from "../chief/services.ts";
+import { switchLive } from "./CoordinatorLive.ts";
+import { cacheWindowLayer } from "./WakeScheduler.ts";
+import * as Runner from "../processRunner.ts";
+import * as Providers from "../provider/ProviderRegistry.ts";
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -180,7 +187,7 @@ const createInput = {
   model: "model-b",
   dailyBudgetUsd: 0.25,
 };
-const createdProfile = { ...createInput, createdAt: at(0) };
+const createdProfile = { ...createInput, limitStops: true, createdAt: at(0) };
 const activeRun = RunId.make("run:active");
 const providerThread = ProviderThreadId.make("provider:current");
 const freshMessage = MessageId.make("message:fresh");
@@ -727,7 +734,7 @@ describe("the snapshot a person sees", () => {
       Effect.gen(function* () {
         const store = yield* CoordinatorStore.CoordinatorStore;
         const service = yield* CoordinatorService;
-        yield* service.setRuleEffect(person, "thread-asks-question", "panel");
+        yield* service.snoozeRule(person, "thread-asks-question", at(60));
         assert.deepStrictEqual(yield* service.peerReport(mergedReport), { woke: false });
         assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [mergedReport]);
         yield* TestClock.adjust("999 millis");
@@ -2048,6 +2055,108 @@ it.effect("a stored blocked report survives registry expiry until the next stage
   }).pipe(Effect.provide(profileLayer)),
 );
 describe("coordinator profiles", () => {
+  it.effect(
+    "counts today's coordinator and driver usage and enforces a legacy limit only after saving it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* store.putSetting("coordinatorThreadId", coordinator, at(-1));
+        yield* store.putSetting(
+          "coordinatorProfile",
+          { ...legacyProfile, dailyBudgetUsd: 9 },
+          at(-1),
+        );
+        const local = yield* DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
+        const midnight = DateTime.toEpochMillis(DateTime.startOf(local, "day"));
+        const ids = [coordinator, worker, other, stranger];
+        yield* sink.write({
+          events: ids.map((id) =>
+            threadCreatedEvent("create:" + id, makeThread(id, DateTime.makeUnsafe(START))),
+          ),
+        });
+        for (const threadId of [worker, other, stranger]) {
+          yield* store.putLink({
+            ...record(threadId).link,
+            reason: threadId === other ? "evidence-helper" : "dispatch-driver",
+            workdir: null,
+            releasedAt: threadId === stranger ? at(-1) : null,
+          });
+        }
+        for (const [index, threadId] of [...ids, worker].entries()) {
+          const startedAt = DateTime.makeUnsafe(index === 4 ? midnight - 1 : midnight);
+          yield* sink.write({
+            events: [
+              {
+                type: "provider-turn.updated",
+                id: EventId.make("event:" + index),
+                threadId,
+                occurredAt: startedAt,
+                payload: {
+                  id: ProviderTurnId.make("turn:" + index),
+                  providerThreadId: ProviderThreadId.make("provider:" + threadId),
+                  nodeId: NodeId.make("node:" + threadId),
+                  runAttemptId: null,
+                  nativeTurnRef: null,
+                  ordinal: index + 1,
+                  status: "completed",
+                  startedAt,
+                  completedAt: startedAt,
+                  model: "model-a",
+                  turnTokenUsage: {
+                    usageScope: "main_agent",
+                    usageStatus: "complete",
+                    hasSubagents: false,
+                    inputTokens: threadId === coordinator ? 1_000_000 : 2_000_000,
+                    outputTokens: 0,
+                  },
+                },
+              },
+            ],
+          });
+        }
+        const spendInputs = Layer.effect(
+          CoordinatorInputs,
+          Effect.gen(function* () {
+            const defaults = yield* CoordinatorInputs;
+            const real = Context.get(yield* Layer.build(inputsLayer), CoordinatorInputs);
+            return CoordinatorInputs.of({ ...defaults, spend: real.spend });
+          }),
+        );
+        const context = yield* Layer.build(
+          serviceLayer.pipe(
+            Layer.provideMerge(readsLayer),
+            Layer.provideMerge(Layer.merge(switchLive, spendInputs)),
+            Layer.provideMerge(
+              Layer.mergeAll(
+                registryLayer,
+                deliveryLayer,
+                cacheWindowLayer,
+                Runner.layer,
+                Providers.layerEmpty,
+                Layer.mock(HostResources)({}),
+              ),
+            ),
+            Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        );
+        const service = Context.get(context, CoordinatorService);
+        const control = Context.get(context, StopSwitch);
+        const snapshot = yield* service.snapshot(person);
+        assert.strictEqual(snapshot.spentTodayUsd, 9);
+        assert.strictEqual(snapshot.spend.value?.calls, 2);
+        assert.strictEqual(snapshot.runState, "on");
+        yield* service.setSettings(person, { dailyBudgetUsd: 9 });
+        assert.strictEqual((yield* service.profile)?.limitStops, true);
+        assert.strictEqual((yield* service.snapshot(person)).runState, "limit");
+        yield* service.update(person, { dailyBudgetUsd: 12 });
+        assert.strictEqual((yield* service.snapshot(person)).runState, "on");
+        yield* control.set(false);
+        assert.strictEqual((yield* service.snapshot(person)).runState, "off");
+        yield* control.set(true);
+        assert.strictEqual((yield* service.snapshot(person)).runState, "on");
+      }).pipe(Effect.provide(profileLayer)),
+  );
   it.effect("starts with neither profile nor session without a coordinator thread", () =>
     Effect.gen(function* () {
       const service = yield* startService;

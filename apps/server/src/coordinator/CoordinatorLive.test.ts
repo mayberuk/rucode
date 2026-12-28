@@ -17,7 +17,12 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { stubEnvironment } from "./CoordinatorGrant.testkit.ts";
-import { grantLive } from "./CoordinatorLive.ts";
+import { grantLive, switchLive } from "./CoordinatorLive.ts";
+import { StopSwitch } from "../chief/services.ts";
+import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
+import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { cacheWindowLayer, deliveryLayer } from "./WakeScheduler.ts";
+import { ThreadId } from "@t3tools/contracts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 
 // Everything under the peer client, and no peer client: the composition must bring its own.
@@ -37,6 +42,42 @@ const dependencies = Layer.mergeAll(
 );
 
 describe("CoordinatorLive", () => {
+  it.effect("installs the switch for the coordinator and its scheduler", () =>
+    Effect.gen(function* () {
+      const registry = yield* CoordinatorRegistry;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const control = yield* StopSwitch;
+      const at = "2026-12-13T10:30:00.000Z";
+      yield* registry.setCoordinatorThread(ThreadId.make("coordinator"));
+      yield* store.putSetting(
+        "coordinatorProfile",
+        {
+          name: "Work",
+          scope: { patterns: [], unmatched: true },
+          providerInstanceId: "work",
+          model: "model-a",
+          dailyBudgetUsd: 10,
+          createdAt: at,
+        },
+        at,
+      );
+      yield* control.set(false);
+      assert.strictEqual(yield* control.state, "off");
+      yield* control.set(true);
+      assert.strictEqual(yield* control.state, "on");
+    }).pipe(
+      Effect.provide(
+        switchLive.pipe(
+          Layer.provideMerge(grantLive),
+          Layer.provideMerge(Layer.merge(cacheWindowLayer, deliveryLayer)),
+          Layer.provideMerge(
+            makeMcpTestBaseLayer({ databaseLayer: SqlitePersistence.layerMemory }),
+          ),
+          Layer.provideMerge(dependencies),
+        ),
+      ),
+    ),
+  );
   it.effect("builds the grant with its own client for linked environments", () =>
     Effect.gen(function* () {
       const grant = yield* CoordinatorGrant;

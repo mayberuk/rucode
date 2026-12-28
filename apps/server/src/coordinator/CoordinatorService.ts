@@ -92,7 +92,10 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
-import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./CoordinatorGrant.ts";
+import { CoordinatorGrant, nowIso, storeFailed } from "./CoordinatorGrant.ts";
+import { StopSwitch } from "../chief/services.ts";
+import { StopControl } from "./StopSwitch.ts";
+import { RUN_BY_COORDINATOR } from "./CoordinatorRunThreads.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
@@ -172,7 +175,7 @@ export class CoordinatorInputs extends Context.Service<
     }>;
     readonly modelMix: (target: RoutingTarget | null) => Effect.Effect<Fact<ModelMix>>;
     readonly spend: (input: {
-      readonly threadId: ThreadId | null;
+      readonly threadIds: ReadonlyArray<ThreadId>;
       readonly dailyBudgetUsd: number;
     }) => Effect.Effect<Fact<CoordinatorSpend>>;
     readonly delegate: (threadId: ThreadId | null) => Effect.Effect<Measured<DelegateRegistration>>;
@@ -807,31 +810,58 @@ const makeReads = Effect.gen(function* () {
     return codexShare === undefined ? null : { codexShare, tolerance: ORDER_CODEX_TOLERANCE };
   });
 
-  const refreshSpendAndMix = Effect.gen(function* () {
-    const dailyBudgetUsd =
-      (yield* setting("coordinatorProfile"))?.dailyBudgetUsd ?? DEFAULT_DAILY_BUDGET_USD;
-    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* routingTarget));
-    yield* Ref.set(
-      spend,
-      yield* inputs.spend({ threadId: yield* registry.coordinatorThreadId, dailyBudgetUsd }),
-    );
+  const control = yield* Effect.serviceOption(StopControl);
+  const dailyThreads = Effect.fn("CoordinatorReads.dailyThreads")(function* (id: ThreadId | null) {
+    if (id === null) return [];
+    const ids = new Set([id]);
+    for (const link of yield* store.listLinks()) {
+      if (
+        link.overseerThreadId === id &&
+        link.releasedAt === null &&
+        RUN_BY_COORDINATOR.has(link.reason)
+      )
+        ids.add(link.threadId);
+    }
+    return [...ids];
   });
 
-  const refreshSlow = Effect.all([refreshFlags, refreshSpendAndMix], { discard: true });
+  const spendLock = yield* Semaphore.make(1);
+  const refreshSpend = spendLock.withPermit(
+    Effect.gen(function* () {
+      const id = yield* registry.coordinatorThreadId;
+      const dailyBudgetUsd =
+        (yield* setting("coordinatorProfile"))?.dailyBudgetUsd ?? DEFAULT_DAILY_BUDGET_USD;
+      const threadIds = yield* dailyThreads(id);
+      const reading = yield* inputs.spend({ threadIds, dailyBudgetUsd });
+      if (id !== (yield* registry.coordinatorThreadId)) return;
+      yield* Ref.set(spend, reading);
+      if (Option.isSome(control)) yield* control.value.observe(id, reading.value);
+    }).pipe(Effect.ignore({ log: true })),
+  );
+
+  const refreshFlagsAndMix = Effect.gen(function* () {
+    yield* refreshFlags;
+    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* routingTarget));
+  });
+
+  const refreshSlow = Effect.andThen(refreshSpend, refreshFlagsAndMix);
 
   const refreshDelegate = Effect.gen(function* () {
     yield* Ref.set(delegate, yield* inputs.delegate(yield* registry.coordinatorThreadId));
   });
 
   const start = Effect.fn("CoordinatorReads.start")(function* () {
+    yield* refreshSpend;
     yield* sampleIfWatched.pipe(
       Effect.ignoreCause({ log: true, message: "The coordinator machine sampling loop failed." }),
       Effect.repeat(Schedule.spaced(MACHINE_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
-    yield* refreshSlow.pipe(
+    yield* refreshFlagsAndMix.pipe(
       Effect.ignoreCause({ log: true, message: "The coordinator slow reads loop failed." }),
-      Effect.repeat(Schedule.spaced(SLOW_READS_EVERY)),
+      Effect.andThen(Effect.sleep(SLOW_READS_EVERY)),
+      Effect.andThen(refreshSpend),
+      Effect.forever,
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* refreshDelegate.pipe(
@@ -912,10 +942,12 @@ const make = Effect.gen(function* () {
   const evidence = yield* EvidenceHelper;
   const ingest = yield* DispatchFeedIngest;
   const reads = yield* CoordinatorReads;
+  const stopSwitch = yield* Effect.serviceOption(StopSwitch);
 
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const lifecycle = yield* Semaphore.make(1);
+  const control = yield* Effect.serviceOption(StopControl);
+  const lifecycle = Option.isSome(control) ? control.value.lifecycle : yield* Semaphore.make(1);
   const profile = store
     .getSetting("coordinatorProfile")
     .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
@@ -1190,8 +1222,17 @@ const make = Effect.gen(function* () {
     const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
 
     const coordinatorThreadId = yield* registry.coordinatorThreadId;
+    const spend = fresh(yield* reads.spend, sources, now);
     const snapshot: CoordinatorSnapshot = {
       generatedAt,
+      ...(Option.isSome(stopSwitch)
+        ? {
+            runState: yield* stopSwitch.value.state.pipe(
+              sourceFailure("Could not read the coordinator switch."),
+            ),
+          }
+        : {}),
+      ...(spend.value === null ? {} : { spentTodayUsd: spend.value.usd }),
       coordinatorThreadId,
       profile: yield* profile,
       peers: yield* peers,
@@ -1220,7 +1261,7 @@ const make = Effect.gen(function* () {
       grant: yield* grant.entries,
       standingOrders: yield* orders.list,
       host: fresh(yield* reads.machine, sources, now),
-      spend: fresh(yield* reads.spend, sources, now),
+      spend,
       modelMix: fresh(yield* reads.modelMix, sources, now),
       flags: { open: openFlags.length, latest: openFlags.slice(-LATEST_FLAGS) },
       lastWake: wakeSummary(yield* scheduler.lastWake),
@@ -1567,7 +1608,7 @@ const make = Effect.gen(function* () {
           creationSource: "server",
         })
         .pipe(sourceFailure("Cannot create the coordinator thread."));
-      const created = { ...input, createdAt: yield* nowIso };
+      const created = { ...input, limitStops: true, createdAt: yield* nowIso };
       yield* register(threadId, created);
       return { profile: created, threadId };
     },
@@ -1585,11 +1626,12 @@ const make = Effect.gen(function* () {
         name: input.name ?? previous.name,
         scope: input.scope ?? previous.scope,
         dailyBudgetUsd: input.dailyBudgetUsd ?? previous.dailyBudgetUsd,
+        ...(input.dailyBudgetUsd === undefined ? {} : { limitStops: true }),
       };
       yield* store
         .putSetting("coordinatorProfile", next, yield* nowIso)
         .pipe(Effect.mapError(storeFailed));
-      if (previous.dailyBudgetUsd !== next.dailyBudgetUsd) yield* reads.refreshSlow;
+      if (input.dailyBudgetUsd !== undefined) yield* reads.refreshSlow;
       return next;
     },
     lifecycle.withPermit,
@@ -1728,7 +1770,7 @@ const make = Effect.gen(function* () {
           if (input.dailyBudgetUsd !== undefined && currentProfile !== null) {
             yield* store.putSetting(
               "coordinatorProfile",
-              { ...currentProfile, dailyBudgetUsd: input.dailyBudgetUsd },
+              { ...currentProfile, dailyBudgetUsd: input.dailyBudgetUsd, limitStops: true },
               at,
             );
           }
@@ -2216,9 +2258,10 @@ export const layer = Layer.effect(
     const scheduler = yield* WakeScheduler;
     yield* ingest.start;
     yield* registry.start();
+    const service = yield* make;
     yield* scheduler.start();
     yield* rules.start();
-    return yield* make;
+    return service;
   }),
 );
 
@@ -2387,7 +2430,7 @@ export const inputsLayer = Layer.effect(
         );
       }),
       spend: Effect.fn("CoordinatorInputs.spend")(function* ({
-        threadId,
+        threadIds,
         dailyBudgetUsd,
       }: Parameters<CoordinatorInputs["Service"]["spend"]>[0]) {
         return yield* Effect.gen(function* () {
@@ -2397,32 +2440,35 @@ export const inputsLayer = Layer.effect(
             ...nullFact<CoordinatorSpend>("usage-pricing", observedAt),
             budgetSeconds: SPEND_BUDGET_SECONDS,
           };
-          if (threadId === null) return unknown;
-          const startOfDay = startOfLocalDay(DateTime.toDate(DateTime.makeUnsafe(nowMs)));
-          const { providerTurns } = yield* projections.getThreadRecords(threadId, [
-            "providerTurns",
-          ]);
+          if (threadIds.length === 0) return unknown;
+          const local = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
+          const startOfDay = DateTime.toEpochMillis(DateTime.startOf(local, "day"));
           let usd = 0;
           let calls = 0;
           let unpricedTurns = 0;
-          for (const turn of providerTurns) {
-            const startedAt =
-              turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
-            if (startedAt === null || startedAt < startOfDay.getTime()) continue;
-            const input = turnPricingInput(turn);
-            if (input === null) continue;
-            calls++;
-            if (input.model === undefined) {
-              unpricedTurns++;
-              continue;
+          for (const threadId of threadIds) {
+            const { providerTurns } = yield* projections.getThreadRecords(threadId, [
+              "providerTurns",
+            ]);
+            for (const turn of providerTurns) {
+              const startedAt =
+                turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
+              if (startedAt === null || startedAt < startOfDay || startedAt > nowMs) continue;
+              const input = turnPricingInput(turn);
+              if (input === null) continue;
+              calls++;
+              if (input.model === undefined) {
+                unpricedTurns++;
+                continue;
+              }
+              const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
+              if (priced.costSource === "unpriced") unpricedTurns++;
+              else usd += priced.costUsd;
             }
-            const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
-            if (priced.costSource === "unpriced") unpricedTurns++;
-            else usd += priced.costUsd;
           }
           return {
             value: {
-              day: isoOf(startOfDay.getTime()).slice(0, 10),
+              day: DateTime.formatIsoDate(local),
               usd,
               dailyBudgetUsd,
               calls,

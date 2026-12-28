@@ -1,5 +1,7 @@
 import * as Layer from "effect/Layer";
 
+import * as DispatchInstructions from "../dispatchInstruction/DispatchInstructions.ts";
+import * as StopSwitch from "./StopSwitch.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -46,6 +48,12 @@ const dependents = Layer.mergeAll(
 
 const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer, personActivityLayer);
 
+export const switchLive = StopSwitch.controlLayer.pipe(
+  Layer.provide(DispatchInstructions.layer),
+  Layer.provideMerge(schedulerLayer),
+  Layer.provideMerge(StopSwitch.layer),
+);
+
 /** Everything the coordinator needs from the server, in one layer; the ingest and wake loops start with it. */
 export const CoordinatorLive = Layer.merge(
   CoordinatorService.layer,
@@ -53,9 +61,9 @@ export const CoordinatorLive = Layer.merge(
 ).pipe(
   Layer.provideMerge(PeerStatusForward.layer.pipe(Layer.provide(peerClient))),
   Layer.provideMerge(rulesLayer),
-  Layer.provideMerge(schedulerLayer),
   Layer.provideMerge(CoordinatorService.wakeInputsLayer),
   Layer.provideMerge(readings),
+  Layer.provideMerge(switchLive),
   Layer.provideMerge(
     Layer.mergeAll(ThreadHygiene.layer, LauncherTidying.layer, ThreadCoordination.layer),
   ),

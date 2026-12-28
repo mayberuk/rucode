@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { StopSwitch } from "../chief/services.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -212,6 +213,13 @@ const make = Effect.gen(function* () {
   const delivery = yield* WakeDelivery;
   const windows = yield* CacheWindowSource;
   const activity = yield* PersonActivity;
+  const stopSwitch = yield* Effect.serviceOption(StopSwitch);
+  const mayWake = Option.isSome(stopSwitch)
+    ? stopSwitch.value.mayStart.pipe(
+        Effect.map((decision) => decision.allowed),
+        Effect.orElseSucceed(() => false),
+      )
+    : Effect.succeed(true);
   const lock = yield* Semaphore.make(1);
   const signal = yield* Queue.sliding<void>(1);
 
@@ -270,7 +278,7 @@ const make = Effect.gen(function* () {
 
   const plan = Effect.gen(function* () {
     nextAt = null;
-    if (pending.length === 0) return;
+    if (pending.length === 0 || !(yield* mayWake)) return;
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null) return;
     window = yield* windows.read(coordinator);
@@ -304,7 +312,7 @@ const make = Effect.gen(function* () {
 
   const flush = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
-    if (coordinator === null || pending.length === 0) return;
+    if (coordinator === null || pending.length === 0 || !(yield* mayWake)) return;
     const startedMs = yield* Clock.currentTimeMillis;
     const createdAt = isoOf(startedMs);
     const id = WakeId.make(`wake_${NodeCrypto.randomUUID()}`);
