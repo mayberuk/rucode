@@ -108,6 +108,24 @@ describe("Chief push worker", () => {
     expect(worker.openWindow).toHaveBeenCalledExactlyOnceWith("/");
   });
 
+  it("shows the question and opens its Chief chat from the server push payload", async () => {
+    const worker = setup();
+    const path = "/local/chief";
+    await worker.push(() => ({
+      id: "card-1",
+      workspace: "workspace",
+      question: "Merge now?",
+      path,
+    }));
+    expect(worker.showNotification).toHaveBeenCalledExactlyOnceWith("Chief", {
+      tag: "card-1",
+      body: "Merge now?",
+      data: { path },
+    });
+    await worker.click(worker.showNotification.mock.calls[0]?.[1].data);
+    expect(worker.openWindow).toHaveBeenCalledExactlyOnceWith(path);
+  });
+
   it("opens the notification route when there is no open app window", async () => {
     const worker = setup();
     await worker.click({ path: payload.path });

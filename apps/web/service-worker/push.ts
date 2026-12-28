@@ -1,7 +1,7 @@
 export interface PushPayload {
   id: string;
-  title: string;
-  body: string;
+  workspace: string | null;
+  question: string;
   path: string;
 }
 
@@ -10,7 +10,9 @@ type PushWorker = Pick<
   "addEventListener" | "clients" | "location" | "registration"
 >;
 
-function readData(data: PushMessageData | null): Partial<Record<keyof PushPayload, unknown>> {
+function readData(
+  data: PushMessageData | null,
+): Partial<Record<keyof PushPayload | "title" | "body", unknown>> {
   try {
     const value: unknown = data?.json();
     return value !== null && typeof value === "object" ? value : {};
@@ -56,11 +58,15 @@ export function registerPushHandlers(
   }
 
   worker.addEventListener("push", (event) => {
-    const { id, title, body, path } = readData(event.data);
+    const { id, title, body, question, path } = readData(event.data);
     const tag = typeof id === "string" && id.trim() ? id : undefined;
     const heading = typeof title === "string" && title.trim() ? title : undefined;
-    const text = typeof body === "string" ? body : undefined;
-    const target = tag && heading && text !== undefined ? appPath(path) : "/";
+    const text =
+      typeof question === "string" ? question : typeof body === "string" ? body : undefined;
+    const target =
+      tag && (typeof question === "string" || (heading && text !== undefined))
+        ? appPath(path)
+        : "/";
     event.waitUntil(
       worker.registration.showNotification(heading ?? "Chief", {
         ...(tag === undefined ? {} : { tag }),
