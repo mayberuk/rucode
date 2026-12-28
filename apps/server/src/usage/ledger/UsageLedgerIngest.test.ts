@@ -1331,6 +1331,7 @@ describe("UsageLedgerIngest", () => {
         );
       const childTree = "~/.local/state/dispatch/child-trees/tabs-42e78233/1";
       stored("child", { source: "terminal", folder: childTree });
+      stored("fixer", { source: "terminal", folder: "/tmp/dp-fix-copy-tabs-42e78233-1/repo" });
       stored("child-labelled", { source: "dispatch", folder: childTree, initiative: "other" });
       stored("driver-earlier", { thread: "driver-thread" });
       stored("driver-before-start", { thread: "driver-thread", minutes: 5 });
@@ -1345,6 +1346,7 @@ describe("UsageLedgerIngest", () => {
         ),
         {
           child: ["tabbed", "dispatch"],
+          fixer: ["tabbed", "dispatch"],
           "child-labelled": ["other", "dispatch"],
           "driver-earlier": ["tabbed", "thread"],
           "driver-before-start": [null, "thread"],

@@ -171,6 +171,8 @@ const TOP_JOBS = 3;
 const HOUR_MS = 60 * 60_000;
 const OVERLOAD_LASTING_MS = 15 * 60_000;
 const OVERLOADS_PER_HOUR = 3;
+/** Test runs swing around the core count, so load alone wakes again only this far above the last alarm. */
+const LOAD_CLEARLY_HIGHER = 1.25;
 /** The model mix covers 24 hours, so a correction shows in full only after that long. */
 const DRIFT_REPEAT_MS = 24 * HOUR_MS;
 /** Of 74 threads recorded by 2026-12-22, 48 cost under $30 and 24 passed this. */
@@ -1172,6 +1174,9 @@ const make = Effect.gen(function* () {
   let overloadedSince: number | null = null;
   let overloadStarts: ReadonlyArray<number> = [];
   let overloadRepeatedAt: number | null = null;
+  let loadAlarm: { readonly at: number; readonly load1: number } | null = null;
+  /** This overload has not woken anyone yet, because it looked like the last load alarm. */
+  let overloadHeld = false;
   let lastSampleAt: number | null = null;
   const underShareSince = new Map<string, number>();
   let driftFiredAt: number | null = null;
@@ -1188,8 +1193,10 @@ const make = Effect.gen(function* () {
     loadHighSince = loadHigh ? (loadHighSince ?? sampledAt) : null;
     const memory =
       host.memory.totalBytes > 0 ? host.memory.usedBytes / host.memory.totalBytes : null;
+    const sustainedLoad =
+      loadHighSince !== null && sampledAt - loadHighSince >= LOAD_SUSTAINED_MS ? host.load1 : null;
     const reasons = [
-      ...(loadHighSince !== null && sampledAt - loadHighSince >= LOAD_SUSTAINED_MS
+      ...(sustainedLoad !== null
         ? [`load ${host.load1} on ${host.cores.total} cores for 2 min`]
         : []),
       ...(memory !== null && memory > MEMORY_OVERLOADED ? [`memory ${percent(memory)} used`] : []),
@@ -1216,7 +1223,16 @@ const make = Effect.gen(function* () {
           : overloadStarts.length >= OVERLOADS_PER_HOUR
             ? `overloaded ${overloadStarts.length} times in an hour`
             : null;
-    if (started || pattern !== null) {
+    const seen =
+      loadAlarm !== null &&
+      sampledAt - loadAlarm.at < HOUR_MS &&
+      sustainedLoad !== null &&
+      sustainedLoad < loadAlarm.load1 * LOAD_CLEARLY_HIGHER &&
+      reasons.length === 1;
+    const unannounced = reasons.length > 0 && (started || overloadHeld);
+    overloadHeld = unannounced && seen && pattern === null;
+    if ((unannounced && !seen) || pattern !== null) {
+      if (sustainedLoad !== null) loadAlarm = { at: sampledAt, load1: sustainedLoad };
       if (pattern !== null) overloadRepeatedAt = sampledAt;
       const top = host.jobs
         .toSorted((left, right) => (right.use.cpus ?? 0) - (left.use.cpus ?? 0))
