@@ -10,6 +10,8 @@ Open a workspace's **coordinator** to see how the work is going. Each workspace 
 
 A goal like “Redesign the extension” is an **initiative**. Chief gives the goal to a coordinator. The coordinator gives each piece to a **driver**, an agent that sees it through from start to finish. The driver writes the code and reports back.
 
+If a thread belongs to another workspace, the coordinator passes the thread to the coordinator responsible for that workspace. It saves lasting rules as **standing orders** so they still apply when a new session starts.
+
 Each time Chief wakes, it checks every initiative.
 
 - **Is someone on it?** Chief gets the coordinator to start approved work that's ready.
@@ -34,7 +36,7 @@ Every driver gets a finish time and a spending limit before it starts. Each time
 - Is the model bigger than needed?
 - Is the driver past its finish time or spending faster than it progresses?
 
-The coordinator starts approved work, clears delays, changes course after a second failure and uses the smallest model that can do the job. If costs rise or the machine gets busy, it checks your standing orders and corrects waste. It tells Chief if the work needs more than you agreed to.
+The coordinator starts only approved work, clears delays, changes course after a second failure and uses the smallest model that can do the job. If costs rise or the machine gets busy, it checks your standing orders and corrects waste. It tells Chief if the work needs more than you agreed to.
 
 When a driver finishes, the coordinator reports one line comparing actual time and cost against the plan. Chief asks the coordinator for any missing figures.
 
