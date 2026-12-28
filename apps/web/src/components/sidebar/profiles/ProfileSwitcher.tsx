@@ -92,13 +92,16 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
             <div
               key={profile.id}
               className={cn(
-                "flex items-center pointer-coarse:min-w-11",
-                // The open tab's basis must be its content, or the row never wraps for a long name.
-                compact ? (active ? "min-w-17 flex-auto" : "shrink-0") : "flex-auto",
-                !compact && (anyLost ? "min-w-14" : "min-w-16"),
-                !compact && anyLost && !time && "shrink-[999999]",
-                // A shorter name and its count stay whole; the half cap leaves a long pair room.
-                !compact && !anyLost && name.length < longestName && "max-w-1/2 shrink-0",
+                "flex items-center",
+                compact
+                  ? // The open tab's basis must be its content, or the row never wraps for a long name.
+                    cn("pointer-coarse:min-w-11", active ? "min-w-17 flex-auto" : "shrink-0")
+                  : [
+                      "flex-auto",
+                      time ? "min-w-0" : "min-w-14",
+                      // In a row too narrow for all, this one is cut off first, down to icon and count.
+                      !time && (anyLost || name.length === longestName) && "shrink-[999999]",
+                    ],
               )}
             >
               <Tooltip>

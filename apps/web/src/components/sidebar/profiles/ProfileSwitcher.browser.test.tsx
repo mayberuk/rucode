@@ -267,23 +267,27 @@ describe("ProfileSwitcher", () => {
 
   // 240px has no room for "Personal projects" beside Work and its count; 280px has.
   it.each([
-    { selected: "Personal projects", width: 240, whole: false },
-    { selected: "Personal projects", width: 280, whole: true },
-    { selected: "A workspace with a very long name", width: 240, whole: false },
+    { selected: "Personal projects", other: "Work", width: 240, whole: false },
+    { selected: "Personal projects", other: "Work", width: 280, whole: true },
+    { selected: "A workspace with a very long name", other: "Work", width: 240, whole: false },
+    { selected: "Personal", other: "Company", width: 240, whole: true },
   ])(
-    "keeps a short name and its count whole beside '$selected' in $width px",
-    async ({ selected, width, whole }) => {
+    "keeps '$other' and its count whole beside '$selected' in $width px",
+    async ({ selected, other, width, whole }) => {
       await using _window = await resizeViewport(1280, 800);
       await using _screen = await openSwitcher(
-        [item({ ...PERSONAL, name: selected }), item(WORK, { waitingCount: 3 })],
+        [
+          item({ ...PERSONAL, name: selected }),
+          item({ ...WORK, name: other }, { waitingCount: 3 }),
+        ],
         { width },
       );
       await expect.element(tab(selected)).toHaveAttribute("aria-pressed", "true");
-      expect(isWhole(nameOf("Work"))).toBe(true);
+      expect(isWhole(nameOf(other))).toBe(true);
       expect(isWhole(nameOf(selected))).toBe(whole);
-      const badge = tab("Work").element().querySelector("[data-slot=badge]")!;
+      const badge = tab(other).element().querySelector("[data-slot=badge]")!;
       expect(badge.getBoundingClientRect().right).toBeLessThanOrEqual(
-        tab("Work").element().getBoundingClientRect().right,
+        tab(other).element().getBoundingClientRect().right,
       );
       expectItemsInsideRow();
     },
