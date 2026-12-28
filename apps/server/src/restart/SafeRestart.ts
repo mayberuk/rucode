@@ -19,6 +19,7 @@ import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as RestartGuard from "./RestartGuard.ts";
+import { awaitSafePoint } from "./safePoint.ts";
 
 const refusalMessages = {
   "desktop-app-hosted":
@@ -109,9 +110,6 @@ export class SafeRestart extends Context.Service<
   }
 >()("t3/restart/SafeRestart") {}
 
-const READ_INTERVAL = "2 seconds";
-// One read is not enough: an outbox row claimed before the hold was taken can still start a turn.
-const SAFE_READS = 2;
 const RESTART_TIMEOUT = "2 minutes";
 
 type Progress = Omit<SafeRestartStatus, "serverStartedAt">;
@@ -175,20 +173,6 @@ const make = Effect.gen(function* () {
       current.state === "waiting" ? [true, next(current)] : [false, current],
     );
 
-  const awaitSafePoint = Effect.fn("SafeRestart.awaitSafePoint")(function* (
-    firstRead: Deferred.Deferred<void>,
-  ) {
-    let safeReads = 0;
-    while (true) {
-      const { blockers, unreadable } = yield* restartGuard.restartBlockers;
-      yield* whileWaiting((current) => ({ ...current, waitingFor: blockers, unreadable }));
-      yield* Deferred.succeed(firstRead, undefined);
-      safeReads = blockers.length === 0 && unreadable.length === 0 ? safeReads + 1 : 0;
-      if (safeReads === SAFE_READS) return;
-      yield* Effect.sleep(READ_INTERVAL);
-    }
-  });
-
   const waitThenRestart = Effect.fn("SafeRestart.waitThenRestart")(function* (input: {
     readonly hold: NonNullable<LaunchFence.LaunchFenceValue["restartHold"]>;
     readonly waitMinutes: number;
@@ -199,9 +183,14 @@ const make = Effect.gen(function* () {
     let failure: unknown;
 
     const restart = Effect.gen(function* () {
-      const safe = yield* awaitSafePoint(input.firstRead).pipe(
-        Effect.timeoutOption(Duration.minutes(input.waitMinutes)),
-      );
+      const safe = yield* awaitSafePoint({
+        restartBlockers: restartGuard.restartBlockers,
+        onRead: ({ blockers, unreadable }) =>
+          whileWaiting((current) => ({ ...current, waitingFor: blockers, unreadable })).pipe(
+            Effect.andThen(Deferred.succeed(input.firstRead, undefined)),
+            Effect.asVoid,
+          ),
+      }).pipe(Effect.timeoutOption(Duration.minutes(input.waitMinutes)));
       if (Option.isNone(safe)) {
         const { unreadable } = yield* Ref.get(progress);
         return {
