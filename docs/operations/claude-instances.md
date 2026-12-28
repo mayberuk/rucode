@@ -20,7 +20,7 @@ On the default 400,000-token window, the Dec 9–19 baseline recorded median com
     "lean-worker": {
       "driver": "claudeAgent",
       "config": {
-        "autoCompactWindow": "200000"
+        "autoCompactWindow": "300000"
       }
     },
     "coordinator": {
