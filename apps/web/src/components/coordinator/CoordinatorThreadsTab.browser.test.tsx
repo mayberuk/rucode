@@ -348,6 +348,34 @@ describe("Desk driver plan", () => {
   });
 });
 
+describe("Desk driver stage", () => {
+  const unreported = { status: fact<never>(null, "status-tool", local(9, 0)) };
+  const nowLine = (screen: Screen) =>
+    rowOf(screen, "thread-a").querySelector("[data-driver-now]")?.textContent;
+
+  it("shows the stage of a driver that never reported a status", async () => {
+    await using screen = await renderTab(live(one(unreported)));
+    await expand(screen, "thread-a");
+    expect(nowLine(screen)).toBe("Building");
+  });
+
+  it("shows the stage once a report that needed nothing is past its time limit", async () => {
+    await using screen = await renderTab(
+      live(one({ ...unreported, waitingOn: fact<never>(null, "status-tool", local(12, 0), 2700) })),
+    );
+    await expand(screen, "thread-a");
+    expect(nowLine(screen)).toBe("Building");
+  });
+
+  it("says since when only once the stage is unknown too", async () => {
+    await using screen = await renderTab(
+      live(one({ ...unreported, stage: fact<never>(null, "dispatch-feed", local(9, 0)) })),
+    );
+    await expand(screen, "thread-a");
+    expect(nowLine(screen)).toBe("since 09:00");
+  });
+});
+
 describe("Desk driver actions", () => {
   const released = () => vi.fn(() => Promise.resolve(AsyncResult.success({})));
   const input = { environmentId: ENV, input: { threadId: ThreadId.make("thread-a") } };
@@ -382,6 +410,71 @@ describe("Desk driver actions", () => {
     expect(rowIds(screen)).toEqual(["thread-a"]);
   });
 
+  const unknown = () => AsyncResult.failure(Cause.die(new Error("socket closed")));
+  const relinked = () => {
+    const { link } = thread("thread-a", "Answer comments");
+    return live(
+      snapshot(
+        [
+          thread("thread-a", "Answer comments", {
+            link: { ...link, reason: "marked-by-person", createdAt: local(13, 48) },
+          }),
+        ],
+        { generatedAt: local(13, 48) },
+      ),
+    );
+  };
+  const movedThenUndo = async (screen: Screen, oversee: () => Promise<unknown>) => {
+    state.oversee = oversee;
+    await expand(screen, "thread-a");
+    await move().click();
+    await expect.element(page.getByText("In your chats, still working")).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+  };
+
+  it.each([
+    ["lost", () => Promise.resolve(unknown())],
+    ["late", () => new Promise(() => {})],
+  ])("lists a driver again once a snapshot has it, though Undo's reply is %s", async (_, reply) => {
+    await using screen = await renderTab(live(one()));
+    await movedThenUndo(screen, reply);
+
+    state.feed = relinked();
+    await screen.rerender(<Threads />);
+
+    expect(rowIds(screen)).toEqual(["thread-a"]);
+    expect(screen.container.textContent).not.toContain("In your chats");
+  });
+
+  it("says Not confirmed for a lost Undo reply until the next snapshot", async () => {
+    await using screen = await renderTab(live(one()));
+    await movedThenUndo(screen, () => Promise.resolve(unknown()));
+    await expect.element(page.getByText("Not confirmed")).toBeVisible();
+    expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+
+    state.feed = live(snapshot([], { generatedAt: local(13, 48) }));
+    await screen.rerender(<Threads />);
+
+    expect(screen.container.textContent).not.toContain("Not confirmed");
+    await expect.element(page.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+
+  it("frees Undo again once its reply is overdue", async () => {
+    await using screen = await renderTab(live(one()));
+    state.oversee = () => new Promise(() => {});
+    await expand(screen, "thread-a");
+    await move().click();
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeVisible();
+    {
+      using _timers = fakeTimers();
+      await act(() => (undo.element() as HTMLElement).click());
+      await act(() => vi.advanceTimersByTime(RELEASE_UNCONFIRMED_AFTER_MS));
+    }
+    await expect.element(page.getByText("Not confirmed")).toBeVisible();
+    await expect.element(undo).toBeEnabled();
+  });
+
   it("leaves the driver in place and shows the reason when the move fails", async () => {
     const release = vi.fn(() =>
       Promise.resolve(
@@ -398,6 +491,20 @@ describe("Desk driver actions", () => {
     await expect.element(page.getByRole("alert")).toMatchTextContent(/disk is full/);
     expect(rowIds(screen)).toEqual(["thread-a"]);
     expect(screen.container.textContent).not.toContain("In your chats");
+  });
+
+  it("says Not confirmed, not a failure, when the move's reply is lost", async () => {
+    await using screen = await renderTab(
+      live(one()),
+      vi.fn(() => Promise.resolve(AsyncResult.failure(Cause.die(new Error("socket closed"))))),
+    );
+    await expand(screen, "thread-a");
+
+    await move().click();
+
+    await expect.element(page.getByText("Not confirmed")).toBeVisible();
+    expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+    expect(rowIds(screen)).toEqual(["thread-a"]);
   });
 
   it("keeps the last values and disables the move while the server is offline", async () => {

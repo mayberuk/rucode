@@ -131,6 +131,14 @@ describe("deskDrivers", () => {
     expect(driver!.ranMinutes).toBe(180);
   });
 
+  it("gives a driver planned only in dollars its running time and its cost plan", () => {
+    const budget = { ...plan, highMinutes: null, activeMinutes: 180 };
+    const [driver] = deskDrivers(ENV, snapshot({ threads: [record("a", { budget })] }), at);
+    expect(driver!.budget?.time).toBeNull();
+    expect(driver!.budget?.cost?.planned).toBe(300);
+    expect(driver!.ranMinutes).toBe(180);
+  });
+
   it("keeps a linked machine's thread apart from a local one with the same id", () => {
     const remote: RemoteThread = {
       environmentId: EnvironmentId.make("peer"),
@@ -187,6 +195,22 @@ describe("driverStop", () => {
   it.each(["limit", "off"] as const)("is stopped at %s", (runState) => {
     expect(driverStop(of(), runState, at)).toEqual({ finishing: false, step: null });
   });
+
+  const linked = (reason: CoordinatorThreadRecord["link"]["reason"]) =>
+    of({ link: { ...record("a").link, reason } });
+
+  it.each(["dispatch-driver", "dispatch-planner"] as const)("covers a %s thread", (reason) => {
+    expect(driverStop(linked(reason), "off", at)).toEqual({ finishing: false, step: null });
+  });
+
+  it.each(["marked-by-person", "dispatch-pair"] as const)(
+    "says nothing about a %s thread, which the switch never holds",
+    (reason) => {
+      for (const runState of ["stopping", "off", "limit"] as const) {
+        expect(driverStop(linked(reason), runState, at)).toBeNull();
+      }
+    },
+  );
 
   it("leaves a driver that waits on a person to say so itself", () => {
     const waiting = of({

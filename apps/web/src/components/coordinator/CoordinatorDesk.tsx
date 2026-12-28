@@ -13,9 +13,7 @@ import { useId, useState } from "react";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { formatDayAwareTimestamp, formatShortTimestamp } from "~/timestampFormat";
 import { overseeThread } from "../../rpc/coordinator";
-import { formatEnvironmentQueryError } from "../../state/query";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { useChiefOn } from "../chief/useChief";
 import { THREAD_DETAILS_PANEL_META_ACTION_CLASS } from "../chat/threadDetailsPanelStyles";
@@ -28,7 +26,7 @@ import {
   ReconnectingGate,
   useCallDecision,
 } from "./CoordinatorCallCard";
-import { CoordinatorThreadRow } from "./CoordinatorThreadRow";
+import { CoordinatorThreadRow, useThreadMove } from "./CoordinatorThreadRow";
 import { deskDrivers, todaysSpend } from "./coordinatorDesk.logic";
 import { CoordinatorReadOnlyProvider, useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { CALL_STATUS_LABELS, type SettledFeed } from "./coordinatorView.logic";
@@ -109,32 +107,24 @@ function SettledRow({
 interface Moved {
   readonly threadId: ThreadId;
   readonly name: string;
+  readonly releasedLinkCreatedAt: string;
 }
 
 function MovedRow({
   environmentId,
   moved,
+  snapshotAt,
   disabled,
   onBack,
 }: {
   environmentId: EnvironmentId;
   moved: Moved;
+  snapshotAt: string;
   disabled: boolean;
   onBack: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const oversee = useAtomCommand(overseeThread, { reportFailure: false });
-  const [state, setState] = useState<{ pending: boolean; failure: string | null }>({
-    pending: false,
-    failure: null,
-  });
-  const undo = async () => {
-    setState({ pending: true, failure: null });
-    const result = await oversee({ environmentId, input: { threadId: moved.threadId } });
-    if (result._tag === "Success") onBack();
-    else setState({ pending: false, failure: formatEnvironmentQueryError(result.cause, m) });
-  };
+  const undo = useThreadMove(overseeThread, environmentId, moved.threadId, snapshotAt, onBack);
   return (
     <div data-moved-driver={moved.threadId} className="px-2.5 py-1.5">
       <div className="flex min-w-0 items-start gap-2">
@@ -147,17 +137,21 @@ function MovedRow({
         <Button
           size="xs"
           variant="ghost-muted"
-          disabled={disabled || state.pending}
-          onClick={() => void undo()}
+          disabled={disabled || undo.state.kind === "pending"}
+          onClick={undo.run}
         >
           {gt`Undo`}
         </Button>
       </div>
-      {state.failure === null ? null : (
+      {undo.state.kind === "failed" ? (
         <p role="alert" className="text-xs text-error-foreground">
-          {state.failure}
+          {undo.state.detail}
         </p>
-      )}
+      ) : undo.state.kind === "unconfirmed" ? (
+        <p className="text-xs text-warning-foreground">
+          {gt({ context: "a request whose result never arrived" })`Not confirmed`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -175,10 +169,16 @@ export function CoordinatorDesk({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const readOnly = useCoordinatorReadOnly() || denied;
-  // A Chief that is switched on takes the questions from here.
-  const chiefAsks = useChiefOn();
+  const chiefOn = useChiefOn();
   const [moved, setMoved] = useState<ReadonlyArray<Moved>>([]);
   const { snapshot } = feed;
+  // A newer link means the thread was coordinated again, whatever became of Undo's reply.
+  const back = (entry: Moved) =>
+    snapshot.threads.some(
+      ({ link }) =>
+        link.threadId === entry.threadId && link.createdAt !== entry.releasedLinkCreatedAt,
+    );
+  if (moved.some(back)) setMoved(moved.filter((entry) => !back(entry)));
   const lost = feed.kind === "lost";
   // A lost server's drivers stay as they were last read.
   const now = lost ? new Date(snapshot.generatedAt) : clock;
@@ -187,9 +187,10 @@ export function CoordinatorDesk({
       driver.environmentId !== environmentId ||
       moved.every((entry) => entry.threadId !== driver.threadId),
   );
-  const questions = chiefAsks
-    ? []
-    : snapshot.calls.open.filter((call) => call.status === "waits-for-you");
+  // Only a question forwarded to a Chief that is on leaves this panel.
+  const questions = snapshot.calls.open.filter(
+    (call) => call.status === "waits-for-you" && !(chiefOn && call.waitsForChief === true),
+  );
   const toReview = snapshot.calls.open.filter((call) => call.status === "to-review");
   const settled = [...snapshot.calls.reviewedToday, ...snapshot.calls.implementationToday].sort(
     (a, b) => Date.parse(b.at) - Date.parse(a.at),
@@ -241,7 +242,11 @@ export function CoordinatorDesk({
                   onReleased={() =>
                     setMoved((entries) => [
                       ...entries,
-                      { threadId: driver.threadId, name: driver.name },
+                      {
+                        threadId: driver.threadId,
+                        name: driver.name,
+                        releasedLinkCreatedAt: driver.record!.link.createdAt,
+                      },
                     ])
                   }
                 />
@@ -251,6 +256,7 @@ export function CoordinatorDesk({
                   key={entry.threadId}
                   environmentId={environmentId}
                   moved={entry}
+                  snapshotAt={snapshot.generatedAt}
                   disabled={lost || readOnly}
                   onBack={() =>
                     setMoved((entries) =>

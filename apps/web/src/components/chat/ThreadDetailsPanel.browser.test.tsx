@@ -74,6 +74,34 @@ vi.mock(import("./ThreadDetailsMachineLoad"), () => ({
   ThreadDetailsMachineLoad: () => <p>Machine load gauges</p>,
 }));
 
+vi.mock(import("~/rpc/chief"), async (original) => {
+  const { AsyncResult: Result, Atom: Atoms } = await import("effect/reactivity");
+  const chief = Atoms.make(
+    Result.success({
+      chiefThreadId: "thread",
+      profile: null,
+      cards: [],
+      comingUp: [],
+      finished: [],
+      handedOn: [],
+      memories: [],
+      done: [
+        {
+          id: "done-1",
+          at: "2026-12-20T09:00:00.000Z",
+          title: "Filed the restart bug",
+          why: "You asked for it",
+          from: null,
+          to: null,
+          environmentId: "chief-server",
+          undo: "none",
+        },
+      ],
+    }),
+  );
+  return { ...(await original()), chiefSnapshotAtomFamily: (() => chief) as never };
+});
+
 vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
   ...(await original()),
   useCoordinatorFeed: ((id: EnvironmentId) => {
@@ -83,7 +111,7 @@ vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
       snapshot: {
         sources: [],
         threads: [],
-        calls: { open: [], reviewedToday: [] },
+        calls: { open: [], reviewedToday: [], implementationToday: [] },
         remoteThreads: Array.from({ length: 24 }, (_, n) => ({
           threadId: ThreadId.make("remote-" + n),
           environmentId: EnvironmentId.make("remote"),
@@ -1323,11 +1351,10 @@ it.each(coordinatorHomes)(
       const viewport = card.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
       expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
       expect(viewport.scrollWidth).toBe(viewport.clientWidth);
-      const footer = card.querySelector("footer")!;
-      expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      expect(viewport.getBoundingClientRect().bottom).toBeLessThanOrEqual(
         card.getBoundingClientRect().bottom,
       );
-      expect(viewport.contains(footer)).toBe(false);
+      expect(viewport.contains(card.querySelector("[data-today-spend]"))).toBe(true);
       expect(card.querySelectorAll('[data-slot="scroll-area-viewport"]')).toHaveLength(1);
     } else {
       await vi.waitFor(() => {
@@ -1337,6 +1364,22 @@ it.each(coordinatorHomes)(
     }
   },
 );
+it("shows Chief's panel in the details slot of Chief's chat", async () => {
+  await page.viewport(1400, 900);
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  const config = state.configAtom as Atom.Writable<unknown>;
+  const plain = appAtomRegistry.get(config) as Record<string, unknown>;
+  appAtomRegistry.set(config, { ...plain, settings: { chiefThreadId: threadRef.threadId } });
+  await using _screen = await render(<Panel fixture={fixture} />);
+
+  await expect.element(page.getByRole("button", { name: /^Done for you/ })).toBeVisible();
+  expect(shownBlockIds()).toEqual([]);
+
+  appAtomRegistry.set(config, plain);
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Done for you/ })).not.toBeInTheDocument();
+});
+
 it("lists a linked issue when the project root is not a repository", async () => {
   using fixture = setup({
     workspaceRoot: "/work/plain",

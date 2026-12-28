@@ -42,16 +42,22 @@ function NowLine({
     feed.kind === "lost"
       ? { kind: "known", value: fact.value!, observedAt: fact.observedAt }
       : showFact(fact, ...rest);
-  // A live null means no blocker. A silent source also sends null, but cannot clear a wait.
-  const wait = read({ ...record.waitingOn, value: { on: record.waitingOn.value } }, feed, now);
+  // A null means no blocker, also past the report's time limit. A silent source also sends null, but
+  // cannot clear a wait.
+  const { value: on, budgetSeconds } = record.waitingOn;
+  const wait = read(
+    { ...record.waitingOn, value: { on }, budgetSeconds: on === null ? null : budgetSeconds },
+    feed,
+    now,
+  );
   if (wait.kind === "unknown") return <UnknownSince {...wait} />;
   if (wait.value.on) {
     const label = shownWaitLabel(wait.value.on.label);
     return label === null ? gt`Needs you` : gt`waits on ${{ label }}`;
   }
   const status = read(record.status, feed, now);
-  if (status.kind === "unknown") return <UnknownSince {...status} />;
-  if (status.value?.update) return status.value.update;
+  // A thread that never reports a status still has a stage to show.
+  if (status.kind === "known" && status.value?.update) return status.value.update;
   const stage = read(record.stage, feed, now);
   if (stage.kind === "unknown") return <UnknownSince {...stage} />;
   if (stage.value === null) return null;

@@ -18,7 +18,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon, OrbitIcon } from "lucide-react";
+import { ChevronDownIcon, ConciergeBellIcon, OrbitIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -36,6 +36,7 @@ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
+import { useIsChiefThread } from "../chief/ChiefSidePanel";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
@@ -120,7 +121,10 @@ export const ChatHeader = memo(function ChatHeader({
   const coordinatorHome = useCoordinatorHomes().find(
     (home) => home.environmentId === activeThreadEnvironmentId && home.threadId === activeThreadId,
   );
+  const isChief = useIsChiefThread(activeThreadEnvironmentId, activeThreadId) && isServerThread;
   const coordinatorName = coordinatorHome && (coordinatorHome.profile?.name ?? gt`Coordinator`);
+  const roleName = isChief ? gt`Chief` : coordinatorName;
+  const RoleIcon = isChief ? ConciergeBellIcon : OrbitIcon;
   const environment = useEnvironment(activeThreadEnvironmentId);
   const machineLabel = environment?.serverConfig?.environment.host?.machineLabel;
   const login = environment?.serverConfig?.host?.login;
@@ -242,8 +246,8 @@ export const ChatHeader = memo(function ChatHeader({
   const { openMenu, closeMenu } = useThreadActionMenu({
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
-    // A coordinator is named in Settings, and its header does not show the thread title.
-    onStartRename: coordinatorHome ? undefined : startRename,
+    // A role's header does not show the thread title, so there is nothing to rename in place.
+    onStartRename: roleName === undefined ? startRename : undefined,
     onFind: onFindInThread,
     canShareWithGuest,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
@@ -321,23 +325,23 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {coordinatorName === undefined ? null : (
+        {roleName === undefined ? null : (
           <WorkspaceBreadcrumbItem current className="min-w-10 flex-1 gap-2">
-            <OrbitIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+            <RoleIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
             <SharedTooltipTrigger
               render={
                 <button
                   type="button"
-                  aria-label={gt`Thread actions for ${{ title: coordinatorName }}`}
+                  aria-label={gt`Thread actions for ${{ title: roleName }}`}
                   aria-haspopup="menu"
                   onClick={openMenuFromTitle}
                   className="group/thread-title inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 />
               }
-              label={coordinatorName}
+              label={roleName}
             >
-              <h2 className="min-w-0" dir={textDirection(coordinatorName)}>
-                <WorkspaceBreadcrumbText>{coordinatorName}</WorkspaceBreadcrumbText>
+              <h2 className="min-w-0" dir={textDirection(roleName)}>
+                <WorkspaceBreadcrumbText>{roleName}</WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden
@@ -345,12 +349,14 @@ export const ChatHeader = memo(function ChatHeader({
                 className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
               />
             </SharedTooltipTrigger>
-            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-              {gt`coordinator · ${{ place }}`}
-            </span>
+            {isChief ? null : (
+              <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+                {gt`coordinator · ${{ place }}`}
+              </span>
+            )}
           </WorkspaceBreadcrumbItem>
         )}
-        {coordinatorName === undefined && activeProject ? (
+        {roleName === undefined && activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               {onNewThreadInProject === undefined ? (
@@ -389,7 +395,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {originTitle !== null ? (
+        {!isChief && originTitle !== null ? (
           <>
             <WorkspaceBreadcrumbItem>
               <SharedTooltipTrigger
@@ -422,7 +428,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {coordinatorName !== undefined ? null : (
+        {roleName !== undefined ? null : (
           <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
             {renamingTitle !== null ? (
               <input
