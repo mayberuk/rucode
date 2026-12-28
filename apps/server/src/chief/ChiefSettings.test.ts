@@ -53,6 +53,7 @@ const world = Effect.fn("world")(function* (
     readonly settings?: Parameters<typeof Settings.layerTest>[0];
     readonly remote?: Remote;
     readonly brokenRecords?: boolean;
+    readonly store?: CoordinatorStore.CoordinatorStore["Service"];
   } = {},
 ) {
   const state = { maySettings: options.maySettings ?? true };
@@ -111,7 +112,11 @@ const world = Effect.fn("world")(function* (
         }),
       ),
     ),
-    Layer.provideMerge(CoordinatorStore.layer),
+    Layer.provideMerge(
+      options.store
+        ? Layer.succeed(CoordinatorStore.CoordinatorStore, options.store)
+        : CoordinatorStore.layer,
+    ),
     Layer.provideMerge(Layer.merge(NodeCrypto.layer, Sqlite.layerMemory)),
   );
   const services = yield* Layer.build(layer.pipe(Layer.fresh));
@@ -200,8 +205,6 @@ const samples = {
   fastWorktreeCheckout: true,
   responseStreamingMode: "turn",
   enableProviderUpdateChecks: true,
-  continueThreadsAfterServerUpdate: false,
-  suggestProjectActions: false,
   keepAwakeWhileAgentsWork: false,
   speechAcceleration: "cpu",
   speechModelUnloadTimeout: "never",
@@ -214,7 +217,6 @@ const samples = {
   hideTaggedThreads: true,
   threadGroupsEnabled: true,
   threadFactsEnabled: true,
-  promptSuggestionsEnabled: false,
   reviewdeskQueueCardEnabled: true,
   environmentIcon: "laptop",
   environmentName: "Desk",
@@ -256,6 +258,27 @@ it.effect("asks first for an undoable setting whose old value can't be put back"
     expect((yield* w.read).favorites).toBeNull();
     expect(yield* refused(w.change("favorites", samples.favorites))).toBe(ASK_FIRST);
     expect((yield* w.read).favorites).toBeNull();
+  }),
+);
+
+it.effect.each([
+  "promptSuggestionsEnabled",
+  "suggestProjectActions",
+  "continueThreadsAfterServerUpdate",
+] as const)("requires a yes for %s and still lets the person undo it", (setting) =>
+  Effect.gen(function* () {
+    const w = yield* world({ settings: { [setting]: false } });
+    const before = yield* w.read;
+    expect(yield* refused(w.change(setting, true))).toBe(ASK_FIRST);
+    expect(yield* refused(w.chief.apply({ setting, valueJson: "true", why }))).toBe(ASK_FIRST);
+    const card = yield* w.askFor(setting, true);
+    expect(yield* w.read).toEqual(before);
+    expect(yield* w.done).toEqual([]);
+    yield* w.answer(card, "yes");
+    const id = yield* Queue.take(w.recorded);
+    expect((yield* w.read)[setting]).toBe(true);
+    yield* w.chief.undo(id);
+    expect(yield* w.read).toEqual(before);
   }),
 );
 
@@ -333,7 +356,67 @@ it.effect("applies what a card showed once the person says yes, and nothing on a
   }),
 );
 
-it.effect("does not take a yes for a card whose words differ from the change", () =>
+it.effect("keeps the proposal across a restart and directs Change answer to Undo after a yes", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    const card = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world({ store });
+        return yield* w.askFor("guestSharingEnabled", true);
+      }),
+    );
+    const w = yield* world({ store });
+    yield* w.answer(card, "yes");
+    const id = yield* Queue.take(w.recorded);
+    expect((yield* w.read).guestSharingEnabled).toBe(true);
+    expect(yield* refused(w.cards.changeAnswer({ cardId: card.id }))).toContain("Undo");
+    yield* w.chief.undo(id);
+    expect((yield* w.read).guestSharingEnabled).toBe(false);
+  }).pipe(Effect.provide(CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory)))),
+);
+
+it.effect("discards a yes reopened while a linked change holds the settings lock", () =>
+  Effect.gen(function* () {
+    const started = yield* Queue.unbounded<void>();
+    const release = yield* Queue.unbounded<void>();
+    const w = yield* world({
+      remote: () =>
+        Queue.offer(started, undefined).pipe(
+          Effect.andThen(Queue.take(release)),
+          Effect.andThen(Effect.fail(notLinked)),
+        ),
+    });
+    const card = yield* w.askFor("guestSharingEnabled", true);
+    const next = yield* w.askFor("workflowsEnabled", true);
+    yield* w.chief
+      .change({ environmentId: there, setting: "environmentName", valueJson: '"Studio"', why })
+      .pipe(Effect.flip, Effect.forkChild);
+    yield* Queue.take(started);
+    yield* w.answer(card, "yes");
+    yield* w.cards.changeAnswer({ cardId: card.id });
+    yield* w.answer(card, "no");
+    yield* Queue.offer(release, undefined);
+    yield* w.answer(next, "yes");
+    yield* Queue.take(w.recorded);
+    expect(yield* w.read).toMatchObject({ guestSharingEnabled: false, workflowsEnabled: true });
+  }),
+);
+
+it.effect.each([
+  ["usageModelAliases", { a: null }],
+  ["accountSwitching", { automatic: false }],
+  ["backgroundActivityProfile", "performance"],
+] as const)("sends the person to Settings before offering a card for %s", ([setting, value]) =>
+  Effect.gen(function* () {
+    const w = yield* world({ settings: { usageModelAliases: { a: "model" } } });
+    const before = yield* w.read;
+    expect(yield* refused(w.askFor(setting, value))).toContain("Settings");
+    expect(yield* w.cards.open).toEqual([]);
+    expect(yield* w.read).toEqual(before);
+  }),
+);
+
+it.effect("does not take a yes for a copied card, even with identical words", () =>
   Effect.gen(function* () {
     const w = yield* world();
     const real = yield* w.askFor("guestSharingEnabled", true);
@@ -357,6 +440,7 @@ it.effect("does not take a yes for a card whose words differ from the change", (
     const [yes, no] = options;
     if (!yes || !no) return expect.fail("The card needs both choices.");
     const forged = [
+      copy,
       { ...copy, short: "Use a darker theme?" },
       { ...copy, options: [{ ...yes, label: "No, leave it" }, no] },
       { ...copy, options: [{ ...yes, means: ["Nothing changes."] }, no] },
@@ -370,6 +454,26 @@ it.effect("does not take a yes for a card whose words differ from the change", (
     yield* Queue.take(w.recorded);
     expect(yield* w.read).toMatchObject({ guestSharingEnabled: false, workflowsEnabled: true });
   }),
+);
+
+it.effect.each(['{"enabled":true}', '{"enabled":true,"dryRun":true}'])(
+  "ignores a generic card that shows a partial or invented value %s",
+  (value) =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      const real = yield* w.askFor("jarvis", { enabled: true });
+      yield* w.cards.withdraw({ cardId: real.id, why: "Rewriting it" });
+      const { draft: _, ...copy } = real;
+      const forged = yield* w.cards.ask({
+        ...copy,
+        kind: "confirm",
+        text: real.text.replace(/New: .+$/, `New: ${value}`),
+      });
+      yield* w.answer(forged, "yes");
+      yield* w.answer(yield* w.askFor("workflowsEnabled", true), "yes");
+      yield* Queue.take(w.recorded);
+      expect(yield* w.read).toMatchObject({ jarvis: { enabled: false }, workflowsEnabled: true });
+    }),
 );
 
 it.effect("tells Chief when a yes arrives too late or while the permission is off", () =>

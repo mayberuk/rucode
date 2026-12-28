@@ -58,6 +58,9 @@ const makeGate = Effect.gen(function* () {
     function* (input) {
       const chief = source.chief;
       if (chief === null || !(yield* gates(input.threadId))) return allow;
+      const name = input.toolName.replace(/^mcp__t3[-_]code(?:_direct)?__/, "");
+      if (name === "t3_environment_preferences_update" || name === "t3_mcp_server_update")
+        return { allow: false, reason: "Use chief_change_setting to change settings." } as const;
       const folder = isFileTool(input.toolName) ? yield* chief.service.folder : null;
       switch (yield* classifyLookup(path, fs, folder, input)) {
         case "free":

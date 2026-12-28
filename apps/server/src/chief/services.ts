@@ -65,10 +65,24 @@ export class ChiefService extends Context.Service<
   }
 >()("t3/chief/services/ChiefService") {}
 
+export interface SettingProposal {
+  readonly setting: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 export class ChiefCards extends Context.Service<
   ChiefCards,
   {
     readonly ask: Operation<typeof ChiefAskParameters.Type, ChiefCard>;
+    readonly askSetting: (
+      input: typeof ChiefAskParameters.Type,
+      proposal: SettingProposal,
+    ) => Result<ChiefCard>;
+    readonly claimSetting: (
+      cardId: string,
+      answeredAt: string,
+    ) => Result<{ card: ChiefCard; proposal: SettingProposal } | null>;
     readonly confirm: Operation<ChiefCardInput, ChiefCard>;
     readonly withdraw: Operation<typeof ChiefWithdrawCardParameters.Type, ChiefCard>;
     readonly answer: Operation<ChiefAnswerInput, ChiefCard>;

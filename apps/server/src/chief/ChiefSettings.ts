@@ -28,6 +28,7 @@ import {
   ChiefRecords,
   ChiefService,
   ChiefSettings,
+  type SettingProposal,
   notAvailable,
 } from "./services.ts";
 import { holdsSecret, isDeviceSetting, settingClass, settingTitle } from "./settingsRegistry.ts";
@@ -63,7 +64,7 @@ const askThere = refusal("ask-there", "The person has to change this on that com
 /** What a done record and a card can store. */
 const MAX_VALUE = 1_800;
 
-const encodeSettings = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
+const encodeSettings = Schema.encodeSync(ServerSettings);
 const decodePatch = Schema.decodeUnknownOption(Schema.toCodecJson(ClientServerSettingsPatch));
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeRefusal = Schema.decodeUnknownOption(
@@ -82,22 +83,26 @@ const patchFor = (setting: string, valueJson: string) =>
     ? Option.flatMap(parseJson(valueJson), (value) => decodePatch({ [setting]: value }))
     : Option.none();
 
-/** Some patches merge into the saved value, and then sending the old one doesn't bring it back. */
-const undoesFully = (current: ServerSettings, next: ServerSettings, setting: string) => {
-  const from = readJson(current, setting);
-  const back = patchFor(setting, from);
+const changesOtherSettings = (current: ServerSettings, next: ServerSettings, setting: string) =>
+  JSON.stringify({ ...encodeSettings(current), [setting]: undefined }) !==
+  JSON.stringify({ ...encodeSettings(next), [setting]: undefined });
+
+// An entry-wise merge can leave removed entries behind when the displayed value is sent back.
+const reproduces = (
+  current: ServerSettings,
+  expected: ServerSettings,
+  setting: string,
+  valueJson: string,
+) => {
+  const patch = patchFor(setting, valueJson);
   return (
-    Option.isSome(back) && readJson(applyServerSettingsPatch(next, back.value), setting) === from
+    Option.isSome(patch) &&
+    JSON.stringify(encodeSettings(applyServerSettingsPatch(current, patch.value))) ===
+      JSON.stringify(encodeSettings(expected))
   );
 };
 
-interface Proposal {
-  readonly setting: string;
-  readonly from: string;
-  readonly to: string;
-}
-
-const proposalCard = ({ setting, from, to }: Proposal) => {
+const proposalCard = ({ setting, from, to }: SettingProposal) => {
   const irreversible = settingClass(setting) === "irreversible";
   return {
     kind: "confirm" as const,
@@ -128,25 +133,6 @@ const shownOn = (
     card.options.map(({ key, label, means, ...extra }) => [key, label, means, extra]),
   ]);
 
-/**
- * Chief can write cards too, so a yes counts only for a card that reads exactly as this server
- * would have written it: then the person saw the setting and both values.
- */
-const approvedProposal = (card: ChiefCard): Proposal | null => {
-  if (
-    card.status !== "answered" ||
-    card.answer?.by !== "person" ||
-    card.answer.kind !== "option" ||
-    card.answer.optionKey !== "yes"
-  )
-    return null;
-  const [, setting, from, to] =
-    /^[^\n]+\nSetting: ([^\n]+)\nNow: ([^\n]+)\nNew: ([^\n]+)$/.exec(card.text) ?? [];
-  if (!setting || !from || !to) return null;
-  const proposal = { setting, from, to };
-  return shownOn(card) === shownOn(proposalCard(proposal)) ? proposal : null;
-};
-
 const make = Effect.gen(function* () {
   const context = yield* Effect.context<never>();
   const optional = <I, S>(key: Context.Key<I, S>) =>
@@ -174,6 +160,7 @@ const make = Effect.gen(function* () {
     valueJson: string,
     options: { readonly approved?: boolean; readonly onlyIf?: string } = {},
   ) {
+    if (setting === "accountSwitching") return yield* notFromHere;
     const patch = patchFor(setting, valueJson);
     if (Option.isNone(patch)) return yield* invalidValue;
     const seen: { from: string; undoable: boolean; refused: ChiefError | null } = {
@@ -187,9 +174,14 @@ const make = Effect.gen(function* () {
         const to = readJson(next, setting);
         seen.from = readJson(current, setting);
         seen.undoable =
-          settingClass(setting) !== "irreversible" && undoesFully(current, next, setting);
+          settingClass(setting) !== "irreversible" && reproduces(next, current, setting, seen.from);
         if (options.onlyIf !== undefined && seen.from !== options.onlyIf)
           seen.refused = changedSince;
+        else if (
+          changesOtherSettings(current, next, setting) ||
+          (options.onlyIf !== undefined && to !== valueJson)
+        )
+          seen.refused = notFromHere;
         else if (!options.approved && !seen.undoable) seen.refused = askFirst;
         else if (seen.from.length > MAX_VALUE || to.length > MAX_VALUE) seen.refused = tooLong;
         else seen.refused = seen.from === to ? unchanged : null;
@@ -282,26 +274,34 @@ const make = Effect.gen(function* () {
     if (Option.isNone(patch)) return yield* invalidValue;
     const current = yield* settings.getSettings.pipe(Effect.mapError(() => notChanged));
     const from = readJson(current, setting);
-    const to = readJson(applyServerSettingsPatch(current, patch.value), setting);
+    const next = applyServerSettingsPatch(current, patch.value);
+    if (changesOtherSettings(current, next, setting)) return yield* notFromHere;
+    const to = readJson(next, setting);
     if (from === to) return yield* unchanged;
-    const card = proposalCard({ setting, from, to });
+    if (!reproduces(current, next, setting, to)) return yield* notFromHere;
+    const proposal = { setting, from, to };
+    const card = proposalCard(proposal);
     if (from.length > MAX_VALUE || to.length > MAX_VALUE || card.text.length > 2_000)
       return yield* tooLong;
-    return yield* cards.ask({
-      ...card,
-      why,
-      workspaceId: null,
-      refs: [],
-      otherwise: null,
-      always: null,
-      askAgainAt: DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, "1 day")),
-    });
+    return yield* cards.askSetting(
+      {
+        ...card,
+        why,
+        workspaceId: null,
+        refs: [],
+        otherwise: null,
+        always: null,
+        askAgainAt: DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, "1 day")),
+      },
+      proposal,
+    );
   });
 
   const change = Effect.fn("ChiefSettings.change")(function* (input: Input<"change">) {
     const { environmentId, setting, valueJson, why } = input;
     yield* requireAllowed;
     if (isDeviceSetting(setting)) return yield* onlyThisDevice;
+    if (setting === "accountSwitching") return yield* notFromHere;
     if (input.ask) return { card: yield* environmentId === here ? ask(input) : askThere };
     if (settingClass(setting) !== "undoable") return yield* askFirst;
     if (environmentId === here) return { done: yield* writeAndRecord(setting, valueJson, why) };
@@ -335,6 +335,7 @@ const make = Effect.gen(function* () {
   }: Input<"apply">) {
     // A server without its own Chief has no switch to read. Its full-access link is the permission.
     if ((yield* directory.here) !== null) yield* requireAllowed;
+    if (setting === "accountSwitching") return yield* notFromHere;
     if (isDeviceSetting(setting)) return yield* onlyThisDevice;
     if (settingClass(setting) !== "undoable") return yield* askFirst;
     return yield* writeAndRecord(
@@ -368,16 +369,18 @@ const make = Effect.gen(function* () {
     return yield* records.done.undo(id);
   }, exclusive);
 
-  const applyAnswer = Effect.fn("ChiefSettings.applyAnswer")(function* (card: ChiefCard) {
-    const proposal = approvedProposal(card);
-    if (proposal === null) return;
+  const applyAnswer = Effect.fn("ChiefSettings.applyAnswer")(function* (event: ChiefCard) {
+    if (!cards || event.answer?.optionKey !== "yes") return;
+    const claimed = yield* cards.claimSetting(event.id, event.answer.at);
+    if (!claimed) return;
+    const { card, proposal } = claimed;
     const { setting, from, to } = proposal;
     yield* Effect.gen(function* () {
       yield* requireAllowed;
       if (holdsSecret(setting)) return yield* secretSetting;
+      if (shownOn(card) !== shownOn(proposalCard(proposal))) return yield* notFromHere;
       yield* writeAndRecord(setting, to, card.why, { approved: true, onlyIf: from });
     }).pipe(
-      exclusive,
       Effect.catch((error) => {
         const detail =
           error.reason === "changed-since" ? "It changed since you asked." : error.detail;
@@ -394,7 +397,7 @@ const make = Effect.gen(function* () {
   if (cards)
     yield* Effect.forkScoped(
       Stream.runForEach(cards.changes, (card) =>
-        applyAnswer(card).pipe(Effect.ignore({ log: true })),
+        applyAnswer(card).pipe(exclusive, Effect.ignore({ log: true })),
       ),
       { startImmediately: true },
     );

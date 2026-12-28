@@ -31,12 +31,15 @@ import {
   ChiefDirectory,
   ChiefRecords,
   ChiefService,
+  type SettingProposal,
   WorkState,
   notAvailable,
 } from "./services.ts";
 
 export const unavailable = ChiefCards.of({
   ask: notAvailable,
+  askSetting: notAvailable,
+  claimSetting: notAvailable,
   confirm: notAvailable,
   withdraw: notAvailable,
   answer: notAvailable,
@@ -63,7 +66,7 @@ type Input<K extends keyof ChiefCards["Service"]> = ChiefCards["Service"][K] ext
   ? I
   : never;
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
-const toCard = ({ fingerprints: _, ...card }: Stored): ChiefCard => card;
+const toCard = ({ fingerprints: _, settingChange: _change, ...card }: Stored): ChiefCard => card;
 const invalid = (detail: string) => new ChiefError({ reason: "invalid-card", detail });
 const failure = (error: CoordinatorStore.CoordinatorStoreError | ChiefError) =>
   error._tag === "ChiefError"
@@ -269,7 +272,10 @@ const make = Effect.gen(function* () {
     )
       return yield* invalid("There is already a question about this work.");
   });
-  const create = Effect.fn("ChiefCards.create")(function* (input: Input<"ask"> | Input<"draft">) {
+  const create = Effect.fn("ChiefCards.create")(function* (
+    input: Input<"ask"> | Input<"draft">,
+    proposal?: SettingProposal,
+  ) {
     const card: ChiefCard = {
       ...("draft" in input
         ? {
@@ -315,6 +321,7 @@ const make = Effect.gen(function* () {
     const states = yield* work.read(card.refs);
     return yield* save({
       ...card,
+      settingChange: proposal ? { ...proposal, claimed: false } : null,
       fingerprints: states.map((s) => (s.known ? s.fingerprint : null)),
       status: states.some((s) => s.known && s.ended) ? "overtaken" : "open",
     });
@@ -520,8 +527,37 @@ const make = Effect.gen(function* () {
   }, exclusive);
 
   return ChiefCards.of({
-    ask: create,
-    draft: create,
+    ask: Effect.fn("ChiefCards.ask")((input: Input<"ask">) => create(input)),
+    draft: Effect.fn("ChiefCards.draft")((input: Input<"draft">) => create(input)),
+    askSetting: create,
+    claimSetting: Effect.fn("ChiefCards.claimSetting")(function* (
+      cardId: string,
+      answeredAt: string,
+    ) {
+      const row = yield* store.getRecord("chief-card", cardId).pipe(Effect.mapError(failure));
+      if (Option.isNone(row)) return null;
+      const card = row.value.body;
+      const proposal = card.settingChange;
+      if (
+        !proposal ||
+        proposal.claimed ||
+        card.status !== "answered" ||
+        card.answer?.by !== "person" ||
+        card.answer.kind !== "option" ||
+        card.answer.optionKey !== "yes" ||
+        card.answer.at !== answeredAt
+      )
+        return null;
+      // Seal the answer before releasing the card lock so Change answer can't race the write.
+      yield* store
+        .putRecord({
+          ...row.value,
+          updatedAt: yield* now,
+          body: { ...card, settingChange: { ...proposal, claimed: true } },
+        })
+        .pipe(Effect.mapError(failure));
+      return { card: toCard(card), proposal };
+    }, exclusive),
     open: list.pipe(
       Effect.map((cards) => cards.filter((card) => card.status !== "hidden").map(toCard)),
     ),
@@ -549,6 +585,8 @@ const make = Effect.gen(function* () {
       const card = yield* get(cardId);
       if (card.irreversible)
         return yield* new ChiefError({ reason: "cannot-undo", detail: "This can't be undone." });
+      if (card.settingChange?.claimed)
+        return yield* invalid("Use Undo on the settings change, or change it in Settings.");
       if (!card.answer || card.draft || (card.status !== "answered" && card.status !== "acted"))
         return yield* invalid("There is no answer to change.");
       yield* checkRoom(card);

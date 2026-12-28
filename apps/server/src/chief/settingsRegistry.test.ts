@@ -34,7 +34,17 @@ it.each([
       "defaultProjectScripts",
     ],
   ],
-  ["spending", ["accountSwitching", "autoResumeLimitedThreads", "usagePriceOverrides"]],
+  [
+    "spending",
+    [
+      "accountSwitching",
+      "autoResumeLimitedThreads",
+      "usagePriceOverrides",
+      "promptSuggestionsEnabled",
+      "suggestProjectActions",
+      "continueThreadsAfterServerUpdate",
+    ],
+  ],
   ["Chief's own permissions", ["chiefThreadId", "phoneQuietHoursEnabled"]],
   [
     "names outside the list",

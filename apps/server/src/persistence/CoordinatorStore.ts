@@ -153,6 +153,16 @@ const recordBodySchemas = {
     (fields) => ({
       ...fields,
       fingerprints: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+      settingChange: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            setting: Schema.String,
+            from: Schema.String,
+            to: Schema.String,
+            claimed: Schema.Boolean,
+          }),
+        ),
+      ),
     }),
     { unsafePreserveChecks: true },
   ),

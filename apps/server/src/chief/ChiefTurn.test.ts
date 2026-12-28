@@ -123,6 +123,16 @@ it.effect(
           Effect.succeed(threadId).pipe(Effect.flatMap(gate.gates), Effect.orDie);
         expect(yield* gates(chiefId)).toBe(true);
         expect(yield* gates(targetId)).toBe(false);
+        for (const toolName of [
+          "t3_environment_preferences_update",
+          "mcp__t3-code__t3_mcp_server_update",
+        ]) {
+          expect(yield* ask({ toolName })).toEqual({
+            allow: false,
+            reason: expect.stringContaining("chief_change_setting"),
+          });
+          expect(yield* ask({ toolName, threadId: targetId })).toEqual({ allow: true });
+        }
         expect(
           yield* ask({
             toolName: "Read",
