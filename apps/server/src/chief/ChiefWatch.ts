@@ -339,8 +339,7 @@ const run = Effect.gen(function* () {
     Stream.switchMap((id) =>
       id === null
         ? Stream.empty
-        : coordinator.subscribe({ kind: "thread", threadId: id }).pipe(
-            Stream.retry(Schedule.spaced(SOURCE_REFRESH)),
+        : coordinator.snapshotChanges.pipe(
             Stream.map((snapshot) => coordinatorObservations(here, snapshot)),
             Stream.changesWith(sameObservations),
             Stream.tap((observed) =>

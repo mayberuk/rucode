@@ -218,6 +218,8 @@ export class CoordinatorService extends Context.Service<
     readonly subscribe: (
       caller: CoordinatorCaller,
     ) => Stream.Stream<CoordinatorSnapshot, CoordinatorError>;
+    /** Follows the cached snapshots without activating host sampling. */
+    readonly snapshotChanges: Stream.Stream<CoordinatorSnapshot>;
     readonly board: (
       caller: CoordinatorCaller,
       input: { readonly since: IsoDateTime },
@@ -438,6 +440,7 @@ const refuseUnconfigured = () => Effect.fail(notConfigured());
 export const unavailable: CoordinatorService["Service"] = {
   snapshot: refuseUnconfigured,
   subscribe: () => Stream.fail(notConfigured()),
+  snapshotChanges: Stream.empty,
   board: refuseUnconfigured,
   listCalls: refuseUnconfigured,
   listWakes: refuseUnconfigured,
@@ -1340,12 +1343,13 @@ const make = Effect.gen(function* () {
   const snapshotFor = (caller: CoordinatorCaller) =>
     personOrCoordinator(caller, "The overview").pipe(Effect.andThen(view()));
 
+  const snapshotChanges = SubscriptionRef.changes(current);
   const subscribe = (_caller: CoordinatorCaller) =>
     Stream.unwrap(
       Ref.update(reads.subscribers, (count) => count + 1).pipe(
         Effect.andThen(touch),
         Effect.as(
-          SubscriptionRef.changes(current).pipe(
+          snapshotChanges.pipe(
             Stream.ensuring(Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
           ),
         ),
@@ -2235,6 +2239,7 @@ const make = Effect.gen(function* () {
   return CoordinatorService.of({
     snapshot: snapshotFor,
     subscribe,
+    snapshotChanges,
     board,
     listCalls,
     listWakes,

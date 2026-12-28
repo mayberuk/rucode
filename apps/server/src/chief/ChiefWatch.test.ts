@@ -188,10 +188,9 @@ const setup = Effect.fn("ChiefWatch.testSetup")(function* (on = true) {
         }),
         Layer.mock(ChiefCards)({ open: Ref.get(cards), changes: Stream.fromQueue(cardChanges) }),
         Layer.mock(Coordinator.CoordinatorService)({
-          subscribe: () =>
-            SubscriptionRef.changes(coordinator).pipe(
-              Stream.tap((state) => Queue.offer(observed, state)),
-            ),
+          snapshotChanges: SubscriptionRef.changes(coordinator).pipe(
+            Stream.tap((state) => Queue.offer(observed, state)),
+          ),
         }),
         Layer.mock(Threads.ThreadManagementService)({
           getThreadShell: () =>
