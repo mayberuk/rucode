@@ -189,9 +189,36 @@ it("keeps a decision when its optional choice or wait details are malformed", ()
   ).toStrictEqual({ ...descriptor, needs: [need] });
 });
 
-it("keeps a need whose key is the whole text of a long question", () => {
-  const need = { ...estimate.needs[0]!, key: "Probe: ".padEnd(1600, "a") };
+it("keeps a need whose key and reason are whole long plan lines", () => {
+  const line = "Probe: ".padEnd(1600, "a");
+  const need = { ...estimate.needs[0]!, key: line, text: line, why: line };
   expect(decode({ ...estimate, needs: [need] }).needs).toStrictEqual([need]);
+});
+
+it("keeps a task and a check entry named by long plan lines", () => {
+  const line = "Probe: ".padEnd(1600, "a");
+  const [part] = estimate.parts;
+  const input = {
+    ...estimate,
+    parts: [{ ...part!, name: line, steps: [{ ...part!.steps[0]!, name: line }] }],
+    check: {
+      id: "c1",
+      at: "2026-11-01T12:00:00Z",
+      model: "sonnet",
+      before: { likelyMinutes: 80, highMinutes: 160, dollarsLikely: 25, dollarsHigh: 70 },
+      items: [
+        {
+          outcome: "kept",
+          finding: line,
+          change: line,
+          why: line,
+          savesMinutes: null,
+          savesDollars: null,
+        },
+      ],
+    },
+  };
+  expect(decode(input)).toStrictEqual(input);
 });
 
 it("keeps a need when its optional preview link is malformed", () => {

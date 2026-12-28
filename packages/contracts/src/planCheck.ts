@@ -21,6 +21,8 @@ const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const Amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const At = IsoDateTime.check(isNonBlank, Schema.isMaxLength(64));
 const Id = Text(256).check(isNonBlank);
+// Dispatch copies whole plan lines into these fields, and a need's key is its question.
+const PlanLine = Text(4096);
 
 const estimateField = <S extends Schema.Top>(schema: S) =>
   ForwardCompatibleOptional(Schema.NullOr(schema));
@@ -57,7 +59,7 @@ const EstimateFinish = Schema.Struct({
 
 const EstimateStep = Schema.Struct({
   id: Id,
-  name: Text(280),
+  name: PlanLine,
   wave: NonNegativeInt,
   tier: Text(40),
   engine: Schema.NullOr(Text(80)),
@@ -70,7 +72,7 @@ const EstimateStep = Schema.Struct({
 
 const EstimatePart = Schema.Struct({
   id: Id,
-  name: Text(280),
+  name: PlanLine,
   repo: Text(256),
   wave: NonNegativeInt,
   phases: NonNegativeInt,
@@ -82,11 +84,10 @@ const EstimatePart = Schema.Struct({
 });
 
 const estimateNeedFields = {
-  // Dispatch's key is the question's whole text, and it matches answers on it.
-  key: Text(4096).check(isNonBlank),
+  key: PlanLine.check(isNonBlank),
   part: Id,
-  text: Text(500),
-  why: Text(500),
+  text: PlanLine,
+  why: PlanLine,
   waits: estimateField(Text(280)),
   atMinute: Schema.NullOr(Amount),
   url: estimateField(Text(2048)),
@@ -127,9 +128,9 @@ const RecordedEstimateCheck = Schema.Struct({
   items: Schema.Array(
     Schema.Struct({
       outcome: Schema.Literals(["applied", "kept"]),
-      finding: Text(1000),
-      change: Schema.NullOr(Text(1000)),
-      why: Schema.NullOr(Text(1000)),
+      finding: PlanLine,
+      change: Schema.NullOr(PlanLine),
+      why: Schema.NullOr(PlanLine),
       savesMinutes: Schema.NullOr(Schema.Finite),
       savesDollars: Schema.NullOr(Schema.Finite),
     }),
