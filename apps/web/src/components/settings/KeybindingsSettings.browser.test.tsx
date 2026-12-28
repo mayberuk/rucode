@@ -197,6 +197,18 @@ it.each([
   );
 });
 
+it("does not record a modifier released after the field lost focus", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  await using screen = await render(<KeybindingsSettingsPanel />);
+  const edit = screen.getByRole("button", { name: /^Edit shortcut for .*Dictation/ });
+  await edit.click();
+  await userEvent.keyboard("{ShiftRight>}");
+  (document.activeElement as HTMLElement).blur();
+  await edit.click();
+  await userEvent.keyboard("{/ShiftRight}");
+  await expect.element(screen.getByRole("button", { name: "Save" })).not.toBeInTheDocument();
+});
+
 it("re-enables Save when a When editor closes on an expression it could not parse", async () => {
   await using screen = await render(
     <RegistryProvider>

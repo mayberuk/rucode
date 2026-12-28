@@ -226,6 +226,12 @@ it.each([
     calls: { start: 0, stop: 0, cancel: 0 },
   },
   {
+    name: "window left just after recording starts",
+    chordAt: 500,
+    chord: () => new Event("blur"),
+    calls: { start: 1, stop: 0, cancel: 1 },
+  },
+  {
     name: "hold in a comment",
     locks: true,
     heldMs: 2_000,
@@ -239,6 +245,7 @@ it.each([
   locks?: boolean;
   heldMs?: number;
   chordAt?: number;
+  chord?: () => Event;
   calls: Record<"start" | "stop" | "cancel", number>;
 }>)("Right Option alone: $name", async (example) => {
   const { kept = false, mode = "auto", locks = false, heldMs = 0, chordAt, calls } = example;
@@ -265,7 +272,8 @@ it.each([
   if (chordAt === undefined) vi.advanceTimersByTime(heldMs);
   else {
     vi.advanceTimersByTime(chordAt);
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "´", code: "KeyE", altKey: true }));
+    const letter = { key: "´", code: "KeyE", altKey: true };
+    window.dispatchEvent(example.chord?.() ?? new KeyboardEvent("keydown", letter));
   }
   optionUp();
   await Promise.resolve();
