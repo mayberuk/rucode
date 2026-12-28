@@ -640,7 +640,12 @@ export const splitPipe = (pipeline: string) => {
     if (c === "'" || c === '"') quote = c;
     if (c === "(") depth++;
     if (c === ")") depth--;
-    if (c === "|" && depth === 0 && pipeline[i + 1] !== "|" && pipeline[i - 1] !== "|") {
+    if (
+      c === "|" &&
+      depth === 0 &&
+      pipeline[i + 1] !== "|" &&
+      !/[|>]/.test(pipeline[i - 1] ?? "")
+    ) {
       stages.push(current.trim());
       current = "";
       continue;

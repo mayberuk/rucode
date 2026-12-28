@@ -1330,7 +1330,7 @@ const findTool = (base: Base, bare: string) =>
   [...base.nativeTools, ...base.deferred].find((tool) => normalizeToolName(tool.name) === bare) ??
   (base.codex
     ? { name: bare }
-    : bare.startsWith("mcp__")
+    : bare.startsWith("mcp__") && !isT3Name(bare)
       ? {
           name: bare,
           description: "A tool of another MCP server.",

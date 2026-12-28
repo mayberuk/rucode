@@ -12,7 +12,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isPath = (target: string, path: string, dir = "") => {
   const plain = target.replace(/^(?:\.\/)+/, "");
   const full = dir && !plain.startsWith("/") ? `${dir.replace(/\/$/, "")}/${plain}` : plain;
-  return full === path || full.endsWith(`/${path}`);
+  return full === path || (full.endsWith(`/${path}`) && !/^\/(?:tmp|var)\//.test(full));
 };
 
 /** Words of one shell stage, with each unquoted redirect operator as a word of its own. */
@@ -23,7 +23,7 @@ const shellTokens = (stage: string) =>
       .flatMap((piece, i) =>
         i % 2 === 1
           ? [{ text: piece, quoted: true }]
-          : piece.split(/((?:\d|&)?>>?\|?)/).map((text) => ({ text, quoted: false })),
+          : piece.split(/((?<!\\)(?:\d|&)?>>?\|?)/).map((text) => ({ text, quoted: false })),
       )
       .filter(({ text }) => text !== "")
       // Adjacent pieces that are not an operator stay one word, as in "$DIR"/file.
@@ -34,6 +34,13 @@ const shellTokens = (stage: string) =>
         else out[out.length - 1] = last + text;
         return out;
       }, []),
+  );
+
+/** The script without its comments, a Python program's included; a quoted `#` stays. */
+const withoutComments = (script: string) =>
+  script.replace(
+    /("(?:\\.|[^"\\])*"|'[^']*'|\\.)|(^|\s)#[^\n]*/g,
+    (_, kept: string | undefined, lead: string) => kept ?? lead,
   );
 
 const unwrapped = (word: string) => word.replace(/["']/g, "");
@@ -65,7 +72,7 @@ const programWrites = (program: string, path: string, dir: string) => {
 /** Whether one shell command writes `path`. Reading it, or naming it in text, does not count. */
 const commandWrites = (command: string, path: string) => {
   let dir = "";
-  for (const { text } of liveParts(command)) {
+  for (const { text } of liveParts(withoutComments(command))) {
     const heredoc = HEREDOC.exec(text);
     const head = heredoc ? text.slice(0, heredoc.index) + heredoc[3] : text;
     const body = heredoc?.[4] ?? "";
@@ -73,8 +80,9 @@ const commandWrites = (command: string, path: string) => {
       if (/^\s*apply_patch\b/.test(head)) return true;
     for (const stage of splitPipe(head)) {
       const tokens = shellTokens(stage.trim().replace(/^[({]\s*/, ""));
+      if (tokens[0] === "[[") continue;
       const redirected = tokens.flatMap((token, i) =>
-        REDIRECT.test(token) ? [unwrapped(tokens[i + 1] ?? "")] : [],
+        REDIRECT.test(token) && !/^[02-9]/.test(token) ? [unwrapped(tokens[i + 1] ?? "")] : [],
       );
       if (redirected.some((target) => isPath(target, path, dir))) return true;
       const [program = "", ...rest] = tokens.filter(
@@ -86,8 +94,10 @@ const commandWrites = (command: string, path: string) => {
         targets.some((target) => isPath(target, path, dir));
       if (program === "cd") dir = operands[0] ?? dir;
       if (program === "tee" && writes(operands)) return true;
-      if ((program === "mv" || program === "cp") && writes(operands.slice(-1))) return true;
-      const inPlace = rest.some((word) => /^(?:-[a-zA-Z]*i|--in-place)/.test(word));
+      const intoFolder = rest.some((word) => /^(?:-t|--target-directory)/.test(word));
+      if ((program === "mv" || program === "cp") && !intoFolder && writes(operands.slice(-1)))
+        return true;
+      const inPlace = rest.some((word) => /^(?:-[nErspalw0]*i|--in-place)/.test(word));
       if ((program === "sed" || program === "perl") && inPlace && writes(operands)) return true;
       if (INTERPRETER.test(program)) {
         const flag = rest.findIndex((word) => /^-[a-z]*[ce]$/.test(word));
