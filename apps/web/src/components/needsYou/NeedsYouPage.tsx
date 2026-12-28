@@ -702,7 +702,7 @@ function OneQuestionView({ only }: { only: string }) {
   );
 }
 
-/** Two lists behind one route, so that each sidebar row opens a page of its own. */
+/** Two lists behind one route, the second under the `#ready-to-try` hash. */
 export function NeedsYouPage() {
   const ready = useLocation({ select: ({ hash }) => hash === READY_HASH });
   const only = useSearch({

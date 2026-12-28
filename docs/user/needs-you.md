@@ -4,7 +4,7 @@ When [Chief](./chief.md) is on, open **Chief** above the workspace switcher for 
 
 ## When Chief is off
 
-On web and desktop, choose **Needs you** in the sidebar or command palette. It gathers questions that can be answered now and threads that wait in their own chat, across your connected machines. **Ready to try** opens its own list. A workspace coordinator can also show questions in its [desk](./coordinator.md#follow-drivers-and-decisions).
+On web and desktop, open the **…** menu at the bottom of the sidebar and choose **Needs you**, or find it in the command palette. It gathers questions that can be answered now and threads that wait in their own chat, across your connected machines. **Ready to try** is its own list: find it in the command palette, or choose **See what is ready to try** when nothing needs you. A workspace coordinator can also show questions in its [desk](./coordinator.md#follow-drivers-and-decisions).
 
 ## What counts
 

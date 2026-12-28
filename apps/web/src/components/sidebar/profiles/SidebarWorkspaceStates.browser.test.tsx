@@ -1198,9 +1198,13 @@ it.each([
     .toContain(expected.on ? "under way" : "Switched off");
   await expect.element(workspace(expected.name)).toBeVisible();
   await expect.poll(() => words(tile())?.length).toBe(expected.tileWords);
-  const needsYou = page.getByRole("link", { name: /^Needs you/ });
-  if (expected.name === "Personal") await expect.element(needsYou).not.toBeInTheDocument();
-  else await expect.element(needsYou).toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: /^(Needs you|Ready to try)/ }))
+    .not.toBeInTheDocument();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Needs you", exact: true }))
+    .toBeVisible();
 });
 
 it.each([

@@ -336,7 +336,6 @@ import {
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
-import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
 import { ChiefSidebarRow } from "./chief/ChiefSidebarRow";
 import { useChiefOn } from "./chief/useChief";
 import {
@@ -4328,9 +4327,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 switchTo={workspace.switchTo}
               />
             )}
-            <div className="pt-1 empty:hidden">
-              <SidebarNeedsYou />
-            </div>
           </SidebarGroup>
         }
       >

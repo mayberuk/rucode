@@ -109,22 +109,22 @@ describe("sidebar footer More menu", () => {
     {
       state: "both supported",
       support: {},
-      names: ["Pull requests", "Issues", "Usage"],
+      names: ["Needs you", "Pull requests", "Issues", "Usage"],
     },
     {
       state: "pull requests unsupported",
       support: { pullRequestsSupported: false },
-      names: ["Issues", "Usage"],
+      names: ["Needs you", "Issues", "Usage"],
     },
     {
       state: "issues unsupported",
       support: { issuesSupported: false },
-      names: ["Pull requests", "Usage"],
+      names: ["Needs you", "Pull requests", "Usage"],
     },
     {
       state: "neither supported",
       support: { pullRequestsSupported: false, issuesSupported: false },
-      names: ["Usage"],
+      names: ["Needs you", "Usage"],
     },
   ])("lists $names when $state", async ({ support, names }) => {
     setup(support);
@@ -141,6 +141,7 @@ describe("sidebar footer More menu", () => {
   });
 
   it.each([
+    { item: "Needs you", pathname: "/needs-you" },
     { item: "Pull requests", pathname: "/pull-requests" },
     { item: "Issues", pathname: "/issues" },
     { item: "Usage", pathname: "/usage" },
@@ -201,9 +202,9 @@ describe("sidebar footer More menu", () => {
 
     await userEvent.keyboard("{Enter}");
     await expect
-      .element(page.getByRole("menuitem", { name: "Pull requests", exact: true }))
+      .element(page.getByRole("menuitem", { name: "Needs you", exact: true }))
       .toHaveFocus();
-    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
     await expect.element(page.getByRole("menuitem", { name: "Issues", exact: true })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
 
