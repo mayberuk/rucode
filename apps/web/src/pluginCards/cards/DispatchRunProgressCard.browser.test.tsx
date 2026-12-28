@@ -13,6 +13,7 @@ import "~/index.css";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { render } from "../../../test/render";
 import { DispatchRunProgressCard } from "./DispatchRunProgressCard";
+import { DispatchVerifyCard } from "./DispatchVerifyCard";
 
 vi.mock("~/hooks/useNowMinute", { spy: true });
 
@@ -317,4 +318,44 @@ describe("DispatchRunProgressCard children", () => {
     expect(screen.container.textContent).toContain("6 earlier agents");
     expect(screen.container.textContent).toContain("9 earlier agents");
   });
+});
+
+it("keeps the check table inside a phone-wide card when a name or result has no spaces", async () => {
+  await page.viewport(390, 844);
+  const name = `integration_${"checkout_retries_".repeat(5)}`;
+  await using screen = await render(
+    <div style={{ width: 358 }}>
+      <DispatchVerifyCard
+        card={{
+          id: "dispatch.verify:run-1",
+          threadId,
+          kind: "dispatch.verify",
+          placement: { type: "time", at: STARTED },
+          updatedAt: STARTED,
+          actions: [],
+          data: {
+            task: "Ticket page",
+            specPath: "/work/initiative/spec.md",
+            dir: "/work/initiative",
+            checks: [
+              { name, state: "fail", summary: `sha256:${"9f2c4ab1".repeat(10)}` },
+              { name: "typecheck", state: "pass", summary: "No errors" },
+            ],
+            revision: null,
+          },
+        }}
+        environmentId={environmentId}
+        threadRef={threadRef}
+      />
+    </div>,
+  );
+  const table = screen.getByRole("table").element();
+  expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(
+    screen.container.firstElementChild!.getBoundingClientRect().right,
+  );
+  // A short name is not broken to make room for the long one.
+  const short = screen.getByText("typecheck", { exact: true }).element();
+  const lines = document.createRange();
+  lines.selectNodeContents(short);
+  expect(lines.getClientRects()).toHaveLength(1);
 });
