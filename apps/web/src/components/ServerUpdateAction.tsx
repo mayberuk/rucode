@@ -207,7 +207,7 @@ type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" 
 };
 
 export type ServerUpdateOutcome =
-  | { readonly status: "updated" | "skipped" | "waiting" }
+  | { readonly status: "updated" | "skipped" | "waiting" | "declined" }
   | { readonly status: "failed"; readonly message: string };
 
 /** A wait is offered once. */
@@ -278,10 +278,11 @@ export function useServerUpdate() {
     );
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (waits) return { status: "waiting" };
+    if (declined) return { status: "declined" };
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return { status: "skipped" };
       const message = updateFailureMessage(squashAtomCommandFailure(result), m);
-      if (!quiet && !declined) {
+      if (!quiet) {
         toastManager.add({
           type: "error",
           title: m(msg`${{ serverLabel }} update failed`),
@@ -436,9 +437,11 @@ export function ServerUpdateWaiting({
   selfUpdate,
   state,
   onOpenThread,
+  onUpdateNow,
 }: Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate"> & {
   readonly state: WaitingServerUpdate;
   readonly onOpenThread?: () => void;
+  readonly onUpdateNow?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -504,14 +507,15 @@ export function ServerUpdateWaiting({
           variant="ghost"
           disabled={!canUpdate}
           aria-label={gt`Update ${{ serverLabel }} now`}
-          onClick={() =>
+          onClick={() => {
+            onUpdateNow?.();
             void update({
               environmentId,
               serverLabel,
               selfUpdate,
               targetVersion: state.targetVersion,
-            })
-          }
+            });
+          }}
         >
           <T>Update now</T>
         </Button>

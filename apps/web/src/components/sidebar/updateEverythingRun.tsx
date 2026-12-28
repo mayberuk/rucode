@@ -74,7 +74,11 @@ export function settleUpdateRunMachine(
   );
 }
 
-/** The server waits by itself now, and the sidebar shows that beside the run. */
+/** The server waits by itself now, which the sidebar shows beside the run, or was not to update. */
+export function leavesUpdateRun({ status }: ServerUpdateOutcome): boolean {
+  return status === "waiting" || status === "declined";
+}
+
 export function dropUpdateRunMachine(environmentId: EnvironmentId): void {
   setUpdateEverythingRun(
     (run) =>
@@ -148,16 +152,16 @@ export function retryFailedUpdateRunServers(
   });
   for (const { target, providerFailure } of pending) {
     void update(target, { quiet: true }).then((outcome) =>
-      outcome.status === "waiting" && providerFailure === null
+      leavesUpdateRun(outcome) && providerFailure === null
         ? dropUpdateRunMachine(target.environmentId)
         : settleUpdateRunMachine(
             target.environmentId,
-            outcome.status === "updated" || outcome.status === "waiting"
+            outcome.status === "updated" || leavesUpdateRun(outcome)
               ? providerFailure
               : outcome.status === "failed"
                 ? outcome.message
                 : m(msg("Could not start the update")),
-            { serverUpdated: outcome.status === "updated" || outcome.status === "waiting" },
+            { serverUpdated: outcome.status === "updated" || leavesUpdateRun(outcome) },
           ),
     );
   }

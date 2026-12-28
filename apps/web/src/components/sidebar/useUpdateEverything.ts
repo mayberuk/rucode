@@ -37,6 +37,7 @@ import {
 import {
   clearSavedUpdateEverythingResult,
   dropUpdateRunMachine,
+  leavesUpdateRun,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
   settleUpdateRunMachine,
@@ -256,7 +257,7 @@ export function useUpdateEverything(
             );
             const serverOutcome = await updateServer(server, { quiet: true });
             const providerFailure = providerResults.get(server.environmentId)?.failure ?? null;
-            if (serverOutcome.status === "waiting" && providerFailure === null) {
+            if (leavesUpdateRun(serverOutcome) && providerFailure === null) {
               dropUpdateRunMachine(server.environmentId);
             } else {
               settleUpdateRunMachine(

@@ -667,7 +667,7 @@ describe("updating while work is running", () => {
     });
   });
 
-  it("reports a declined update as failed to a caller that tallies outcomes", async () => {
+  it("reports a declined update as neither failed nor updated to a caller that tallies outcomes", async () => {
     using _state = setup();
     testState.updateServer.mockResolvedValue(refusal(1, 0));
     const outcomes: Array<Promise<ServerUpdateOutcome>> = [];
@@ -704,7 +704,7 @@ describe("updating while work is running", () => {
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     await answer("Cancel");
 
-    expect(await outcomes[0]).toMatchObject({ status: "failed" });
+    expect(await outcomes[0]).toEqual({ status: "declined" });
   });
 
   it("offers the same confirm for a host that needs updating before it can connect", async () => {
