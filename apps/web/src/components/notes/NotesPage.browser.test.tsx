@@ -6,6 +6,7 @@ import {
   WS_METHODS,
   type Note,
   type NoteAddInput,
+  type NoteEditInput,
   type NoteKeyInput,
   type NoteRow,
   type NoteSetStatusInput,
@@ -105,6 +106,7 @@ const rowOf = (note: Note): NoteRow => ({
   filling: note.filling,
   repository: note.repository,
   source: note.source,
+  kind: note.writeUp?.kind ?? null,
   comesBack: note.comesBack,
   blocks: note.blocks,
   built: note.built,
@@ -124,6 +126,7 @@ async function openNotes(
   notes: ReadonlyArray<Note>,
   options: {
     readonly width?: number;
+    readonly refuseStatusFor?: string;
     readonly beforeOpen?: () => Promise<Disposable | AsyncDisposable>;
     readonly open?: (
       path: string,
@@ -145,6 +148,7 @@ async function openNotes(
   const calls = {
     list: [] as NotesListInput[],
     add: [] as NoteAddInput[],
+    edit: [] as NoteEditInput[],
     start: [] as NoteStartInput[],
     stop: [] as NoteKeyInput[],
     setStatus: [] as NoteSetStatusInput[],
@@ -175,7 +179,7 @@ async function openNotes(
   stack.use(
     installFakeEnvironment(
       [{ ...threadWithHistory(WORK, 1), title: "Fix question count", issues: [linked as never] }],
-      { acceptCommands: true },
+      { acceptCommands: true, capabilities: { noteEditing: true } },
     ),
   );
   const answers: Record<string, (input: never) => unknown> = {
@@ -183,8 +187,11 @@ async function openNotes(
       calls.list.push(input);
       if (input.today !== "2026-12-25") return Effect.die(`today was ${input.today}`);
       const all = [...held.values()].filter((note) => note.joined === null);
+      const rows = all.filter((note) => noteTab(note) === input.tab).map(rowOf);
+      const agents = rows.filter((row) => row.source?.by === "agent").length;
       return Effect.succeed({
-        rows: all.filter((note) => noteTab(note) === input.tab).map(rowOf),
+        rows,
+        counts: { yours: rows.length - agents, agents },
         nextCursor: null,
         pickedUp: all
           .filter((note) => note.status === "picked-up")
@@ -204,6 +211,23 @@ async function openNotes(
       held.set(note.key, note);
       return Effect.succeed(note);
     },
+    [WS_METHODS.notesEdit]: (input: NoteEditInput) => {
+      calls.edit.push(input);
+      const note = held.get(input.key);
+      if (!note || note.joined)
+        return Effect.fail(
+          new NoteError({ reason: "invalid", detail: "This note joined another." }),
+        );
+      return Effect.succeed(
+        change(input.key, {
+          title: input.title ?? note.title,
+          said: input.said ?? note.said,
+          filling: input.said !== undefined,
+          writeUp:
+            note.writeUp && input.kind ? { ...note.writeUp, kind: input.kind } : note.writeUp,
+        }),
+      );
+    },
     [WS_METHODS.notesStart]: (input: NoteStartInput) => {
       calls.start.push(input);
       return onKey(input.key, () =>
@@ -218,6 +242,7 @@ async function openNotes(
     },
     [WS_METHODS.notesSetStatus]: (input: NoteSetStatusInput) => {
       calls.setStatus.push(input);
+      if (input.key === options.refuseStatusFor) return notFound(input.key);
       return onKey(input.key, () =>
         change(input.key, {
           status: input.status,
@@ -350,6 +375,10 @@ describe("the list", () => {
   it("shows Picked up first, then blocking, then newest, each with one line of status", async () => {
     await using _notes = await openNotes("/notes", [
       makeNote("older", { created: daysAgo(5), source: null }),
+      makeNote("agent", {
+        source: { ...sourceIn("Deep study")!, by: "agent" },
+        writeUp: { kind: "idea", gist: "", want: "", where: "", done: [] },
+      }),
       makeNote("newest", { created: daysAgo(0) }),
       makeNote("blocking", { created: daysAgo(9), blocks: "Recap 2" }),
       makeNote("working", {
@@ -372,13 +401,17 @@ describe("the list", () => {
     ]);
 
     await expect.element(title("newest")).toBeVisible();
+    expect(
+      [...document.querySelectorAll('[role="tabpanel"] h2')].map((node) => node.textContent),
+    ).toEqual(["Yours6", "From agents1"]);
     expect(rowTexts()).toEqual([
-      ["Title of again", "Picked up · Started by itself"],
-      ["Title of working", "Picked up · Deep study"],
-      ["Title of blocking", "Open · Deep study · Blocks Recap 2"],
-      ["Title of newest", "Open · Deep study"],
-      ["Title of older", "Open"],
-      ["Title of twice", "Open · The fix didn't hold twice"],
+      ["Title of again", "Dec 18 · Picked up · Started by itself"],
+      ["Title of working", "Dec 17 · Picked up"],
+      ["Title of blocking", "Dec 16 · Blocks Recap 2"],
+      ["Title of newest", "Dec 25"],
+      ["Title of older", "Dec 20"],
+      ["Title of twice", "Dec 19 · The fix didn't hold twice"],
+      ["Title of agent", "IdeaDeep study · Dec 24"],
     ]);
     expect(document.querySelectorAll('[data-page="notes"]')).toHaveLength(1);
     await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
@@ -402,9 +435,9 @@ describe("the list", () => {
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(title("built")).toBeVisible();
     expect(rowTexts()).toEqual([
-      ["Title of just-now", "Closed today · Deep study"],
+      ["Title of just-now", "Closed today"],
       ["Title of built", "Closed yesterday · #95"],
-      ["Title of long-ago", "Closed Dec 5 · Deep study"],
+      ["Title of long-ago", "Closed Dec 5"],
     ]);
     expect(notes.router.state.location.search).toMatchObject({ tab: "closed" });
 
@@ -596,6 +629,37 @@ describe("the list", () => {
     await expect.element(page.getByRole("button", { name: "Add note" })).toBeDisabled();
   });
 
+  it("keeps a failed selection and undoes only the notes that closed, including the working chat", async () => {
+    await using notes = await openNotes(
+      "/notes",
+      [
+        makeNote("working", { status: "picked-up", picked: { threadId: WORK } }),
+        makeNote("waiting"),
+        makeNote("refused"),
+      ],
+      { refuseStatusFor: "refused" },
+    );
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await title("working").click();
+    await title("waiting").click();
+    await title("refused").click();
+    const before = notes.calls.list.length;
+    await page.getByRole("button", { name: "Close 3 notes" }).click();
+    await expect.element(page.getByText("Could not change 1 note.")).toBeVisible();
+    await expect.element(title("waiting")).not.toBeInTheDocument();
+    expect(row("refused")!.getAttribute("aria-pressed")).toBe("true");
+    expect(notes.calls.list.length).toBe(before + 1);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.element(title("waiting")).toBeVisible();
+    expect(notes.calls.setStatus.slice(3)).toEqual(
+      expect.arrayContaining([
+        { key: "working", status: "picked-up", threadId: WORK },
+        { key: "waiting", status: "open" },
+      ]),
+    );
+    expect(notes.calls.setStatus).toHaveLength(5);
+  });
+
   it("attaches the note of a row dragged onto a message box", async () => {
     await using _notes = await openNotes("/notes", [makeNote("waiting")]);
     await expect.element(title("waiting")).toBeVisible();
@@ -648,14 +712,14 @@ describe("adding a line", () => {
     using _timers = stillTimers();
     await add("the sidebar  flickers");
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
-    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Open · Filling in"]);
+    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Dec 25 · Filling in"]);
     expect(notes.calls.add).toEqual([{ said: "the sidebar  flickers", flag: false }]);
     await expect.element(addLine()).toHaveValue("");
 
     notes.change("added", { title: "Sidebar flickers", filling: false });
     await pass(2_000);
     await expect.element(page.getByText("Sidebar flickers", { exact: true })).toBeVisible();
-    expect(rowTexts()[0]).toEqual(["Sidebar flickers", "Open"]);
+    expect(rowTexts()[0]).toEqual(["Sidebar flickers", "Dec 25"]);
   });
 
   it("saves a line while there is no project", async () => {
@@ -669,7 +733,7 @@ describe("adding a line", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
-    expect(rowTexts()).toEqual([["first thought", "Open · Filling in"]]);
+    expect(rowTexts()).toEqual([["first thought", "Dec 25 · Filling in"]]);
     expect(notes.calls.add).toEqual([{ said: "first thought", flag: false }]);
     expect(readProjects()).toEqual([]);
   });
@@ -803,7 +867,7 @@ describe("adding a line", () => {
     notes.change("added", { filling: false, joined: "older" });
     await pass(2_000);
 
-    expect(rowTexts()).toEqual([["Title of older", "Open · Deep study"]]);
+    expect(rowTexts()).toEqual([["Title of older", "Dec 16"]]);
     expect(row("older")!.dataset.arrival).toBe("joined");
     await pass(1_500);
     expect(row("older")!.hasAttribute("data-arrival")).toBe(false);
@@ -880,6 +944,57 @@ describe("adding a line", () => {
 });
 
 describe("a ticket", () => {
+  it("keeps the draft and saves against the original key when a filling note joins another", async () => {
+    await using notes = await openNotes(
+      noteAddress("report"),
+      [makeNote("report", { filling: true }), makeNote("older")],
+      { beforeOpen: async () => stillTimers() },
+    );
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    await expect.element(edit).toBeVisible();
+    await clickWithFakeTimers(edit);
+    const words = page.getByRole("textbox", { name: "You said" });
+    await words.fill("Revised report");
+    notes.change("report", { joined: "older", filling: false });
+    await pass(2_000);
+    await vi.waitFor(() => expect(row("report")).toBeNull());
+    await expect.element(words).toHaveValue("Revised report");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await clickWithFakeTimers(save);
+    await expect.element(page.getByText("This note joined another.")).toBeVisible();
+    expect(notes.calls.edit).toEqual([{ key: "report", said: "Revised report" }]);
+    await expect.element(words).toHaveValue("Revised report");
+    await expect.element(save).toBeEnabled();
+  });
+
+  it("changes the kind separately, guards unsaved words and saves only the new words", async () => {
+    await using notes = await openNotes("/notes", [
+      makeNote("first", {
+        writeUp: { kind: "problem", gist: "The old summary", where: "", want: "", done: [] },
+      }),
+      makeNote("second"),
+    ]);
+    await title("first").click();
+    await ticket().getByRole("button", { name: "Problem" }).click();
+    await page.getByRole("menuitemradio", { name: "Idea" }).click();
+    await expect.element(ticket().getByRole("button", { name: "Idea" })).toBeVisible();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const words = page.getByRole("textbox", { name: "You said" });
+    await words.fill("Revised words");
+    await title("second").click();
+    await expect.element(page.getByText("Discard changes to this note?")).toBeVisible();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    await expect.element(words).toHaveValue("Revised words");
+    await words.click();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(ticket().getByText("Revised words")).toBeVisible();
+    expect(notes.calls.edit).toEqual([
+      { key: "first", kind: "idea" },
+      { key: "first", said: "Revised words" },
+    ]);
+    await expect.element(ticket().getByRole("status", { name: "Filling in" })).toBeVisible();
+  });
+
   it("covers the list on a phone, and Back returns to its row", async () => {
     await using notes = await openNotes("/notes", [makeNote("first"), makeNote("second")], {
       width: 390,
@@ -917,6 +1032,13 @@ describe("a ticket", () => {
     expect(row("second")!.getAttribute("aria-current")).toBe("true");
     expect(row("first")!.hasAttribute("aria-current")).toBe(false);
 
+    await addLine().fill("unfinished");
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await expect.element(ticket()).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(ticketHeading("Title of second")).toBeVisible();
+    await expect.element(addLine()).toHaveValue("unfinished");
+
     await userEvent.keyboard("{Escape}");
     await expect.element(ticket()).not.toBeInTheDocument();
     await vi.waitFor(() => expect(document.activeElement).toBe(row("second")));
@@ -934,9 +1056,7 @@ describe("a ticket", () => {
     await expect.element(ticket().getByText("Picked up", { exact: true })).toBeVisible();
     await expect.element(ticket().getByRole("button", { name: "Open the thread" })).toHaveFocus();
     expect(notes.calls.start).toEqual([{ key: "twice" }]);
-    await vi.waitFor(() =>
-      expect(rowTexts()).toEqual([["Title of twice", "Picked up · Deep study"]]),
-    );
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of twice", "Dec 24 · Picked up"]]));
   });
 
   it("returns a note that started by itself to Open with Stop it", async () => {
@@ -955,7 +1075,7 @@ describe("a ticket", () => {
     await expect.element(ticket().getByText("Open", { exact: true })).toBeVisible();
     await expect.element(ticket().getByRole("button", { name: "Start it" })).toBeVisible();
     expect(notes.calls.stop).toEqual([{ key: "again" }]);
-    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of again", "Open · Deep study"]]));
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of again", "Dec 24"]]));
   });
 
   it("opens the thread with Try it when settling that thread closed the note", async () => {
@@ -1019,9 +1139,7 @@ describe("a ticket", () => {
     await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
     await undo.click();
 
-    await vi.waitFor(() =>
-      expect(rowTexts()).toEqual([["Title of one-day", "Someday · Deep study"]]),
-    );
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of one-day", "Dec 24"]]));
     expect(notes.calls.setStatus).toEqual([
       { key: "one-day", status: "closed" },
       { key: "one-day", status: "open" },
@@ -1056,7 +1174,7 @@ describe("a ticket", () => {
     );
     await title("report").click();
     await expect.element(ticketHeading("Title of report")).toBeVisible();
-    expect(rowTexts()).toEqual([["Title of report", "Open · Deep study"]]);
+    expect(rowTexts()).toEqual([["Title of report", "Dec 24"]]);
 
     notes.change("fixed", {
       status: "picked-up",
@@ -1069,7 +1187,7 @@ describe("a ticket", () => {
 
     await expect.element(ticketHeading("Title of fixed")).toBeVisible();
     expect(row("fixed")!.dataset.arrival).toBe("joined-later");
-    expect(rowTexts()).toEqual([["Title of fixed", "Picked up · Started by itself"]]);
+    expect(rowTexts()).toEqual([["Title of fixed", "Dec 16 · Picked up · Started by itself"]]);
     expect(row("fixed")!.getAttribute("aria-current")).toBe("true");
   });
 });
@@ -1243,7 +1361,7 @@ describe("a note sent into a chat", () => {
     await send("waiting");
 
     await vi.waitFor(() =>
-      expect(rowTexts()).toEqual([["Title of waiting", "Picked up · Deep study"]]),
+      expect(rowTexts()).toEqual([["Title of waiting", "Dec 24 · Picked up"]]),
     );
     expect(notes.calls.setStatus).toEqual([
       { key: "waiting", status: "picked-up", threadId: WORK },

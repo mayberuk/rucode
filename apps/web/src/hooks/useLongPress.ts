@@ -31,7 +31,12 @@ function createLongPress() {
     begin(event: PointerEvent, onLongPress: () => void) {
       cancel();
       fired = false;
-      if (event.pointerType === "mouse" || !event.isPrimary || event.button !== 0) return;
+      if (
+        (event.pointerType !== "touch" && event.pointerType !== "pen") ||
+        !event.isPrimary ||
+        event.button !== 0
+      )
+        return;
       const row = event.currentTarget;
       const doc = row.ownerDocument;
       const onScroll = (scroll: Event) => {
@@ -57,7 +62,7 @@ function createLongPress() {
     },
     move(event: PointerEvent) {
       if (hold?.pointerId !== event.pointerId) return;
-      if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > MOVE_LIMIT_PX) cancel();
+      if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) >= MOVE_LIMIT_PX) cancel();
     },
     contextMenu(event: MouseEvent) {
       // The system's own long press can ask for its menu before the timer runs.

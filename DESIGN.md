@@ -272,6 +272,8 @@ Tokens are applied through Tailwind's semantic names (`apps/web/src/index.css` `
 
 **The One Accent Rule.** `--primary` marks the single next action (send, the default button). Status colours mark state. Nothing else is coloured.
 
+A note’s kind may use the warning and info badges, always with the word “Problem” or “Idea”.
+
 ## Typography
 
 **Interface font:** `-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif` (`--font-sans`; renders as SF Pro on macOS).

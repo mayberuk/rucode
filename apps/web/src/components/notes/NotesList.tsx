@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { NoteTab } from "@t3tools/shared/noteList";
+import { isAgentNote, type NoteTab } from "@t3tools/shared/noteList";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -33,7 +33,7 @@ import { noteId, useAddNote, type ListedNote, type NoteRef, type NotesView } fro
 const TABS: ReadonlyArray<NoteTab> = ["open", "closed", "someday"];
 
 const refOf = ({ environmentId, row }: ListedNote): NoteRef => ({ environmentId, key: row.key });
-const idOf = (note: ListedNote) => noteId(refOf(note));
+export const idOf = (note: ListedNote) => noteId(refOf(note));
 
 interface WorkingNote extends NoteRef {
   readonly filling: boolean;
@@ -45,6 +45,9 @@ export function NotesList(props: {
   today: string;
   selectedId: string | null;
   missing: boolean;
+  selection: ReadonlySet<string> | null;
+  onSelect: (id: string, range: boolean) => void;
+  bar: React.ReactNode;
   onTab: (tab: NoteTab) => void;
   onOpen: (ref: NoteRef) => void;
 }) {
@@ -109,29 +112,56 @@ export function NotesList(props: {
 
   let content;
   if (rows.length > 0) {
+    const firstAgent = rows.findIndex(({ row }) => isAgentNote(row));
+    const groups = [
+      {
+        label: gt`Yours`,
+        count: view.counts?.yours,
+        notes: firstAgent < 0 ? rows : rows.slice(0, firstAgent),
+      },
+      {
+        label: gt`From agents`,
+        count: view.counts?.agents,
+        notes: firstAgent < 0 ? [] : rows.slice(firstAgent),
+      },
+    ];
     content = (
-      <>
-        <ul className="py-1.5 sm:py-2">
-          {rows.map((note) => {
-            const id = idOf(note);
-            return (
-              <NoteRowItem
-                key={id}
-                note={note}
-                today={props.today}
-                selected={id === props.selectedId}
-                arrival={arrived?.id === id ? arrived.how : null}
-                onArrivalShown={onArrivalShown}
-                onOpen={() => props.onOpen(refOf(note))}
-              />
-            );
-          })}
-        </ul>
+      <div className="pb-6">
+        {groups.map(({ label, count, notes }) =>
+          notes.length === 0 ? null : (
+            <section key={label} className="pt-5 sm:pt-4">
+              <h2 className="flex h-7 items-center gap-2 px-4 font-medium text-muted-foreground text-sm sm:px-3 sm:text-xs">
+                {label}
+                {count === undefined ? null : (
+                  <span className="font-normal tabular-nums">{count}</span>
+                )}
+              </h2>
+              <ul>
+                {notes.map((note) => {
+                  const id = idOf(note);
+                  return (
+                    <NoteRowItem
+                      key={id}
+                      note={note}
+                      today={props.today}
+                      selected={id === props.selectedId}
+                      checked={props.selection?.has(id) ?? null}
+                      onSelect={(range) => props.onSelect(id, range)}
+                      arrival={arrived?.id === id ? arrived.how : null}
+                      onArrivalShown={onArrivalShown}
+                      onOpen={() => props.onOpen(refOf(note))}
+                    />
+                  );
+                })}
+              </ul>
+            </section>
+          ),
+        )}
         {!view.hasMore || view.error !== null ? null : (
           // A new key per page: the observer reports only a change, and a short page has none.
           <EndOfList key={rows.length} onReached={view.loadMore} />
         )}
-      </>
+      </div>
     );
   } else if (environments.connection === "disconnected") {
     content = <NotesDisconnected />;
@@ -204,10 +234,13 @@ export function NotesList(props: {
               </Alert>
             </Notice>
           ) : null}
-          {rows.length > 0 && environments.connection === "disconnected" ? (
+          {rows.length > 0 &&
+          (environments.connection === "disconnected" || view.offline.length > 0) ? (
             <Notice>
               <Alert variant="warning" size="compact">
-                <AlertDescription>{gt`Not connected`}</AlertDescription>
+                <AlertDescription className="wrap-anywhere">
+                  <span>{gt`Not connected`}</span> <bdi>{view.offline.join(", ")}</bdi>
+                </AlertDescription>
                 <AlertAction>
                   <OpenEnvironments />
                 </AlertAction>
@@ -217,7 +250,10 @@ export function NotesList(props: {
           {rows.length > 0 && view.error !== null ? (
             <Notice>
               <Alert variant="error" size="compact">
-                <AlertDescription className="wrap-anywhere">{view.error}</AlertDescription>
+                <AlertDescription className="wrap-anywhere">
+                  {view.failedMachine && <bdi>{view.failedMachine} · </bdi>}
+                  <span>{view.error}</span>
+                </AlertDescription>
                 <AlertAction>
                   <Button
                     size="xs"
@@ -236,10 +272,12 @@ export function NotesList(props: {
       </div>
       <div className="shrink-0 pb-safe sm:ps-(--workspace-gutter-start) sm:pe-(--workspace-gutter-end)">
         <div className="mx-auto w-full max-w-184 px-2.5 pt-1.5 pb-2.5 sm:px-0 sm:pb-5">
-          <NoteAddLine
-            environmentId={addNote.environmentId}
-            onSave={(said) => void addNote.save(said)}
-          />
+          {props.bar ?? (
+            <NoteAddLine
+              environmentId={addNote.environmentId}
+              onSave={(said) => void addNote.save(said)}
+            />
+          )}
         </div>
       </div>
     </>

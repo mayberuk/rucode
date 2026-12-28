@@ -57,13 +57,15 @@ export function createNoteEnvironmentAtoms<R, E>(
   const changes = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
   const refreshTrigger = ({ environmentId }: { readonly environmentId: EnvironmentId }) =>
     changes(environmentId);
+  const serial = { scheduler: commandScheduler, concurrency: serialPerEnvironment };
+  const refresh = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    registry.update(changes(environmentId), (count) => count + 1);
   const command = {
-    scheduler: commandScheduler,
-    concurrency: serialPerEnvironment,
+    ...serial,
     onSuccess: (
       { environmentId }: { readonly environmentId: EnvironmentId },
       registry: AtomRegistry.AtomRegistry,
-    ) => Effect.sync(() => registry.update(changes(environmentId), (count) => count + 1)),
+    ) => Effect.sync(() => refresh(registry, environmentId)),
   };
   const list = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:notes:list",
@@ -110,6 +112,20 @@ export function createNoteEnvironmentAtoms<R, E>(
       label: "environment-data:notes:stop",
       tag: WS_METHODS.notesStop,
     }),
+    // A batch shares the queue with individual edits but refreshes once after the last answer.
+    batch: {
+      refresh,
+      setStatus: createEnvironmentRpcCommand(runtime, {
+        ...serial,
+        label: "environment-data:notes:batch-status",
+        tag: WS_METHODS.notesSetStatus,
+      }),
+      setComesBack: createEnvironmentRpcCommand(runtime, {
+        ...serial,
+        label: "environment-data:notes:batch-comes-back",
+        tag: WS_METHODS.notesSetComesBack,
+      }),
+    },
     setStatus: createEnvironmentRpcCommand(runtime, {
       ...command,
       label: "environment-data:notes:set-status",

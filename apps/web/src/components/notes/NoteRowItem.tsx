@@ -1,10 +1,11 @@
+import { isAgentNote } from "@t3tools/shared/noteList";
 import { useGT } from "gt-react";
 import { Fragment, useEffect, useRef } from "react";
 
 import { encodeNoteDragPayload } from "~/components/chat/composerMentionDrag";
-import { NOTES_TRACKER } from "~/components/issue/noteCapture.logic";
-import { noteChipRefFromEntry } from "~/components/issue/noteSelection.logic";
 import { NoteTitleText } from "~/components/issue/NoteTitleText";
+import { CheckboxMark } from "~/components/ui/checkbox";
+import { useLongPress } from "~/hooks/useLongPress";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { textDirection } from "~/textDirection";
 import { NOTE_DRAG_MIME } from "~/lib/noteContext";
@@ -12,8 +13,10 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useProjects } from "~/state/entities";
 
+import { NoteKindBadge } from "./NoteKindMenu";
 import { NoteStatusMark, useNoteStatusLabel } from "./NoteStatusMark";
-import { daysAfter, noteProjectId, parseNoteDay, toNoteDay } from "./noteTicket.logic";
+import { daysAfter, parseNoteDay, toNoteDay } from "./noteTicket.logic";
+import { noteChip } from "./startChatWithNotes";
 import { noteId, type ListedNote } from "./useNotes";
 
 const HIGHLIGHT_MS = 1_500;
@@ -44,6 +47,8 @@ export function NoteRowItem(props: {
   note: ListedNote;
   today: string;
   selected: boolean;
+  checked: boolean | null;
+  onSelect: (range: boolean) => void;
   arrival: RowArrival | null;
   onArrivalShown: () => void;
   onOpen: () => void;
@@ -51,22 +56,12 @@ export function NoteRowItem(props: {
   const { note, arrival, onArrivalShown } = props;
   const { row } = note;
   const gt = useGT();
+  const selecting = props.checked !== null;
+  const hold = useLongPress(() => props.onSelect(false));
   const statusLabel = useNoteStatusLabel();
   const closedLabel = useClosedLabel(props.today);
   const ref = useRef<HTMLButtonElement>(null);
-  const projectId = noteProjectId(useProjects(), note.environmentId);
-  const chip =
-    projectId === undefined
-      ? null
-      : noteChipRefFromEntry({
-          environmentId: note.environmentId,
-          projectId,
-          tracker: NOTES_TRACKER,
-          host: NOTES_TRACKER,
-          scope: NOTES_TRACKER,
-          key: row.key,
-          title: row.title,
-        });
+  const chip = noteChip(note, useProjects());
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the row into view and ends its highlight on a timer
   useEffect(() => {
@@ -77,7 +72,13 @@ export function NoteRowItem(props: {
     return () => clearTimeout(timer);
   }, [arrival, onArrivalShown]);
 
-  const threadTitle = row.source?.threadTitle ?? "";
+  const locale = useFormattingLocale();
+  const date = new Date(row.created).toLocaleDateString(locale, {
+    calendar: "gregory",
+    month: "short",
+    day: "numeric",
+  });
+  const threadTitle = isAgentNote(row) ? row.source?.threadTitle : null;
   const origin = () => {
     if (row.filling) {
       return (
@@ -91,10 +92,12 @@ export function NoteRowItem(props: {
     if (row.status === "closed" && row.built !== null && /^#\d+$/.test(row.built.label)) {
       return row.built.label;
     }
-    return threadTitle === "" ? null : <bdi>{threadTitle}</bdi>;
+    return null;
   };
   const meta = [
-    row.status === "closed" ? closedLabel(row.closedAt) : statusLabel(row),
+    threadTitle ? <bdi key="source">{threadTitle}</bdi> : null,
+    row.status === "closed" ? closedLabel(row.closedAt) : date,
+    row.status === "picked-up" ? statusLabel(row) : null,
     origin(),
     row.blocks !== null && row.blocks !== "" && row.status !== "closed"
       ? gt`Blocks ${{ job: row.blocks }}`
@@ -102,29 +105,47 @@ export function NoteRowItem(props: {
   ].filter((part) => part !== null);
 
   return (
-    <li>
+    <li className="group relative">
       <button
         ref={ref}
         type="button"
         data-note-row={noteId({ environmentId: note.environmentId, key: row.key })}
         data-arrival={arrival ?? undefined}
         aria-current={props.selected ? "true" : undefined}
-        draggable={chip !== null}
+        {...hold}
+        aria-pressed={props.checked ?? undefined}
+        draggable={!selecting && chip !== null}
+        onPointerDown={(event) => {
+          event.currentTarget.draggable =
+            event.pointerType === "mouse" && !selecting && chip !== null;
+          hold.onPointerDown(event);
+        }}
         onDragStart={(event) => {
-          if (chip === null) return;
+          if (chip === null || selecting || !event.currentTarget.draggable)
+            return event.preventDefault();
           // A message box drops with "move", and the browser cancels a drop the row did not allow.
           event.dataTransfer.effectAllowed = "copyMove";
           event.dataTransfer.setData(NOTE_DRAG_MIME, encodeNoteDragPayload(chip));
         }}
-        onClick={props.onOpen}
+        onClick={(event) => (selecting ? props.onSelect(event.shiftKey) : props.onOpen())}
         className={cn(
-          "grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 motion-reduce:transition-none sm:rounded-md sm:px-3 sm:py-2",
-          props.selected ? "bg-accent" : "hover:bg-accent/50 active:bg-accent",
+          "grid w-full select-none grid-cols-[1rem_minmax(0,1fr)] [-webkit-touch-callout:none] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 motion-reduce:transition-none sm:rounded-md sm:px-3 sm:py-2",
+          props.checked
+            ? "bg-accent/50"
+            : props.selected
+              ? "bg-accent"
+              : "group-hover:bg-accent/50 active:bg-accent",
           (arrival === "joined" || arrival === "joined-later") && "bg-info/20",
         )}
       >
-        <span className="mt-1 sm:mt-0.5">
-          <NoteStatusMark status={row.status} />
+        <span className="mt-0.5 flex h-5 items-center justify-center sm:mt-0">
+          {selecting ? (
+            <CheckboxMark checked={props.checked === true} variant="contrast" />
+          ) : (
+            <span className="group-focus-within:invisible pointer-fine:group-hover:invisible">
+              <NoteStatusMark status={row.status} />
+            </span>
+          )}
         </span>
         <span className="min-w-0">
           <span
@@ -135,18 +156,34 @@ export function NoteRowItem(props: {
           </span>
           <span
             data-note-meta
-            className="mt-0.5 block text-muted-foreground text-sm wrap-anywhere sm:text-xs"
+            className="flex min-h-5.5 items-center gap-1.5 text-muted-foreground text-sm wrap-anywhere sm:min-h-4.5 sm:text-xs"
           >
-            {meta.map((part, index) => (
-              // oxlint-disable-next-line react/no-array-index-key -- the parts keep their places
-              <Fragment key={index}>
-                {index === 0 ? null : " · "}
-                {part}
-              </Fragment>
-            ))}
+            {row.kind ? <NoteKindBadge kind={row.kind} /> : null}
+            <span className="min-w-0">
+              {meta.map((part, index) => (
+                // oxlint-disable-next-line react/no-array-index-key -- the parts keep their places
+                <Fragment key={index}>
+                  {index === 0 ? null : " · "}
+                  {part}
+                </Fragment>
+              ))}
+            </span>
           </span>
         </span>
       </button>
+      {!selecting && (
+        <button
+          type="button"
+          className="pointer-events-none absolute start-0 top-0 flex size-11 items-center justify-center rounded-md opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100 sm:h-9 sm:w-10"
+          aria-label={gt`Select ${{ title: row.title }}`}
+          onClick={() => {
+            ref.current?.focus({ preventScroll: true });
+            props.onSelect(false);
+          }}
+        >
+          <CheckboxMark checked={false} variant="contrast" />
+        </button>
+      )}
     </li>
   );
 }
