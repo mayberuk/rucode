@@ -120,6 +120,21 @@ describe("driver budget changes", () => {
     ).toEqual([]);
   });
 
+  it("does not report nobody for a paused driver", () => {
+    const paused = record({
+      stage: {
+        ...fact({ stage: "paused" as const, step: null, stageSource: "coordinator" as const }),
+        observedAt: at(-3600),
+      },
+      status: {
+        ...fact({ threadStatus: "idle", needs: "nothing" as const, update: null }, "status-tool"),
+        observedAt: at(-3600),
+      },
+      lastHeardAt: at(-3600),
+    });
+    expect(changes(paused)).toEqual([]);
+  });
+
   it("reports ready work after thirty minutes until the last open request merges", () => {
     const ready = record({
       stage: {

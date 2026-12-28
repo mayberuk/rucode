@@ -30,6 +30,7 @@ function conditions(record: BudgetRecord, now: number) {
       result.set("unmerged", "ready to merge for at least 30 minutes and still unmerged");
     }
   } else if (
+    stage.value?.stage !== "paused" &&
     record.waitingOn.value === null &&
     record.group !== "needs-you" &&
     (status.value === null || status.value.needs === "nothing") &&
