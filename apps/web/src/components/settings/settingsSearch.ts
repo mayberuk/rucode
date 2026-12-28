@@ -125,7 +125,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
-  "/settings/coordinators": msg("Coordinators and machines"),
+  "/settings/coordinators": msg("Chief and coordinators"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
@@ -1851,10 +1851,19 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "chief",
+    title: msg("Chief"),
+    to: "/settings/coordinators",
+    searchTerms: [msg("chief notifications quiet hours change settings remember memory")],
+  },
+  {
     id: "coordinators",
     title: msg("Coordinators"),
     to: "/settings/coordinators",
-    searchTerms: [msg("coordinator oversee threads scope budget model spend login")],
+    searchTerms: [
+      msg("coordinator oversee threads scope daily limit budget model spend login remember"),
+      msg("merge pull requests restart stop drivers answer questions allow"),
+    ],
   },
   {
     id: "coordinator-create",
@@ -1876,18 +1885,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/coordinators",
     targetId: "coordinators",
     searchTerms: [msg("reset new session context coordinator")],
-  },
-  {
-    id: "coordinator-rules",
-    title: msg("Coordinator rules"),
-    to: "/settings/coordinators",
-    searchTerms: [msg("wake now batch panel snooze watches standing orders")],
-  },
-  {
-    id: "coordinator-permissions",
-    title: msg("Coordinator permissions"),
-    to: "/settings/coordinators",
-    searchTerms: [msg("grant without asking still yours merge publish allow")],
   },
   {
     id: "machines",

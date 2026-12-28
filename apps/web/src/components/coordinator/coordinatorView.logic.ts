@@ -13,7 +13,6 @@ import {
   type EvidenceSource,
   type Fact,
   type GrantAction,
-  type RuleId,
   type Spend,
   type StageValue,
   type ThreadId,
@@ -445,31 +444,6 @@ export const GROUP_LABELS: Record<CoordinatorThreadGroup, string | Msg> = {
   "on-track": msg({ context: "coordinator thread group heading" })`On track`,
   paused: msg({ context: "coordinator thread group heading" })`Paused`,
   done: msg({ context: "coordinator thread group heading" })`Done`,
-};
-
-export const RULE_LABELS: Record<RuleId, string | Msg> = {
-  "thread-failed": msg({ context: "coordinator wake rule name" })`Thread failed`,
-  "usage-limit-hit": msg({ context: "coordinator wake rule name" })`Usage limit hit`,
-  "thread-asks-question": msg({ context: "coordinator wake rule name" })`Thread asks a question`,
-  "decision-opened": msg({ context: "coordinator wake rule name" })`Decision opened`,
-  "machine-overloaded": msg({ context: "coordinator wake rule name" })`Machine overloaded`,
-  "process-silent": msg({ context: "coordinator wake rule name" })`Process silent`,
-  "idle-nothing-to-wait-on": msg({
-    context: "coordinator wake rule name",
-  })`Idle, nothing to wait on`,
-  "test-run-under-share": msg({ context: "coordinator wake rule name" })`Test run under its share`,
-  "pull-request-green-in-grant": msg({
-    context: "coordinator wake rule name",
-  })`Pull request green in grant`,
-  "pause-reached-end": msg({ context: "coordinator wake rule name" })`Pause reached its end`,
-  "deadline-passed": msg({ context: "coordinator wake rule name" })`Deadline passed`,
-  "routing-drift": msg({ context: "coordinator wake rule name" })`Routing drifted from target`,
-  "thread-spend": msg({ context: "coordinator wake rule name" })`Thread spend passed a mark`,
-  "person-messaged-thread": msg({ context: "coordinator wake rule name" })`You messaged a thread`,
-  "agent-message": msg({ context: "coordinator wake rule name" })`Agent messages`,
-  "person-acted-on-call": msg({ context: "coordinator wake rule name" })`You acted on a call`,
-  "watch-due": msg({ context: "coordinator wake rule name" })`Watch due`,
-  "friction-flag-opened": msg({ context: "coordinator wake rule name" })`Friction flag opened`,
 };
 
 /** @public */
