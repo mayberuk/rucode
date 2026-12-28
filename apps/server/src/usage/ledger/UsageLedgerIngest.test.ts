@@ -1334,6 +1334,7 @@ describe("UsageLedgerIngest", () => {
       stored("child-labelled", { source: "dispatch", folder: childTree, initiative: "other" });
       stored("driver-earlier", { thread: "driver-thread" });
       stored("driver-before-start", { thread: "driver-thread", minutes: 5 });
+      stored("driver-days-later", { thread: "driver-thread", minutes: 2 * 24 * 60 });
       stored("driver-labelled", { thread: "driver-thread", initiative: "other" });
       stored("coordinator", { thread: "coordinator-thread" });
 
@@ -1347,6 +1348,7 @@ describe("UsageLedgerIngest", () => {
           "child-labelled": ["other", "dispatch"],
           "driver-earlier": ["tabbed", "thread"],
           "driver-before-start": [null, "thread"],
+          "driver-days-later": [null, "thread"],
           "driver-labelled": ["other", "thread"],
           coordinator: [null, "thread"],
         },

@@ -242,10 +242,11 @@ export class UsageLedgerStore extends Context.Service<
       readonly folders: ReadonlyArray<string>;
       readonly initiative: string;
     }) => Effect.Effect<void, Failure>;
-    /** Labels only the thread's rows from `since` on that have no initiative. */
+    /** Labels only the thread's rows from `since` to `until` that have no initiative. */
     readonly fillThreadInitiative: (input: {
       readonly threadId: ThreadId;
       readonly since: DateTime.Utc;
+      readonly until: DateTime.Utc;
       readonly initiative: string;
     }) => Effect.Effect<void, Failure>;
     readonly moveSessionInitiative: (input: {
@@ -1045,13 +1046,15 @@ const make = Effect.gen(function* () {
     function* (input: {
       readonly threadId: ThreadId;
       readonly since: DateTime.Utc;
+      readonly until: DateTime.Utc;
       readonly initiative: string;
     }) {
       yield* withSql(
         "fillThreadInitiative",
         (sql) => sql`
           UPDATE usage_records SET initiative = ${input.initiative}
-          WHERE thread_id = ${input.threadId} AND at >= ${DateTime.toEpochMillis(input.since)}
+          WHERE thread_id = ${input.threadId}
+            AND at BETWEEN ${DateTime.toEpochMillis(input.since)} AND ${DateTime.toEpochMillis(input.until)}
             AND initiative IS NULL
         `,
       );

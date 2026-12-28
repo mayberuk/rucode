@@ -655,12 +655,13 @@ const make = Effect.gen(function* () {
     if (coordinators === undefined) return;
     const joins = yield* joinSessions(drivers.map((driver) => driver.sessionId));
     // Latest started first, so a thread that drove two initiatives gives each row the later one.
-    for (const { slug, sessionId, startedAt } of drivers) {
+    for (const { slug, sessionId, startedAt, endsAt } of drivers) {
       const threadId = joins.get(sessionId)?.threadId;
       if (threadId === undefined || coordinators.has(threadId)) continue;
       yield* store.fillThreadInitiative({
         threadId,
         since: DateTime.makeUnsafe(startedAt),
+        until: DateTime.makeUnsafe(endsAt),
         initiative: slug,
       });
     }

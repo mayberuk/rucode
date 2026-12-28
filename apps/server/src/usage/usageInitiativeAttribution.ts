@@ -189,6 +189,9 @@ const openRegistry = Effect.fn("UsageInitiativeAttribution.openRegistry")(functi
   return { root, readRegistryDirectory, readRegistryFile, readPairs };
 });
 
+// Registry entries are never removed, and a driver chat can go on to other work.
+const DRIVER_AFTERWORK_MS = 24 * 60 * 60 * 1000;
+
 const readLiveRegistry = Effect.fn("UsageInitiativeAttribution.readLiveRegistry")(function* (
   initiativesRoot: string,
   registry: Effect.Success<ReturnType<typeof openRegistry>>,
@@ -205,19 +208,22 @@ const readLiveRegistry = Effect.fn("UsageInitiativeAttribution.readLiveRegistry"
   });
 
   const orchestrators = new Map<string, string>();
-  const drivers: Array<{ slug: string; sessionId: string; startedAt: number }> = [];
+  const drivers: Array<{ slug: string; sessionId: string; startedAt: number; endsAt: number }> = [];
   const worktrees: Array<{ slug: string; directory: string; started: number }> = [];
   const checkouts: Array<{ slug: string; checkout: string; started: number }> = [];
   const live = yield* listLiveInitiatives(initiativesRoot).pipe(
     Effect.provideService(FileSystem.FileSystem, registryFs),
   );
-  for (const { slug, orchestratorSession, repos, started } of live) {
+  for (const { slug, orchestratorSession, repos, started, liveUntil } of live) {
     if (!slug) continue;
     const time = Date.parse(started);
     const startedAt = Number.isNaN(time) ? -Infinity : time;
     if (orchestratorSession) {
       if (!orchestrators.has(orchestratorSession)) orchestrators.set(orchestratorSession, slug);
-      if (!Number.isNaN(time)) drivers.push({ slug, sessionId: orchestratorSession, startedAt });
+      const endsAt = Date.parse(liveUntil) + DRIVER_AFTERWORK_MS;
+      if (!Number.isNaN(time) && !Number.isNaN(endsAt)) {
+        drivers.push({ slug, sessionId: orchestratorSession, startedAt, endsAt });
+      }
     }
     for (const repo of repos ?? []) {
       const root = yield* normalize(repo.root);
