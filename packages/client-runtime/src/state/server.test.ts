@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { RpcClientError } from "effect/rpc";
 import * as Socket from "effect/socket/Socket";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -184,6 +186,7 @@ const makeServerAtoms = Effect.fn("test.make_server_atoms")(function* (
     EnvironmentServers.layer().pipe(
       Layer.provideMerge(
         Layer.mergeAll(
+          Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
           Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
           Layer.succeed(Persistence.EnvironmentCacheStore, {
@@ -276,6 +279,38 @@ describe("server update that waits for running work", () => {
     fromVersion: "0.0.30",
     targetVersion: "0.0.31",
   } as const;
+
+  it.effect("stops saying it restarts once the server has been gone too long", () =>
+    Effect.gen(function* () {
+      const config = {
+        ...CONFIG,
+        environment: {
+          ...CONFIG.environment,
+          serverVersion: "0.0.30",
+          capabilities: { serverUpdateWhenIdle: true },
+        },
+      } as ServerConfig;
+      const { atoms, registry } = yield* makeServerAtoms(config, {
+        [WS_METHODS.subscribeServerConfig]: () => Stream.never,
+        [WS_METHODS.subscribeServerUpdateWait]: () =>
+          Stream.concat(Stream.make({ ...WAIT, state: "updating", waitingFor: [] }), Stream.never),
+      } as unknown as WsRpcProtocolClient);
+      const stateAtom = atoms.updateStateAtom(ENVIRONMENT_ID);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => registry.mount(stateAtom)),
+        (unmount) => Effect.sync(unmount),
+      );
+      const shown = (status: string) =>
+        Effect.promise(() =>
+          vi.waitFor(() => expect(registry.get(stateAtom)).toMatchObject({ status })),
+        );
+      yield* shown("running");
+      yield* TestClock.adjust("31 minutes");
+      yield* shown("running");
+      yield* TestClock.adjust("1 minute");
+      yield* shown("idle");
+    }),
+  );
 
   it.effect.each([
     {

@@ -1184,6 +1184,15 @@ export function createServerEnvironmentAtoms<R, E>(
   const updateWait = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:server:update-wait",
     tag: WS_METHODS.subscribeServerUpdateWait,
+    // A server that never comes back sends no end to its update.
+    transform: Stream.switchMap((wait) =>
+      wait?.state === "updating"
+        ? Stream.concat(
+            Stream.make(wait),
+            Stream.fromEffect(Effect.as(Effect.sleep(SERVER_UPDATE_RESUME_TIMEOUT), null)),
+          )
+        : Stream.make(wait),
+    ),
   });
   // Only the wait feeds this, so a config push does not rebuild the state.
   const updateWaitStateAtom = Atom.family((environmentId: EnvironmentId) =>
