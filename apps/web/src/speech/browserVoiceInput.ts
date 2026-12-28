@@ -21,7 +21,11 @@ import type {
   SpeechStreamText,
   EnvironmentSpeechStatus,
 } from "@t3tools/contracts";
-import type { CloudSpeechModelId, CloudSpeechProvider } from "@t3tools/contracts";
+import {
+  type CloudSpeechModelId,
+  type CloudSpeechProvider,
+  LiveCloudSpeechProvider,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";
@@ -31,6 +35,9 @@ import { msg } from "gt-react";
 import { messageFromError, translatableMessage } from "@t3tools/client-runtime/errors";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
+const isLiveCloudProvider = Schema.is(LiveCloudSpeechProvider);
+/** Past this, uploading the recording is quicker than waiting for the last live words. */
+const LIVE_FINISH_TIMEOUT_MS = 6_000;
 
 export function createBrowserVoiceInputPlatform(input: {
   readonly prepared: PreparedConnection;
@@ -106,9 +113,51 @@ export function createBrowserVoiceInputPlatform(input: {
         options,
       );
       throwIfVoiceTranscriptionAborted(options.signal);
-      return {
+      const upload = {
         locale: effectiveSpeechLanguage(cloudSpeechLanguages, recordingOptions.speechLanguage),
         transcribe: transcribeRecording,
+      };
+      const { cloudProvider } = input;
+      if (
+        !isLiveCloudProvider(cloudProvider) ||
+        !streamingEnabled ||
+        !input.prepared.descriptor?.capabilities.voiceLiveCloud
+      )
+        return upload;
+      // As below, the live connection waits for the microphone prompt.
+      await recording;
+      if (!canStream()) return upload;
+      const url = await runEnvironmentSpeech(
+        getEnvironmentSpeechStreamUrl(input.prepared),
+        options,
+      ).catch(() => null);
+      throwIfVoiceTranscriptionAborted(options.signal);
+      if (!url || !canStream()) return upload;
+      const live = openSpeechStream({
+        url,
+        cloudProvider,
+        canSend: input.hasAudioConsent,
+        options: recordingOptions,
+        audioEncoding: "pcm16",
+        partialText: input.getPartialText?.() ?? true,
+        signal: options.signal,
+        onText: input.onText,
+        // The recording goes on, and is uploaded when it stops.
+        onError: () => input.onText({ committed: "", tentative: "" }),
+      });
+      return {
+        locale: upload.locale,
+        monitor: live.feed,
+        transcribe: async (uri, transcriptionOptions) => {
+          const timeout = Promise.withResolvers<string>();
+          const timer = setTimeout(() => timeout.resolve(""), LIVE_FINISH_TIMEOUT_MS);
+          const text = await Promise.race([live.finish().catch(() => ""), timeout.promise]);
+          clearTimeout(timer);
+          throwIfVoiceTranscriptionAborted(transcriptionOptions.signal);
+          if (text.trim()) return text;
+          live.cancel();
+          return transcribeRecording(uri, transcriptionOptions);
+        },
       };
     }
     const status = await runEnvironmentSpeech(getEnvironmentSpeechStatus(input.prepared), options);

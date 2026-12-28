@@ -157,11 +157,9 @@ const isSpeechError = Schema.is(
 type LoadedModel = Awaited<ReturnType<typeof loadNativeSpeechModel>>;
 type SpeechModels = { readonly models: ReadonlyArray<EnvironmentSpeechModel> };
 
-export type SpeechStream = {
-  readonly feed: (
-    pcm: Uint8Array,
-  ) => Effect.Effect<Awaited<ReturnType<LoadedModel["feed"]>>, SpeechError>;
-  readonly finish: Effect.Effect<string, SpeechError>;
+export type SpeechStream<E = SpeechError> = {
+  readonly feed: (pcm: Uint8Array) => Effect.Effect<Awaited<ReturnType<LoadedModel["feed"]>>, E>;
+  readonly finish: Effect.Effect<string, E>;
 };
 
 export type SpeechStreamWire = {

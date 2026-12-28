@@ -110,6 +110,33 @@ export function normalizeEventKey(key: string): string {
   return normalized;
 }
 
+/** Right-side modifiers that can be a whole shortcut. Right Shift is left out: it types capitals. */
+const LONE_MODIFIER_KEYS: ReadonlyMap<string, string> = new Map([
+  ["AltRight", "right-alt"],
+  ["ControlRight", "right-ctrl"],
+  ["MetaRight", "right-cmd"],
+]);
+
+/**
+ * A right-side modifier pressed by itself, as an event that matches its shortcut. Only callers
+ * that can undo a press which becomes a chord should match it. Off macOS a lone Alt opens the
+ * window's menu, and the Windows key opens the system's.
+ */
+export function loneModifierPress(
+  event: Pick<ShortcutEventLike, "key" | "code"> & ShortcutModifierStateLike,
+  platform: string,
+): ShortcutEventLike | null {
+  if (event.key !== "Alt" && event.key !== "Control" && event.key !== "Meta") return null;
+  if (!isMacPlatform(platform) && event.code !== "ControlRight") return null;
+  const others =
+    Number(event.metaKey && event.key !== "Meta") +
+    Number(event.ctrlKey && event.key !== "Control") +
+    Number(event.altKey && event.key !== "Alt") +
+    Number(event.shiftKey);
+  const key = others === 0 ? LONE_MODIFIER_KEYS.get(event.code ?? "") : undefined;
+  return key ? { key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false } : null;
+}
+
 export type ShortcutKeyboardLayoutMap = Pick<ReadonlyMap<string, string>, "get">;
 
 export function shortcutKeyFromEvent(

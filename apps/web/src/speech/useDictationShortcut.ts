@@ -1,5 +1,6 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { loneModifierPress } from "@t3tools/shared/keybindings";
 import { useEffect, useRef, type RefObject } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -16,6 +17,8 @@ import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { backgroundVoiceInput } from "./voiceInputSession";
 
 const HOLD_THRESHOLD_MS = 300;
+/** Another key this soon after a lone modifier means a chord, such as Option+E, not dictation. */
+const LONE_MODIFIER_CHORD_MS = 1_000;
 
 function shouldFinishDictationOnRelease(mode: "auto" | "hold" | "toggle", elapsedMs: number) {
   return mode === "hold" || (mode === "auto" && elapsedMs >= HOLD_THRESHOLD_MS);
@@ -135,6 +138,8 @@ type HoldPress = {
   modifiers: string[];
   startedAt: number;
   mode: "auto" | "hold" | "toggle";
+  /** A modifier pressed by itself can still turn into a chord, so it finishes only on release. */
+  lone: "start" | "finish" | null;
   starting: Promise<void>;
   recording: ReturnType<SpeechActions["bindRecording"]>;
 };
@@ -150,6 +155,10 @@ function releaseHold(event: KeyboardEvent | null) {
   if (event && (event.code || event.key) !== press.code && !press.modifiers.includes(event.key))
     return;
   endHold();
+  if (press.lone === "finish") {
+    if (event) void press.recording.stop();
+    return;
+  }
   if (shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)) {
     void press.starting.then(() => {
       if (holdGeneration === press.generation) return press.recording.stop();
@@ -158,9 +167,17 @@ function releaseHold(event: KeyboardEvent | null) {
 }
 const releaseHoldOnBlur = () => releaseHold(null);
 
+function interruptLoneModifier(event: KeyboardEvent) {
+  const press = held;
+  if (!press?.lone || (event.code || event.key) === press.code) return;
+  if (press.lone === "finish") endHold();
+  else if (performance.now() - press.startedAt < LONE_MODIFIER_CHORD_MS) cancelHold();
+}
+
 function endHold() {
   held?.view.removeEventListener("keyup", releaseHold, true);
   held?.view.removeEventListener("blur", releaseHoldOnBlur);
+  held?.view.removeEventListener("keydown", interruptLoneModifier, true);
   held = null;
 }
 
@@ -178,6 +195,7 @@ function beginHold(press: HoldPress) {
   held = press;
   press.view.addEventListener("keyup", releaseHold, true);
   press.view.addEventListener("blur", releaseHoldOnBlur);
+  if (press.lone) press.view.addEventListener("keydown", interruptLoneModifier, true);
 }
 
 export function useDictationShortcut(input: ShortcutInput) {
@@ -235,7 +253,9 @@ export function useDictationShortcut(input: ShortcutInput) {
       }
       const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
       const previewFocus = current.current.previewFocus ?? false;
-      const command = resolveShortcutCommand(event, keybindings, {
+      const lone = loneModifierPress(event, view.navigator.platform);
+      const pressed = lone ? { ...lone, target: event.target } : event;
+      const command = resolveShortcutCommand(pressed, keybindings, {
         matchCommand: (candidate) => candidate === "composer.dictation",
         readContext: () => ({
           terminalFocus: getTerminalFocusOwner(view.document) !== null,
@@ -255,7 +275,8 @@ export function useDictationShortcut(input: ShortcutInput) {
       // macOS may omit the previous non-modifier keyup while Command is held.
       endHold();
       holdGeneration += 1;
-      if (speech.state.phase === "recording") {
+      const finishing = speech.state.phase === "recording";
+      if (finishing && !lone) {
         void speech.stop();
         return;
       }
@@ -263,10 +284,13 @@ export function useDictationShortcut(input: ShortcutInput) {
         view,
         generation: holdGeneration,
         code: event.code || event.key,
-        modifiers: ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
+        modifiers: lone
+          ? []
+          : ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
         startedAt: performance.now(),
         mode,
-        starting: speech.start(),
+        lone: lone ? (finishing ? "finish" : "start") : null,
+        starting: finishing ? Promise.resolve() : speech.start(),
         recording: speech.bindRecording(),
       });
     };

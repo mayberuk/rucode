@@ -353,7 +353,13 @@ export function resolveChatShortcutCommand(
   return shadow !== null && projectScriptIdFromCommand(shadow) === null ? shadow : activeCommand;
 }
 
-export function formatShortcutKeyLabel(key: string): string {
+export function formatShortcutKeyLabel(key: string, platform = navigator.platform): string {
+  const mac = isMacPlatform(platform);
+  // oxlint-disable t3code/no-untranslated-copy -- key names stay English
+  if (key === "right-alt") return mac ? "Right \u2325" : "Right Alt";
+  if (key === "right-ctrl") return mac ? "Right \u2303" : "Right Ctrl";
+  if (key === "right-cmd") return mac ? "Right \u2318" : "Right Meta";
+  // oxlint-enable t3code/no-untranslated-copy
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();
   if (key === "escape") return "Esc";
@@ -380,7 +386,7 @@ export function formatShortcutKeyParts(
   if (showAlt) parts.push(useMetaForMod ? "\u2325" : "Alt");
   if (showShift) parts.push(useMetaForMod ? "\u21e7" : "Shift");
   if (showMeta) parts.push(useMetaForMod ? "\u2318" : "Meta");
-  parts.push(formatShortcutKeyLabel(shortcut.key));
+  parts.push(formatShortcutKeyLabel(shortcut.key, platform));
   return parts;
 }
 

@@ -15,6 +15,7 @@ import * as Scope from "effect/Scope";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as CloudSpeech from "./CloudSpeech.ts";
 import * as SpeechService from "./SpeechService.ts";
 
 // A recording client streams audio continuously; behind a proxy a vanished
@@ -30,11 +31,13 @@ const decodeCommand = Schema.decodeUnknownEffect(Schema.fromJsonString(SpeechStr
 export const runSpeechSocket = Effect.fn("speech.runSocket")(function* (
   socket: Socket.Socket,
   speech: Pick<SpeechService.SpeechService["Service"], "startStream">,
+  cloud: Pick<CloudSpeech.CloudSpeech["Service"], "startStream">,
 ) {
   const scope = yield* Scope.Scope;
   const writer = yield* socket.writer;
   const send = (event: SpeechStreamEvent) => writer.write(JSON.stringify(event));
-  let stream: SpeechService.SpeechStream | undefined;
+  type Stream = Effect.Success<ReturnType<typeof speech.startStream | typeof cloud.startStream>>;
+  let stream: Stream | undefined;
   let ended = false;
   const fail = Effect.fn("speech.failSocket")(function* (message: string) {
     if (ended) return;
@@ -51,12 +54,12 @@ export const runSpeechSocket = Effect.fn("speech.runSocket")(function* (
         const command = yield* decodeCommand(data);
         if (command.type === "start") {
           if (stream) return yield* fail("Speech stream already started.");
-          stream = yield* speech
-            .startStream(command.options, {
-              audioEncoding: command.audioEncoding,
-              partialText: command.partialText,
-            })
-            .pipe(Scope.provide(scope));
+          const wire = { audioEncoding: command.audioEncoding, partialText: command.partialText };
+          stream = yield* command.cloudProvider
+            ? cloud
+                .startStream(command.cloudProvider, command.options, wire)
+                .pipe(Scope.provide(scope))
+            : speech.startStream(command.options, wire).pipe(Scope.provide(scope));
           yield* send({ type: "ready" });
           return;
         }
@@ -121,6 +124,7 @@ export const speechStreamRouteLayer = Layer.unwrap(
   Effect.gen(function* () {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const speech = yield* SpeechService.SpeechService;
+    const cloud = yield* CloudSpeech.CloudSpeech;
     return HttpRouter.add(
       "GET",
       SPEECH_STREAM_PATH,
@@ -133,7 +137,7 @@ export const speechStreamRouteLayer = Layer.unwrap(
         if (!session.success.scopes.includes(AuthOrchestrationOperateScope))
           return HttpServerResponse.empty({ status: 403 });
         const socket = yield* request.upgrade;
-        yield* runSpeechSocket(socket, speech).pipe(Effect.scoped);
+        yield* runSpeechSocket(socket, speech, cloud).pipe(Effect.scoped);
         return HttpServerResponse.empty();
       }),
     );

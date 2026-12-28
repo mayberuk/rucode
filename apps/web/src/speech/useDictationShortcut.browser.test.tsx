@@ -1,4 +1,7 @@
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import {
+  compileResolvedKeybindingRule,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@t3tools/shared/keybindings";
 import { createRef, useRef, useState, type RefObject } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -14,11 +17,13 @@ vi.mock("../hooks/useSettings", () => ({ useClientSettings: () => settings.mode 
 type ShortcutInput = Parameters<typeof useDictationShortcut>[0];
 
 function Probe({
+  keybindings = DEFAULT_RESOLVED_KEYBINDINGS,
   speech,
   targetRef,
   subscribeKeys,
   onSubmitKey,
 }: {
+  keybindings?: ShortcutInput["keybindings"];
   speech: ShortcutInput["speech"];
   targetRef?: RefObject<HTMLElement | null>;
   subscribeKeys?: ShortcutInput["subscribeKeys"];
@@ -29,7 +34,7 @@ function Probe({
     onKeyDown: (event) => onSubmitKey?.(event),
   });
   useDictationShortcut({
-    keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+    keybindings,
     speech,
     disabled: false,
     terminalOpen: false,
@@ -146,6 +151,60 @@ it.each([
     expect(speech.stop).toHaveBeenCalledTimes(stops);
   },
 );
+
+const rightOption = compileResolvedKeybindingRule({
+  key: "right-option",
+  command: "composer.dictation",
+})!;
+
+it.each([
+  { name: "tap starts", recording: false, chordAt: null, calls: { start: 1, stop: 0, cancel: 0 } },
+  { name: "tap finishes", recording: true, chordAt: null, calls: { start: 0, stop: 1, cancel: 0 } },
+  // Option+E types an accent: it must neither record nor end a recording that is running.
+  {
+    name: "chord cancels",
+    recording: false,
+    chordAt: 200,
+    calls: { start: 1, stop: 0, cancel: 1 },
+  },
+  { name: "chord ignored", recording: true, chordAt: 200, calls: { start: 0, stop: 0, cancel: 0 } },
+  // A key brushed late in a held recording must not throw the speech away.
+  {
+    name: "late key keeps",
+    recording: false,
+    chordAt: 5_000,
+    calls: { start: 1, stop: 1, cancel: 0 },
+  },
+])("Right Option alone dictates: $name", async ({ recording, chordAt, calls }) => {
+  const speech = actions(true, "auto");
+  const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
+  speech.bindRecording = () => bound;
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  await using _screen = await render(
+    <Probe
+      keybindings={[rightOption]}
+      speech={
+        recording ? { ...speech, state: { ...speech.state, phase: "recording" as const } } : speech
+      }
+    />,
+  );
+  const option = { key: "Alt", code: "AltRight", cancelable: true };
+  window.dispatchEvent(new KeyboardEvent("keydown", { ...option, code: "AltLeft", altKey: true }));
+  expect(speech.start).not.toHaveBeenCalled();
+  window.dispatchEvent(new KeyboardEvent("keydown", { ...option, altKey: true }));
+  if (chordAt !== null) {
+    clock.mockReturnValue(chordAt);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "´", code: "KeyE", altKey: true }));
+  }
+  window.dispatchEvent(new KeyboardEvent("keyup", option));
+  await Promise.resolve();
+  expect({
+    start: speech.start.mock.calls.length,
+    stop: bound.stop.mock.calls.length,
+    cancel: bound.cancel.mock.calls.length,
+  }).toEqual(calls);
+});
 
 const escape = () =>
   new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true });

@@ -220,6 +220,7 @@ import {
 } from "../../speech/useEnvironmentSpeechInput";
 import {
   ComposerDictationLevelPill,
+  ComposerDictationPreview,
   ComposerSpeechControls,
   ComposerSpeechNotice,
 } from "./ComposerSpeechButton";
@@ -2553,6 +2554,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     presented: !hiddenThread,
     allowDraftEdits: true,
     readsActivity: false,
+    showsLiveText: true,
     offerSetup: false,
     inlineSetup: true,
     persistentDraft: questionAttachmentTarget
@@ -2668,6 +2670,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelPickerOpen: isComposerModelPickerOpen,
     ...(backgroundThread ? { targetRef: composerFormRef } : {}),
   });
+  const dictationOwnerKey = questionAttachmentTarget ?? composerDraftTargetKey;
   const dictationLevelFloats =
     speechInput.state.phase === "recording" || speechInput.state.phase === "transcribing";
   // The stack holds this form and the cards a parent renders above it, so the meter clears them all.
@@ -2691,7 +2694,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       )}
     >
       <ComposerDictationLevelPill
-        ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
+        ownerKey={dictationOwnerKey}
         live={speechInput.state.phase === "recording"}
       />
     </div>
@@ -5612,6 +5615,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPreviewFileIdChange={setPreviewFileId}
                   />
                 ) : null}
+                <ComposerDictationPreview
+                  ownerKey={dictationOwnerKey}
+                  editorRef={composerEditorRef}
+                />
                 <ComposerContextActionsContext value={composerContextActions}>
                   <ComposerPromptEditor
                     draftKey={composerDraftTargetKey}

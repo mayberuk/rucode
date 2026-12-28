@@ -36,6 +36,7 @@ import {
   type ServerUpsertKeybindingInput,
 } from "@t3tools/contracts";
 import {
+  loneModifierPress,
   mergeWithDefaultKeybindings,
   parseKeybindingWhenExpression,
 } from "@t3tools/shared/keybindings";
@@ -761,6 +762,26 @@ function isBareEscape(event: KeyboardEvent<HTMLInputElement>) {
   );
 }
 
+/** Dictation can use one right-side modifier; it counts once released with no other key pressed. */
+function useLoneModifierCapture(command: KeybindingCommand | "", onCapture: (key: string) => void) {
+  const pending = useRef<{ readonly code: string; readonly key: string } | null>(null);
+  return {
+    trackKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.repeat) return;
+      const press =
+        command === "composer.dictation"
+          ? loneModifierPress(event.nativeEvent, navigator.platform)
+          : null;
+      pending.current = press ? { code: event.nativeEvent.code, key: press.key } : null;
+    },
+    captureKeyUp: (event: KeyboardEvent<HTMLInputElement>) => {
+      const press = pending.current;
+      pending.current = null;
+      if (press?.code === event.nativeEvent.code) onCapture(press.key);
+    },
+  };
+}
+
 function useKeybindingRowEditor({
   row,
   allRows,
@@ -806,7 +827,11 @@ function useKeybindingRowEditor({
     });
   };
 
+  const { trackKeyDown, captureKeyUp } = useLoneModifierCapture(row.command, (key) =>
+    setKeyDraft(key, { isRecording: false }),
+  );
   const captureKeybinding = (event: KeyboardEvent<HTMLInputElement>) => {
+    trackKeyDown(event);
     if (event.key === "Tab" && !isRecording) return;
     event.preventDefault();
     // An unhandled Escape closes the settings page.
@@ -846,6 +871,7 @@ function useKeybindingRowEditor({
     setKeyDraft,
     save,
     captureKeybinding,
+    captureKeyUp,
     pillRef,
   };
 }
@@ -887,6 +913,7 @@ function KeybindingKeyControl({
     setKeyDraft,
     save,
     captureKeybinding,
+    captureKeyUp,
     pillRef,
   } = editor;
   const gt = useGT();
@@ -945,6 +972,7 @@ function KeybindingKeyControl({
           onBlur={() => setDraft({ isRecording: false })}
           onChange={(event) => setKeyDraft(event.currentTarget.value)}
           onKeyDown={captureKeybinding}
+          onKeyUp={captureKeyUp}
         />
       )}
     </>
@@ -1198,7 +1226,11 @@ function useNewKeybindingDraft({
     });
   };
 
+  const { trackKeyDown, captureKeyUp } = useLoneModifierCapture(commandDraft, (key) =>
+    setDraft({ keyDraft: key, isRecording: false }),
+  );
   const captureKeybinding = (event: KeyboardEvent<HTMLInputElement>) => {
+    trackKeyDown(event);
     if (event.key === "Tab" && !isRecording) return;
     event.preventDefault();
     // An unhandled Escape closes the settings page.
@@ -1228,6 +1260,7 @@ function useNewKeybindingDraft({
     setDraft,
     save,
     captureKeybinding,
+    captureKeyUp,
   };
 }
 
@@ -1344,6 +1377,7 @@ function NewKeybindingKeyInput({
       onBlur={() => draft.setDraft({ isRecording: false })}
       onChange={(event) => draft.setDraft({ keyDraft: event.currentTarget.value })}
       onKeyDown={draft.captureKeybinding}
+      onKeyUp={draft.captureKeyUp}
     />
   );
 }

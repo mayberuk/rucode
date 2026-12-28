@@ -46,6 +46,7 @@ import {
   type AssistantCitation,
   type ComposerContextClipboardFragment,
   type ServerProviderSkill,
+  type SpeechStreamText,
 } from "@t3tools/contracts";
 import {
   serializeAssistantCitation,
@@ -206,6 +207,8 @@ export interface ComposerPromptEditorHandle {
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
   readSelectionRange: () => { start: number; end: number };
+  /** Shows words still being dictated where they will land, without changing the draft. */
+  showDictationPreview: (text: SpeechStreamText | null) => void;
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   waitForComposition: (signal: AbortSignal) => Promise<void> | undefined;
   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
@@ -1151,6 +1154,64 @@ function chipSelectionDecorations({ doc, selection }: EditorState): DecorationSe
   return DecorationSet.create(doc, decorations);
 }
 
+type DictationPreview = { readonly pos: number; readonly text: SpeechStreamText };
+const DictationPreviewPluginKey = new PluginKey<DictationPreview | null>(
+  "composer-dictation-preview",
+);
+
+const ComposerDictationPreviewExtension = Extension.create({
+  name: "composer-dictation-preview",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DictationPreview | null>({
+        key: DictationPreviewPluginKey,
+        state: {
+          init: () => null,
+          apply: (tr, preview) => {
+            const text: SpeechStreamText | null | undefined = tr.getMeta(DictationPreviewPluginKey);
+            if (text === null) return null;
+            if (text) return { text, pos: preview ? tr.mapping.map(preview.pos) : tr.selection.to };
+            return preview && tr.docChanged
+              ? { ...preview, pos: tr.mapping.map(preview.pos) }
+              : preview;
+          },
+        },
+        props: {
+          decorations: (state) => {
+            const preview = DictationPreviewPluginKey.getState(state);
+            if (!preview) return null;
+            return DecorationSet.create(state.doc, [
+              Decoration.widget(preview.pos, (view) => dictationPreviewElement(view, preview), {
+                side: -1,
+                ignoreSelection: true,
+              }),
+            ]);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+function dictationPreviewElement(
+  { dom, state }: EditorView,
+  { pos, text: { committed, tentative } }: DictationPreview,
+) {
+  const element = dom.ownerDocument.createElement("span");
+  element.className = "composer-dictation-preview";
+  element.contentEditable = "false";
+  // The microphone already says it is recording; reading out every revision would talk over it.
+  element.ariaHidden = "true";
+  const before = state.doc.resolve(pos).parent.textBetween(0, state.doc.resolve(pos).parentOffset);
+  if (/\S$/.test(before)) element.append(" ");
+  element.append(committed);
+  const changing = dom.ownerDocument.createElement("span");
+  changing.className = "composer-dictation-preview-tentative";
+  changing.append(committed && tentative && !/^\s/.test(tentative) ? " " : "", tentative);
+  element.append(changing);
+  return element;
+}
+
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 
 // Pausing native caret blink after 15s of rest keeps Chromium's compositor idle when nothing changes.
@@ -1325,6 +1386,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerDictationPreviewExtension,
     ComposerImeSelectAll,
     ...(richText
       ? [
@@ -1496,6 +1558,7 @@ function ComposerPromptEditorTiptapInner(
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
   const citationDraftRef = useRef<{ key: string; comment: string } | null>(null);
   const [isEmpty, setIsEmpty] = useState(value.length === 0);
+  const [showsDictation, setShowsDictation] = useState(false);
   const draftKey = props.answeringQuestion
     ? questionAnswerKey(props.draftKey ?? "")
     : (props.draftKey ?? "");
@@ -2654,6 +2717,18 @@ function ComposerPromptEditorTiptapInner(
         readSnapshot();
         return selectionRangeRef.current;
       },
+      showDictationPreview: (text) => {
+        // A transaction during IME composition can end the composition early.
+        if (!editor || editor.isDestroyed || (text && editor.view.composing)) return;
+        const shown = text && (text.committed || text.tentative) ? text : null;
+        const { view } = editor;
+        if (!shown && !DictationPreviewPluginKey.getState(view.state)) return;
+        view.dispatch(view.state.tr.setMeta(DictationPreviewPluginKey, shown));
+        setShowsDictation(shown !== null);
+        view.dom
+          .querySelector(".composer-dictation-preview-tentative")
+          ?.scrollIntoView({ block: "nearest" });
+      },
       captureAttachmentInsertion: () =>
         editor
           ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current)
@@ -2795,7 +2870,7 @@ function ComposerPromptEditorTiptapInner(
                 onCopyCapture={(event) => handleCopyCut(event, false)}
                 onCutCapture={(event) => handleCopyCut(event, true)}
               />
-              {isEmpty && contextRecords.size === 0 && placeholder ? (
+              {isEmpty && !showsDictation && contextRecords.size === 0 && placeholder ? (
                 <div
                   dir="auto"
                   className={cn(

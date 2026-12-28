@@ -98,6 +98,12 @@ The last matching rule in `keybindings.json` wins, even across different command
 - To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
+## One key for dictation
+
+Start / finish dictation can use a right-side modifier key on its own. In **Settings → Keybindings**, edit **Composer: Start or Finish Dictation**, press and release the key, then save. In `keybindings.json`, the keys are `right-alt` (right Option), `right-ctrl`, and `right-cmd`. Only right Ctrl works on Windows and Linux.
+
+Tap to start and tap again to finish, or hold to talk. If you press another key within a second of pressing it to start, the recording is discarded, so combinations such as right Option+E still work. RuCode must be the active window.
+
 ## Reserved and platform shortcuts
 
 - On macOS, `⌥N` (Option+N) uses the same keys as the dead key for typing ñ and ˜ on US layouts. To free it for typing, find **Notes: Capture** in **Settings → Keybindings** and choose **Unassign** for that shortcut.

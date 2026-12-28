@@ -880,6 +880,28 @@ function SpeechModelMemoryRow({
   );
 }
 
+function StreamingTranscriptionRow(props: { supported: boolean; description: string }) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const { speechStreaming } = useClientSettings();
+  return (
+    <SettingsRow
+      {...setting("speech-streaming")}
+      title={gt`Streaming transcription`}
+      devicePreference
+      description={props.description}
+      control={
+        <Switch
+          aria-label={gt`Streaming transcription`}
+          disabled={!props.supported}
+          checked={speechStreaming}
+          onCheckedChange={(checked) => void updateClientSettings({ speechStreaming: checked })}
+        />
+      }
+    />
+  );
+}
+
 /** Engine controls for the environment that runs the local model. */
 function SpeechEngineRows({
   prepared,
@@ -891,28 +913,17 @@ function SpeechEngineRows({
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
-  const settings = useClientSettings();
   const { run, controlsDisabled, status } = catalog;
   if (!status?.supported) return null;
   const supported = status;
   return (
     <>
-      <SettingsRow
-        {...setting("speech-streaming")}
-        title={gt`Streaming transcription`}
-        devicePreference
+      <StreamingTranscriptionRow
+        supported={supported.supportsStreaming}
         description={
           supported.supportsStreaming
-            ? gt`Transcribe while recording. Either way, the draft updates after you stop. Turn off to transcribe after stopping, which may help when transcription falls behind.`
+            ? gt`Shows your words as you speak. Turn off to transcribe after stopping, which may help when transcription falls behind.`
             : gt`This model doesn’t support native streaming.`
-        }
-        control={
-          <Switch
-            aria-label={gt`Streaming transcription`}
-            disabled={!supported.supportsStreaming}
-            checked={settings.speechStreaming}
-            onCheckedChange={(checked) => void updateClientSettings({ speechStreaming: checked })}
-          />
         }
       />
       <SettingsRow
@@ -1461,6 +1472,9 @@ export function VoiceSettingsPanel() {
     ? null
     : (destination.prepared ?? localDefaultPrepared);
   const catalog = useVoiceModels(prepared);
+  const liveCloud =
+    destination.cloudProvider === "elevenlabs" &&
+    destination.prepared?.descriptor?.capabilities.voiceLiveCloud === true;
 
   const microphoneRefreshId = useRef(0);
   const refreshMicrophones = useStableCallback(async () => {
@@ -1561,7 +1575,8 @@ export function VoiceSettingsPanel() {
             : "voice-transcription-destination",
         "speech-models": prepared ? undefined : "voice-transcription-destination",
         "speech-hardware": prepared && model ? undefined : "voice-transcription-destination",
-        "speech-streaming": prepared && model ? undefined : "voice-transcription-destination",
+        "speech-streaming":
+          (prepared && model) || liveCloud ? undefined : "voice-transcription-destination",
         "transcription-test": !prepared
           ? "voice-transcription-destination"
           : !model || model.state === "missing-model"
@@ -1990,6 +2005,12 @@ export function VoiceSettingsPanel() {
               }
             />
             {prepared ? <SpeechEngineRows prepared={prepared} catalog={catalog} /> : null}
+            {liveCloud ? (
+              <StreamingTranscriptionRow
+                supported
+                description={gt`Shows your words as you speak. The provider receives audio while you record, so cancelling can’t take it back.`}
+              />
+            ) : null}
           </AdvancedGroup>
           {prepared && modelStatus ? (
             <AdvancedGroup title={gt`Models`}>

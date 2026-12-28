@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- This isolated Electron preload does not run inside an Effect runtime.
 import { ipcRenderer } from "electron";
-import { matchesKeybindingShortcut, resolveEventKeys } from "@t3tools/shared/keybindingMatching";
+import {
+  loneModifierPress,
+  matchesKeybindingShortcut,
+  resolveEventKeys,
+} from "@t3tools/shared/keybindingMatching";
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewAnnotationVoiceConfig,
@@ -898,11 +902,15 @@ function startAnnotation(
     };
     ipcRenderer.send(ANNOTATION_VOICE_EVENT_CHANNEL, event);
   };
-  const isDictationChord = (event: KeyboardEvent) =>
-    voice !== undefined &&
-    voice.shortcuts.some((shortcut) =>
-      matchesKeybindingShortcut(event, shortcut, navigator.platform),
+  const isDictationChord = (event: KeyboardEvent) => {
+    const pressed = loneModifierPress(event, navigator.platform) ?? event;
+    return (
+      voice !== undefined &&
+      voice.shortcuts.some((shortcut) =>
+        matchesKeybindingShortcut(pressed, shortcut, navigator.platform),
+      )
     );
+  };
   for (const button of [voiceButton, voiceCancel, voiceSkip]) {
     button.addEventListener("pointerdown", (event) => event.preventDefault());
   }
@@ -1998,6 +2006,9 @@ function startAnnotation(
         sendVoice("key", event);
         return;
       }
+      // Tells a held lone modifier that it became a chord, without replaying the page's key.
+      if (voiceKeyCode !== null && event.code !== voiceKeyCode)
+        sendVoice("key", new KeyboardEvent("keydown", { key: "Unidentified" }));
     }
     if (event.key === "Escape" && !event.isComposing) {
       event.preventDefault();
