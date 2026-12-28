@@ -789,6 +789,12 @@ export const make = Effect.gen(function* () {
             ...run,
             status: "queued",
             queueHeld: true,
+            // A hold already in place keeps its own reason, whoever placed it.
+            ...(retryableRuns.includes(run)
+              ? { queueHeldByRestart: "maybe-sent" as const }
+              : run.queueHeld === true
+                ? {}
+                : { queueHeldByRestart: "unsent" as const }),
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });

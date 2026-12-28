@@ -53,6 +53,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import { isAtomCommandOutcomeUnknown } from "../state/runtime.ts";
 import {
+  closeLongChatNotice,
   confirmSideChatTurn,
   dismissThreadQuestions,
   forkSideChat,
@@ -466,6 +467,27 @@ describe("V2 environment commands", () => {
           commandId: CommandId.make("account-mode-1"),
           threadId: v2ThreadId,
           accountMode,
+        },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("closes the long-chat notice with a metadata update that carries nothing else", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+
+      yield* closeLongChatNotice({
+        commandId: CommandId.make("close-notice-1"),
+        threadId: v2ThreadId,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toStrictEqual([
+        {
+          type: "thread.metadata.update",
+          commandId: CommandId.make("close-notice-1"),
+          threadId: v2ThreadId,
+          closeLongChatNotice: true,
         },
       ]);
     }).pipe(Effect.provide(layerTestRandom)),

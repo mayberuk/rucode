@@ -1717,8 +1717,17 @@ function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
   return stamp;
 }
 
-function withoutAccountWait({ accountWait: _, ...run }: OrchestrationV2Run) {
+function withoutQueueMarks({
+  accountWait: _accountWait,
+  queueHeldByRestart: _queueHeldByRestart,
+  ...run
+}: OrchestrationV2Run) {
   return run;
+}
+
+/** A restart mark left on a released run would show again on its next Stop hold. */
+function releasedFromHold({ queueHeldByRestart: _, ...run }: OrchestrationV2Run) {
+  return { ...run, queueHeld: false };
 }
 
 function queuedRunCancellationEvents(
@@ -1737,7 +1746,7 @@ function queuedRunCancellationEvents(
       providerInstanceId: run.providerInstanceId,
       occurredAt: now,
       payload: {
-        ...withoutAccountWait(run),
+        ...withoutQueueMarks(run),
         status: "cancelled",
         queuePosition: null,
         completedAt: now,
@@ -3174,7 +3183,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
         payload: {
-          ...withoutAccountWait(queuedRun),
+          ...withoutQueueMarks(queuedRun),
           status: "failed",
           queuePosition: null,
           completedAt: now,
@@ -3515,7 +3524,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (accountDecision._tag === "wait") {
         const now = yield* DateTime.now;
         const update = turnAccountUpdate(projection.thread, accountDecision, now);
-        const { queueHeld, ...unheld } = storedQueuedRun;
+        const { queueHeld, queueHeldByRestart: _, ...unheld } = storedQueuedRun;
         if (
           !update &&
           queueHeld === undefined &&
@@ -3582,7 +3591,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const modelSelection = accountSwitch?.modelSelection ?? resolvedSelection;
       const queuedRun = {
-        ...withoutAccountWait(storedQueuedRun),
+        ...withoutQueueMarks(storedQueuedRun),
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
@@ -4675,7 +4684,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: releasedFromHold(run),
       })),
     );
   });
@@ -7079,6 +7088,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
           };
         case "thread.metadata.update": {
+          const {
+            type: _type,
+            commandId: _commandId,
+            threadId: _threadId,
+            closeLongChatNotice,
+            ...changes
+          } = command;
+          const onlyClosesNotice =
+            closeLongChatNotice === true &&
+            Object.values(changes).every((change) => change === undefined);
           const previousRecovery =
             thread.limitRecovery?.runId === command.limitRecovery?.runId &&
             thread.limitRecovery?.resetAt === command.limitRecovery?.resetAt
@@ -7149,7 +7168,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
-            updatedAt: now,
+            ...(closeLongChatNotice === true
+              ? { longChatNoticeClosedAt: thread.longChatNoticeClosedAt ?? now }
+              : {}),
+            updatedAt: onlyClosesNotice ? thread.updatedAt : now,
           };
         }
         case "thread.pull-request.link":
@@ -7720,7 +7742,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const cancelledRuns = new Map<RunId, OrchestrationV2Run>();
       for (const run of runsToCancel) {
         const cancelled = {
-          ...withoutAccountWait(run),
+          ...withoutQueueMarks(run),
           status: "cancelled" as const,
           queuePosition: null,
           completedAt: now,
@@ -10999,7 +11021,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: held.id,
         providerInstanceId: held.providerInstanceId,
         occurredAt: releasedAt,
-        payload: { ...held, queueHeld: false },
+        payload: releasedFromHold(held),
       });
     }
     const pendingMergeBackSourceThreadIds = new Set(
@@ -11195,6 +11217,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
           ) + 1;
       }
+      const steerCutByRestart =
+        accountWait === undefined &&
+        !stoppedFollowUp &&
+        steerFollowUpSource?.status === "cancelled" &&
+        (yield* projectionStore
+          .getTurnItem({
+            threadId: command.threadId,
+            itemId: idAllocator.derive.runSignalTurnItem({
+              runId: steerFollowUpSource.id,
+              signal: "server-recovery",
+            }),
+          })
+          .pipe(mapDispatchError(command))) !== null;
       const run: OrchestrationV2Run = {
         id: runId,
         threadId: command.threadId,
@@ -11208,7 +11243,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         status: "queued",
         ...(command.explicitQueue === true ? { explicitQueue: true as const } : {}),
         ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
-        // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
+        // Nobody knows whether the provider read a steer whose run was cancelled, so a person decides.
         ...(accountWait
           ? { accountWait }
           : worktreeMissingRun !== undefined ||
@@ -11218,7 +11253,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 queueIsHeld &&
                 !skipsInheritedHold &&
                 queuedRunStop?.skipsHeldQueue !== true)
-            ? { queueHeld: true }
+            ? {
+                queueHeld: true,
+                ...(steerCutByRestart ? { queueHeldByRestart: "maybe-sent" as const } : {}),
+              }
             : {}),
         queuePosition:
           queuedRunStop !== undefined
@@ -11335,8 +11373,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: queued.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...queued,
-              ...(heldRunsToRelease.includes(queued) ? { queueHeld: false } : {}),
+              ...(heldRunsToRelease.includes(queued) ? releasedFromHold(queued) : queued),
               queuePosition: (queued.queuePosition ?? queued.ordinal) + 1,
             },
           });
@@ -15966,7 +16003,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: {
-        ...withoutAccountWait(queuedRun),
+        ...withoutQueueMarks(queuedRun),
         status: "cancelled",
         queuePosition: null,
         completedAt: now,
@@ -16885,7 +16922,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: releasedFromHold(run),
       });
     }
   });
@@ -17555,7 +17592,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: input.now,
-        payload: { ...withoutAccountWait(run), queueHeld: true },
+        payload: { ...withoutQueueMarks(run), queueHeld: true },
       });
     }
     const pullRequests = thread.pullRequests ?? [];
@@ -20963,8 +21000,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...run,
-              ...(!run.accountWait && { queueHeld: false }),
+              ...(run.accountWait ? run : releasedFromHold(run)),
               ...(position === -1 ? {} : { queuePosition: position + 1 }),
             },
           });
