@@ -1977,9 +1977,14 @@ const make = Effect.gen(function* () {
   const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
     id: StandingOrderId,
   ) {
-    return yield* Effect.all([orders.allActive, overseerIdentity, registry.overseenThreadIds]).pipe(
-      Effect.map(([active, identity, overseen]) =>
-        unreachedOrdersWarning(active, id, identity, overseen),
+    return yield* Effect.all([
+      orders.allActive,
+      overseerIdentity,
+      registry.overseenThreadIds,
+      registry.coordinatorThreadId,
+    ]).pipe(
+      Effect.map(([active, identity, overseen, coordinator]) =>
+        unreachedOrdersWarning(active, id, identity, overseen, coordinator),
       ),
       Effect.catch((error) =>
         Effect.logWarning("Failed to check which standing orders reach threads.", { error }).pipe(
