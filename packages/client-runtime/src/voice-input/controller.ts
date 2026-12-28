@@ -673,7 +673,7 @@ export class VoiceInputController {
   }
 
   dispose(): void {
-    for (const ownerKey of [...this.setAside.keys()]) this.discardFailedRecording(ownerKey);
+    for (const ownerKey of this.setAside.keys()) this.discardFailedRecording(ownerKey);
     switch (this.state.phase) {
       case "idle":
         return;
