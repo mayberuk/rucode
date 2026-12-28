@@ -6,6 +6,11 @@ import type { DesktopNoticeEvent } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import {
+  DesktopWindow,
+  keepOpenForNotices,
+  sendRendererEvent,
+} from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
   KEEP_OPEN_FOR_NOTICES_CHANNEL,
@@ -13,6 +18,8 @@ import {
   REMOVE_NOTICE_CHANNEL,
   SHOW_NOTICE_CHANNEL,
 } from "../channels.ts";
+
+export { isKeptOpenForNotices, keepOpenForNotices } from "../../window/DesktopWindow.ts";
 
 // Ids, keys and body match the Chief card limits in the contracts; the image limit is 1 MB.
 const Id = Schema.String.check(Schema.isMaxLength(256));
@@ -32,17 +39,6 @@ const NoticeInput = Schema.Struct({
     ),
   ),
 });
-
-const windowsKeptOpen = new WeakSet<Electron.BrowserWindow>();
-
-export function keepOpenForNotices(window: Electron.BrowserWindow, on: boolean): void {
-  if (on) windowsKeptOpen.add(window);
-  else windowsKeptOpen.delete(window);
-}
-
-export function isKeptOpenForNotices(window: Electron.BrowserWindow): boolean {
-  return windowsKeptOpen.has(window);
-}
 
 function makeNotification(
   platform: NodeJS.Platform,
@@ -66,6 +62,7 @@ function makeNotification(
 export const installNotices = Effect.fn("desktop.ipc.installNotices")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow;
   const platform = yield* HostProcess.Platform;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   // A Notification that is garbage collected stops delivering its events.
@@ -80,11 +77,23 @@ export const installNotices = Effect.fn("desktop.ipc.installNotices")(function* 
   const forward = (event: DesktopNoticeEvent) => {
     runFork(
       Effect.gen(function* () {
-        const window = yield* electronWindow.main;
-        if (Option.isNone(window) || window.value.isDestroyed()) return;
-        window.value.webContents.send(NOTICE_EVENT_CHANNEL, event);
-        if (event.kind === "open") yield* electronWindow.reveal(window.value);
-      }),
+        let window = yield* electronWindow.main;
+        if (Option.isNone(window)) {
+          yield* desktopWindow.createMainIfBackendReady;
+          window = yield* electronWindow.main;
+        }
+        if (Option.isNone(window)) return;
+        yield* sendRendererEvent(
+          window.value,
+          NOTICE_EVENT_CHANNEL,
+          event,
+          event.kind === "open"
+            ? desktopWindow.revealOrCreateMain.pipe(Effect.ignoreCause)
+            : Effect.void,
+        );
+      }).pipe(
+        Effect.catch((error) => Effect.logWarning("Could not open window for notice", error)),
+      ),
     );
   };
 

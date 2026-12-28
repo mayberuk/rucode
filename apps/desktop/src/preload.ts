@@ -110,6 +110,19 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
+const noticeListeners = new Set<(notice: DesktopNoticeEvent) => void>();
+const pendingNotices: DesktopNoticeEvent[] = [];
+// The page may subscribe after the new document's preload receives a notice interaction.
+ipcRenderer.on(IpcChannels.NOTICE_EVENT_CHANNEL, (_event, payload: unknown) => {
+  if (typeof payload !== "object" || payload === null) return;
+  const notice = payload as DesktopNoticeEvent;
+  if (noticeListeners.size === 0) {
+    pendingNotices.push(notice);
+    return;
+  }
+  for (const listener of noticeListeners) listener(notice);
+});
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
@@ -141,12 +154,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   showNotice: (input) => ipcRenderer.invoke(IpcChannels.SHOW_NOTICE_CHANNEL, input),
   removeNotice: (id) => ipcRenderer.invoke(IpcChannels.REMOVE_NOTICE_CHANNEL, id),
   onNoticeEvent: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, notice: unknown) => {
-      if (typeof notice !== "object" || notice === null) return;
-      listener(notice as DesktopNoticeEvent);
+    const handler = (notice: DesktopNoticeEvent) => listener(notice);
+    noticeListeners.add(handler);
+    for (const notice of pendingNotices.splice(0)) handler(notice);
+    return () => {
+      noticeListeners.delete(handler);
     };
-    ipcRenderer.on(IpcChannels.NOTICE_EVENT_CHANNEL, handler);
-    return () => ipcRenderer.removeListener(IpcChannels.NOTICE_EVENT_CHANNEL, handler);
   },
   keepOpenForNotices: (on) => ipcRenderer.invoke(IpcChannels.KEEP_OPEN_FOR_NOTICES_CHANNEL, on),
   onTrackpadScrollBegin: (listener) => {
