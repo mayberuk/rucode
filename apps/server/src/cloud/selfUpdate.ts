@@ -6,6 +6,7 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
+  type ServerUpdateWait,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
@@ -48,6 +49,7 @@ import {
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { readAlwaysOn } from "./alwaysOn.ts";
+import * as IdleUpdate from "./idleUpdate.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
@@ -83,6 +85,13 @@ export class ServerSelfUpdate extends Context.Service<
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<never, ServerSelfUpdateError>;
+    /** Returns at once. The wait has no deadline, holds back no new work and ends with this process. */
+    readonly updateWhenIdle: (
+      input: ServerSelfUpdateInput,
+    ) => Effect.Effect<void, ServerSelfUpdateError>;
+    readonly cancelUpdateWhenIdle: Effect.Effect<void>;
+    /** The current wait first, then each change; null while there is none. */
+    readonly updateWaitChanges: Stream.Stream<ServerUpdateWait | null>;
   }
 >()("t3/cloud/selfUpdate/ServerSelfUpdate") {}
 
@@ -216,9 +225,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
   });
 
-  const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
-    "cloud.server_self_update.update",
-  )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+  const runUpdate = Effect.fn("cloud.server_self_update.update")(function* (
+    input: ServerSelfUpdateInput,
+    endWait: Effect.Effect<void>,
+    reportProgress: (
+      stage: ServerSelfUpdateProgressStage,
+    ) => Effect.Effect<void, ServerSelfUpdateError> = () => Effect.void,
+    onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
+  ): Effect.fn.Return<ServerSelfUpdateResult, ServerSelfUpdateError> {
     const checkActivation = input.stageOnly === true ? undefined : checkEnforcedUpdate;
     if (checkActivation !== undefined) yield* checkActivation;
     const policyRefusal = managedUpdateRefusal(
@@ -233,6 +247,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
         yield* refuseUnenforcedUpdateWhileWorking(input);
+        yield* endWait;
         return yield* desktopAppUpdate.run(
           reportProgress,
           {
@@ -274,6 +289,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
 
     return yield* Effect.gen(function* () {
+      yield* endWait;
       yield* reportProgress("downloading");
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
@@ -353,6 +369,26 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
 
+  const idleUpdate = yield* IdleUpdate.make({
+    fromVersion: packageJson.version,
+    restartBlockers: restartGuard.restartBlockers,
+    update: (input) => runUpdate(input, Effect.void),
+    commitDesktopUpdate: desktopAppUpdate.commit,
+  });
+  // An update that starts now replaces one that waits, so the server never updates twice.
+  const update: ServerSelfUpdate["Service"]["update"] = (input, ...callbacks) =>
+    runUpdate(input, input.stageOnly === true ? Effect.void : idleUpdate.cancel, ...callbacks);
+
+  const updateWhenIdle: ServerSelfUpdate["Service"]["updateWhenIdle"] = Effect.fn(
+    "ServerSelfUpdate.updateWhenIdle",
+  )(function* (input) {
+    if (checkEnforcedUpdate !== undefined) yield* checkEnforcedUpdate;
+    if (yield* Ref.get(installing)) {
+      return yield* failWith("A server update is already in progress.");
+    }
+    yield* idleUpdate.request(input);
+  });
+
   const channel = cliReleaseChannelOf(packageJson.version);
   if (
     capability === "boot-service" &&
@@ -404,6 +440,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   return ServerSelfUpdate.of({
     update,
+    updateWhenIdle,
+    cancelUpdateWhenIdle: idleUpdate.cancel,
+    updateWaitChanges: idleUpdate.changes,
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);

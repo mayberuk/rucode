@@ -23,6 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -63,6 +64,7 @@ interface HarnessOptions {
   readonly work?: { readonly workingThreads: number; readonly runningParts: number };
   readonly fence?: LaunchFence.LaunchFenceValue;
   readonly protectedWork?: RestartGuard.RestartGuard["Service"]["protectedWork"];
+  readonly restartBlockers?: RestartGuard.RestartGuard["Service"]["restartBlockers"];
   readonly omitRestartGuard?: boolean;
 }
 
@@ -220,7 +222,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
               ? RestartGuard.idle.workInProgress
               : Effect.succeed(options.work),
           protectedWork: options.protectedWork ?? RestartGuard.idle.protectedWork,
-          restartBlockers: RestartGuard.idle.restartBlockers,
+          restartBlockers: options.restartBlockers ?? RestartGuard.idle.restartBlockers,
         });
   const secrets = yield* ServerSecretStore.make.pipe(
     Effect.provideService(ServerConfig.ServerConfig, config),
@@ -906,6 +908,66 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         method: "desktop-app",
       });
     }),
+  );
+
+  it.effect("an update started now replaces the one that waits, and a refused one does not", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({
+        fence: {
+          ...fenceWith(null, false),
+          restartHold: { acquire: Effect.void, release: Effect.void },
+        },
+        work: { workingThreads: 1, runningParts: 0 },
+        restartBlockers: Effect.succeed({
+          blockers: [{ kind: "turn", threadId: ThreadId.make("thread:busy"), title: "Busy" }],
+          unreadable: [],
+        }),
+      });
+      const wait = selfUpdate.updateWaitChanges.pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      yield* selfUpdate.updateWhenIdle({ targetVersion: "1.1.0" });
+      yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+      expect(yield* wait).toMatchObject({ state: "waiting", targetVersion: "1.1.0" });
+
+      yield* selfUpdate.update({ targetVersion: "1.1.0", force: true });
+      expect(yield* wait).toBeNull();
+      yield* TestClock.adjust("1 minute");
+      expect(yield* wait).toBeNull();
+      expect(order.filter((step) => step === "accept")).toEqual(["accept"]);
+    }),
+  );
+
+  it.effect(
+    "a desktop host installs its own update while a parent still waits on its helpers",
+    () =>
+      Effect.gen(function* () {
+        let runs = 0;
+        const commits: string[] = [];
+        const { selfUpdate } = yield* makeHarness({
+          mode: "desktop",
+          fence: {
+            ...fenceWith(null, false),
+            restartHold: { acquire: Effect.void, release: Effect.void },
+          },
+          work: { workingThreads: 1, runningParts: 0 },
+          desktopAppUpdate: {
+            available: true,
+            run: () =>
+              Effect.sync(() => {
+                runs += 1;
+                return {
+                  targetVersion: "1.1.0",
+                  method: "desktop-app" as const,
+                  desktopUpdateToken: `prepared-${runs}`,
+                };
+              }),
+            commit: (requestId) =>
+              Effect.sync(() => void commits.push(requestId)).pipe(Effect.andThen(Effect.never)),
+          },
+        });
+        yield* selfUpdate.updateWhenIdle({ targetVersion: "1.1.0" });
+        yield* TestClock.adjust("4 seconds");
+        expect(commits).toEqual(["prepared-2"]);
+      }),
   );
 
   it.effect("updates without asking when nothing is working", () =>
