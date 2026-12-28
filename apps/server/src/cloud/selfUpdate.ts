@@ -6,6 +6,8 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
+  type ServerUpdateWait,
+  type ServerUpdateWhenIdleInput,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
@@ -48,6 +50,7 @@ import {
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { readAlwaysOn } from "./alwaysOn.ts";
+import * as IdleUpdate from "./idleUpdate.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
@@ -58,6 +61,9 @@ import {
   isExactServiceVersion,
   SERVICE_LAUNCHER_CONTEXT_ENV,
 } from "./serviceProtocol.ts";
+
+// The launcher copies the database before it stops this server, which takes minutes on a large one.
+const HANDOFF_TIMEOUT = "10 minutes";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
 
@@ -83,6 +89,13 @@ export class ServerSelfUpdate extends Context.Service<
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<never, ServerSelfUpdateError>;
+    /** Returns at once. The wait has no deadline, holds back no new work and ends with this process. */
+    readonly updateWhenIdle: (
+      input: ServerUpdateWhenIdleInput,
+    ) => Effect.Effect<void, ServerSelfUpdateError>;
+    readonly cancelUpdateWhenIdle: Effect.Effect<void>;
+    /** The current wait first, then each change; null while there is none. */
+    readonly updateWaitChanges: Stream.Stream<ServerUpdateWait | null>;
   }
 >()("t3/cloud/selfUpdate/ServerSelfUpdate") {}
 
@@ -195,6 +208,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
 
+  const requireQuietCheck = supportsQuietCheck
+    ? Effect.void
+    : Effect.fail(
+        failWith(
+          "The service launcher needs the final quiet check. Run `t3 service install` on the server machine to replace it.",
+        ),
+      );
+
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
       serverVersion: packageJson.version,
@@ -216,9 +237,48 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
   });
 
-  const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
-    "cloud.server_self_update.update",
-  )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+  const handOff = Effect.fn("cloud.server_self_update.hand_off")(function* (
+    targetVersion: string,
+    onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
+  ) {
+    if (checkEnforcedUpdate !== undefined) yield* checkEnforcedUpdate;
+    const updateId = yield* Effect.uninterruptible(
+      launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
+        Effect.mapError((error) =>
+          failWith(
+            error._tag === "ServiceLauncherRejectedError"
+              ? error.reason
+              : "Could not ask the service launcher to activate the prepared update.",
+            error,
+          ),
+        ),
+        // The launcher stops this server next; one from before its serving lock holds nothing
+        // until the new server starts, so this marker is what an SSH launch waits on.
+        Effect.tap(() =>
+          DesktopUpdateMarker.publish(
+            path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
+          ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
+        ),
+        Effect.tap(() => onHandoffAccepted()),
+      ),
+    );
+    yield* Effect.logInfo("Server update prepared; handing off to the service launcher.", {
+      updateId,
+      targetVersion,
+      runtimePath: pinnedRuntimePaths(path, serverConfig.baseDir, targetVersion, platform)
+        .entryPath,
+    });
+    return { targetVersion, method: "boot-service" as const, updateId };
+  });
+
+  const runUpdate = Effect.fn("cloud.server_self_update.update")(function* (
+    input: ServerSelfUpdateInput,
+    endWait: Effect.Effect<void>,
+    reportProgress: (
+      stage: ServerSelfUpdateProgressStage,
+    ) => Effect.Effect<void, ServerSelfUpdateError> = () => Effect.void,
+    onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
+  ): Effect.fn.Return<ServerSelfUpdateResult, ServerSelfUpdateError> {
     const checkActivation = input.stageOnly === true ? undefined : checkEnforcedUpdate;
     if (checkActivation !== undefined) yield* checkActivation;
     const policyRefusal = managedUpdateRefusal(
@@ -233,6 +293,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
         yield* refuseUnenforcedUpdateWhileWorking(input);
+        yield* endWait;
         return yield* desktopAppUpdate.run(
           reportProgress,
           {
@@ -253,11 +314,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         "Remote updates require the RuCode background service. Run `t3 service install` on the server machine.",
       );
     }
-    if (checkActivation !== undefined && !supportsQuietCheck) {
-      return yield* failWith(
-        "The service launcher needs the final quiet check. Run `t3 service install` on the server machine to replace it.",
-      );
-    }
+    if (checkActivation !== undefined) yield* requireQuietCheck;
 
     const unsafeCrossing = crossesTrackUnsafely(input);
     if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
@@ -274,8 +331,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
 
     return yield* Effect.gen(function* () {
+      yield* endWait;
       yield* reportProgress("downloading");
-      const paths = yield* ensurePinnedRuntimeInstalled({
+      yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
         version: targetVersion,
         fs,
@@ -322,35 +380,53 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         return { targetVersion, method: "boot-service" as const };
       }
       yield* reportProgress("installing");
-      if (checkActivation !== undefined) yield* checkActivation;
-      const updateId = yield* Effect.uninterruptible(
-        launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
-          Effect.mapError((error) =>
-            failWith(
-              error._tag === "ServiceLauncherRejectedError"
-                ? error.reason
-                : "Could not ask the service launcher to activate the prepared update.",
-              error,
-            ),
-          ),
-          // The launcher stops this server next; one from before its serving lock holds nothing
-          // until the new server starts, so this marker is what an SSH launch waits on.
-          Effect.tap(() =>
-            DesktopUpdateMarker.publish(
-              path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
-            ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
-          ),
-          Effect.tap(() => onHandoffAccepted()),
-        ),
-      );
-
-      yield* Effect.logInfo("Server update prepared; handing off to the service launcher.", {
-        updateId,
-        targetVersion,
-        runtimePath: paths.entryPath,
-      });
-      return { targetVersion, method: "boot-service" as const, updateId };
+      return yield* handOff(targetVersion, onHandoffAccepted);
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
+  });
+
+  const activatePrepared = (prepared: ServerSelfUpdateResult) =>
+    prepared.desktopUpdateToken === undefined
+      ? Effect.gen(function* () {
+          if (yield* Ref.getAndSet(installing, true)) {
+            return yield* failWith("A server update is already in progress.");
+          }
+          return yield* handOff(prepared.targetVersion).pipe(
+            Effect.andThen(Effect.never),
+            Effect.timeoutOrElse({
+              duration: HANDOFF_TIMEOUT,
+              orElse: () =>
+                Effect.fail(
+                  failWith(
+                    "The update was accepted, but this server is still running 10 minutes later.",
+                  ),
+                ),
+            }),
+            Effect.onError(() => Ref.set(installing, false)),
+          );
+        })
+      : desktopAppUpdate.commit(prepared.desktopUpdateToken);
+  const idleUpdate = yield* IdleUpdate.make({
+    fromVersion: packageJson.version,
+    restartBlockers: restartGuard.restartBlockers,
+    prepare: (targetVersion) =>
+      runUpdate({ targetVersion, stageOnly: true, force: true }, Effect.void),
+    activate: activatePrepared,
+  });
+  // An update that starts now replaces one that waits, so the server never updates twice.
+  const update: ServerSelfUpdate["Service"]["update"] = (input, ...callbacks) =>
+    runUpdate(input, input.stageOnly === true ? Effect.void : idleUpdate.cancel, ...callbacks);
+
+  const updateWhenIdle: ServerSelfUpdate["Service"]["updateWhenIdle"] = Effect.fn(
+    "ServerSelfUpdate.updateWhenIdle",
+  )(function* (input) {
+    if (checkEnforcedUpdate !== undefined) {
+      yield* checkEnforcedUpdate;
+      if (capability === "boot-service") yield* requireQuietCheck;
+    }
+    if (yield* Ref.get(installing)) {
+      return yield* failWith("A server update is already in progress.");
+    }
+    yield* idleUpdate.request(input.targetVersion);
   });
 
   const channel = cliReleaseChannelOf(packageJson.version);
@@ -366,7 +442,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     let refused: string | undefined;
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if ((yield* readAlwaysOn(secrets)) !== true) return;
-      if (yield* Ref.get(installing)) return;
+      if ((yield* Ref.get(installing)) || (yield* idleUpdate.pending)) return;
       if (checkEnforcedUpdate !== undefined) yield* checkEnforcedUpdate;
       const targetVersion = yield* mirror === undefined
         ? resolveNewestVersion(channel)
@@ -387,7 +463,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       staged = targetVersion;
       yield* Effect.logInfo("Server update ready to install.", { targetVersion });
       // A long-running nightly service can see many releases between restarts.
-      if (!(yield* Ref.get(installing))) {
+      if (!(yield* Ref.get(installing)) && !(yield* idleUpdate.pending)) {
         yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: true, staged });
       }
     });
@@ -404,6 +480,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   return ServerSelfUpdate.of({
     update,
+    updateWhenIdle,
+    cancelUpdateWhenIdle: idleUpdate.cancel,
+    updateWaitChanges: idleUpdate.changes,
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);

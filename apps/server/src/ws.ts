@@ -4838,6 +4838,9 @@ export const layerWsRpc = (
             ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
             serverSelfUpdate.commitDesktopUpdate(input.requestId),
+          [WS_METHODS.serverUpdateWhenIdle]: (input) => serverSelfUpdate.updateWhenIdle(input),
+          [WS_METHODS.serverCancelUpdateWhenIdle]: () => serverSelfUpdate.cancelUpdateWhenIdle,
+          [WS_METHODS.subscribeServerUpdateWait]: () => serverSelfUpdate.updateWaitChanges,
           [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,

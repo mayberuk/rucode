@@ -18,6 +18,7 @@ import {
   applyWorkflowRunsUpdate,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
+  type ServerUpdateWait,
   resolveProviderInstanceEnabled,
   shouldRecommendDatabaseCompaction,
   USAGE_CONTRACT_VERSION,
@@ -281,6 +282,16 @@ export type ServerUpdateState =
       readonly message: string;
       /** `message` as marked text, so it follows the UI language; absent for plain error text. */
       readonly i18nMessage?: MarkedText;
+      /** The server keeps this failure for every client until the wait is cancelled there. */
+      readonly heldByServer?: true;
+    }
+  | {
+      /** The server updates by itself once this work has ended. */
+      readonly status: "waiting";
+      readonly fromVersion: string;
+      readonly targetVersion: string;
+      readonly waitingFor: ServerUpdateWait["waitingFor"];
+      readonly unreadable: boolean;
     };
 
 export interface ServerUpdateTarget {
@@ -565,6 +576,31 @@ function serverUpdateStateForServerVersion(
     state.fromVersion === serverVersion
     ? state
     : IDLE_SERVER_UPDATE_STATE;
+}
+
+function serverUpdateStateForWait(wait: ServerUpdateWait): ServerUpdateState {
+  const { fromVersion, targetVersion, waitingFor } = wait;
+  switch (wait.state) {
+    case "waiting":
+      return {
+        status: "waiting",
+        fromVersion,
+        targetVersion,
+        waitingFor,
+        unreadable: wait.unreadable === true,
+      };
+    case "updating":
+      return { status: "running", stage: "resuming", fromVersion, targetVersion };
+    case "failed":
+      return {
+        status: "failed",
+        stage: "installing",
+        fromVersion,
+        targetVersion,
+        ...serverUpdateFailure(wait.reason === undefined ? undefined : new Error(wait.reason)),
+        heldByServer: true,
+      };
+  }
 }
 
 function serverUpdateFailureMessage(error: unknown, resolve: M = mSource): string {
@@ -1034,6 +1070,8 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly initialConfigValueAtom: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
+    /** Shows an update that waits for running work; the native apps have no screen for it. */
+    readonly followUpdateWaits?: boolean;
     /** Machine refresh replies carry no providers; the config stream already delivers them. */
     readonly omitRefreshedProviders?: boolean;
   },
@@ -1143,13 +1181,40 @@ export function createServerEnvironmentAtoms<R, E>(
       ),
     ).pipe(Atom.withLabel(`environment-data:server:config:${environmentId}`));
   });
+  const updateWait = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:update-wait",
+    tag: WS_METHODS.subscribeServerUpdateWait,
+    // A server that never comes back sends no end to its update.
+    transform: Stream.switchMap((wait) =>
+      wait?.state === "updating"
+        ? Stream.concat(
+            Stream.make(wait),
+            Stream.fromEffect(Effect.as(Effect.sleep(SERVER_UPDATE_RESUME_TIMEOUT), null)),
+          )
+        : Stream.make(wait),
+    ),
+  });
+  // Only the wait feeds this, so a config push does not rebuild the state.
+  const updateWaitStateAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const wait = AsyncResult.getOrElse(get(updateWait({ environmentId, input: {} })), () => null);
+      return wait === null ? null : serverUpdateStateForWait(wait);
+    }).pipe(Atom.withLabel(`environment-data:server:update-wait-state:${environmentId}`)),
+  );
   const updateStateValueAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
-      serverUpdateStateForServerVersion(
-        get(serverUpdateStateAtom(environmentId)),
-        get(configValueAtom(environmentId))?.environment.serverVersion ?? null,
-      ),
-    ).pipe(Atom.withLabel(`environment-data:server:update-state-value:${environmentId}`)),
+    Atom.make((get) => {
+      const environment = get(configValueAtom(environmentId))?.environment;
+      const own = get(serverUpdateStateAtom(environmentId));
+      const wait =
+        options.followUpdateWaits === true &&
+        environment?.capabilities.serverUpdateWhenIdle === true
+          ? get(updateWaitStateAtom(environmentId))
+          : null;
+      return serverUpdateStateForServerVersion(
+        own.status === "running" || wait === null ? own : wait,
+        environment?.serverVersion ?? null,
+      );
+    }).pipe(Atom.withLabel(`environment-data:server:update-state-value:${environmentId}`)),
   );
   const updateStateAtom = (environmentId: EnvironmentId | null) =>
     environmentId === null ? EMPTY_SERVER_UPDATE_STATE_ATOM : updateStateValueAtom(environmentId);
@@ -1933,6 +1998,14 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverUpdateProvider,
     }),
     updateServer,
+    updateServerWhenIdle: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-when-idle",
+      tag: WS_METHODS.serverUpdateWhenIdle,
+    }),
+    cancelUpdateWhenIdle: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cancel-update-when-idle",
+      tag: WS_METHODS.serverCancelUpdateWhenIdle,
+    }),
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",
       tag: WS_METHODS.serverUpdateServer,

@@ -290,11 +290,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           desktopAppUpdate: capabilities.desktopAppUpdate,
           desktopAppChannelSwitch: capabilities.desktopAppChannelSwitch,
           serverSelfUpdateProgress: capabilities.serverSelfUpdateProgress,
+          serverUpdateWhenIdle: capabilities.serverUpdateWhenIdle,
         }).toEqual({
           serverSelfUpdate: "desktop-managed",
           desktopAppUpdate: advertised,
           desktopAppChannelSwitch: advertised,
           serverSelfUpdateProgress: advertised,
+          serverUpdateWhenIdle: advertised,
         });
       }),
   );

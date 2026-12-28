@@ -511,6 +511,8 @@ import {
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
+  ServerUpdateWait,
+  ServerUpdateWhenIdleInput,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -808,6 +810,8 @@ export const WS_METHODS = {
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
+  serverUpdateWhenIdle: "server.updateWhenIdle",
+  serverCancelUpdateWhenIdle: "server.cancelUpdateWhenIdle",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -1062,6 +1066,7 @@ export const WS_METHODS = {
   subscribeDeviceState: "subscribeDeviceState",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
+  subscribeServerUpdateWait: "subscribeServerUpdateWait",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   ...COORDINATOR_WS_METHODS,
@@ -1272,6 +1277,18 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsServerUpdateWhenIdleRpc = Rpc.make(WS_METHODS.serverUpdateWhenIdle, {
+  payload: ServerUpdateWhenIdleInput,
+  success: Schema.Void,
+  error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsServerCancelUpdateWhenIdleRpc = Rpc.make(WS_METHODS.serverCancelUpdateWhenIdle, {
+  payload: Schema.Struct({}),
+  success: Schema.Void,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -3270,6 +3287,13 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
   stream: true,
 });
 
+const WsSubscribeServerUpdateWaitRpc = Rpc.make(WS_METHODS.subscribeServerUpdateWait, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(ServerUpdateWait),
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecycle, {
   payload: Schema.Struct({}),
   success: ServerLifecycleStreamEvent,
@@ -3714,6 +3738,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
+  WsServerUpdateWhenIdleRpc,
+  WsServerCancelUpdateWhenIdleRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,
@@ -3967,6 +3993,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDeviceStateRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
+  WsSubscribeServerUpdateWaitRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,

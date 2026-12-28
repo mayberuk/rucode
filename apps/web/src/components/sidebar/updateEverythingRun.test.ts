@@ -127,6 +127,49 @@ describe("startDesktopUpdateLaunchNotice", () => {
 });
 
 describe("retryFailedUpdateRunServers", () => {
+  it("drops a server from the run when the person declines, with nothing marked as failed", async () => {
+    const environmentId = EnvironmentId.make("working");
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: null,
+      phase: "updating",
+      restartAt: null,
+      machines: [
+        {
+          environmentId,
+          label: "working",
+          updatesProviders: false,
+          server: {
+            environmentId,
+            serverLabel: "working",
+            selfUpdate: "boot-service",
+            targetVersion: "9.9.9",
+          },
+          handedOffVersion: null,
+          startedAt: 0,
+          result: "failed",
+          failure: "Offline",
+          providerFailure: null,
+        },
+      ],
+    }));
+    const declined = Promise.resolve<ServerUpdateOutcome>({ status: "declined" });
+
+    retryFailedUpdateRunServers(() => declined);
+    await declined;
+
+    let run: UpdateEverythingRun | null | undefined;
+    setUpdateEverythingRun((current) => {
+      run = current;
+      return null;
+    });
+    expect(run).toBeNull();
+  });
+
   it("settles a failed server that already restarted on the target and retries only the others", () => {
     const targetVersion = "9.9.9";
     const serverVersions = new Map([

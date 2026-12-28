@@ -3,7 +3,7 @@ import { T, msg, useGT, useMessages } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { type EnvironmentId } from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
 import { type EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -26,6 +26,7 @@ import { serverEnvironment } from "../../state/server";
 import { type EnvironmentPresentation } from "../../state/environments";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "../ChatView.logic";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
@@ -171,6 +172,11 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const serverUpdateFailureDismissed =
     serverUpdateState === dismissedServerUpdateState ||
     isServerUpdateFailureDismissed(serverUpdateState);
+  const canMaintainServer = useEnvironmentScope(
+    serverUpdateEnvironmentId,
+    AuthEnvironmentMaintainScope,
+  );
+  const cancelUpdateWhenIdle = useAtomCommand(serverEnvironment.cancelUpdateWhenIdle);
   return (() => {
     const items: ComposerBannerStackItem[] = [];
     const updateRunning = serverUpdateState.status === "running";
@@ -248,15 +254,17 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         ),
       });
     }
-    // An available update is offered by the sidebar's update pill; the composer only shows one
-    // that is running or failed, since either explains what this thread's server is doing.
+    // An available or waiting update is shown by the sidebar; the composer only shows one that is
+    // running or failed, since either explains what this thread's server is doing.
     if (
       !automaticEnvironment &&
       serverUpdateEnvironmentId &&
       serverUpdateState.status !== "idle" &&
+      serverUpdateState.status !== "waiting" &&
       !serverUpdateFailureDismissed
     ) {
       const updateFailed = serverUpdateState.status === "failed";
+      const heldByServer = updateFailed && serverUpdateState.heldByServer === true;
       items.push({
         id: `server-version:${serverUpdateEnvironmentId}`,
         variant: updateFailed ? "error" : "default",
@@ -290,10 +298,17 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             variant="ghost"
           />
         ),
-        ...(updateFailed
+        ...(updateFailed && (!heldByServer || canMaintainServer)
           ? {
               dismissLabel: gt`Dismiss update notice`,
               onDismiss: () => {
+                if (heldByServer) {
+                  void cancelUpdateWhenIdle({
+                    environmentId: serverUpdateEnvironmentId,
+                    input: {},
+                  });
+                  return;
+                }
                 dismissServerUpdateFailure(serverUpdateState);
                 setDismissedServerUpdateState(serverUpdateState);
               },

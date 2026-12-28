@@ -7,7 +7,11 @@ type Confirmation = {
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly confirmLabel: ConfirmDialogOptions["confirmLabel"];
+  readonly otherLabel?: string | undefined;
 };
+
+/** `"other"` is the destructive second choice of `requestChoiceDialog`. */
+type ConfirmDialogAnswer = boolean | "other";
 
 type ConfirmDialogState =
   | { readonly status: "idle" }
@@ -17,7 +21,7 @@ const idleState: ConfirmDialogState = { status: "idle" };
 
 function createConfirmDialogQueue() {
   let state: ConfirmDialogState = idleState;
-  const pending: Array<Confirmation & { resolve: (confirmed: boolean) => void }> = [];
+  const pending: Array<Confirmation & { resolve: (answer: ConfirmDialogAnswer) => void }> = [];
   const listeners = new Set<() => void>();
 
   function publish(next: ConfirmDialogState) {
@@ -28,8 +32,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, confirmLabel } = next;
-    publish({ status: "confirming", message, variant, initialFocus, confirmLabel });
+    const { resolve: _resolve, ...confirmation } = next;
+    publish({ status: "confirming", ...confirmation });
   }
 
   function reset() {
@@ -46,23 +50,24 @@ function createConfirmDialogQueue() {
         if (listeners.delete(listener) && listeners.size === 0) reset();
       };
     },
-    request(message: string, options?: ConfirmDialogOptions) {
+    request(message: string, options?: ConfirmDialogOptions & { readonly otherLabel?: string }) {
       if (listeners.size === 0) return undefined;
-      return new Promise<boolean>((resolve) => {
+      return new Promise<ConfirmDialogAnswer>((resolve) => {
         pending.push({
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           confirmLabel: options?.confirmLabel,
+          otherLabel: options?.otherLabel,
           resolve,
         });
         if (state.status === "idle") showNext();
       });
     },
     // A late click or animation callback must never answer the next question.
-    respond(shown: ConfirmDialogState, confirmed: boolean) {
+    respond(shown: ConfirmDialogState, answer: ConfirmDialogAnswer) {
       if (state !== shown || state.status !== "confirming") return;
-      pending.shift()?.resolve(confirmed);
+      pending.shift()?.resolve(answer);
       publish({ ...state, status: "closing" });
     },
     completeClose(shown: ConfirmDialogState) {
@@ -98,7 +103,19 @@ export function requestConfirmDialog(
   view = workingWindow(),
 ): Promise<boolean> | undefined {
   if (view?.closed) return undefined;
-  return confirmDialogsFor(view).request(message, options);
+  return confirmDialogsFor(view)
+    .request(message, options)
+    ?.then((answer) => answer === true);
+}
+
+/** Two ways forward beside Cancel: the focused default, and a destructive one (`"other"`). */
+export function requestChoiceDialog(
+  message: string,
+  labels: { readonly confirmLabel: string; readonly otherLabel: string },
+): Promise<ConfirmDialogAnswer> | undefined {
+  const view = workingWindow();
+  if (view?.closed) return undefined;
+  return confirmDialogsFor(view).request(message, { ...labels, initialFocus: "confirm" });
 }
 
 export function isConfirmDialogActive(): boolean {

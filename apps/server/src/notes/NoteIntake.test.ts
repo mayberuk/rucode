@@ -1026,7 +1026,11 @@ describe("NoteIntake", () => {
           status,
           writeUp: problemLines,
         });
+        const other = yield* stored("Not written up", "2039-11-01T00:00:00.000Z");
         const intake = yield* startServer;
+        // An edit during the scan at startup can be written up twice.
+        yield* filled(other.key);
+        calls.length = 0;
         model.answer = () =>
           Effect.fail(
             new TextGenerationError({ operation: "generateNoteWriteUp", detail: "No model." }),

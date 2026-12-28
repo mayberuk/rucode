@@ -128,7 +128,8 @@ export const make = Effect.fn("LaunchFence.make")(function* (options: {
   readonly enforced: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
-  const held = yield* Ref.make(false);
+  // Counted, because a restart and an update can hold launches at the same time.
+  const holds = yield* Ref.make(0);
   const readRecord: LaunchFenceValue["read"] = !isUsableAccount(options.account)
     ? Effect.succeed(unreadable("the fence account name is not usable"))
     : Effect.gen(function* () {
@@ -145,14 +146,17 @@ export const make = Effect.fn("LaunchFence.make")(function* (options: {
   const read = readRecord.pipe(
     Effect.filterOrElse(
       (record) => record !== null,
-      () => Effect.map(Ref.get(held), (isHeld) => (isHeld ? restarting : null)),
+      () => Effect.map(Ref.get(holds), (count) => (count > 0 ? restarting : null)),
     ),
   );
   return {
     enforced: options.enforced,
     read,
     readRecord,
-    restartHold: { acquire: Ref.set(held, true), release: Ref.set(held, false) },
+    restartHold: {
+      acquire: Ref.update(holds, (count) => count + 1),
+      release: Ref.update(holds, (count) => count - 1),
+    },
   } satisfies LaunchFenceValue;
 });
 

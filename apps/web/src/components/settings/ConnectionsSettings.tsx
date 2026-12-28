@@ -132,6 +132,7 @@ import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import {
   ServerUpdateAction,
   ServerUpdateProgress,
+  ServerUpdateWaiting,
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
@@ -331,6 +332,7 @@ function ConnectionsSettingsContent({
       if (
         !mismatch ||
         updateStatus === "running" ||
+        updateStatus === "waiting" ||
         !environment.entry.enabled ||
         environment.connection.phase !== "connected" ||
         isDesktopLocalConnectionTarget(environment.entry.target) ||
@@ -1388,8 +1390,24 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <SettingsRow
                 title={gt`Version`}
                 description={
-                  primaryServerUpdateState.status !== "idle" ? (
-                    <ServerUpdateProgress state={primaryServerUpdateState} />
+                  primaryServerUpdateState.status === "waiting" && primaryEnvironmentId !== null ? (
+                    <ServerUpdateWaiting
+                      environmentId={primaryEnvironmentId}
+                      serverLabel={
+                        primaryEnvironment
+                          ? gt`${{ environment: primaryEnvironment.label }} server`
+                          : gt`server`
+                      }
+                      selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
+                      state={primaryServerUpdateState}
+                    />
+                  ) : primaryEnvironmentId !== null &&
+                    (primaryServerUpdateState.status === "running" ||
+                      primaryServerUpdateState.status === "failed") ? (
+                    <ServerUpdateProgress
+                      environmentId={primaryEnvironmentId}
+                      state={primaryServerUpdateState}
+                    />
                   ) : (
                     [
                       primaryServerConfig?.environment.serverVersion ?? null,
@@ -1402,7 +1420,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 control={
                   primaryVersionMismatch &&
                   primaryEnvironmentId !== null &&
-                  primaryServerUpdateState.status !== "running" ? (
+                  primaryServerUpdateState.status !== "running" &&
+                  primaryServerUpdateState.status !== "waiting" ? (
                     <ServerUpdateAction
                       size="sm"
                       environmentId={primaryEnvironmentId}

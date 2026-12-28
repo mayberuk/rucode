@@ -343,7 +343,7 @@ it.layer(NodeServices.layer)("LaunchFence", (it) => {
       }),
   );
 
-  it.effect("refuses launches while the restart hold is taken and allows them once released", () =>
+  it.effect("refuses launches until every restart hold is released", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { dir, file } = yield* fenceDir;
@@ -357,6 +357,10 @@ it.layer(NodeServices.layer)("LaunchFence", (it) => {
       assert.deepStrictEqual(refused.hold, { state: "closed", reason: "RuCode is restarting" });
       assert.isNull(yield* fence.readRecord);
       assert.isFalse(yield* fs.exists(file));
+
+      yield* fence.restartHold.acquire;
+      yield* fence.restartHold.release;
+      assert.equal((yield* launch.pipe(Effect.flip))._tag, "LaunchFenceHeldError");
 
       yield* fence.restartHold.release;
       assert.isNull(yield* fence.read);

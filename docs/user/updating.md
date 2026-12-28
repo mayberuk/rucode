@@ -36,6 +36,8 @@ In the desktop app, change **Settings → About → Update track** to switch con
 | `npx` server                        | Stop the server and relaunch with `npx t3@<version>` and your usual flags.                            |
 | Package manager (Nix, AUR)          | Update via your package manager.                                                                      |
 
+If threads are working on the server, choose **Update when idle** to update once they finish. You can keep starting work, which makes the update wait longer; the sidebar shows what it waits for, with **Cancel** and **Update now**. If the server restarts before then, ask for the update again.
+
 Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
 
 ## Update providers

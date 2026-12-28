@@ -1799,6 +1799,31 @@ export const ServerSelfUpdateInput = Schema.Struct({
 });
 export type ServerSelfUpdateInput = typeof ServerSelfUpdateInput.Type;
 
+export const ServerUpdateWhenIdleInput = Schema.Struct({
+  /** Exact npm version, never a dist-tag. */
+  targetVersion: TrimmedNonEmptyString,
+});
+export type ServerUpdateWhenIdleInput = typeof ServerUpdateWhenIdleInput.Type;
+
+/** An update that starts once nothing is running that its restart would cut off. */
+export const ServerUpdateWait = Schema.Struct({
+  state: Schema.Literals(["waiting", "updating", "failed"]),
+  fromVersion: TrimmedNonEmptyString,
+  targetVersion: TrimmedNonEmptyString,
+  waitingFor: Schema.Array(
+    Schema.Struct({
+      threadId: Schema.NullOr(ThreadId),
+      title: Schema.NullOr(Schema.String),
+      needsAnswer: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  /** Running work could not be read, so the wait cannot end and `waitingFor` may be incomplete. */
+  unreadable: Schema.optionalKey(Schema.Boolean),
+  /** Why the update failed; set only with `failed`. */
+  reason: Schema.optionalKey(Schema.String),
+});
+export type ServerUpdateWait = typeof ServerUpdateWait.Type;
+
 export const ServerSelfUpdateResult = Schema.Struct({
   targetVersion: TrimmedNonEmptyString,
   method: ServerSelfUpdateMethod,

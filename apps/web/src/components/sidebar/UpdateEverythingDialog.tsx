@@ -112,10 +112,18 @@ function UpdateEverythingDialogContent({
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
   const m = useMessages();
+  const asking = useAtomValue(
+    runningThreadCountAtom(
+      restarts
+        .filter((machine) => machine.asksNext)
+        .map((machine) => machine.environmentId)
+        .join("\n"),
+    ),
+  );
   const stopped = useAtomValue(
     runningThreadCountAtom(
       restarts
-        .filter((machine) => !machine.continuesThreads)
+        .filter((machine) => !machine.asksNext && !machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
     ),
@@ -123,7 +131,7 @@ function UpdateEverythingDialogContent({
   const continuing = useAtomValue(
     runningThreadCountAtom(
       restarts
-        .filter((machine) => machine.continuesThreads)
+        .filter((machine) => !machine.asksNext && machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
     ),
@@ -286,37 +294,44 @@ function UpdateEverythingDialogContent({
           <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
             {disabledReason}
           </p>
-        ) : running > 0 ? (
+        ) : running > 0 || asking > 0 ? (
           <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
-            {stopped === 0
-              ? gt`${plural(
-                  { count: running },
-                  {
-                    one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
-                    other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
-                  },
-                )}`
-              : continuing === 0
+            {running === 0
+              ? null
+              : stopped === 0
                 ? gt`${plural(
                     { count: running },
                     {
-                      one: part`${{ count: running }} running thread will be interrupted.`,
-                      other: part`${{ count: running }} running threads will be interrupted.`,
+                      one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
+                      other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
                     },
                   )}`
-                : `${gt`${plural(
-                    { count: running },
-                    {
-                      one: part`${{ count: running }} running thread will be interrupted.`,
-                      other: part`${{ count: running }} running threads will be interrupted.`,
-                    },
-                  )}`} ${gt`${plural(
-                    { count: continuing },
-                    {
-                      one: part`${{ count: continuing }} can resume after the restart.`,
-                      other: part`${{ count: continuing }} can resume after the restart.`,
-                    },
-                  )}`}`}
+                : continuing === 0
+                  ? gt`${plural(
+                      { count: running },
+                      {
+                        one: part`${{ count: running }} running thread will be interrupted.`,
+                        other: part`${{ count: running }} running threads will be interrupted.`,
+                      },
+                    )}`
+                  : `${gt`${plural(
+                      { count: running },
+                      {
+                        one: part`${{ count: running }} running thread will be interrupted.`,
+                        other: part`${{ count: running }} running threads will be interrupted.`,
+                      },
+                    )}`} ${gt`${plural(
+                      { count: continuing },
+                      {
+                        one: part`${{ count: continuing }} can resume after the restart.`,
+                        other: part`${{ count: continuing }} can resume after the restart.`,
+                      },
+                    )}`}`}
+            {asking > 0 ? (
+              <span className="block">
+                <T>Next, choose if running threads finish first.</T>
+              </span>
+            ) : null}
           </p>
         ) : null}
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
