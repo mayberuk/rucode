@@ -354,12 +354,14 @@ export function resolveChatShortcutCommand(
 }
 
 export function formatShortcutKeyLabel(key: string, platform = navigator.platform): string {
-  const mac = isMacPlatform(platform);
-  // oxlint-disable t3code/no-untranslated-copy -- key names stay English
-  if (key === "right-alt") return mac ? "Right \u2325" : "Right Alt";
-  if (key === "right-ctrl") return mac ? "Right \u2303" : "Right Ctrl";
-  if (key === "right-cmd") return mac ? "Right \u2318" : "Right Meta";
-  // oxlint-enable t3code/no-untranslated-copy
+  const [, side, modifier] = key.match(/^(left|right)-(alt|ctrl|cmd|shift)$/) ?? [];
+  if (side && modifier) {
+    const mac = isMacPlatform(platform);
+    const names: Record<string, string> = mac
+      ? { alt: "\u2325", ctrl: "\u2303", cmd: "\u2318", shift: "\u21e7" }
+      : { alt: "Alt", ctrl: "Ctrl", cmd: "Meta", shift: "Shift" };
+    return `${side === "left" ? "Left" : "Right"} ${names[modifier]}`;
+  }
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();
   if (key === "escape") return "Esc";

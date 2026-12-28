@@ -152,10 +152,9 @@ it.each([
   },
 );
 
-const rightOption = compileResolvedKeybindingRule({
-  key: "right-option",
-  command: "composer.dictation",
-})!;
+const dictateWith = (key: string) =>
+  compileResolvedKeybindingRule({ key, command: "composer.dictation" })!;
+const rightOption = dictateWith("right-option");
 
 it.each([
   { name: "tap starts", recording: false, chordAt: null, calls: { start: 1, stop: 0, cancel: 0 } },
@@ -204,6 +203,88 @@ it.each([
     stop: bound.stop.mock.calls.length,
     cancel: bound.cancel.mock.calls.length,
   }).toEqual(calls);
+});
+
+const FLAGS = { Alt: "altKey", Control: "ctrlKey", Meta: "metaKey", Shift: "shiftKey" } as const;
+const modifiers = [
+  ["left-option", "Alt", "AltLeft"],
+  ["right-option", "Alt", "AltRight"],
+  ["left-ctrl", "Control", "ControlLeft"],
+  ["right-ctrl", "Control", "ControlRight"],
+  ["left-cmd", "Meta", "MetaLeft"],
+  ["right-cmd", "Meta", "MetaRight"],
+  ["left-shift", "Shift", "ShiftLeft"],
+  ["right-shift", "Shift", "ShiftRight"],
+] as const;
+
+it.each([
+  ["MacIntel", modifiers.map(([name]) => name)],
+  // Alone, Alt opens the window's menu and the Windows key the system's.
+  ["Linux x86_64", ["left-ctrl", "right-ctrl", "left-shift", "right-shift"]],
+  ["Win32", ["left-ctrl", "right-ctrl", "left-shift", "right-shift"]],
+])("on %s each modifier dictates from its own side only", async (platform, usable) => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  const started: Record<string, string[]> = {};
+  for (const [name] of modifiers) {
+    const speech = actions(true, "toggle");
+    await using _screen = await render(<Probe keybindings={[dictateWith(name)]} speech={speech} />);
+    for (const [pressed, key, code] of modifiers) {
+      speech.start.mockClear();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key, code, [FLAGS[key]]: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key, code }));
+      if (speech.start.mock.calls.length > 0) (started[name] ??= []).push(pressed);
+    }
+  }
+  expect(started).toEqual(Object.fromEntries(usable.map((name) => [name, [name]])));
+});
+
+it.each([
+  { name: "a click", interrupt: () => new PointerEvent("pointerdown"), at: 200, kept: false },
+  // Cmd+Tab: the system takes Tab, so RuCode only loses the window.
+  { name: "leaving the window", interrupt: () => new Event("blur"), at: 200, kept: false },
+  { name: "a late click", interrupt: () => new PointerEvent("pointerdown"), at: 5_000, kept: true },
+])("left Cmd held through $name keeps the recording: $kept", async ({ interrupt, at, kept }) => {
+  const speech = actions(true, "auto");
+  const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
+  speech.bindRecording = () => bound;
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  await using _screen = await render(
+    <Probe keybindings={[dictateWith("left-cmd")]} speech={speech} />,
+  );
+  const command = { key: "Meta", code: "MetaLeft" };
+  window.dispatchEvent(new KeyboardEvent("keydown", { ...command, metaKey: true }));
+  expect(speech.start).toHaveBeenCalledOnce();
+  clock.mockReturnValue(at);
+  window.dispatchEvent(interrupt());
+  window.dispatchEvent(new KeyboardEvent("keyup", command));
+  await Promise.resolve();
+  expect(bound.cancel).toHaveBeenCalledTimes(kept ? 0 : 1);
+  expect(bound.stop).toHaveBeenCalledTimes(kept ? 1 : 0);
+});
+
+it.each(["F5", "F13"])("dictates with %s alone and keeps it from the browser", async (key) => {
+  const speech = actions(true, "auto");
+  await using screen = await render(
+    <Probe keybindings={[dictateWith(key.toLowerCase())]} speech={speech} />,
+  );
+  const tap = () => {
+    const allowed = window.dispatchEvent(
+      new KeyboardEvent("keydown", { key, code: key, cancelable: true }),
+    );
+    window.dispatchEvent(new KeyboardEvent("keyup", { key, code: key }));
+    return allowed;
+  };
+  expect(tap()).toBe(false);
+  expect(speech.start).toHaveBeenCalledOnce();
+  await screen.rerender(
+    <Probe
+      keybindings={[dictateWith(key.toLowerCase())]}
+      speech={{ ...speech, state: { ...speech.state, phase: "recording" } }}
+    />,
+  );
+  tap();
+  expect(speech.stop).toHaveBeenCalledOnce();
 });
 
 const escape = () =>

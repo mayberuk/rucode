@@ -9383,6 +9383,8 @@
   "a8719ef28bc70f35": "When",
   "f6000f71c73b475d": "Always",
   "43f352fb68f0096a": "When expression",
+  "d71c75fa6427019e": [["key"], " can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ", ["example"], "."],
+  "b28e8348158c0489": ["This key can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ", ["example"], "."],
   "9ccdc3db777ed5db": ["Edit shortcut for ", ["command"], ": ", ["shortcut"]],
   "5cc061b32f25fe0a": "Unassigned",
   "8ef4d5c2e49aae58": ["Keybinding for ", ["command"]],

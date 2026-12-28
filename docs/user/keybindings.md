@@ -100,9 +100,19 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## One key for dictation
 
-Start / finish dictation can use a right-side modifier key on its own. In **Settings → Keybindings**, edit **Composer: Start or Finish Dictation**, press and release the key, then save. In `keybindings.json`, the keys are `right-alt` (right Option), `right-ctrl`, and `right-cmd`. Only right Ctrl works on Windows and Linux.
+Start / finish dictation can use one key that doesn’t type text. In **Settings → Keybindings**, edit **Composer: Start or Finish Dictation**, press and release the key, then save.
 
-Tap to start and tap again to finish, or hold to talk. If you press another key within a second of pressing it to start, the recording is discarded, so combinations such as right Option+E still work. RuCode must be the active window.
+| Key alone                                     | Mac | Windows and Linux                | In `keybindings.json`                |
+| --------------------------------------------- | --- | -------------------------------- | ------------------------------------ |
+| F1 to F24                                     | Yes | Yes                              | `f1` to `f24`                        |
+| Left or right Ctrl, Shift                     | Yes | Yes                              | `left-ctrl`, `right-shift`           |
+| Left or right Option (Alt), Cmd (Windows key) | Yes | No, they open the system’s menus | `left-alt`, `right-alt`, `right-cmd` |
+
+- Letters, numbers, symbols, Space, Enter, Tab, Backspace, Delete, and arrow keys need a modifier. Settings says so when you press one alone.
+- On a Mac, F1 to F12 may need Fn, unless **Use F1, F2, etc. keys as standard function keys** is on in the system’s keyboard settings. Fn and Caps Lock can’t be used alone.
+- Your browser may keep some function keys for itself. The desktop app receives more of them.
+
+Tap to start and tap again to finish, or hold to talk. If you press another key, click, or switch windows within a second of pressing a modifier to start, the recording is discarded, so combinations such as right Option+E and Cmd+Tab still work. A modifier you use often, such as left Cmd or Shift, turns the microphone on briefly each time, so a right-side modifier or a function key is a better choice. RuCode must be the active window.
 
 ## Reserved and platform shortcuts
 

@@ -10646,6 +10646,8 @@
   "a8719ef28bc70f35": "Kiedy",
   "f6000f71c73b475d": "Zawsze",
   "43f352fb68f0096a": "Wyrażenie warunkowe",
+  "d71c75fa6427019e": [["key"], " nie może być samodzielnym skrótem. Połącz ten klawisz z innym albo użyj takiego jak F8 lub ", ["example"], "."],
+  "b28e8348158c0489": ["Ten klawisz nie może być samodzielnym skrótem. Połącz go z innym albo użyj takiego jak F8 lub ", ["example"], "."],
   "9ccdc3db777ed5db": ["Edytuj skrót dla ", ["command"], ": ", ["shortcut"]],
   "5cc061b32f25fe0a": "Nieprzypisany",
   "8ef4d5c2e49aae58": ["Skrót klawiszowy dla ", ["command"]],

@@ -47,8 +47,8 @@ import {
 
 import { isElectron } from "../../env";
 import { useOpenInPreferredEditor } from "../../editorPreferences";
-import { formatShortcutKeyParts } from "../../keybindings";
-import { cn } from "../../lib/utils";
+import { formatShortcutKeyLabel, formatShortcutKeyParts } from "../../keybindings";
+import { cn, isMacPlatform } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -88,6 +88,7 @@ import {
   commandLabel,
   commandMatchesQuery,
   DEFAULT_WHEN_VARIABLE,
+  isKeyRefusedAlone,
   isKnownWhenVariable,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
@@ -729,6 +730,8 @@ type KeybindingRowDraftState = {
   whenDraft: KeybindingWhenNode | undefined;
   isRecording: boolean;
   isWhenDraftValid: boolean;
+  /** The label of a key just pressed that cannot be the whole shortcut. */
+  refusedKey: string | null;
 };
 
 function createKeybindingRowDraft(row: KeybindingRow): KeybindingRowDraftState {
@@ -737,6 +740,7 @@ function createKeybindingRowDraft(row: KeybindingRow): KeybindingRowDraftState {
     whenDraft: row.binding?.whenAst,
     isRecording: false,
     isWhenDraftValid: true,
+    refusedKey: null,
   };
 }
 
@@ -744,7 +748,7 @@ function keybindingRowDraftReducer(
   state: KeybindingRowDraftState,
   patch: Partial<KeybindingRowDraftState>,
 ): KeybindingRowDraftState {
-  return { ...state, ...patch };
+  return { ...state, refusedKey: null, ...patch };
 }
 
 function rowKeybindingTarget(row: KeybindingRow): ServerRemoveKeybindingInput {
@@ -762,24 +766,71 @@ function isBareEscape(event: KeyboardEvent<HTMLInputElement>) {
   );
 }
 
-/** Dictation can use one right-side modifier; it counts once released with no other key pressed. */
-function useLoneModifierCapture(command: KeybindingCommand | "", onCapture: (key: string) => void) {
-  const pending = useRef<{ readonly code: string; readonly key: string } | null>(null);
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
+
+/**
+ * Dictation can use one key alone. A modifier counts once released with no other key pressed. A
+ * key that types may only follow the prefix key.
+ */
+function useLoneKeyCapture({
+  command,
+  when,
+  onCapture,
+  onRefuse,
+}: {
+  command: KeybindingCommand | "";
+  when: string;
+  onCapture: (key: string) => void;
+  onRefuse: (label: string) => void;
+}) {
+  const pending = useRef<{ code: string; pressed: string; key: string | undefined } | null>(null);
   return {
-    trackKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.repeat) return;
-      const press =
-        command === "composer.dictation"
-          ? loneModifierPress(event.nativeEvent, navigator.platform)
-          : null;
-      pending.current = press ? { code: event.nativeEvent.code, key: press.key } : null;
+    /** Whether the key was refused, so it must not be recorded. */
+    refuseKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.repeat) return false;
+      pending.current = null;
+      if (command !== "composer.dictation") return false;
+      if (MODIFIER_KEYS.has(event.key)) {
+        const held = [event.metaKey, event.ctrlKey, event.altKey, event.shiftKey].filter(Boolean);
+        if (held.length > 1) return false;
+        const { code } = event.nativeEvent;
+        const press = loneModifierPress(event.nativeEvent, navigator.platform);
+        pending.current = { code, pressed: event.key, key: press?.key };
+        return false;
+      }
+      if (/(?<!!)prefixActive/.test(when)) return false;
+      if (!isKeyRefusedAlone(event.nativeEvent, navigator.platform)) return false;
+      onRefuse(refusedKeyLabel(event.key));
+      return true;
     },
     captureKeyUp: (event: KeyboardEvent<HTMLInputElement>) => {
       const press = pending.current;
       pending.current = null;
-      if (press?.code === event.nativeEvent.code) onCapture(press.key);
+      if (!press || press.code !== event.nativeEvent.code) return;
+      if (press.key) onCapture(press.key);
+      else onRefuse(refusedKeyLabel(press.pressed));
     },
   };
+}
+
+/** Empty for a press the browser does not name, such as a dead key. */
+const refusedKeyLabel = (key: string) =>
+  ["Dead", "Process", "Unidentified"].includes(key)
+    ? ""
+    : formatShortcutKeyLabel(key.toLowerCase());
+
+function RefusedKeyMessage({ label }: { label: string }) {
+  const gt = useGT();
+  const example = formatShortcutKeyLabel(
+    isMacPlatform(navigator.platform) ? "right-alt" : "right-ctrl",
+  );
+  return (
+    <p role="alert" className="basis-full text-end text-xs text-warning-foreground">
+      {label
+        ? gt`${{ key: label }} can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ${{ example }}.`
+        : gt`This key can’t be a shortcut on its own. Combine it with another key, or use one like F8 or ${{ example }}.`}
+    </p>
+  );
 }
 
 function useKeybindingRowEditor({
@@ -794,7 +845,7 @@ function useKeybindingRowEditor({
   const m = useMessages();
   const [draft, setDraft] = useReducer(keybindingRowDraftReducer, row, createKeybindingRowDraft);
   const pillRef = useRef<HTMLButtonElement>(null);
-  const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
+  const { keyDraft, whenDraft, isRecording, isWhenDraftValid, refusedKey } = draft;
   const whenDraftExpression = whenAstToExpression(whenDraft);
   const isDirty = keyDraft !== row.key || whenDraftExpression !== row.when;
   const conflictLabels = keybindingConflictLabels(
@@ -827,11 +878,13 @@ function useKeybindingRowEditor({
     });
   };
 
-  const { trackKeyDown, captureKeyUp } = useLoneModifierCapture(row.command, (key) =>
-    setKeyDraft(key, { isRecording: false }),
-  );
+  const { refuseKeyDown, captureKeyUp } = useLoneKeyCapture({
+    command: row.command,
+    when: whenDraftExpression,
+    onCapture: (key) => setKeyDraft(key, { isRecording: false }),
+    onRefuse: (refusedKey) => setDraft({ refusedKey }),
+  });
   const captureKeybinding = (event: KeyboardEvent<HTMLInputElement>) => {
-    trackKeyDown(event);
     if (event.key === "Tab" && !isRecording) return;
     event.preventDefault();
     // An unhandled Escape closes the settings page.
@@ -852,6 +905,7 @@ function useKeybindingRowEditor({
       else field.blur();
       return;
     }
+    if (refuseKeyDown(event)) return;
     const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
       layoutCharacter: true,
     });
@@ -864,6 +918,7 @@ function useKeybindingRowEditor({
     whenDraft,
     isRecording,
     isWhenDraftValid,
+    refusedKey,
     whenDraftExpression,
     isDirty,
     conflictLabels,
@@ -1181,6 +1236,7 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow(props: Keybind
             isSaving={isSaving}
             pillClassName="-mr-1.5"
           />
+          {editor.refusedKey === null ? null : <RefusedKeyMessage label={editor.refusedKey} />}
         </div>
       }
     />
@@ -1201,8 +1257,9 @@ function useNewKeybindingDraft({
     whenDraft: undefined,
     isRecording: false,
     isWhenDraftValid: true,
+    refusedKey: null,
   });
-  const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
+  const { keyDraft, whenDraft, isRecording, isWhenDraftValid, refusedKey } = draft;
   const whenDraftExpression = whenAstToExpression(whenDraft);
   const conflictLabels = keybindingConflictLabels(
     allRows,
@@ -1226,11 +1283,13 @@ function useNewKeybindingDraft({
     });
   };
 
-  const { trackKeyDown, captureKeyUp } = useLoneModifierCapture(commandDraft, (key) =>
-    setDraft({ keyDraft: key, isRecording: false }),
-  );
+  const { refuseKeyDown, captureKeyUp } = useLoneKeyCapture({
+    command: commandDraft,
+    when: whenDraftExpression,
+    onCapture: (key) => setDraft({ keyDraft: key, isRecording: false }),
+    onRefuse: (refusedKey) => setDraft({ refusedKey }),
+  });
   const captureKeybinding = (event: KeyboardEvent<HTMLInputElement>) => {
-    trackKeyDown(event);
     if (event.key === "Tab" && !isRecording) return;
     event.preventDefault();
     // An unhandled Escape closes the settings page.
@@ -1240,6 +1299,7 @@ function useNewKeybindingDraft({
       event.currentTarget.blur();
       return;
     }
+    if (refuseKeyDown(event)) return;
     const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
       layoutCharacter: true,
     });
@@ -1254,6 +1314,7 @@ function useNewKeybindingDraft({
     whenDraft,
     whenDraftExpression,
     isRecording,
+    refusedKey,
     conflictLabels,
     commandLabelText,
     canSave,
@@ -1468,6 +1529,7 @@ function NewKeybindingSettingsRow(props: NewKeybindingProps) {
             {isSaving ? gt`Saving` : gt({ context: "verb" })`Save`}
           </Button>
           <NewKeybindingCancelIcon isSaving={isSaving} onCancel={onCancel} />
+          {draft.refusedKey === null ? null : <RefusedKeyMessage label={draft.refusedKey} />}
         </div>
       }
     />

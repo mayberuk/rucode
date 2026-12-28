@@ -49,6 +49,7 @@ const shownCommands = new Set([
   "sidebar.toggle",
   "composer.sendBackground",
   "chat.citeSelection",
+  "composer.dictation",
   "terminal.toggle",
   "thread.nextWaiting",
 ]);
@@ -152,6 +153,45 @@ it("finds a command with no shortcut in search and assigns one", async () => {
       expect(mutate).toHaveBeenLastCalledWith({
         environmentId: "env",
         input: { command: "chat.citeSelection", key: expect.any(String) },
+      });
+    },
+  );
+});
+
+it.each([
+  { platform: "MacIntel", keys: "{AltLeft}", saved: "left-alt" },
+  { platform: "MacIntel", keys: "{ShiftRight}", saved: "right-shift" },
+  { platform: "Linux x86_64", keys: "{ControlLeft}", saved: "left-ctrl" },
+  { platform: "Linux x86_64", keys: "{F8}", saved: "f8" },
+  { platform: "Linux x86_64", keys: "{Shift>}{F8}{/Shift}", saved: "shift+f8" },
+  { platform: "Linux x86_64", keys: "a", refused: "A" },
+  { platform: "Linux x86_64", keys: "{ArrowUp}", refused: "Up" },
+  { platform: "Linux x86_64", keys: "{AltRight}", refused: "Alt" },
+])("on $platform pressing $keys alone for dictation is saved or refused", async (example) => {
+  const { platform, keys, saved, refused } = example;
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  const mutate = vi.fn(async () => ({ _tag: "Success", value: [] }));
+  await vi.mocked(atomCommands.useAtomCommand).withImplementation(
+    () => mutate as never,
+    async () => {
+      await using screen = await render(<KeybindingsSettingsPanel />);
+      const save = screen.getByRole("button", { name: "Save" });
+      await screen.getByRole("button", { name: /^Edit shortcut for .*Dictation/ }).click();
+      await userEvent.keyboard(keys);
+      if (refused) {
+        await expect
+          .element(screen.getByRole("alert"))
+          .toHaveTextContent(
+            `${refused} can’t be a shortcut on its own. Combine it with another key, or use one like F8 or Right Ctrl.`,
+          );
+        await expect.element(save).not.toBeInTheDocument();
+        await userEvent.keyboard("{F8}");
+        await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+      }
+      await save.click();
+      expect(mutate).toHaveBeenLastCalledWith({
+        environmentId: "env",
+        input: expect.objectContaining({ command: "composer.dictation", key: saved ?? "f8" }),
       });
     },
   );

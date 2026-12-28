@@ -1797,7 +1797,13 @@ function startAnnotation(
     }
   };
 
+  // Tells a held lone modifier that it became a chord, without replaying the page's input.
+  const interruptVoiceHold = () => {
+    if (voiceKeyCode !== null)
+      sendVoice("key", new KeyboardEvent("keydown", { key: "Unidentified" }));
+  };
   const onPointerDown = (event: PointerEvent): void => {
+    if (event.isTrusted) interruptVoiceHold();
     if (event.button !== 0 || isAnnotationNode(event.target as Element)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -2006,9 +2012,7 @@ function startAnnotation(
         sendVoice("key", event);
         return;
       }
-      // Tells a held lone modifier that it became a chord, without replaying the page's key.
-      if (voiceKeyCode !== null && event.code !== voiceKeyCode)
-        sendVoice("key", new KeyboardEvent("keydown", { key: "Unidentified" }));
+      if (event.code !== voiceKeyCode) interruptVoiceHold();
     }
     if (event.key === "Escape" && !event.isComposing) {
       event.preventDefault();

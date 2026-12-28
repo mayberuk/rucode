@@ -17,7 +17,7 @@ import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { backgroundVoiceInput } from "./voiceInputSession";
 
 const HOLD_THRESHOLD_MS = 300;
-/** Another key this soon after a lone modifier means a chord, such as Option+E, not dictation. */
+/** Another key or a click this soon after a lone modifier means a chord, such as Option+E. */
 const LONE_MODIFIER_CHORD_MS = 1_000;
 
 function shouldFinishDictationOnRelease(mode: "auto" | "hold" | "toggle", elapsedMs: number) {
@@ -165,11 +165,17 @@ function releaseHold(event: KeyboardEvent | null) {
     });
   }
 }
-const releaseHoldOnBlur = () => releaseHold(null);
 
-function interruptLoneModifier(event: KeyboardEvent) {
+// The system takes the second key of a chord such as Cmd+Tab, so only the lost focus shows it.
+function releaseHoldOnBlur() {
+  interruptLoneModifier();
+  releaseHold(null);
+}
+
+function interruptLoneModifier(event?: KeyboardEvent | PointerEvent) {
   const press = held;
-  if (!press?.lone || (event.code || event.key) === press.code) return;
+  if (!press?.lone) return;
+  if (event && "code" in event && (event.code || event.key) === press.code) return;
   if (press.lone === "finish") endHold();
   else if (performance.now() - press.startedAt < LONE_MODIFIER_CHORD_MS) cancelHold();
 }
@@ -178,6 +184,7 @@ function endHold() {
   held?.view.removeEventListener("keyup", releaseHold, true);
   held?.view.removeEventListener("blur", releaseHoldOnBlur);
   held?.view.removeEventListener("keydown", interruptLoneModifier, true);
+  held?.view.removeEventListener("pointerdown", interruptLoneModifier, true);
   held = null;
 }
 
@@ -195,7 +202,9 @@ function beginHold(press: HoldPress) {
   held = press;
   press.view.addEventListener("keyup", releaseHold, true);
   press.view.addEventListener("blur", releaseHoldOnBlur);
-  if (press.lone) press.view.addEventListener("keydown", interruptLoneModifier, true);
+  if (!press.lone) return;
+  press.view.addEventListener("keydown", interruptLoneModifier, true);
+  press.view.addEventListener("pointerdown", interruptLoneModifier, true);
 }
 
 export function useDictationShortcut(input: ShortcutInput) {
@@ -269,8 +278,11 @@ export function useDictationShortcut(input: ShortcutInput) {
       if (command !== "composer.dictation") return;
       const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
       if (canStart && (!speech.available || disabled)) return;
-      event.preventDefault();
-      event.stopPropagation();
+      // A modifier may still become a chord, so everything else that tracks it has to see it too.
+      if (!lone) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       if (event.repeat || (!canStart && speech.state.phase !== "recording")) return;
       // macOS may omit the previous non-modifier keyup while Command is held.
       endHold();

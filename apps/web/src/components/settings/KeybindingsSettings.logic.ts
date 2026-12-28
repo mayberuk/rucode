@@ -797,6 +797,30 @@ function normalizeShortcutKeyToken(key: string): string | null {
   return null;
 }
 
+const TEXT_EDITING_KEYS: ReadonlySet<string> = new Set([
+  "Enter",
+  "Tab",
+  "Backspace",
+  "Delete",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+]);
+
+/** Whether a key pressed with at most Shift would take over typing, or has no name to save. */
+export function isKeyRefusedAlone(
+  event: Parameters<typeof keybindingFromKeyboardEvent>[0],
+  platform: string,
+): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  return (
+    event.key.length === 1 ||
+    TEXT_EDITING_KEYS.has(event.key) ||
+    keybindingFromKeyboardEvent(event, platform) === null
+  );
+}
+
 export function keybindingFromKeyboardEvent(
   event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> &
     Partial<Pick<KeyboardEvent, "getModifierState">>,

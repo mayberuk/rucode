@@ -10145,6 +10145,8 @@
   "a8719ef28bc70f35": "Wenn",
   "f6000f71c73b475d": "Immer",
   "43f352fb68f0096a": "When-Ausdruck",
+  "d71c75fa6427019e": [["key"], " kann nicht allein als Tastenkürzel dienen. Kombiniere die Taste mit einer anderen oder nutze eine wie F8 oder ", ["example"], "."],
+  "b28e8348158c0489": ["Diese Taste kann nicht allein als Tastenkürzel dienen. Kombiniere sie mit einer anderen oder nutze eine wie F8 oder ", ["example"], "."],
   "9ccdc3db777ed5db": ["Tastenkürzel für ", ["command"], " bearbeiten: ", ["shortcut"]],
   "5cc061b32f25fe0a": "Nicht zugewiesen",
   "8ef4d5c2e49aae58": ["Tastenkürzel für ", ["command"]],

@@ -9873,6 +9873,8 @@
   "a8719ef28bc70f35": "Quando",
   "f6000f71c73b475d": "Sempre",
   "43f352fb68f0096a": "Expressão when",
+  "d71c75fa6427019e": [["key"], " não pode ser um atalho sozinha. Combine com outra tecla ou use uma como F8 ou ", ["example"], "."],
+  "b28e8348158c0489": ["Esta tecla não pode ser um atalho sozinha. Combine com outra tecla ou use uma como F8 ou ", ["example"], "."],
   "9ccdc3db777ed5db": ["Editar atalho de ", ["command"], ": ", ["shortcut"]],
   "5cc061b32f25fe0a": "Não atribuído",
   "8ef4d5c2e49aae58": ["Atalho de teclado de ", ["command"]],

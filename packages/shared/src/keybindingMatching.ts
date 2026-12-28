@@ -110,15 +110,19 @@ export function normalizeEventKey(key: string): string {
   return normalized;
 }
 
-/** Right-side modifiers that can be a whole shortcut. Right Shift is left out: it types capitals. */
 const LONE_MODIFIER_KEYS: ReadonlyMap<string, string> = new Map([
+  ["AltLeft", "left-alt"],
   ["AltRight", "right-alt"],
+  ["ControlLeft", "left-ctrl"],
   ["ControlRight", "right-ctrl"],
+  ["MetaLeft", "left-cmd"],
   ["MetaRight", "right-cmd"],
+  ["ShiftLeft", "left-shift"],
+  ["ShiftRight", "right-shift"],
 ]);
 
 /**
- * A right-side modifier pressed by itself, as an event that matches its shortcut. Only callers
+ * A modifier pressed by itself, as an event that matches its shortcut. Only callers
  * that can undo a press which becomes a chord should match it. Off macOS a lone Alt opens the
  * window's menu, and the Windows key opens the system's.
  */
@@ -126,13 +130,14 @@ export function loneModifierPress(
   event: Pick<ShortcutEventLike, "key" | "code"> & ShortcutModifierStateLike,
   platform: string,
 ): ShortcutEventLike | null {
-  if (event.key !== "Alt" && event.key !== "Control" && event.key !== "Meta") return null;
-  if (!isMacPlatform(platform) && event.code !== "ControlRight") return null;
+  const { key: modifier } = event;
+  if (!["Alt", "Control", "Meta", "Shift"].includes(modifier)) return null;
+  if (!isMacPlatform(platform) && (modifier === "Alt" || modifier === "Meta")) return null;
   const others =
-    Number(event.metaKey && event.key !== "Meta") +
-    Number(event.ctrlKey && event.key !== "Control") +
-    Number(event.altKey && event.key !== "Alt") +
-    Number(event.shiftKey);
+    Number(event.metaKey && modifier !== "Meta") +
+    Number(event.ctrlKey && modifier !== "Control") +
+    Number(event.altKey && modifier !== "Alt") +
+    Number(event.shiftKey && modifier !== "Shift");
   const key = others === 0 ? LONE_MODIFIER_KEYS.get(event.code ?? "") : undefined;
   return key ? { key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false } : null;
 }

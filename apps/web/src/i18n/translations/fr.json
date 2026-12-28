@@ -9964,6 +9964,8 @@
   "a8719ef28bc70f35": "Quand",
   "f6000f71c73b475d": "Toujours",
   "43f352fb68f0096a": "Expression when",
+  "d71c75fa6427019e": [["key"], " ne peut pas servir seule de raccourci. Combinez-la avec une autre touche ou utilisez-en une comme F8 ou ", ["example"], "."],
+  "b28e8348158c0489": ["Cette touche ne peut pas servir seule de raccourci. Combinez-la avec une autre touche ou utilisez-en une comme F8 ou ", ["example"], "."],
   "9ccdc3db777ed5db": ["Modifier le raccourci de ", ["command"], " : ", ["shortcut"]],
   "5cc061b32f25fe0a": "Non attribué",
   "8ef4d5c2e49aae58": ["Raccourci clavier de ", ["command"]],

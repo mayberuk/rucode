@@ -9645,6 +9645,8 @@
   "a8719ef28bc70f35": "När",
   "f6000f71c73b475d": "Alltid",
   "43f352fb68f0096a": "När-uttryck",
+  "d71c75fa6427019e": [["key"], " kan inte vara ett kortkommando på egen hand. Kombinera den med en annan tangent eller använd en som F8 eller ", ["example"], "."],
+  "b28e8348158c0489": ["Den här tangenten kan inte vara ett kortkommando på egen hand. Kombinera den med en annan tangent eller använd en som F8 eller ", ["example"], "."],
   "9ccdc3db777ed5db": ["Redigera kortkommando för ", ["command"], ": ", ["shortcut"]],
   "5cc061b32f25fe0a": "Ej tilldelat",
   "8ef4d5c2e49aae58": ["Kortkommando för ", ["command"]],

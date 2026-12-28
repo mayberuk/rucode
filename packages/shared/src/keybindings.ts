@@ -202,10 +202,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
 function normalizeKeyToken(token: string): string {
   if (token === "space") return " ";
   if (token === "esc") return "escape";
-  if (token === "right-option") return "right-alt";
-  if (token === "right-control") return "right-ctrl";
-  if (token === "right-meta") return "right-cmd";
-  return token;
+  return token
+    .replace(/^(left|right)-option$/, "$1-alt")
+    .replace(/^(left|right)-control$/, "$1-ctrl")
+    .replace(/^(left|right)-meta$/, "$1-cmd");
 }
 
 export function parseKeybindingShortcut(value: string): KeybindingShortcut | null {

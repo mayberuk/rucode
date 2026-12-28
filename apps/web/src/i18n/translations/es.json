@@ -9916,6 +9916,8 @@
   "a8719ef28bc70f35": "Cuándo",
   "f6000f71c73b475d": "Siempre",
   "43f352fb68f0096a": "Expresión when",
+  "d71c75fa6427019e": [["key"], " no puede ser un atajo por sí sola. Combínala con otra tecla o usa una como F8 o ", ["example"], "."],
+  "b28e8348158c0489": ["Esta tecla no puede ser un atajo por sí sola. Combínala con otra tecla o usa una como F8 o ", ["example"], "."],
   "9ccdc3db777ed5db": ["Editar atajo de ", ["command"], ": ", ["shortcut"]],
   "5cc061b32f25fe0a": "Sin asignar",
   "8ef4d5c2e49aae58": ["Atajo de teclado de ", ["command"]],
