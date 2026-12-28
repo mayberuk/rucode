@@ -268,6 +268,8 @@ const make = Effect.gen(function* () {
   /** Not stored: a restored urgent batch has waited through a restart and goes out at once. */
   let urgentAt: number | null = null;
   let retryAt: number | null = null;
+  /** Senders are told this time, so a turn that renews the cache must not move the batch past it. */
+  let promisedAt: number | null = null;
   let nextAt: number | null = null;
   let window: Fact<CacheWindow> | null = null;
   let lastWake: WakeDigest | null = (yield* listWakes(1))[0] ?? null;
@@ -311,13 +313,14 @@ const make = Effect.gen(function* () {
       now: yield* DateTime.nowAsDate,
     });
     if (at === null) return;
+    promisedAt = Math.min(at.getTime(), promisedAt ?? Infinity);
     const spokeAt = yield* activity.lastMessageAt(coordinator);
     // A message from the person takes along what was queued before it, or asking after an item would delay it.
     if (spokeAt !== null && pendingSince !== null && Date.parse(pendingSince) <= spokeAt) {
       nextAt = Math.max(yield* Clock.currentTimeMillis, retryAt ?? 0);
       return;
     }
-    nextAt = Math.max(at.getTime(), urgentAt ?? 0, retryAt ?? 0);
+    nextAt = Math.max(promisedAt, urgentAt ?? 0, retryAt ?? 0);
     // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
     if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
       const rule = Option.getOrNull(
@@ -364,6 +367,7 @@ const make = Effect.gen(function* () {
     urgent = urgent && rulesWait;
     urgentAt = null;
     retryAt = null;
+    promisedAt = null;
     // The message is out, so a failed write must not put the batch back and send it twice.
     yield* store
       .inTransaction(
@@ -466,6 +470,7 @@ const make = Effect.gen(function* () {
       urgent = false;
       urgentAt = null;
       retryAt = null;
+      promisedAt = null;
       nextAt = null;
     }).pipe(Effect.uninterruptible),
   );

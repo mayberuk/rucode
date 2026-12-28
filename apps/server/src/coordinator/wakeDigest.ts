@@ -6,6 +6,7 @@ const RULE_MAX_CHARS = 1500;
 const MESSAGE_MAX_CHARS = 12000;
 const DIGEST_MAX_CHARS = 16000;
 const TITLE_MAX = 80;
+const WAITING_MESSAGE_MAX = 400;
 
 const clock = (iso: string) =>
   Option.match(DateTime.make(iso), {
@@ -98,6 +99,20 @@ export function renderDigest(
     delivered: [...shown, ...messages.slice(0, blocks.length)],
     remaining: [...later, ...messages.slice(blocks.length)],
   };
+}
+
+/** What a turn that is not the wake itself is told about the batch, newest first. */
+export function renderWaiting(items: ReadonlyArray<WakeItem>) {
+  const merged = mergeWakeItems(items);
+  const newest = merged.toSorted((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
+  return [
+    `Waiting for your next wake, which brings them in full: ${merged.length} items, newest first.`,
+    ...newest.map((item) =>
+      item.message === undefined
+        ? lineOf(item)
+        : `- From ${truncate(oneLine(item.message.senderTitle), TITLE_MAX)}: ${truncate(oneLine(item.message.text), WAITING_MESSAGE_MAX)} [${item.ruleId}; ${item.source} at ${clock(item.observedAt)}]`,
+    ),
+  ].join("\n");
 }
 
 const laterLine = (count: number) => `- ${count} more items in the next wake`;

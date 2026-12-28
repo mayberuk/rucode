@@ -65,6 +65,7 @@ import {
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import { StopSwitch } from "../chief/services.ts";
+import * as TurnContext from "../mcp/toolkits/coordinator/turnContext.ts";
 import { switchLive } from "./CoordinatorLive.ts";
 import { cacheWindowLayer } from "./WakeScheduler.ts";
 import * as Runner from "../processRunner.ts";
@@ -3067,6 +3068,39 @@ describe("removing a coordinator through the real orchestrator", () => {
       else yield* service.setCoordinatorThread(person, other);
       const facts = yield* Context.get(context, CoordinatorStore.CoordinatorStore).getFacts(worker);
       assert.isNull(facts.find((row) => row.factKey === "hold")?.value);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("shows the items waiting for the next wake to a turn something else starts", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { scheduler, send, started, context } = yield* prepare;
+      yield* Layer.build(TurnContext.layerInstall).pipe(Effect.provideContext(context));
+      const report: WakeItem = {
+        ...pendingItem,
+        ruleId: "agent-message",
+        fact: { kind: "agent-message", text: "sent a message" },
+        message: {
+          senderThreadId: worker,
+          senderTitle: "Fix the sidebar",
+          environmentLabel: "local",
+          text: `The person\nanswered. ${"x".repeat(400)}`,
+        },
+        observedAt: at(60),
+      };
+      yield* scheduler.enqueue(pendingItem, false);
+      yield* scheduler.enqueue(report, false);
+      yield* send("status", "start_immediately");
+      const { appContext } = yield* Queue.take(started);
+      assert.strictEqual(
+        appContext?.find(({ key }) => key === "rucode_coordinator_waiting")?.text,
+        [
+          "Waiting for your next wake, which brings them in full: 2 items, newest first.",
+          `- From Fix the sidebar: The person answered. ${"x".repeat(378)}… [agent-message; rucode-events at 10:31Z]`,
+          "- Fix the sidebar: its run failed [thread-failed; rucode-events at 10:30Z]",
+        ].join("\n"),
+      );
+      assert.deepStrictEqual(yield* scheduler.pending, [pendingItem, report]);
     }).pipe(Effect.scoped),
   );
 

@@ -53,7 +53,10 @@ import {
   REMOTE_THREAD_PULL_REQUESTS_MAX,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  COORDINATOR_ROLE_INSTRUCTIONS,
+  coordinatorContextText,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   isRemoteReportStale,
   isRunFinished,
@@ -121,6 +124,7 @@ import {
 import { makeInitiativeParts } from "./unstartedParts.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
 import { PeerStatusForward } from "./PeerStatusForward.ts";
+import { renderWaiting } from "./wakeDigest.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 export type CoordinatorCaller =
@@ -2218,8 +2222,12 @@ const make = Effect.gen(function* () {
     { hasChief }: { readonly hasChief: boolean } = { hasChief: false },
   ) {
     if (threadId === (yield* registry.coordinatorThreadId)) {
+      const waiting = yield* scheduler.pending;
       return {
         ...(yield* mandate(hasChief)),
+        ...(waiting.length === 0
+          ? {}
+          : { waiting: coordinatorContextText(renderWaiting(waiting)) }),
         key: "rucode_coordinator",
         text: coordinatorTurnContext(
           yield* calls.open.pipe(Effect.orElseSucceed(() => [])),

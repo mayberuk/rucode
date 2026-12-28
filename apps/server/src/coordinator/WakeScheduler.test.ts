@@ -276,6 +276,25 @@ describe("pacing a batch to the cache window", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a turn that renews the cache does not move a batch past its first planned time", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(deadline, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(40 * 60 - 60));
+
+      yield* TestClock.adjust("35 minutes");
+      yield* Ref.set(rig.window, window(3600, 35 * 60 + 3600));
+      yield* scheduler.enqueue(idle, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(40 * 60 - 60));
+      yield* TestClock.adjust("4 minutes");
+      yield* Queue.take(rig.sent);
+      assert.deepStrictEqual((yield* scheduler.lastWake)!.items, [deadline, idle]);
+
+      yield* scheduler.enqueue(drift, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(35 * 60 + 3600 - 60));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("urgent fires within 5 s go out in one message, with the whole batch", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;

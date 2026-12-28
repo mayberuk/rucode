@@ -49,6 +49,8 @@ accident. The tools live in
 - The coordinator gets a second entry, `rucode_coordinator_mandate`, with its cost duty, permissions and
   standing orders. It is separate because the first entry changes with every waiting call and is
   near the size cap; an entry is sent again only when its own text changes.
+- Wake items that have not gone out yet are a third entry, `rucode_coordinator_waiting`. Without it,
+  a turn that is not the wake itself answers from facts a waiting message has already changed.
 - A steer does not carry the entry. It reaches the thread at its next turn start.
 - A steer that carries MCP app notes replaces Claude's map of delivered digests
   (`deliveredAppContext` in
