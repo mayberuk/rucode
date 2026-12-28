@@ -5,7 +5,9 @@ import { useState } from "react";
 
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import type { EnvironmentPresentation } from "~/state/environments";
-import { environmentUpdateStatesAtom } from "~/state/server";
+import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
+import { environmentSessionStatesAtom } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
 import {
   buildVersionMismatchDismissalKey,
   dismissServerUpdateFailure,
@@ -17,6 +19,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import {
+  canUpdateServer,
   ServerUpdateAction,
   ServerUpdateProgress,
   ServerUpdatesAction,
@@ -32,19 +35,20 @@ export function useAutoBalanceUpdateBanner(
 ): ComposerBannerStackItem | null {
   const gt = useGT();
   const m = useMessages();
-  const updateStates = useAtomValue(
-    environmentUpdateStatesAtom(
-      environmentIdsKey(environments.map(({ environmentId }) => environmentId)),
-    ),
-  );
+  const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
+  const updateStates = useAtomValue(environmentUpdateStatesAtom(environmentIds));
+  const sessionStates = useAtomValue(environmentSessionStatesAtom(environmentIds));
+  const cancelUpdateWhenIdle = useAtomCommand(serverEnvironment.cancelUpdateWhenIdle);
   const states = environments.flatMap((environment, index) => {
     const state = updateStates[index];
-    return state ? [{ environment, state }] : [];
+    return state
+      ? [{ environment, state, canMaintain: canUpdateServer(sessionStates[index]!) }]
+      : [];
   });
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string | ServerUpdateState>>(
     () => new Set(),
   );
-  const machines = states.flatMap(({ environment, state }) => {
+  const machines = states.flatMap(({ environment, state, canMaintain }) => {
     const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m);
     const dismissKey = mismatch
       ? buildVersionMismatchDismissalKey(environment.environmentId, mismatch)
@@ -70,6 +74,8 @@ export function useAutoBalanceUpdateBanner(
         connected: environment.connection.phase === "connected",
         remoteUpdate: selfUpdate !== null && (selfUpdate !== "desktop-managed" || desktopAppUpdate),
         state,
+        heldByServer: state.status === "failed" && state.heldByServer === true,
+        canMaintain,
         dismissKey,
       },
     ];
@@ -86,6 +92,7 @@ export function useAutoBalanceUpdateBanner(
       machine.state.status !== "running" &&
       machine.state.status !== "waiting",
   );
+  const dismissible = machines.filter((machine) => !machine.heldByServer || machine.canMaintain);
   const count = running || failed || machines.length;
   const status = running ? "running" : failed ? "failed" : "idle";
   const title = running
@@ -133,7 +140,10 @@ export function useAutoBalanceUpdateBanner(
                 {machine.state.status === "waiting" ? (
                   <ServerUpdateWaiting {...machine} state={machine.state} />
                 ) : machine.state.status !== "idle" ? (
-                  <ServerUpdateProgress state={machine.state} />
+                  <ServerUpdateProgress
+                    environmentId={machine.environmentId}
+                    state={machine.state}
+                  />
                 ) : !machine.remoteUpdate ? (
                   <>
                     <div className="text-muted-foreground">
@@ -185,12 +195,16 @@ export function useAutoBalanceUpdateBanner(
         />
       ) : undefined,
     dismissLabel: gt`Dismiss update notice`,
-    ...(running
+    ...(running || dismissible.length === 0
       ? {}
       : {
           onDismiss: () => {
             const next = new Set(dismissedNotices);
-            for (const { state, dismissKey } of machines) {
+            for (const { environmentId, state, heldByServer, dismissKey } of dismissible) {
+              if (heldByServer) {
+                void cancelUpdateWhenIdle({ environmentId, input: {} });
+                continue;
+              }
               dismissServerUpdateFailure(state);
               dismissVersionMismatch(dismissKey);
               if (dismissKey) next.add(dismissKey);

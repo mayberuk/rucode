@@ -27,7 +27,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { CircleArrowUpIcon } from "lucide-react";
+import { CircleArrowUpIcon, XIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -349,11 +349,19 @@ export function canUpdateServer(
 }
 
 export function ServerUpdateProgress({
+  environmentId,
   state,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly state: Extract<ServerUpdateState, { status: "running" | "failed" }>;
 }) {
+  const gt = useGT();
   const messages = useMessages();
+  const canUpdate = useAtomValue(
+    environmentSession.sessionStateAtom(environmentId),
+    canUpdateServer,
+  );
+  const cancel = useAtomCommand(serverEnvironment.cancelUpdateWhenIdle);
   if (state.status === "failed") {
     return (
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-destructive" role="alert">
@@ -364,6 +372,17 @@ export function ServerUpdateProgress({
           }
           label={serverUpdateFailureText(state, messages)}
         />
+        {state.heldByServer && canUpdate ? (
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            className="shrink-0"
+            aria-label={gt`Dismiss update notice`}
+            onClick={() => void cancel({ environmentId, input: {} })}
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        ) : null}
       </div>
     );
   }

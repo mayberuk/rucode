@@ -282,6 +282,8 @@ export type ServerUpdateState =
       readonly message: string;
       /** `message` as marked text, so it follows the UI language; absent for plain error text. */
       readonly i18nMessage?: MarkedText;
+      /** The server keeps this failure for every client until the wait is cancelled there. */
+      readonly heldByServer?: true;
     }
   | {
       /** The server updates by itself once this work has ended. */
@@ -596,6 +598,7 @@ function serverUpdateStateForWait(wait: ServerUpdateWait): ServerUpdateState {
         fromVersion,
         targetVersion,
         ...serverUpdateFailure(wait.reason === undefined ? undefined : new Error(wait.reason)),
+        heldByServer: true,
       };
   }
 }
@@ -1182,7 +1185,7 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:update-wait",
     tag: WS_METHODS.subscribeServerUpdateWait,
   });
-  // Only the wait feeds this, so a failure keeps its identity and stays dismissed.
+  // Only the wait feeds this, so a config push does not rebuild the state.
   const updateWaitStateAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const wait = AsyncResult.getOrElse(get(updateWait({ environmentId, input: {} })), () => null);

@@ -1,4 +1,4 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type ServerUpdateState,
   serverUpdateStateAtom,
@@ -48,6 +48,13 @@ vi.mock(import("~/state/session"), async (original) => {
       ...actual.environmentSession,
       sessionStateAtom: (() => testState.sessionAtom) as never,
     },
+    environmentSessionStatesAtom: (() =>
+      Atom.make((get) => [get(testState.sessionAtom as typeof sessionAtom)])) as never,
+    useEnvironmentScope: (_environmentId, scope) =>
+      useAtomValue(
+        testState.sessionAtom as typeof sessionAtom,
+        (result) => AsyncResult.isSuccess(result) && result.value.scopes?.includes(scope) === true,
+      ),
   };
 });
 vi.mock(import("~/state/entities"), async (original) => ({
@@ -80,6 +87,7 @@ vi.mock(import("~/state/server"), async (original) => {
       ...actual.serverEnvironment,
       updateStateAtom: () => Atom.make(testState.updateState),
     },
+    environmentUpdateStatesAtom: () => Atom.make([testState.updateState]),
   };
 });
 vi.mock(import("~/state/use-atom-command"), async (original) => {
@@ -94,6 +102,11 @@ vi.mock(import("~/state/use-atom-command"), async (original) => {
           : testState.updateServer) as never,
   };
 });
+vi.mock(import("@tanstack/react-router"), async (original) => ({
+  ...(await original()),
+  useNavigate: (() => vi.fn()) as never,
+  useRouter: (() => ({ latestLocation: { pathname: "/" } })) as never,
+}));
 vi.mock(import("./ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: testState.toast } };
@@ -101,10 +114,12 @@ vi.mock(import("./ui/toast"), async (original) => {
 
 import { confirmDialogsFor, resetConfirmDialogForTests } from "~/confirmDialog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useSystemComposerBanners } from "./chat/useSystemComposerBanners";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
+  ServerUpdateProgress,
   ServerUpdatesAction,
   ServerUpdateWaiting,
   type ServerUpdateOutcome,
@@ -479,6 +494,109 @@ describe("updating while work is running", () => {
       expect(testState.updateWhenIdle.mock.calls.map(([request]) => request.input)).toEqual(waits);
       expect(testState.toast).toHaveBeenCalledTimes(forced.length);
     });
+
+    it.each([
+      {
+        name: "ends a failure the server holds",
+        heldByServer: true,
+        scope: "environment:maintain",
+      },
+      { name: "shows it to a reader without the button", heldByServer: true, scope: "none" },
+      {
+        name: "leaves this client's own failure alone",
+        heldByServer: false,
+        scope: "environment:maintain",
+      },
+    ])("$name", async ({ heldByServer, scope }) => {
+      using _state = setup();
+      setSession(
+        AsyncResult.success(
+          decodeSessionState({
+            ...currentSession,
+            scopes: scope === "none" ? ["orchestration:read"] : [scope],
+          }),
+        ),
+      );
+      await using screen = await renderUpdate(
+        <ServerUpdateProgress
+          environmentId={"env-test" as EnvironmentId}
+          state={{
+            status: "failed",
+            stage: "installing",
+            fromVersion: "0.0.30",
+            targetVersion: "0.0.31",
+            message: "The backup does not fit.",
+            ...(heldByServer ? { heldByServer } : {}),
+          }}
+        />,
+      );
+      expect(screen.container.textContent).toContain("The backup does not fit.");
+      const canDismiss = heldByServer && scope !== "none";
+      expect(screen.container.querySelectorAll("button")).toHaveLength(canDismiss ? 1 : 0);
+      if (canDismiss) await click(screen);
+      expect(testState.cancelUpdateWhenIdle.mock.calls).toEqual(
+        canDismiss ? [[{ environmentId: "env-test", input: {} }]] : [],
+      );
+    });
+
+    it.each([
+      {
+        name: "a maintainer dismisses",
+        scope: "environment:maintain",
+        cancelled: ["env-test", "env-auto"],
+      },
+      { name: "a reader only sees", scope: "orchestration:read", cancelled: [] },
+    ] as const)(
+      "$name a failure the server holds in both banners",
+      async ({ scope, cancelled }) => {
+        using _state = setup();
+        setSession(AsyncResult.success(decodeSessionState({ ...currentSession, scopes: [scope] })));
+        testState.updateState = {
+          status: "failed",
+          stage: "installing",
+          fromVersion: "0.0.30",
+          targetVersion: "0.0.31",
+          message: "The backup does not fit.",
+          heldByServer: true,
+        };
+        function Banners() {
+          const banners = useSystemComposerBanners({
+            activeEnvironment: null,
+            activeEnvironmentUnavailable: false,
+            activeEnvironmentUnavailableState: null,
+            activeThreadEnvironmentId: "env-test" as EnvironmentId,
+            serverConfig: null,
+            hasMultipleRegisteredEnvironments: false,
+            automaticEnvironment: false,
+            autoUpdateEnvironments: [
+              {
+                environmentId: "env-auto",
+                label: "Other",
+                serverConfig: null,
+                connection: { phase: "connected" },
+              } as never,
+            ],
+          });
+          return banners.map((banner) => (
+            <section key={banner.id}>
+              {banner.onDismiss ? (
+                <button type="button" onClick={banner.onDismiss}>
+                  {banner.dismissLabel}
+                </button>
+              ) : null}
+            </section>
+          ));
+        }
+        await using screen = await renderUpdate(<Banners />);
+        expect(screen.container.querySelectorAll("section")).toHaveLength(2);
+        const dismissals = [...screen.container.querySelectorAll("button")];
+        expect(dismissals).toHaveLength(cancelled.length);
+        await act(async () => dismissals.forEach((dismissal) => dismissal.click()));
+        expect(
+          testState.cancelUpdateWhenIdle.mock.calls.map(([request]) => request.environmentId),
+        ).toEqual(cancelled);
+      },
+    );
 
     it("names what a waiting update waits for, and can cancel it or update now", async () => {
       using _state = setup();

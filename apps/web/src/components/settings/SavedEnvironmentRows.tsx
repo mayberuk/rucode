@@ -376,7 +376,7 @@ export function SavedBackendListRow({
                   state={serverUpdateState}
                 />
               ) : (
-                <ServerUpdateProgress state={serverUpdateState} />
+                <ServerUpdateProgress environmentId={environmentId} state={serverUpdateState} />
               )}
             </div>
           ) : null}

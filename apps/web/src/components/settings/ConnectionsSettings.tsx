@@ -1397,9 +1397,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
                       state={primaryServerUpdateState}
                     />
-                  ) : primaryServerUpdateState.status === "running" ||
-                    primaryServerUpdateState.status === "failed" ? (
-                    <ServerUpdateProgress state={primaryServerUpdateState} />
+                  ) : primaryEnvironmentId !== null &&
+                    (primaryServerUpdateState.status === "running" ||
+                      primaryServerUpdateState.status === "failed") ? (
+                    <ServerUpdateProgress
+                      environmentId={primaryEnvironmentId}
+                      state={primaryServerUpdateState}
+                    />
                   ) : (
                     [
                       primaryServerConfig?.environment.serverVersion ?? null,
