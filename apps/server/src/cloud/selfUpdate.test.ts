@@ -993,6 +993,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
   it.effect("can update again after an accepted update never stopped the server", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const firstCheck = yield* Deferred.make<void>();
       const lastCheck = yield* Deferred.make<void>();
       const accepted = yield* Deferred.make<void>();
       const fence = yield* LaunchFence.make({
@@ -1005,13 +1006,12 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         work: { workingThreads: 0, runningParts: 0 },
         requestUpdate: () => Deferred.succeed(accepted, undefined).pipe(Effect.as("launcher-id")),
         restartBlockers: fence.read.pipe(
-          Effect.tap((hold) =>
-            hold === null ? Effect.void : Deferred.succeed(lastCheck, undefined),
-          ),
+          Effect.tap((hold) => Deferred.succeed(hold === null ? firstCheck : lastCheck, undefined)),
           Effect.as({ blockers: [], unreadable: [] }),
         ),
       });
       yield* selfUpdate.updateWhenIdle({ targetVersion: "1.1.0" });
+      yield* Deferred.await(firstCheck);
       yield* TestClock.adjust("2 seconds");
       yield* Deferred.await(lastCheck);
       yield* TestClock.adjust("2 seconds");
