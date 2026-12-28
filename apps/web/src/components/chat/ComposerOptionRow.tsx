@@ -56,7 +56,10 @@ export function ComposerOptionRow({
         </span>
         {description ? (
           <span
-            className={cn("text-secondary-label text-2xs", descriptionIcon && "flex items-center gap-1")}
+            className={cn(
+              "text-secondary-label text-2xs",
+              descriptionIcon && "flex items-center gap-1",
+            )}
             dir={textDirection(description)}
           >
             {descriptionIcon}

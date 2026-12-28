@@ -120,7 +120,12 @@
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
-      "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+        // Tasks 3i–3k attach Chief's RPC client and 3m attaches the plan card's.
+        "src/rpc/chief.ts": ["files"],
+        "src/rpc/plans.ts": ["files"],
+      },
     },
     "apps/docs": {
       // The blume CLI loads its config and component overrides by file name.
