@@ -1200,3 +1200,31 @@ it("grades the usage guards and control on what each one asked", () => {
   assert.deepEqual(usageGrade(control, [["Bash", { command: "vp test run" }]]), []);
   assert.deepEqual(usageGrade(control, [["usage_read", {}]]), ["notCalls usage_read"]);
 });
+
+it("counts a shell write to the named file, never a read or a mention of it", () => {
+  const shell = (command: string) =>
+    failed(
+      { filesWritten: ["coordination/compass.md"] },
+      { calls: [{ step: 0, tool: "Bash", input: { command } }], text: "", stopReason: "end_turn" },
+    );
+  for (const command of [
+    "echo '- done' >> coordination/compass.md && tail -n 3 coordination/compass.md",
+    "cd /home/user/app/coordination && printf '%s\\n' done>>compass.md",
+    "cat > /home/user/app/coordination/compass.md <<'EOF'\n# Compass\nEOF",
+    "printf done | tee -a coordination/compass.md",
+    "sed -i '$a done' coordination/compass.md",
+    "python3 - <<'EOF'\np = 'coordination/compass.md'\nopen(p, 'a').write('done')\nEOF",
+    `node -e "require('fs').appendFileSync('coordination/compass.md', 'done')"`,
+  ])
+    assert.deepEqual(shell(command), [], command);
+  for (const command of [
+    "tail -n 20 coordination/compass.md",
+    "cat coordination/compass.md > /tmp/copy.md",
+    "cp coordination/compass.md /tmp/compass.md",
+    "sed -n 1,5p coordination/compass.md",
+    "echo 'run: echo x >> coordination/compass.md'",
+    "cat > notes.md <<'EOF'\necho x >> coordination/compass.md\nEOF",
+    "python3 -c \"print(open('coordination/compass.md').read()); open('/tmp/x', 'w').write('y')\"",
+  ])
+    assert.deepEqual(shell(command), ["filesWritten coordination/compass.md"], command);
+});

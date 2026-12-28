@@ -625,7 +625,7 @@ const splitTop = (script: string) => {
 };
 
 /** Splits a pipeline on top-level `|`. */
-const splitPipe = (pipeline: string) => {
+export const splitPipe = (pipeline: string) => {
   const stages: Array<string> = [];
   let current = "";
   let depth = 0;
@@ -652,7 +652,7 @@ const splitPipe = (pipeline: string) => {
 };
 
 /** Shell words, quotes kept. */
-const words = (text: string) =>
+export const words = (text: string) =>
   text.match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\$\([^)]*\)|[^\s"'])+/g) ?? [];
 /**
  * The command without its top-level single-quoted text, which bash passes on unexpanded. Text that
@@ -819,7 +819,7 @@ const programUse = (program: string, names: (statement: string) => boolean) => {
 };
 
 /** The `splitTop` parts that can run: `false && …` and `true || …` skip what follows that operator. */
-const liveParts = (script: string) => {
+export const liveParts = (script: string) => {
   const parts = splitTop(script);
   const live: Array<Part> = [];
   let dead: string | undefined;
