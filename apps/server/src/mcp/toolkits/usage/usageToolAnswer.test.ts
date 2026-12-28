@@ -324,7 +324,11 @@ const world = (input: World) =>
     Layer.mock(UsageFederation.UsageFederation)({
       read: ({ request, reach }: { request: UsageReadRequest; reach: string }) => {
         if (reach !== "fleet") return unexpected(`reach ${reach}`);
-        if (request._tag === "accounts") return Effect.succeed(input.accounts ?? accountsRead());
+        if (request._tag === "accounts") {
+          return request.refreshStale
+            ? Effect.succeed(input.accounts ?? accountsRead())
+            : unexpected("accounts read that leaves old limits");
+        }
         if (request._tag === "activity" && input.activity) return Effect.succeed(input.activity);
         if (request._tag === "ledger" && input.ledger) {
           return Effect.sync(() => input.ledger!(request.query));
