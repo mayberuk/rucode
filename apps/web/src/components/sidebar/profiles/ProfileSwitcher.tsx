@@ -158,9 +158,12 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
             render={
               <Button
                 aria-label={gt`Edit workspace`}
-                size={compact ? "icon-xs" : "icon-sm"}
+                size="icon-xs"
                 variant="ghost-muted"
-                className="mt-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                className={cn(
+                  "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+                  compact ? "mt-0.5" : "self-center",
+                )}
               >
                 <EllipsisIcon />
               </Button>
