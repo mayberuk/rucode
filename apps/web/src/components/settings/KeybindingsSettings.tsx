@@ -785,6 +785,10 @@ function useLoneKeyCapture({
 }) {
   const pending = useRef<{ code: string; pressed: string; key: string | undefined } | null>(null);
   return {
+    /** Tab can take the focus, and with it the release of a held Shift. */
+    forgetKey: () => {
+      pending.current = null;
+    },
     /** Whether the key was refused, so it must not be recorded. */
     refuseKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
       if (event.repeat) return false;
@@ -878,7 +882,7 @@ function useKeybindingRowEditor({
     });
   };
 
-  const { refuseKeyDown, captureKeyUp } = useLoneKeyCapture({
+  const { refuseKeyDown, captureKeyUp, forgetKey } = useLoneKeyCapture({
     command: row.command,
     when: whenDraftExpression,
     onCapture: (key) => setKeyDraft(key, { isRecording: false }),
@@ -927,6 +931,7 @@ function useKeybindingRowEditor({
     save,
     captureKeybinding,
     captureKeyUp,
+    forgetKey,
     pillRef,
   };
 }
@@ -969,6 +974,7 @@ function KeybindingKeyControl({
     save,
     captureKeybinding,
     captureKeyUp,
+    forgetKey,
     pillRef,
   } = editor;
   const gt = useGT();
@@ -1024,7 +1030,10 @@ function KeybindingKeyControl({
           font="mono"
           className="w-44"
           onFocus={() => setDraft({ isRecording: true })}
-          onBlur={() => setDraft({ isRecording: false })}
+          onBlur={() => {
+            forgetKey();
+            setDraft({ isRecording: false });
+          }}
           onChange={(event) => setKeyDraft(event.currentTarget.value)}
           onKeyDown={captureKeybinding}
           onKeyUp={captureKeyUp}
@@ -1283,7 +1292,7 @@ function useNewKeybindingDraft({
     });
   };
 
-  const { refuseKeyDown, captureKeyUp } = useLoneKeyCapture({
+  const { refuseKeyDown, captureKeyUp, forgetKey } = useLoneKeyCapture({
     command: commandDraft,
     when: whenDraftExpression,
     onCapture: (key) => setDraft({ keyDraft: key, isRecording: false }),
@@ -1322,6 +1331,7 @@ function useNewKeybindingDraft({
     save,
     captureKeybinding,
     captureKeyUp,
+    forgetKey,
   };
 }
 
@@ -1435,7 +1445,10 @@ function NewKeybindingKeyInput({
       font="mono"
       className={className}
       onFocus={() => draft.setDraft({ isRecording: true })}
-      onBlur={() => draft.setDraft({ isRecording: false })}
+      onBlur={() => {
+        draft.forgetKey();
+        draft.setDraft({ isRecording: false });
+      }}
       onChange={(event) => draft.setDraft({ keyDraft: event.currentTarget.value })}
       onKeyDown={draft.captureKeybinding}
       onKeyUp={draft.captureKeyUp}

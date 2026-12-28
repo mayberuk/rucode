@@ -10,6 +10,7 @@ import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { announceKeydown } from "./keydownWatchers";
 
 /** Return `false` to let the next scope handle the event. */
 export type CommandHandler = (event: KeyboardEvent) => boolean | void;
@@ -222,6 +223,7 @@ function ensureKeydownListener(view: Window | undefined) {
   const target = view ?? window;
   if (keydownWindows.has(target)) return;
   keydownWindows.add(target);
+  target.addEventListener("keydown", announceKeydown, true);
   target.addEventListener("keydown", (event) => dispatchCaptureKeyDown(event, target), true);
   target.addEventListener("keydown", (event) => dispatchKeyDown(event, target));
   target.addEventListener("blur", () => {

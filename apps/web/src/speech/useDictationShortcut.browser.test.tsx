@@ -8,6 +8,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import { ComposerStashMenu } from "../components/chat/ComposerStashMenu";
 import { OwnerWindowContext } from "../lib/ownerWindow";
+import { registerCommands } from "../shortcuts/dispatcher";
 import { useDictationSubmissionShortcut } from "./useDictationSubmissionShortcut";
 import { useDictationShortcut } from "./useDictationShortcut";
 
@@ -21,12 +22,14 @@ function Probe({
   speech,
   targetRef,
   subscribeKeys,
+  editsWhileDictating,
   onSubmitKey,
 }: {
   keybindings?: ShortcutInput["keybindings"];
   speech: ShortcutInput["speech"];
   targetRef?: RefObject<HTMLElement | null>;
   subscribeKeys?: ShortcutInput["subscribeKeys"];
+  editsWhileDictating?: boolean;
   onSubmitKey?: (event: KeyboardEvent) => void;
 }) {
   useDictationSubmissionShortcut({
@@ -40,6 +43,7 @@ function Probe({
     terminalOpen: false,
     modelPickerOpen: false,
     ...(targetRef ? { targetRef } : {}),
+    ...(editsWhileDictating ? { editsWhileDictating } : {}),
     ...(subscribeKeys ? { subscribeKeys, ownsFocus: () => true } : {}),
   });
   return null;
@@ -156,47 +160,106 @@ const dictateWith = (key: string) =>
   compileResolvedKeybindingRule({ key, command: "composer.dictation" })!;
 const rightOption = dictateWith("right-option");
 
+/** Faked only after mounting, which waits on real timers. */
+function fakeClock() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  return { [Symbol.dispose]: () => vi.useRealTimers() };
+}
+const option = { key: "Alt", code: "AltRight", cancelable: true };
+const optionDown = () =>
+  window.dispatchEvent(new KeyboardEvent("keydown", { ...option, altKey: true }));
+const optionUp = () => window.dispatchEvent(new KeyboardEvent("keyup", option));
+
 it.each([
-  { name: "tap starts", recording: false, chordAt: null, calls: { start: 1, stop: 0, cancel: 0 } },
-  { name: "tap finishes", recording: true, chordAt: null, calls: { start: 0, stop: 1, cancel: 0 } },
-  // Option+E types an accent: it must neither record nor end a recording that is running.
+  { name: "tap starts", heldMs: 100, calls: { start: 1, stop: 0, cancel: 0 } },
+  { name: "hold talks", heldMs: 2_000, calls: { start: 1, stop: 1, cancel: 0 } },
   {
-    name: "chord cancels",
-    recording: false,
-    chordAt: 200,
-    calls: { start: 1, stop: 0, cancel: 1 },
+    name: "tap finishes",
+    phase: "recording",
+    heldMs: 100,
+    calls: { start: 0, stop: 1, cancel: 0 },
   },
-  { name: "chord ignored", recording: true, chordAt: 200, calls: { start: 0, stop: 0, cancel: 0 } },
-  // A key brushed late in a held recording must not throw the speech away.
+  // Option+E types an accent: it must neither record nor end a recording that is running.
+  { name: "quick chord", chordAt: 200, calls: { start: 0, stop: 0, cancel: 0 } },
+  { name: "slow chord", chordAt: 800, calls: { start: 1, stop: 0, cancel: 1 } },
   {
-    name: "late key keeps",
-    recording: false,
-    chordAt: 5_000,
+    name: "chord while recording",
+    phase: "recording",
+    chordAt: 200,
+    calls: { start: 0, stop: 0, cancel: 0 },
+  },
+  // A key brushed late in a held recording must not throw the speech away.
+  { name: "late key", chordAt: 5_000, calls: { start: 1, stop: 1, cancel: 0 } },
+  { name: "tap in hold mode", mode: "hold", heldMs: 100, calls: { start: 0, stop: 0, cancel: 0 } },
+  {
+    name: "hold in toggle mode",
+    mode: "toggle",
+    heldMs: 2_000,
+    calls: { start: 1, stop: 0, cancel: 0 },
+  },
+  // Starting retries the saved recording and cancelling deletes it, so a chord may do neither.
+  {
+    name: "tap after an error",
+    phase: "error",
+    heldMs: 100,
+    calls: { start: 1, stop: 0, cancel: 0 },
+  },
+  {
+    name: "tap after an error in hold mode",
+    phase: "error",
+    mode: "hold",
+    heldMs: 100,
+    calls: { start: 1, stop: 0, cancel: 0 },
+  },
+  {
+    name: "chord after an error",
+    phase: "error",
+    chordAt: 800,
+    calls: { start: 0, stop: 0, cancel: 0 },
+  },
+  // These editors lock while dictating, which would eat the letter of a slow Shift+A.
+  {
+    name: "slow chord in a comment",
+    locks: true,
+    chordAt: 800,
+    calls: { start: 0, stop: 0, cancel: 0 },
+  },
+  {
+    name: "hold in a comment",
+    locks: true,
+    heldMs: 2_000,
     calls: { start: 1, stop: 1, cancel: 0 },
   },
-])("Right Option alone dictates: $name", async ({ recording, chordAt, calls }) => {
-  const speech = actions(true, "auto");
+] as ReadonlyArray<{
+  name: string;
+  phase?: "recording" | "error";
+  mode?: typeof settings.mode;
+  locks?: boolean;
+  heldMs?: number;
+  chordAt?: number;
+  calls: Record<"start" | "stop" | "cancel", number>;
+}>)("Right Option alone: $name", async (example) => {
+  const { phase = "idle", mode = "auto", locks = false, heldMs = 0, chordAt, calls } = example;
+  const speech = actions(true, mode);
   const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
   speech.bindRecording = () => bound;
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
   await using _screen = await render(
     <Probe
       keybindings={[rightOption]}
-      speech={
-        recording ? { ...speech, state: { ...speech.state, phase: "recording" as const } } : speech
-      }
+      speech={{ ...speech, state: { ...speech.state, phase } as ShortcutInput["speech"]["state"] }}
+      editsWhileDictating={!locks}
     />,
   );
-  const option = { key: "Alt", code: "AltRight", cancelable: true };
-  window.dispatchEvent(new KeyboardEvent("keydown", { ...option, code: "AltLeft", altKey: true }));
+  using _clock = fakeClock();
+  optionDown();
   expect(speech.start).not.toHaveBeenCalled();
-  window.dispatchEvent(new KeyboardEvent("keydown", { ...option, altKey: true }));
-  if (chordAt !== null) {
-    clock.mockReturnValue(chordAt);
+  if (chordAt === undefined) vi.advanceTimersByTime(heldMs);
+  else {
+    vi.advanceTimersByTime(chordAt);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "´", code: "KeyE", altKey: true }));
   }
-  window.dispatchEvent(new KeyboardEvent("keyup", option));
+  optionUp();
   await Promise.resolve();
   expect({
     start: speech.start.mock.calls.length,
@@ -204,6 +267,39 @@ it.each([
     cancel: bound.cancel.mock.calls.length,
   }).toEqual(calls);
 });
+
+it.each(["idle", "recording"] as const)(
+  "sees a chord that one of the app's own shortcuts takes while %s",
+  async (phase) => {
+    const taken = vi.fn();
+    const unregister = registerCommands(
+      { "sidebar.toggle": taken },
+      {
+        capture: true,
+        keybindings: () => [
+          compileResolvedKeybindingRule({ key: "ctrl+b", command: "sidebar.toggle" })!,
+        ],
+      },
+    );
+    using _commands = { [Symbol.dispose]: unregister };
+    const speech = actions(true, "auto");
+    await using _screen = await render(
+      <Probe
+        keybindings={[dictateWith("left-ctrl")]}
+        speech={{ ...speech, state: { ...speech.state, phase } }}
+      />,
+    );
+    const control = { key: "Control", code: "ControlLeft" };
+    window.dispatchEvent(new KeyboardEvent("keydown", { ...control, ctrlKey: true }));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true, cancelable: true }),
+    );
+    window.dispatchEvent(new KeyboardEvent("keyup", control));
+    expect(taken).toHaveBeenCalledOnce();
+    expect(speech.start).not.toHaveBeenCalled();
+    expect(speech.stop).not.toHaveBeenCalled();
+  },
+);
 
 const FLAGS = { Alt: "altKey", Control: "ctrlKey", Meta: "metaKey", Shift: "shiftKey" } as const;
 const modifiers = [
@@ -239,28 +335,24 @@ it.each([
 });
 
 it.each([
-  { name: "a click", interrupt: () => new PointerEvent("pointerdown"), at: 200, kept: false },
+  { name: "a click", interrupt: () => new PointerEvent("pointerdown") },
+  { name: "zooming with the wheel", interrupt: () => new WheelEvent("wheel", { ctrlKey: true }) },
   // Cmd+Tab: the system takes Tab, so RuCode only loses the window.
-  { name: "leaving the window", interrupt: () => new Event("blur"), at: 200, kept: false },
-  { name: "a late click", interrupt: () => new PointerEvent("pointerdown"), at: 5_000, kept: true },
-])("left Cmd held through $name keeps the recording: $kept", async ({ interrupt, at, kept }) => {
+  { name: "leaving the window", interrupt: () => new Event("blur") },
+])("left Cmd does not dictate when it was held for $name", async ({ interrupt }) => {
   const speech = actions(true, "auto");
-  const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
-  speech.bindRecording = () => bound;
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
   await using _screen = await render(
-    <Probe keybindings={[dictateWith("left-cmd")]} speech={speech} />,
+    <Probe keybindings={[dictateWith("left-cmd")]} speech={speech} editsWhileDictating />,
   );
+  using _clock = fakeClock();
   const command = { key: "Meta", code: "MetaLeft" };
   window.dispatchEvent(new KeyboardEvent("keydown", { ...command, metaKey: true }));
-  expect(speech.start).toHaveBeenCalledOnce();
-  clock.mockReturnValue(at);
+  vi.advanceTimersByTime(200);
   window.dispatchEvent(interrupt());
+  vi.advanceTimersByTime(2_000);
   window.dispatchEvent(new KeyboardEvent("keyup", command));
-  await Promise.resolve();
-  expect(bound.cancel).toHaveBeenCalledTimes(kept ? 0 : 1);
-  expect(bound.stop).toHaveBeenCalledTimes(kept ? 1 : 0);
+  expect(speech.start).not.toHaveBeenCalled();
 });
 
 it.each(["F5", "F13"])("dictates with %s alone and keeps it from the browser", async (key) => {

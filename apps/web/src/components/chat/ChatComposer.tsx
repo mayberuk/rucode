@@ -2664,6 +2664,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
     speech: speechInput,
+    editsWhileDictating: true,
     menuOpen: composerSuggestionsVisible,
     disabled: dictationDisabled,
     terminalOpen,
