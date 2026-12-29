@@ -42,9 +42,9 @@ const layerTest = Layer.merge(
 
 const threadId = ThreadId.make("thread:needs-you-questions");
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
-const decision = "**Needs your call — Keep the existing name?**";
-const confirmation = "**Just confirm — Ship this on Friday?**";
-const differentQuestion = "**Needs your call — Use the alternate design?**";
+const decision = "**Needs your call — 1. Keep the existing name?**";
+const confirmation = "**Just confirm — 2. Ship this on Friday?**";
+const differentQuestion = "**Needs your call — 3. Use the alternate design?**";
 
 const runScenario = (name: string, commands: ReadonlyArray<OrchestrationV2Command> = []) =>
   runOrchestratorV2Scenario({ name, commands, projectionThreadIds: [threadId] });

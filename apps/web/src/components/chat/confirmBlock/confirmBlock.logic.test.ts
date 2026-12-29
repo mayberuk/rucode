@@ -979,12 +979,17 @@ describe("parseConfirmSection", () => {
       ],
     },
     {
-      name: "questions without numbers, counted in order",
-      input: "**Just confirm — Ship it?**\n**Just confirm — Tag it?**",
+      name: "a question under a label that only introduces it",
+      input: "**Needs your call — one small thing:**\n**Just confirm — 1. Ship it?**",
+      body: "**Needs your call — one small thing:**",
+      questions: [question({ number: 1, ...SHIP })],
+    },
+    {
+      name: "a bold list item after a question as its explanation",
+      input: "**Just confirm — 1. Ship it?**\n**2. Release** goes out tonight.",
       body: "",
       questions: [
-        question({ number: 1, ...SHIP }),
-        question({ number: 2, ...SHIP, text: "Tag it?" }),
+        question({ number: 1, ...SHIP, explanation: "**2. Release** goes out tonight." }),
       ],
     },
     {
@@ -1075,6 +1080,15 @@ describe("parseConfirmSection", () => {
     { name: "a quoted question", input: "They asked:\n\n> **Just confirm — 1. Ship it?**" },
     { name: "a question in inline code", input: "End with `**Just confirm — 1. Ship it?**`" },
     { name: "a question in a list", input: "- **Just confirm — 1. Ship it?**" },
+    {
+      name: "an example of the format with a closing sentence",
+      input:
+        "End with this line:\n\n**Just confirm — 1. Merge it?**\n\nThe app turns it into buttons.",
+    },
+    {
+      name: "a label without a number",
+      input: "**Needs your call — two things**\n- Docs\n- Tests",
+    },
     { name: "the bare format", input: "Use this:\n\n**Just confirm — 1. [a yes/no question]**" },
     { name: "the bare format with dots", input: "Use this:\n\n**Needs your call — 1. …**" },
     {

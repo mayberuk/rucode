@@ -13541,9 +13541,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             )
             -- Only a thread with a question on record needs its newest reply.
             LEFT JOIN orchestration_v2_projection_runs replied ON replied.run_id = (
-              CASE WHEN instr(t.payload_json, '"openQuestions":[{') > 0
-                OR instr(t.payload_json, '"possibleQuestionAt":"') > 0
-              THEN (
+              CASE WHEN instr(t.payload_json, '"openQuestions":[{') > 0 THEN (
                 SELECT r.run_id
                 FROM orchestration_v2_projection_runs r
                 WHERE r.thread_id = t.thread_id
@@ -13552,6 +13550,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND NOT ${isSilentShellRun("r")}
                   AND EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_turn_items reply
+                      INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
                     WHERE reply.run_id = r.run_id
                       AND reply.thread_id = r.thread_id
                       AND reply.type = 'assistant_message'

@@ -11,7 +11,7 @@ import {
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
-import { parseClosingQuestions } from "@t3tools/shared/closingQuestions";
+import { parseClosingQuestions, writesQuestion } from "@t3tools/shared/closingQuestions";
 import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";
 
@@ -102,7 +102,8 @@ export function detectAsks(finalMessage: string): DetectedAsks {
   const questions = closingQuestions(finalMessage);
   return {
     questions,
-    possibleQuestion: questions.length === 0 && endsInQuestion(finalMessage),
+    possibleQuestion:
+      questions.length === 0 && (endsInQuestion(finalMessage) || writesQuestion(finalMessage)),
   };
 }
 
@@ -159,7 +160,7 @@ export function recordAsks(
     dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(
       (key) => !answered || askedKeys.has(key) || isCallKey(key),
     ),
-    // Only a guess, so any later reply that does not end in a question withdraws it.
+    // Only a guess, so any later reply that does not ask withdraws it.
     possibleQuestionAt: asks.possibleQuestion ? (previous.possibleQuestionAt ?? completedAt) : null,
   };
 }

@@ -44,16 +44,15 @@ const shipping = {
 describe("detectAsks", () => {
   it.each([
     ["numbered em dash", "**Just confirm — 3. Deploy now?**", deploy],
-    ["unnumbered en dash", "   **Needs your call – Use the preview?** Pick one.", preview],
+    ["indented en dash", "   **Needs your call – 1. Use the preview?** Pick one.", preview],
     ["numbered hyphen with no closer", "**Needs your call - 12. Use the preview?", preview],
-    ["unnumbered em dash", "**Just confirm — Deploy now?**", deploy],
     ["bold-led", "**Just confirm — 1. **Deploy** now?**", deploy],
     ["partly bold", "**Needs your call — 1. Use the **preview**?**", preview],
   ])("detects a %s question", (_name, message, expected) => {
     expect(detectAsks(message)).toStrictEqual({ questions: [expected], possibleQuestion: false });
   });
 
-  it("keeps the first occurrence and message order, using the collapsed unnumbered text as the key", () => {
+  it("keeps the first occurrence and message order, using the collapsed text as the key", () => {
     const message = [
       "**Needs your call — 1. Use  the\tpreview?**",
       "**Just confirm — 2. Deploy now?**",
@@ -74,15 +73,15 @@ describe("detectAsks", () => {
   });
 
   it.each([
-    ["four leading spaces", "    **Just confirm — Deploy now?**", ""],
-    ["block quote", "> **Just confirm — Deploy now?**", ""],
-    ["indented block quote", "   > **Just confirm — Deploy now?**", ""],
-    ["empty question", "**Just confirm — **", ""],
-    ["backtick fence", "```md\n**Just confirm — Deploy now?**\n```", ""],
-    ["tilde fence", "~~~md\n**Just confirm — Deploy now?**\n~~~", ""],
-    ["unclosed fence", "```md\n**Just confirm — Deploy now?**", ""],
-    ["mismatched fence", "~~~md\n```\n**Just confirm — Deploy now?**", ""],
-    ["shorter fence", "````md\n```\n**Just confirm — Deploy now?**", ""],
+    ["four leading spaces", "    **Just confirm — 1. Deploy now?**", ""],
+    ["block quote", "> **Just confirm — 1. Deploy now?**", ""],
+    ["indented block quote", "   > **Just confirm — 1. Deploy now?**", ""],
+    ["empty question", "**Just confirm — 1. **", ""],
+    ["backtick fence", "```md\n**Just confirm — 1. Deploy now?**\n```", ""],
+    ["tilde fence", "~~~md\n**Just confirm — 1. Deploy now?**\n~~~", ""],
+    ["unclosed fence", "```md\n**Just confirm — 1. Deploy now?**", ""],
+    ["mismatched fence", "~~~md\n```\n**Just confirm — 1. Deploy now?**", ""],
+    ["shorter fence", "````md\n```\n**Just confirm — 1. Deploy now?**", ""],
   ])("ignores a %s", (_name, message, after) => {
     expect(detectAsks([message, after].join("\n\n"))).toStrictEqual({
       questions: [],
@@ -90,12 +89,35 @@ describe("detectAsks", () => {
     });
   });
 
+  it.each([
+    [
+      "followed by a section",
+      "**Just confirm — 1. Deploy now?**\n- Yes\n- No\n\n**The rest**\n- Done",
+    ],
+    [
+      "sharing its number",
+      "**Just confirm — 1. Deploy now?**\n**Just confirm — 1. Keep watching?**\n- Yes",
+    ],
+  ])("still marks a question %s, which gets no buttons", (_name, message) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [], possibleQuestion: true });
+  });
+
+  it.each([
+    [
+      "a line about the format",
+      "End with this line:\n\n**Just confirm — 1. Merge it?**\n\nThe app turns it into buttons.",
+    ],
+    ["a label without a question", "**Needs your call — nothing right now.**"],
+  ])("does not mark %s", (_name, message) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [], possibleQuestion: false });
+  });
+
   it("detects only the questions that close the message", () => {
     const message = [
-      "**Needs your call — Use the preview?**\n\n## Results",
-      "~~~md\n**Needs your call — Do we ship?**\n~~~",
-      "```md\n**Just confirm — Keep watching?**\n```",
-      "**Just confirm — Deploy now?**",
+      "**Needs your call — 1. Use the preview?**\n\n## Results",
+      "~~~md\n**Needs your call — 1. Do we ship?**\n~~~",
+      "```md\n**Just confirm — 1. Keep watching?**\n```",
+      "**Just confirm — 1. Deploy now?**",
     ].join("\n");
     expect(detectAsks(message)).toStrictEqual({
       questions: [deploy],
@@ -123,7 +145,7 @@ describe("detectAsks", () => {
       "decc538c07778696",
     ],
   ])("%s in the summary", (_name, text, summary, key) => {
-    expect(detectAsks(`**Just confirm — ${text}**`)).toStrictEqual({
+    expect(detectAsks(`**Just confirm — 1. ${text}**`)).toStrictEqual({
       questions: [{ key, text, summary, kind: "just-confirm" }],
       possibleQuestion: false,
     });
@@ -131,7 +153,7 @@ describe("detectAsks", () => {
 
   it("detects and keys the full question even when stored text must be shortened", () => {
     const question = `${"0".repeat(500)}?`;
-    expect(detectAsks(`**Just confirm — ${question}**`)).toStrictEqual({
+    expect(detectAsks(`**Just confirm — 1. ${question}**`)).toStrictEqual({
       questions: [
         {
           key: "2574da9502b79a6b",
@@ -165,7 +187,7 @@ describe("detectAsks", () => {
   });
 
   it("suppresses a possible question when there is an explicit question", () => {
-    expect(detectAsks("**Just confirm — Deploy now?**\n\nAny other concerns?")).toStrictEqual({
+    expect(detectAsks("**Just confirm — 1. Deploy now?**\n\nAny other concerns?")).toStrictEqual({
       questions: [deploy],
       possibleQuestion: false,
     });

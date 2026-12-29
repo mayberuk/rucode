@@ -20,7 +20,7 @@ export interface ClosingQuestions {
 }
 
 const QUESTION_START =
-  /^ {0,3}\*\*(Just confirm|Needs your call)(?:[ \t]+[—–-][ \t]*(?:([1-9]\d{0,8})\.(?!\d))?|[ \t]*:[ \t]*([1-9]\d{0,8})\.(?!\d))/;
+  /^ {0,3}\*\*(Just confirm|Needs your call)(?:[ \t]+[—–-]|[ \t]*:)[ \t]*([1-9]\d{0,8})\.(?!\d)/;
 /** A question under the label of the one before it: "**2. Which order?**". */
 const UNLABELLED_START = /^ {0,3}\*\*([1-9]\d{0,8})\.(?=[ \t]+\S)/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -41,7 +41,7 @@ const TEXT_BETWEEN_QUESTIONS_MAX_CHARS = 1_000;
 interface Header {
   readonly line: number;
   readonly label: ClosingQuestionLabel;
-  readonly number: number | null;
+  readonly number: number;
   readonly text: string;
   readonly tail: string;
   readonly closed: boolean;
@@ -72,20 +72,23 @@ function readHeader(line: string, index: number, previous: Header | undefined): 
   const unlabelled = labelled === null ? UNLABELLED_START.exec(line) : null;
   const start = labelled ?? unlabelled;
   if (start === null) return null;
-  const digits = labelled ? (labelled[2] ?? labelled[3]) : unlabelled![1];
-  const number = digits === undefined ? null : Number(digits);
-  if (unlabelled && (previous?.number == null || number !== previous.number + 1)) return null;
+  const number = Number(labelled ? labelled[2] : start[1]);
+  if (unlabelled && number !== (previous?.number ?? Infinity) + 1) return null;
   const label = labelled ? (labelled[1] as ClosingQuestionLabel) : previous!.label;
 
   const rest = line.slice(start[0].length);
-  const { text, tail, closed } =
-    number !== null && rest.startsWith("**")
-      ? { text: rest.slice(2).trim(), tail: "", closed: true }
-      : splitAtClosingBold(rest);
+  const { text, tail, closed } = rest.startsWith("**")
+    ? { text: rest.slice(2).trim(), tail: "", closed: true }
+    : splitAtClosingBold(rest);
   const asked = text.replace(/^pick any:/i, "").trim();
   if (asked === "" || PLACEHOLDER.test(asked)) return null;
-  if (number === null && /^\d+\./.test(asked)) return null;
+  // "**2. Release** goes out tonight." is a list item.
+  if (unlabelled && tail !== "" && !text.includes("?")) return null;
   return { line: index, label, number, text, tail, closed };
+}
+
+interface Block extends Pick<ClosingQuestion, "answers" | "explanation" | "unclearAnswers"> {
+  readonly closingText: string;
 }
 
 /** Null when the lines after the question belong to a longer message, not to the question. */
@@ -94,7 +97,7 @@ function readBlock(
   lines: ReadonlyArray<string>,
   fenced: ReadonlySet<number>,
   isLast: boolean,
-): Pick<ClosingQuestion, "answers" | "explanation" | "unclearAnswers"> | null {
+): Block | null {
   const answers: string[] = [];
   const before: string[] = [];
   const after: string[] = [];
@@ -138,10 +141,8 @@ function readBlock(
     unclear = true;
   }
   const closing = textOf(after);
-  if (isLast && !unclear) {
-    const endsMessage = answers.length > 0 ? closing : textOf(before);
-    if (/\n[ \t]*\n/.test(endsMessage)) return null;
-  }
+  const closingText = answers.length > 0 ? closing : textOf(before);
+  if (isLast && !unclear && /\n[ \t]*\n/.test(closingText)) return null;
   const explanation = unclear
     ? [header.tail, textOf(lines)].filter(Boolean).join("\n\n")
     : [lead, closing].filter(Boolean).join("\n\n");
@@ -149,23 +150,14 @@ function readBlock(
     return null;
   }
   return {
+    closingText,
     answers: unclear ? [] : answers,
     ...(explanation === "" ? {} : { explanation }),
     ...(unclear ? { unclearAnswers: true as const } : {}),
   };
 }
 
-/**
- * The questions an agent's message ends with, or null when it does not end by asking. The chat's
- * answer buttons and the server's record of open questions both come from this one reading.
- */
-export function parseClosingQuestions(message: string): ClosingQuestions | null {
-  if (!message.includes("**Just confirm") && !message.includes("**Needs your call")) return null;
-
-  // Offsets come from the original text so `body` stays a prefix of it; matching ignores "\r".
-  const rawLines = message.split("\n");
-  const lines = rawLines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-
+function readHeaders(lines: ReadonlyArray<string>) {
   const headers: Header[] = [];
   const fenced = new Set<number>();
   let fence: string | undefined;
@@ -181,45 +173,71 @@ export function parseClosingQuestions(message: string): ClosingQuestions | null 
     const header = readHeader(line, index, headers.at(-1));
     if (header !== null) headers.push(header);
   }
+  return { headers, fenced };
+}
 
-  const found: Array<ClosingQuestion & { readonly line: number; readonly numbered: boolean }> = [];
+const mayHoldQuestions = (message: string) =>
+  message.includes("**Just confirm") || message.includes("**Needs your call");
+
+// Offsets come from the original text so `body` stays a prefix of it; matching ignores "\r".
+const linesOf = (message: string) =>
+  message.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+
+/** "End with this line:" introduces the format, not a question. */
+const introducesExample = (lines: ReadonlyArray<string>, before: number) =>
+  lines
+    .slice(0, before)
+    .findLast((line) => line.trim() !== "")
+    ?.trimEnd()
+    .endsWith(":") === true;
+
+/** Whether a message asks a question at all, even one `parseClosingQuestions` turns down. */
+export function writesQuestion(message: string): boolean {
+  if (!mayHoldQuestions(message)) return false;
+  const lines = linesOf(message);
+  return readHeaders(lines).headers.some(({ line }) => !introducesExample(lines, line));
+}
+
+/**
+ * The questions an agent's message ends with, or null when it does not end by asking. The chat's
+ * answer buttons and the server's record of open questions both come from this one reading.
+ */
+export function parseClosingQuestions(message: string): ClosingQuestions | null {
+  if (!mayHoldQuestions(message)) return null;
+
+  const lines = linesOf(message);
+  const { headers, fenced } = readHeaders(lines);
+  const found: Array<ClosingQuestion & { readonly line: number }> = [];
+  let closingText = "";
   for (let at = headers.length - 1; at >= 0; at -= 1) {
-    const header = headers[at]!;
+    const { label, line, number, text } = headers[at]!;
     const next = found[0];
-    const block = readBlock(
-      header,
-      lines.slice(header.line + 1, next?.line ?? lines.length),
+    const read = readBlock(
+      headers[at]!,
+      lines.slice(line + 1, next?.line ?? lines.length),
       fenced,
       next === undefined,
     );
-    if (block === null) break;
-    if (next !== undefined) {
-      if (next.numbered !== (header.number !== null)) return null;
-      if (header.number !== null && header.number >= next.number) {
-        // An earlier list with its own text stays in the message; two bare ones share a number.
-        if (block.explanation !== undefined && next.number === 1) break;
-        return null;
-      }
+    if (read === null) break;
+    const { closingText: textAfter, ...block } = read;
+    if (next === undefined) closingText = textAfter;
+    else if (number >= next.number) {
+      // An earlier list with its own text stays in the message; two bare ones share a number.
+      if (block.explanation !== undefined && next.number === 1) break;
+      return null;
     }
-    const { label, line, text } = header;
-    found.unshift({
-      number: header.number ?? 0,
-      numbered: header.number !== null,
-      line,
-      label,
-      text,
-      ...block,
-    });
+    found.unshift({ number, line, label, text, ...block });
   }
   const first = found[0];
   if (first === undefined) return null;
+  if (closingText !== "" && introducesExample(lines, first.line)) return null;
 
-  const offset = rawLines.slice(0, first.line).reduce((sum, line) => sum + line.length + 1, 0);
+  const offset = message
+    .split("\n")
+    .slice(0, first.line)
+    .reduce((sum, line) => sum + line.length + 1, 0);
   return {
     body: message.slice(0, offset).trimEnd(),
-    questions: found.map(({ line: _line, numbered, number, ...question }, index) => ({
-      number: numbered ? number : index + 1,
-      ...question,
-    })),
+    questions: found.map(({ line: _line, ...question }) => question),
   };
 }

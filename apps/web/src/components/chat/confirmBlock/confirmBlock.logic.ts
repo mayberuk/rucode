@@ -481,8 +481,8 @@ const UNANSWERED_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
 ]);
 
 /**
- * Whether the person still owes the reply's questions an answer. Any message they send counts as
- * one, as it does on the server, unless its run ended without a reply.
+ * Whether the person can still answer the reply's questions here. Any message they send counts as
+ * an answer, unless its run failed or stopped: the "Input" mark clears then, but they can resend.
  */
 export function questionsStillWait(
   replyText: string,
