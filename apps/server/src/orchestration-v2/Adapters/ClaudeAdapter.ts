@@ -2835,7 +2835,6 @@ export function claudeQueryEnvironment(
   subagentPromptCacheTtl: "5m" | "1h" | undefined,
   resume = false,
   coordinatorRun = false,
-  skillListChars: number | null = null,
 ): NodeJS.ProcessEnv {
   const promptCacheTtl =
     appThread.lineage.relationshipToParent === "subagent" &&
@@ -2852,13 +2851,11 @@ export function claudeQueryEnvironment(
   const withoutArtifacts = delegated && unset("CLAUDE_CODE_ARTIFACT");
   // Nobody chats in a thread an agent runs, and claude.ai connector tool lists cost it over 10k tokens.
   const withoutConnectors = (delegated || coordinatorRun) && unset("ENABLE_CLAUDEAI_MCP_SERVERS");
-  const trimSkillList = skillListChars !== null && unset("SLASH_COMMAND_TOOL_CHAR_BUDGET");
   if (
     promptCacheTtl === undefined &&
     !blockingMcpConnect &&
     !withoutArtifacts &&
-    !withoutConnectors &&
-    !trimSkillList
+    !withoutConnectors
   ) {
     return environment;
   }
@@ -2868,7 +2865,6 @@ export function claudeQueryEnvironment(
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
     ...(withoutArtifacts ? { CLAUDE_CODE_ARTIFACT: "0" } : {}),
     ...(withoutConnectors ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
-    ...(trimSkillList ? { SLASH_COMMAND_TOOL_CHAR_BUDGET: String(skillListChars) } : {}),
   };
 }
 
@@ -3352,11 +3348,27 @@ export function makeClaudeQueryOptions(input: {
           [`ANTHROPIC_DEFAULT_${compiledSelection.pinnedAlias.toUpperCase()}_MODEL`]:
             compiledSelection.pinnedAlias,
         };
+  const skillBudgetKey = "SLASH_COMMAND_TOOL_CHAR_BUDGET";
+  const roleSkillListChars = input.roleSetup?.skillListChars ?? null;
+  // The user's settings env overrides the process environment, including an instance override.
+  const skillBudget =
+    roleSkillListChars === null ||
+    typeof compactQuerySettings === "string" ||
+    Object.keys(compactQuerySettings?.env ?? {}).some(
+      (name) => name.toUpperCase() === skillBudgetKey,
+    )
+      ? undefined
+      : (input.environment?.[skillBudgetKey] ??
+        Object.entries(input.environment ?? {}).find(
+          ([name]) => name.toUpperCase() === skillBudgetKey,
+        )?.[1] ??
+        String(roleSkillListChars));
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
-      autoCompactWindow === undefined) ||
+      autoCompactWindow === undefined &&
+      skillBudget === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
       : ({
@@ -3364,6 +3376,7 @@ export function makeClaudeQueryOptions(input: {
           env: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
+            ...(skillBudget === undefined ? {} : { [skillBudgetKey]: skillBudget }),
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
               ? {}
@@ -17379,11 +17392,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
               coordinatorRunThreads.current?.(turnInput.appThread) === true,
-              Object.keys(launchArgSettings?.env ?? {}).some(
-                (name) => name.toUpperCase() === "SLASH_COMMAND_TOOL_CHAR_BUDGET",
-              )
-                ? null
-                : roleSetup?.skillListChars,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
