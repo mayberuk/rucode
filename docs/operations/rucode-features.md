@@ -111,10 +111,10 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 <!-- prettier-ignore -->
 | Behaviour | Register row | Test file | Test title | Table rows |
 | --- | --- | --- | --- | --- |
-| Coordinator handover | Coordinator | `apps/server/src/mcp/toolkits/coordinator/handover.test.ts` | `prepares, holds and forces at each $name boundary` | "Claude"<br>"Codex"<br>"unknown limit"<br>"nonpositive context size"<br>"nonpositive reported threshold"<br>"compaction limit greater than context size"<br>"fractional cutoffs" |
+| Coordinator handover | Coordinator | `apps/server/src/mcp/toolkits/coordinator/handover.test.ts` | `prepares, holds and forces at each $name boundary` | `"Claude"`<br>`"Codex"`<br>`"unknown limit"`<br>`"nonpositive context size"`<br>`"nonpositive reported threshold"`<br>`"compaction limit greater than context size"`<br>`"fractional cutoffs"` |
 | Model by kind of work | Coordinator | `apps/server/src/mcp/toolkits/project/handlers.test.ts` | `an agreed-plan Claude launch caps effort, adds the first-message instruction and replays` | - |
-| Saved model choice | Coordinator | `apps/server/src/mcp/OrchestratorMcpService.test.ts` | `create_threads keeps the saved profile $name` | "named without work"<br>"selected by instance for an agreed plan" |
-| Claude session setup by role | Lighter agent-run sessions | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` | `applies the $role session setup to blank profiles, explicit windows, and compaction off` | "chief"<br>"coordinator"<br>"agent-chat"<br>"helper"<br>"own-chat" |
+| Saved model choice | Coordinator | `apps/server/src/mcp/OrchestratorMcpService.test.ts` | `create_threads keeps the saved profile $name` | `"named without work"`<br>`"selected by instance for an agreed plan"` |
+| Claude session setup by role | Lighter agent-run sessions | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` | `applies the $role session setup to blank profiles, explicit windows, and compaction off` | - |
 | Worktree deletion | Hard rules for agent-run chats | `apps/server/src/coordinator/HardRules.test.ts` | `refuses worktree deletion and allows ordinary shell commands` | - |
 | Worktree deletion | Hard rules for agent-run chats | `apps/server/src/coordinator/CoordinatorGrant.test.ts` | `records worktree ownership without granting deletion` | - |
 | Worktree deletion | Hard rules for agent-run chats | `apps/server/src/mcp/toolkits/project/handlers.test.ts` | `refuses forced project deletion by a Codex agent when an archived chat has a worktree` | - |
@@ -122,7 +122,7 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 | Held messages | Chief | `apps/server/src/chief/ChiefHold.test.ts` | `five messages share the first five-minute deadline and keep their order` | - |
 | Awaited replies | Chief | `apps/server/src/chief/ChiefHold.test.ts` | `a mark admits one reply with its own backlog and a new question can renew it` | - |
 | Notice limit | Chief | `apps/server/src/chief/ChiefWakes.test.ts` | `refuses long notices without counting, keeps the seventh and resets at local midnight` | - |
-| Notice exceptions | Chief | `apps/server/src/chief/ChiefWakes.test.ts` | `shows %s notice '%s' outside the daily count` | "watch:reminder:export", "Time to check the draft."<br>"watch:chat:export", "Please confirm the export."<br>"watch:chat:export", "Ship it?" |
+| Notice exceptions | Chief | `apps/server/src/chief/ChiefWakes.test.ts` | `shows %s notice '%s' outside the daily count` | `"watch:reminder:export", "Time to check the draft."`<br>`"watch:chat:export", "Please confirm the export."`<br>`"watch:chat:export", "Ship it?"` |
 | Kept notices | Chief | `apps/server/src/chief/ChiefWakes.test.ts` | `leaves notices waiting through slash commands until a prompt can carry them` | - |
 | Repeated kept notices | Chief | `apps/server/src/orchestration-v2/Adapters/AcpAdapter.test.ts` | `delivers separate kept notices with identical text on successive turns` | - |
 | Quiet replies | Chief | `apps/web/src/components/chat/MessagesTimeline.logic.test.ts` | `folds muted wakes with the exact delivered text and keeps their message anchors` | - |
