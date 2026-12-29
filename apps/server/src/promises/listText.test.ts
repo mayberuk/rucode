@@ -192,6 +192,7 @@ it("shows the list of promises word for word, including what did not fit", () =>
       '1. Review desk, "Desk": approved, nothing recorded since 16:48. It waits on "One layout".',
       '2. Notes in the sidebar: waits for you. "Keep the old view?" (chat "Notes 4"), asked 15:02.',
       "3. Quiet Chief: installed on biruk, not on work. You have not tried it.",
+      "",
       "Read 18:52 (biruk) and 18:51 (work). Can't tell: laptop since 14:10. 9 more, 31 old.",
     ].join("\n"),
   );

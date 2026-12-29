@@ -347,7 +347,7 @@ it.effect(
           readingSince: at(12),
         });
         expect((yield* list.list("now")).text).toBe(
-          '1. Review, "Desk": last recorded 10:00: approved.\n2. biruk chat: last active 09:00.\n3. work chat: last active 09:00.\nRead 12:00 (biruk) and 12:00 (work).',
+          '1. Review, "Desk": last recorded 10:00: approved.\n2. biruk chat: last active 09:00.\n3. work chat: last active 09:00.\n\nRead 12:00 (biruk) and 12:00 (work).',
         );
         yield* TestClock.adjust("1 second");
         const rows = yield* events;
@@ -770,7 +770,7 @@ it.effect("forPost twice in a row writes no row and calls no login", () =>
       expect(yield* events).toEqual([]);
       expect(yield* saved).toEqual(rows);
       expect(state.calls).toEqual(calls);
-      expect((yield* list.turnText).split("\n")).toHaveLength(30);
+      expect((yield* list.turnText).split("\n")).toHaveLength(31);
       expect((yield* list.list("now")).text).toEqual(first?.list.text);
       expect((yield* events).map((r) => r.body)).toEqual([
         { type: "cut", at: at(12, 0, 1), shown: 29, leftOut: 11 },
@@ -983,7 +983,7 @@ it.effect(
         yield* Effect.gen(function* () {
           const list = yield* List.PromiseList;
           expect((yield* list.list()).text).toBe(
-            "1. biruk chat: last active 09:00.\n2. Work project: last active 11:00.\nRead 12:00 (biruk) and 12:00 (work).",
+            "1. biruk chat: last active 09:00.\n2. Work project: last active 11:00.\n\nRead 12:00 (biruk) and 12:00 (work).",
           );
           expect((yield* saved).map((r) => r.id).toSorted()).toEqual([here, there]);
         }).pipe(Effect.provide(live()));

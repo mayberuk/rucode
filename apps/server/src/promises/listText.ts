@@ -479,7 +479,9 @@ export function listText(input: ListInput, limits: { lines: number; bytes?: numb
     const leftOut = sorted.length - lines.length;
     const counts = [leftOut && leftOut + " more", old && old + " old"].filter(Boolean).join(", ");
     const footer = coverage + (counts ? " " + counts + "." : "");
-    const text = [...lines.map((l, n) => n + 1 + ". " + l.text), footer].join("\n");
+    // Without the empty line, markdown reads the footer as part of the last item.
+    const numbered = lines.map((l, n) => n + 1 + ". " + l.text).join("\n");
+    const text = numbered ? numbered + "\n\n" + footer : footer;
     if (Buffer.byteLength(text) <= bytes) {
       const refs = lines.flatMap((l, n) => {
         const ref = about.get(l);
