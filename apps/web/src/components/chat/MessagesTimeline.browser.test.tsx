@@ -297,19 +297,27 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
 
 it("opens a quiet Chief wake with the keyboard and keeps its attached line visible on a phone", async () => {
   const runId = RunId.make("chief-wake");
-  const text = "From Review Desk\nThe checks passed on staging.";
+  const text =
+    "2 messages from other chats:\n" +
+    "From Review Desk (local) · thread review-thread · sent 2026-03-07T16:41Z\n" +
+    "The checks passed on staging.\n\n" +
+    "From Build Desk (remote) · thread \"build-thread\" on linked environment \"test-box\" · sent 18:03Z\n" +
+    "BuildStatusWithoutWordBreaks".repeat(1_500) +
+    "\nThat is the end of the batch.";
   const reply = "Chief checked the results.";
   const earlier = "I’ll compare the logs.";
   const entries = [
-    message(text, { runId, createdBy: "agent" }, "chief-tell:chief:held:1"),
+    message(text, { runId, createdBy: "agent", creationSource: "server" }, "chief-tell:chief:held:1"),
     message(earlier, { runId, role: "assistant" }, "earlier"),
     work("read-logs", { runId, tone: "tool", label: "Read logs", itemType: "dynamic_tool" }),
     work("compare", { runId, tone: "tool", label: "Compare results", itemType: "dynamic_tool" }),
     message(reply, { runId, role: "assistant" }, "chief-reply"),
   ];
   const { innerWidth, innerHeight } = window;
+  const session = cdp();
   await page.viewport(390, 844);
   try {
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "America/Chicago" });
     const container = document.createElement("div");
     container.style.cssText = "height: 700px; display: flex; flex-direction: column;";
     await using screen = await render(
@@ -318,6 +326,8 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
       >
         <MessagesTimeline
           {...baseProps()}
+          routeThreadKey="environment-local:chief"
+          timestampFormat="12-hour"
           timelineEntries={entries}
           chiefQuietRuns={new Map([[runId, "muted"]])}
         />
@@ -332,13 +342,89 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     (fold.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByText(/From Review Desk \(local\) · 10:41\sAM/)).toBeVisible();
     await expect.element(page.getByText(/The checks passed on staging/)).toBeVisible();
     await expect.element(page.getByText(earlier)).toBeVisible();
     await expect.element(page.getByText(reply)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("review-thread");
+    expect(screen.container.textContent).not.toContain("That is the end of the batch.");
+    const showAll = page.getByRole("button", { name: "Show all", exact: true });
+    await showAll.click();
+    await expect.element(page.getByText(/From Build Desk \(remote\) · 1:03\sPM/)).toBeVisible();
+    expect(screen.container.textContent).toContain("That is the end of the batch.");
+    expect(screen.container.textContent).not.toMatch(/review-thread|build-thread|test-box|18:03Z/);
     expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
+    await page.getByRole("button", { name: "Show less", exact: true }).click();
+    expect(screen.container.textContent).not.toContain("That is the end of the batch.");
   } finally {
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "" });
     await page.viewport(innerWidth, innerHeight);
   }
+});
+
+it("keeps a long quiet wake label readable at 390 px when closed or opened", async () => {
+  const { innerWidth, innerHeight } = window;
+  const session = cdp();
+  await page.viewport(390, 844);
+  try {
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    const runs = Array.from({ length: 12 }, (_, index) => RunId.make(`wake-${index}`));
+    const createdAt = "2026-03-17T10:02:00Z";
+    await using screen = await renderTimeline(
+      runs.map((runId) => ({
+        ...message("The checks passed.", { runId, createdAt, createdBy: "agent" }, runId),
+        createdAt,
+      })),
+      {
+        chiefQuietRuns: new Map(runs.map((runId) => [runId, "muted"] as const)),
+        timestampFormat: "12-hour",
+      },
+    );
+    const label = "Woke 12 times since 10:02 AM · nothing needed you";
+    const fold = page.getByRole("button", { name: label, exact: true });
+    const expectLabelToFit = () => {
+      const button = fold.element();
+      const text = button.querySelector("span")!;
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      expect(getComputedStyle(text).whiteSpace).toBe("normal");
+      expect(button.parentElement?.textContent?.replace(/\s+/g, " ").trim()).toBe(label);
+      expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
+    };
+
+    await expect.element(fold).toBeVisible();
+    expectLabelToFit();
+    await fold.click();
+    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+    expectLabelToFit();
+  } finally {
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    await page.viewport(innerWidth, innerHeight);
+  }
+});
+
+it("puts an interrupted agent turn under a stopped-early wake and leaves its reply visible", async () => {
+  const runId = RunId.make("interrupted-wake");
+  const input = "From Review Desk\nThe new labels have arrived.";
+  const partialReply = "I started checking the labels.";
+  const personInput = "Can you check the opening time?";
+  await using screen = await renderTimeline(
+    [
+      message(input, { runId, createdBy: "agent", creationSource: "mcp" }, "agent-input"),
+      message(partialReply, { runId, role: "assistant" }, "partial-reply"),
+      message(personInput, { createdBy: "user" }, "person-input"),
+    ],
+    { chiefQuietRuns: new Map([[runId, null]]) },
+  );
+
+  const fold = page.getByRole("button", { name: /^Woke at .+ · stopped early$/ });
+  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+  await expect.element(page.getByText(partialReply)).toBeVisible();
+  const bubbles = screen.container.querySelectorAll("[data-user-message-bubble]");
+  expect(bubbles).toHaveLength(1);
+  expect(bubbles[0]?.textContent).toContain(personInput);
+  expect(screen.container.textContent).not.toContain("The new labels have arrived.");
+  await fold.click();
+  await expect.element(page.getByText(/The new labels have arrived/)).toBeVisible();
 });
 
 it.each(["failed", "due-reminder", "ready-to-try"] as const)(

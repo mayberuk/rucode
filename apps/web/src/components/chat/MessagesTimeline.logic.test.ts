@@ -5651,16 +5651,32 @@ describe("coordinator wakes", () => {
       ]);
     });
 
-    it("folds streaming text while working and shows it in full if the run ends unclassified", () => {
+    it("folds streaming text under a working wake", () => {
       expect(rows(null, { isWorking: true, runningRunId: runId })).toMatchObject([
-        { kind: "coordinator-wakes", working: true, wakes: [{ reply: "I checked the results." }] },
+        {
+          kind: "coordinator-wakes",
+          working: true,
+          wakes: [{ stoppedEarly: false, reply: "I checked the results." }],
+        },
       ]);
-      for (const result of [rows(null), rows(undefined)]) {
-        expect(result).toMatchObject([
-          { kind: "message", message: { role: "user", text: deliveredText } },
-          { kind: "message", message: { id: "chief-reply" } },
-        ]);
-      }
+    });
+
+    it("marks a settled unclassified wake as stopped early and keeps its reply visible", () => {
+      expect(rows(null)).toMatchObject([
+        {
+          kind: "coordinator-wakes",
+          working: false,
+          wakes: [{ stoppedEarly: true, messages: [deliveredText], reply: null }],
+        },
+        { kind: "message", message: { id: "chief-reply" } },
+      ]);
+    });
+
+    it("leaves a turn with no wake record in full", () => {
+      expect(rows(undefined)).toMatchObject([
+        { kind: "message", message: { role: "user", text: deliveredText } },
+        { kind: "message", message: { id: "chief-reply" } },
+      ]);
     });
   });
 

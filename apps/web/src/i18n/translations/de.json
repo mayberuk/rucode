@@ -5185,6 +5185,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " Tokens"],
   "be8f34b3eb795bd9": "Arbeit konnte nicht geladen werden. Klicke zum Wiederholen.",
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
+  "5f29844fe6528cc0": ["Von ", ["sender"], " · ", ["time"]],
+  "b2b80e2e99b810bb": ["Um ", ["time"], " aufgewacht · vorzeitig beendet"],
   "f3b3a921185ccbeb": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt"],
   "48a59c8f565a92a9": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt: ", ["question"]],
   "96083b0efb5d1c64": ["Um ", ["time"], " aufgewacht · Frage an dich"],

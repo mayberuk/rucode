@@ -626,6 +626,7 @@ export interface CoordinatorWake {
   /** The reply below the row asks a question that is still open. */
   readonly asked: boolean;
   readonly needsAttention: boolean;
+  readonly stoppedEarly: boolean;
 }
 
 type MessagesTimelineRowContent =
@@ -3375,6 +3376,7 @@ function foldCoordinatorWakes(
     readonly messages: ReadonlyArray<string>;
     reply: string | null;
     working: boolean;
+    readonly stoppedEarly: boolean;
     historyEndOrdinal: number | undefined;
     readonly runIds: Set<RunId>;
     readonly memberIds: string[];
@@ -3393,7 +3395,13 @@ function foldCoordinatorWakes(
   const seenChiefRuns = new Set<RunId>();
   const wakeStart = (row: MessagesTimelineRow) => {
     if (row.kind === "message" && isCoordinatorWakeRow(row)) {
-      return { id: row.message.id, createdAt: row.createdAt, ...parseWakeDigest(row.message.text) };
+      return {
+        id: row.message.id,
+        createdAt: row.createdAt,
+        working: false,
+        stoppedEarly: false,
+        ...parseWakeDigest(row.message.text),
+      };
     }
     if (!chiefQuietRuns?.size || (row.kind !== "message" && row.kind !== "work")) return;
     let runId: RunId | null | undefined;
@@ -3419,17 +3427,14 @@ function foldCoordinatorWakes(
     }
     if (!runId || seenChiefRuns.has(runId)) return;
     const chiefClass = chiefQuietRuns.get(runId);
-    if (
-      chiefClass === undefined ||
-      chiefClass === "answer" ||
-      (chiefClass === null && runId !== workingRunId)
-    )
-      return;
+    if (chiefClass === undefined || chiefClass === "answer") return;
     seenChiefRuns.add(runId);
     return {
       id: row.kind === "message" ? row.message.id : row.id,
       createdAt: row.createdAt,
       chiefClass,
+      working: chiefClass === null && runId === workingRunId,
+      stoppedEarly: chiefClass === null && runId !== workingRunId,
       afterMessageIds: row.kind === "message" ? [row.message.id] : [],
       items: [],
       messages,
@@ -3475,11 +3480,13 @@ function foldCoordinatorWakes(
         call: call ?? null,
         asked: wake.chiefClass === "question" || wake.kept.some(asksOpenQuestion),
         needsAttention: needsAttention(wake.chiefClass),
+        stoppedEarly: wake.stoppedEarly,
       };
       if (
         settled.call === null &&
         !settled.asked &&
         !settled.needsAttention &&
+        !settled.stoppedEarly &&
         (wake.chiefClass === undefined || wake.kept.length === 0)
       ) {
         quiet.push(wake);
@@ -3501,7 +3508,6 @@ function foldCoordinatorWakes(
       open.push({
         ...start,
         reply: null,
-        working: "chiefClass" in start && start.chiefClass === null,
         historyEndOrdinal: timelineRowHistoryEndOrdinal(row),
         runIds: new Set(rowRunIds(row)),
         memberIds: [row.id],
@@ -3526,7 +3532,7 @@ function foldCoordinatorWakes(
     const isReply =
       row.kind === "assistant-meta" || (row.kind === "message" && row.message.role === "assistant");
     const showsChiefReply = wake.chiefClass === "question" || needsAttention(wake.chiefClass);
-    if (staysVisible(row) || (isReply && showsChiefReply)) {
+    if (wake.stoppedEarly || staysVisible(row) || (isReply && showsChiefReply)) {
       wake.kept.push(row);
       continue;
     }
@@ -4117,11 +4123,13 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
           const other = bw.wakes[index]!;
           return (
             wake.id === other.id &&
+            wake.createdAt === other.createdAt &&
             wake.reply === other.reply &&
             wake.call?.question === other.call?.question &&
             (wake.call === null) === (other.call === null) &&
             wake.asked === other.asked &&
             wake.needsAttention === other.needsAttention &&
+            wake.stoppedEarly === other.stoppedEarly &&
             wake.items.join("\n") === other.items.join("\n") &&
             wake.messages.join("\n") === other.messages.join("\n")
           );

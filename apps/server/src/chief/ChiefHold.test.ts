@@ -358,11 +358,11 @@ it.effect("five messages share the first five-minute deadline and keep their ord
         key: expect.stringMatching(/^held:/),
         text:
           "5 messages from other chats:\n" +
-          "From A (local) · thread a · sent 00:00Z\nupdate 0\n\n" +
-          "From B (local) · thread b · sent 00:01Z\nupdate 1\n\n" +
-          "From A (local) · thread a · sent 00:02Z\nupdate 2\n\n" +
-          "From B (local) · thread b · sent 00:03Z\nupdate 3\n\n" +
-          "From A (local) · thread a · sent 00:04Z\nupdate 4",
+          "From A (local) · thread a · sent 1970-01-01T00:00Z\nupdate 0\n\n" +
+          "From B (local) · thread b · sent 1970-01-01T00:01Z\nupdate 1\n\n" +
+          "From A (local) · thread a · sent 1970-01-01T00:02Z\nupdate 2\n\n" +
+          "From B (local) · thread b · sent 1970-01-01T00:03Z\nupdate 3\n\n" +
+          "From A (local) · thread a · sent 1970-01-01T00:04Z\nupdate 4",
       },
     ]);
     expect((yield* f.records).map((r) => r.body.seq)).toEqual([1, 2, 3, 4, 5]);
@@ -463,7 +463,7 @@ it.effect("matches a linked chat by environment and expires a mark after a day",
     yield* f.released(1);
     expect(f.deliveries).toHaveLength(1);
     expect(f.deliveries[0]?.text).toContain(
-      'From A (Box) · thread "a" on linked environment "work" · sent 00:00Z\nremote',
+      'From A (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z\nremote',
     );
     yield* f.mark(a);
     yield* f.finish;
@@ -673,9 +673,9 @@ it.effect("gives Chief the reply address when two senders share a chat id and se
     yield* f.send("From the linked server", a, { linked: true, senderEnvironmentId: work });
     yield* TestClock.adjust("5 minutes");
     yield* f.released(2);
-    expect(f.deliveries[0]?.text).toContain("thread a · sent 00:00Z\nFrom here");
+    expect(f.deliveries[0]?.text).toContain("thread a · sent 1970-01-01T00:00Z\nFrom here");
     expect(f.deliveries[0]?.text).toContain(
-      'thread "a" on linked environment "work" · sent 00:00Z\nFrom the linked server',
+      'thread "a" on linked environment "work" · sent 1970-01-01T00:00Z\nFrom the linked server',
     );
   }).pipe(Effect.provide(database)),
 );
@@ -692,8 +692,8 @@ it.effect("marks a stopped linked sender but leaves an unreachable sender unmark
     yield* f.released(2);
     expect(f.deliveries.map((d) => d.text)).toEqual([
       "2 messages from other chats:\n" +
-        'From A (Box) · thread "a" on linked environment "work" · sent 00:00Z (this chat has since stopped)\nstopped\n\n' +
-        'From B (Box) · thread "b" on linked environment "work" · sent 00:00Z\nunreachable',
+        'From A (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z (this chat has since stopped)\nstopped\n\n' +
+        'From B (Box) · thread "b" on linked environment "work" · sent 1970-01-01T00:00Z\nunreachable',
     ]);
   }).pipe(Effect.provide(database)),
 );
@@ -801,8 +801,8 @@ it.effect("splits 48,001 rendered characters into two ordered sends", () =>
     const f = yield* fixture;
     yield* f.start();
     const headers =
-      "2 messages from other chats:\nFrom A (local) · thread a · sent 00:00Z\n" +
-      "\n\nFrom B (local) · thread b · sent 00:00Z\n";
+      "2 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n" +
+      "\n\nFrom B (local) · thread b · sent 1970-01-01T00:00Z\n";
     const first = "x".repeat(48_001 - headers.length - "end".length);
     yield* f.send(first);
     yield* f.send("end", b);
@@ -839,7 +839,7 @@ it.effect("an exact fit stays held and quote expansion counts when combining mes
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* f.start();
-    const header = "1 messages from other chats:\nFrom A (local) · thread a · sent 00:00Z\n";
+    const header = "1 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
     const exact = "a".repeat(48_000 - header.length);
     expect(yield* f.send(exact)).toHaveProperty("note");
     yield* TestClock.adjust("5 minutes");

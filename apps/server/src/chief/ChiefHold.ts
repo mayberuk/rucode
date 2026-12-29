@@ -77,7 +77,7 @@ const entry = (message: ChiefHeldMessage, stopped: boolean, local: EnvironmentId
   (message.environmentId === local
     ? message.threadId
     : `${JSON.stringify(message.threadId)} on linked environment ${JSON.stringify(message.environmentId)}`) +
-  ` · sent ${time(message.at)}` +
+  ` · sent ${message.at.slice(0, 16)}Z` +
   (stopped ? " (this chat has since stopped)" : "") +
   "\n" +
   message.text;

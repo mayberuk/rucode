@@ -4773,6 +4773,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
+  "5f29844fe6528cc0": ["Från ", ["sender"], " · ", ["time"]],
+  "b2b80e2e99b810bb": ["Vaknade ", ["time"], " · avbröts i förtid"],
   "f3b3a921185ccbeb": ["Vaknade ", ["time"], " · tog upp ett beslut"],
   "48a59c8f565a92a9": ["Vaknade ", ["time"], " · tog upp ett beslut: ", ["question"]],
   "96083b0efb5d1c64": ["Vaknade ", ["time"], " · ställde en fråga till dig"],

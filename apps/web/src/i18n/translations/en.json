@@ -4531,6 +4531,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
+  "5f29844fe6528cc0": ["From ", ["sender"], " · ", ["time"]],
+  "b2b80e2e99b810bb": ["Woke at ", ["time"], " · stopped early"],
   "f3b3a921185ccbeb": ["Woke at ", ["time"], " · raised a call"],
   "48a59c8f565a92a9": ["Woke at ", ["time"], " · raised a call: ", ["question"]],
   "96083b0efb5d1c64": ["Woke at ", ["time"], " · asked you a question"],

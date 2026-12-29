@@ -4979,6 +4979,8 @@
   "c8b554791f39f200": [["title"], " · tokens: ", ["before"], " → ", ["after"]],
   "be8f34b3eb795bd9": "Não foi possível carregar o trabalho. Clique para tentar novamente.",
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
+  "5f29844fe6528cc0": ["De ", ["sender"], " · ", ["time"]],
+  "b2b80e2e99b810bb": ["Acordou às ", ["time"], " · foi interrompido"],
   "f3b3a921185ccbeb": ["Acordou às ", ["time"], " · levantou uma decisão"],
   "48a59c8f565a92a9": ["Acordou às ", ["time"], " · levantou uma decisão: ", ["question"]],
   "96083b0efb5d1c64": ["Acordou às ", ["time"], " · fez uma pergunta a você"],

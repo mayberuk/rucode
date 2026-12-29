@@ -5046,6 +5046,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " jetons"],
   "be8f34b3eb795bd9": "Impossible de charger le travail. Cliquez pour réessayer.",
   "af6bc7ae73374c91": "Chargement de l’historique du travail",
+  "5f29844fe6528cc0": ["De la part de ", ["sender"], " · ", ["time"]],
+  "b2b80e2e99b810bb": ["Réveil à ", ["time"], " · arrêté en cours"],
   "f3b3a921185ccbeb": ["Réveillé à ", ["time"], " · a soulevé une décision"],
   "48a59c8f565a92a9": ["Réveillé à ", ["time"], " · a soulevé une décision : ", ["question"]],
   "96083b0efb5d1c64": ["Réveillé à ", ["time"], " · vous a posé une question"],

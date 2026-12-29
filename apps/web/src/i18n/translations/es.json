@@ -5015,6 +5015,8 @@
   "c8b554791f39f200": [["title"], " · tokens: ", ["before"], " → ", ["after"]],
   "be8f34b3eb795bd9": "No se pudo cargar el trabajo. Haz clic para reintentarlo.",
   "af6bc7ae73374c91": "Cargando el historial de trabajo",
+  "5f29844fe6528cc0": ["De ", ["sender"], " · ", ["time"]],
+  "b2b80e2e99b810bb": ["Se activó a las ", ["time"], " · se interrumpió"],
   "f3b3a921185ccbeb": ["Despertó a las ", ["time"], " · planteó una decisión"],
   "48a59c8f565a92a9": ["Despertó a las ", ["time"], " · planteó una decisión: ", ["question"]],
   "96083b0efb5d1c64": ["Despertó a las ", ["time"], " · te hizo una pregunta"],
