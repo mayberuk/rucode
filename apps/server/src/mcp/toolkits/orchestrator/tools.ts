@@ -298,7 +298,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message a thread whose modes are within yours; if `readOnly`, its parent. Coordinator sends are batched, except a coordinator's or Chief's `steer` (Chief: only the person's request, else omit `mode`). `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. Sending to a finished child starts a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
+    "Message a thread with modes within yours; if `readOnly`, its parent. Coordinator sends are batched, except `steer` by a coordinator, or Chief for the person's request. `auto` starts idle threads, steers running turns, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt first. A finished child gets a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,

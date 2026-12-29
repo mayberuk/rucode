@@ -106,7 +106,7 @@ export const layerInstall = Layer.effectDiscard(
         send.messageId,
       );
       const at = (yield* scheduler.nextBatchAt) ?? observedAt;
-      return `Queued for the coordinator's next wake (about ${at.slice(11, 16)}Z). For a blocking question use coordinator_report_status with a question.`;
+      return `Queued for the coordinator's next wake (about ${at.slice(11, 16)}Z). For a blocking question use coordinator_report_status with a question. Routine messages need no mode.`;
     });
     const coordinates = (threadId: ThreadId) =>
       registry.coordinatorThreadId.pipe(Effect.map((coordinator) => coordinator === threadId));

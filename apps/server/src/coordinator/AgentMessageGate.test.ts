@@ -66,7 +66,7 @@ it.effect(
         assert.isFalse(yield* gate.coordinates(sender));
         assert.equal(
           yield* gate.batch(message),
-          "Queued for the coordinator's next wake (about 11:09Z). For a blocking question use coordinator_report_status with a question.",
+          "Queued for the coordinator's next wake (about 11:09Z). For a blocking question use coordinator_report_status with a question. Routine messages need no mode.",
         );
         yield* gate.batch({
           ...message,
