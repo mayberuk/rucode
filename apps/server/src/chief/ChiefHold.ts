@@ -1,5 +1,6 @@
 import {
   ChiefError,
+  chiefTellKey,
   type ChiefHeldMessage,
   type ChiefHold,
   type EnvironmentId,
@@ -60,10 +61,11 @@ const chatId = ({
   threadId: ThreadId;
 }) => `${environmentId}:${threadId}`;
 const due = (at: string) => Date.parse(at) + HOLD_MINUTES * MINUTE;
-const note = ({ body, createdAt }: Held) =>
-  body.awaited
-    ? "Delivered to Chief as its next turn."
-    : `Held for Chief, delivered about ${time(iso(due(createdAt)))}. An answer Chief is waiting for goes straight through.`;
+const note = ({ body, createdAt }: Held) => {
+  if (body.heldWhileOff) return "Held until Chief is switched on again.";
+  if (body.awaited) return "Delivered to Chief as its next turn.";
+  return `Held for Chief, delivered about ${time(iso(due(createdAt)))}. An answer Chief is waiting for goes straight through.`;
+};
 
 const replay = (saved: Held, text: string): Offered => {
   if (saved.body.text !== text) return { changed: true };
@@ -302,8 +304,29 @@ const install = Effect.gen(function* () {
     const holding = current.on && (yield* quiet);
     const fromSender = ({ body }: Held) =>
       body.threadId === send.senderThreadId && body.environmentId === environmentId;
-    if (!holding && !(yield* held).some(fromSender))
-      return waiting.some(fromSender) ? ({ queue: true } as const) : null;
+    if (!holding && !(yield* held).some(fromSender)) {
+      if (waiting.some(fromSender)) return { queue: true } as const;
+      const { runs } = yield* threads.getThreadRecords(current.threadId, ["runs"], {
+        runStatuses: ["queued"],
+      });
+      const batches = new Set<string>();
+      for (const run of runs) {
+        const key = chiefTellKey(run.userMessageId, current.threadId);
+        if (key?.startsWith("held:") || key?.startsWith("reply-for-person:"))
+          batches.add(key.slice(key.indexOf(":") + 1));
+      }
+      if (batches.size === 0) return null;
+      const released = yield* store.listRecords({
+        kind: "chief-held",
+        status: "released",
+        limit: -1,
+      });
+      return released.some(
+        (row) => fromSender(row) && row.body.batchId && batches.has(row.body.batchId),
+      )
+        ? ({ queue: true } as const)
+        : null;
+    }
     const receipt = yield* alreadySent;
     if (receipt === "yes") return null;
     if (receipt === "unknown") return receiptRetry;
@@ -324,13 +347,20 @@ const install = Effect.gen(function* () {
       at,
       awaited: null,
       batchId: null,
+      ...(!current.on ? { heldWhileOff: true } : {}),
     };
     const pass = tooLong(render([entry(message, false)]));
+    const retrySend = current.on
+      ? releaseRetry
+      : {
+          retry:
+            "Chief is off. When Chief is switched on again, resend this with the same clientRequestId.",
+        };
     if (pass || !holding) {
       const next = yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
       const remaining = yield* held;
       if (!holding && !remaining.some(fromSender)) return { queue: true } as const;
-      if (pass && (Number.isFinite(next) || remaining.length > 0)) return releaseRetry;
+      if (pass && (Number.isFinite(next) || remaining.length > 0)) return retrySend;
     }
     const row = yield* store
       .inTransaction(
@@ -368,7 +398,7 @@ const install = Effect.gen(function* () {
         ),
       );
     if (pass) return { queue: true } as const;
-    return row ? { note: note(row) } : holding ? null : releaseRetry;
+    return row ? { note: note(row) } : holding ? null : retrySend;
   });
 
   let chiefId: ThreadId | null = null;

@@ -56,6 +56,7 @@ export const ChiefHeldMessage = Schema.Struct({
   at: IsoDateTime,
   awaited: Schema.NullOr(ChiefAwaited.fields.by),
   batchId: Schema.NullOr(Schema.String),
+  heldWhileOff: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefHeldMessage = typeof ChiefHeldMessage.Type;
 

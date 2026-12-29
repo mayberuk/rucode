@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   MessageId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadReadResult,
   ProjectId,
@@ -82,6 +83,7 @@ const fixture = Effect.gen(function* () {
   const attempts = yield* Queue.unbounded<string>();
   const deliveries: Array<{ threadId: ThreadId; text: string; key: string }> = [];
   const receipts = new Set<string>();
+  const queued: OrchestrationV2Run[] = [];
   const stopped = new Set<ThreadId>();
   const control = {
     busy: false,
@@ -198,7 +200,16 @@ const fixture = Effect.gen(function* () {
               if (control.interrupt === "fail")
                 return yield* new ChiefError({ reason: "not-sent", detail: "Unavailable" });
               const command = `chief-tell:${threadId}:${key}`;
-              if (!receipts.has(command)) deliveries.push({ threadId, text, key });
+              if (!receipts.has(command)) {
+                deliveries.push({ threadId, text, key });
+                if (control.busy)
+                  queued.push(
+                    makeRun(threadId, RunId.make(key), now, {
+                      userMessageId: MessageId.make(command),
+                      status: "queued",
+                    }),
+                  );
+              }
               receipts.add(command);
               if (control.interrupt === "after") return yield* Effect.never;
             }),
@@ -211,7 +222,13 @@ const fixture = Effect.gen(function* () {
               ...liveThreadShell(id, { activeRunId: control.busy ? runId : null }),
               ...(stopped.has(id) ? { status: "interrupted" as const } : {}),
             })),
-          getThreadRecords: (id) => {
+          getThreadRecords: (id, _, filter) => {
+            if (filter?.runStatuses?.includes("queued")) {
+              return Effect.succeed({
+                ...idleThreadProjection(liveThreadShell(id)),
+                runs: queued.filter((run) => run.threadId === id),
+              });
+            }
             const messageId = MessageId.make(
               control.origin === "reply" ? `chief-tell:${id}:reply-for-person:answer` : "prompt",
             );
@@ -260,6 +277,7 @@ const fixture = Effect.gen(function* () {
   });
   const finish = Effect.gen(function* () {
     control.busy = false;
+    queued.length = 0;
     yield* Queue.offer(events, runEvent("done", "run.updated", makeRun(chief, runId, now)));
     yield* TestClock.adjust(0);
   });
@@ -507,6 +525,10 @@ it.effect(
       yield* f.profile(other, true, false);
       yield* f.released(2);
       expect(f.deliveries[1]?.text).toContain("do not wait");
+      expect(yield* f.send("follow-up", b, { threadId: other })).toEqual({ queue: true });
+      expect(yield* f.send("unrelated", a, { threadId: other })).toBeNull();
+      expect(yield* f.send("personal", b, { threadId: other, createdBy: "user" })).toBeNull();
+      yield* f.finish;
       expect(yield* f.send("direct", b, { threadId: other })).toBeNull();
     }).pipe(Effect.provide(database)),
 );
@@ -548,7 +570,7 @@ it.effect("when quiet ends a sender queues behind its backlog even before the fl
     expect(yield* f.send("unrelated", b)).toBeNull();
     expect(yield* f.send("second", a, { mode: "steer" })).toEqual({ queue: true });
     expect(f.deliveries.map((d) => d.text.split("\n").at(-1))).toEqual(["first"]);
-    expect(yield* f.send("direct")).toBeNull();
+    expect(yield* f.send("third")).toEqual({ queue: true });
   }).pipe(Effect.provide(database)),
 );
 
@@ -567,14 +589,27 @@ it.effect.each(["quiet", "Chief"])(
       ).toBeNull();
       expect(yield* f.send("other chat", b)).toBeNull();
       const second = () => f.send("second", a, { messageId: MessageId.make("second") });
-      expect(yield* second()).toHaveProperty("note");
-      expect(yield* second()).toHaveProperty("note");
-      expect(yield* f.send("L".repeat(120_000))).toHaveProperty("retry");
+      const firstNote = yield* second();
+      const repeated = yield* second();
+      const oversized = yield* f.send("L".repeat(120_000));
+      expect(firstNote).toHaveProperty("note");
+      expect(repeated).toEqual(firstNote);
+      expect(oversized).toHaveProperty("retry");
+      if (off === "Chief") {
+        expect([firstNote, oversized]).toEqual([
+          { note: "Held until Chief is switched on again." },
+          {
+            retry:
+              "Chief is off. When Chief is switched on again, resend this with the same clientRequestId.",
+          },
+        ]);
+      }
       expect((yield* f.records).map((row) => row.status)).toEqual(["held", "held"]);
       f.control.interrupt = "none";
       if (off === "Chief") yield* f.profile();
       yield* TestClock.adjust("5 minutes");
       yield* f.released(2);
+      expect(yield* second()).toEqual(firstNote);
       expect(
         f.deliveries.flatMap((d) =>
           d.text.split("\n").filter((line) => line === "first" || line === "second"),
