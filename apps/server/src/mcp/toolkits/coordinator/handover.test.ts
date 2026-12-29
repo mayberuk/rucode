@@ -28,6 +28,8 @@ import * as Stream from "effect/Stream";
 import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import { ServerEnvironment } from "../../../environment/ServerEnvironment.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import * as Sqlite from "../../../persistence/Sqlite.ts";
 import { OnlyIfIdleSince } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -174,6 +176,8 @@ const makeHarness = (
     readonly worktreePath?: string | null;
     readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
     readonly home?: string;
+    /** Kept between two harnesses to stand for a server restart. */
+    readonly store?: CoordinatorStore.CoordinatorStore["Service"];
   } & Files = {},
 ) =>
   Effect.gen(function* () {
@@ -408,6 +412,9 @@ const makeHarness = (
             ),
             fileSystem,
             Path.layer,
+            options.store === undefined
+              ? Layer.empty
+              : Layer.succeed(CoordinatorStore.CoordinatorStore, options.store),
             ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: options.home ?? HOME } })),
           ),
         ),
@@ -1843,6 +1850,93 @@ it.effect("forces at the first usage reading when already at 95 percent", () =>
       });
     }),
   ),
+);
+
+const afterHandover = { runId: handoverRun, turnStartedAt: iso(T0 + 1) };
+const dueAgain = { ...afterHandover, promptCacheExpiresAt: iso(T0 + 60 * MINUTE) };
+
+it.effect("holds a second handover due to size until 30 minutes after the last one", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(255000);
+      yield* h.usage(225000, dueAgain);
+      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 60 * MINUTE) });
+      yield* h.usage(255000, dueAgain);
+      expect(h.delivered).toHaveLength(1);
+      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 30 * MINUTE) });
+      yield* TestClock.adjust(30 * MINUTE - 1);
+      yield* h.usage(255001, dueAgain);
+      expect(h.delivered).toHaveLength(1);
+      yield* TestClock.adjust(1);
+      expect(h.delivered).toHaveLength(2);
+    }),
+  ),
+);
+
+it.effect.each(["at the forced line", "asked for by the coordinator"] as const)(
+  "sends a second handover %s at once",
+  (kind) =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        yield* h.usage(255000);
+        yield* h.usage(255000, dueAgain);
+        expect(h.delivered).toHaveLength(1);
+        if (kind === "at the forced line") yield* h.usage(285000, dueAgain);
+        else yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
+        expect(h.delivered).toHaveLength(2);
+      }),
+    ),
+);
+
+it.effect("still counts from the earlier handover when a later one stops before it starts", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(255000);
+      yield* h.usage(255000, afterHandover);
+      yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
+      expect(h.delivered).toHaveLength(2);
+      yield* h.runChange("coordinator-run-stopped", handoverRun);
+      yield* h.usage(255000, dueAgain);
+      expect(h.delivered).toHaveLength(2);
+    }),
+  ),
+);
+
+it.effect("sends at the cache lapse when that comes within the 30 minutes", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(255000);
+      yield* h.usage(255000, afterHandover);
+      yield* TestClock.adjust(10 * MINUTE - 1);
+      expect(h.delivered).toHaveLength(1);
+      yield* TestClock.adjust(1);
+      expect(h.delivered).toHaveLength(2);
+    }),
+  ),
+);
+
+it.effect("keeps the time of the last handover across a restart", () =>
+  Effect.gen(function* () {
+    const store = Context.get(
+      yield* Layer.build(CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory))),
+      CoordinatorStore.CoordinatorStore,
+    );
+    yield* scenario({ store }, (h) => h.usage(255000));
+    yield* TestClock.setTime(T0 + 10 * MINUTE);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ store });
+        yield* h.usage(255000, {
+          turnStartedAt: iso(T0 + 10 * MINUTE),
+          promptCacheExpiresAt: iso(T0 + 60 * MINUTE),
+        });
+        yield* TestClock.adjust(20 * MINUTE - 1);
+        expect(h.delivered).toEqual([]);
+        yield* TestClock.adjust(1);
+        expect(h.delivered).toHaveLength(1);
+      }),
+    );
+  }),
 );
 
 it.effect("preserves a manual note and its scope even on immediate rotation", () =>

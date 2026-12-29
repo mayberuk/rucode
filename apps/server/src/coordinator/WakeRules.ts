@@ -309,6 +309,8 @@ interface Fire {
 }
 
 const onceRecordId = (ruleId: RuleId, onceKey: string) => `fire_once:${ruleId}:${onceKey}`;
+/** Both idle checks save under this, so a chat is called idle once until another of its runs ends. */
+const idleOnceKey = (threadId: ThreadId, runEndedAt: string) => `${threadId}:idle:${runEndedAt}`;
 
 const keepEnd = (text: string, max: number) =>
   text.length <= max ? text : `…${text.slice(text.length - max + 1)}`;
@@ -450,10 +452,17 @@ const make = Effect.gen(function* () {
         observedAt: input.observedAt,
         count: 1,
       },
-      recordFire(input, recordId, text, nowMs).pipe(
-        Effect.map((outcome) => (outcome === "now" || outcome === "batch" ? outcome : "queued")),
-        Effect.mapError(storeFailed),
-      ),
+      Effect.gen(function* () {
+        // The other idle check can have saved this key since the look above.
+        if (input.onceKey !== undefined) {
+          const seen = yield* firedOnce(input.ruleId, input.onceKey);
+          if (Option.isSome(seen)) return "queued" as const;
+        }
+        const outcome = yield* recordFire(input, recordId, text, nowMs).pipe(
+          Effect.mapError(storeFailed),
+        );
+        return outcome === "now" || outcome === "batch" ? outcome : ("queued" as const);
+      }),
     );
   });
 
@@ -708,7 +717,8 @@ const make = Effect.gen(function* () {
         if (work !== undefined && !merged) {
           if (yield* standstillCovers(record, work.runs[0]!, change.since)) return;
         }
-        const running = (yield* inputs.threadState(change.threadId))?.commandRunning === true;
+        const state = yield* inputs.threadState(change.threadId);
+        const running = state?.commandRunning === true;
         const command = "a background command still running";
         const quiet = merged
           ? `${running ? command : "nothing running"} and every part started so far merged`
@@ -723,6 +733,7 @@ const make = Effect.gen(function* () {
           text: `idle since ${clock(change.since)} with ${quiet}`,
           source: "rucode-events",
           observedAt: yield* nowIso,
+          onceKey: idleOnceKey(change.threadId, state?.lastRunEndedAt ?? change.since),
         });
       }
       case "thread-run-continued":
@@ -1443,7 +1454,7 @@ const make = Effect.gen(function* () {
       !state.settled
         ? state.lastRunEndedAt
         : null;
-    return budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs);
+    return { idleSince, changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs) };
   });
 
   const budgetWatch = Effect.gen(function* () {
@@ -1496,7 +1507,7 @@ const make = Effect.gen(function* () {
       records.filter((record) => !holdActive(record, nowMs)),
       (record) =>
         activeBudgets(record, nowMs, watchDueByThread.get(record.threadId)).pipe(
-          Effect.map((changes) => ({ record, changes })),
+          Effect.map((budget) => ({ record, ...budget })),
         ),
     );
     yield* Ref.set(
@@ -1517,7 +1528,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    for (const { record, changes } of active) {
+    for (const { record, changes, idleSince } of active) {
       const { threadId, link } = record;
       const previous = said.get(threadId);
       if (!previous && changes.length === 0) continue;
@@ -1539,7 +1550,17 @@ const make = Effect.gen(function* () {
       if (kept.length !== keys.length) yield* save().pipe(Effect.mapError(storeFailed));
       for (const { what, detail } of changes) {
         const key = keyOf(what);
-        if (kept.includes(key)) continue;
+        const idleKey =
+          what === "nobody" && idleSince !== null ? idleOnceKey(threadId, idleSince) : undefined;
+        // A snoozed fire told nobody, so it does not use up the chat's alert.
+        const idleTold =
+          idleKey === undefined
+            ? Effect.succeed(false)
+            : firedOnce("idle-nothing-to-wait-on", idleKey).pipe(
+                Effect.map((seen) => Option.isSome(seen) && seen.value.status !== "snoozed"),
+              );
+        // `kept` also holds the idle alerts told before they were saved under this key.
+        if (kept.includes(key) || (yield* idleTold)) continue;
         const money = what === "past-plan" || what === "spending-faster";
         const ruleId = money ? "thread-spend" : "idle-nothing-to-wait-on";
         const item: WakeItem = {
@@ -1554,17 +1575,22 @@ const make = Effect.gen(function* () {
         yield* scheduler.enqueueByRule(
           item,
           Effect.gen(function* () {
+            if (yield* idleTold) return "queued" as const;
             const outcome = yield* recordFire(
               item,
-              `fire_${NodeCrypto.randomUUID()}`,
+              idleKey === undefined
+                ? `fire_${NodeCrypto.randomUUID()}`
+                : onceRecordId(ruleId, idleKey),
               item.fact.text,
               nowMs,
-            );
+            ).pipe(Effect.mapError(storeFailed));
             if (outcome !== "now" && outcome !== "batch") return "queued" as const;
-            kept.push(key);
-            yield* save();
+            if (idleKey === undefined) {
+              kept.push(key);
+              yield* save().pipe(Effect.mapError(storeFailed));
+            }
             return outcome;
-          }).pipe(Effect.mapError(storeFailed)),
+          }),
         );
       }
     }

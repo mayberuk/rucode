@@ -139,6 +139,9 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
 - A failed dispatch wave wakes the coordinator only once the driver stalls: no newer launch and no
   heartbeat for the same wave within the longer of 10 minutes and three heartbeat intervals.
   Drivers usually retry a failed wave themselves.
+- An idle chat is reported once until another of its runs ends. The end-of-turn check and the
+  ten-minute clock check share one saved key, so neither a restart nor a watch that delays the clock
+  check can repeat the alert. A busy coordinator was woken again about chats that had not changed.
 - Cost, Codex share and machine load are watched by rules, not by a standing instruction to audit
   every thread on each wake. For a week an "efficiency" order had only that instruction behind it
   and nobody acted: the overview is too large to re-read each time, and each overload alarm on its

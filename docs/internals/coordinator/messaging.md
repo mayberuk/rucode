@@ -101,6 +101,9 @@ and treated as no entries so it can never stop a turn from starting.
   For a 333,000-token Claude coordinator whose compaction threshold is 300,000, those points are
   225,000, 255,000 and 285,000 used tokens.
   ([Handover logic](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts))
+- A swap that size alone makes due waits until 30 minutes after the last one sent, because every
+  fresh session reads its notes again. The 95% line, a swap the coordinator asks for and the one at
+  the cache lapse do not wait. The send time is saved, so a restart keeps it.
 - A due swap, a requested `now` included, is held until the thread has no running or waiting turn.
   A message written during a turn misses what the turn says next, and a fresh run queued behind a
   turn ends the session's background work. A message the person sent meanwhile runs first in the old
