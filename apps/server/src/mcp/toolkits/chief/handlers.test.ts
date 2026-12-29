@@ -1181,53 +1181,55 @@ it.effect("shows the finish time planned at launch until the thread reports one"
   }),
 );
 
-it.effect("says merged only for a settled thread whose pull requests all merged after its stage", () =>
-  Effect.gen(function* () {
-    const review = { stage: "in-review", step: "Checks running", stageSource: "status-tool" };
-    const reported = (observedAt: string) => ({
-      ...fact(review as NonNullable<CoordinatorThreadRecord["stage"]["value"]>),
-      observedAt,
-    });
-    const pullRequest = (number: number, mergedAt: string | null) => ({
-      number,
-      title: "Made-up change",
-      repository: "made-up/sample",
-      state: mergedAt === null ? ("open" as const) : ("merged" as const),
-      mergedAt,
-      checks: "passing" as const,
-      url: `https://example.test/made-up/sample/pull/${number}`,
-    });
-    const first = pullRequest(1, "2026-12-20T09:00:00.000Z");
-    const last = pullRequest(2, "2026-12-20T11:00:00.000Z");
-    const work = (
-      title: string,
-      observedAt: string,
-      pullRequests: ReadonlyArray<ReturnType<typeof pullRequest>>,
-      settledAt: string | null = last.mergedAt,
-    ) =>
-      thread_(title, title, {
-        settledAt,
-        health: "attention",
-        stage: reported(observedAt),
-        pullRequests: fact(pullRequests),
+it.effect(
+  "says merged only for a settled thread whose pull requests all merged after its stage",
+  () =>
+    Effect.gen(function* () {
+      const review = { stage: "in-review", step: "Checks running", stageSource: "status-tool" };
+      const reported = (observedAt: string) => ({
+        ...fact(review as NonNullable<CoordinatorThreadRecord["stage"]["value"]>),
+        observedAt,
       });
-    const { answer } = yield* askWith(
-      chiefOwn(),
-      holding("Home", [
-        work("Merged since", at, [first, last]),
-        work("Moved on", "2026-12-20T11:30:00.000Z", [first, last]),
-        work("One open", at, [last, pullRequest(3, null)]),
-        work("Still building", at, [first, last], null),
-      ]),
-    );
-    const state = Object.fromEntries(
-      answer.coordinators[0]!.work.map((entry) => [entry.title, entry.state]),
-    );
-    expect(state).toEqual({
-      "Merged since": "merged (attention)",
-      "Moved on": "in-review: Checks running (attention)",
-      "One open": "in-review: Checks running (attention)",
-      "Still building": "in-review: Checks running (attention)",
-    });
-  }),
+      const pullRequest = (number: number, mergedAt: string | null) => ({
+        number,
+        title: "Made-up change",
+        repository: "made-up/sample",
+        state: mergedAt === null ? ("open" as const) : ("merged" as const),
+        mergedAt,
+        checks: "passing" as const,
+        url: `https://example.test/made-up/sample/pull/${number}`,
+      });
+      const first = pullRequest(1, "2026-12-20T09:00:00.000Z");
+      const last = pullRequest(2, "2026-12-20T11:00:00.000Z");
+      const work = (
+        title: string,
+        observedAt: string,
+        pullRequests: ReadonlyArray<ReturnType<typeof pullRequest>>,
+        settledAt: string | null = last.mergedAt,
+      ) =>
+        thread_(title, title, {
+          settledAt,
+          health: "attention",
+          stage: reported(observedAt),
+          pullRequests: fact(pullRequests),
+        });
+      const { answer } = yield* askWith(
+        chiefOwn(),
+        holding("Home", [
+          work("Merged since", at, [first, last]),
+          work("Moved on", "2026-12-20T11:30:00.000Z", [first, last]),
+          work("One open", at, [last, pullRequest(3, null)]),
+          work("Still building", at, [first, last], null),
+        ]),
+      );
+      const state = Object.fromEntries(
+        answer.coordinators[0]!.work.map((entry) => [entry.title, entry.state]),
+      );
+      expect(state).toEqual({
+        "Merged since": "merged (attention)",
+        "Moved on": "in-review: Checks running (attention)",
+        "One open": "in-review: Checks running (attention)",
+        "Still building": "in-review: Checks running (attention)",
+      });
+    }),
 );
