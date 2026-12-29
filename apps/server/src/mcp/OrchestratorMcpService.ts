@@ -147,7 +147,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
-import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
+import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts";
 import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import {
   type CheckedAccountRequest,
@@ -4999,8 +4999,8 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
-      const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
+      const commandId = stableCommandId({ scope, requestKey: key, operation: "thread-send" });
       const messageId = stableOperationMessageId({
         scope,
         requestKey: key,
@@ -5008,22 +5008,44 @@ const make = Effect.gen(function* () {
       });
       const gate = yield* AgentMessageGate;
       const linked = scope.client?.senderThread;
-      const note = yield* gate
-        .batch({
-          threadId: input.threadId,
-          messageId,
-          createdBy: "agent",
-          linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
-          mode,
-          senderCoordinates: scope.client?.senderCoordinates === true,
-          startsNewTurn: input.freshContext === true || input.outputSchema !== undefined,
-          selfRefresh: input.freshContext === true && parent?.thread.id === input.threadId,
-          senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
-          senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",
-          environmentLabel: scope.client?.linked ? scope.client.label : "local",
-          text: input.message,
-        })
-        .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+      const send: Send = {
+        threadId: input.threadId,
+        messageId,
+        createdBy: "agent",
+        linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
+        mode: input.mode ?? "auto",
+        senderCoordinates: scope.client?.senderCoordinates === true,
+        startsNewTurn: input.freshContext === true || input.outputSchema !== undefined,
+        selfRefresh: input.freshContext === true && parent?.thread.id === input.threadId,
+        senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
+        senderEnvironmentId: linked?.environmentId ?? scope.environmentId,
+        senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",
+        environmentLabel: scope.client?.linked ? scope.client.label : "local",
+        text: input.message,
+      };
+      const alreadySent = Effect.gen(function* () {
+        if (!threadManagement.receiptOf) return "unknown" as const;
+        const receipt = yield* threadManagement.receiptOf(commandId);
+        if (receipt === "none") return "no" as const;
+        return receipt === "unknown" ? receipt : ("yes" as const);
+      });
+      const offered = gate.chief ? yield* gate.chief.offer(send, alreadySent) : null;
+      const changed = () =>
+        failure(
+          "invalid_request",
+          `clientRequestId ${input.clientRequestId} was already used for a different message, so this message was not sent. Use a new clientRequestId.`,
+        );
+      if (offered && "changed" in offered) return yield* changed();
+      if (offered && "retry" in offered) return yield* failure("orchestration_error", offered.retry);
+      const mode = offered && "queue" in offered ? "queue" : send.mode;
+      const note =
+        offered === null
+          ? yield* gate
+              .batch(send)
+              .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)))
+          : "note" in offered
+            ? offered.note
+            : null;
       if (note !== null) {
         return {
           threadId: input.threadId,
@@ -5036,11 +5058,7 @@ const make = Effect.gen(function* () {
       const deliver = (sendMode: typeof mode) =>
         threadManagement.sendToThread({
           projectId: target.thread.projectId,
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: "thread-send",
-          }),
+          commandId,
           threadId: input.threadId,
           ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
           // A linked environment's agent has no thread here; the link names it.
@@ -5096,10 +5114,7 @@ const make = Effect.gen(function* () {
         sent?.type === "message.updated" &&
         sent.payload.text !== input.message
       ) {
-        return yield* failure(
-          "invalid_request",
-          `clientRequestId ${input.clientRequestId} was already used for a different message, so this message was not sent. Use a new clientRequestId.`,
-        );
+        return yield* changed();
       }
       return {
         threadId: input.threadId,
