@@ -10,6 +10,7 @@ import {
   type CoordinatorSession,
   type CoordinatorStage,
   type CoordinatorThreadGroup,
+  type DispatchRunView,
   type Fact,
   type Hold,
   type MessageId,
@@ -437,6 +438,18 @@ function resolveStage(
   const pullRequests = decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? [];
   // A merged or closed one may never have had a check watch, so it cannot gate readiness.
   const open = pullRequests.filter((pullRequest) => pullRequest.state === "open");
+  const mergedThrough = Math.max(
+    ...pullRequests.map(({ mergedAt }) => (mergedAt == null ? -Infinity : Date.parse(mergedAt))),
+  );
+  // A recorded part merge moves its gate run's time forward, so time alone cannot spend that pass.
+  const spent = (gate: DispatchRunView) =>
+    Date.parse(gate.lastRowAt) <= mergedThrough ||
+    runs.some(
+      ({ view }) =>
+        view.outcome === "part-merged" &&
+        view.part === gate.part &&
+        Date.parse(view.lastRowAt) >= Date.parse(gate.lastRowAt),
+    );
   return {
     stage: fresh ??
       (newest === undefined ? undefined : { ...newest, value: null }) ?? {
@@ -449,7 +462,9 @@ function resolveStage(
     stale: fresh === undefined && newest !== undefined,
     evidence: {
       partMerged: runs.some(({ view }) => view.outcome === "part-merged"),
-      gatePassed: runs.some(({ view }) => view.role === "gate" && view.gate?.outcome === "passed"),
+      gatePassed: runs.some(
+        ({ view }) => view.role === "gate" && view.gate?.outcome === "passed" && !spent(view),
+      ),
       pullRequestMerged: pullRequests.some((pullRequest) => pullRequest.state === "merged"),
       checksPassing:
         open.length > 0 && open.every((pullRequest) => pullRequest.checks === "passing"),
