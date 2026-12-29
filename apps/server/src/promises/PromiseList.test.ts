@@ -393,6 +393,22 @@ it.effect(
     }),
 );
 
+it.effect("a reused local reading leaves the login readable and its warning due", () =>
+  Effect.gen(function* () {
+    const { state, live } = fixture();
+    state.local = { ...state.local, readAt: at(11, 59) };
+    yield* TestClock.setTime(Date.parse(at(11, 59)));
+    yield* Effect.gen(function* () {
+      const list = yield* List.PromiseList;
+      yield* TestClock.adjust("1 minute");
+      expect((yield* list.forPost)?.gaps).toEqual([]);
+      expect(yield* events).toEqual([]);
+      yield* TestClock.adjust("17 seconds");
+      expect([...state.accepted.values()]).toEqual([alert]);
+    }).pipe(Effect.provide(live()));
+  }),
+);
+
 it.effect("writes trial warnings without a chat and tells once when switched on", () =>
   Effect.gen(function* () {
     const { state, live } = fixture();
@@ -587,6 +603,54 @@ it.effect.each(["login", "chats"] as const)(
         ]);
       }).pipe(Effect.provide(live(file)));
     }),
+);
+
+it.effect("closes a removed login's outages once, including after restart", () =>
+  Effect.gen(function* () {
+    const file = yield* db;
+    const { state, live } = fixture();
+    state.mode = "trial";
+    state.local = {};
+    yield* TestClock.setTime(Date.parse(at(12)));
+    const body = (source: string, why: string, startedAt: string, endedAt: string | null) => ({
+      type: "outage",
+      environmentId: there,
+      source,
+      why,
+      startedAt,
+      endedAt,
+    });
+    yield* Effect.gen(function* () {
+      state.remote = { failed: [{ source: "chats", why: "busy" }] };
+      yield* TestClock.adjust("1 minute");
+      state.peer = { ...link, status: "unreachable" };
+      yield* TestClock.adjust("1 minute");
+      expect((yield* events).map((r) => r.body)).toEqual([
+        body("chats", "busy", at(12, 1), null),
+        body("login", "unreachable", at(12, 2), null),
+      ]);
+    }).pipe(Effect.provide(live(file)));
+    state.peer = null;
+    yield* TestClock.adjust("1 minute");
+    yield* Effect.gen(function* () {
+      const list = yield* List.PromiseList;
+      yield* TestClock.adjust("1 minute");
+      expect((yield* list.forPost)?.gaps).toEqual([]);
+      const outages = (yield* events).map((r) => r.body);
+      expect(outages).toHaveLength(4);
+      expect(outages).toEqual(
+        expect.arrayContaining([
+          body("chats", "busy", at(12, 1), null),
+          body("login", "unreachable", at(12, 2), null),
+          body("chats", "busy", at(12, 1), at(12, 3)),
+          body("login", "unreachable", at(12, 2), at(12, 3)),
+        ]),
+      );
+      const report = yield* list.trial(at(12), at(13));
+      expect(report).toContain("- there, chats: 2m unreadable.");
+      expect(report).toContain("- there, login: 1m unreadable.");
+    }).pipe(Effect.provide(live(file)));
+  }),
 );
 
 it.effect.each(["timeout", "directory", "old", "error", "read-only"] as const)(

@@ -176,16 +176,12 @@ const COORDINATOR: HelpPage = {
     "It can still leave a note for the next session",
   "Never hand Biruk a command to run.": "never hands you a command to run",
   [RUCODE_FLAG_INSTRUCTION]: "reports anything in RuCode that got in its way",
-  "You answer for thread costs.": "It answers for what its threads cost",
-  "On spend, Codex share or load wakes, check threads against standing orders.":
+  "You answer for what your threads cost.": "It answers for what its threads cost",
+  "On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders.":
     "If costs rise, Codex gets too little of the work or the machine gets busy, it checks your standing orders",
-  "Direct wasteful threads to cheaper models, Codex or fewer parallel jobs.":
-    "corrects waste with a cheaper model, Codex or fewer jobs at once",
-  "If they follow orders, message nobody.":
-    "sends nothing when the work already follows your orders",
-  "Fresh sessions keep only this entry and your role text.":
-    "It saves lasting rules as standing orders so they still apply when a new session starts",
-  "Save lasting rules with `coordinator_standing_order`, never in a file.":
+  "Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.":
+    "corrects waste with a cheaper model, Codex or fewer jobs at once, and sends nothing when the work already follows your orders",
+  "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.":
     "It saves lasting rules as standing orders so they still apply when a new session starts",
   "Decide how to get it done.": "A coordinator decides how to get it done",
   "Give every driver a finish time and a spending limit before it starts.":

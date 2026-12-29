@@ -44,6 +44,8 @@ export interface JudgedPiece {
   readonly initiative: WorkInitiative;
   readonly label: string;
   readonly state: PieceState;
+  readonly lastKnownState: Exclude<PieceState, "cant-tell">;
+  readonly cantTellSince: string | null;
   readonly line: string;
   readonly old: boolean;
   readonly quietSince: number | null;
@@ -615,6 +617,8 @@ function judgeInitiative(
       label: login.label,
       old,
       state: failure === undefined ? current.status.state : "cant-tell",
+      lastKnownState: current.status.state,
+      cantTellSince: failure && now >= failure.showAt ? failure.since : null,
       line: line(context, current.status, now),
       decision: current.decision,
       wait: current.wait?.wait ?? null,

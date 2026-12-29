@@ -3,7 +3,7 @@ import {
   ChiefWorkReadingResult,
   CoordinatorDirectoryResult,
   PromiseChiefs,
-  type EnvironmentId,
+  EnvironmentId,
   listRunsOn,
   promiseModeOf,
   type ChiefListParameters,
@@ -172,6 +172,20 @@ const make = Effect.gen(function* () {
     yield* store.putRecord(row);
     return row;
   });
+  const closeOutages = Effect.fn("PromiseList.closeOutages")(function* (
+    environmentId: EnvironmentId,
+    previous: KeptReading["failedSince"],
+    current: KeptReading["failedSince"],
+    endedAt: string,
+  ) {
+    for (const [source, { at, why }] of Object.entries(previous)) {
+      if (current[source]?.at !== at)
+        yield* addEvent(
+          { type: "outage", environmentId, source, startedAt: at, endedAt, why },
+          endedAt,
+        );
+    }
+  });
   const discover = Effect.fn("PromiseList.discover")(function* (
     peers: ReadonlyArray<PeerLinkSummary> | null,
     environmentId: EnvironmentId,
@@ -278,6 +292,10 @@ const make = Effect.gen(function* () {
       { environmentId: here, label: "here", linkedSince: since, peer: undefined },
       ...linked,
     ];
+    const removedAt = iso(yield* Clock.currentTimeMillis);
+    const stillLinked = new Set<string>(targets.map(({ environmentId }) => environmentId));
+    const removed =
+      peers === null ? [] : [...cache.values()].filter(({ id }) => !stillLinked.has(id));
     const answers = yield* Effect.forEach(
       targets,
       Effect.fnUntraced(function* ({ environmentId, label, linkedSince, peer }) {
@@ -310,6 +328,7 @@ const make = Effect.gen(function* () {
               }
             : answer,
           now,
+          { local: environmentId === here },
         );
         const at = iso(now);
         const row: ReadingRow = {
@@ -343,26 +362,17 @@ const make = Effect.gen(function* () {
     );
     yield* store.inTransaction(
       Effect.gen(function* () {
+        for (const { id, kind, body } of removed) {
+          yield* closeOutages(EnvironmentId.make(id), body.failedSince, {}, removedAt);
+          yield* store.removeRecord(kind, id);
+        }
         for (const { row, prior, save, login } of answers) {
           if (!save) continue;
           yield* store.putRecord(row);
           const old = prior?.body.failedSince ?? {};
           const current = row.body.failedSince;
           const { environmentId } = login;
-          for (const [source, { at, why }] of Object.entries(old)) {
-            if (current[source]?.at !== at)
-              yield* addEvent(
-                {
-                  type: "outage",
-                  environmentId,
-                  source,
-                  startedAt: at,
-                  endedAt: row.updatedAt,
-                  why,
-                },
-                row.updatedAt,
-              );
-          }
+          yield* closeOutages(environmentId, old, current, row.updatedAt);
           for (const [source, { at, why }] of Object.entries(current)) {
             if (old[source]?.at !== at)
               yield* addEvent(
@@ -373,6 +383,7 @@ const make = Effect.gen(function* () {
         }
       }),
     );
+    for (const { id } of removed) cache.delete(id);
     const result: JudgeInput["logins"][number][] = [];
     for (const { row, prior, save, login } of answers) {
       cache.set(row.id, save || !prior ? row : { ...row, updatedAt: prior.updatedAt });

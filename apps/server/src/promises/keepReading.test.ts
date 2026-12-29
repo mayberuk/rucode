@@ -65,10 +65,16 @@ const read = (prev: KeptReading, readAt: string, patch: Partial<LoginReading> = 
 const prior = read(empty, first);
 
 it.each([
-  ["wrong login", { ...login, environmentId: EnvironmentId.make("other"), readAt: second }],
-  ["same timestamp", login],
-  ["older timestamp", { ...login, readAt: "2026-12-25T10:00:00Z" }],
-] as const)("rejects a reading from the %s without refreshing the clock", (_, reading) => {
+  [
+    "an answer from the wrong login is not a reading",
+    { ...login, environmentId: EnvironmentId.make("other"), readAt: second },
+  ],
+  ["an answer whose read time stands still is not a reading", login],
+  [
+    "an answer with an older timestamp is not a reading",
+    { ...login, readAt: "2026-12-25T10:00:00Z" },
+  ],
+] as const)("%s", (_, reading) => {
   const next = keepReading(
     prior,
     { environmentId, reading: { ...reading, chats: [] } },

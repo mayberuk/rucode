@@ -158,15 +158,13 @@ function matches(link: PromiseLink, p: JudgedPiece) {
   );
 }
 const rank = (p: JudgedPiece) =>
-  p.state === "quiet"
+  p.lastKnownState === "quiet"
     ? 0
-    : p.state === "cant-tell"
-      ? 1
-      : p.state === "moving"
-        ? 3
-        : p.state === "finished" && p.facts.marks.released.state === "yes"
-          ? 4
-          : 5;
+    : p.lastKnownState === "moving"
+      ? 3
+      : p.lastKnownState === "finished" && p.facts.marks.released.state === "yes"
+        ? 4
+        : 5;
 const age = (p: JudgedPiece) => p.quietSince ?? Infinity;
 
 function pieceText(p: JudgedPiece, name: string, now: number) {
@@ -198,7 +196,7 @@ function pieceFacts(p: JudgedPiece) {
   const { request, marks, finished, repoFound, agreed } = p.facts;
   return [
     p.piece,
-    p.state,
+    p.lastKnownState,
     p.initiative.paused,
     repoFound,
     agreed?.outOfDate,
@@ -208,6 +206,7 @@ function pieceFacts(p: JudgedPiece) {
     p.decision?.id,
     p.dependencies,
     request && [request.url, request.state, request.checks, request.head],
+    ...(p.cantTellSince ? [p.cantTellSince] : []),
   ];
 }
 
@@ -218,6 +217,7 @@ function resultLines(input: ListInput) {
   const old = new Set<string>();
   const rows: Array<{ line: ListLine; rank: number; age: number }> = [];
   const linked = new Set<JudgedPiece>();
+  const linkedInitiatives = new Set<string>();
   const conversations = input.logins.flatMap(chats);
   const used = new Set<Chat>();
   function group(
@@ -239,7 +239,7 @@ function resultLines(input: ListInput) {
       decisions.map((d) => [d.id, d.what, d.until]),
       threads.map((t) => [t.key, t.chat?.working, t.question, t.ready?.places, t.ready?.doneAt]),
     ]);
-    const failed = threads
+    const threadFailure = threads
       .flatMap((t) => {
         const sources = t.question?.callId
           ? ["login", "calls"]
@@ -254,22 +254,24 @@ function resultLines(input: ListInput) {
         });
       })
       .sort()[0];
+    const workFailure = work.flatMap((p) => p.cantTellSince ?? []).sort()[0];
     const add = (
       key: string,
       text: string,
       priority: number,
       facts = evidence,
-      since = Infinity,
+      piece?: JudgedPiece,
     ) => {
+      const failed = piece?.cantTellSince ? undefined : (threadFailure ?? workFailure);
       const gap =
-        failed && priority > 1 ? " Can't tell since " + stamp(failed, input.now) + "." : "";
+        failed && priority >= 2 ? " Can't tell since " + stamp(failed, input.now) + "." : "";
       rows.push({
         line: { key, text: clip(clean(text), 155 - gap.length) + gap, facts },
-        rank: gap ? 1 : priority,
-        age: since,
+        rank: gap && threadFailure && !work.length ? 1 : priority,
+        age: piece && priority === 0 ? age(piece) : Infinity,
       });
     };
-    const urgent = sorted.filter((p) => rank(p) < 2);
+    const urgent = sorted.filter((p) => rank(p) === 0);
     if (urgent.length) {
       for (const item of urgent) {
         const { environmentId, initiative, part } = item.piece;
@@ -278,7 +280,7 @@ function resultLines(input: ListInput) {
           pieceText(item, name, input.now),
           rank(item),
           evidence,
-          age(item),
+          item,
         );
       }
     }
@@ -295,7 +297,7 @@ function resultLines(input: ListInput) {
     }
     if (urgent.length || questions.length) return;
     if (p && rank(p) === 3) {
-      add(id, pieceText(p, name, input.now), 3);
+      add(id, pieceText(p, name, input.now), 3, evidence, p);
       return;
     }
     const prefix = clip(clean(name), 48) + ": ";
@@ -356,13 +358,15 @@ function resultLines(input: ListInput) {
         4,
         factsOf([evidence, places.map((p) => p.ok), tried]),
       );
-    } else if (p) add(id, pieceText(p, name, input.now), 5);
+    } else if (p) add(id, pieceText(p, name, input.now), 5, evidence, p);
     else if (chat?.chat) add(id, prefix + "last active " + stamp(chat.chat.at, input.now) + ".", 5);
     else add(id, prefix + (works ? "tried." : "no work recorded."), 5);
   }
   for (const { entry, open } of input.entries) {
-    if (!open && !all) continue;
     const links = entry.links.map((l) => liveLink(l, entry.links));
+    for (const link of links)
+      if (link.kind === "initiative")
+        linkedInitiatives.add(key(link.environmentId, link.kind, link.id));
     const work = pieces.filter((p) => links.some((l) => matches(l, p)));
     const threads = conversations.filter((c) =>
       links.some(
@@ -372,13 +376,13 @@ function resultLines(input: ListInput) {
     );
     for (const p of work) linked.add(p);
     for (const c of threads) used.add(c);
-    group(key("entry", entry.id), entry.name, work, threads, entry);
+    if (open || all) group(key("entry", entry.id), entry.name, work, threads, entry);
   }
   for (const login of input.logins) {
     for (const initiative of login.kept.reading?.initiatives ?? []) {
       const id = key(login.environmentId, "initiative", initiative.slug);
       const work = (byInitiative.get(initiative) ?? []).filter((p) => !linked.has(p));
-      if (!work.length && initiative.pieces.length) continue;
+      if (!work.length && (initiative.pieces.length || linkedInitiatives.has(id))) continue;
       if (!all && work[0]?.old) {
         old.add(id);
         continue;

@@ -2459,6 +2459,7 @@
   "4c5f1fa6029db46c": "Dieser Link verweist auf ein Repository, das RuCode nicht lesen kann.",
   "98aa068d6ddb8904": ["Nach dem Stoppen sendet ", ["environment"], " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. RuCode fordert null Datenspeicherung an; dein OpenRouter-Konto kann eine Speicherung aus Sicherheitsgründen erlauben."],
   "3dddfb8a85fbfab9": ["Wenn du stoppst, sendet ", ["environment"], " deine Aufnahme und Vokabelhinweise, einschließlich Projektnamen, an ", ["provider"], "."],
+  "aa3e03ebbc9e9ea7": "Grund für den Stillstand der Arbeit festhalten",
   "dd12e4956281f080": "Pull Request verknüpfen",
   "ed7f90b692b42cde": "Pull Requests verknüpfen",
   "766eecc1c2a407e8": "Verknüpfung eines Pull Requests aufheben",

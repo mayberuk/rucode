@@ -163,7 +163,6 @@ export const UnstartedPart = Schema.Struct({
 export type UnstartedPart = typeof UnstartedPart.Type;
 
 export const OVERVIEW_MAX_CHARACTERS = 12_000;
-export const OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS = 20_000;
 
 const overviewSection = <Line extends Schema.Top>(line: Line, limit: number) => ({
   lines: Schema.Array(line).check(Schema.isMaxLength(limit)),
@@ -187,7 +186,7 @@ export const OverviewDetail = Schema.Struct({
   asOf: IsoDateTime,
   page: PositiveInt,
   hasMore: Schema.Boolean,
-  text: Text(OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS),
+  text: Text(OVERVIEW_MAX_CHARACTERS),
 });
 export type OverviewDetail = typeof OverviewDetail.Type;
 

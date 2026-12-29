@@ -18,7 +18,12 @@ function newest<A extends { readonly at: string }>(a: A | null, b: A | null) {
   return a === null || (b !== null && Date.parse(b.at) > Date.parse(a.at)) ? b : a;
 }
 
-export function keepReading(kept: KeptReading, answer: ReadingAnswer, now: number): KeptReading {
+export function keepReading(
+  kept: KeptReading,
+  answer: ReadingAnswer,
+  now: number,
+  { local = false } = {},
+): KeptReading {
   const old = kept.reading;
   const at = DateTime.formatIso(DateTime.makeUnsafe(now));
   const fail = (why: string): KeptReading => ({
@@ -31,6 +36,8 @@ export function keepReading(kept: KeptReading, answer: ReadingAnswer, now: numbe
   if ("why" in answer) return fail(answer.why);
   const next = answer.reading;
   if (next.environmentId !== answer.environmentId) return fail("another login answered");
+  // The local reader can reuse its last result between polls.
+  if (local && next.readAt === old?.readAt) return kept;
   if (!(Date.parse(next.readAt) > (old ? Date.parse(old.readAt) : -Infinity)))
     return fail("no newer reading");
   const failures = new Map(next.failed.map(({ source, why }) => [source, why]));

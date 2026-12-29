@@ -117,7 +117,7 @@ const snapshot = (
   delegate: fact(null),
 });
 
-it("fits the serialised overview with 100 chats and 50 calls and counts whole omitted lines", () => {
+it("the serialised answer never passes its limit", () => {
   const fill = (length: number) => '"\\\n文\u0000'.repeat(length).slice(0, length);
   const question = fill(280);
   const threads = Array.from({ length: 100 }, (_, i) =>
@@ -296,6 +296,25 @@ it("keeps run state, checks, spend and last-heard time on a busy chat's line", (
   expect(answer.chats.lines).toEqual([
     "df60ece2-58b6-47f5-8846-e0b87e9401dd Build and... | ok | testing (0m) Browse... | running (0m) | waits on Browser i... | dispatch open | PR #4 open pending | $2.00/$10.00 planned | heard 18:00Z",
   ]);
+  const busy = {
+    ...worker,
+    stageClaim: {
+      stage: "ready-to-merge",
+      by: "status-tool",
+      at: asOf,
+      missing: "passed-needs-evidence",
+    } as const,
+    run: fact({ ...worker.run.value!, state: "settled", outcome: "gate-failed" }),
+    pullRequests: fact([{ ...worker.pullRequests.value![0]!, number: 1234, checks: "failing" }]),
+  } satisfies CoordinatorThreadRecord;
+  const [line] = makeOverview()(snapshot([busy]), [], { failed: [], initiatives: [], waits: [] })
+    .chats.lines;
+  expect(line).toContain("ready-to-merge unproven (0m)");
+  expect(line).toContain("dispatch settled");
+  expect(line).toContain("PR #1234 open failing");
+  expect(line).toContain("$2.00/$10.00 planned");
+  expect(line).toContain("heard 18:00Z");
+  expect(line?.length).toBeLessThanOrEqual(200);
 });
 
 it("marks changed chats first on the next read and describes a fresh comparison after restart", () => {
@@ -318,7 +337,30 @@ it("marks changed chats first on the next read and describes a fresh comparison 
   );
 });
 
-it("lists unfinished pieces with recorded facts, waits and checks, and counts the rest", () => {
+it("marks a new chat and an omitted chat ahead of previously shown changes", () => {
+  const read = makeOverview();
+  const work = { failed: [], initiatives: [], waits: [] };
+  const shown = Array.from({ length: 30 }, (_, i) => chat(`worker-${i}`));
+  const omitted = chat("omitted");
+  expect(read(snapshot([...shown, omitted]), [], work).chats.leftOut).toBe(1);
+  const changed = shown.map((worker) => ({ ...worker, lastHeardAt: asOf }));
+  const failed = { ...omitted, health: "failed" as const };
+  const lines = read(snapshot([...changed, chat("new"), failed]), [], work).chats.lines;
+  expect(lines.slice(0, 2)).toEqual(["changed omitted omitted | failed", "changed new new | ok"]);
+});
+
+it("looks up a launched chat by the full ID shown in the overview", () => {
+  const worker = chat("mcp:launch:" + "a1b2".repeat(16), { title: "Build invoices" });
+  const data = snapshot([worker]);
+  const work = { failed: [], initiatives: [], waits: [] };
+  const [line] = makeOverview()(data, [], work).chats.lines;
+  const threadId = ThreadId.make(line!.split(" ")[0]!);
+  const detail = makeOverviewDetail()(data, [], work, { threadId });
+  if (typeof detail === "string") throw new Error(detail);
+  expect(JSON.parse(detail.text)).toEqual(worker);
+});
+
+it("the overview holds no judgement of the list", () => {
   const worker = ThreadId.make("worker");
   const piece: PieceFacts = {
     part: "export",
@@ -438,5 +480,24 @@ it("returns the complete chat record and all parts without cutting their content
   expect(readPages({ part: "chats" })).toEqual({ threads: data.threads, threadTotal: 1 });
   expect(detailOf(data, [], work, { threadId: ThreadId.make("unknown") })).toBe(
     "No chat unknown in this coordinator's overview.",
+  );
+});
+
+it("asks to restart paging when another part displaced the original snapshot", () => {
+  const old = snapshot(
+    [chat("worker", { title: "Invoices ".repeat(1600) })],
+    [call(1, "Proceed?")],
+  );
+  const next = {
+    ...old,
+    generatedAt: "2026-12-29T18:01:00.000Z",
+    threads: [chat("new"), ...old.threads],
+  };
+  const work = { failed: [], initiatives: [], waits: [] };
+  const read = makeOverviewDetail();
+  expect(read(old, [], work, { part: "chats", page: 1 })).toMatchObject({ hasMore: true });
+  expect(read(next, [], work, { part: "calls", page: 1 })).toMatchObject({ page: 1 });
+  expect(read(next, [], work, { part: "chats", page: 2 })).toBe(
+    "Start again at page 1 to read this overview detail.",
   );
 });

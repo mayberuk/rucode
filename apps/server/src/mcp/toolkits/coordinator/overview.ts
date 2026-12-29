@@ -1,6 +1,5 @@
 import {
   CoordinatorError,
-  OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS,
   OVERVIEW_MAX_CHARACTERS,
   OverviewPart,
   type CoordinatorSnapshot,
@@ -173,24 +172,56 @@ function chatFields(
     actual === undefined
       ? ""
       : `$${actual.toFixed(2)}${compact ? "" : " spent"}${planned == null ? "" : compact ? `/$${planned.toFixed(2)} planned` : ` / $${planned.toFixed(2)} planned`}`;
-  return [
-    `${short(chat.threadId, 64)} ${short(chat.title, compact ? 12 : 36)}`,
-    chat.health,
-    stageText,
+  return {
+    title: short(chat.title, compact ? 12 : 36),
+    health: chat.health,
+    stage: stageText,
     claim,
-    currentStatus,
-    wait === null ? "" : `waits on ${short(wait.label, compact ? 12 : 26)}`,
-    run.value === null
-      ? ""
-      : `dispatch ${run.value.state}${run.value.outcome ? ` ${short(run.value.outcome, 12)}` : ""}`,
-    requests
+    status: currentStatus,
+    wait: wait === null ? "" : `waits on ${short(wait.label, compact ? 12 : 26)}`,
+    run:
+      run.value === null
+        ? ""
+        : `dispatch ${run.value.state}${run.value.outcome ? ` ${short(run.value.outcome, 12)}` : ""}`,
+    requests: requests
       ? `PR ${requests}${requestCount > shownRequests ? ` +${requestCount - shownRequests}` : ""}`
       : "",
     money,
-    lastHeardAt === null
-      ? ""
-      : `heard ${mode === "compare" ? lastHeardAt : time(lastHeardAt, asOf)}`,
-  ];
+    heard:
+      lastHeardAt === null
+        ? ""
+        : `heard ${mode === "compare" ? lastHeardAt : time(lastHeardAt, asOf)}`,
+  };
+}
+
+function chatLine(chat: CoordinatorThreadRecord, asOf: string, changed: boolean) {
+  const id = (changed ? "changed " : "") + chat.threadId;
+  if (id.length > 200) return null;
+  const format = ({ title, ...fields }: ReturnType<typeof chatFields>) =>
+    [title ? `${id} ${title}` : id, ...Object.values(fields).filter(Boolean)].join(" | ");
+  const full = format(chatFields(chat, asOf, "full"));
+  if (full.length <= 200) return full;
+
+  const compact = chatFields(chat, asOf, "compact");
+  let room = 200 - id.length;
+  for (const field of [
+    "requests",
+    "money",
+    "heard",
+    "health",
+    "stage",
+    "claim",
+    "run",
+    "wait",
+    "status",
+    "title",
+  ] as const) {
+    if (!compact[field]) continue;
+    const size = compact[field].length + (field === "title" ? 1 : 3);
+    if (size <= room) room -= size;
+    else Object.assign(compact, { [field]: "" });
+  }
+  return format(compact);
 }
 
 function addLines<Line>(
@@ -237,12 +268,18 @@ export function makeOverview() {
       .map((chat) => {
         const signature = JSON.stringify(chatFields(chat, asOf, "compare"));
         const last = seen?.get(chat.threadId);
-        return { chat, signature, changed: last !== undefined && signature !== last };
+        return {
+          chat,
+          signature,
+          unseen: seen !== undefined && last === undefined,
+          changed: seen !== undefined && signature !== last,
+        };
       })
       .toSorted(
         (a, b) =>
           Number(b.changed) - Number(a.changed) ||
-          Number(b.chat.health === "failed") - Number(a.chat.health === "failed"),
+          Number(b.chat.health === "failed") - Number(a.chat.health === "failed") ||
+          Number(b.unseen) - Number(a.unseen),
       );
 
     const problemSection: Section<string> = { lines: [], leftOut: issues.length };
@@ -268,24 +305,22 @@ export function makeOverview() {
     addLines(problemSection, issues, 15, answer);
     addLines(callSection, calls, 10, answer);
     addLines(pieceSection, pieces, 15, answer);
+    const candidates = chats.flatMap(({ chat, signature, changed }) => {
+      const line = chatLine(chat, asOf, changed);
+      return line === null ? [] : [{ threadId: chat.threadId, signature, line }];
+    });
     addLines(
       chatSection,
-      chats.slice(0, 30).map(({ chat, changed }) => {
-        const prefix = changed ? "changed " : "";
-        const full = prefix + line(chatFields(chat, asOf, "full"), Infinity);
-        return full.length <= 200
-          ? full
-          : prefix + line(chatFields(chat, asOf, "compact"), 200 - prefix.length);
-      }),
+      candidates.map(({ line }) => line),
       30,
       answer,
     );
     previous = {
       coordinator: snapshot.coordinatorThreadId,
       lines: new Map(
-        chats
+        candidates
           .slice(0, chatSection.lines.length)
-          .map(({ chat, signature }) => [chat.threadId, signature]),
+          .map(({ threadId, signature }) => [threadId, signature]),
       ),
     };
     return answer;
@@ -297,8 +332,7 @@ function detailPage(asOf: string, serialized: string, requested: number): Overvi
   for (let page = 1; offset < serialized.length; page++) {
     const remaining = serialized.length - offset;
     const answer = { asOf, page, hasMore: false, text: "" };
-    const pageLimit = Math.min(remaining, OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS);
-    if (remaining <= pageLimit) {
+    if (remaining <= OVERVIEW_MAX_CHARACTERS) {
       answer.text = serialized.slice(offset);
       if (JSON.stringify(answer).length <= OVERVIEW_MAX_CHARACTERS) {
         if (page === requested) return answer;
@@ -308,7 +342,7 @@ function detailPage(asOf: string, serialized: string, requested: number): Overvi
 
     answer.hasMore = true;
     let low = 1;
-    let high = pageLimit;
+    let high = Math.min(remaining, OVERVIEW_MAX_CHARACTERS);
     while (low < high) {
       const size = Math.ceil((low + high) / 2);
       answer.text = serialized.slice(offset, offset + size);
@@ -379,7 +413,10 @@ export function makeOverviewDetail() {
       return "Ask for either a chat or an overview part.";
 
     const key = JSON.stringify([snapshot.coordinatorThreadId, threadId, part]);
-    if (page > 1 && last?.key === key) return detailPage(last.asOf, last.text, page);
+    if (page > 1)
+      return last?.key === key
+        ? detailPage(last.asOf, last.text, page)
+        : "Start again at page 1 to read this overview detail.";
     const value = detailValue(snapshot, notStarted, work, input);
     if (value === undefined)
       return `No chat ${short(threadId ?? "", 256)} in this coordinator's overview.`;

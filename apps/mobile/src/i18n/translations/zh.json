@@ -4619,6 +4619,7 @@
   "4c5f1fa6029db46c": "此链接指向 RuCode 无法读取的仓库。",
   "98aa068d6ddb8904": ["停止后，", ["environment"], " 会将录音发送到 OpenRouter。运行你的模型的服务方由 OpenRouter 选择。RuCode 要求零数据保留；你的 OpenRouter 账户可能允许出于安全目的保留数据。"],
   "3dddfb8a85fbfab9": ["停止后，", ["environment"], " 会将你的录音和词汇提示（包括项目名称）发送到 ", ["provider"], "。"],
+  "aa3e03ebbc9e9ea7": "记录工作等待的原因",
   "dd12e4956281f080": "关联 PR",
   "ed7f90b692b42cde": "关联 PR",
   "766eecc1c2a407e8": "取消关联 PR",

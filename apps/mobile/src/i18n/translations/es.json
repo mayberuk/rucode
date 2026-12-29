@@ -5486,6 +5486,7 @@
   "4c5f1fa6029db46c": "Este enlace apunta a un repositorio que RuCode no puede leer.",
   "98aa068d6ddb8904": ["Cuando detengas la grabación, ", ["environment"], " la envía a OpenRouter. OpenRouter decide quién ejecuta tu modelo. RuCode solicita cero retención de datos; tu cuenta de OpenRouter puede permitir la retención por seguridad."],
   "3dddfb8a85fbfab9": ["Cuando te detengas, ", ["environment"], " envía tu grabación y las pistas de vocabulario, incluidos los nombres de proyecto, a ", ["provider"], "."],
+  "aa3e03ebbc9e9ea7": "Registrar por qué se retrasa el trabajo",
   "dd12e4956281f080": "Vincular una pull request",
   "ed7f90b692b42cde": "Vincular pull requests",
   "766eecc1c2a407e8": "Desvincular una pull request",

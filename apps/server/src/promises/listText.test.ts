@@ -245,7 +245,7 @@ it("keeps identities and comparison facts through a new run and sync but notices
   expect(b.facts).not.toContain(at);
 });
 
-it("uses complete entry and approval text in detail views", () => {
+it("an initiative's view gives the approval's own text", () => {
   const base = { ...input({ initiatives: [review] }), entries: [{ entry, open: true }] };
   const result = listText({ ...base, view: "entry", entryId: "notes" }, { lines: 15 });
   expect(result.entry).toEqual(entry);
@@ -291,9 +291,81 @@ it("installs by release version on each login and respects a works decision", ()
   ]);
 });
 
-it("keeps numbered lines, turns and later pages bounded and counts every omitted line", () => {
+it("keeps the question and grouped lines when a source stops answering", () => {
+  const finished = Array.from({ length: 14 }, (_, index): PieceFacts => ({
+    ...layout,
+    part: `merged-${index}`,
+    finished: { reason: "merged", at, by: "ledger" },
+  }));
   const base = input({
-    chats: Array.from({ length: 45 }, (_, n) => ({
+    initiatives: [{ ...review, pieces: [layout, ...finished] }],
+    chats: [
+      { threadId, title: "Sidebar", working: false, at, asks: { text: "Proceed?", askedAt: at } },
+    ],
+  });
+  const healthy = listText(base, { lines: 15 });
+  expect(healthy.lines).toHaveLength(2);
+  expect(healthy.lines[0]?.text).toContain("waits for you");
+  const [localLogin] = base.logins;
+  const failed: ListInput = {
+    ...base,
+    logins: [
+      {
+        ...localLogin!,
+        readable: false,
+        kept: { ...localLogin!.kept, failedSince: { login: { at, why: "unreachable" } } },
+      },
+    ],
+  };
+  const grace = listText({ ...failed, now: now + 60_000 }, { lines: 15 });
+  expect(grace.lines.map(({ key, text }) => [key, text])).toEqual(
+    healthy.lines.map(({ key, text }) => [key, text]),
+  );
+  const outage = listText({ ...failed, now: now + 180_000 }, { lines: 15 });
+  expect(outage.leftOut).toBe(0);
+  expect(outage.lines.map(({ key, text }) => [key, text])).toEqual(
+    healthy.lines.map(({ key, text }) => [key, text + " Can't tell since 18:52."]),
+  );
+});
+
+it("keeps work linked to a closed promise out of the current list", () => {
+  const base = input({
+    initiatives: [
+      {
+        ...review,
+        pieces: [{ ...layout, finished: { reason: "merged", at, by: "ledger" } }],
+      },
+      { ...review, slug: "empty", pieces: [] },
+    ],
+    ready: [{ threadId, name: "Sidebar", reportedAt: at, doneAt: null, places: [] }],
+  });
+  const links = [
+    ...entry.links,
+    { kind: "initiative", environmentId: here, id: "review" },
+    { kind: "initiative", environmentId: here, id: "empty" },
+  ] as const;
+  const closed: ListInput = {
+    ...base,
+    entries: [
+      {
+        open: false,
+        entry: {
+          ...entry,
+          links,
+          decisions: [{ what: "works", links, id: "ok", messages: [message], at }],
+        },
+      },
+    ],
+  };
+  expect(listText(closed, { lines: 15 }).lines).toEqual([]);
+  expect(listText({ ...closed, view: "all" }, { lines: 15 }).lines.map(({ text }) => text)).toEqual(
+    ["Notes in the sidebar: ready to try. You have tried it."],
+  );
+});
+
+it("the count of lines left out is right with a hundred chats", () => {
+  const base = input({
+    chats: Array.from({ length: 100 }, (_, n) => ({
       threadId: ThreadId.make("chat" + n),
       working: true,
       title: "界".repeat(300),
@@ -303,18 +375,18 @@ it("keeps numbered lines, turns and later pages bounded and counts every omitted
   });
   const page = listText(base, { lines: 15 });
   expect(page.lines).toHaveLength(15);
-  expect(page.leftOut).toBe(30);
+  expect(page.leftOut).toBe(85);
   expect(page.text).toContain("4 chats");
   expect(page.text).toContain("1 ready");
   for (const text of page.text.split("\n").slice(0, -1))
     expect(text.length).toBeLessThanOrEqual(160);
   const second = listText({ ...base, view: "all", page: 2 }, { lines: 15 });
   expect(new Set([...page.lines, ...second.lines].map((l) => l.key)).size).toBe(30);
-  expect(second.leftOut).toBe(30);
+  expect(second.leftOut).toBe(85);
   const turn = listText(base, { lines: 29, bytes: 3000 });
   expect(Buffer.byteLength(turn.text)).toBeLessThanOrEqual(3000);
   expect(turn.lines.length).toBeGreaterThan(4);
-  expect(turn.leftOut + turn.lines.length).toBe(45);
+  expect(turn.leftOut + turn.lines.length).toBe(100);
   expect(turn.text).toContain(`${turn.leftOut} more`);
 });
 
