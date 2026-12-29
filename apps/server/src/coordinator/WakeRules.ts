@@ -50,7 +50,7 @@ import {
 } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
-import { budgetChanges, NOBODY_MS, repeatedChecks } from "./budgetWatch.ts";
+import { budgetChanges, idleCheckDueAt, NOBODY_MS, repeatedChecks } from "./budgetWatch.ts";
 import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
@@ -1426,6 +1426,7 @@ const make = Effect.gen(function* () {
   const activeBudgets = Effect.fn("WakeRules.activeBudgets")(function* (
     record: CoordinatorThreadRecord,
     nowMs: number,
+    watchDueAt: number | undefined,
   ) {
     const state = yield* inputs.threadState(record.threadId);
     const idleSince =
@@ -1436,7 +1437,7 @@ const make = Effect.gen(function* () {
       !state.settled
         ? state.lastRunEndedAt
         : null;
-    return budgetChanges([], [{ ...record, idleSince }], nowMs);
+    return budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs);
   });
 
   const budgetWatch = Effect.gen(function* () {
@@ -1458,9 +1459,33 @@ const make = Effect.gen(function* () {
     const said = new Map(
       facts.filter((row) => row.factKey === "budgetSaid").map((row) => [row.threadId, row.value]),
     );
+    const openWatches = yield* orders.watches;
+    // A watch leaves the open list when it fires, but its due time still starts the idle grace period.
+    const firedWatches = yield* store
+      .listRecords({
+        kind: "watch",
+        status: "fired",
+        updatedFrom: DateTime.formatIso(DateTime.makeUnsafe(nowMs - NOBODY_MS)),
+        limit: -1,
+      })
+      .pipe(Effect.mapError(storeFailed));
+    const watchDueByThread = new Map<ThreadId, number>();
+    for (const watch of [...openWatches, ...firedWatches.map(({ body }) => body)]) {
+      if (watch.threadId === null || watch.removedAt !== null) continue;
+      const dueAt = idleCheckDueAt(watch.dueAt, nowMs);
+      if (dueAt !== undefined) {
+        watchDueByThread.set(
+          watch.threadId,
+          Math.max(dueAt, watchDueByThread.get(watch.threadId) ?? -Infinity),
+        );
+      }
+    }
     const active = yield* Effect.forEach(
       records.filter((record) => !holdActive(record, nowMs)),
-      (record) => activeBudgets(record, nowMs).pipe(Effect.map((changes) => ({ record, changes }))),
+      (record) =>
+        activeBudgets(record, nowMs, watchDueByThread.get(record.threadId)).pipe(
+          Effect.map((changes) => ({ record, changes })),
+        ),
     );
     yield* Ref.set(
       driverConditions,

@@ -447,7 +447,10 @@ it.effect("sends no check-in without a condition, and holds conditions while Chi
   }).pipe(Effect.provide(sqlite)),
 );
 
-const forecastFor = (reset: number): UsageAccountReading => ({
+const forecastFor = (
+  reset: number,
+  reading: Partial<UsageAccountReading["windows"][number]> = {},
+): UsageAccountReading => ({
   accountKey: AccountKey.make("claude:7f3a"),
   providerInstanceIds: [],
   windows: [
@@ -455,7 +458,7 @@ const forecastFor = (reset: number): UsageAccountReading => ({
       windowId: "five_hour",
       kind: "session",
       label: "Five-hour limit",
-      usedPercent: 80,
+      usedPercent: 60,
       resetsAt: at(reset),
       windowDurationMins: 300,
       observedAt: at(0),
@@ -464,6 +467,7 @@ const forecastFor = (reset: number): UsageAccountReading => ({
       pace: "ahead",
       runsOutAt: at(2 * minute),
       unusedAtResetPercent: null,
+      ...reading,
     },
   ],
   limitedUntil: null,
@@ -474,7 +478,7 @@ const forecastFor = (reset: number): UsageAccountReading => ({
 it.effect("says a fluctuating forecast only once per reset even across a restart", () =>
   Effect.gen(function* () {
     const f = yield* setup();
-    const forecast = forecastFor(6 * minute);
+    const forecast = forecastFor(122 * minute);
     yield* Ref.set(f.accounts, [forecast]);
     const scope = yield* f.start();
     yield* TestClock.adjust("90 seconds");
@@ -490,9 +494,57 @@ it.effect("says a fluctuating forecast only once per reset even across a restart
     yield* Ref.set(f.accounts, [
       {
         ...forecast,
-        windows: [{ ...window, resetsAt: at(12 * minute), runsOutAt: at(10 * minute) }],
+        windows: [{ ...window, resetsAt: at(130 * minute), runsOutAt: at(10 * minute) }],
       },
     ]);
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(2);
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect.each([
+  { percent: 3, gap: 45_000, duration: 300, alarm: null },
+  { percent: 1, gap: 12 * 60 * minute, duration: 7 * 24 * 60, alarm: null },
+  { percent: 60, gap: 45_000, duration: 300, alarm: null },
+  { percent: 25, gap: 15 * minute, duration: 300, alarm: "will run out" },
+  { percent: 60, gap: 14 * minute, duration: null, alarm: null },
+  { percent: 60, gap: 15 * minute, duration: null, alarm: "will run out" },
+  { percent: 100, gap: null, duration: 300, alarm: "has run out" },
+])(
+  "checks a usage forecast with $percent% used, a $gap ms gap and a $duration min window",
+  ({ percent, gap, duration, alarm }) =>
+    Effect.gen(function* () {
+      const f = yield* setup();
+      const reset = ((duration ?? 300) - 2) * minute;
+      yield* Ref.set(f.accounts, [
+        forecastFor(reset, {
+          usedPercent: percent,
+          runsOutAt: gap === null ? null : at(reset - gap),
+          windowDurationMins: duration,
+        }),
+      ]);
+      yield* f.start();
+      yield* TestClock.adjust("2 minutes");
+      if (alarm === null) expect(f.messages).toEqual([]);
+      else expect(f.messages.map(({ text }) => text)).toEqual([expect.stringContaining(alarm)]);
+    }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("clears an announced forecast when the forecast falls below the warning threshold", () =>
+  Effect.gen(function* () {
+    const f = yield* setup();
+    const store = yield* Store.CoordinatorStore;
+    const reset = 122 * minute;
+    yield* Ref.set(f.accounts, [forecastFor(reset)]);
+    yield* f.start();
+    yield* TestClock.adjust("2 minutes");
+    expect(f.messages).toHaveLength(1);
+
+    yield* Ref.set(f.accounts, [forecastFor(reset, { runsOutAt: at(reset - minute) })]);
+    yield* TestClock.adjust("2 minutes");
+    expect(Option.getOrNull(yield* store.getSetting("chiefWatch"))?.said).toEqual({});
+
+    yield* Ref.set(f.accounts, [forecastFor(reset)]);
     yield* TestClock.adjust("2 minutes");
     expect(f.messages).toHaveLength(2);
   }).pipe(Effect.provide(sqlite)),
@@ -501,7 +553,7 @@ it.effect("says a fluctuating forecast only once per reset even across a restart
 it.effect("groups a usage forecast with a card awaiting confirmation", () =>
   Effect.gen(function* () {
     const f = yield* setup();
-    yield* Ref.set(f.accounts, [forecastFor(3 * minute)]);
+    yield* Ref.set(f.accounts, [forecastFor(122 * minute)]);
     yield* f.start();
     const card: ChiefCard = {
       id: "card",

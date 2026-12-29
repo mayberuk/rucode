@@ -31,6 +31,9 @@ import { ChiefCards, ChiefService } from "./services.ts";
 import { workKey } from "./WorkState.ts";
 
 const MINUTE = 60_000;
+const MIN_FORECAST_USED_PERCENT = 25;
+const MIN_FORECAST_GAP_SHARE = 0.05;
+const MIN_FORECAST_GAP_WITHOUT_DURATION = 15 * MINUTE;
 const QUESTION_WAIT = 15 * MINUTE;
 const SOURCE_REFRESH = "30 seconds";
 /** Half of what one message to a provider may hold; what does not fit goes in the next list. */
@@ -142,28 +145,40 @@ const usageObservation = (
   for (const account of accounts) {
     for (const window of blockingWindows(account.windows)) {
       const reset = window.resetsAt?.epochMilliseconds;
-      if (reset === undefined) continue;
+      const exhausted = window.usedPercent >= 100;
       const subjectId = JSON.stringify([
         account.accountKey,
         window.windowId,
         resetPeriod(window.resetsAt),
       ]);
-      if (window.stale || (window.usedPercent < 100 && window.runsOutAt === null)) {
-        unknown.push(itemKey(place, "usage", null, subjectId));
-      } else {
-        const name = names.get(account.accountKey);
-        const detail = window.usedPercent >= 100 ? "has run out" : "will run out before it resets";
-        items.push({
-          ...watchItem(
-            place,
-            "usage",
-            null,
-            subjectId,
-            `${name ? `${name}, ` : ""}${window.label}: ${detail}`,
-          ),
-          expiresAt: reset,
-        });
+      if (!exhausted) {
+        if (reset === undefined) continue;
+        if (window.stale || window.runsOutAt === null) {
+          unknown.push(itemKey(place, "usage", null, subjectId));
+          continue;
+        }
+        const minGap =
+          window.windowDurationMins === null
+            ? MIN_FORECAST_GAP_WITHOUT_DURATION
+            : window.windowDurationMins * MINUTE * MIN_FORECAST_GAP_SHARE;
+        if (
+          window.usedPercent < MIN_FORECAST_USED_PERCENT ||
+          reset - window.runsOutAt.epochMilliseconds < minGap
+        )
+          continue;
       }
+      const name = names.get(account.accountKey);
+      const detail = exhausted ? "has run out" : "will run out before it resets";
+      items.push({
+        ...watchItem(
+          place,
+          "usage",
+          null,
+          subjectId,
+          `${name ? `${name}, ` : ""}${window.label}: ${detail}`,
+        ),
+        ...(reset === undefined ? {} : { expiresAt: reset }),
+      });
     }
   }
   return { scope: "usage", items, unknown };

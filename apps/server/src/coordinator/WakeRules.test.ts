@@ -1760,6 +1760,44 @@ describe("dispatch runs", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("counts idle time from a watch's due time even after it fires", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const watch: CoordinatorWatch = {
+        id: WatchId.make("watch_results"),
+        label: "Check results",
+        condition: "The import has finished",
+        threadId: worker,
+        createdAt: at(-86400),
+        dueAt: at(300),
+        removedAt: null,
+        firedAt: null,
+      };
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* Ref.set(rig.watches, [watch]);
+      const idleFires = firesOf(rules, "idle-nothing-to-wait-on");
+      yield* ticks(9);
+      assert.isEmpty((yield* idleFires).firesToday);
+
+      yield* store.putRecord({
+        kind: "watch",
+        id: watch.id,
+        status: "fired",
+        threadId: worker,
+        createdAt: watch.createdAt,
+        updatedAt: watch.dueAt,
+        body: { ...watch, firedAt: watch.dueAt },
+      });
+      yield* Ref.set(rig.watches, []);
+      yield* ticks(20);
+      assert.isEmpty((yield* idleFires).firesToday);
+      yield* ticks(1);
+      assert.lengthOf((yield* idleFires).firesToday, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a spend wake does not silence a snoozed unmerged wake", () =>
     Effect.gen(function* () {
       const { rules, scheduler } = yield* begin;
