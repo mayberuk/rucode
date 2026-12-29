@@ -5,6 +5,10 @@ import {
   EnvironmentId,
   MessageId,
   type OrchestrationV2DomainEvent,
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadReadResult,
+  ProjectId,
+  ProviderInstanceId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -12,6 +16,7 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -23,10 +28,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { makeMessage, makeRun, runEvent } from "../../testkit/PersistenceFixtures.ts";
 import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts";
+import { decodeAnswer } from "../coordinator/CoordinatorGrant.testkit.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
+import * as Peer from "../peer/PeerMcpClient.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ChiefHold from "./ChiefHold.ts";
 import { unavailable } from "./ChiefService.ts";
 import { ChiefService } from "./services.ts";
@@ -40,7 +48,12 @@ const b = ThreadId.make("b");
 const now = DateTime.makeUnsafe(0);
 const runId = RunId.make("active");
 const database = Store.layer.pipe(
-  Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "chief-hold" })),
+  Layer.provideMerge(
+    McpToolkitSupport.makeMcpTestBaseLayer({
+      name: "chief-hold",
+      settings: { chiefThreadId: chief },
+    }),
+  ),
 );
 const snapshot = (id: ThreadId, on: boolean, quiet: boolean): ChiefSnapshot => ({
   chiefThreadId: id,
@@ -62,6 +75,8 @@ const snapshot = (id: ThreadId, on: boolean, quiet: boolean): ChiefSnapshot => (
 const fixture = Effect.gen(function* () {
   const store = yield* Store.CoordinatorStore;
   const threads = yield* Threads.ThreadManagementService;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const lookups = yield* Queue.unbounded<unknown>();
   const state = yield* SubscriptionRef.make(snapshot(chief, true, true));
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const attempts = yield* Queue.unbounded<string>();
@@ -73,6 +88,8 @@ const fixture = Effect.gen(function* () {
     origin: "typed" as "typed" | "agent" | "reply",
     interrupt: "none" as "none" | "before" | "after" | "fail",
     unreadable: false,
+    stateUnavailable: false,
+    stalled: false,
     full: false,
   };
   const gate = AgentMessageGate.of({
@@ -82,6 +99,7 @@ const fixture = Effect.gen(function* () {
   });
   const profile = Effect.fn("test.profile")(function* (id = chief, on = true, quiet = true) {
     const next = snapshot(id, on, quiet);
+    yield* settings.updateSettings({ chiefThreadId: id });
     yield* store.putSetting("chiefProfile", next.profile, DateTime.formatIso(yield* DateTime.now));
     yield* SubscriptionRef.set(state, next);
   });
@@ -93,6 +111,58 @@ const fixture = Effect.gen(function* () {
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(AgentMessageGate, gate),
+        Layer.succeed(Peer.PeerMcpClient, {
+          diagnose: () => Effect.die("unexpected probe"),
+          call: (input) =>
+            Effect.gen(function* () {
+              expect(input.tool).toBe("t3_thread_read");
+              expect(input.environmentId).toBe(work);
+              const id = input.arguments.threadId;
+              yield* Queue.offer(lookups, id);
+              if (control.stalled) return yield* Effect.never;
+              if (id !== a)
+                return yield* new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "offline",
+                });
+              return yield* decodeAnswer(input.success, {
+                thread: {
+                  threadId: a,
+                  projectId: ProjectId.make("project"),
+                  title: "A",
+                  createdBy: "user",
+                  creationSource: "web",
+                  status: stopped.has(a) ? "interrupted" : "completed",
+                  latestRunId: runId,
+                  activeRunId: null,
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                  model: "gpt-5",
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: null,
+                  worktreePath: null,
+                  itemCount: 0,
+                  settledAt: null,
+                  linkedPullRequest: null,
+                  titleRegeneration: null,
+                  parentThreadId: null,
+                  relationshipToParent: null,
+                  runCount: 1,
+                  pendingRequestCount: 0,
+                  archived: false,
+                  settled: false,
+                  snoozed: false,
+                  snoozedUntil: null,
+                  createdAt: DateTime.formatIso(now),
+                  updatedAt: DateTime.formatIso(now),
+                },
+                recentRuns: [],
+                items: [],
+                nextPosition: null,
+                hasMore: false,
+              } satisfies OrchestratorMcpThreadReadResult);
+            }),
+        }),
         Layer.succeed(Store.CoordinatorStore, {
           ...store,
           putRecord: (row) =>
@@ -104,6 +174,13 @@ const fixture = Effect.gen(function* () {
           ...unavailable,
           snapshot: SubscriptionRef.changes(state),
           current: SubscriptionRef.get(state).pipe(
+            Effect.tap(() =>
+              control.stateUnavailable
+                ? Effect.fail(
+                    new ChiefError({ reason: "unreadable", detail: "Profile unavailable" }),
+                  )
+                : Effect.void,
+            ),
             Effect.map((s) => ({
               environmentId: desk,
               threadId: s.chiefThreadId!,
@@ -235,6 +312,7 @@ const fixture = Effect.gen(function* () {
     awaited,
     deliveries,
     attempts,
+    lookups,
     pending,
     stopped,
     gate,
@@ -431,6 +509,169 @@ it.effect(
       expect(f.deliveries[1]?.text).toContain("do not wait");
       expect(yield* f.send("direct", b, { threadId: other })).toBeNull();
     }).pipe(Effect.provide(database)),
+);
+
+it.effect("a held key only replays for the original destination or the new Chief", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const { stop } = yield* f.start();
+    const messageId = MessageId.make("shared");
+    const send = (threadId: ThreadId) => f.send("Merged.", a, { threadId, messageId });
+    const first = yield* send(chief);
+    expect(first).toHaveProperty("note");
+    expect(yield* send(b)).toEqual({ changed: true });
+    yield* stop;
+    yield* f.profile(other);
+    yield* f.start();
+    expect(yield* send(chief)).toEqual(first);
+    expect(yield* send(other)).toEqual(first);
+    expect(yield* send(b)).toEqual({ changed: true });
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(1);
+    expect(f.deliveries.map((d) => d.threadId)).toEqual([other]);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("when quiet ends a sender queues behind its backlog even before the flush wakes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    yield* f.send("first");
+    yield* TestClock.adjust(0);
+    f.control.busy = true;
+    const store = yield* Store.CoordinatorStore;
+    yield* store.putSetting(
+      "chiefProfile",
+      snapshot(chief, true, false).profile,
+      DateTime.formatIso(now),
+    );
+    expect(yield* f.send("unrelated", b)).toBeNull();
+    expect(yield* f.send("second", a, { mode: "steer" })).toEqual({ queue: true });
+    expect(f.deliveries.map((d) => d.text.split("\n").at(-1))).toEqual(["first"]);
+    expect(yield* f.send("direct")).toBeNull();
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect.each(["quiet", "Chief"])(
+  "keeps later sends behind an undeliverable batch with %s off",
+  (off) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.start();
+      yield* f.send("first");
+      f.control.interrupt = "fail";
+      yield* f.profile(chief, off !== "Chief", off !== "quiet");
+      yield* TestClock.adjust(0);
+      expect(
+        yield* f.send("other environment", a, { linked: true, senderEnvironmentId: work }),
+      ).toBeNull();
+      expect(yield* f.send("other chat", b)).toBeNull();
+      const second = () => f.send("second", a, { messageId: MessageId.make("second") });
+      expect(yield* second()).toHaveProperty("note");
+      expect(yield* second()).toHaveProperty("note");
+      expect(yield* f.send("L".repeat(120_000))).toHaveProperty("retry");
+      expect((yield* f.records).map((row) => row.status)).toEqual(["held", "held"]);
+      f.control.interrupt = "none";
+      if (off === "Chief") yield* f.profile();
+      yield* TestClock.adjust("5 minutes");
+      yield* f.released(2);
+      expect(
+        f.deliveries.flatMap((d) =>
+          d.text.split("\n").filter((line) => line === "first" || line === "second"),
+        ),
+      ).toEqual(["first", "second"]);
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect("an unreadable Chief leaves other chats alone and a retry delivers once", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    const send = () => f.send("for Chief", a, { messageId: MessageId.make("retry") });
+    f.control.stateUnavailable = true;
+    expect(yield* f.send("elsewhere", a, { threadId: b })).toBeNull();
+    expect(yield* send()).toHaveProperty("retry");
+    expect(yield* f.records).toEqual([]);
+    f.control.stateUnavailable = false;
+    expect(yield* send()).toHaveProperty("note");
+    f.control.stateUnavailable = true;
+    expect(yield* send()).toHaveProperty("note");
+    f.control.stateUnavailable = false;
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(1);
+    expect(f.deliveries).toHaveLength(1);
+    expect(yield* f.records).toHaveLength(1);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect(
+  "a stalled linked lookup lets unrelated sends through while Chief keeps sender order",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.start();
+      const remote = { linked: true, senderEnvironmentId: work };
+      f.control.stalled = true;
+      yield* f.send("first", a, remote);
+      yield* f.profile(chief, true, false);
+      expect(yield* Queue.take(f.lookups)).toBe(a);
+      const second = yield* f.send("second", a, remote).pipe(Effect.forkScoped());
+      const unrelated = yield* f.send("elsewhere", a, { threadId: b }).pipe(Effect.forkScoped());
+      yield* TestClock.adjust(0);
+      expect(unrelated.pollUnsafe()).toEqual(Exit.succeed(null));
+      expect(second.pollUnsafe()).toBeUndefined();
+      expect(f.deliveries).toEqual([]);
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* Fiber.join(second)).toEqual({ queue: true });
+      expect(f.deliveries.map((d) => d.text.split("\n").at(-1))).toEqual(["first"]);
+      expect(f.deliveries[0]?.text).not.toContain("since stopped");
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect("marks a stopped linked sender but leaves an unreachable sender unmarked", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    const remote = { linked: true, senderEnvironmentId: work, environmentLabel: "Box" };
+    yield* f.send("stopped", a, remote);
+    yield* f.send("unreachable", b, remote);
+    f.stopped.add(a);
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(2);
+    expect(f.deliveries.map((d) => d.text)).toEqual([
+      "2 messages from other chats:\nFrom A (Box) · thread a · sent 00:00Z (this chat has since stopped)\nstopped\n\nFrom B (Box) · thread b · sent 00:00Z\nunreachable",
+    ]);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect(
+  "prunes released messages and old marks after 30 days while retaining unsent messages",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const { stop } = yield* f.start();
+      yield* f.mark(a);
+      yield* f.send("delivered");
+      yield* f.released(1);
+      yield* f.send("still held");
+      yield* f.profile(chief, false);
+      yield* stop;
+      yield* TestClock.adjust("30 days");
+      const next = yield* f.start();
+      expect(yield* f.awaited).toMatchObject({ status: "used" });
+      expect((yield* f.records).map((row) => row.status)).toEqual(["released", "held"]);
+      yield* next.stop;
+      yield* TestClock.adjust(1);
+      yield* f.start();
+      expect(yield* f.awaited).toBeNull();
+      expect((yield* f.records).map((row) => row.body.text)).toEqual(["still held"]);
+      yield* f.profile();
+      yield* f.released(1);
+      expect(f.deliveries.map((d) => d.text.split("\n").at(-1))).toEqual([
+        "delivered",
+        "still held",
+      ]);
+    }).pipe(Effect.provide(TestClock.layer().pipe(Layer.provideMerge(database)))),
 );
 
 it.effect("a restart after the deadline recovers the order even when the clock tied", () =>

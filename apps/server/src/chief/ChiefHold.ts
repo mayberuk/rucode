@@ -19,11 +19,17 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { AgentMessageGate, type ChiefGate, type Offered } from "../coordinator/AgentMessageGate.ts";
+import {
+  AgentMessageGate,
+  type ChiefGate,
+  type Offered,
+  type Send,
+} from "../coordinator/AgentMessageGate.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Peer from "../peer/PeerMcpClient.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { wasTold } from "./ChiefService.ts";
 import { ChiefService } from "./services.ts";
 import { readWakeOrigin } from "./wakeCause.ts";
@@ -59,6 +65,11 @@ const note = ({ body, createdAt }: Held) =>
     ? "Delivered to Chief as its next turn."
     : `Held for Chief, delivered about ${time(iso(due(createdAt)))}. An answer Chief is waiting for goes straight through.`;
 
+const replay = (saved: Held, text: string): Offered => {
+  if (saved.body.text !== text) return { changed: true };
+  return saved.status === "passed" ? { queue: true } : { note: note(saved) };
+};
+
 const entry = (message: ChiefHeldMessage, stopped: boolean) =>
   `From ${message.title} (${message.environmentLabel}) · thread ${message.threadId} · sent ${time(message.at)}` +
   (stopped ? " (this chat has since stopped)" : "") +
@@ -72,6 +83,7 @@ const install = Effect.gen(function* () {
   const holder = yield* AgentMessageGate;
   const store = yield* Store.CoordinatorStore;
   const chief = yield* ChiefService;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const threads = yield* Threads.ThreadManagementService;
   const peer = Option.getOrUndefined(yield* Effect.serviceOption(Peer.PeerMcpClient));
   const random = yield* SecureRandom.SecureRandom;
@@ -274,87 +286,112 @@ const install = Effect.gen(function* () {
     return retryAt;
   });
 
+  const consider = Effect.fn("ChiefHold.consider")(function* (
+    send: Send,
+    alreadySent: Parameters<ChiefGate["offer"]>[1],
+    waiting: ReadonlyArray<Held>,
+  ) {
+    const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
+    if (saved) return replay(saved, send.text);
+    if (send.senderThreadId === null) return null;
+    const current = yield* chief.current;
+    if (!current || current.threadId !== send.threadId) return null;
+    const environmentId = send.senderEnvironmentId ?? current.environmentId;
+    if (environmentId === current.environmentId && send.senderThreadId === current.threadId)
+      return null;
+    const holding = current.on && (yield* quiet);
+    const fromSender = ({ body }: Held) =>
+      body.threadId === send.senderThreadId && body.environmentId === environmentId;
+    if (!holding && !(yield* held).some(fromSender))
+      return waiting.some(fromSender) ? ({ queue: true } as const) : null;
+    const receipt = yield* alreadySent;
+    if (receipt === "yes") return null;
+    if (receipt === "unknown") return receiptRetry;
+
+    if (lastSeq === undefined) {
+      const rows = yield* store.listRecords({ kind: "chief-held", limit: -1 });
+      lastSeq = rows.reduce((max, row) => Math.max(max, row.body.seq), 0);
+    }
+    const at = DateTime.formatIso(yield* DateTime.now);
+    const message: ChiefHeldMessage = {
+      messageId: send.messageId,
+      seq: lastSeq + 1,
+      text: send.text,
+      environmentId,
+      threadId: send.senderThreadId,
+      title: send.senderTitle,
+      environmentLabel: send.environmentLabel,
+      at,
+      awaited: null,
+      batchId: null,
+    };
+    const pass = tooLong(render([entry(message, false)]));
+    if (pass || !holding) {
+      const next = yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
+      const remaining = yield* held;
+      if (!holding && !remaining.some(fromSender)) return { queue: true } as const;
+      if (pass && (Number.isFinite(next) || remaining.length > 0)) return releaseRetry;
+    }
+    const row = yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          const mark = Option.getOrNull(yield* store.getRecord("chief-awaited", chatId(message)));
+          let awaited: ChiefHeldMessage["awaited"] = null;
+          if (mark?.status === "waiting" && mark.body.at <= at && mark.body.until > at) {
+            awaited = mark.body.by;
+            yield* store.putRecord({ ...mark, status: "used", updatedAt: at });
+          }
+          // Keep the original estimate on retries, even after the batch has gone.
+          const first = pass || awaited ? undefined : (yield* held).find((r) => !r.body.awaited);
+          const row: Held = {
+            kind: "chief-held",
+            id: message.messageId,
+            threadId: send.threadId,
+            createdAt: first?.body.at ?? at,
+            updatedAt: at,
+            status: pass ? "passed" : "held",
+            body: { ...message, awaited },
+          };
+          yield* store.putRecord(row);
+          return row;
+        }),
+      )
+      .pipe(
+        Effect.tap(() => {
+          lastSeq = message.seq;
+          return pass ? Effect.void : wake;
+        }),
+        // A disconnect after commit must not strand the first message without a timer.
+        Effect.uninterruptible,
+        Effect.catch((error) =>
+          Effect.logWarning("Chief could not store a message.", { error }).pipe(Effect.as(null)),
+        ),
+      );
+    if (pass) return { queue: true } as const;
+    return row ? { note: note(row) } : holding ? null : releaseRetry;
+  });
+
+  let chiefId: ThreadId | null = null;
   const offer: ChiefGate["offer"] = Effect.fn("ChiefHold.offer")(
     function* (send, alreadySent) {
       if (send.createdBy !== "agent") return null;
-      const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
-      if (saved) {
-        if (saved.body.text !== send.text) return { changed: true } as const;
-        return saved.status === "passed" ? ({ queue: true } as const) : { note: note(saved) };
+      const target = yield* settings.getSettings.pipe(
+        Effect.map(({ chiefThreadId }) => chiefThreadId),
+        Effect.orElseSucceed(() => chiefId),
+      );
+      if (send.threadId !== target) {
+        const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
+        if (!saved) return null;
+        return saved.threadId === send.threadId
+          ? replay(saved, send.text)
+          : ({ changed: true } as const);
       }
-      if (send.senderThreadId === null) return null;
-      const current = yield* chief.current;
-      if (!current?.on || current.threadId !== send.threadId || !(yield* quiet)) return null;
-      const environmentId = send.senderEnvironmentId ?? current.environmentId;
-      if (environmentId === current.environmentId && send.senderThreadId === current.threadId)
-        return null;
-      const receipt = yield* alreadySent;
-      if (receipt === "yes") return null;
-      if (receipt === "unknown") return receiptRetry;
-
-      if (lastSeq === undefined) {
-        const rows = yield* store.listRecords({ kind: "chief-held", limit: -1 });
-        lastSeq = rows.reduce((max, row) => Math.max(max, row.body.seq), 0);
-      }
-      const at = DateTime.formatIso(yield* DateTime.now);
-      const message: ChiefHeldMessage = {
-        messageId: send.messageId,
-        seq: lastSeq + 1,
-        text: send.text,
-        environmentId,
-        threadId: send.senderThreadId,
-        title: send.senderTitle,
-        environmentLabel: send.environmentLabel,
-        at,
-        awaited: null,
-        batchId: null,
-      };
-      const pass = tooLong(render([entry(message, false)]));
-      if (pass) {
-        const next = yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
-        if (Number.isFinite(next) || (yield* held).length > 0) return releaseRetry;
-      }
-      const row = yield* store
-        .inTransaction(
-          Effect.gen(function* () {
-            const mark = Option.getOrNull(yield* store.getRecord("chief-awaited", chatId(message)));
-            let awaited: ChiefHeldMessage["awaited"] = null;
-            if (mark?.status === "waiting" && mark.body.at <= at && mark.body.until > at) {
-              awaited = mark.body.by;
-              yield* store.putRecord({ ...mark, status: "used", updatedAt: at });
-            }
-            // Keep the original estimate on retries, even after the batch has gone.
-            const first = pass || awaited ? undefined : (yield* held).find((r) => !r.body.awaited);
-            const row: Held = {
-              kind: "chief-held",
-              id: message.messageId,
-              threadId: message.threadId,
-              createdAt: first?.body.at ?? at,
-              updatedAt: at,
-              status: pass ? "passed" : "held",
-              body: { ...message, awaited },
-            };
-            yield* store.putRecord(row);
-            return row;
-          }),
-        )
-        .pipe(
-          Effect.tap(() => {
-            lastSeq = message.seq;
-            return pass ? Effect.void : wake;
-          }),
-          // A disconnect after commit must not strand the first message without a timer.
-          Effect.uninterruptible,
-          Effect.catch((error) =>
-            Effect.logWarning("Chief could not store a message. Sending directly.", { error }).pipe(
-              Effect.as(null),
-            ),
-          ),
-        );
-      if (pass) return { queue: true } as const;
-      return row ? { note: note(row) } : null;
+      const immediate = yield* lock.withPermitsIfAvailable(1)(consider(send, alreadySent, []));
+      if (Option.isSome(immediate)) return immediate.value;
+      // A flush can queue this sender's backlog while we wait. Steering would jump that queue.
+      const waiting = yield* held;
+      return yield* lock.withPermit(consider(send, alreadySent, waiting));
     },
-    lock.withPermit,
     Effect.catch((error) =>
       Effect.logWarning("Chief could not check a previous send.", { error }).pipe(
         Effect.as<Offered>(receiptRetry),
@@ -375,7 +412,6 @@ const install = Effect.gen(function* () {
       }),
   );
 
-  let chiefId: ThreadId | null = null;
   yield* forkParked(
     chief.snapshot.pipe(
       Stream.changesWith(
