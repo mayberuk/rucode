@@ -23,26 +23,9 @@ const ASKING_PHRASES = [
 ];
 
 export function textAsks(text: string): boolean {
-  if (writtenQuestions(text).length > 0) return true;
-
-  let fence: string | undefined;
-  for (const line of text.split(/\r?\n/)) {
-    const [, marker, info] = /^[ \t>]*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-    if (fence !== undefined) {
-      if (marker?.startsWith(fence) && info?.trim() === "") fence = undefined;
-      continue;
-    }
-    if (marker !== undefined) {
-      fence = marker;
-      continue;
-    }
-    const prose = line
-      .replace(/(`+).*?\1/g, " ")
-      .replace(/\b(?:https?:\/\/|www\.)[^\s<>)]*/gi, (url) => (url.endsWith("?") ? "?" : " "))
-      .toLowerCase();
-    if (prose.includes("?") || ASKING_PHRASES.some((phrase) => prose.includes(phrase))) return true;
-  }
-  return false;
+  if (text.includes("?") || writtenQuestions(text).length > 0) return true;
+  const lower = text.toLowerCase();
+  return ASKING_PHRASES.some((phrase) => lower.includes(phrase));
 }
 
 export function classifyChiefText(input: ChiefTextFacts): ChiefWakeClass {

@@ -3,12 +3,14 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   MessageId,
+  NodeId,
   RunId,
   ScheduledTaskId,
   ThreadId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
+import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -38,6 +40,35 @@ const scheduledTaskId = ScheduledTaskId.make("schedule");
 const user = { createdBy: "user", creationSource: "web" } as const;
 const person = { cause: "person", ownAct: true, typed: false, tellKey: null } as const;
 const agent = { cause: "agent", ownAct: false, typed: false, tellKey: null } as const;
+
+const resume = {
+  ...user,
+  text: "",
+  notification: { source: { kind: "system" }, outcome: "updated", summary: "Resumed thread" },
+} as const;
+const restartText =
+  "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+const restartPrompt = {
+  text: restartText,
+  notification: {
+    source: { kind: "system" },
+    outcome: "updated",
+    summary: "RuCode restarted and resumed this turn",
+    detail: restartText,
+  },
+} as const;
+const delegatedResult = (parentRunId: RunId) => ({
+  text: 'Delegated task "Build" [completed] in child thread worker (…uild):\nBuilt',
+  delegatedCompletion: { parentRunId, generation: 1, taskIds: [NodeId.make("build")] },
+});
+const linkResult = (sourceRunId: RunId) => ({
+  notification: {
+    source: { kind: "background_task" },
+    outcome: "completed",
+    summary: "Linked desk",
+    sourceRunId,
+  } as const,
+});
 
 const fixture = Effect.gen(function* () {
   const store = yield* Store.CoordinatorStore;
@@ -165,43 +196,78 @@ it.effect.each([
   }).pipe(Effect.provide(database)),
 );
 
+it.effect.each([
+  { kind: "command", label: "build", outcome: "completed", exitCode: 0 },
+  { kind: "subagent", label: "Build", outcome: "completed", childThreadId: senderThreadId },
+] as const)("shows a $kind result without a source even after another agent turn", (report) =>
+  Effect.gen(function* () {
+    const { read, start } = yield* fixture;
+    const result = {
+      creationSource: "provider",
+      text: "Background task completed.",
+      notification: backgroundWorkNotification([report]),
+    } as const;
+    yield* start(user);
+    expect(yield* read(yield* start(result))).toEqual(person);
+    yield* start({ id: MessageId.make("chief-tell:chief:held:1") });
+    const late = yield* start(result);
+    expect(yield* read(late)).toEqual(person);
+    const restart = yield* start(restartPrompt, { restartContinuationOfRunId: late.id });
+    expect(yield* read(restart)).toEqual(person);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("shows a background notification without a source or any earlier turn", () =>
+  Effect.gen(function* () {
+    const { read, start } = yield* fixture;
+    const run = yield* start({
+      notification: { source: { kind: "background_task" }, outcome: "updated", summary: "Built" },
+    });
+    expect(yield* read(run)).toEqual(person);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("does not count a web Resume as a typed message", () =>
+  Effect.gen(function* () {
+    const { read, start } = yield* fixture;
+    const first = yield* start(user);
+    const manual = yield* start(resume, { manualContinuationOfRunId: first.id });
+    expect(yield* read(manual)).toEqual(person);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("counts Resume on an agent's turn as the person's own act", () =>
+  Effect.gen(function* () {
+    const { read, start } = yield* fixture;
+    const first = yield* start({});
+    const manual = yield* start(resume, { manualContinuationOfRunId: first.id });
+    expect(yield* read(manual)).toEqual(person);
+    const restart = yield* start(restartPrompt, { restartContinuationOfRunId: manual.id });
+    expect(yield* read(restart)).toEqual(person);
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("follows every continuation back to the person without inheriting typed", () =>
   Effect.gen(function* () {
     const { read, start } = yield* fixture;
     const first = yield* start(user);
     const other = yield* start({});
-    const restart = yield* start({}, { restartContinuationOfRunId: first.id });
-    const manual = yield* start({}, { manualContinuationOfRunId: first.id });
-    const usage = yield* start({}, { usageLimitContinuationOfRunId: first.id });
-    const helper = yield* start({
-      delegatedCompletion: { parentRunId: first.id, generation: 1, taskIds: [] },
-    });
-    const notification = yield* start({
-      notification: {
-        source: { kind: "background_task" },
-        outcome: "completed",
-        summary: "Built",
-        sourceRunId: first.id,
-      },
-    });
-    for (const run of [restart, manual, usage, helper, notification]) {
+    const restart = yield* start(restartPrompt, { restartContinuationOfRunId: first.id });
+    const usage = yield* start(
+      { text: "Continue where you left off." },
+      { usageLimitContinuationOfRunId: first.id },
+    );
+    const helper = yield* start(delegatedResult(first.id));
+    const notification = yield* start(linkResult(first.id));
+    for (const run of [restart, usage, helper, notification]) {
       expect(yield* read(run), run.id).toEqual(person);
     }
-    const automated = yield* start({
-      delegatedCompletion: { parentRunId: other.id, generation: 1, taskIds: [] },
-    });
+    const automated = yield* start(delegatedResult(other.id));
     expect(yield* read(automated)).toEqual(agent);
     expect(yield* read(yield* start({}, { usageLimitContinuationOfRunId: other.id }))).toEqual(
       agent,
     );
-    const background = yield* start({
-      notification: {
-        source: { kind: "background_task" },
-        outcome: "completed",
-        summary: "Built",
-        sourceRunId: other.id,
-      },
-    });
+    const background = yield* start(linkResult(other.id));
     expect(yield* read(background)).toEqual(agent);
   }).pipe(Effect.provide(database)),
 );
@@ -215,8 +281,11 @@ it.effect.each([
     Effect.gen(function* () {
       const { read, start, steer } = yield* fixture;
       const first = yield* start({ id: MessageId.make(`chief-tell:chief:${tellKey}`) });
-      const manual = yield* start({}, { manualContinuationOfRunId: first.id });
-      const restart = yield* start({}, { restartContinuationOfRunId: manual.id });
+      const usage = yield* start(
+        { text: "Continue where you left off." },
+        { usageLimitContinuationOfRunId: first.id },
+      );
+      const restart = yield* start(restartPrompt, { restartContinuationOfRunId: usage.id });
       expect(yield* read(restart)).toEqual({ ...origin, tellKey });
       yield* steer(restart);
       expect(yield* read(restart)).toEqual({ ...person, tellKey });
@@ -227,11 +296,12 @@ it.effect("keeps the agent wake when a restart fails before starting and is retr
   Effect.gen(function* () {
     const { read, start } = yield* fixture;
     const first = yield* start({ id: MessageId.make("chief-tell:chief:held:1") });
-    const failed = yield* start(
-      {},
-      { restartContinuationOfRunId: first.id, status: "failed", startedAt: null },
-    );
-    const retry = yield* start({}, { restartContinuationOfRunId: failed.id });
+    const failed = yield* start(restartPrompt, {
+      restartContinuationOfRunId: first.id,
+      status: "failed",
+      startedAt: null,
+    });
+    const retry = yield* start(restartPrompt, { restartContinuationOfRunId: failed.id });
     expect(yield* read(retry)).toEqual({ ...agent, tellKey: "held:1" });
   }).pipe(Effect.provide(database)),
 );
@@ -239,7 +309,7 @@ it.effect("keeps the agent wake when a restart fails before starting and is retr
 it.effect("shows the reply when the parent run or its prompt is missing", () =>
   Effect.gen(function* () {
     const { read, start } = yield* fixture;
-    const run = yield* start({}, { restartContinuationOfRunId: RunId.make("missing") });
+    const run = yield* start(restartPrompt, { restartContinuationOfRunId: RunId.make("missing") });
     expect(yield* read(run)).toEqual(person);
     expect(yield* read(makeRun(chief, RunId.make("no-prompt"), yield* DateTime.now))).toEqual(
       person,

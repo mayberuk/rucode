@@ -25,25 +25,21 @@ it.each([
   ["Please choose", true],
   ["**Just confirm — 1. Ship today**", true],
   ["The build passed.", false],
-  ["Use `flag ? a : b`.", false],
-  ["```js\nflag ? a : b\n```", false],
-  ["~~~\nplease choose\n~~~", false],
-  ["See https://example.org/build?job=1", false],
   ["Check [this](https://example.org/build?job=1)?", true],
-  ["`tell me` is an example.", false],
   ["```\n?\n```\nShip now?\n```\n?\n```", true],
+  ["Use `flag ? a : b`.", true],
+  ["```js\nflag ? a : b\n```", true],
+  ["~~~\nplease choose\n~~~", true],
+  ["`tell me` is an example.", true],
+  ["See https://example.org/build?job=1", true],
+  ["Checks passed. Should I merge https://github.com/a/b/pull/3?", true],
+  ["Should I merge www.x.com/a?", true],
+  ["Should I merge **https://example.org/build?**", true],
+  ["- Example:\n    ```js\n    a ? b : c\n    ```", true],
+  ["> ~~~js\n> a ? b : c\n> ~~~", true],
 ] as const)("recognizes asking in %s", (text, expected) => {
   expect(textAsks(text)).toBe(expected);
   expect(classifyChiefText({ ...status, text })).toBe(expected ? "question" : "muted");
-});
-
-it.each([
-  ["Checks passed. Should I merge https://github.com/a/b/pull/3?", "question"],
-  ["Should I merge www.x.com/a?", "question"],
-  ["- Example:\n    ```js\n    a ? b : c\n    ```", "muted"],
-  ["> ~~~js\n> a ? b : c\n> ~~~", "muted"],
-])("classifies agent wake text %s as %s", (text, expected) => {
-  expect(classifyChiefText({ ...status, text })).toBe(expected);
 });
 
 const notice = { noticeShown: true };
