@@ -35,6 +35,7 @@ import {
 } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import { OnlyIfIdleSince } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -58,6 +59,9 @@ const PREPARE_PERCENT = 75;
 const DUE_PERCENT = 85;
 // The handover note itself needs a turn before Claude compacts.
 const FORCE_PERCENT = 95;
+/** A fresh session rereads its notes, so size alone does not replace one younger than this. */
+const SIZE_SPACING_MS = 30 * 60_000;
+const SENT_FACT = "handoverSentAt";
 
 export const CoordinatorHandoverInput = Schema.Union([
   Schema.Struct({
@@ -231,7 +235,12 @@ interface Armed {
   /** Due, and waiting for the thread to have no turn; `sendAt` no longer counts. */
   readonly held: boolean;
   readonly sendAt: number;
+  /** When a handover that size made due may go, if that had to wait for the last one's age. */
+  readonly sizeDueAt: number | null;
 }
+
+/** When the armed handover goes out, unless it is already held for a turn to end. */
+const nextSendAt = (state: Armed) => Math.min(state.sendAt, state.sizeDueAt ?? state.sendAt);
 
 export class CoordinatorHandover extends Context.Service<
   CoordinatorHandover,
@@ -284,6 +293,8 @@ export const layer = Layer.effect(
     let lastTurn: number | null = null;
     let carriedOverItems: number | null = null;
     let boundaryMessageId: MessageId | null = null;
+    let lastSentAt: number | null = null;
+    const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
     const timer = yield* FiberHandle.make<void, never>();
     const lock = yield* Semaphore.make(1);
 
@@ -420,6 +431,38 @@ export const layer = Layer.effect(
         };
       });
 
+    const saveSentAt = Effect.fn("CoordinatorHandover.saveSentAt")(
+      function* (threadId: ThreadId, sentAt: number | null) {
+        lastSentAt = sentAt;
+        if (Option.isNone(store)) return;
+        yield* store.value.putFact({
+          threadId,
+          factKey: SENT_FACT,
+          value: sentAt,
+          source: "coordinator",
+          observedAt: iso(yield* Clock.currentTimeMillis),
+          budgetSeconds: null,
+        });
+      },
+      Effect.catch((error) =>
+        Effect.logWarning("Could not save when the coordinator handover was sent", { error }),
+      ),
+    );
+
+    const readSentAt = Effect.fn("CoordinatorHandover.readSentAt")(
+      function* (threadId: ThreadId) {
+        if (Option.isNone(store)) return null;
+        const facts = yield* store.value.getFacts(threadId);
+        const value = facts.find((fact) => fact.factKey === SENT_FACT)?.value;
+        return typeof value === "number" ? value : null;
+      },
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read when the coordinator handover was sent", { error }).pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
+
     const selectOwner = Effect.fn("CoordinatorHandover.selectOwner")(function* (
       threadId: ThreadId,
     ) {
@@ -431,6 +474,7 @@ export const layer = Layer.effect(
       usedTokens = null;
       carriedOverItems = null;
       boundaryMessageId = null;
+      lastSentAt = yield* readSentAt(threadId);
     });
 
     /** A person's queued message must run in the old session, or the fresh one takes it unread. */
@@ -546,22 +590,26 @@ export const layer = Layer.effect(
       freshRun = handoverRun;
       carriedOverItems = state.carriedOverItems;
       boundaryMessageId = result.success.messageId;
+      yield* saveSentAt(state.threadId, now);
       return result.success.messageId;
     });
 
     const fireAtLapse = Effect.fn("CoordinatorHandover.fireAtLapse")(function* (token: string) {
       while (armed?.token === token && !armed.held) {
-        const delay = armed.sendAt - (yield* Clock.currentTimeMillis);
+        const delay = nextSendAt(armed) - (yield* Clock.currentTimeMillis);
         if (delay > 0) yield* Effect.sleep(Duration.millis(delay));
         yield* lock.withPermit(
           Effect.gen(function* () {
             if (armed?.token !== token || armed.held) return;
             const now = yield* Clock.currentTimeMillis;
-            if (armed.sendAt > now) return;
-            const lapse = yield* windowSendAt(armed.service, armed.threadId);
-            if (lapse !== null && lapse > now) {
-              armed = { ...armed, sendAt: lapse };
-              return;
+            // A size-due send that only waited for its spacing goes now, whatever the cache says.
+            if (armed.sizeDueAt === null || armed.sizeDueAt > now) {
+              if (armed.sendAt > now) return;
+              const lapse = yield* windowSendAt(armed.service, armed.threadId);
+              if (lapse !== null && lapse > now) {
+                armed = { ...armed, sendAt: lapse };
+                return;
+              }
             }
             yield* sendOrHold(armed, false);
           }),
@@ -610,6 +658,7 @@ export const layer = Layer.effect(
             carriedOverItems: null,
             held: input.when === "now",
             sendAt,
+            sizeDueAt: null,
           });
         }),
       );
@@ -644,6 +693,7 @@ export const layer = Layer.effect(
         immediate: boolean,
         contextFull: boolean,
         expires: number | null,
+        sizeDueAt: number | null,
       ) {
         const shell = yield* threads.getThreadShell(threadId);
         if (shell === null) return;
@@ -673,6 +723,7 @@ export const layer = Layer.effect(
             note,
             compass: null,
             sendAt,
+            sizeDueAt,
             held: immediate,
             carriedOverItems: listedItems(note),
           },
@@ -700,6 +751,8 @@ export const layer = Layer.effect(
             handoverRun = null;
             carriedOverItems = null;
             boundaryMessageId = null;
+            // It never started a session, so the next one has nothing to keep its distance from.
+            yield* saveSentAt(change.threadId, null);
           }
           if (armed?.held) {
             yield* sendOrHold(armed, false);
@@ -724,7 +777,13 @@ export const layer = Layer.effect(
         const limit = change.autoCompactThreshold ?? change.maxTokens;
         const capacity = limit != null && limit > 0 ? limit : DEFAULT_COMPACTION_LIMIT;
         const contextFull = usedTokens * 100 >= capacity * FORCE_PERCENT;
-        const immediate = usedTokens * 100 >= capacity * DUE_PERCENT;
+        const due = usedTokens * 100 >= capacity * DUE_PERCENT;
+        const spacedUntil = (lastSentAt ?? Number.NEGATIVE_INFINITY) + SIZE_SPACING_MS;
+        const waitUntil =
+          due && !contextFull && (yield* Clock.currentTimeMillis) < spacedUntil
+            ? spacedUntil
+            : null;
+        const immediate = due && waitUntil === null;
         const belowArm = usedTokens * 100 < capacity * PREPARE_PERCENT;
         const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");
         const expires = Number.isFinite(expiresAt) ? expiresAt : null;
@@ -740,18 +799,17 @@ export const layer = Layer.effect(
             const waitedLong =
               overdue(now) && (missedTurnEnd || now - started >= LONGEST_WINDOW_MS);
             yield* schedule({ ...armed, held: true, sendAt: now }, contextFull || waitedLong);
-          } else if (
-            armed.carriedOverItems !== null &&
-            expires !== null &&
-            expires > armed.sendAt
-          ) {
-            armed = { ...armed, sendAt: expires };
+          } else {
+            if (armed.carriedOverItems !== null && expires !== null && expires > armed.sendAt) {
+              armed = { ...armed, sendAt: expires };
+            }
+            if (armed.sizeDueAt !== waitUntil) yield* schedule({ ...armed, sizeDueAt: waitUntil });
           }
           return;
         }
         if (belowArm) return;
         const { text } = yield* service.handoverContext({ kind: "thread", threadId });
-        yield* armFor(threadId, text, immediate, contextFull, expires);
+        yield* armFor(threadId, text, immediate, contextFull, expires, waitUntil);
       }, lock.withPermit);
       yield* Stream.runForEach(registry.value.changes, (change) =>
         change.kind === "coordinator-context" ||
@@ -770,7 +828,9 @@ export const layer = Layer.effect(
       cancel,
       readRotation,
       armed: Effect.sync(() =>
-        armed === null ? null : { sendAt: armed.held ? null : iso(armed.sendAt), note: armed.note },
+        armed === null
+          ? null
+          : { sendAt: armed.held ? null : iso(nextSendAt(armed)), note: armed.note },
       ),
     });
   }),

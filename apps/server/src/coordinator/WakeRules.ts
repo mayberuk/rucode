@@ -1582,14 +1582,14 @@ const make = Effect.gen(function* () {
                 : onceRecordId(ruleId, idleKey),
               item.fact.text,
               nowMs,
-            );
+            ).pipe(Effect.mapError(storeFailed));
             if (outcome !== "now" && outcome !== "batch") return "queued" as const;
             if (idleKey === undefined) {
               kept.push(key);
-              yield* save();
+              yield* save().pipe(Effect.mapError(storeFailed));
             }
             return outcome;
-          }).pipe(Effect.mapError(storeFailed)),
+          }),
         );
       }
     }
