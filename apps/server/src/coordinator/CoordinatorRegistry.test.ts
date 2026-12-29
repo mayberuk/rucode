@@ -200,9 +200,11 @@ const linkedSender = {
   threadId: coordinator,
   title: "Remote coordinator",
 };
-const roleLayer = testLayer.pipe(
-  Layer.provide(Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(here) })),
-);
+const environmentLayer = Layer.succeed(ServerEnvironment, {
+  getEnvironmentId: Effect.succeed(here),
+  getDescriptor: Effect.die("getDescriptor is not read here"),
+});
+const roleLayer = testLayer.pipe(Layer.provide(environmentLayer));
 
 const sourceThread = (threadId: ThreadId, environmentId = here) => ({
   environmentId,
@@ -512,7 +514,7 @@ describe("CoordinatorRegistry thread roles", () => {
             },
             getThreadRecords: (threadId, fields, filter) => {
               assert.strictEqual(threadId, worker);
-              assert.deepStrictEqual(fields, ["runs"]);
+              assert.deepStrictEqual<ReadonlyArray<string>>(fields, ["runs"]);
               return failure === "run read" && reads++ === 0
                 ? Effect.fail(error)
                 : real.getThreadRecords(threadId, fields, filter);
@@ -529,7 +531,7 @@ describe("CoordinatorRegistry thread roles", () => {
         const layer = registryLayer.pipe(
           Layer.provideMerge(projectionWithFailure),
           Layer.provideMerge(infra),
-          Layer.provide(Layer.mock(ServerEnvironment)({ getEnvironmentId: Effect.succeed(here) })),
+          Layer.provide(environmentLayer),
         );
         yield* Effect.gen(function* () {
           const { current: resolve } = yield* ThreadRoleSlot;

@@ -16,6 +16,7 @@ import {
 } from "../index.ts";
 
 const at = "2026-12-27T16:00:00.000Z";
+const decodeChiefUpdate = Schema.decodeSync(ChiefUpdateInput);
 const keep = { key: "keep", label: "Keep the limit", means: ["The limit stays at $40."] };
 const raise = { key: "raise", label: "Raise the limit", means: ["The limit rises to $50."] };
 const otherwise = { optionKey: "keep", at };
@@ -252,7 +253,7 @@ it("round-trips the Chief snapshot through its JSON codec", () => {
   const decoded = Schema.decodeSync(codec)(snapshot);
   expect(decoded).toStrictEqual(snapshot);
   expect(Schema.encodeSync(codec)(decoded)).toStrictEqual(snapshot);
-  expect(Schema.decodeSync(ChiefUpdateInput)({ quiet: false })).toEqual({ quiet: false });
+  expect(decodeChiefUpdate({ quiet: false })).toEqual({ quiet: false });
   const wakes = Array.from({ length: 400 }, (_, i) => ({
     runId: `run-${i}`,
     class: i === 0 ? null : "muted",

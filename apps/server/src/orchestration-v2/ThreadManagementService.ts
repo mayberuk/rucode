@@ -773,6 +773,12 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  const receiptOf: ThreadManagementServiceShape["receiptOf"] = (commandId) =>
+    receipts.getByCommandId(commandId).pipe(
+      Effect.map((receipt) => (Option.isSome(receipt) ? receipt.value.status : "none")),
+      Effect.orElseSucceed(() => "unknown" as const),
+    );
+
   const ensureLegacyTranscript = Effect.fn(
     "orchestrationV2.threadManagement.ensureLegacyTranscript",
     { attributes: routineSpan },
@@ -2565,11 +2571,7 @@ const make = Effect.gen(function* () {
     isProviderInstanceEnabledForProject,
     hasReceipt,
     hasAcceptedReceipt,
-    receiptOf: (commandId) =>
-      receipts.getByCommandId(commandId).pipe(
-        Effect.map((receipt) => (Option.isSome(receipt) ? receipt.value.status : "none")),
-        Effect.orElseSucceed(() => "unknown" as const),
-      ),
+    receiptOf,
     waitForThread,
     settleAfterRun,
     settleThread,
