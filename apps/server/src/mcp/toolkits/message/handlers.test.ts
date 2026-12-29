@@ -38,7 +38,7 @@ const send = Effect.fn("test.send")(function* (threadId: ThreadId) {
       },
       environmentId: EnvironmentId.make("desk"),
       client: undefined,
-      capabilities: new Set(["orchestration"]),
+      capabilities: new Set(["orchestration"] as const),
       issuedAt: 0,
       requestNamespace: "notices",
     }),

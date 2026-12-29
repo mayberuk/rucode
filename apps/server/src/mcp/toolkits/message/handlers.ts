@@ -15,7 +15,7 @@ const handlers = {
       if (thread && runId && Option.isSome(wakes)) {
         const result = yield* wakes.value
           .notice({ threadId: thread.threadId, runId, text: input.message })
-          .pipe(Effect.orElseSucceed(() => ({ shown: true } as const)));
+          .pipe(Effect.orElseSucceed(() => ({ shown: true }) as const));
         if (!result.shown) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",

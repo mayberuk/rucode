@@ -221,17 +221,19 @@ it.effect("lists kept notices whole, measuring the waiting entry in bytes", () =
     const rows = yield* store.listRecords({ kind: "chief-notice", oldestFirst: true, limit: -1 });
     expect(rows.map(({ body }) => body.handedRunId)).toEqual([run.id, run.id, run.id, null]);
   }).pipe(
-    Effect.provide(services({ activeRunId: run.id })),
     Effect.provide(
-      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the active prompt is needed to establish a typed turn.
-      Layer.mock(ThreadManagementService)({
-        getThreadRecords: () =>
-          Effect.succeed({
-            ...idleThreadProjection(liveThreadShell(chiefThread)),
-            runs: [run],
-            messages: [prompt],
-          }),
-      }),
+      Layer.merge(
+        services({ activeRunId: run.id }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the active prompt is needed to establish a typed turn.
+        Layer.mock(ThreadManagementService)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...idleThreadProjection(liveThreadShell(chiefThread)),
+              runs: [run],
+              messages: [prompt],
+            }),
+        }),
+      ),
     ),
   );
 });

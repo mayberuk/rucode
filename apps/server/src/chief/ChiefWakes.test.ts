@@ -91,7 +91,10 @@ const fixture = Effect.gen(function* () {
             here: Effect.sync(() => ({ thread: liveThreadShell(chief, { activeRunId }), profile })),
             find: Effect.succeed({ place: "here" as const }),
           }),
-          Layer.succeed(Services.ChiefCards, { ...ChiefCards.unavailable, open: Effect.succeed([]) }),
+          Layer.succeed(Services.ChiefCards, {
+            ...ChiefCards.unavailable,
+            open: Effect.succeed([]),
+          }),
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the projection is real, only the provider event stream is supplied by the test.
           Layer.mock(ThreadManagementService)({
             getThreadRecords: (id, fields, filter) =>
@@ -109,9 +112,11 @@ const fixture = Effect.gen(function* () {
     const fill = Effect.fn("test.fill")(function* (run: OrchestrationV2Run, count = 6) {
       for (let i = 1; i <= count; i++) expect(yield* notice(run, `Notice ${i}`)).toEqual(shown);
     });
-    const waiting = context!.entriesFor(chief).pipe(
-      Effect.map((entries) => entries?.find(({ key }) => key === "rucode_chief_waiting")?.text),
-    );
+    const waiting = context!
+      .entriesFor(chief)
+      .pipe(
+        Effect.map((entries) => entries?.find(({ key }) => key === "rucode_chief_waiting")?.text),
+      );
     return { notice, fill, waiting, stop: Scope.close(scope, Exit.void) };
   });
 
@@ -122,7 +127,10 @@ const fixture = Effect.gen(function* () {
     const event = runEvent(`${run.id}-${run.status}`, "run.updated", run);
     yield* projection.apply(event);
     yield* Queue.offer(events, event);
-    yield* changes.pipe(Stream.filter((kind) => kind === "chief-wake"), Stream.runHead);
+    yield* changes.pipe(
+      Stream.filter((kind) => kind === "chief-wake"),
+      Stream.runHead,
+    );
     return yield* wake(run);
   }, Effect.scoped);
   const message = Effect.fn("test.message")(function* (
@@ -209,33 +217,35 @@ const fixture = Effect.gen(function* () {
   return { serve, start, finish, wake, message, tool, store, profile, notices, mark, batch };
 });
 
-it.effect("refuses long notices without counting, keeps the seventh and resets at local midnight", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const server = yield* f.serve();
-    const run = yield* f.start();
-    expect(yield* server.notice(run, "x".repeat(301))).toEqual(tooLong);
-    expect(yield* f.notices).toEqual([]);
-    yield* server.fill(run, 5);
-    expect(yield* server.notice(run, "x".repeat(300))).toEqual(shown);
-    yield* server.stop;
+it.effect(
+  "refuses long notices without counting, keeps the seventh and resets at local midnight",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const server = yield* f.serve();
+      const run = yield* f.start();
+      expect(yield* server.notice(run, "x".repeat(301))).toEqual(tooLong);
+      expect(yield* f.notices).toEqual([]);
+      yield* server.fill(run, 5);
+      expect(yield* server.notice(run, "x".repeat(300))).toEqual(shown);
+      yield* server.stop;
 
-    const restarted = yield* f.serve();
-    yield* TestClock.setTime(Date.parse("2026-07-07T00:00:00.000Z"));
-    expect(yield* restarted.notice(run, "Save me")).toEqual(kept);
-    const rows = yield* f.notices;
-    expect(rows.filter(({ status }) => status === "shown")).toHaveLength(6);
-    expect(rows[6]).toMatchObject({
-      status: "kept",
-      body: { runId: run.id, text: "Save me", day: "2026-07-06", handedRunId: null },
-    });
-    yield* TestClock.setTime(Date.parse("2026-07-07T04:59:59.999Z"));
-    expect(yield* restarted.notice(run, "Still today")).toEqual(kept);
-    yield* TestClock.adjust(1);
-    yield* restarted.fill(run);
-    expect(yield* restarted.notice(run, "Tomorrow")).toEqual(kept);
-    expect((yield* f.notices).at(-1)?.body.day).toBe("2026-07-07");
-  }).pipe(Effect.provide(database)),
+      const restarted = yield* f.serve();
+      yield* TestClock.setTime(Date.parse("2026-07-07T00:00:00.000Z"));
+      expect(yield* restarted.notice(run, "Save me")).toEqual(kept);
+      const rows = yield* f.notices;
+      expect(rows.filter(({ status }) => status === "shown")).toHaveLength(6);
+      expect(rows[6]).toMatchObject({
+        status: "kept",
+        body: { runId: run.id, text: "Save me", day: "2026-07-06", handedRunId: null },
+      });
+      yield* TestClock.setTime(Date.parse("2026-07-07T04:59:59.999Z"));
+      expect(yield* restarted.notice(run, "Still today")).toEqual(kept);
+      yield* TestClock.adjust(1);
+      yield* restarted.fill(run);
+      expect(yield* restarted.notice(run, "Tomorrow")).toEqual(kept);
+      expect((yield* f.notices).at(-1)?.body.day).toBe("2026-07-07");
+    }).pipe(Effect.provide(database)),
 );
 
 it.effect("only one of two simultaneous calls gets the sixth notice", () =>
@@ -254,28 +264,30 @@ it.effect("only one of two simultaneous calls gets the sixth notice", () =>
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("does not limit personal replies, other chats or quiet-off turns, but still records wakes", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const { notice } = yield* f.serve();
-    const text = "a".repeat(301);
-    const personal = yield* f.start(typed);
-    expect(yield* notice(personal, text)).toEqual(shown);
-    expect((yield* f.finish(personal)).class).toBe("answer");
-    const run = yield* f.start();
-    expect(yield* notice(run, text, sender)).toEqual(shown);
-    yield* f.store.putSetting("chiefProfile", { ...f.profile, quiet: false }, at);
-    expect(yield* notice(run, text)).toEqual(shown);
-    expect((yield* f.finish(run)).class).toBe("muted");
-    expect(yield* f.notices).toEqual([]);
-  }).pipe(Effect.provide(database)),
+it.effect(
+  "does not limit personal replies, other chats or quiet-off turns, but still records wakes",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const { notice } = yield* f.serve();
+      const text = "a".repeat(301);
+      const personal = yield* f.start(typed);
+      expect(yield* notice(personal, text)).toEqual(shown);
+      expect((yield* f.finish(personal)).class).toBe("answer");
+      const run = yield* f.start();
+      expect(yield* notice(run, text, sender)).toEqual(shown);
+      yield* f.store.putSetting("chiefProfile", { ...f.profile, quiet: false }, at);
+      expect(yield* notice(run, text)).toEqual(shown);
+      expect((yield* f.finish(run)).class).toBe("muted");
+      expect(yield* f.notices).toEqual([]);
+    }).pipe(Effect.provide(database)),
 );
 
 it.effect("shows the notice when the stored count cannot be read", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     let failed = false;
-    const { notice } = yield* f.serve({
+    const broken = Store.CoordinatorStore.of({
       ...f.store,
       listRecords: (input) => {
         if (input.kind === "chief-notice" && input.status === "shown") {
@@ -285,38 +297,41 @@ it.effect("shows the notice when the stored count cannot be read", () =>
         return f.store.listRecords(input);
       },
     });
+    const { notice } = yield* f.serve(broken);
     expect(yield* notice(yield* f.start(), "Visible")).toEqual(shown);
     expect(failed).toBe(true);
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("reserves one extra notice for the marked chat across restart and simultaneous calls", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const first = yield* f.serve();
-    const run = yield* f.start();
-    yield* first.fill(run);
-    yield* f.finish(run);
-    yield* f.mark();
-    yield* f.batch("other", ThreadId.make("unrelated"));
-    yield* f.batch("answer");
-    yield* first.stop;
+it.effect(
+  "reserves one extra notice for the marked chat across restart and simultaneous calls",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const first = yield* f.serve();
+      const run = yield* f.start();
+      yield* first.fill(run);
+      yield* f.finish(run);
+      yield* f.mark();
+      yield* f.batch("other", ThreadId.make("unrelated"));
+      yield* f.batch("answer");
+      yield* first.stop;
 
-    const { notice } = yield* f.serve();
-    const other = yield* f.start(tell("held:other"));
-    expect(yield* notice(other, "Different chat")).toEqual(kept);
-    yield* f.finish(other);
-    const answer = yield* f.start(tell("held:answer"));
-    expect(yield* notice(answer, "x".repeat(301))).toEqual(tooLong);
-    const results = yield* Effect.all([notice(answer, "A"), notice(answer, "B")], {
-      concurrency: "unbounded",
-    });
-    expect(results).toEqual(expect.arrayContaining([shown, kept]));
-    expect(yield* notice(answer, "Again")).toEqual(kept);
-    expect((yield* f.notices).filter(({ status }) => status === "shown")).toHaveLength(6);
-    const mark = Option.getOrThrow(yield* f.store.getRecord("chief-awaited", "desk:sender"));
-    expect(mark.body.noticeLeft).toBe(false);
-  }).pipe(Effect.provide(database)),
+      const { notice } = yield* f.serve();
+      const other = yield* f.start(tell("held:other"));
+      expect(yield* notice(other, "Different chat")).toEqual(kept);
+      yield* f.finish(other);
+      const answer = yield* f.start(tell("held:answer"));
+      expect(yield* notice(answer, "x".repeat(301))).toEqual(tooLong);
+      const results = yield* Effect.all([notice(answer, "A"), notice(answer, "B")], {
+        concurrency: "unbounded",
+      });
+      expect(results).toEqual(expect.arrayContaining([shown, kept]));
+      expect(yield* notice(answer, "Again")).toEqual(kept);
+      expect((yield* f.notices).filter(({ status }) => status === "shown")).toHaveLength(6);
+      const mark = Option.getOrThrow(yield* f.store.getRecord("chief-awaited", "desk:sender"));
+      expect(mark.body.noticeLeft).toBe(false);
+    }).pipe(Effect.provide(database)),
 );
 
 it.effect("an expired mark cannot add a seventh notice", () =>
@@ -338,6 +353,7 @@ it.effect("uses the sender's mark before the daily allowance for local and linke
     const { notice, fill } = yield* f.serve();
     const remote = EnvironmentId.make("remote");
     yield* f.mark(remote);
+    yield* TestClock.setTime(Date.parse("2026-07-07T23:58:59.999Z"));
     const local = yield* f.start({ senderThreadId: sender });
     expect(yield* notice(local, "Local")).toEqual(shown);
     expect(yield* f.notices).toHaveLength(1);
@@ -355,40 +371,44 @@ it.effect("uses the sender's mark before the daily allowance for local and linke
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("hands whole notices to typed turns oldest first and settles just the ones that fit", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const { notice, fill, waiting } = yield* f.serve();
-    const run = yield* f.start();
-    yield* fill(run);
-    const texts = Array.from({ length: 12 }, (_, i) => String(i + 1).padEnd(300, "x"));
-    for (const text of texts) {
-      yield* TestClock.adjust(1);
-      expect(yield* notice(run, text)).toEqual(kept);
-    }
-    yield* f.finish(run);
-    const reply = yield* f.start(tell("reply-for-person:early"));
-    expect(yield* waiting).toBeUndefined();
-    expect(yield* notice(reply, "x".repeat(301))).toEqual(shown);
-    yield* f.finish(reply);
+it.effect(
+  "hands whole notices to typed turns oldest first and settles just the ones that fit",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const { notice, fill, waiting } = yield* f.serve();
+      const run = yield* f.start();
+      yield* fill(run);
+      const texts = Array.from({ length: 12 }, (_, i) => String(i + 1).padEnd(300, "x"));
+      for (const text of texts) {
+        yield* TestClock.adjust(1);
+        expect(yield* notice(run, text)).toEqual(kept);
+      }
+      yield* f.finish(run);
+      const reply = yield* f.start(tell("reply-for-person:early"));
+      expect(yield* waiting).toBeUndefined();
+      expect(yield* notice(reply, "x".repeat(301))).toEqual(shown);
+      yield* f.finish(reply);
 
-    const first = yield* f.start(typed);
-    const expected = ["Pass these on now:", ...texts.slice(0, 11).map((t) => `- ${t}`)].join("\n");
-    expect(yield* waiting).toBe(expected);
-    const pending = (yield* f.notices).filter(({ status }) => status === "kept");
-    expect(pending.map(({ body }) => body.handedRunId)).toEqual([
-      ...Array.from({ length: 11 }, () => first.id),
-      null,
-    ]);
-    yield* f.finish(first);
-    const next = yield* f.start(typed);
-    expect(yield* waiting).toBe(`Pass these on now:\n- ${texts[11]}`);
-    yield* f.finish(next);
-    const given = (yield* f.notices).filter(({ status }) => status === "given");
-    expect(given.map(({ body }) => body.text)).toEqual(texts);
-    yield* f.start(typed);
-    expect(yield* waiting).toBeUndefined();
-  }).pipe(Effect.provide(database)),
+      const first = yield* f.start(typed);
+      const expected = ["Pass these on now:", ...texts.slice(0, 11).map((t) => `- ${t}`)].join(
+        "\n",
+      );
+      expect(yield* waiting).toBe(expected);
+      const pending = (yield* f.notices).filter(({ status }) => status === "kept");
+      expect(pending.map(({ body }) => body.handedRunId)).toEqual([
+        ...Array.from({ length: 11 }, () => first.id),
+        null,
+      ]);
+      yield* f.finish(first);
+      const next = yield* f.start(typed);
+      expect(yield* waiting).toBe(`Pass these on now:\n- ${texts[11]}`);
+      yield* f.finish(next);
+      const given = (yield* f.notices).filter(({ status }) => status === "given");
+      expect(given.map(({ body }) => body.text)).toEqual(texts);
+      yield* f.start(typed);
+      expect(yield* waiting).toBeUndefined();
+    }).pipe(Effect.provide(database)),
 );
 
 it.effect.each(["interrupted", "failed"] as const)(
@@ -416,6 +436,19 @@ it.effect.each(["interrupted", "failed"] as const)(
         body: { handedRunId: second.id },
       });
     }).pipe(Effect.provide(database)),
+);
+
+it.effect("keeps a request without a question mark visible and folds the next routine reply", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.serve();
+    const request = yield* f.start();
+    yield* f.message(request, MessageId.make("request"), { text: "Please confirm the export." });
+    expect(yield* f.finish(request)).toMatchObject({ cause: "agent", class: "question" });
+    const update = yield* f.start();
+    yield* f.message(update, MessageId.make("update"), { text: "The export finished." });
+    expect(yield* f.finish(update)).toMatchObject({ cause: "agent", class: "muted" });
+  }).pipe(Effect.provide(database)),
 );
 
 it.effect("a question anywhere in the reply takes priority over a successful notice", () =>
@@ -460,30 +493,32 @@ it.effect.each([
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("shows due reminders with a reply, errors and stopped work, and leaves a crash unclassified", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const { stop } = yield* f.serve();
-    const reminder = yield* f.start(tell("watch:reminder:due"));
-    yield* f.message(reminder, MessageId.make("reply"), { text: "Time to check the draft." });
-    yield* f.tool(reminder, "send_to_user");
-    expect((yield* f.finish(reminder)).class).toBe("due-reminder");
-    const silent = yield* f.start(tell("watch:reminder:silent"));
-    expect((yield* f.finish(silent)).class).toBe("muted");
-    for (const status of ["failed", "interrupted"] as const) {
-      const run = yield* f.start();
-      yield* f.tool(run, "chief_ask");
-      expect((yield* f.finish(run, status)).class).toBe("failed");
-    }
-    const cut = yield* f.start();
-    yield* stop;
-    yield* f.serve();
-    expect(yield* f.wake(cut)).toEqual({
-      runId: cut.id,
-      messageId: cut.userMessageId,
-      cause: "agent",
-      class: null,
-      at,
-    });
-  }).pipe(Effect.provide(database)),
+it.effect(
+  "shows due reminders with a reply, errors and stopped work, and leaves a crash unclassified",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const { stop } = yield* f.serve();
+      const reminder = yield* f.start(tell("watch:reminder:due"));
+      yield* f.message(reminder, MessageId.make("reply"), { text: "Time to check the draft." });
+      yield* f.tool(reminder, "send_to_user");
+      expect((yield* f.finish(reminder)).class).toBe("due-reminder");
+      const silent = yield* f.start(tell("watch:reminder:silent"));
+      expect((yield* f.finish(silent)).class).toBe("muted");
+      for (const status of ["failed", "interrupted"] as const) {
+        const run = yield* f.start();
+        yield* f.tool(run, "chief_ask");
+        expect((yield* f.finish(run, status)).class).toBe("failed");
+      }
+      const cut = yield* f.start();
+      yield* stop;
+      yield* f.serve();
+      expect(yield* f.wake(cut)).toEqual({
+        runId: cut.id,
+        messageId: cut.userMessageId,
+        cause: "agent",
+        class: null,
+        at,
+      });
+    }).pipe(Effect.provide(database)),
 );
