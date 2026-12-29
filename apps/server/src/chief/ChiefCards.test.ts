@@ -527,6 +527,20 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("sends an agent wake when the work behind an open card changes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* cards.ask(ask);
+      f.state.fingerprint = "second";
+      yield* Queue.offer(f.changes, ref);
+      yield* Deferred.await(f.entered);
+      expect(f.attempts[0]).toMatch(/^chief-answer:by-chief:[^:]+$/);
+    }).pipe(Effect.provide(f.build(true)));
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("refuses empty meanings, repeated work and a sixth open question", () =>
   Effect.gen(function* () {
     const f = yield* fixture;

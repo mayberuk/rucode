@@ -223,6 +223,19 @@ it.effect.each([
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("keeps the agent wake when a restart fails before starting and is retried", () =>
+  Effect.gen(function* () {
+    const { read, start } = yield* fixture;
+    const first = yield* start({ id: MessageId.make("chief-tell:chief:held:1") });
+    const failed = yield* start(
+      {},
+      { restartContinuationOfRunId: first.id, status: "failed", startedAt: null },
+    );
+    const retry = yield* start({}, { restartContinuationOfRunId: failed.id });
+    expect(yield* read(retry)).toEqual({ ...agent, tellKey: "held:1" });
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("shows the reply when the parent run or its prompt is missing", () =>
   Effect.gen(function* () {
     const { read, start } = yield* fixture;

@@ -66,8 +66,7 @@ export const readWakeOrigin = Effect.fn("ChiefWakes.readWakeOrigin")(
         runIds: [parentId],
       });
       const parent = runs.find((candidate) => candidate.id === parentId);
-      if (!parent || parent.ordinal >= turn.ordinal || parent.startedAt === null)
-        return unknownOrigin;
+      if (!parent || parent.ordinal >= turn.ordinal) return unknownOrigin;
       turn = parent;
     }
 

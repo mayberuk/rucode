@@ -37,6 +37,15 @@ it.each([
   expect(classifyChiefText({ ...status, text })).toBe(expected ? "question" : "muted");
 });
 
+it.each([
+  ["Checks passed. Should I merge https://github.com/a/b/pull/3?", "question"],
+  ["Should I merge www.x.com/a?", "question"],
+  ["- Example:\n    ```js\n    a ? b : c\n    ```", "muted"],
+  ["> ~~~js\n> a ? b : c\n> ~~~", "muted"],
+])("classifies agent wake text %s as %s", (text, expected) => {
+  expect(classifyChiefText({ ...status, text })).toBe(expected);
+});
+
 const notice = { noticeShown: true };
 const due = { ...notice, dueReminder: true };
 const ready = { ...due, readyToTry: true };

@@ -425,6 +425,7 @@ const make = Effect.gen(function* () {
     if (moved && card.status !== "hidden") {
       const next = { ...updated, status: "hidden" as const };
       yield* save(next, {
+        by: "chief",
         text: question(card, {
           before: "The work changed. Please confirm or withdraw this question.",
         }),
