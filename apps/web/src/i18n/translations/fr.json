@@ -5049,6 +5049,7 @@
   "f3b3a921185ccbeb": ["Réveillé à ", ["time"], " · a soulevé une décision"],
   "48a59c8f565a92a9": ["Réveillé à ", ["time"], " · a soulevé une décision : ", ["question"]],
   "96083b0efb5d1c64": ["Réveillé à ", ["time"], " · vous a posé une question"],
+  "6e86505d880047aa": ["Réveillé à ", ["time"]],
   "9049e73379158cf8": [
     ["count", "plural", { "=1": ["Réveillé à ", ["time"], " · en cours…"], "one": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"], "many": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"], "other": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"] }]
   ],

@@ -4776,6 +4776,7 @@
   "f3b3a921185ccbeb": ["Vaknade ", ["time"], " · tog upp ett beslut"],
   "48a59c8f565a92a9": ["Vaknade ", ["time"], " · tog upp ett beslut: ", ["question"]],
   "96083b0efb5d1c64": ["Vaknade ", ["time"], " · ställde en fråga till dig"],
+  "6e86505d880047aa": ["Vaknade ", ["time"]],
   "9049e73379158cf8": [["count", "plural", { "=1": ["Vaknade ", ["time"], " · arbetar…"], "one": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · arbetar…"], "other": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · arbetar…"] }]],
   "99d18ba2c5347a2e": [["count", "plural", { "=1": ["Vaknade ", ["time"], " · inget för dig"], "one": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · inget för dig"], "other": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · inget för dig"] }]],
   "3cd3d1a123ae1e51": "Tog upp ett beslut",

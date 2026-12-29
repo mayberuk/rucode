@@ -5188,6 +5188,7 @@
   "f3b3a921185ccbeb": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt"],
   "48a59c8f565a92a9": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt: ", ["question"]],
   "96083b0efb5d1c64": ["Um ", ["time"], " aufgewacht · Frage an dich"],
+  "6e86505d880047aa": ["Um ", ["time"], " aufgewacht"],
   "9049e73379158cf8": [["count", "plural", { "=1": ["Um ", ["time"], " aufgewacht · arbeitet…"], "one": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · arbeitet…"], "other": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · arbeitet…"] }]],
   "99d18ba2c5347a2e": [["count", "plural", { "=1": ["Um ", ["time"], " aufgewacht · nichts für dich"], "one": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · nichts für dich"], "other": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · nichts für dich"] }]],
   "3cd3d1a123ae1e51": "Entscheidung angefragt",

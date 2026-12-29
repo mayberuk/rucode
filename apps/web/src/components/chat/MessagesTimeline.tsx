@@ -2582,7 +2582,7 @@ function CoordinatorWakesTimelineRow({
   const first = row.wakes[0]!;
   const count = row.wakes.length;
   const call = row.wakes.find((wake) => wake.call !== null)?.call ?? null;
-  const needsYou = call !== null || first.asked;
+  const needsYou = call !== null || first.asked || first.needsAttention;
   const time = formatShortTimestamp(first.createdAt, ctx.timestampFormat);
   const label =
     call !== null
@@ -2591,21 +2591,23 @@ function CoordinatorWakesTimelineRow({
         : gt`Woke at ${{ time }} · raised a call: ${{ question: call.question }}`
       : first.asked
         ? gt`Woke at ${{ time }} · asked you a question`
-        : row.working
-          ? gt`${plural(
-              { count },
-              {
-                "=1": part`Woke at ${{ time }} · working…`,
-                other: part`Woke ${{ count }} times since ${{ time }} · working…`,
-              },
-            )}`
-          : gt`${plural(
-              { count },
-              {
-                "=1": part`Woke at ${{ time }} · nothing needed you`,
-                other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
-              },
-            )}`;
+        : first.needsAttention
+          ? gt`Woke at ${{ time }}`
+          : row.working
+            ? gt`${plural(
+                { count },
+                {
+                  "=1": part`Woke at ${{ time }} · working…`,
+                  other: part`Woke ${{ count }} times since ${{ time }} · working…`,
+                },
+              )}`
+            : gt`${plural(
+                { count },
+                {
+                  "=1": part`Woke at ${{ time }} · nothing needed you`,
+                  other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
+                },
+              )}`;
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">

@@ -5213,7 +5213,7 @@ describe("coordinator wakes", () => {
     run: string,
     minute: number,
     text: string,
-  ): TimelineEntry => ({
+  ): Extract<TimelineEntry, { kind: "message" }> => ({
     id: `entry:${id}`,
     kind: "message",
     createdAt: at(minute),
@@ -5437,6 +5437,163 @@ describe("coordinator wakes", () => {
         ]);
       },
     );
+
+    const tool = (id: string, minute: number): TimelineEntry => ({
+      kind: "work",
+      id,
+      createdAt: at(minute),
+      entry: {
+        id,
+        createdAt: at(minute),
+        runId,
+        label: id,
+        tone: "tool",
+        itemType: "dynamic_tool",
+      },
+    });
+    const question = message("question", "assistant", runId, 12, "Should I hold the release?");
+    const last = message("last", "assistant", runId, 15, "I told Review Desk to wait.");
+
+    it.each(["showAll", "zen"] as const)(
+      "keeps a question before tool work visible alongside the last reply in %s",
+      (toolCallVisibility) => {
+        expect(
+          rows("question", {
+            timelineEntries: [wake, question, tool("read", 13), tool("send", 14), last],
+            toolCallVisibility,
+          }),
+        ).toMatchObject([
+          { kind: "coordinator-wakes", wakes: [{ asked: true, reply: null }] },
+          { kind: "message", message: { text: "Should I hold the release?" } },
+          { kind: "message", message: { text: "I told Review Desk to wait." } },
+        ]);
+      },
+    );
+
+    it("keeps both replies and their anchors inside a muted wake across tool work", () => {
+      expect(
+        rows("muted", {
+          timelineEntries: [wake, reply, tool("read", 13), tool("send", 14), last],
+        }),
+      ).toMatchObject([
+        {
+          kind: "coordinator-wakes",
+          afterMessageIds: ["chief-tell:chief:held:1", "chief-reply", "last"],
+          wakes: [{ reply: "I checked the results.\n\nI told Review Desk to wait." }],
+        },
+      ]);
+    });
+
+    const fixture = makeStreamingTimelineFixture();
+    const project = (item: OrchestrationV2TurnItem) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          {
+            position: 0,
+            visibility: "local",
+            sourceThreadId: fixture.threadId,
+            sourceItemId: item.id,
+            item,
+          },
+        ],
+        optimisticMessages: [],
+      });
+    const followUp = RunId.make("follow-up");
+    const notification = {
+      ...fixture.base("result", followUp, 14),
+      type: "notification",
+      source: { kind: "system" },
+      sourceRunId: runId,
+      outcome: "completed",
+      summary: "Checks finished",
+      detail: "All checks passed.",
+    } as const;
+    const update = message("update", "assistant", followUp, 15, "No further changes.");
+
+    it("keeps Chief's question visible when a helper result starts a new wake", () => {
+      const subagentId = NodeId.make("review");
+      const helper = project({
+        ...fixture.base("helper", runId, 11),
+        type: "subagent",
+        subagentId,
+        origin: "app_owned",
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        childThreadId: ThreadId.make("review-thread"),
+        prompt: "Review the release.",
+        result: "All checks passed.",
+      });
+      const result = project({
+        ...notification,
+        source: { kind: "delegated_task", taskIds: [subagentId] },
+      });
+      const timelineEntries = [wake, ...helper, question, ...result, update];
+      expect(rows("question", { timelineEntries })).toMatchObject([
+        { kind: "coordinator-wakes", wakes: [{ asked: true }] },
+        { kind: "message", message: { text: "Should I hold the release?" } },
+        { kind: "work", id: "result" },
+        { kind: "message", message: { text: "No further changes." } },
+      ]);
+      expect(
+        rows("question", {
+          timelineEntries,
+          chiefQuietRuns: new Map([
+            [runId, "question"],
+            [followUp, "muted"],
+          ]),
+        }),
+      ).toMatchObject([
+        { kind: "coordinator-wakes", wakes: [{ asked: true }] },
+        { kind: "message", message: { text: "Should I hold the release?" } },
+        {
+          kind: "coordinator-wakes",
+          wakes: [
+            { messages: ["Checks finished", "All checks passed."], reply: "No further changes." },
+          ],
+        },
+      ]);
+    });
+
+    it("folds a server notification with its reply but leaves a failed notification visible", () => {
+      const present = (outcome: "completed" | "failed") =>
+        rows("muted", {
+          timelineEntries: [...project({ ...notification, outcome }), update],
+          chiefQuietRuns: new Map([[followUp, "muted"]]),
+        });
+      expect(present("completed")).toMatchObject([
+        {
+          kind: "coordinator-wakes",
+          wakes: [
+            { messages: ["Checks finished", "All checks passed."], reply: "No further changes." },
+          ],
+        },
+      ]);
+      expect(present("failed")).toContainEqual(
+        expect.objectContaining({ kind: "work", id: "result" }),
+      );
+    });
+
+    it("ends the running wake at the person's steer and leaves the answer visible", () => {
+      const steer = message("steer", "user", runId, 14, "Hold the release.");
+      expect(
+        rows(null, {
+          runningRunId: runId,
+          isWorking: true,
+          toolCallVisibility: "zen",
+          timelineEntries: [
+            wake,
+            reply,
+            tool("read", 13),
+            { ...steer, message: { ...steer.message, createdBy: "user", inputIntent: "steer" } },
+            last,
+          ],
+        }).filter((row) => row.kind !== "thinking"),
+      ).toMatchObject([
+        { kind: "coordinator-wakes", wakes: [{ reply: "I checked the results." }] },
+        { kind: "message", message: { text: "Hold the release." } },
+        { kind: "message", message: { text: "I told Review Desk to wait." } },
+      ]);
+    });
 
     it("shows a short notice while folding the rest", () => {
       expect(

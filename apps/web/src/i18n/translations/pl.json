@@ -5541,6 +5541,7 @@
   "f3b3a921185ccbeb": ["Wybudzony o ", ["time"], " · poprosił o decyzję"],
   "48a59c8f565a92a9": ["Wybudzony o ", ["time"], " · poprosił o decyzję: ", ["question"]],
   "96083b0efb5d1c64": ["Wybudzony o ", ["time"], " · zadał ci pytanie"],
+  "6e86505d880047aa": ["Wybudzony o ", ["time"]],
   "9049e73379158cf8": [["count", "plural", { "=1": ["Wybudzony o ", ["time"], " · pracuje…"], "few": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"], "many": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"], "other": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"] }]],
   "99d18ba2c5347a2e": [
     ["count", "plural", { "=1": ["Wybudzony o ", ["time"], " · nic dla ciebie"], "few": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"], "many": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"], "other": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"] }]

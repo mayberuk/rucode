@@ -4982,6 +4982,7 @@
   "f3b3a921185ccbeb": ["Acordou às ", ["time"], " · levantou uma decisão"],
   "48a59c8f565a92a9": ["Acordou às ", ["time"], " · levantou uma decisão: ", ["question"]],
   "96083b0efb5d1c64": ["Acordou às ", ["time"], " · fez uma pergunta a você"],
+  "6e86505d880047aa": ["Acordou às ", ["time"]],
   "9049e73379158cf8": [
     ["count", "plural", { "=1": ["Acordou às ", ["time"], " · trabalhando…"], "one": ["Acordou ", ["count"], " vezes desde ", ["time"], " · trabalhando…"], "many": ["Acordou ", ["count"], " vezes desde ", ["time"], " · trabalhando…"], "other": ["Acordou ", ["count"], " vezes desde ", ["time"], " · trabalhando…"] }]
   ],

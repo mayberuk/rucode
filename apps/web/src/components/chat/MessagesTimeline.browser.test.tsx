@@ -299,8 +299,12 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
   const runId = RunId.make("chief-wake");
   const text = "From Review Desk\nThe checks passed on staging.";
   const reply = "Chief checked the results.";
+  const earlier = "I’ll compare the logs.";
   const entries = [
     message(text, { runId, createdBy: "agent" }, "chief-tell:chief:held:1"),
+    message(earlier, { runId, role: "assistant" }, "earlier"),
+    work("read-logs", { runId, tone: "tool", label: "Read logs", itemType: "dynamic_tool" }),
+    work("compare", { runId, tone: "tool", label: "Compare results", itemType: "dynamic_tool" }),
     message(reply, { runId, role: "assistant" }, "chief-reply"),
   ];
   const { innerWidth, innerHeight } = window;
@@ -324,16 +328,34 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     await expect.element(fold).toHaveAttribute("aria-expanded", "false");
     await expect.element(page.getByText("Handed on to Review Desk")).toBeVisible();
     expect(page.getByText(reply).query()).toBeNull();
+    expect(page.getByText(earlier).query()).toBeNull();
     (fold.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(fold).toHaveAttribute("aria-expanded", "true");
     await expect.element(page.getByText(/The checks passed on staging/)).toBeVisible();
+    await expect.element(page.getByText(earlier)).toBeVisible();
     await expect.element(page.getByText(reply)).toBeVisible();
     expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
   } finally {
     await page.viewport(innerWidth, innerHeight);
   }
 });
+
+it.each(["failed", "due-reminder", "ready-to-try"] as const)(
+  "avoids the quiet label above a %s reply",
+  async (wakeClass) => {
+    const runId = RunId.make("chief-wake");
+    await using screen = await renderTimeline(
+      [
+        message("From Review Desk", { runId, createdBy: "agent" }, "chief-tell:chief:held:1"),
+        message("Please check the release.", { runId, role: "assistant" }, "chief-reply"),
+      ],
+      { chiefQuietRuns: new Map([[runId, wakeClass]]) },
+    );
+    await expect.element(page.getByText("Please check the release.")).toBeVisible();
+    expect(screen.button(/^Woke at /).textContent).not.toContain("nothing needed you");
+  },
+);
 
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
