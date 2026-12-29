@@ -18,7 +18,7 @@ import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import { ThreadRoleSlot } from "./ThreadRole.ts";
 import { shellCommands, type ShellCommand } from "./shellCommands.ts";
 
-export const SLOT_REPOSITORIES: ReadonlyArray<string> = [
+const SLOT_REPOSITORIES: ReadonlyArray<string> = [
   "github.com/mayberuk/rucode",
   "github.com/mayberuk/cc-plugins",
 ];

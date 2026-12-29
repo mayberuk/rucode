@@ -36,9 +36,9 @@ import { ChiefService } from "./services.ts";
 import { readWakeOrigin } from "./wakeCause.ts";
 import { textAsks } from "./wakeText.ts";
 
-export const HOLD_MINUTES = 5;
-export const AWAITED_HOURS = 24;
-export const HOLD_MAX_CHARS = 48_000;
+const HOLD_MINUTES = 5;
+const AWAITED_HOURS = 24;
+const HOLD_MAX_CHARS = 48_000;
 const MINUTE = 60_000;
 const receiptRetry = {
   retry:
