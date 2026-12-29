@@ -24,6 +24,16 @@ Choose the coordinator in the sidebar, or search for it in the command palette. 
 
 Questions the coordinator passes up appear in [Chief](./chief.md#how-a-question-reaches-you). Answer calls that stay with the coordinator in the **Needs you** section of its desk. That's also where they go when Chief is off. Questions are shown inline there. Standing orders are under **What it remembers**, and permissions appear under **Without asking you, it may** and **Always asks first**. Both are in **Settings → Coordinators and machines**.
 
+## Choose a model for a new chat
+
+When Chief or a coordinator launches a Claude chat, it uses Sonnet to carry out a plan you've agreed to and Opus for analysis or decisions. Tell Chief or the coordinator if you want a particular model. Your choice wins. A saved delegate profile also supplies your choice of model when the agent uses it to start chats in a batch.
+
+## Worktrees and full test runs
+
+RuCode refuses attempts by Chief, coordinators, agent-started chats and helpers to delete a worktree through the Claude shell. It also refuses forced project deletion through the agent tool if the project has chats with worktrees. Archive or settle a chat to leave its worktree for cleanup, or remove it yourself in RuCode.
+
+In the RuCode and cc-plugins repositories, agents using the Claude shell need a test slot for a full suite. They can run selected tests directly. See [where RuCode checks these rules](../internals/coordinator/coordinator.md#two-enforced-rules-for-agent-run-chats).
+
 ## Choose what it watches
 
 Work launched by a coordinator or dispatch can join automatically. Choose **Coordinate this** from a thread's menu to hand it to the coordinator for that server. Choose **Stop coordinating** to bring the thread back to your own list.

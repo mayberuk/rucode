@@ -123,9 +123,10 @@ A restart that cuts a run short starts a continuation of it. The continuation na
 
 Each rule here exists because the first day's cost was mostly wakes nobody needed.
 
-- A message to the coordinator from an agent or a linked server is held for the next batch and
-  delivered in full there. The sender is told when, and to raise a question if it is blocked. The
-  person's own messages are never held.
+- A message to the coordinator from an agent or a linked server usually waits for the next wake
+  batch, which carries the full text. The sender is told when and can raise a question if blocked.
+  A linked coordinator's live steer can go through directly. The person's own messages always go
+  through. Messages addressed to Chief follow [Chief's own rules](chief-quiet.md).
 - A failed dispatch wave wakes the coordinator only once the driver stalls: no newer launch and no
   heartbeat for the same wave within the longer of 10 minutes and three heartbeat intervals.
   Drivers usually retry a failed wave themselves.
@@ -146,6 +147,9 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
   context so it can resolve the question or decide what the person needs to see. Copying each source
   call into a new card would expose duplicate questions and give the source and Chief independent
   ways to answer the same request. A call that can't be forwarded stays with its source.
+- Only Chief marks new work ready to try. A coordinator or driver can still send its status and how
+  to try the work. An overseen chat can settle before Chief marks it ready. Open questions still
+  hold the chat. [Ready-work holds](../../../apps/server/src/questions/QuestionInbox.ts)
 - A raise about the same thread with the same question as an open call merges into it and counts
   the repeat.
 - A call the person answered in chat is closed by the coordinator, so its turn context lists the
@@ -191,10 +195,32 @@ has to count their own reads and shell calls from its instructions.
   unknown no lineage counts). A person's fork of a launched thread, and a child of a thread that
   predates the coordinator, therefore stay the person's. Branch names are compared case-insensitively. A person's thread
   is never deletable by the coordinator, whatever it records.
-- The check only sees requests that a thread routes through RuCode's tools. A provider's own file
-  edits (its built-in edit or patch tool) and shell commands it runs itself reach disk without
-  asking. The rule about editing an overseen worktree is therefore a policy the coordinator follows
-  and reports, not a sandbox.
+- The grant check sees requests made through RuCode's tools. A provider's built-in file edits can
+  reach disk without it, so the rule about editing an overseen worktree still relies on the
+  coordinator's instructions.
+
+### Two enforced rules for agent-run chats
+
+These checks apply to Chief, coordinators, agent-started chats and helpers, including native
+helpers acting in those chats. Your own chats, RuCode's buttons and the machine's own cleanup
+follow their usual rules.
+
+- **Leave worktrees for cleanup.** Claude's Bash hook refuses `git worktree remove` and recognized
+  recursive removals of a worktree or a folder containing one up to two levels below it. This
+  includes worktrees that no chat uses. RuCode also refuses a forced project deletion through its
+  agent tool if any chat in the project has a worktree, including archived chats and calls from
+  other providers. The coordinator's grant check refuses requests to delete a worktree. Archiving
+  and settling a chat still let the machine clean up its worktree.
+- **Get a slot for a full test run.** Claude's Bash hook checks unfiltered suite commands in
+  `github.com/mayberuk/rucode` and `github.com/mayberuk/cc-plugins`, including forks whose origin
+  matches. The list is `SLOT_REPOSITORIES` in
+  [HardRules.ts](../../../apps/server/src/coordinator/HardRules.ts). Run selected files or tests, or
+  put `dp gate-lock --deadline-seconds 1800 --` before a full suite so it waits its turn.
+
+The checks catch mistakes in commands RuCode can recognize. A determined agent can go around them.
+The shell check cannot see commands hidden in scripts, aliases or variables. Shell commands in
+Codex, terminals, sessions outside RuCode and dispatch's own child sessions also fall outside it.
+While a question is waiting, the coordinator's standing order is the only guard against merging.
 
 ## Snapshot pacing
 

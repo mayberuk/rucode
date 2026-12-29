@@ -94,9 +94,13 @@ and treated as no entries so it can never stop a turn from starting.
 - RuCode swaps the coordinator onto a fresh session in the same thread. Leaving it to the
   provider's auto-compaction was rejected: on the first day the coordinator ran at a median of 246k
   context tokens and was compacted at about 367k, five times.
-- At 150k used tokens, or 60% of the model's limit, the swap is armed for the cache lapse. At
-  180k, or 85%, it is due at once
-  ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
+- RuCode measures against the reported compaction threshold, or the context size when no threshold
+  is reported. If the resulting limit is missing or nonpositive, it uses 300,000 tokens. At 75% it
+  prepares the handover for the cache lapse. At 85% it is due without waiting for the cache.
+  At 95% it can interrupt the running turn, leaving room to send the handover before compaction.
+  For a 333,000-token Claude coordinator whose compaction threshold is 300,000, those points are
+  225,000, 255,000 and 285,000 used tokens.
+  ([Handover logic](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts))
 - A due swap, a requested `now` included, is held until the thread has no running or waiting turn.
   A message written during a turn misses what the turn says next, and a fresh run queued behind a
   turn ends the session's background work. A message the person sent meanwhile runs first in the old
@@ -109,7 +113,7 @@ and treated as no entries so it can never stop a turn from starting.
   is not retried on a timer, because a retry between the work finishing and the wake that reports it
   would lose the result.
 - A coordinator that never stops must still rotate, so a held swap can go out in the middle of a turn:
-  at 85% of the limit, or once it has been held for 60 minutes and either a turn end since then did
+  at 95% of the limit, or once it has been held for 60 minutes and either a turn end since then did
   not send it or the running turn is itself an hour old. Only that path can cut work off, so its
   message lists the background work that was running.
 - Both limits are read only when the running turn reports its token usage. A turn that sits inside one
@@ -133,12 +137,26 @@ and treated as no entries so it can never stop a turn from starting.
 - The armed or held handover lives in memory: a server restart drops it. The next turn that reports usage
   past a threshold arms it again.
 
+## Choosing a model for a new chat
+
+Chief and coordinators classify a Claude launch by the work it will do. An agreed plan uses Sonnet
+and asks the new chat to send unresolved decisions back. Analysis or decision-making uses Opus.
+RuCode refuses a launch that needs this classification when the caller omits it. A quoted choice from
+the person takes precedence. RuCode uses the quote as supplied by the caller and includes it in the
+launch result so it can be checked. In a batch launch, a model supplied by a saved delegate profile
+is already the person's choice.
+
+For a linked launch the sending server applies the rule, then forwards the chosen model and leaves
+out the new fields. It checks the provider on the destination when a custom instance is named. A
+batch launch stays on the local server.
+[Batch launches](../../../apps/server/src/mcp/OrchestratorMcpService.ts) · [Single launches](../../../apps/server/src/mcp/toolkits/project/handlers.ts)
+
 ## Where the grant is enforced
 
 - RuCode's own acts are checked in code: `pull_request_create` and `pull_request_merge` call
   `checkGrant` with `record: true` when the caller is the coordinator thread and refuse outside the
   grant ([pullRequests/handlers.ts](../../../apps/server/src/mcp/toolkits/pullRequests/handlers.ts)).
-- What the coordinator does through a shell (stopping processes, deleting, restarting) reaches
-  disk without RuCode seeing it. Only the role text in the coordinator's instructions and
-  `coordinator_check_grant` guard those, so that part of the grant is policy, not a sandbox. See
+- Claude checks recognizable worktree removals and unfiltered test runs before executing its Bash
+  tool. The coordinator relies on its instructions and `coordinator_check_grant` for other shell
+  actions such as stopping or restarting processes. See
   [Grant enforcement](coordinator.md#grant-enforcement).
