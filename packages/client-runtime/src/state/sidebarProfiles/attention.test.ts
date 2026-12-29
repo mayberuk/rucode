@@ -272,6 +272,33 @@ describe("resolveThreadAsk", () => {
       });
     });
 
+    it.each([
+      ["interrupted", "08:10", null],
+      ["interrupted", "08:01", "possible-question"],
+      ["completed", "08:10", "possible-question"],
+    ] as const)("after an %s run and a message at %s gives %s", (status, wroteAt, kind) => {
+      const run = {
+        ...possible,
+        status,
+        latestRunRequestedAt: at("08:05"),
+        latestRunStartedAt: at("08:05"),
+        latestRunCompletedAt: at("08:20"),
+        latestUserAuthoredMessageAt: at(wroteAt),
+      };
+      expect(askOf(run)?.kind ?? null).toBe(kind);
+    });
+
+    it("keeps asking when the person withdrew their message before it ran", () => {
+      const withdrawn = {
+        ...possible,
+        status: "cancelled" as const,
+        latestRunRequestedAt: at("08:05"),
+        latestRunStartedAt: null,
+        latestUserAuthoredMessageAt: at("08:05"),
+      };
+      expect(askOf(withdrawn)?.kind).toBe("possible-question");
+    });
+
     it("dates a later question by its own run, not by the first one the server kept", () => {
       const again = {
         ...possible,

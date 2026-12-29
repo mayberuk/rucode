@@ -2226,6 +2226,33 @@ describe("confirm block", () => {
       </>,
     );
 
+  it("shows what the agent wrote around a question, where Enter opens a link instead of sending", async () => {
+    setupConfirm();
+    await using screen = await renderConfirm(
+      [
+        "Done:",
+        "",
+        "- Tests",
+        "",
+        "**Needs your call — 2. Which target?** It changes [the plan](https://plan.example.test).",
+        "- Staging (my pick)",
+        "- Production",
+        "",
+        "Nothing runs until then.",
+      ].join("\n"),
+    );
+    const send = vi.fn(() => true);
+    onTestFinished(useHeldAnswersStore.getState().registerSend(KEY, send));
+
+    expect(optionsIn(screen, 2)).toHaveLength(2);
+    await expect.element(screen.getByText("Nothing runs until then.")).toBeVisible();
+    const link = screen.getByRole("link", { name: /the plan/ }).element();
+    await pressKeyOn(link, { key: "Enter" });
+    expect(send).not.toHaveBeenCalled();
+    await pressKeyOn(optionsIn(screen, 2)[0]!, { key: "Enter" });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("holds a pick, an edited option, a note and an open answer without touching the composer text", async () => {
     setupConfirm();
     await using screen = await renderConfirm(MESSAGE);

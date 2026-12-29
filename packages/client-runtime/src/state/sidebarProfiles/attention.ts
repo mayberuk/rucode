@@ -225,6 +225,7 @@ function possibleQuestionAsk(source: ThreadSource): ThreadAsk | null {
   if (possibleQuestionAt == null || latestRunCompletedAt == null) return null;
   if ((source.openQuestions ?? []).length > 0 || (source.openQuestionCount ?? 0) > 0) return null;
   if (source.tags?.includes(questionDismissedTag(latestRunCompletedAt))) return null;
+  if (wroteToEndedRun(source)) return null;
   const message = source.latestVisibleMessage;
   const text = lastQuestionLine(message?.text ?? "");
   // The server keeps the first ask's time across runs, so a message that asks dates itself.
@@ -236,6 +237,18 @@ function possibleQuestionAsk(source: ThreadSource): ThreadAsk | null {
     askedAt: DateTime.formatIso(asksNow ? latestRunCompletedAt : possibleQuestionAt),
     ...(asksNow ? { messageId: message.id } : {}),
   };
+}
+
+/** A run that stopped or failed still took the person's answer, unless it never started. */
+function wroteToEndedRun(source: ThreadSource): boolean {
+  const { status, latestRunRequestedAt, latestRunStartedAt, latestUserAuthoredMessageAt } = source;
+  if (status !== "failed" && status !== "interrupted" && status !== "cancelled") return false;
+  if (status === "cancelled" && latestRunStartedAt == null) return false;
+  return (
+    latestRunRequestedAt != null &&
+    latestUserAuthoredMessageAt != null &&
+    DateTime.isGreaterThanOrEqualTo(latestUserAuthoredMessageAt, latestRunRequestedAt)
+  );
 }
 
 /** The server looks past closing emphasis when it detects the question, so this does too. */

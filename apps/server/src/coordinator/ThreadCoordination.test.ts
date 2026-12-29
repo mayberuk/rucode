@@ -376,7 +376,9 @@ it.effect(
         const raised = yield* Effect.forEach(cards, raise);
         yield* TestClock.adjust("1 minute");
         const completedAt = yield* DateTime.now;
-        const text = questions.map((question) => `**Just confirm — 1. ${question}**`).join("\n\n");
+        const text = questions
+          .map((question, index) => `**Just confirm — ${index + 1}. ${question}**`)
+          .join("\n\n");
         yield* writeRun(coordinator, runId, "completed", { ordinal, startedAt, completedAt, text });
         const current = yield* projections.getThread(coordinator);
         yield* write("thread.metadata-updated", {

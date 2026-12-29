@@ -11,6 +11,7 @@ import {
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
+import { writtenQuestions } from "@t3tools/shared/closingQuestions";
 import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";
 
@@ -32,10 +33,6 @@ export interface QuestionState {
   readonly possibleQuestionAt: DateTime.Utc | null;
 }
 
-const QUESTION_START = /^ {0,3}\*\*(Just confirm|Needs your call)[ \t]+[—–-][ \t]*/;
-const QUESTION_NUMBER = /^\d+\.[ \t]+/;
-/** The question can hold bold words of its own, so only the last marker on the line ends it. */
-const QUESTION_END = /^(.*)\*\*[ \t]*$/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const CLOSED_QUESTIONS_MAX = 20;
@@ -54,8 +51,26 @@ function summarizeQuestion(text: string): string {
   return `${(boundary > 0 ? prefix.slice(0, boundary) : prefix).trimEnd()}…`;
 }
 
-export function detectAsks(finalMessage: string): DetectedAsks {
+function recordedQuestions(finalMessage: string): ReadonlyArray<DetectedQuestion> {
   const questions = new Map<string, DetectedQuestion>();
+  for (const asked of writtenQuestions(finalMessage)) {
+    const text = asked.text.replaceAll("**", "").trim();
+    const key = NodeCrypto.createHash("sha256")
+      .update(text.replace(/\s+/g, " "))
+      .digest("hex")
+      .slice(0, 16);
+    if (questions.has(key)) continue;
+    questions.set(key, {
+      key,
+      text,
+      summary: summarizeQuestion(text),
+      kind: asked.label === "Just confirm" ? "just-confirm" : "needs-your-call",
+    });
+  }
+  return [...questions.values()];
+}
+
+function endsInQuestion(finalMessage: string): boolean {
   let fence: string | undefined;
   let lastProseLine = "";
   let startsParagraph = true;
@@ -79,29 +94,15 @@ export function detectAsks(finalMessage: string): DetectedAsks {
 
     lastProseLine = line;
     startsParagraph = false;
-    const start = QUESTION_START.exec(line);
-    if (start === null) continue;
-    const rest = line.slice(start[0].length).replace(QUESTION_NUMBER, "");
-    const asked = QUESTION_END.exec(rest)?.[1] ?? rest.split("**", 1)[0]!;
-    const text = asked.replaceAll("**", "").trim();
-    if (!text) continue;
-
-    const key = NodeCrypto.createHash("sha256")
-      .update(text.replace(/\s+/g, " "))
-      .digest("hex")
-      .slice(0, 16);
-    if (questions.has(key)) continue;
-    questions.set(key, {
-      key,
-      text,
-      summary: summarizeQuestion(text),
-      kind: start[1] === "Just confirm" ? "just-confirm" : "needs-your-call",
-    });
   }
+  return lastProseLine.replace(/[*_\s]+$/, "").endsWith("?");
+}
 
+export function detectAsks(finalMessage: string): DetectedAsks {
+  const questions = recordedQuestions(finalMessage);
   return {
-    questions: [...questions.values()],
-    possibleQuestion: questions.size === 0 && lastProseLine.replace(/[*_\s]+$/, "").endsWith("?"),
+    questions,
+    possibleQuestion: questions.length === 0 && endsInQuestion(finalMessage),
   };
 }
 
@@ -234,6 +235,44 @@ export function lastAskedQuestions(thread: Pick<OrchestrationV2AppThread, "openQ
 const questionRequestId = ({ key, firstAskedAt }: OrchestrationV2OpenQuestion) =>
   RuntimeRequestId.make(`${REQUEST_PREFIX}${key}:${firstAskedAt.epochMilliseconds}`);
 
+/** The newest finished reply in a thread, which decides whether an earlier question still asks. */
+export interface LastReply {
+  readonly runId: RunId;
+  readonly requestedAt: DateTime.Utc;
+  readonly completedAt: DateTime.Utc;
+}
+
+export interface QuestionStanding {
+  /** Null when the thread has no finished reply on record. */
+  readonly lastReply: LastReply | null;
+  /** The run taking up the person's latest message. */
+  readonly answeringRunId: RunId | null;
+  /** When the person last wrote, unless they withdrew that message before an agent read it. */
+  readonly personWroteAt: DateTime.Utc | null;
+}
+
+const isAfter = (at: DateTime.Utc | null, since: DateTime.Utc) =>
+  at !== null && at.epochMilliseconds > since.epochMilliseconds;
+
+/** Whether the newest reply asked it. One it left out stays recorded, but no longer marks the chat. */
+const isInLastReply = (
+  { runId, writtenInRunId, firstAskedAt }: OrchestrationV2OpenQuestion,
+  lastReply: LastReply | null,
+) =>
+  lastReply === null ||
+  (runId === undefined
+    ? firstAskedAt.epochMilliseconds >= lastReply.requestedAt.epochMilliseconds
+    : (writtenInRunId ?? runId) === lastReply.runId);
+
+function isAnswered(
+  { runId, writtenInRunId, firstAskedAt }: OrchestrationV2OpenQuestion,
+  { lastReply, answeringRunId, personWroteAt }: QuestionStanding,
+) {
+  if (runId === undefined) return isAfter(personWroteAt, firstAskedAt);
+  if (answeringRunId !== null && answeringRunId !== (writtenInRunId ?? runId)) return true;
+  return lastReply !== null && isAfter(personWroteAt, lastReply.completedAt);
+}
+
 /** The question key a pending-request id stands for, or null for a provider's own request. */
 export const questionKeyOfRequest = (requestId: string) =>
   requestId.startsWith(REQUEST_PREFIX)
@@ -251,18 +290,14 @@ export function nextQuestionAlertId(
   return openQuestions.length === 0 ? null : (previous.questionAlertId ?? null);
 }
 
-/**
- * The thread's questions as one pending request, or null while the thread is settled.
- * `answeringRunId` is the run taking up the person's latest message: until its own questions are
- * recorded, the earlier ones count as answered.
- */
+/** The questions that wait on the person now, as one request; null while the thread is settled. */
 export function pendingQuestionRequest(
   thread: Pick<OrchestrationV2AppThread, "openQuestions" | "questionAlertId" | "settledOverride">,
-  answeringRunId: RunId | null,
+  standing: QuestionStanding,
 ) {
   if (thread.settledOverride === "settled") return null;
   const waiting = (thread.openQuestions ?? []).filter(
-    ({ runId }) => answeringRunId === null || runId === undefined || runId === answeringRunId,
+    (question) => isInLastReply(question, standing.lastReply) && !isAnswered(question, standing),
   );
   const newest = waiting.at(-1);
   if (newest === undefined) return null;
@@ -298,9 +333,10 @@ export function closedQuestions(
   return [...(previous.closedQuestions ?? []), ...closed].slice(-CLOSED_QUESTIONS_MAX);
 }
 
-export function shellQuestions(state: QuestionState) {
+export function shellQuestions(state: QuestionState, lastReply: LastReply | null) {
+  const asked = state.openQuestions.filter((question) => isInLastReply(question, lastReply));
   return {
-    openQuestions: state.openQuestions
+    openQuestions: asked
       .slice(0, 3)
       .map(({ key, summary, text, kind, firstAskedAt, messageId }) => ({
         key,
@@ -310,7 +346,7 @@ export function shellQuestions(state: QuestionState) {
         firstAskedAt,
         ...(messageId === undefined ? {} : { messageId }),
       })),
-    openQuestionCount: state.openQuestions.length,
+    openQuestionCount: asked.length,
     possibleQuestionAt: state.possibleQuestionAt,
   };
 }

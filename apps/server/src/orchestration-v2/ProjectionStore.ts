@@ -151,6 +151,8 @@ import {
   pendingQuestionRequest,
   SHELL_QUESTION_MAX_CHARS,
   shellQuestions,
+  type LastReply,
+  type QuestionStanding,
 } from "./needsYouQuestions.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 import { QUESTION_ANSWER_MESSAGE_ID_PREFIX } from "./SettlementHolds.ts";
@@ -1924,6 +1926,10 @@ type ShellThreadRow = {
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly active_run_requested_at: string | null;
+  readonly active_run_started_at: string | null;
+  readonly replied_run_id: string | null;
+  readonly replied_run_requested_at: string | null;
+  readonly replied_run_completed_at: string | null;
   readonly account_wait_json: string | null;
   readonly handoff_blocked: number;
   readonly message_held: number;
@@ -2564,35 +2570,51 @@ function shellAccountFields({
   };
 }
 
-function shellQuestionFields(thread: OrchestrationV2AppThread) {
+function shellQuestionFields(thread: OrchestrationV2AppThread, lastReply: LastReply | null) {
   if (thread.openQuestions === undefined && thread.possibleQuestionAt === undefined) return;
-  return shellQuestions({
-    openQuestions: thread.openQuestions ?? [],
-    dismissedQuestionKeys: thread.dismissedQuestionKeys ?? [],
-    possibleQuestionAt: thread.possibleQuestionAt ?? null,
-  });
+  return shellQuestions(
+    {
+      openQuestions: thread.openQuestions ?? [],
+      dismissedQuestionKeys: thread.dismissedQuestionKeys ?? [],
+      // Until v0.1.81 a delegated child was created with a copy of its parent's time.
+      possibleQuestionAt:
+        thread.lineage.relationshipToParent === "subagent"
+          ? null
+          : (thread.possibleQuestionAt ?? null),
+    },
+    lastReply,
+  );
 }
 
-/** The run taking up the person's latest message, unless that run ended without an answer. */
-function answeringRunId(
+function questionStanding(
+  lastReply: LastReply | null,
   run: {
     readonly id: RunId;
     readonly status: OrchestrationV2ShellThreadStatus;
     readonly requestedAt: DateTime.Utc;
+    readonly startedAt: DateTime.Utc | null;
   } | null,
   latestUserAuthoredMessageAt: DateTime.Utc | null,
-) {
-  if (run === null || latestUserAuthoredMessageAt === null) return null;
-  if (
-    run.status === "failed" ||
-    run.status === "cancelled" ||
-    run.status === "interrupted" ||
-    run.status === "rolled_back"
-  ) {
-    return null;
-  }
-  return DateTime.isGreaterThan(run.requestedAt, latestUserAuthoredMessageAt) ? null : run.id;
+): QuestionStanding {
+  const isTheirs =
+    run !== null &&
+    latestUserAuthoredMessageAt !== null &&
+    !DateTime.isGreaterThan(run.requestedAt, latestUserAuthoredMessageAt);
+  const isWithdrawn =
+    isTheirs &&
+    (run.status === "rolled_back" || (run.status === "cancelled" && run.startedAt === null));
+  return {
+    lastReply,
+    answeringRunId: isTheirs && !isWithdrawn ? run.id : null,
+    personWroteAt: isWithdrawn ? null : latestUserAuthoredMessageAt,
+  };
 }
+
+/** Mirrored by the shell SQL's `replied` join. */
+const isReplyItem = (item: OrchestrationV2TurnItem) =>
+  item.type === "assistant_message" &&
+  (item.phase === "final_answer" || item.delivery !== "async") &&
+  item.text.trim() !== "";
 
 function secretRequestAsPendingInput(
   item: OrchestrationV2TurnItem | null,
@@ -2703,6 +2725,21 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.requestedAt) - DateTime.toEpochMillis(left.requestedAt),
       )[0]?.requestedAt ?? null;
+  const repliedRunIds = new Set(projection.turnItems.filter(isReplyItem).map((item) => item.runId));
+  const repliedRun = runs
+    .filter((run) => run.status === "completed" && repliedRunIds.has(run.id))
+    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+  const standing = questionStanding(
+    repliedRun?.completedAt == null
+      ? null
+      : {
+          runId: repliedRun.id,
+          requestedAt: repliedRun.requestedAt,
+          completedAt: repliedRun.completedAt,
+        },
+    activeRun ?? latestRun,
+    latestUserAuthoredMessageAt,
+  );
   if (pendingRuntimeRequest === null || pendingRuntimeRequest.kind === "user_input") {
     const waitingCard = secretRequestAsPendingInput(
       projection.turnItems
@@ -2842,13 +2879,9 @@ export function threadShellFromProjection(
       latestRootProviderFailure(latestRun, projection.turnItems),
       providerSession?.lastError ?? null,
     ),
-    ...shellQuestionFields(projection.thread),
+    ...shellQuestionFields(projection.thread, standing.lastReply),
     pendingRuntimeRequest:
-      pendingRuntimeRequest ??
-      pendingQuestionRequest(
-        projection.thread,
-        answeringRunId(activeRun ?? latestRun, latestUserAuthoredMessageAt),
-      ),
+      pendingRuntimeRequest ?? pendingQuestionRequest(projection.thread, standing),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -3083,6 +3116,7 @@ type ShellThreadState = {
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
+  readonly lastReply: LastReply | null;
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
@@ -3192,7 +3226,7 @@ function shellFromState(input: {
     lastErrorClass: input.state.lastErrorClass,
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
-    ...shellQuestionFields(input.state.thread),
+    ...shellQuestionFields(input.state.thread, input.state.lastReply),
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
@@ -13337,6 +13371,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               active.requested_at AS active_run_requested_at,
+              json_extract(active.payload_json, '$.startedAt') AS active_run_started_at,
+              replied.run_id AS replied_run_id,
+              replied.requested_at AS replied_run_requested_at,
+              replied.completed_at AS replied_run_completed_at,
               (
                 SELECT json_extract(q.payload_json, '$.accountWait')
                 FROM orchestration_v2_projection_runs q
@@ -13500,6 +13538,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 AND NOT ${isSilentShellRun("r")}
               ORDER BY r.ordinal DESC, r.run_id DESC
               LIMIT 1
+            )
+            -- Only a thread with a question on record needs its newest reply.
+            LEFT JOIN orchestration_v2_projection_runs replied ON replied.run_id = (
+              CASE WHEN instr(t.payload_json, '"openQuestions":[{') > 0 THEN (
+                SELECT r.run_id
+                FROM orchestration_v2_projection_runs r
+                WHERE r.thread_id = t.thread_id
+                  AND r.status = 'completed'
+                  AND r.completed_at IS NOT NULL
+                  AND NOT ${isSilentShellRun("r")}
+                  AND EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_turn_items reply
+                      INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+                    WHERE reply.run_id = r.run_id
+                      AND reply.thread_id = r.thread_id
+                      AND reply.type = 'assistant_message'
+                      AND (
+                        json_extract(reply.payload_json, '$.phase') IS 'final_answer'
+                        OR json_extract(reply.payload_json, '$.delivery') IS NOT 'async'
+                      )
+                      AND ${trimmedMessageText("reply")} <> ''
+                  )
+                ORDER BY r.ordinal DESC
+                LIMIT 1
+              ) END
             )
             LEFT JOIN orchestration_v2_projection_runs presented
               ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"))}
@@ -14268,6 +14331,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             pullRequests: thread.pullRequests,
           }),
         ];
+        const standing = questionStanding(
+          row.replied_run_id === null ||
+            row.replied_run_requested_at === null ||
+            row.replied_run_completed_at === null
+            ? null
+            : {
+                runId: RunId.make(row.replied_run_id),
+                requestedAt: DateTime.makeUnsafe(row.replied_run_requested_at),
+                completedAt: DateTime.makeUnsafe(row.replied_run_completed_at),
+              },
+          row.active_run_id !== null && row.active_run_requested_at !== null
+            ? {
+                id: RunId.make(row.active_run_id),
+                status: shellStatusFromStoredRunStatus(row.active_run_status),
+                requestedAt: DateTime.makeUnsafe(row.active_run_requested_at),
+                startedAt:
+                  row.active_run_started_at === null
+                    ? null
+                    : DateTime.makeUnsafe(row.active_run_started_at),
+              }
+            : latestRunId !== null && latestRunRequestedAt !== null
+              ? {
+                  id: latestRunId,
+                  status: latestRunStatus,
+                  requestedAt: latestRunRequestedAt,
+                  startedAt: latestRunStartedAt,
+                }
+              : null,
+          latestUserAuthoredMessageAt,
+        );
         const runningSubagentCount = deriveRunningSubagentCount({
           latestRun: latestRunForBackground,
           providerThreads,
@@ -14304,27 +14397,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
           ),
-          pendingRuntimeRequest:
-            pendingRuntimeRequest ??
-            pendingQuestionRequest(
-              thread,
-              answeringRunId(
-                row.active_run_id !== null && row.active_run_requested_at !== null
-                  ? {
-                      id: RunId.make(row.active_run_id),
-                      status: shellStatusFromStoredRunStatus(row.active_run_status),
-                      requestedAt: DateTime.makeUnsafe(row.active_run_requested_at),
-                    }
-                  : latestRunId !== null && latestRunRequestedAt !== null
-                    ? {
-                        id: latestRunId,
-                        status: latestRunStatus,
-                        requestedAt: latestRunRequestedAt,
-                      }
-                    : null,
-                latestUserAuthoredMessageAt,
-              ),
-            ),
+          lastReply: standing.lastReply,
+          pendingRuntimeRequest: pendingRuntimeRequest ?? pendingQuestionRequest(thread, standing),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

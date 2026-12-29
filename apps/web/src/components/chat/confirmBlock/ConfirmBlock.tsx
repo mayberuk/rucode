@@ -80,6 +80,26 @@ function GroupLabel({ children }: { children: ReactNode }) {
   return <div className="pt-3 pb-0.5 text-xs font-medium text-muted-foreground">{children}</div>;
 }
 
+type RenderExplanation = (explanation: string) => ReactNode;
+
+function Explanation({
+  question,
+  render,
+}: {
+  question: ConfirmQuestion;
+  render: RenderExplanation;
+}) {
+  if (question.explanation === undefined) return null;
+  return (
+    <div
+      data-confirm-explanation
+      className="col-start-2 mt-0.5 mb-1 min-w-0 text-muted-foreground [&>:first-child]:mt-0! [&>:last-child]:mb-0!"
+    >
+      {render(question.explanation)}
+    </div>
+  );
+}
+
 function focusComposerNear(block: HTMLElement | null) {
   if (!block) return;
   const inSideChat = isInSideChatPane(block);
@@ -98,11 +118,13 @@ export function ConfirmBlock({
   mode,
   threadRef,
   messageId,
+  renderExplanation,
 }: {
   section: ConfirmSection;
   mode: "answerable" | "readonly";
   threadRef: ScopedThreadRef | undefined;
   messageId: string | undefined;
+  renderExplanation: RenderExplanation;
 }) {
   const canAnswer = mode === "answerable" && threadRef !== undefined && messageId !== undefined;
   const key = canAnswer ? threadKey(threadRef) : null;
@@ -115,6 +137,7 @@ export function ConfirmBlock({
         // The composer's send reads held answers under this key.
         threadKey={scopedThreadKey(threadRef)}
         messageId={messageId}
+        renderExplanation={renderExplanation}
       />
     );
   }
@@ -122,6 +145,7 @@ export function ConfirmBlock({
     <ReadonlyConfirmBlock
       questions={section.questions}
       endedElsewhere={ended !== null && ended === messageId}
+      renderExplanation={renderExplanation}
     />
   );
 }
@@ -129,9 +153,11 @@ export function ConfirmBlock({
 function ReadonlyConfirmBlock({
   questions,
   endedElsewhere,
+  renderExplanation,
 }: {
   questions: ReadonlyArray<ConfirmQuestion>;
   endedElsewhere: boolean;
+  renderExplanation: RenderExplanation;
 }) {
   const gt = useGT();
   return (
@@ -153,6 +179,7 @@ function ReadonlyConfirmBlock({
             <span className="min-w-0 text-muted-foreground">
               <InlineText text={question.text} />
             </span>
+            <Explanation question={question} render={renderExplanation} />
           </div>
         </Fragment>
       ))}
@@ -167,10 +194,12 @@ function AnswerableConfirmBlock({
   questions,
   threadKey,
   messageId,
+  renderExplanation,
 }: {
   questions: ReadonlyArray<ConfirmQuestion>;
   threadKey: string;
   messageId: string;
+  renderExplanation: RenderExplanation;
 }) {
   const gt = useGT();
   const held = useHeldAnswersStore((state) => state.heldFor(threadKey, messageId));
@@ -316,7 +345,7 @@ function AnswerableConfirmBlock({
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (!(event.target instanceof HTMLElement)) return;
     const target = event.target;
-    if (target.closest("[data-confirm-field]")) return;
+    if (target.closest("[data-confirm-field], [data-confirm-explanation]")) return;
     const row = target.closest<HTMLElement>("[data-confirm-row]");
     const question = row ? questionOf(Number(row.dataset.confirmRow)) : undefined;
     if (!row || !question) return;
@@ -593,6 +622,7 @@ function AnswerableConfirmBlock({
         <InlineText text={question.text} />
         {question.multiple ? <span className="text-muted-foreground"> {gt`Pick any`}</span> : null}
       </span>
+      <Explanation question={question} render={renderExplanation} />
       <div className="col-start-2 mt-1 min-w-0">
         {question.kind === "open" ? (
           <Input

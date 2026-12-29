@@ -12,6 +12,7 @@ import {
   shellQuestions,
   syncCalls,
   type DetectedQuestion,
+  type QuestionStanding,
   type QuestionState,
 } from "./needsYouQuestions.ts";
 
@@ -43,21 +44,20 @@ const shipping = {
 describe("detectAsks", () => {
   it.each([
     ["numbered em dash", "**Just confirm — 3. Deploy now?**", deploy],
-    ["unnumbered en dash", "   **Needs your call – Use the preview?** Pick one.", preview],
+    ["indented en dash", "   **Needs your call – 1. Use the preview?** Pick one.", preview],
     ["numbered hyphen with no closer", "**Needs your call - 12. Use the preview?", preview],
-    ["unnumbered em dash", "**Just confirm — Deploy now?**", deploy],
     ["bold-led", "**Just confirm — 1. **Deploy** now?**", deploy],
     ["partly bold", "**Needs your call — 1. Use the **preview**?**", preview],
   ])("detects a %s question", (_name, message, expected) => {
     expect(detectAsks(message)).toStrictEqual({ questions: [expected], possibleQuestion: false });
   });
 
-  it("keeps the first occurrence and message order, using the collapsed unnumbered text as the key", () => {
+  it("keeps the first occurrence and message order, using the collapsed text as the key", () => {
     const message = [
       "**Needs your call — 1. Use  the\tpreview?**",
       "**Just confirm — 2. Deploy now?**",
       "**Needs your call — 9. Use the preview?**",
-      "**Just confirm — 2. Deploy now?**",
+      "**Just confirm — 10. Deploy now?**",
     ].join("\r\n");
     expect(detectAsks(message)).toStrictEqual({
       questions: [
@@ -73,15 +73,15 @@ describe("detectAsks", () => {
   });
 
   it.each([
-    ["four leading spaces", "    **Just confirm — Deploy now?**", ""],
-    ["block quote", "> **Just confirm — Deploy now?**", ""],
-    ["indented block quote", "   > **Just confirm — Deploy now?**", ""],
-    ["empty question", "**Just confirm — **", ""],
-    ["backtick fence", "```md\n**Just confirm — Deploy now?**\n```", ""],
-    ["tilde fence", "~~~md\n**Just confirm — Deploy now?**\n~~~", ""],
-    ["unclosed fence", "```md\n**Just confirm — Deploy now?**", ""],
-    ["mismatched fence", "~~~md\n```\n**Just confirm — Deploy now?**", ""],
-    ["shorter fence", "````md\n```\n**Just confirm — Deploy now?**", ""],
+    ["four leading spaces", "    **Just confirm — 1. Deploy now?**", ""],
+    ["block quote", "> **Just confirm — 1. Deploy now?**", ""],
+    ["indented block quote", "   > **Just confirm — 1. Deploy now?**", ""],
+    ["empty question", "**Just confirm — 1. **", ""],
+    ["backtick fence", "```md\n**Just confirm — 1. Deploy now?**\n```", ""],
+    ["tilde fence", "~~~md\n**Just confirm — 1. Deploy now?**\n~~~", ""],
+    ["unclosed fence", "```md\n**Just confirm — 1. Deploy now?**", ""],
+    ["mismatched fence", "~~~md\n```\n**Just confirm — 1. Deploy now?**", ""],
+    ["shorter fence", "````md\n```\n**Just confirm — 1. Deploy now?**", ""],
   ])("ignores a %s", (_name, message, after) => {
     expect(detectAsks([message, after].join("\n\n"))).toStrictEqual({
       questions: [],
@@ -89,15 +89,45 @@ describe("detectAsks", () => {
     });
   });
 
-  it("detects questions before and after closed fences", () => {
+  it.each([
+    ["followed by a section", "**Just confirm — 1. Deploy now?**\n- Yes\n\n**The rest**\n- Done"],
+    [
+      "followed by two paragraphs",
+      "**Just confirm — 1. Deploy now?**\n\nIt is green.\n\nI will wait.",
+    ],
+    [
+      "with an ordinary lead-in",
+      "One thing for you:\n\n**Just confirm — 1. Deploy now?**\n\nI will wait.",
+    ],
+  ])("records a question %s", (_name, message) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [deploy], possibleQuestion: false });
+  });
+
+  it("records both questions that share a number", () => {
+    expect(
+      detectAsks("**Just confirm — 1. Deploy now?**\n**Needs your call — 1. Use the preview?**"),
+    ).toStrictEqual({ questions: [deploy, preview], possibleQuestion: false });
+  });
+
+  it.each([
+    [
+      "a line about the format",
+      "End with this line:\n\n**Just confirm — 1. Merge it?**\n\nThe app turns it into buttons.",
+    ],
+    ["a label without a question", "**Needs your call — nothing right now.**"],
+  ])("does not mark %s", (_name, message) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [], possibleQuestion: false });
+  });
+
+  it("detects only the questions that close the message", () => {
     const message = [
-      "**Needs your call — Use the preview?**",
-      "~~~md\n**Needs your call — Do we ship?**\n~~~",
-      "```md\n**Just confirm — Keep watching?**\n```",
-      "**Just confirm — Deploy now?**",
+      "**Needs your call — 1. Use the preview?**\n\n## Results",
+      "~~~md\n**Needs your call — 1. Do we ship?**\n~~~",
+      "```md\n**Just confirm — 1. Keep watching?**\n```",
+      "**Just confirm — 1. Deploy now?**",
     ].join("\n");
     expect(detectAsks(message)).toStrictEqual({
-      questions: [preview, deploy],
+      questions: [deploy],
       possibleQuestion: false,
     });
   });
@@ -122,7 +152,7 @@ describe("detectAsks", () => {
       "decc538c07778696",
     ],
   ])("%s in the summary", (_name, text, summary, key) => {
-    expect(detectAsks(`**Just confirm — ${text}**`)).toStrictEqual({
+    expect(detectAsks(`**Just confirm — 1. ${text}**`)).toStrictEqual({
       questions: [{ key, text, summary, kind: "just-confirm" }],
       possibleQuestion: false,
     });
@@ -130,7 +160,7 @@ describe("detectAsks", () => {
 
   it("detects and keys the full question even when stored text must be shortened", () => {
     const question = `${"0".repeat(500)}?`;
-    expect(detectAsks(`**Just confirm — ${question}**`)).toStrictEqual({
+    expect(detectAsks(`**Just confirm — 1. ${question}**`)).toStrictEqual({
       questions: [
         {
           key: "2574da9502b79a6b",
@@ -164,7 +194,7 @@ describe("detectAsks", () => {
   });
 
   it("suppresses a possible question when there is an explicit question", () => {
-    expect(detectAsks("**Just confirm — Deploy now?**\n\nAny other concerns?")).toStrictEqual({
+    expect(detectAsks("**Just confirm — 1. Deploy now?**\n\nAny other concerns?")).toStrictEqual({
       questions: [deploy],
       possibleQuestion: false,
     });
@@ -308,7 +338,7 @@ describe("recordAsks", () => {
       { questions: [deploy], possibleQuestion: false },
       { runId: nextRun, completedAt: later, answered: false, messageId },
     );
-    expect(shellQuestions(recorded).openQuestions).toStrictEqual([
+    expect(shellQuestions(recorded, null).openQuestions).toStrictEqual([
       {
         key: deploy.key,
         summary: deploy.summary,
@@ -414,6 +444,40 @@ describe("the pending request", () => {
   const older = { ...deploy, firstAskedAt: earlier, runId: firstRun };
   const newer = { ...preview, firstAskedAt: later, runId: nextRun };
 
+  const at = (minutes: number) => DateTime.add(later, { minutes });
+  const standing = (over: Partial<QuestionStanding> = {}): QuestionStanding => ({
+    lastReply: null,
+    answeringRunId: null,
+    personWroteAt: null,
+    ...over,
+  });
+  const lastReply = { runId: nextRun, requestedAt: earlier, completedAt: later };
+
+  it.each([
+    ["the newest reply asks", [newer], { lastReply }, true],
+    ["a newer reply does not ask", [older], { lastReply }, false],
+    [
+      "a run without a reply took it over",
+      [{ ...newer, runId: RunId.make("run-3"), writtenInRunId: nextRun }],
+      { lastReply },
+      true,
+    ],
+    ["the person wrote before the reply", [newer], { lastReply, personWroteAt: earlier }, true],
+    ["the person wrote after it", [newer], { lastReply, personWroteAt: at(1) }, false],
+    [
+      "a queued message is being answered",
+      [newer],
+      { lastReply, answeringRunId: RunId.make("run-3"), personWroteAt: earlier },
+      false,
+    ],
+  ] as const)("when %s", (_name, openQuestions, over, waits) => {
+    const request = pendingQuestionRequest(
+      { openQuestions, settledOverride: null },
+      standing(over),
+    );
+    expect(request !== null).toBe(waits);
+  });
+
   it("changes id for a new question and keeps it when the new one is answered first", () => {
     const first = { openQuestions: [older], questionAlertId: nextQuestionAlertId({}, [older]) };
     const second = {
@@ -425,7 +489,7 @@ describe("the pending request", () => {
       questionAlertId: nextQuestionAlertId(second, [older]),
     };
     const requests = [first, second, newerAnswered].map((thread) =>
-      pendingQuestionRequest({ ...thread, settledOverride: null }, null),
+      pendingQuestionRequest({ ...thread, settledOverride: null }, standing()),
     );
     expect(requests[1]?.id).not.toBe(requests[0]?.id);
     expect(requests[2]?.id).toBe(requests[1]?.id);
@@ -441,26 +505,54 @@ describe("the pending request", () => {
       question: "Merge the release?",
       createdAt: earlier,
     });
-    const cardsOnly = (openQuestions: QuestionState["openQuestions"], answering: RunId | null) =>
-      pendingQuestionRequest({ openQuestions, settledOverride: null }, answering)?.callCardsOnly;
-    expect(cardsOnly([card], null)).toBe(true);
-    expect(cardsOnly([card, newer], null)).toBeUndefined();
-    expect(cardsOnly([card, newer], firstRun)).toBe(true);
-    expect(cardsOnly([card, newer], nextRun)).toBeUndefined();
+    const cardsOnly = (
+      openQuestions: QuestionState["openQuestions"],
+      over?: Partial<QuestionStanding>,
+    ) =>
+      pendingQuestionRequest({ openQuestions, settledOverride: null }, standing(over))
+        ?.callCardsOnly;
+    expect(cardsOnly([card])).toBe(true);
+    expect(cardsOnly([card, newer])).toBeUndefined();
+    expect(cardsOnly([card, newer], { answeringRunId: firstRun })).toBe(true);
+    expect(cardsOnly([card, newer], { answeringRunId: nextRun })).toBeUndefined();
+  });
+
+  it("lets go of a card that a newer reply or the person has passed", () => {
+    const card = callQuestion({
+      id: CoordinatorCallId.make("call_merge"),
+      question: "Merge the release?",
+      createdAt: later,
+    });
+    const waits = (over: Partial<QuestionStanding>) =>
+      pendingQuestionRequest({ openQuestions: [card], settledOverride: null }, standing(over)) !==
+      null;
+    const raisedIn = { runId: nextRun, requestedAt: earlier, completedAt: at(1) };
+    expect(waits({ lastReply: raisedIn })).toBe(true);
+    expect(waits({ lastReply: { ...raisedIn, requestedAt: at(2), completedAt: at(3) } })).toBe(
+      false,
+    );
+    expect(waits({ lastReply: raisedIn, personWroteAt: at(2) })).toBe(false);
   });
 });
 
 describe("shellQuestions", () => {
   it("returns the oldest questions, in full where the summary cuts them, and counts all", () => {
-    const shell = shellQuestions({
-      openQuestions: [
-        { ...deploy, firstAskedAt: earlier, runId: nextRun },
-        { ...watching, text: "?".repeat(300), firstAskedAt: later, runId: nextRun },
-        ...Array.from({ length: 10 }, () => ({ ...shipping, firstAskedAt: later, runId: nextRun })),
-      ],
-      dismissedQuestionKeys: [],
-      possibleQuestionAt: null,
-    });
+    const shell = shellQuestions(
+      {
+        openQuestions: [
+          { ...deploy, firstAskedAt: earlier, runId: nextRun },
+          { ...watching, text: "?".repeat(300), firstAskedAt: later, runId: nextRun },
+          ...Array.from({ length: 10 }, () => ({
+            ...shipping,
+            firstAskedAt: later,
+            runId: nextRun,
+          })),
+        ],
+        dismissedQuestionKeys: [],
+        possibleQuestionAt: null,
+      },
+      null,
+    );
     expect(shell.openQuestions.slice(0, 2)).toStrictEqual([
       { key: deploy.key, summary: "Deploy now?", kind: "just-confirm", firstAskedAt: earlier },
       {
@@ -472,10 +564,23 @@ describe("shellQuestions", () => {
       },
     ]);
     expect([shell.openQuestions.length, shell.openQuestionCount]).toEqual([3, 12]);
-    expect(shellQuestions({ ...empty, possibleQuestionAt: earlier })).toStrictEqual({
+    expect(shellQuestions({ ...empty, possibleQuestionAt: earlier }, null)).toStrictEqual({
       openQuestions: [],
       openQuestionCount: 0,
       possibleQuestionAt: earlier,
     });
+  });
+
+  it("leaves out a question the newest reply no longer asks", () => {
+    const openQuestions = [
+      { ...deploy, firstAskedAt: earlier, runId: firstRun },
+      { ...preview, firstAskedAt: later, runId: nextRun },
+    ];
+    const shell = shellQuestions(
+      { ...empty, openQuestions },
+      { runId: nextRun, requestedAt: later, completedAt: later },
+    );
+    expect(shell.openQuestions.map(({ key }) => key)).toEqual([preview.key]);
+    expect(shell.openQuestionCount).toBe(1);
   });
 });

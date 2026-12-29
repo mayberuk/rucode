@@ -2760,6 +2760,15 @@ function ChatMarkdown({
           streamingBlocks.tail.includes("★ Insight")
         : text.includes("★ Insight")),
   });
+  const explanationMarkdown = parseOptions(NO_EXTENSIONS, {
+    math: componentState.mathEnabled,
+    localFileLinks: !componentState.sourceControlContent,
+    breaks: lineBreaks,
+    escapeHtml: !parseRawHtml,
+    speechOffsets: false,
+    questions: false,
+    insights: false,
+  });
   const sources =
     streamingBlocks === null
       ? [
@@ -2799,15 +2808,26 @@ function ChatMarkdown({
       onCopy={handleCopy}
       onDoubleClick={selectInlineCode}
     >
-      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
-      {confirmSection && confirmBlock ? (
-        <ConfirmBlock
-          section={confirmSection}
-          mode={props.threadRef ? confirmBlock : "readonly"}
-          threadRef={props.threadRef}
-          messageId={streamingId}
-        />
-      ) : null}
+      <ChatMarkdownRendererContext value={componentState}>
+        {sources}
+        {confirmSection && confirmBlock ? (
+          <ConfirmBlock
+            section={confirmSection}
+            mode={props.threadRef ? confirmBlock : "readonly"}
+            threadRef={props.threadRef}
+            messageId={streamingId}
+            renderExplanation={(explanation) => (
+              <MarkdownSource
+                text={explanation}
+                offset={0}
+                markdown={explanationMarkdown}
+                citationNumberOffset={citationNumberOffset}
+                cache
+              />
+            )}
+          />
+        ) : null}
+      </ChatMarkdownRendererContext>
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}
