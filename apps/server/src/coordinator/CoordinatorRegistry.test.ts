@@ -734,6 +734,34 @@ it.effect(
     ),
 );
 
+it.effect("a reported check-in still defers idle alerts after the status expires", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const dueAt = "2026-12-13T13:00:00.000Z";
+    yield* registry.reportStatus(worker, {
+      ...report("building"),
+      nextExpected: { label: "Check import results", dueAt },
+    });
+    const alerts = Effect.gen(function* () {
+      const records = yield* registry.budgetRecords!(() => Effect.succeed(null));
+      const now = yield* DateTime.now;
+      return budgetChanges(
+        [],
+        records.map((record) => ({ ...record, idleSince: "2026-12-13T10:01:00.000Z" })),
+        now.epochMilliseconds,
+      ).map(({ what }) => what);
+    });
+
+    yield* TestClock.adjust("46 minutes");
+    assert.isNull((yield* registry.record(worker)).nextExpected.value);
+    assert.deepStrictEqual(yield* alerts, []);
+    yield* TestClock.adjust("143 minutes");
+    assert.deepStrictEqual(yield* alerts, []);
+    yield* TestClock.adjust("1 minute");
+    assert.deepStrictEqual(yield* alerts, ["nobody"]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 describe("CoordinatorRegistry stage precedence", () => {
   it.effect("a reported stage wins over a coordinator stage and rolls the board segment", () =>
     Effect.gen(function* () {

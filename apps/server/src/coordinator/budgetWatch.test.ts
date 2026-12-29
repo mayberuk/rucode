@@ -115,7 +115,11 @@ describe("driver budget changes", () => {
     expect(changes(expectedAt(1200))).toEqual([]);
     expect(changes(expectedAt(-599))).toEqual([]);
     expect(changes(expectedAt(-600)).map((change) => change.what)).toEqual(["nobody"]);
-    expect(changes(expectedAt(6 * 3600 + 1)).map((change) => change.what)).toEqual(["nobody"]);
+    const farCheck = expectedAt(7 * 3600);
+    expect(changes(farCheck).map((change) => change.what)).toEqual(["nobody"]);
+    expect(budgetChanges([], [farCheck], now + 2 * 3600_000).map((change) => change.what)).toEqual([
+      "nobody",
+    ]);
     expect(changes({ ...idle, lastHeardAt: at(-599) })).toEqual([]);
     expect(
       changes({ ...idle, hold: { until: at(-599), reason: "wait", setBy: "person" } }),

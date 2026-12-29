@@ -340,6 +340,7 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   readonly remindersDueBy?: IsoDateTime;
   readonly wakeCause?: ChiefWakeCause;
   readonly oldestFirst?: boolean;
+  readonly skipUnreadable?: boolean;
   readonly limit: number;
 }
 
@@ -931,6 +932,12 @@ const make = Effect.gen(function* () {
         oldestFirst: input.oldestFirst ?? false,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
+      if (input.skipUnreadable) {
+        const decoded = yield* Effect.forEach(rows, (row) =>
+          decodeRecord(row, input.kind).pipe(Effect.option),
+        );
+        return decoded.flatMap((record) => (Option.isSome(record) ? [record.value] : []));
+      }
       return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));
     }),
 

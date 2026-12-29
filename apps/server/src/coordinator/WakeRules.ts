@@ -50,7 +50,13 @@ import {
 } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
-import { budgetChanges, idleCheckDueAt, NOBODY_MS, repeatedChecks } from "./budgetWatch.ts";
+import {
+  budgetChanges,
+  idleCheckDueAt,
+  NOBODY_MS,
+  repeatedChecks,
+  type BudgetRecord,
+} from "./budgetWatch.ts";
 import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
@@ -1424,7 +1430,7 @@ const make = Effect.gen(function* () {
   });
 
   const activeBudgets = Effect.fn("WakeRules.activeBudgets")(function* (
-    record: CoordinatorThreadRecord,
+    record: BudgetRecord,
     nowMs: number,
     watchDueAt: number | undefined,
   ) {
@@ -1452,27 +1458,33 @@ const make = Effect.gen(function* () {
   });
 
   const checkBudgets = Effect.fn("WakeRules.checkBudgets")(function* (
-    records: ReadonlyArray<CoordinatorThreadRecord>,
+    records: ReadonlyArray<BudgetRecord>,
     nowMs: number,
   ) {
     const facts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
     const said = new Map(
       facts.filter((row) => row.factKey === "budgetSaid").map((row) => [row.threadId, row.value]),
     );
-    const openWatches = yield* orders.watches;
+    const options = { kind: "watch", skipUnreadable: true, limit: -1 } as const;
+    const watchReadFailed = (error: CoordinatorStore.CoordinatorStoreError) =>
+      Effect.logWarning("Coordinator could not read watches for idle alerts", {
+        reason: error._tag,
+      }).pipe(Effect.as([]));
+    const openWatches = yield* store
+      .listRecords({ ...options, status: "active" })
+      .pipe(Effect.catch(watchReadFailed));
     // A watch leaves the open list when it fires, but its due time still starts the idle grace period.
     const firedWatches = yield* store
       .listRecords({
-        kind: "watch",
+        ...options,
         status: "fired",
         updatedFrom: DateTime.formatIso(DateTime.makeUnsafe(nowMs - NOBODY_MS)),
-        limit: -1,
       })
-      .pipe(Effect.mapError(storeFailed));
+      .pipe(Effect.catch(watchReadFailed));
     const watchDueByThread = new Map<ThreadId, number>();
-    for (const watch of [...openWatches, ...firedWatches.map(({ body }) => body)]) {
+    for (const { body: watch } of [...openWatches, ...firedWatches]) {
       if (watch.threadId === null || watch.removedAt !== null) continue;
-      const dueAt = idleCheckDueAt(watch.dueAt, nowMs);
+      const dueAt = idleCheckDueAt(watch.dueAt, watch.createdAt);
       if (dueAt !== undefined) {
         watchDueByThread.set(
           watch.threadId,

@@ -1760,41 +1760,93 @@ describe("dispatch runs", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("counts idle time from a watch's due time even after it fires", () =>
-    Effect.gen(function* () {
-      const { rig, rules } = yield* begin;
-      const store = yield* CoordinatorStore.CoordinatorStore;
-      const watch: CoordinatorWatch = {
-        id: WatchId.make("watch_results"),
-        label: "Check results",
-        condition: "The import has finished",
-        threadId: worker,
-        createdAt: at(-86400),
-        dueAt: at(300),
-        removedAt: null,
-        firedAt: null,
-      };
-      yield* setState(worker, { lastRunEndedAt: at(-900) });
-      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
-      yield* Ref.set(rig.watches, [watch]);
-      const idleFires = firesOf(rules, "idle-nothing-to-wait-on");
-      yield* ticks(9);
-      assert.isEmpty((yield* idleFires).firesToday);
+  const resultWatch: CoordinatorWatch = {
+    id: WatchId.make("watch_results"),
+    label: "Check results",
+    condition: "The import has finished",
+    threadId: worker,
+    createdAt: at(-300),
+    dueAt: at(300),
+    removedAt: null,
+    firedAt: null,
+  };
 
-      yield* store.putRecord({
+  const saveWatch = (watch: CoordinatorWatch) =>
+    Effect.flatMap(store, (service) =>
+      service.putRecord({
         kind: "watch",
         id: watch.id,
-        status: "fired",
-        threadId: worker,
+        status: watch.firedAt === null ? "active" : "fired",
+        threadId: watch.threadId,
         createdAt: watch.createdAt,
-        updatedAt: watch.dueAt,
-        body: { ...watch, firedAt: watch.dueAt },
+        updatedAt: watch.firedAt ?? watch.createdAt,
+        body: watch,
+      }),
+    );
+
+  it.effect("counts idle time from a watch's due time even after it fires", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* saveWatch(resultWatch);
+      yield* saveWatch({
+        ...resultWatch,
+        id: WatchId.make("watch_far_results"),
+        createdAt: at(-2 * 3600),
+        dueAt: at(5 * 3600),
       });
-      yield* Ref.set(rig.watches, []);
-      yield* ticks(20);
+      const idleFires = firesOf(rules, "idle-nothing-to-wait-on");
+      yield* ticks(10);
+      assert.isEmpty((yield* idleFires).firesToday);
+
+      yield* saveWatch({ ...resultWatch, firedAt: resultWatch.dueAt });
+      yield* ticks(19);
       assert.isEmpty((yield* idleFires).firesToday);
       yield* ticks(1);
       assert.lengthOf((yield* idleFires).firesToday, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an unreadable watch leaves idle and spending alerts active", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO coordinator_records (kind, id, status, thread_id, created_at, updated_at, body_json)
+        VALUES ('watch', 'watch_bad', 'fired', ${worker}, ${at(-300)}, ${at(0)}, '{}')
+      `;
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* setState(parent, { lastRunEndedAt: at(-900) });
+      yield* setRecord(parent, {
+        status: fact(null),
+        lastHeardAt: at(-900),
+        budget: {
+          highMinutes: 10,
+          activeMinutes: 11,
+          highUsd: null,
+          spentUsd: 0,
+          finishedShare: 0,
+        },
+      });
+
+      yield* saveWatch({
+        ...resultWatch,
+        threadId: parent,
+        dueAt: at(0),
+        firedAt: at(0),
+      });
+
+      yield* ticks(1);
+      assert.deepStrictEqual(
+        (yield* firesOf(rules, "idle-nothing-to-wait-on")).firesToday.map(({ threadId }) => threadId),
+        [worker],
+      );
+      assert.deepStrictEqual(
+        (yield* firesOf(rules, "thread-spend")).firesToday.map(({ threadId }) => threadId),
+        [parent],
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 

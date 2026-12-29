@@ -59,6 +59,7 @@ import { UsageService } from "../usage/UsageService.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink, isLaunchedAlone } from "./autoOversee.ts";
+import type { BudgetRecord } from "./budgetWatch.ts";
 import * as DriverBudgets from "./DriverBudgets.ts";
 import { finishedShare } from "./DispatchFeedIngest.ts";
 import type { WakeInputs } from "./WakeRules.ts";
@@ -152,7 +153,6 @@ export const readRotation = (threadId: ThreadId) =>
 type StageRefusal = "done-needs-evidence" | "passed-needs-evidence";
 
 type ReadParts = WakeInputs["Service"]["initiativeParts"];
-type BudgetRecord = CoordinatorThreadRecord & { readonly partsKnown?: boolean };
 
 export class CoordinatorRegistry extends Context.Service<
   CoordinatorRegistry,
@@ -1429,6 +1429,7 @@ const make = Effect.gen(function* () {
     }
     const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
     const status = fresh(factOf("status", "status-tool"));
+    const nextExpected = factOf("nextExpected", "coordinator");
     const run = fresh(runFact);
     const hold = decodeFact("hold", facts.get("hold"))?.value ?? null;
     const stageClaim = decodeFact("stageClaim", facts.get("stageClaim"))?.value ?? null;
@@ -1483,7 +1484,7 @@ const make = Effect.gen(function* () {
       health,
       group: "on-track",
       waitingOn,
-      nextExpected: fresh(factOf("nextExpected", "coordinator")),
+      nextExpected: fresh(nextExpected),
       spend: fresh(spend),
       ...(budget === undefined ? {} : { budget }),
       run,
@@ -1493,7 +1494,15 @@ const make = Effect.gen(function* () {
       hold,
       lastHeardAt: decodeFact("lastHeardAt", facts.get("lastHeardAt"))?.value ?? null,
     };
-    return { ...built, group: threadGroup(built, now), ...(input.readParts && { partsKnown }) };
+    return {
+      ...built,
+      group: threadGroup(built, now),
+      ...(input.readParts && {
+        partsKnown,
+        // A reported check-in can fall after the status tool's freshness deadline.
+        ...(nextExpected.value?.basis === "reported" && { reportedNextExpected: nextExpected }),
+      }),
+    };
   }, Effect.mapError(unreadable));
 
   const buildRecords = Effect.fnUntraced(function* (only?: ThreadId, readParts?: ReadParts) {
