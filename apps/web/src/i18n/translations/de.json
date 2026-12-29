@@ -5185,6 +5185,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " Tokens"],
   "be8f34b3eb795bd9": "Arbeit konnte nicht geladen werden. Klicke zum Wiederholen.",
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
+  "e361cd088c415b94": [["count", "plural", { "one": [["count"], " Nachricht aus anderen Chats"], "other": [["count"], " Nachrichten aus anderen Chats"] }], ":"],
+  "42b8ac8149816373": ["Von ", ["sender"], " · ", ["time"], " (dieser Chat wurde inzwischen beendet)"],
   "5f29844fe6528cc0": ["Von ", ["sender"], " · ", ["time"]],
   "b2b80e2e99b810bb": ["Um ", ["time"], " aufgewacht · vorzeitig beendet"],
   "f3b3a921185ccbeb": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt"],

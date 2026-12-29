@@ -4531,6 +4531,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
+  "e361cd088c415b94": [["count", "plural", { "one": [["count"], " message from other chats"], "other": [["count"], " messages from other chats"] }], ":"],
+  "42b8ac8149816373": ["From ", ["sender"], " · ", ["time"], " (this chat has since stopped)"],
   "5f29844fe6528cc0": ["From ", ["sender"], " · ", ["time"]],
   "b2b80e2e99b810bb": ["Woke at ", ["time"], " · stopped early"],
   "f3b3a921185ccbeb": ["Woke at ", ["time"], " · raised a call"],

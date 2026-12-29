@@ -5661,13 +5661,45 @@ describe("coordinator wakes", () => {
       ]);
     });
 
-    it("marks a settled unclassified wake as stopped early and keeps its reply visible", () => {
-      expect(rows(null)).toMatchObject([
+    it("keeps a wake working when its provider turn ends while the run is open", () => {
+      expect(
+        rows(null, {
+          latestRun: {
+            runId,
+            status: "running",
+            startedAt: at(11),
+            completedAt: null,
+            turnEnded: true,
+          },
+          isWorking: true,
+          runningRunId: runId,
+        }),
+      ).toMatchObject([
         {
           kind: "coordinator-wakes",
-          working: false,
-          wakes: [{ stoppedEarly: true, messages: [deliveredText], reply: null }],
+          working: true,
+          wakes: [{ stoppedEarly: false, reply: "I checked the results." }],
         },
+      ]);
+    });
+
+    it.each(["interrupted", "failed", "cancelled"] as const)(
+      "marks an unclassified %s wake as stopped early and keeps its reply visible",
+      (status) => {
+        expect(rows(null, { chiefRunStatuses: new Map([[runId, status]]) })).toMatchObject([
+          {
+            kind: "coordinator-wakes",
+            working: false,
+            wakes: [{ stoppedEarly: true, messages: [deliveredText], reply: null }],
+          },
+          { kind: "message", message: { id: "chief-reply" } },
+        ]);
+      },
+    );
+
+    it("leaves a completed wake in full while its class is missing", () => {
+      expect(rows(null, { chiefRunStatuses: new Map([[runId, "completed"]]) })).toMatchObject([
+        { kind: "message", message: { role: "user", text: deliveredText } },
         { kind: "message", message: { id: "chief-reply" } },
       ]);
     });

@@ -73,7 +73,7 @@ const replay = (saved: Held, text: string): Offered => {
 };
 
 const entry = (message: ChiefHeldMessage, stopped: boolean, local: EnvironmentId) =>
-  `From ${message.title} (${message.environmentLabel}) · thread ` +
+  `From ${message.title.trim().replace(/\s+/g, " ")} (${message.environmentLabel}) · thread ` +
   (message.environmentId === local
     ? message.threadId
     : `${JSON.stringify(message.threadId)} on linked environment ${JSON.stringify(message.environmentId)}`) +

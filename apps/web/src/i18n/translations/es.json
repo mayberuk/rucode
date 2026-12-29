@@ -5015,6 +5015,8 @@
   "c8b554791f39f200": [["title"], " · tokens: ", ["before"], " → ", ["after"]],
   "be8f34b3eb795bd9": "No se pudo cargar el trabajo. Haz clic para reintentarlo.",
   "af6bc7ae73374c91": "Cargando el historial de trabajo",
+  "e361cd088c415b94": [["count", "plural", { "one": [["count"], " mensaje de otros chats"], "other": [["count"], " mensajes de otros chats"] }], ":"],
+  "42b8ac8149816373": ["De ", ["sender"], " · ", ["time"], " (este chat se ha detenido desde entonces)"],
   "5f29844fe6528cc0": ["De ", ["sender"], " · ", ["time"]],
   "b2b80e2e99b810bb": ["Se activó a las ", ["time"], " · se interrumpió"],
   "f3b3a921185ccbeb": ["Despertó a las ", ["time"], " · planteó una decisión"],

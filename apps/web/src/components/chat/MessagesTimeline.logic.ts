@@ -74,6 +74,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type MessageId,
   type ChiefWakeClass,
   type OrchestrationV2IdleCompaction,
@@ -2107,6 +2108,7 @@ export function deriveMessagesTimelineRows(
     pluginCards?: ReadonlyArray<PluginCard>;
     openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion> | undefined;
     chiefQuietRuns?: ReadonlyMap<RunId, ChiefWakeClass | null> | undefined;
+    chiefRunStatuses?: ReadonlyMap<RunId, TimelineLatestRun["status"]> | undefined;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -3253,10 +3255,10 @@ export function deriveMessagesTimelineRows(
     input.revealedMessageId,
     input.openQuestions ?? [],
     input.chiefQuietRuns,
-    input.isWorking &&
-      (input.latestRun?.runId !== unsettledRunId || input.latestRun?.turnEnded !== true)
-      ? unsettledRunId
-      : null,
+    (runId) =>
+      input.chiefRunStatuses?.get(runId) ??
+      (input.latestRun?.runId === runId ? input.latestRun.status : undefined),
+    input.isWorking ? unsettledRunId : null,
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3354,6 +3356,7 @@ function foldCoordinatorWakes(
   revealedMessageId: MessageId | null | undefined,
   openQuestions: ReadonlyArray<OrchestrationV2OpenQuestion>,
   chiefQuietRuns: ReadonlyMap<RunId, ChiefWakeClass | null> | undefined,
+  runStatus: (runId: RunId) => TimelineLatestRun["status"] | undefined,
   workingRunId: RunId | null,
 ): MessagesTimelineRow[] {
   if (!chiefQuietRuns?.size && !rows.some(isCoordinatorWakeRow)) return [...rows];
@@ -3428,13 +3431,21 @@ function foldCoordinatorWakes(
     if (!runId || seenChiefRuns.has(runId)) return;
     const chiefClass = chiefQuietRuns.get(runId);
     if (chiefClass === undefined || chiefClass === "answer") return;
+    const status = chiefClass === null ? runStatus(runId) : undefined;
+    const working =
+      chiefClass === null &&
+      (status === undefined
+        ? runId === workingRunId
+        : ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((open) => open === status));
+    const stoppedEarly = status === "interrupted" || status === "failed" || status === "cancelled";
+    if (chiefClass === null && !working && !stoppedEarly) return;
     seenChiefRuns.add(runId);
     return {
       id: row.kind === "message" ? row.message.id : row.id,
       createdAt: row.createdAt,
       chiefClass,
-      working: chiefClass === null && runId === workingRunId,
-      stoppedEarly: chiefClass === null && runId !== workingRunId,
+      working,
+      stoppedEarly,
       afterMessageIds: row.kind === "message" ? [row.message.id] : [],
       items: [],
       messages,
@@ -3805,6 +3816,7 @@ function replaceStreamingMessageRows(
     pendingApprovalRequestIds: previousPendingApprovalRequestIds,
     availableRevertTurnCounts: previousAvailableRevertTurnCounts,
     pluginCards: previousCards,
+    chiefRunStatuses: previousChiefRunStatuses,
     ...previousContext
   } = previous.input;
   const {
@@ -3817,6 +3829,7 @@ function replaceStreamingMessageRows(
     pendingApprovalRequestIds,
     availableRevertTurnCounts,
     pluginCards,
+    chiefRunStatuses,
     ...context
   } = input;
   // Shell/checkpoint selectors rebuild summaries per event; compare contents.
@@ -3824,6 +3837,7 @@ function replaceStreamingMessageRows(
     timelineEntries.length !== previousEntries.length ||
     !shallow(previousContext, context) ||
     !shallow(previousCards, pluginCards) ||
+    !shallow(previousChiefRunStatuses, chiefRunStatuses) ||
     !shallow(previousRun, latestRun) ||
     !shallow(previousExpandedRuns, expandedRunIds) ||
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
@@ -4324,6 +4338,8 @@ export function sameRowsInput(
     const next = right[key];
     if (Object.is(previous, next)) continue;
     if (previous instanceof Set && next instanceof Set && shallow(previous, next)) continue;
+    if (key === "chiefRunStatuses" && shallow(left.chiefRunStatuses, right.chiefRunStatuses))
+      continue;
     if (key === "pluginCards") {
       const previousCards = left.pluginCards;
       const nextCards = right.pluginCards;

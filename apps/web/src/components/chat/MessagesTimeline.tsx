@@ -4,7 +4,7 @@ import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
 import { plural, part, T, useGT, useMessages, Var } from "gt-react";
-import { formatShortTimestamp } from "../../timestampFormat";
+import { formatDateTimeTimestamp, formatShortTimestamp } from "../../timestampFormat";
 import { textDirection } from "~/textDirection";
 import { ExpandableText } from "../settings/ExpandableText";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
@@ -396,7 +396,7 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<HandoffTimelineRun & { readonly status: TimelineLatestRun["status"] }>;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -869,6 +869,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ...(pluginCards === undefined ? {} : { pluginCards }),
     openQuestions,
     chiefQuietRuns,
+    chiefRunStatuses: chiefQuietRuns?.size
+      ? new Map(
+          runsProp
+            .filter(({ id }) => chiefQuietRuns.get(id) === null)
+            .map(({ id, status }) => [id, status]),
+        )
+      : undefined,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -2575,7 +2582,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   );
 }
 
-const HELD_BATCH_HEADER = /^\d+ messages from other chats:\n/;
+const HELD_BATCH_HEADER = /^(\d+) messages from other chats:\n/;
 const HELD_MESSAGE_HEADER =
   /(^|\n\n)From (.+) · thread .+ · sent ((?:\d{4}-\d{2}-\d{2}T)?(?:[01]\d|2[0-3]):[0-5]\d)Z( \(this chat has since stopped\))?(?=\n)/g;
 
@@ -2596,18 +2603,35 @@ function WakeMessages({ wake }: { wake: CoordinatorWake }) {
     key && /^(held|reply-for-person):/.test(key) ? HELD_BATCH_HEADER.exec(delivered) : null;
   if (!header) return <p className="whitespace-pre-wrap text-muted-foreground">{delivered}</p>;
 
+  const count = Number(header[1]);
+  const heading = gt`${plural(
+    { count },
+    {
+      one: part`${{ count }} message from other chats`,
+      other: part`${{ count }} messages from other chats`,
+    },
+  )}:`;
   const text =
-    header[0] +
+    heading +
+    "\n" +
     delivered
       .slice(header[0].length)
       .replace(
         HELD_MESSAGE_HEADER,
         (_match, boundary: string, sender: string, sent: string, stopped?: string) => {
-          const time = formatShortTimestamp(
-            heldMessageTimestamp(sent, wake.createdAt),
-            timestampFormat,
+          const sentAt = heldMessageTimestamp(sent, wake.createdAt);
+          const differentDay =
+            sent.includes("T") &&
+            new Date(sentAt).toDateString() !== new Date(wake.createdAt).toDateString();
+          const time = differentDay
+            ? formatDateTimeTimestamp(sentAt, timestampFormat)
+            : formatShortTimestamp(sentAt, timestampFormat);
+          return (
+            boundary +
+            (stopped
+              ? gt`From ${{ sender }} · ${{ time }} (this chat has since stopped)`
+              : gt`From ${{ sender }} · ${{ time }}`)
           );
-          return boundary + gt`From ${{ sender }} · ${{ time }}` + (stopped ?? "");
         },
       );
   const preview = text.split("\n", 4).join("\n").slice(0, 240).trimEnd();

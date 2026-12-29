@@ -5538,6 +5538,8 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "be8f34b3eb795bd9": "Nie udało się wczytać pracy. Kliknij, aby ponowić.",
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
+  "e361cd088c415b94": [["count", "plural", { "one": [["count"], " wiadomość z innych czatów"], "few": [["count"], " wiadomości z innych czatów"], "many": [["count"], " wiadomości z innych czatów"], "other": [["count"], " wiadomości z innych czatów"] }], ":"],
+  "42b8ac8149816373": ["Od ", ["sender"], " · ", ["time"], " (ten czat został w międzyczasie zatrzymany)"],
   "5f29844fe6528cc0": ["Od ", ["sender"], " · ", ["time"]],
   "b2b80e2e99b810bb": ["Pobudka o ", ["time"], " · przerwano"],
   "f3b3a921185ccbeb": ["Wybudzony o ", ["time"], " · poprosił o decyzję"],

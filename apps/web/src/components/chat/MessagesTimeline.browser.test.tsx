@@ -297,17 +297,27 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
 
 it("opens a quiet Chief wake with the keyboard and keeps its attached line visible on a phone", async () => {
   const runId = RunId.make("chief-wake");
+  const deliveredAt = "2026-03-08T06:05:00Z";
   const text =
-    "2 messages from other chats:\n" +
-    "From Review Desk (local) · thread review-thread · sent 2026-03-07T16:41Z\n" +
+    "3 messages from other chats:\n" +
+    "From Review Desk (local) · thread review-thread · sent 2026-03-08T05:58Z (this chat has since stopped)\n" +
     "The checks passed on staging.\n\n" +
-    "From Build Desk (remote) · thread \"build-thread\" on linked environment \"test-box\" · sent 18:03Z\n" +
+    "From Release Desk (local) · thread release-thread · sent 2026-03-08T06:02Z\n" +
+    "The release is ready.\n\n" +
+    'From Build Desk (remote) · thread "build-thread" on linked environment "test-box" · sent 05:59Z\n' +
     "BuildStatusWithoutWordBreaks".repeat(1_500) +
     "\nThat is the end of the batch.";
   const reply = "Chief checked the results.";
   const earlier = "I’ll compare the logs.";
   const entries = [
-    message(text, { runId, createdBy: "agent", creationSource: "server" }, "chief-tell:chief:held:1"),
+    {
+      ...message(
+        text,
+        { runId, createdBy: "agent", creationSource: "server", createdAt: deliveredAt },
+        "chief-tell:chief:held:1",
+      ),
+      createdAt: deliveredAt,
+    },
     message(earlier, { runId, role: "assistant" }, "earlier"),
     work("read-logs", { runId, tone: "tool", label: "Read logs", itemType: "dynamic_tool" }),
     work("compare", { runId, tone: "tool", label: "Compare results", itemType: "dynamic_tool" }),
@@ -342,7 +352,14 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     (fold.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(fold).toHaveAttribute("aria-expanded", "true");
-    await expect.element(page.getByText(/From Review Desk \(local\) · 10:41\sAM/)).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          /From Review Desk \(local\) · Mar 7, 2026, 11:58\sPM \(this chat has since stopped\)/,
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText(/3 messages from other chats:/)).toBeVisible();
     await expect.element(page.getByText(/The checks passed on staging/)).toBeVisible();
     await expect.element(page.getByText(earlier)).toBeVisible();
     await expect.element(page.getByText(reply)).toBeVisible();
@@ -350,9 +367,12 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     expect(screen.container.textContent).not.toContain("That is the end of the batch.");
     const showAll = page.getByRole("button", { name: "Show all", exact: true });
     await showAll.click();
-    await expect.element(page.getByText(/From Build Desk \(remote\) · 1:03\sPM/)).toBeVisible();
+    await expect.element(page.getByText(/From Release Desk \(local\) · 12:02\sAM/)).toBeVisible();
+    await expect.element(page.getByText(/From Build Desk \(remote\) · 11:59\sPM/)).toBeVisible();
     expect(screen.container.textContent).toContain("That is the end of the batch.");
-    expect(screen.container.textContent).not.toMatch(/review-thread|build-thread|test-box|18:03Z/);
+    expect(screen.container.textContent).not.toMatch(
+      /review-thread|release-thread|build-thread|test-box|05:59Z/,
+    );
     expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
     await page.getByRole("button", { name: "Show less", exact: true }).click();
     expect(screen.container.textContent).not.toContain("That is the end of the batch.");
@@ -404,6 +424,7 @@ it("keeps a long quiet wake label readable at 390 px when closed or opened", asy
 
 it("puts an interrupted agent turn under a stopped-early wake and leaves its reply visible", async () => {
   const runId = RunId.make("interrupted-wake");
+  const providerInstanceId = ProviderInstanceId.make("codex");
   const input = "From Review Desk\nThe new labels have arrived.";
   const partialReply = "I started checking the labels.";
   const personInput = "Can you check the opening time?";
@@ -413,7 +434,18 @@ it("puts an interrupted agent turn under a stopped-early wake and leaves its rep
       message(partialReply, { runId, role: "assistant" }, "partial-reply"),
       message(personInput, { createdBy: "user" }, "person-input"),
     ],
-    { chiefQuietRuns: new Map([[runId, null]]) },
+    {
+      chiefQuietRuns: new Map([[runId, null]]),
+      runs: [
+        {
+          id: runId,
+          status: "interrupted",
+          ordinal: 1,
+          providerInstanceId,
+          modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+        },
+      ],
+    },
   );
 
   const fold = page.getByRole("button", { name: /^Woke at .+ · stopped early$/ });

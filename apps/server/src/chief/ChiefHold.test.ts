@@ -685,14 +685,14 @@ it.effect("marks a stopped linked sender but leaves an unreachable sender unmark
     const f = yield* fixture;
     yield* f.start();
     const remote = { linked: true, senderEnvironmentId: work, environmentLabel: "Box" };
-    yield* f.send("stopped", a, remote);
+    yield* f.send("stopped", a, { ...remote, senderTitle: " A\n\tDesk " });
     yield* f.send("unreachable", b, remote);
     f.stopped.add(a);
     yield* TestClock.adjust("5 minutes");
     yield* f.released(2);
     expect(f.deliveries.map((d) => d.text)).toEqual([
       "2 messages from other chats:\n" +
-        'From A (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z (this chat has since stopped)\nstopped\n\n' +
+        'From A Desk (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z (this chat has since stopped)\nstopped\n\n' +
         'From B (Box) · thread "b" on linked environment "work" · sent 1970-01-01T00:00Z\nunreachable',
     ]);
   }).pipe(Effect.provide(database)),
@@ -839,7 +839,8 @@ it.effect("an exact fit stays held and quote expansion counts when combining mes
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* f.start();
-    const header = "1 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
+    const header =
+      "1 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
     const exact = "a".repeat(48_000 - header.length);
     expect(yield* f.send(exact)).toHaveProperty("note");
     yield* TestClock.adjust("5 minutes");
