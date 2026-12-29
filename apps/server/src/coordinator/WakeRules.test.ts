@@ -1616,6 +1616,7 @@ describe("dispatch runs", () => {
         "- Fix the sidebar: idle since 10:20Z with a background command still running, no pause and its stage not done [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
       );
       yield* put(gate(-900, "passed", [], { part: "part-1", outcome: "part-merged" }));
+      yield* setState(worker, { commandRunning: true, lastRunEndedAt: at(-300) });
       yield* idle;
       yield* sentinel;
       assert.strictEqual(
@@ -1805,6 +1806,95 @@ describe("dispatch runs", () => {
       assert.isEmpty((yield* idleFires).firesToday);
       yield* ticks(1);
       assert.lengthOf((yield* idleFires).firesToday, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  const leftIdle = (threadId: ThreadId, endedAt: string) =>
+    Effect.andThen(
+      setState(threadId, { lastRunEndedAt: endedAt }),
+      setRecord(threadId, { status: fact(null), lastHeardAt: at(-900) }),
+    );
+  const idleCount = (rules: WakeRules["Service"]) =>
+    Effect.map(firesOf(rules, "idle-nothing-to-wait-on"), ({ firesToday }) => firesToday.length);
+
+  it.effect.each(["the end of its turn", "the clock check"] as const)(
+    "tells an idle chat once, noticed first by %s, until another run ends",
+    (first) =>
+      Effect.gen(function* () {
+        const { rules } = yield* begin;
+        const turnEnded = (since: string) =>
+          Effect.andThen(
+            publish({ kind: "thread-idle", threadId: worker, since }),
+            Effect.andThen(sentinel, nextMessage),
+          );
+        yield* leftIdle(worker, at(-900));
+        if (first === "the clock check") yield* ticks(1);
+        yield* turnEnded(at(-900));
+        yield* ticks(3);
+        assert.strictEqual(yield* idleCount(rules), 1);
+
+        yield* leftIdle(worker, at(100));
+        yield* ticks(30);
+        assert.strictEqual(yield* idleCount(rules), 2);
+        yield* turnEnded(at(100));
+        yield* ticks(3);
+        assert.strictEqual(yield* idleCount(rules), 2);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a watch set on a chat already called idle does not repeat the alert", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      yield* leftIdle(worker, at(-900));
+      yield* ticks(1);
+      assert.strictEqual(yield* idleCount(rules), 1);
+      yield* saveWatch({ ...resultWatch, createdAt: at(30), dueAt: at(300) });
+      yield* ticks(40);
+      assert.strictEqual(yield* idleCount(rules), 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a restart does not repeat an idle alert", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      yield* (yield* WakeScheduler).start();
+      const rulesRun = <E, R>(body: (rules: WakeRules["Service"]) => Effect.Effect<void, E, R>) =>
+        Effect.gen(function* () {
+          const rules = yield* WakeRules;
+          yield* rules.start();
+          yield* body(rules);
+        }).pipe(Effect.scoped, Effect.provide(rulesLayer));
+      yield* leftIdle(worker, at(-900));
+      yield* setState(worker, { lastRunEndedAt: at(-900), turnRunning: true });
+      yield* rulesRun(() =>
+        Effect.gen(function* () {
+          yield* setState(worker, { lastRunEndedAt: at(-900) });
+          yield* publish({ kind: "thread-idle", threadId: worker, since: at(-900) });
+          yield* sentinel;
+          yield* nextMessage;
+        }),
+      );
+      yield* rulesRun((rules) =>
+        Effect.gen(function* () {
+          yield* ticks(3);
+          assert.strictEqual(yield* idleCount(rules), 1);
+        }),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an idle alert met while snoozed still wakes once the snooze ends", () =>
+    Effect.gen(function* () {
+      const { rules, scheduler } = yield* begin;
+      yield* rules.snooze(person, "idle-nothing-to-wait-on", at(60));
+      yield* leftIdle(worker, at(-900));
+      yield* ticks(1);
+      assert.isEmpty(yield* scheduler.pending);
+      yield* ticks(3);
+      assert.deepStrictEqual(
+        (yield* scheduler.pending).map((item) => item.threadId),
+        [worker],
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
