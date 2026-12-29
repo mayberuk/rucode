@@ -6104,6 +6104,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         orchestrator: Orchestrator.OrchestratorV2["Service"],
       ) => Effect.Effect<void, E>,
       modelSelection: ModelSelection = { instanceId: codexInstanceId, model: "gpt-5.4" },
+      settings: TestServerSettingsInput = configured,
     ) =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-create-by-work");
@@ -6146,7 +6147,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 makeStubAdapter(reviewId, claude),
                 makeStubAdapter(spareId, claude),
               ],
-              settings: configured,
+              settings,
               providers: [
                 codexSnapshot,
                 {
@@ -6331,6 +6332,86 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               });
             }),
           { instanceId, model: "opus", options: [{ id: "effort", value: effort }] },
+        ),
+    );
+
+    it.effect("create_threads caps inherited effort when a quote or profile picks the model", () =>
+      withCoordinator(
+        (service, orchestrator) =>
+          Effect.gen(function* () {
+            const coordinator = {
+              ...scope,
+              thread: { ...scope.thread!, providerInstanceId: reviewId },
+            };
+            const quote = {
+              target: { model: "opus" },
+              modelFromPerson: "Use Opus for the report.",
+            };
+            const created = yield* service.createThreads(coordinator, {
+              threads: [
+                quote,
+                { target: { profile: "reviewer" } },
+                {
+                  ...quote,
+                  target: { ...quote.target, options: [{ id: "effort", value: "max" }] },
+                },
+              ],
+            });
+            const children = yield* Effect.forEach(created.threads, ({ threadId }) =>
+              orchestrator.getThreadProjection(threadId),
+            );
+            assert.deepEqual(
+              children.map(({ thread }) => thread.modelSelection.options),
+              [
+                [{ id: "effort", value: "xhigh" }],
+                [{ id: "effort", value: "xhigh" }],
+                [{ id: "effort", value: "max" }],
+              ],
+            );
+          }),
+        { instanceId: reviewId, model: "opus", options: [{ id: "effort", value: "max" }] },
+        {
+          providerInstances: {
+            ...configured.providerInstances,
+            [reviewId]: {
+              driver: claude,
+              enabled: true,
+              delegateProfile: { name: "reviewer", model: "opus" },
+            },
+          },
+        },
+      ),
+    );
+
+    it.effect(
+      "create_threads preserves inherited effort when all requested options are filtered",
+      () =>
+        withCoordinator(
+          (service, orchestrator) =>
+            Effect.gen(function* () {
+              const coordinator = {
+                ...scope,
+                thread: { ...scope.thread!, providerInstanceId: reviewId },
+              };
+              const work = "analysis-or-decision";
+              const created = yield* service.createThreads(coordinator, {
+                threads: [
+                  {
+                    work,
+                    target: { model: "opus", options: [{ id: "unsupported", value: true }] },
+                  },
+                  { work, target: { model: "opus", options: [] } },
+                ],
+              });
+              const children = yield* Effect.forEach(created.threads, ({ threadId }) =>
+                orchestrator.getThreadProjection(threadId),
+              );
+              assert.deepEqual(
+                children.map(({ thread }) => thread.modelSelection.options),
+                [[{ id: "effort", value: "high" }], []],
+              );
+            }),
+          { instanceId: reviewId, model: "opus", options: [{ id: "effort", value: "high" }] },
         ),
     );
 

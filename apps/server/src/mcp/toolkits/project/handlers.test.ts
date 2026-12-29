@@ -57,6 +57,7 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import { transportFailure } from "../../../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../../../persistence/Errors.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
@@ -117,6 +118,7 @@ const clientLaunchHarness = (input: {
   /** Threads already on this machine besides the caller. */
   readonly otherThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly peerDrivers?: Readonly<Record<string, string>>;
+  readonly peerProviderLookupFailure?: OrchestratorMcpFailure;
   /** Every call forwarded to a linked environment. Without it, forwarding is real. */
   readonly peerCalls?: Array<{
     readonly tool: string;
@@ -350,11 +352,16 @@ const clientLaunchHarness = (input: {
               call: ((_scope, tool, environmentId, params) => {
                 input.peerCalls?.push({ tool: tool.name, environmentId, params });
                 if (tool.name === "orchestrator_capabilities")
-                  return Effect.succeed({
-                    providers: Object.entries(input.peerDrivers ?? {}).map(
-                      ([providerInstanceId, driverKind]) => ({ providerInstanceId, driverKind }),
-                    ),
-                  });
+                  return input.peerProviderLookupFailure === undefined
+                    ? Effect.succeed({
+                        providers: Object.entries(input.peerDrivers ?? {}).map(
+                          ([providerInstanceId, driverKind]) => ({
+                            providerInstanceId,
+                            driverKind,
+                          }),
+                        ),
+                      })
+                    : Effect.fail(input.peerProviderLookupFailure);
                 return Effect.succeed(
                   tool.name === "t3_thread_launch"
                     ? {
@@ -2270,6 +2277,33 @@ it.effect.each([
     expect(launch.result?.modelReason).toBe(
       driver === "claudeAgent" ? "Used sonnet to carry out an agreed plan." : undefined,
     );
+  }),
+);
+
+it.effect("a failed linked provider lookup leaves the launch safe to retry", () =>
+  Effect.gen(function* () {
+    const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+    const launch = yield* launchForInitiative(
+      {
+        callerThread: launcherThread,
+        callerRole: "chief",
+        peerCalls,
+        peerProviderLookupFailure: transportFailure.replyLost,
+      },
+      {
+        environmentId: EnvironmentId.make("environment:linked"),
+        modelSelection: { ...workModel, instanceId: ProviderInstanceId.make("reviewer") },
+        work: "agreed-plan",
+      },
+    );
+
+    expect(launch.result).toMatchObject({
+      code: "orchestration_error",
+      message:
+        "Could not check the provider on the linked computer. No thread was created. It is safe to try again.",
+    });
+    expect(peerCalls.map(({ tool }) => tool)).toEqual(["orchestrator_capabilities"]);
+    expect(launch.launched).toEqual([]);
   }),
 );
 

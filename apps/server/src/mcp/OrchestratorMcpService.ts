@@ -591,7 +591,8 @@ function claudeLaunchOptions(
   options: ModelSelection["options"],
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
 ) {
-  return options?.flatMap((option) => {
+  if (options === undefined || options.length === 0) return options;
+  const supported = options.flatMap((option) => {
     const value =
       option.id === "effort" &&
       (option.value === "max" || option.value === "ultracode" || option.value === "ultrathink")
@@ -603,6 +604,7 @@ function claudeLaunchOptions(
     if (descriptor.type === "boolean") return typeof value === "boolean" ? [option] : [];
     return descriptor.options.some(({ id }) => id === value) ? [{ ...option, value }] : [];
   });
+  return supported.length === 0 ? undefined : supported;
 }
 
 const agreedPlanMessage =
@@ -2716,9 +2718,10 @@ const make = Effect.gen(function* () {
     const inheritedOptions = inheritsOptions
       ? withLegacyUltracodeEffort(descriptors, inheritedSelection.options)
       : undefined;
-    let options = modelPickedByWork
-      ? claudeLaunchOptions(inheritedOptions, descriptors)
-      : knownOptions(inheritedOptions, descriptors);
+    let options =
+      launchWork !== undefined
+        ? claudeLaunchOptions(inheritedOptions, descriptors)
+        : knownOptions(inheritedOptions, descriptors);
     if (requestedOptions !== undefined || antigravityTarget !== undefined) {
       const selections = new Map(
         (requestedOptions?.length === 0 ? [] : (options ?? [])).map((selection) => [

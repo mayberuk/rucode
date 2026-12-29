@@ -970,12 +970,25 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         )
           return { params };
         if (selection.instanceId !== "claudeAgent") {
-          const { providers } = yield* forwarding.call(
-            scope,
-            OrchestratorToolkit.tools.orchestrator_capabilities,
-            environmentId,
-            {},
-          );
+          const { providers } = yield* forwarding
+            .call(scope, OrchestratorToolkit.tools.orchestrator_capabilities, environmentId, {})
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logDebug("Could not check provider before linked launch", {
+                  cause,
+                  environmentId,
+                  instanceId: selection.instanceId,
+                }),
+              ),
+              Effect.mapError(
+                () =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message:
+                      "Could not check the provider on the linked computer. No thread was created. It is safe to try again.",
+                  }),
+              ),
+            );
           const provider = providers.find(
             ({ providerInstanceId }) => providerInstanceId === selection.instanceId,
           );
