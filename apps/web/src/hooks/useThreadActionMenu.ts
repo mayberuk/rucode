@@ -16,7 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
+import { dismissibleQuestionCount } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -297,7 +297,7 @@ export function useThreadActionMenu(input: {
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
-        dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
+        dismissibleQuestionCount: dismissibleQuestionCount(thread.source),
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),

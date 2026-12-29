@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
@@ -28,10 +27,6 @@ import {
   partitionThreadList,
   splitThreadListThreads,
 } from "@t3tools/client-runtime/state/thread-list";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
@@ -42,11 +37,10 @@ import {
   type SidebarProfile,
   type ThreadId,
 } from "@t3tools/contracts";
-import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import {
   type RefObject,
   useEffect,
@@ -79,7 +73,6 @@ import {
   useSnoozeWakeClock,
 } from "../../Sidebar.logic";
 import { joinMenuGroups } from "../../threadActionMenu.logic";
-import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { earlierJarvisThreadKeys } from "../jarvisSidebar.logic";
 import { watcherLabel } from "../rowLabels.logic";
 import type { SidebarRouteReveal } from "../routeReveal";
@@ -157,7 +150,6 @@ export interface WorkspaceArrangementState {
   readonly loginLabel: (environmentId: EnvironmentId) => string;
   /** The same, or null where the open workspace has only one login and naming it says nothing. */
   readonly rowLogin: (environmentId: EnvironmentId) => string | null;
-  readonly dismissQuestion: (thread: EnvironmentThreadShell) => Promise<void>;
   readonly driversOpen: boolean;
   readonly toggleDrivers: () => void;
   readonly openShelves: ReadonlyArray<string>;
@@ -360,7 +352,6 @@ export function useWorkspaceArrangement(
 ): WorkspaceArrangementState {
   const { allThreads, contentRef, excludedEnvironmentIds, routeReveal } = input;
   const gt = useGT();
-  const messages = useMessages();
   const { profiles, active, threadProfiles, continuations, ...sidebar } = useSidebarProfiles();
   const lostLogins = useAtomValue(lostLoginsAtom);
   const listStates = useAtomValue(loginListStatesAtom);
@@ -546,28 +537,6 @@ export function useWorkspaceArrangement(
     lostSince: (environmentId) => lostLogins.get(environmentId)?.since ?? null,
     loginLabel,
     rowLogin: (environmentId) => (namesLogins ? loginLabel(environmentId) : null),
-    dismissQuestion: async ({ environmentId, id: threadId, source }) => {
-      if (source.latestRunCompletedAt == null) return;
-      const tag = questionDismissedTag(source.latestRunCompletedAt);
-      const saved = await setTag({ environmentId, input: { threadId, tag, tagged: true } });
-      if (saved._tag === "Failure") {
-        if (isAtomCommandInterrupted(saved)) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Failed to dismiss question`,
-            description:
-              thrownErrorMessage(squashAtomCommandFailure(saved), messages) ??
-              gt`An error occurred.`,
-          }),
-        );
-        return;
-      }
-      for (const older of source.tags ?? []) {
-        if (older === tag || !isQuestionDismissedTag(older)) continue;
-        await setTag({ environmentId, input: { threadId, tag: older, tagged: false } });
-      }
-    },
     driversOpen: activeId !== null && unfoldedIds.includes(activeId),
     toggleDrivers: () => {
       if (activeId === null) return;
