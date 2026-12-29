@@ -129,19 +129,30 @@ export const captureHandoff = Effect.fn("ChiefTurn.captureHandoff")(function* (
 
 type ThreadService = Threads.ThreadManagementService["Service"];
 
+const messageParent = (message: OrchestrationV2ConversationMessage | undefined) =>
+  message?.delegatedCompletion?.parentRunId ?? message?.notification?.sourceRunId;
+
 export const walkTurnOrigin = Effect.fn("ChiefTurn.walkTurnOrigin")(function* (
   run: OrchestrationV2Run,
   input:
     | { purpose: "wake"; threads: Pick<ThreadService, "getThreadRecords"> }
     | { purpose: "completion"; threads: ThreadService },
 ) {
-  let origin = run;
-  let guessed = false;
+  const pending = [run];
+  const visited = new Set<RunId>();
+  const origins: OrchestrationV2Run[] = [];
   const said: OrchestrationV2ConversationMessage[] = [];
   let earlier: readonly OrchestrationV2Run[] | undefined;
+  let guessed = false;
+  let openingPrompt: OrchestrationV2ConversationMessage | undefined;
   while (true) {
+    const origin = pending.pop();
+    if (!origin) break;
+    if (visited.has(origin.id)) continue;
+    visited.add(origin.id);
     let prompt: OrchestrationV2ConversationMessage | undefined;
     let parentId = origin.restartContinuationOfRunId;
+    const parentIds = new Set<RunId>();
     if (input.purpose === "wake") {
       parentId ??= origin.manualContinuationOfRunId ?? origin.usageLimitContinuationOfRunId;
       const { messages } = yield* input.threads.getThreadRecords(run.threadId, ["messages"], {
@@ -151,37 +162,58 @@ export const walkTurnOrigin = Effect.fn("ChiefTurn.walkTurnOrigin")(function* (
       prompt = messages.find((message) => message.id === origin.userMessageId);
       if (!prompt) return;
       said.push(...messages);
+      for (const message of messages) {
+        if (message.id === prompt.id) continue;
+        const source = messageParent(message);
+        if (source === undefined && message.notification) return;
+        if (source !== undefined && source !== origin.id) parentIds.add(source);
+      }
     } else {
       const messages = yield* input.threads.getMessagesById(run.threadId, [origin.userMessageId]);
       prompt = messages.get(origin.userMessageId);
     }
 
-    parentId ??= prompt?.delegatedCompletion?.parentRunId ?? prompt?.notification?.sourceRunId;
-    if (parentId === undefined && !prompt?.notification) return { origin, prompt, said, guessed };
-    guessed ||= parentId === undefined;
-
-    let candidates: readonly OrchestrationV2Run[];
-    if (input.purpose === "wake") {
-      if (parentId === undefined) return { origin, prompt, said, guessed };
-      const { runs } = yield* input.threads.getThreadRecords(run.threadId, ["runs"], {
-        runIds: [parentId],
-      });
-      candidates = runs;
-    } else {
-      if (!earlier) {
-        const { runs } = yield* input.threads.getThreadRecords(run.threadId, ["runs"]);
-        earlier = runs
-          .filter((turn) => turn.ordinal < run.ordinal && turn.startedAt !== null)
-          .toSorted((a, b) => b.ordinal - a.ordinal);
-      }
-      candidates = earlier;
+    parentId ??= messageParent(prompt);
+    if (parentId === undefined && !prompt?.notification) {
+      if (origins.length === 0) openingPrompt = prompt;
+      origins.push(origin);
+      if (parentIds.size === 0) continue;
+    } else if (parentId === undefined) {
+      if (input.purpose === "wake") return;
+      guessed = true;
     }
-    const previous = candidates.find(
+
+    if (input.purpose === "wake") {
+      if (parentId !== undefined) parentIds.add(parentId);
+      const { runs } = yield* input.threads.getThreadRecords(run.threadId, ["runs"], {
+        runIds: [...parentIds],
+      });
+      let primary: OrchestrationV2Run | undefined;
+      for (const parent of runs) {
+        if (parent.ordinal >= origin.ordinal || !parentIds.delete(parent.id)) return;
+        if (parent.id === parentId) primary = parent;
+        else pending.push(parent);
+      }
+      if (parentIds.size > 0) return;
+      // Follow the opening prompt before any steers so its origin supplies the tell key.
+      if (primary) pending.push(primary);
+      continue;
+    }
+
+    if (!earlier) {
+      const { runs } = yield* input.threads.getThreadRecords(run.threadId, ["runs"]);
+      earlier = runs
+        .filter((turn) => turn.ordinal < run.ordinal && turn.startedAt !== null)
+        .toSorted((a, b) => b.ordinal - a.ordinal);
+    }
+    const previous = earlier.find(
       (turn) => turn.ordinal < origin.ordinal && (parentId === undefined || turn.id === parentId),
     );
     if (!previous) return;
-    origin = previous;
+    pending.push(previous);
   }
+  const origin = origins[0];
+  if (origin) return { origin, prompt: openingPrompt, origins, said, guessed };
 });
 
 const finishedCutoff = (now: DateTime.Utc) =>

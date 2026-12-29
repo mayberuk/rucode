@@ -25,6 +25,7 @@ import {
 } from "../../testkit/PersistenceFixtures.ts";
 import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as Projection from "../orchestration-v2/ProjectionStore.ts";
+import { remoteQuestionNotice } from "../peer/remoteQuestion.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -60,6 +61,16 @@ const restartPrompt = {
 const delegatedResult = (parentRunId: RunId) => ({
   text: 'Delegated task "Build" [completed] in child thread worker (…uild):\nBuilt',
   delegatedCompletion: { parentRunId, generation: 1, taskIds: [NodeId.make("build")] },
+});
+const remoteQuestion = (sourceRunId?: RunId) => ({
+  text: remoteQuestionNotice("review", environmentId, senderThreadId, "request"),
+  notification: {
+    source: { kind: "delegated_task", taskIds: [NodeId.make("review")] },
+    ...(sourceRunId === undefined ? {} : { sourceRunId }),
+    outcome: "updated",
+    summary: "Delegated task has a question",
+    threads: [{ environmentId, threadId: senderThreadId }],
+  } as const,
 });
 const linkResult = (sourceRunId: RunId) => ({
   notification: {
@@ -113,6 +124,7 @@ const fixture = Effect.gen(function* () {
     threads,
     store,
     start,
+    message,
     steer: (run: OrchestrationV2Run) => message(run, { ...user, id: MessageId.make("steer") }),
     read: (run: OrchestrationV2Run) => readWakeOrigin({ threads, store }, run),
   };
@@ -290,6 +302,70 @@ it.effect.each([
       yield* steer(restart);
       expect(yield* read(restart)).toEqual({ ...person, tellKey });
     }).pipe(Effect.provide(database)),
+);
+
+it.effect("follows a steered helper result through a restart and keeps the opening tell key", () =>
+  Effect.gen(function* () {
+    const { read, start, message } = yield* fixture;
+    const first = yield* start(user);
+    const automated = yield* start({});
+    const active = yield* start({ id: MessageId.make("chief-tell:chief:held:1") });
+    yield* message(active, { id: MessageId.make("current"), ...remoteQuestion(active.id) });
+    yield* message(active, { id: MessageId.make("question"), ...remoteQuestion(automated.id) });
+    expect(yield* read(active)).toEqual({ ...agent, tellKey: "held:1" });
+    yield* message(active, { id: MessageId.make("result"), ...delegatedResult(first.id) });
+    expect(yield* read(active)).toEqual({ ...person, tellKey: "held:1" });
+    const restart = yield* start(restartPrompt, { restartContinuationOfRunId: active.id });
+    expect(yield* read(restart)).toEqual({ ...person, tellKey: "held:1" });
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("follows a steered question as well as the opening completion", () =>
+  Effect.gen(function* () {
+    const { read, start, message } = yield* fixture;
+    const first = yield* start(user);
+    const automated = yield* start({});
+    const active = yield* start(delegatedResult(automated.id));
+    yield* message(active, { id: MessageId.make("question"), ...remoteQuestion(first.id) });
+    expect(yield* read(active)).toEqual(person);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("a steered result that only carries an awaited reply is not the person's own act", () =>
+  Effect.gen(function* () {
+    const { read, start, message } = yield* fixture;
+    const awaited = yield* start({ id: MessageId.make("chief-tell:chief:reply-for-person:1") });
+    const active = yield* start({});
+    yield* message(active, { id: MessageId.make("result"), ...delegatedResult(awaited.id) });
+    expect(yield* read(active)).toEqual({ ...person, ownAct: false });
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("shows a steered result when its parent is missing or unnamed", () =>
+  Effect.gen(function* () {
+    const { read, start, message } = yield* fixture;
+    for (const input of [delegatedResult(RunId.make("missing")), remoteQuestion()]) {
+      const active = yield* start({});
+      yield* message(active, { id: MessageId.make(`result-${active.id}`), ...input });
+      expect(yield* read(active)).toEqual(person);
+    }
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("shows a steered result when reading its parent fails", () =>
+  Effect.gen(function* () {
+    const { start, message, threads, store } = yield* fixture;
+    const first = yield* start({});
+    const active = yield* start({});
+    yield* message(active, { id: MessageId.make("result"), ...delegatedResult(first.id) });
+    const unreadable: ThreadReader = {
+      getThreadRecords: (threadId, fields, filter) =>
+        filter?.runIds?.includes(first.id)
+          ? Effect.fail(new OrchestratorProjectionError({ threadId }))
+          : threads.getThreadRecords(threadId, fields, filter),
+    };
+    expect(yield* readWakeOrigin({ threads: unreadable, store }, active)).toEqual(person);
+  }).pipe(Effect.provide(database)),
 );
 
 it.effect("keeps the agent wake when a restart fails before starting and is retried", () =>

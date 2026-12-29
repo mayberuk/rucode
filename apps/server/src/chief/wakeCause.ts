@@ -41,18 +41,24 @@ export const readWakeOrigin = Effect.fn("ChiefWakes.readWakeOrigin")(
   ) {
     const result = yield* walkTurnOrigin(run, { purpose: "wake", threads });
     if (!result?.prompt || result.guessed) return unknownOrigin;
-    const { origin, prompt, said } = result;
+    const { origin, prompt, origins, said } = result;
     const typed =
       origin.id === run.id &&
       fromPerson(prompt) &&
       (prompt.creationSource === "web" || prompt.creationSource === "mobile") &&
       prompt.scheduledTaskId === undefined;
-    const tellKey = chiefTellKey(origin.userMessageId, origin.threadId);
-    const ownAct = said.some(fromPerson) || (tellKey !== null && carriesAct(tellKey));
-    let awaited = tellKey?.startsWith("reply-for-person:") === true;
+    const keys = origins.map((turn) => chiefTellKey(turn.userMessageId, turn.threadId));
+    const tellKey = keys[0] ?? null;
+    const ownAct = said.some(fromPerson) || keys.some((key) => key !== null && carriesAct(key));
+    let awaited = keys.some((key) => key?.startsWith("reply-for-person:"));
     if (!ownAct && !awaited) {
-      const held = Option.getOrNull(yield* store.getRecord("chief-held", origin.userMessageId));
-      awaited = held?.status === "passed" && held.body.awaited === "person";
+      for (const turn of origins) {
+        const held = Option.getOrNull(yield* store.getRecord("chief-held", turn.userMessageId));
+        if (held?.status === "passed" && held.body.awaited === "person") {
+          awaited = true;
+          break;
+        }
+      }
     }
     return {
       cause: ownAct || awaited ? "person" : "agent",
