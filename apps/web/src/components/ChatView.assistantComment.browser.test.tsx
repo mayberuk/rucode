@@ -432,12 +432,23 @@ it.each(["click", "Enter"])(
     view.comment("Second", true);
     await expect.element(tray()).toBeVisible();
     const row = tray().getByText("Second");
+    // Read at the paint: it can take over a second under load, and the app removes it after three.
+    const painted = new Promise<string[]>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        resolve(highlighted("t3-assistant-citation"));
+      });
+      observer.observe(document.body, {
+        subtree: true,
+        attributeFilter: ["data-citation-highlighted"],
+      });
+    });
     if (action === "click") await userEvent.click(row);
     else {
       row.element().closest("button")!.focus();
       await userEvent.keyboard("{Enter}");
     }
-    await vi.waitFor(() => expect(highlighted("t3-assistant-citation")).toEqual(["Beta"]));
+    expect(await painted).toEqual(["Beta"]);
     expect(dispatchTexts()).toEqual([]);
   },
 );
