@@ -30,6 +30,7 @@ import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.test
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { listText } from "../promises/listText.ts";
 import { PromiseList } from "../promises/PromiseList.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ChiefCards from "./ChiefCards.ts";
@@ -236,6 +237,62 @@ it.effect("puts the list and its rules in separate entries on every Chief turn",
       );
       expect(byteLength(entries[3]!.text)).toBeLessThan(1_600);
     }
+  }).pipe(Effect.provide(listServices("on", null, Effect.succeed(text))));
+});
+
+it.effect("says how many lines did not fit", () => {
+  const environmentId = EnvironmentId.make("desk");
+  const { text } = listText(
+    {
+      now,
+      entries: [],
+      told: new Map(),
+      logins: [
+        {
+          environmentId,
+          label: "desk",
+          linked: true,
+          readable: true,
+          tooOld: false,
+          kept: {
+            linkedSince: at,
+            receivedAt: at,
+            failedSince: {},
+            requests: {},
+            reading: {
+              environmentId,
+              label: "desk",
+              readAt: at,
+              version: "1.10.0",
+              initiatives: [],
+              closedEarlier: [],
+              waits: [],
+              chats: Array.from({ length: 40 }, (_, index) => ({
+                threadId: ThreadId.make("mcp:launch:" + String(index).padStart(64, "0")),
+                working: true,
+                title: "<Draft> " + "界".repeat(40),
+                at,
+              })),
+              calls: [],
+              ready: [],
+              failed: [],
+              readyLostBefore: null,
+              leftOut: { chats: 0, calls: 0, ready: 0 },
+            },
+          },
+        },
+      ],
+    },
+    { lines: 29, bytes: 3000 },
+  );
+  return Effect.gen(function* () {
+    const entries = (yield* (yield* context).entriesFor(chiefThread))!;
+    const entry = entries.find(({ key }) => key === "rucode_chief_list")!.text;
+    const shown = entry.match(/^\d+\. /gmu)?.length ?? 0;
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(30);
+    expect(entry).toMatch(new RegExp(`\\b${40 - shown} more\\.$`, "u"));
+    expect(byteLength(entry)).toBeLessThanOrEqual(3_000);
   }).pipe(Effect.provide(listServices("on", null, Effect.succeed(text))));
 });
 

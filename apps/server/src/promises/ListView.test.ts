@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   ChiefError,
   CommandId,
@@ -15,6 +15,7 @@ import {
   type ListEvent,
   type ListLine,
   type OrchestrationV2ServerCommand,
+  type PieceFacts,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -45,6 +46,7 @@ import * as Store from "../persistence/CoordinatorStore.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ListView from "./ListView.ts";
+import { listText } from "./listText.ts";
 import { PromiseList, type PostSource } from "./PromiseList.ts";
 
 const now = Date.parse("2026-12-29T18:52:00");
@@ -131,16 +133,128 @@ To stop these posts, archive this chat. Ask Chief about anything in the list.`,
   });
 });
 
-it("ignores a reading time or a new run on a moving piece", () => {
-  const last = {
-    id: "last",
-    at: iso(-30 * minute),
-    text: "Earlier post",
-    changed: true,
-    lines: [line(piece.key, "Review desk: last recorded 18:20: gate passed.", "moving")],
-    gaps: [],
-    warningId: "shown-warning",
+const earlier = (lines: ReadonlyArray<ListLine>, warningId: string | null = null) => ({
+  id: "last",
+  at: iso(-30 * minute),
+  text: "Earlier post",
+  changed: false,
+  lines,
+  gaps: [],
+  warningId,
+});
+
+it("a half hour without a change is one line", () => {
+  expect(
+    ListView.nextPost({
+      source: source([piece, question]),
+      warnings: [],
+      last: earlier([piece, question]),
+      trial: true,
+      now,
+    }),
+  ).toMatchObject({ text: "18:52: nothing changed since 18:22.", changed: false });
+});
+
+const linesSyncedAt = (readAt: number, syncedAt: number): PostSource => {
+  const environmentId = EnvironmentId.make("biruk");
+  const facts: PieceFacts = {
+    part: "desk",
+    title: "Desk",
+    repo: "reviewdesk",
+    repoFound: true,
+    stage: 1,
+    status: "open",
+    dependsOn: [],
+    planned: true,
+    agreed: { at: iso(-300 * minute), by: "person", text: "Go", outOfDate: false },
+    startedAt: null,
+    recorded: { at: iso(-300 * minute), what: "approved" },
+    ranAt: null,
+    finished: null,
+    request: {
+      url: "https://example.org/pull/1",
+      state: "open",
+      checks: "waiting",
+      head: null,
+      syncedAt: iso(syncedAt),
+    },
+    marks: {
+      built: { state: "no" },
+      merged: { state: "no" },
+      released: { state: "cannot-tell" },
+    },
   };
+  const list = listText(
+    {
+      now: now + readAt,
+      entries: [],
+      told: new Map(),
+      logins: [
+        {
+          environmentId,
+          label: "biruk",
+          linked: true,
+          readable: true,
+          tooOld: false,
+          kept: {
+            linkedSince: iso(-300 * minute),
+            receivedAt: iso(readAt),
+            failedSince: {},
+            requests: {},
+            reading: {
+              environmentId,
+              label: "biruk",
+              readAt: iso(readAt),
+              version: "1.10.0",
+              initiatives: [
+                {
+                  slug: "review",
+                  title: "Review desk",
+                  lastEventAt: iso(-300 * minute),
+                  paused: "no",
+                  closed: false,
+                  pieces: [facts],
+                },
+              ],
+              closedEarlier: [],
+              waits: [],
+              chats: [],
+              calls: [],
+              ready: [],
+              failed: [],
+              readyLostBefore: null,
+              leftOut: { chats: 0, calls: 0, ready: 0 },
+            },
+          },
+        },
+      ],
+    },
+    { lines: 15 },
+  );
+  return { list, all: list.lines, gaps: [] };
+};
+
+it("a later sync time is not a change", () => {
+  const before = linesSyncedAt(-30 * minute, -82 * minute);
+  const after = linesSyncedAt(0, -52 * minute);
+  expect(before.all[0]?.text).toContain("as of 17:30");
+  expect(after.all[0]?.text).toContain("as of 18:00");
+  expect(
+    ListView.nextPost({
+      source: after,
+      warnings: [],
+      last: earlier(before.all),
+      trial: true,
+      now,
+    }),
+  ).toMatchObject({ text: "18:52: nothing changed since 18:22.", changed: false });
+});
+
+it("a moving piece gives the one-line post", () => {
+  const last = earlier(
+    [line(piece.key, "Review desk: last recorded 18:20: gate passed.", "moving")],
+    "shown-warning",
+  );
   const newer = [line(piece.key, "Review desk: last recorded 18:49: run opened.", "moving")];
   expect(
     ListView.nextPost({ source: source(newer), warnings: [], last, trial: true, now }),
@@ -194,19 +308,13 @@ it("limits changes and trial warnings separately, and keeps the list's own text"
   );
 });
 
-it.each(["old", "missing", "unreadable"] as const)(
-  "keeps the open question and due warning when a source is %s",
-  (failure) => {
+describe("a failed reading is a change and says since when", () => {
+  it.each(["old", "missing"] as const)("when a source is %s", (failure) => {
     const other = line("other-login", "Other login: working.", "working");
-    const last = {
-      id: "last",
-      at: iso(-30 * minute),
-      text: "Earlier post",
-      changed: false,
-      lines: failure === "missing" ? [question, other] : [piece, question, other],
-      gaps: [],
-      warningId: "earlier-warning",
-    };
+    const last = earlier(
+      failure === "missing" ? [question, other] : [piece, question, other],
+      "earlier-warning",
+    );
     const affected = { ...piece, text: piece.text + " Can't tell since 18:22." };
     const gap =
       failure === "missing"
@@ -215,42 +323,81 @@ it.each(["old", "missing", "unreadable"] as const)(
     const report = source(failure === "missing" ? [question, other] : [affected, question, other], [
       gap,
     ]);
+    const change =
+      failure === "missing"
+        ? "- Can't tell: Remote login since 18:22."
+        : "- Can't tell: Desk since 18:22.";
     const post = ListView.nextPost({
-      source: failure === "unreadable" ? "unreadable" : report,
+      source: report,
       warnings: [warning],
       last,
       trial: true,
       now,
     });
     expect(post.text).toBe(
-      failure === "unreadable"
-        ? [
-            "18:52: the list can't be read. Can't tell since 18:22.",
-            "",
-            "On trial, NOT sent to Chief:",
-            "- 18:48: " + piece.text,
-            "",
-            question.text,
-          ].join("\n")
-        : [
-            "18:52. Changed since 18:22:",
-            failure === "missing"
-              ? "- Can't tell: Remote login since 18:22."
-              : "- Can't tell: Desk since 18:22.",
-            "",
-            "On trial, NOT sent to Chief:",
-            "- 18:48: " + piece.text,
-            "",
-            report.list.text,
-            "",
-            closing,
-          ].join("\n"),
+      [
+        "18:52. Changed since 18:22:",
+        change,
+        "",
+        "On trial, NOT sent to Chief:",
+        "- 18:48: " + piece.text,
+        "",
+        report.list.text,
+        "",
+        closing,
+      ].join("\n"),
     );
-    expect(post.lines).toEqual(failure === "unreadable" ? last.lines : report.all);
-    expect(post.gaps).toEqual(failure === "unreadable" ? [] : [gap]);
-    if (failure === "unreadable") expect(post.warningId).toBe("earlier-warning");
-  },
-);
+    expect(post.lines).toEqual(report.all);
+    expect(post.gaps).toEqual([gap]);
+    expect(
+      ListView.nextPost({ source: report, warnings: [], last, trial: true, now }),
+    ).toMatchObject({
+      changed: true,
+      text: ["18:52. Changed since 18:22:", change, "", report.list.text, "", closing].join("\n"),
+    });
+  });
+});
+
+it("a list that can't be made keeps the last good post for comparison", () => {
+  const last = earlier([piece, question], "earlier-warning");
+  const failed = ListView.nextPost({
+    source: "unreadable",
+    warnings: [warning],
+    last,
+    trial: true,
+    now,
+  });
+  expect(failed.text).toBe(
+    [
+      "18:52: the list can't be read. Can't tell since 18:22.",
+      "",
+      "On trial, NOT sent to Chief:",
+      "- 18:48: " + piece.text,
+      "",
+      question.text,
+    ].join("\n"),
+  );
+  expect(failed).toMatchObject({ lines: last.lines, gaps: [], warningId: "earlier-warning" });
+  const recovered = source([line(piece.key, "Review desk: merged.", "merged"), question]);
+  expect(
+    ListView.nextPost({
+      source: recovered,
+      warnings: [],
+      last: failed,
+      trial: true,
+      now: now + 30 * minute,
+    }).text,
+  ).toBe(
+    [
+      "19:22. Changed since 18:52:",
+      "- Changed: Review desk: merged.",
+      "",
+      recovered.list.text,
+      "",
+      closing,
+    ].join("\n"),
+  );
+});
 
 const chiefId = ThreadId.make(
   "3c974f00-6391-43f4-ba6b-9157dc848b89:::8018abd9-b4ac-4d60-954b-15cae458d57b",
@@ -574,361 +721,558 @@ it.effect("posts once every thirty minutes for a day without starting a turn", (
   }).pipe(Effect.scoped),
 );
 
-it.effect.each(["created", "already present", "reserved", "appended"] as const)(
-  "recovers one chat and one schedule after stopping with the first post %s",
-  (stop) =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now);
-      const path = yield* dbFile;
-      const state = initial();
-      const paused = yield* Deferred.make<void>();
-      const firstRun = yield* harness(path, state);
-      state.expectedThread = storedId;
-      if (stop === "reserved" || stop === "already present")
-        state.beforeDispatch = (cmd) =>
-          cmd.type === "thread.external-history.append" ? capture(paused) : Effect.void;
-      else
-        state.afterDispatch = (cmd) =>
-          cmd.type === (stop === "created" ? "thread.create" : "thread.external-history.append")
-            ? capture(paused)
-            : Effect.void;
+const stoppedDuringFirstPost = (stop: "created" | "already present" | "reserved" | "appended") =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const path = yield* dbFile;
+    const state = initial();
+    const paused = yield* Deferred.make<void>();
+    const firstRun = yield* harness(path, state);
+    state.expectedThread = storedId;
+    if (stop === "reserved" || stop === "already present")
+      state.beforeDispatch = (cmd) =>
+        cmd.type === "thread.external-history.append" ? capture(paused) : Effect.void;
+    else
+      state.afterDispatch = (cmd) =>
+        cmd.type === (stop === "created" ? "thread.create" : "thread.external-history.append")
+          ? capture(paused)
+          : Effect.void;
 
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("on");
+      if (stop === "already present") yield* create(storedId);
+      const store = yield* Store.CoordinatorStore;
+      yield* store.putSetting(
+        "promiseView",
+        {
+          threadId: storedId,
+          projectId,
+          worktreePath: folder,
+          createdAt: iso(),
+          made: false,
+          last: null,
+          pending: null,
+          sleepAt: null,
+        },
+        iso(),
+      );
       yield* Effect.gen(function* () {
-        yield* create(chiefId);
-        yield* putMode("on");
-        if (stop === "already present") yield* create(storedId);
-        const store = yield* Store.CoordinatorStore;
-        yield* store.putSetting(
-          "promiseView",
-          {
-            threadId: storedId,
-            projectId,
-            worktreePath: folder,
-            createdAt: iso(),
-            made: false,
-            last: null,
-            pending: null,
-            sleepAt: null,
-          },
-          iso(),
-        );
-        yield* Effect.gen(function* () {
-          yield* Deferred.await(paused);
-          const view = (yield* saved)!;
-          expect(view.threadId).toBe(storedId);
-          expect(view.last).toBeNull();
-          expect(view.made).toBe(stop !== "created");
-          expect(view.pending?.at ?? null).toBe(stop === "created" ? null : iso());
-          expect((yield* records(storedId)).messages.map((msg) => msg.text)).toEqual(
-            stop === "appended"
-              ? [
-                  state.source && state.source !== "unreadable"
-                    ? state.source.list.text + "\n\n" + closing
-                    : "",
-                ]
-              : [],
-          );
-        }).pipe(Effect.provide(firstRun.live));
-      }).pipe(Effect.provide(firstRun.core));
-
-      yield* TestClock.adjust("3 hours");
-      delete state.beforeDispatch;
-      delete state.afterDispatch;
-      const replacement = line(piece.key, "Review desk: merged.", "merged");
-      const newSource = source([question, replacement]);
-      state.source = newSource;
-      const secondRun = yield* harness(path, state);
-      const { advance } = secondRun;
-      yield* Effect.gen(function* () {
-        yield* advance(0);
-        const after = (yield* saved)!;
-        expect(after.threadId).toBe(storedId);
-        expect(after.last?.at).toBe(iso(180 * minute));
-        expect(after.pending).toBeNull();
-        const afterRestart = newSource.list.text + "\n\n" + closing;
+        yield* Deferred.await(paused);
+        const view = (yield* saved)!;
+        expect(view.threadId).toBe(storedId);
+        expect(view.last).toBeNull();
+        expect(view.made).toBe(stop !== "created");
+        expect(view.pending?.at ?? null).toBe(stop === "created" ? null : iso());
         expect((yield* records(storedId)).messages.map((msg) => msg.text)).toEqual(
           stop === "appended"
             ? [
-                source([piece, question]).list.text + "\n\n" + closing,
-                "21:52. Changed since 18:52:\n- Changed: Review desk: merged.\n\n" + afterRestart,
+                state.source && state.source !== "unreadable"
+                  ? state.source.list.text + "\n\n" + closing
+                  : "",
               ]
-            : [afterRestart],
+            : [],
         );
-        yield* advance(29 * minute);
-        expect((yield* records(storedId)).messages.length).toBe(stop === "appended" ? 2 : 1);
+      }).pipe(Effect.provide(firstRun.live));
+    }).pipe(Effect.provide(firstRun.core));
+
+    yield* TestClock.adjust("3 hours");
+    delete state.beforeDispatch;
+    delete state.afterDispatch;
+    const replacement = line(piece.key, "Review desk: merged.", "merged");
+    const newSource = source([question, replacement]);
+    state.source = newSource;
+    const secondRun = yield* harness(path, state);
+    const { advance } = secondRun;
+    yield* Effect.gen(function* () {
+      yield* advance(0);
+      const after = (yield* saved)!;
+      expect(after.threadId).toBe(storedId);
+      expect(after.last?.at).toBe(iso(180 * minute));
+      expect(after.pending).toBeNull();
+      const afterRestart = newSource.list.text + "\n\n" + closing;
+      expect((yield* records(storedId)).messages.map((msg) => msg.text)).toEqual(
+        stop === "appended"
+          ? [
+              source([piece, question]).list.text + "\n\n" + closing,
+              "21:52. Changed since 18:52:\n- Changed: Review desk: merged.\n\n" + afterRestart,
+            ]
+          : [afterRestart],
+      );
+      yield* advance(29 * minute);
+      expect((yield* records(storedId)).messages.length).toBe(stop === "appended" ? 2 : 1);
+      yield* advance(minute);
+      const { messages, runs } = yield* records(storedId);
+      expect(messages.at(-1)?.text).toBe("22:22: nothing changed since 21:52.");
+      expect(messages.length).toBe(stop === "appended" ? 3 : 2);
+      expect(runs).toEqual([]);
+    }).pipe(Effect.provide(Layer.merge(secondRun.live, secondRun.core)));
+  }).pipe(Effect.scoped);
+
+describe("a restart keeps one chat and one schedule", () => {
+  it.effect.each(["created", "already present"] as const)(
+    "after stopping with the chat %s",
+    stoppedDuringFirstPost,
+  );
+});
+
+it.effect("a post that never landed is replaced by a current one", () =>
+  stoppedDuringFirstPost("reserved"),
+);
+
+it.effect("a post that landed is not written again", () => stoppedDuringFirstPost("appended"));
+
+it.effect("missed posts are not caught up", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const path = yield* dbFile;
+    const state = initial();
+    const firstRun = yield* harness(path, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("on");
+      yield* firstRun.advance(0).pipe(Effect.provide(firstRun.live));
+    }).pipe(Effect.provide(firstRun.core));
+
+    yield* TestClock.adjust("3 hours");
+    const merged = source([question, line(piece.key, "Review desk: merged.", "merged")]);
+    state.source = merged;
+    const secondRun = yield* harness(path, state);
+    yield* Effect.gen(function* () {
+      yield* secondRun.advance(0);
+      const id = (yield* saved)!.threadId;
+      const texts = records(id).pipe(Effect.map(({ messages }) => messages.map((msg) => msg.text)));
+      const posted = [
+        source([piece, question]).list.text + "\n\n" + closing,
+        "21:52. Changed since 18:52:\n- Changed: Review desk: merged.\n\n" +
+          merged.list.text +
+          "\n\n" +
+          closing,
+      ];
+      expect(yield* texts).toEqual(posted);
+      yield* secondRun.advance(29 * minute);
+      expect(yield* texts).toEqual(posted);
+      yield* secondRun.advance(minute);
+      expect(yield* texts).toEqual([...posted, "22:22: nothing changed since 21:52."]);
+    }).pipe(Effect.provide(Layer.merge(secondRun.live, secondRun.core)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("the first post shows the warnings of this trial", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const path = yield* dbFile;
+    const state = initial();
+    const paused = yield* Deferred.make<void>();
+    state.beforeDispatch = (cmd) =>
+      cmd.type === "thread.external-history.append" ? capture(paused) : Effect.void;
+    const firstRun = yield* harness(path, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("trial", iso(-20 * minute));
+      yield* putWarning("past-trial", iso(-21 * minute));
+      yield* putWarning("this-trial", warning.at);
+      yield* Deferred.await(paused).pipe(Effect.provide(firstRun.live));
+    }).pipe(Effect.provide(firstRun.core));
+
+    yield* TestClock.adjust("3 hours");
+    delete state.beforeDispatch;
+    const secondRun = yield* harness(path, state);
+    yield* Effect.gen(function* () {
+      yield* secondRun.advance(30 * minute);
+      const { messages } = yield* records((yield* saved)!.threadId);
+      expect(messages.map((msg) => msg.text)).toEqual([
+        [
+          "On trial, NOT sent to Chief:",
+          "- 18:48: " + piece.text,
+          "",
+          source([piece, question]).list.text,
+          "",
+          closing,
+        ].join("\n"),
+        "22:22: nothing changed since 21:52.",
+      ]);
+    }).pipe(Effect.provide(Layer.merge(secondRun.live, secondRun.core)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a warning that was only written down is shown once and marked", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const state = initial();
+    const { core, live, advance } = yield* harness(yield* dbFile, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("trial", iso(-minute));
+      yield* Effect.gen(function* () {
+        yield* advance(0);
+        const id = (yield* saved)!.threadId;
+        yield* putWarning("written-between-posts", iso(minute));
+        yield* advance(60 * minute);
+        expect((yield* records(id)).messages.slice(1).map((msg) => msg.text)).toEqual([
+          [
+            "On trial, NOT sent to Chief:",
+            "- 18:53: " + piece.text,
+            "",
+            source([piece, question]).list.text,
+            "",
+            closing,
+          ].join("\n"),
+          "19:52: nothing changed since 19:22.",
+        ]);
+        expect((yield* saved)?.last?.warningId).toBe("written-between-posts");
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(core));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a refused create is tried again and makes one chat", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const state = initial();
+    // Refusing the same command id for a taken thread leaves the receipt a refused create leaves.
+    state.beforeDispatch = (cmd, real) => {
+      if (cmd.type !== "thread.create") return Effect.void;
+      delete state.beforeDispatch;
+      return real.dispatch({ ...cmd, threadId: chiefId }).pipe(Effect.ignore);
+    };
+    const { core, live, advance } = yield* harness(yield* dbFile, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("trial", iso(-20 * minute));
+      yield* putWarning("this-trial", warning.at);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* Effect.gen(function* () {
+        yield* advance(0);
+        const refused = (yield* saved)!;
+        expect(refused.made).toBe(false);
+        expect(yield* orchestrator.getThreadShell(refused.threadId)).toBeNull();
+
         yield* advance(minute);
-        const { messages, runs } = yield* records(storedId);
-        expect(messages.at(-1)?.text).toBe("22:22: nothing changed since 21:52.");
-        expect(messages.length).toBe(stop === "appended" ? 3 : 2);
-        expect(runs).toEqual([]);
-      }).pipe(Effect.provide(Layer.merge(secondRun.live, secondRun.core)));
-    }).pipe(Effect.scoped),
+        expect((yield* records(refused.threadId)).messages.map((msg) => msg.text)).toEqual([
+          [
+            "On trial, NOT sent to Chief:",
+            "- 18:48: " + piece.text,
+            "",
+            source([piece, question]).list.text,
+            "",
+            closing,
+          ].join("\n"),
+        ]);
+
+        yield* advance(30 * minute);
+        expect((yield* records(refused.threadId)).messages).toHaveLength(2);
+        expect(
+          state.commands.filter((cmd) => cmd.type === "thread.create").map((cmd) => cmd.threadId),
+        ).toEqual([refused.threadId, refused.threadId]);
+        expect((yield* saved)?.threadId).toBe(refused.threadId);
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(core));
+  }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "ignores a post that lands while the chat is being archived and resumes on unarchive",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now);
-      const state = initial();
-      const { core, live, advance } = yield* harness(yield* dbFile, state);
+it.effect("an archived chat gets no post until it is back", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const state = initial();
+    const { core, live, advance } = yield* harness(yield* dbFile, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("on");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
       yield* Effect.gen(function* () {
-        yield* create(chiefId);
-        yield* putMode("trial", iso(-minute));
-        yield* Effect.gen(function* () {
-          yield* advance(0);
-          const first = (yield* saved)!;
-          const id = first.threadId;
-          state.source = source([question, line(piece.key, "Review desk: merged.", "merged")]);
-          yield* putWarning("warning-during-archive", iso(minute));
-          state.beforeDispatch = (cmd, real) =>
-            cmd.type === "thread.external-history.append"
-              ? real
-                  .dispatch({
-                    type: "thread.archive",
-                    commandId: CommandId.make("archive-live-view"),
-                    threadId: id,
-                  })
-                  .pipe(Effect.asVoid)
-              : Effect.void;
-          yield* advance(30 * minute);
-          const archived = (yield* saved)!;
-          expect(archived.last).toEqual(first.last);
-          expect(archived.pending).toBeNull();
-          expect(archived.sleepAt).toBeNull();
-          expect((yield* records(id)).messages).toHaveLength(2);
-          yield* advance(15 * minute);
-          expect((yield* records(id)).messages).toHaveLength(2);
-          delete state.beforeDispatch;
-          yield* Orchestrator.OrchestratorV2.use((o) =>
-            o.dispatch({
-              type: "thread.unarchive",
-              commandId: CommandId.make("unarchive-live-view"),
-              threadId: id,
-            }),
-          );
-          yield* advance(minute);
-          const latest = (yield* saved)!;
-          expect(latest.last).toMatchObject({
-            at: iso(46 * minute),
-            text: [
-              "19:38. Changed since 18:52:",
-              "- Changed: Review desk: merged.",
-              "",
-              "On trial, NOT sent to Chief:",
-              "- 18:53: " + piece.text,
-              "",
-              source([question, line(piece.key, "Review desk: merged.", "merged")]).list.text,
-              "",
-              closing,
-            ].join("\n"),
-            warningId: "warning-during-archive",
-          });
-          expect((yield* records(id)).messages).toHaveLength(3);
-        }).pipe(Effect.provide(live));
-      }).pipe(Effect.provide(core));
-    }).pipe(Effect.scoped),
+        yield* advance(0);
+        const id = (yield* saved)!.threadId;
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive-between-posts"),
+          threadId: id,
+        });
+        const merged = source([question, line(piece.key, "Review desk: merged.", "merged")]);
+        state.source = merged;
+        yield* advance(120 * minute);
+        expect((yield* records(id)).messages).toHaveLength(1);
+        expect(
+          state.commands.filter((cmd) => cmd.type === "thread.external-history.append"),
+        ).toHaveLength(1);
+        yield* orchestrator.dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make("unarchive-between-posts"),
+          threadId: id,
+        });
+        yield* advance(minute);
+        expect((yield* records(id)).messages.map((msg) => msg.text)).toEqual([
+          source([piece, question]).list.text + "\n\n" + closing,
+          "20:53. Changed since 18:52:\n- Changed: Review desk: merged.\n\n" +
+            merged.list.text +
+            "\n\n" +
+            closing,
+        ]);
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(core));
+  }).pipe(Effect.scoped),
 );
 
-it.effect.each(["wake", "retry", "pin", "settle", "timed"] as const)(
-  "handles the snooze window when the chat should %s",
-  (action) =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now);
-      const state = initial();
-      const { core, live, advance } = yield* harness(yield* dbFile, state);
+it.effect("a post that lands in an archived chat does not count", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const state = initial();
+    const { core, live, advance } = yield* harness(yield* dbFile, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("trial", iso(-minute));
       yield* Effect.gen(function* () {
-        yield* create(chiefId);
-        yield* putMode("on");
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        yield* Effect.gen(function* () {
-          yield* advance(0);
-          const id = (yield* saved)!.threadId;
-          yield* advance(minute);
-          if (action === "settle")
-            yield* orchestrator.dispatch({
-              type: "thread.settle",
-              commandId: CommandId.make("settle-view"),
-              threadId: id,
-            });
-          else
-            yield* orchestrator.dispatch({
-              type: "thread.snooze",
-              commandId: CommandId.make("user-snooze-view"),
-              threadId: id,
-              snoozedUntil: action === "timed" ? iso(120 * minute) : INDEFINITE_SNOOZE_UNTIL,
-            });
-          yield* advance(30 * minute);
-          const quiet = (yield* saved)!;
-          expect(quiet.last?.text).toBe("19:22: nothing changed since 18:52.");
-          expect(quiet.sleepAt).toBeNull();
-          if (action === "pin" || action === "retry") {
-            state.beforeDispatch = (cmd, real) =>
-              cmd.type === "thread.snooze"
-                ? Effect.gen(function* () {
-                    yield* TestClock.adjust(1);
-                    yield* real.dispatch(
-                      action === "pin"
-                        ? {
-                            type: "thread.pin",
-                            commandId: CommandId.make("pin-view"),
-                            threadId: id,
-                          }
-                        : {
-                            type: "thread.metadata.update",
-                            commandId: CommandId.make("rename-view"),
-                            threadId: id,
-                            title: "My list",
-                          },
-                    );
-                  })
-                : Effect.void;
-          }
-          state.source = source([question, line(piece.key, "Review desk: merged.", "merged")]);
-          yield* advance(29 * minute);
-          const awake = (yield* records(id)).thread;
-          const command = state.commands.find((cmd) => cmd.type === "thread.snooze");
-          if (action === "wake") {
-            expect(command).toMatchObject({
-              snoozedUntil: iso(60 * minute + 1000),
-              snapshotAt: DateTime.makeUnsafe(iso(60 * minute)),
-            });
-            expect(DateTime.formatIso(awake.snoozedUntil!)).toBe(iso(60 * minute + 1000));
-            yield* advance(1000);
-            const shell = (yield* orchestrator.getThreadShell(id))!;
-            expect(
-              threadWokeAt(presentThreadShell(EnvironmentId.make("biruk"), shell), {
-                now: iso(60 * minute + 1000),
-              }),
-            ).toBe(iso(60 * minute + 1000));
-            yield* advance(3 * minute);
-            expect(DateTime.formatIso((yield* records(id)).thread.snoozedUntil!)).toBe(
-              iso(60 * minute + 1000),
-            );
-            yield* advance(2 * minute);
-            const snoozes = state.commands.filter((cmd) => cmd.type === "thread.snooze");
-            expect(snoozes[1]).toMatchObject({
-              snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
-              snapshotAt: DateTime.makeUnsafe(iso(65 * minute)),
-            });
-            expect(DateTime.formatIso((yield* records(id)).thread.snoozedUntil!)).toBe(
-              INDEFINITE_SNOOZE_UNTIL,
-            );
-          } else if (action === "retry") {
-            expect(DateTime.formatIso(awake.snoozedUntil!)).toBe(INDEFINITE_SNOOZE_UNTIL);
-            delete state.beforeDispatch;
-            yield* advance(minute);
-            const [, retried] = state.commands.filter((cmd) => cmd.type === "thread.snooze");
-            expect(retried).toMatchObject({
-              snoozedUntil: iso(61 * minute + 1000),
-              snapshotAt: DateTime.makeUnsafe(iso(61 * minute)),
-            });
-            expect(retried?.commandId).not.toBe(command?.commandId);
-            const woken = (yield* records(id)).thread;
-            expect(woken.title).toBe("My list");
-            expect(DateTime.formatIso(woken.snoozedUntil!)).toBe(iso(61 * minute + 1000));
-            yield* advance(4 * minute);
-          } else {
-            delete state.beforeDispatch;
-            yield* advance(6 * minute);
-            const protectedThread = (yield* records(id)).thread;
-            expect(
-              protectedThread.snoozedUntil
-                ? DateTime.formatIso(protectedThread.snoozedUntil)
-                : null,
-            ).toBe(action === "timed" ? iso(120 * minute) : null);
-            expect(protectedThread.settledOverride).toBe(action === "settle" ? "settled" : null);
-            expect(protectedThread.pinnedAt ?? null).toEqual(
-              action === "pin" ? DateTime.makeUnsafe(iso(60 * minute + 1)) : null,
-            );
-            expect(state.commands.filter((cmd) => cmd.type === "thread.snooze")).toHaveLength(
-              action === "pin" ? 1 : 0,
-            );
-          }
-          expect((yield* saved)?.sleepAt).toBeNull();
-          expect((yield* records(id)).messages).toHaveLength(3);
-        }).pipe(Effect.provide(live));
-      }).pipe(Effect.provide(core));
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "retries a refused append after a running turn finishes with a fresh post and command",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now);
-      const state = initial();
-      const { core, live, advance } = yield* harness(yield* dbFile, state);
-      yield* Effect.gen(function* () {
-        yield* create(chiefId);
-        yield* putMode("on");
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        yield* Effect.gen(function* () {
-          yield* advance(0);
-          const first = (yield* saved)!;
-          const id = first.threadId;
-          yield* orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make("person-writes-in-live-view"),
+        yield* advance(0);
+        const first = (yield* saved)!;
+        const id = first.threadId;
+        state.source = source([question, line(piece.key, "Review desk: merged.", "merged")]);
+        yield* putWarning("warning-during-archive", iso(minute));
+        state.beforeDispatch = (cmd, real) =>
+          cmd.type === "thread.external-history.append"
+            ? real
+                .dispatch({
+                  type: "thread.archive",
+                  commandId: CommandId.make("archive-live-view"),
+                  threadId: id,
+                })
+                .pipe(Effect.asVoid)
+            : Effect.void;
+        yield* advance(30 * minute);
+        const archived = (yield* saved)!;
+        expect(archived.last).toEqual(first.last);
+        expect(archived.pending).toBeNull();
+        expect(archived.sleepAt).toBeNull();
+        expect((yield* records(id)).messages).toHaveLength(2);
+        yield* advance(15 * minute);
+        expect((yield* records(id)).messages).toHaveLength(2);
+        delete state.beforeDispatch;
+        yield* Orchestrator.OrchestratorV2.use((o) =>
+          o.dispatch({
+            type: "thread.unarchive",
+            commandId: CommandId.make("unarchive-live-view"),
             threadId: id,
-            messageId: MessageId.make("message-person-writes-in-live-view"),
-            text: "Check once more",
-            attachments: [],
-            dispatchMode: { type: "start_immediately" },
-            createdBy: "user",
-            creationSource: "web",
-          });
-          const [run] = (yield* records(id)).runs;
-          state.source = source([question, line(piece.key, "Review desk: building.", "building")]);
-          yield* advance(30 * minute);
-          const refused = (yield* saved)!;
-          expect(refused.last).toEqual(first.last);
-          expect(refused.pending?.at).toBe(iso(30 * minute));
-          expect((yield* records(id)).messages.map((msg) => msg.role)).toEqual([
-            "assistant",
-            "user",
-          ]);
-          const sink = yield* EventSink.EventSinkV2;
-          yield* sink.write({
-            events: [
-              {
-                id: EventId.make("list-view-finished-user-run"),
-                type: "run.updated",
-                threadId: id,
-                runId: run!.id,
-                providerInstanceId: run!.providerInstanceId,
-                occurredAt: yield* DateTime.now,
-                payload: { ...run!, status: "completed" },
-              },
-            ],
-          });
-          const merged = source([question, line(piece.key, "Review desk: merged.", "merged")]);
-          state.source = merged;
-          yield* advance(minute);
-          const { messages, runs } = yield* records(id);
-          expect(runs.map(({ id }) => id)).toEqual([run!.id]);
-          expect(messages.map((msg) => msg.text)).toEqual([
-            source([piece, question]).list.text + "\n\n" + closing,
-            "Check once more",
-            "19:23. Changed since 18:52:\n- Changed: Review desk: merged.\n\n" +
-              merged.list.text +
-              "\n\n" +
-              closing,
-          ]);
-          const attempts = state.commands.filter(
-            (cmd) => cmd.type === "thread.external-history.append",
-          );
-          expect(attempts).toHaveLength(3);
-          expect(new Set(attempts.map((cmd) => cmd.commandId)).size).toBe(3);
-          expect(attempts[2]?.entries[0]?.uuid).not.toBe(attempts[1]?.entries[0]?.uuid);
-          expect((yield* saved)?.last?.at).toBe(iso(31 * minute));
-          expect((yield* saved)?.pending).toBeNull();
-        }).pipe(Effect.provide(live));
-      }).pipe(Effect.provide(core));
-    }).pipe(Effect.scoped),
+          }),
+        );
+        yield* advance(minute);
+        const latest = (yield* saved)!;
+        expect(latest.last).toMatchObject({
+          at: iso(46 * minute),
+          text: [
+            "19:38. Changed since 18:52:",
+            "- Changed: Review desk: merged.",
+            "",
+            "On trial, NOT sent to Chief:",
+            "- 18:53: " + piece.text,
+            "",
+            source([question, line(piece.key, "Review desk: merged.", "merged")]).list.text,
+            "",
+            closing,
+          ].join("\n"),
+          warningId: "warning-during-archive",
+        });
+        expect((yield* records(id)).messages).toHaveLength(3);
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(core));
+  }).pipe(Effect.scoped),
 );
 
-it.effect("waits for an available list and only replaces a deleted chat after Off and back", () =>
+const snoozeWindow = (action: "wake" | "retry" | "pin" | "settle" | "timed") =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const state = initial();
+    const { core, live, advance } = yield* harness(yield* dbFile, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("on");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* Effect.gen(function* () {
+        yield* advance(0);
+        const id = (yield* saved)!.threadId;
+        yield* advance(minute);
+        if (action === "settle")
+          yield* orchestrator.dispatch({
+            type: "thread.settle",
+            commandId: CommandId.make("settle-view"),
+            threadId: id,
+          });
+        else
+          yield* orchestrator.dispatch({
+            type: "thread.snooze",
+            commandId: CommandId.make("user-snooze-view"),
+            threadId: id,
+            snoozedUntil: action === "timed" ? iso(120 * minute) : INDEFINITE_SNOOZE_UNTIL,
+          });
+        yield* advance(30 * minute);
+        const quiet = (yield* saved)!;
+        expect(quiet.last?.text).toBe("19:22: nothing changed since 18:52.");
+        expect(quiet.sleepAt).toBeNull();
+        if (action === "pin" || action === "retry") {
+          state.beforeDispatch = (cmd, real) =>
+            cmd.type === "thread.snooze"
+              ? Effect.gen(function* () {
+                  yield* TestClock.adjust(1);
+                  yield* real.dispatch(
+                    action === "pin"
+                      ? {
+                          type: "thread.pin",
+                          commandId: CommandId.make("pin-view"),
+                          threadId: id,
+                        }
+                      : {
+                          type: "thread.metadata.update",
+                          commandId: CommandId.make("rename-view"),
+                          threadId: id,
+                          title: "My list",
+                        },
+                  );
+                })
+              : Effect.void;
+        }
+        state.source = source([question, line(piece.key, "Review desk: merged.", "merged")]);
+        yield* advance(29 * minute);
+        const awake = (yield* records(id)).thread;
+        const command = state.commands.find((cmd) => cmd.type === "thread.snooze");
+        if (action === "wake") {
+          expect(command).toMatchObject({
+            snoozedUntil: iso(60 * minute + 1000),
+            snapshotAt: DateTime.makeUnsafe(iso(60 * minute)),
+          });
+          expect(DateTime.formatIso(awake.snoozedUntil!)).toBe(iso(60 * minute + 1000));
+          yield* advance(1000);
+          const shell = (yield* orchestrator.getThreadShell(id))!;
+          expect(
+            threadWokeAt(presentThreadShell(EnvironmentId.make("biruk"), shell), {
+              now: iso(60 * minute + 1000),
+            }),
+          ).toBe(iso(60 * minute + 1000));
+          yield* advance(3 * minute);
+          expect(DateTime.formatIso((yield* records(id)).thread.snoozedUntil!)).toBe(
+            iso(60 * minute + 1000),
+          );
+          yield* advance(2 * minute);
+          const snoozes = state.commands.filter((cmd) => cmd.type === "thread.snooze");
+          expect(snoozes[1]).toMatchObject({
+            snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+            snapshotAt: DateTime.makeUnsafe(iso(65 * minute)),
+          });
+          expect(DateTime.formatIso((yield* records(id)).thread.snoozedUntil!)).toBe(
+            INDEFINITE_SNOOZE_UNTIL,
+          );
+        } else if (action === "retry") {
+          expect(DateTime.formatIso(awake.snoozedUntil!)).toBe(INDEFINITE_SNOOZE_UNTIL);
+          delete state.beforeDispatch;
+          yield* advance(minute);
+          const [, retried] = state.commands.filter((cmd) => cmd.type === "thread.snooze");
+          expect(retried).toMatchObject({
+            snoozedUntil: iso(61 * minute + 1000),
+            snapshotAt: DateTime.makeUnsafe(iso(61 * minute)),
+          });
+          expect(retried?.commandId).not.toBe(command?.commandId);
+          const woken = (yield* records(id)).thread;
+          expect(woken.title).toBe("My list");
+          expect(DateTime.formatIso(woken.snoozedUntil!)).toBe(iso(61 * minute + 1000));
+          yield* advance(4 * minute);
+        } else {
+          delete state.beforeDispatch;
+          yield* advance(6 * minute);
+          const protectedThread = (yield* records(id)).thread;
+          expect(
+            protectedThread.snoozedUntil ? DateTime.formatIso(protectedThread.snoozedUntil) : null,
+          ).toBe(action === "timed" ? iso(120 * minute) : null);
+          expect(protectedThread.settledOverride).toBe(action === "settle" ? "settled" : null);
+          expect(protectedThread.pinnedAt ?? null).toEqual(
+            action === "pin" ? DateTime.makeUnsafe(iso(60 * minute + 1)) : null,
+          );
+          expect(state.commands.filter((cmd) => cmd.type === "thread.snooze")).toHaveLength(
+            action === "pin" ? 1 : 0,
+          );
+        }
+        expect((yield* saved)?.sleepAt).toBeNull();
+        expect((yield* records(id)).messages).toHaveLength(3);
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(core));
+  }).pipe(Effect.scoped);
+
+it.effect("a post with changes wakes the chat with its mark", () => snoozeWindow("wake"));
+
+describe("his own place for the chat is kept", () => {
+  it.effect.each(["pin", "settle", "timed"] as const)("when he chose %s", snoozeWindow);
+});
+
+it.effect("a snooze refused because the chat changed is tried again", () => snoozeWindow("retry"));
+
+it.effect("a post waits for a running turn and is not lost", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(now);
+    const state = initial();
+    const { core, live, advance } = yield* harness(yield* dbFile, state);
+    yield* Effect.gen(function* () {
+      yield* create(chiefId);
+      yield* putMode("on");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* Effect.gen(function* () {
+        yield* advance(0);
+        const first = (yield* saved)!;
+        const id = first.threadId;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("person-writes-in-live-view"),
+          threadId: id,
+          messageId: MessageId.make("message-person-writes-in-live-view"),
+          text: "Check once more",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const [run] = (yield* records(id)).runs;
+        state.source = source([question, line(piece.key, "Review desk: building.", "building")]);
+        yield* advance(30 * minute);
+        const refused = (yield* saved)!;
+        expect(refused.last).toEqual(first.last);
+        expect(refused.pending?.at).toBe(iso(30 * minute));
+        expect((yield* records(id)).messages.map((msg) => msg.role)).toEqual(["assistant", "user"]);
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("list-view-finished-user-run"),
+              type: "run.updated",
+              threadId: id,
+              runId: run!.id,
+              providerInstanceId: run!.providerInstanceId,
+              occurredAt: yield* DateTime.now,
+              payload: { ...run!, status: "completed" },
+            },
+          ],
+        });
+        const merged = source([question, line(piece.key, "Review desk: merged.", "merged")]);
+        state.source = merged;
+        yield* advance(minute);
+        const { messages, runs } = yield* records(id);
+        expect(runs.map(({ id }) => id)).toEqual([run!.id]);
+        expect(messages.map((msg) => msg.text)).toEqual([
+          source([piece, question]).list.text + "\n\n" + closing,
+          "Check once more",
+          "19:23. Changed since 18:52:\n- Changed: Review desk: merged.\n\n" +
+            merged.list.text +
+            "\n\n" +
+            closing,
+        ]);
+        const attempts = state.commands.filter(
+          (cmd) => cmd.type === "thread.external-history.append",
+        );
+        expect(attempts).toHaveLength(3);
+        expect(new Set(attempts.map((cmd) => cmd.commandId)).size).toBe(3);
+        expect(attempts[2]?.entries[0]?.uuid).not.toBe(attempts[1]?.entries[0]?.uuid);
+        expect((yield* saved)?.last?.at).toBe(iso(31 * minute));
+        expect((yield* saved)?.pending).toBeNull();
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(core));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a deleted chat is not made again while the list stays on", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(now);
     const state = initial();

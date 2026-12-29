@@ -262,10 +262,11 @@ const make = Effect.gen(function* () {
       }
       if (!view) return;
       const { threadId } = view;
+      // A refused command id stays refused, so each try needs a new one.
       yield* threads
         .dispatch({
           type: "thread.create",
-          commandId: CommandId.make(`list-view-create:${threadId}`),
+          commandId: CommandId.make(`list-view-create:${threadId}:${yield* random.uuidV4()}`),
           projectId: view.projectId,
           threadId,
           title,
@@ -278,13 +279,7 @@ const make = Effect.gen(function* () {
           createdBy: "system",
           creationSource: "server",
         })
-        .pipe(
-          Effect.catchTags({
-            OrchestratorThreadAlreadyExistsError: () => Effect.void,
-            OrchestratorCommandIdConflictError: (error) =>
-              shell ? Effect.void : Effect.fail(error),
-          }),
-        );
+        .pipe(Effect.catchTags({ OrchestratorThreadAlreadyExistsError: () => Effect.void }));
       view = yield* save({ ...view, made: true });
       shell = yield* threads.getThreadShell(threadId);
     }
