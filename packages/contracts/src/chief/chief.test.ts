@@ -13,6 +13,7 @@ import {
   PLAN_RPC_SCOPES,
   PLAN_WS_METHODS,
   PlanRpcs,
+  promiseModeOf,
 } from "../index.ts";
 
 const at = "2026-12-27T16:00:00.000Z";
@@ -254,6 +255,24 @@ it("round-trips the Chief snapshot through its JSON codec", () => {
   expect(decoded).toStrictEqual(snapshot);
   expect(Schema.encodeSync(codec)(decoded)).toStrictEqual(snapshot);
   expect(decodeChiefUpdate({ quiet: false })).toEqual({ quiet: false });
+  expect(promiseModeOf(decoded.profile)).toBe("trial");
+  expect(promiseModeOf(null)).toBe("off");
+  for (const mode of ["off", "trial", "on"] as const) {
+    const configured = {
+      ...snapshot,
+      profile: { ...snapshot.profile, promises: mode },
+      listRunsOn: "Workshop",
+    };
+    const value = Schema.decodeSync(codec)(configured);
+    expect(value).toStrictEqual(configured);
+    expect(Schema.encodeSync(codec)(value)).toStrictEqual(configured);
+    expect(decodeChiefUpdate({ promises: mode })).toStrictEqual({ promises: mode });
+    expect(promiseModeOf(value.profile)).toBe(mode);
+    expect(promiseModeOf({ ...configured.profile, on: false })).toBe("off");
+  }
+  expect(() => Schema.decodeUnknownSync(ChiefUpdateInput)({ promises: "paused" })).toThrow(
+    /promises/,
+  );
   const wakes = Array.from({ length: 400 }, (_, i) => ({
     runId: `run-${i}`,
     class: i === 0 ? null : "muted",

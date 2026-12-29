@@ -8,6 +8,8 @@ import {
   DEFAULT_RUNTIME_MODE,
   MessageId,
   ThreadId,
+  listRunsOn,
+  promiseModeOf,
   type ChiefCard,
   type ChiefCreateInput,
   type ChiefProfile,
@@ -199,16 +201,28 @@ const make = Effect.gen(function* () {
   const lifecycle = yield* Semaphore.make(1);
   const profileChanges = yield* PubSub.unbounded<void>();
 
-  const save = Effect.fnUntraced(function* (threadId: ThreadId, profile: ChiefProfile) {
+  const save = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    profile: ChiefProfile,
+    previous: ChiefProfile | null = null,
+  ) {
     const at = DateTime.formatIso(yield* DateTime.now);
+    const oldMode = promiseModeOf(previous);
+    const mode = promiseModeOf(profile);
     yield* store
       .inTransaction(
-        store
-          .putSetting("chiefThreadId", threadId, at)
-          .pipe(
-            Effect.andThen(store.putSetting("chiefProfile", profile, at)),
-            Effect.andThen(store.putSetting("chiefSetup", null, at)),
-          ),
+        Effect.gen(function* () {
+          yield* store.putSetting("chiefThreadId", threadId, at);
+          yield* store.putSetting("chiefProfile", profile, at);
+          yield* store.putSetting("chiefSetup", null, at);
+          if (mode !== oldMode) {
+            const readingSince =
+              oldMode === "off"
+                ? at
+                : (Option.getOrNull(yield* store.getSetting("promiseList"))?.readingSince ?? at);
+            yield* store.putSetting("promiseList", { mode, since: at, readingSince }, at);
+          }
+        }),
       )
       .pipe(Effect.mapError(() => failure("store-failed", "Could not save Chief's settings.")));
     yield* PubSub.publish(profileChanges, undefined);
@@ -310,9 +324,11 @@ const make = Effect.gen(function* () {
     // Before the save: a switched-on Chief must never be a watched chat.
     if (input.on === true)
       yield* coordinator.endWatchForChief(chief.thread.id).pipe(Effect.mapError(watchFailed));
-    const profile = yield* save(chief.thread.id, { ...chief.profile, ...input }).pipe(
-      Effect.tapError(() => coordinator.syncChiefWatch.pipe(Effect.ignore({ log: true }))),
-    );
+    const profile = yield* save(
+      chief.thread.id,
+      { ...chief.profile, ...input },
+      chief.profile,
+    ).pipe(Effect.tapError(() => coordinator.syncChiefWatch.pipe(Effect.ignore({ log: true }))));
     if (input.on !== undefined)
       yield* coordinator.syncChiefWatch.pipe(Effect.mapError(watchFailed));
     return profile;
@@ -392,9 +408,23 @@ const make = Effect.gen(function* () {
   const read = Effect.gen(function* () {
     const chief = yield* located;
     if (chief === null) return emptySnapshot;
+    const linked = yield* store
+      .getSetting("promiseChiefs")
+      .pipe(Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")));
+    const host =
+      Option.isSome(linked) && linked.value.chiefs.length > 0
+        ? listRunsOn(
+            {
+              environmentId: yield* environment.getEnvironmentId,
+              createdAt: chief.profile.createdAt,
+            },
+            linked.value,
+          )
+        : null;
     return {
       chiefThreadId: chief.thread.id,
       profile: chief.profile,
+      ...(host === null ? {} : { listRunsOn: host.label }),
       wakes: yield* wakes,
       cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,

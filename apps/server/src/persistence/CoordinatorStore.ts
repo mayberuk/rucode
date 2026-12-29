@@ -34,7 +34,14 @@ import {
   EnvironmentId,
   GrantEntryId,
   IsoDateTime,
+  KeptReading,
+  ListEvent,
   OverseenLink,
+  PieceWaits,
+  PromiseChiefs,
+  PromiseEntry,
+  PromiseList,
+  PromiseView,
   RemoteOversight,
   RemoteThread,
   RoutingTarget,
@@ -143,6 +150,10 @@ const RecordKindSchema = Schema.Literals([
   "chief-push",
   "chief-push-pending",
   "plan-check",
+  "promise",
+  "piece-wait",
+  "work-reading",
+  "list-event",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
@@ -226,6 +237,10 @@ const recordBodySchemas = {
     retryAt: Schema.Int,
   }),
   "plan-check": PlanCheckState,
+  promise: PromiseEntry,
+  "piece-wait": PieceWaits,
+  "work-reading": KeptReading,
+  "list-event": ListEvent,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
@@ -244,6 +259,9 @@ export interface CoordinatorRecord<Kind extends CoordinatorRecordKind = Coordina
 const settingSchemas = {
   chiefThreadId: Schema.NullOr(ThreadId),
   chiefProfile: Schema.NullOr(ChiefProfile),
+  promiseList: PromiseList,
+  promiseView: PromiseView,
+  promiseChiefs: PromiseChiefs,
   chiefHold: ChiefHold,
   chiefWatch: Schema.Struct({
     said: Schema.Record(Schema.String, Schema.String),

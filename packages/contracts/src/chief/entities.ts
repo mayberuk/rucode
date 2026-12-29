@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, MessageId, ThreadId, isNonBlank } from "../baseSchemas.ts";
+import { PromiseChiefs, PromiseMode } from "../promises/entities.ts";
 import { CHIEF_SNAPSHOT_WAKE_LIMIT, ChiefWake } from "./wake.ts";
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
@@ -161,12 +162,14 @@ export const ChiefProfile = Schema.Struct({
   createdAt: At,
   maySettings: Schema.Boolean,
   notify: Schema.Literals(["questions", "questions-and-ready", "never"]),
+  promises: Schema.optionalKey(PromiseMode),
 });
 export type ChiefProfile = typeof ChiefProfile.Type;
 
 export const ChiefSnapshot = Schema.Struct({
   chiefThreadId: Schema.NullOr(ChiefThreadRef.fields.threadId),
   profile: Schema.NullOr(ChiefProfile),
+  listRunsOn: Schema.optionalKey(PromiseChiefs.fields.chiefs.value.fields.label),
   wakes: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({ runId: ChiefWake.fields.runId, class: ChiefWake.fields.class }),
