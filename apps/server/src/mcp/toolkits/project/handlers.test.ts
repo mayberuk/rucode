@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  AccountKey,
   AccountPoolKey,
   ChatAttachmentId,
   EnvironmentId,
@@ -96,6 +97,7 @@ const clientLaunchHarness = (input: {
   readonly coordinatorStopped?: string;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  readonly callerRole?: ThreadRole;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly projectDeletionRole?: ThreadRole;
@@ -351,7 +353,9 @@ const clientLaunchHarness = (input: {
                     ? {
                         threadId: ThreadId.make("thread:remote-driver"),
                         projectId,
-                        modelSelection,
+                        modelSelection:
+                          (params as { modelSelection?: ModelSelection }).modelSelection ??
+                          modelSelection,
                         runId: null,
                         status: null,
                       }
@@ -400,6 +404,14 @@ const clientLaunchHarness = (input: {
     input.realLaunch ? Layer.empty : layerWrappedLaunch,
     layerWrappedProjects,
     layerWrappedManagedFolders,
+    input.callerRole === undefined
+      ? Layer.empty
+      : Layer.succeed(ThreadRoleSlot, {
+          current: (thread) =>
+            Effect.succeed(
+              thread.id === input.callerThread?.id ? (input.callerRole ?? null) : null,
+            ),
+        }),
     input.projectDeletionRole === undefined
       ? Layer.empty
       : HardRules.layerInstall.pipe(
@@ -1911,6 +1923,287 @@ it.effect.each([
           : [],
       );
       expect(forwarded.launched).toEqual([]);
+    }),
+);
+
+const launchWorkProviders: ReadonlyArray<ServerProvider> = ["claudeAgent", "codex"].map(
+  (driver) => ({
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    version: null,
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00Z",
+    models:
+      driver === "codex"
+        ? [{ slug: "gpt-5.4", name: "GPT", isCustom: false, capabilities: null }]
+        : ["opus", "sonnet"].map((family) => ({
+            slug: `claude-${family}-test`,
+            name: family,
+            aliases: [family],
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "effort",
+                  label: "Effort",
+                  type: "select",
+                  options: ["high", "xhigh", "max"].map((id) => ({ id, label: id })),
+                },
+              ],
+            },
+          })),
+    slashCommands: [],
+    skills: [],
+  }),
+);
+
+const workModel = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-opus-test",
+};
+const agreedPlanSuffix =
+  "This chat carries out an agreed plan. If something the plan does not settle needs deciding, stop that part and send it back with coordinator_report_status as a question.";
+const missingWork =
+  "Say what this chat does: work is agreed-plan when it only carries out a plan the person agreed, analysis-or-decision when it analyses or decides.";
+const missingModel =
+  'Pass modelSelection. This thread\'s own is {"instanceId":"claudeAgent","model":"claude-opus"}. No thread was created.';
+
+it.effect.each(["chief", "coordinator"] as const)(
+  "a %s must classify a Claude launch",
+  (callerRole) =>
+    Effect.gen(function* () {
+      const refused = yield* launchForInitiative(
+        { callerThread: launcherThread, callerRole, providers: launchWorkProviders },
+        { modelSelection: workModel },
+      );
+      expect(refused.result).toMatchObject({ code: "invalid_request", message: missingWork });
+      expect(refused.launched).toEqual([]);
+    }),
+);
+
+it.effect(
+  "an agreed-plan Claude launch caps effort, adds the first-message instruction and replays",
+  () =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        callerThread: launcherThread,
+        callerRole: "chief",
+        providers: launchWorkProviders,
+        launched,
+      });
+      const request = {
+        title: "Update the report",
+        message: "Apply the agreed edit.",
+        clientRequestId: "agreed-edit",
+      };
+      const result = yield* call("t3_thread_launch", {
+        ...request,
+        modelSelection: { ...workModel, options: [{ id: "effort", value: "max" }] },
+        work: "agreed-plan",
+      });
+      const expectedModel = {
+        instanceId: workModel.instanceId,
+        model: "claude-sonnet-test",
+        options: [{ id: "effort", value: "xhigh" }],
+      };
+      expect(result.at(-1)?.result).toMatchObject({
+        modelSelection: expectedModel,
+        modelReason: "Used claude-sonnet-test to carry out an agreed plan.",
+      });
+      expect(launched[0]?.initialMessage?.text).toBe(
+        `Apply the agreed edit.\n\n${agreedPlanSuffix}`,
+      );
+      const replay = yield* call("t3_thread_launch", request);
+      expect(replay.at(-1)?.result).toMatchObject({
+        threadId: launched[0]?.threadId,
+        modelSelection: expectedModel,
+      });
+      expect(launched[1]).toMatchObject({
+        commandId: launched[0]?.commandId,
+        initialMessage: { text: request.message },
+      });
+    }),
+);
+
+it.effect.each([
+  {
+    case: "analysis",
+    role: "coordinator",
+    selection: {
+      ...workModel,
+      model: "claude-sonnet-test",
+      options: [{ id: "effort", value: "high" }],
+    },
+    work: "analysis-or-decision",
+    quote: undefined,
+    expectedModel: "claude-opus-test",
+    reason: "Used claude-opus-test for analysis or a decision.",
+  },
+  {
+    case: "a quoted choice",
+    role: "chief",
+    selection: workModel,
+    work: "agreed-plan",
+    quote: "Use Opus for this edit.",
+    expectedModel: "claude-opus-test",
+    reason: "Used claude-opus-test because the caller quoted the person's model choice.",
+  },
+  {
+    case: "a Codex selection",
+    role: "chief",
+    selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    work: "analysis-or-decision",
+    quote: "Use this model.",
+    expectedModel: "gpt-5.4",
+    reason: undefined,
+  },
+  {
+    case: "an ordinary caller",
+    role: "own-chat",
+    selection: workModel,
+    work: undefined,
+    quote: undefined,
+    expectedModel: "claude-opus-test",
+    reason: undefined,
+  },
+] as const)("applies the launch model rule for $case", (entry) =>
+  Effect.gen(function* () {
+    const launch = yield* launchForInitiative(
+      { callerThread: launcherThread, callerRole: entry.role, providers: launchWorkProviders },
+      {
+        modelSelection: entry.selection,
+        ...(entry.work === undefined ? {} : { work: entry.work }),
+        ...(entry.quote === undefined ? {} : { modelFromPerson: entry.quote }),
+      },
+    );
+    expect(launch.result).toMatchObject({ modelSelection: { model: entry.expectedModel } });
+    expect(launch.launched[0]?.modelSelection).toEqual({
+      ...entry.selection,
+      model: entry.expectedModel,
+    });
+    expect(launch.result?.modelReason).toBe(entry.reason);
+    expect(launch.result?.modelFromPerson).toBe(
+      entry.case === "a quoted choice" ? entry.quote : undefined,
+    );
+    expect(launch.launched[0]?.initialMessage?.text).toBe(
+      entry.case === "a quoted choice" ? `Run the part\n\n${agreedPlanSuffix}` : "Run the part",
+    );
+  }),
+);
+
+it.effect("a classified launch cannot use a Claude family the account does not advertise", () =>
+  Effect.gen(function* () {
+    const providers = launchWorkProviders.map((provider) =>
+      provider.driver === "claudeAgent"
+        ? { ...provider, models: provider.models.filter(({ slug }) => slug === "claude-opus-test") }
+        : provider,
+    );
+    const launch = yield* launchForInitiative(
+      { callerThread: launcherThread, callerRole: "chief", providers },
+      { modelSelection: workModel, work: "agreed-plan" },
+    );
+    expect(launch.result).toMatchObject({
+      code: "model_unavailable",
+      message: expect.stringMatching(
+        /^Model claude-sonnet-.* is not advertised by provider claudeAgent\./,
+      ),
+    });
+    expect(launch.launched).toEqual([]);
+  }),
+);
+
+it.effect(
+  "Chief chooses a linked Claude launch's family before sending it and strips the new inputs",
+  () =>
+    Effect.gen(function* () {
+      const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+      const remote = EnvironmentId.make("environment:linked");
+      const launch = yield* launchForInitiative(
+        { callerThread: launcherThread, callerRole: "chief", peerCalls },
+        { environmentId: remote, modelSelection: workModel, work: "agreed-plan" },
+      );
+      expect(peerCalls).toHaveLength(1);
+      expect(peerCalls[0]).toMatchObject({
+        tool: "t3_thread_launch",
+        environmentId: remote,
+        params: {
+          modelSelection: { ...workModel, model: "sonnet" },
+          message: `Run the part\n\n${agreedPlanSuffix}`,
+        },
+      });
+      expect(peerCalls[0]?.params).not.toHaveProperty("work");
+      expect(peerCalls[0]?.params).not.toHaveProperty("modelFromPerson");
+      expect(launch.result).toMatchObject({
+        modelReason: "Used sonnet to carry out an agreed plan.",
+      });
+
+      const quoted = yield* launchForInitiative(
+        { callerThread: launcherThread, callerRole: "chief", peerCalls },
+        { environmentId: remote, modelSelection: workModel, modelFromPerson: "Use Opus." },
+      );
+      expect(peerCalls).toHaveLength(2);
+      expect(peerCalls[1]?.params).toMatchObject({
+        modelSelection: workModel,
+        message: "Run the part",
+      });
+      expect(peerCalls[1]?.params).not.toHaveProperty("modelFromPerson");
+      expect(quoted.result).toMatchObject({ modelFromPerson: "Use Opus." });
+    }),
+);
+
+it.effect.each([
+  { role: "chief", pinned: false, selection: undefined, refusal: missingModel },
+  { role: "coordinator", pinned: false, selection: undefined, refusal: missingModel },
+  { role: "coordinator", pinned: true, selection: undefined, refusal: "pinned" },
+  { role: "coordinator", pinned: true, selection: workModel, refusal: "pinned" },
+  { role: "own-chat", pinned: false, selection: undefined, refusal: undefined },
+] as const)(
+  "checks a linked launch from $role, pinned $pinned, selection $selection",
+  ({ role, pinned, selection, refusal }) =>
+    Effect.gen(function* () {
+      const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+      const remote = EnvironmentId.make("environment:linked");
+      const callerThread = pinned
+        ? {
+            ...launcherThread,
+            accountChoice: {
+              _tag: "pinned" as const,
+              accountKey: AccountKey.make("account:fixture"),
+            },
+          }
+        : launcherThread;
+      const { call, projectId } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        callerThread,
+        callerRole: role,
+        peerCalls,
+        launched: [],
+      });
+      const result = (yield* call("t3_thread_launch", {
+        title: "Update the report",
+        projectId,
+        environmentId: remote,
+        ...(selection === undefined ? {} : { modelSelection: selection }),
+      })).at(-1)?.result;
+      if (refusal === undefined) {
+        expect(result).toMatchObject({ threadId: "thread:remote-driver" });
+        expect(peerCalls).toHaveLength(1);
+        expect(peerCalls[0]?.params).not.toHaveProperty("modelSelection");
+      } else {
+        expect(peerCalls).toEqual([]);
+        expect(result).toMatchObject({
+          code: "invalid_request",
+          message:
+            refusal === "pinned"
+              ? "personRequired: This thread's account is pinned, and the pin does not reach another machine. Send the work to that machine's coordinator, or ask a person to choose."
+              : refusal,
+        });
+      }
     }),
 );
 

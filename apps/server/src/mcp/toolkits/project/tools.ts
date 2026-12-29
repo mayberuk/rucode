@@ -24,6 +24,8 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
   orchestratorMcpAccountFields,
+  orchestratorMcpLaunchWorkFields,
+  OrchestratorMcpModelFromPerson,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   OrchestratorMcpThreadImportInput,
@@ -185,7 +187,7 @@ const DriverDoneBy = IsoDateTime.annotate({
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`.",
+    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator launching Claude: set `work` to agreed-plan (Sonnet) or analysis-or-decision (Opus). Override with `modelFromPerson` quoting the person’s model choice verbatim. RuCode cannot verify it.",
   parameters: Schema.Struct({
     ...orchestratorMcpAccountFields,
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -203,6 +205,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
+    ...orchestratorMcpLaunchWorkFields,
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
@@ -275,6 +278,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
     accountNotice: Schema.optional(Schema.String),
+    modelReason: Schema.optional(Schema.String),
+    modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
     launchRecord: Schema.optional(
       Schema.Struct({
         initiativeId: Schema.NullOr(Schema.String),

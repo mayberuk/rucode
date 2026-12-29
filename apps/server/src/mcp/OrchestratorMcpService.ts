@@ -32,6 +32,7 @@ import {
   type OrchestratorMcpCreateThreadsInput,
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpCreatedThread,
+  type OrchestratorMcpCreateThreadRequest,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
@@ -149,6 +150,11 @@ import {
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts";
 import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
+import { ThreadRoleSlot, type RoleThread } from "../coordinator/ThreadRole.ts";
+import {
+  BUNDLED_CLAUDE_MODEL_CATALOG,
+  resolveClaudeModelSlug,
+} from "../provider/ClaudeModelCatalog.ts";
 import {
   type CheckedAccountRequest,
   checkAccountRequest,
@@ -251,6 +257,7 @@ interface ProfiledTarget {
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly workChoice?: ClaudeLaunchModelChoice;
 }
 
 type TerminalTaskStatus = Extract<
@@ -530,6 +537,93 @@ const advertisedModel = (provider: ServerProvider, model: string) =>
     candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
   );
 
+type LaunchWork = Pick<OrchestratorMcpCreateThreadRequest, "work" | "modelFromPerson">;
+
+interface ClaudeLaunchModelChoice {
+  readonly model: string;
+  readonly options: ModelSelection["options"];
+  readonly work: LaunchWork["work"];
+  readonly modelFromPerson: LaunchWork["modelFromPerson"];
+}
+
+export const callerChoosesModelByWork = Effect.fn("mcp.callerChoosesModelByWork")(function* (
+  scope: McpInvocationScope,
+  caller: RoleThread | undefined,
+) {
+  if (caller === undefined || scope.client?.linked === true) return false;
+  const roles = yield* ThreadRoleSlot;
+  const role = yield* roles.current?.(caller) ?? Effect.succeed(null);
+  return role === "chief" || role === "coordinator";
+});
+
+export const isNamedClaudeModel = (model: string): boolean =>
+  /^(?:claude|opus|sonnet|haiku)\b/i.test(model);
+
+export const chooseClaudeLaunchModel = Effect.fn("mcp.chooseClaudeLaunchModel")(function* (
+  input: LaunchWork,
+  selection: { readonly model: string; readonly options?: ModelSelection["options"] },
+  provider?: ServerProvider,
+): Effect.fn.Return<ClaudeLaunchModelChoice, OrchestratorMcpFailure> {
+  const { work, modelFromPerson } = input;
+  if (modelFromPerson !== undefined) {
+    return { ...selection, options: selection.options, work, modelFromPerson };
+  }
+  if (work === undefined)
+    return yield* failure(
+      "invalid_request",
+      "Say what this chat does: work is agreed-plan when it only carries out a plan the person agreed, analysis-or-decision when it analyses or decides.",
+    );
+  const alias = work === "agreed-plan" ? "sonnet" : "opus";
+  const bundledSlug = resolveClaudeModelSlug(BUNDLED_CLAUDE_MODEL_CATALOG, alias);
+  const model =
+    provider === undefined
+      ? BUNDLED_CLAUDE_MODEL_CATALOG.models.find((entry) => entry.model.slug === bundledSlug)?.model
+      : (advertisedModel(provider, alias) ?? advertisedModel(provider, bundledSlug));
+  const descriptors = model?.capabilities?.optionDescriptors ?? [];
+  const options = selection.options?.flatMap((option) => {
+    const descriptor = descriptors.find(({ id }) => id === option.id);
+    if (descriptor === undefined) return [];
+    if (descriptor.type === "boolean") return typeof option.value === "boolean" ? [option] : [];
+    const value =
+      option.id === "effort" &&
+      (option.value === "max" || option.value === "ultracode" || option.value === "ultrathink")
+        ? "xhigh"
+        : option.value;
+    return descriptor.options.some(({ id }) => id === value) ? [{ ...option, value }] : [];
+  });
+  return {
+    model: provider === undefined ? alias : (model?.slug ?? bundledSlug),
+    options,
+    work,
+    modelFromPerson,
+  };
+});
+
+const agreedPlanMessage =
+  "This chat carries out an agreed plan. If something the plan does not settle needs deciding, stop that part and send it back with coordinator_report_status as a question.";
+
+export const launchMessageForWork = (text: string, choice: ClaudeLaunchModelChoice | undefined) =>
+  choice?.work !== "agreed-plan" || text.endsWith(agreedPlanMessage)
+    ? text
+    : text.trim() === ""
+      ? agreedPlanMessage
+      : `${text}\n\n${agreedPlanMessage}`;
+
+export const launchWorkResult = (model: string, choice: ClaudeLaunchModelChoice | undefined) =>
+  choice === undefined
+    ? {}
+    : choice.modelFromPerson !== undefined
+      ? {
+          modelReason: `Used ${model} because the caller quoted the person's model choice.`,
+          modelFromPerson: choice.modelFromPerson,
+        }
+      : {
+          modelReason:
+            choice.work === "agreed-plan"
+              ? `Used ${model} to carry out an agreed plan.`
+              : `Used ${model} for analysis or a decision.`,
+        };
+
 /** Antigravity 1.3 IDs append the thinking level (`gemini-3.8-flash-high`); the agent still accepts them. */
 function antigravitySuffixedModel(provider: ServerProvider, model: string) {
   if (provider.driver !== "antigravity" || advertisedModel(provider, model)) return;
@@ -597,8 +691,15 @@ export const modelCatalogSwitchedByOptions = (
 };
 
 /** A provider that lists no models accepts any slug. */
-export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
-  if (provider.models.length === 0 || advertisedModel(provider, model) !== undefined) {
+export const requireAdvertisedModel = (
+  provider: ServerProvider,
+  model: string,
+  allowEmptyCatalog = true,
+) => {
+  if (
+    (allowEmptyCatalog && provider.models.length === 0) ||
+    advertisedModel(provider, model) !== undefined
+  ) {
     return Effect.void;
   }
   const updateRequired = provider.updateRequiredModels?.find(
@@ -2458,6 +2559,7 @@ const make = Effect.gen(function* () {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
+    readonly launchWork?: LaunchWork | undefined;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
@@ -2541,7 +2643,19 @@ const make = Effect.gen(function* () {
     }
 
     const inheritedSelection = input.parent.thread.modelSelection;
-    const requestedModel = input.target?.model;
+    const workChoice =
+      input.launchWork !== undefined &&
+      input.target?.model !== undefined &&
+      provider.driver === "claudeAgent"
+        ? yield* chooseClaudeLaunchModel(
+            input.launchWork,
+            { model: input.target.model, options: input.target.options },
+            provider,
+          )
+        : undefined;
+    const requestedModel = workChoice?.model ?? input.target?.model;
+    const requestedSelections =
+      workChoice === undefined ? input.target?.options : workChoice.options;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
     const model =
@@ -2560,16 +2674,17 @@ const make = Effect.gen(function* () {
     const optionCatalogModel =
       requestedModel === undefined
         ? undefined
-        : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
+        : modelCatalogSwitchedByOptions(provider, model, requestedSelections);
+    const modelPickedByWork = workChoice !== undefined && workChoice.modelFromPerson === undefined;
     if (requestedModel !== undefined && optionCatalogModel === undefined) {
-      yield* requireAdvertisedModel(provider, model);
+      yield* requireAdvertisedModel(provider, model, !modelPickedByWork);
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
     const validatedOptions = validateModelOptions(
       provider,
       model,
-      input.target?.options,
+      requestedSelections,
       optionCatalogModel,
     );
     // A retry only replays its accepted command; options it can no longer validate must not refuse it.
@@ -2589,6 +2704,7 @@ const make = Effect.gen(function* () {
     }
 
     const inheritsOptions =
+      !modelPickedByWork &&
       instanceId === inheritedSelection.instanceId &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
@@ -2616,6 +2732,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      ...(workChoice === undefined ? {} : { workChoice }),
     };
   });
 
@@ -4377,6 +4494,7 @@ const make = Effect.gen(function* () {
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
+        const chooseByWork = yield* callerChoosesModelByWork(scope, parent.thread);
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
           parentRun === undefined ||
@@ -4447,6 +4565,7 @@ const make = Effect.gen(function* () {
                       ...launch,
                       providers,
                       cwd,
+                      launchWork: chooseByWork && !launch.isRetry ? request : undefined,
                       skipProjectEnablementFilter: launch.isRetry,
                       skipAgentModeRefusal: launch.isRetry,
                     });
@@ -4476,7 +4595,7 @@ const make = Effect.gen(function* () {
                         requestKey: key,
                         index,
                       }),
-                      text: request.prompt,
+                      text: launchMessageForWork(request.prompt, target.workChoice),
                       attachments: [],
                     };
               const account = launch.isRetry
@@ -4629,6 +4748,25 @@ const make = Effect.gen(function* () {
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
                 );
+              let workChoice = target.workChoice;
+              if (
+                chooseByWork &&
+                launch.isRetry &&
+                request.work !== undefined &&
+                request.modelFromPerson === undefined
+              ) {
+                const provider = withWorkspaceModels(providers, cwd).find(
+                  ({ instanceId }) => instanceId === resolvedModelSelection.instanceId,
+                );
+                if (provider?.driver === "claudeAgent") {
+                  const choice = yield* chooseClaudeLaunchModel(
+                    request,
+                    resolvedModelSelection,
+                    provider,
+                  );
+                  if (choice.model === resolvedModelSelection.model) workChoice = choice;
+                }
+              }
               return {
                 threadId,
                 link: formatThreadLink(
@@ -4643,6 +4781,7 @@ const make = Effect.gen(function* () {
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
                 ...(accountNotice && { accountNotice }),
+                ...launchWorkResult(resolvedModelSelection.model, workChoice),
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },

@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 
 import {
   OrchestratorMcpCapabilitiesResult,
+  OrchestratorMcpCreateThreadsInput,
+  OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpEnvironmentLink,
@@ -93,6 +95,39 @@ const taskUsage = {
 };
 
 describe("orchestrator MCP contracts", () => {
+  it("round-trips create_threads requests and results with or without launch work fields", () => {
+    const decodeInput = Schema.decodeUnknownSync(OrchestratorMcpCreateThreadsInput);
+    const encodeInput = Schema.encodeSync(OrchestratorMcpCreateThreadsInput);
+    const decodeResult = Schema.decodeUnknownSync(OrchestratorMcpCreateThreadsResult);
+    const encodeResult = Schema.encodeSync(OrchestratorMcpCreateThreadsResult);
+    const thread = {
+      threadId: "thread:result",
+      runId: null,
+      status: "idle",
+      title: "A report",
+      createdBy: "agent",
+      creationSource: "mcp",
+      providerInstanceId: "claude",
+      model: "opus",
+    };
+    const modelFromPerson = "  Please use Opus.  ";
+    const request = { threads: [{}, { work: "agreed-plan" }, { modelFromPerson }] };
+    const result = {
+      threads: [
+        thread,
+        { ...thread, modelReason: "Used sonnet to carry out an agreed plan." },
+        {
+          ...thread,
+          modelReason: "Used opus because the caller quoted the person's model choice.",
+          modelFromPerson,
+        },
+      ],
+    };
+    expect(encodeInput(decodeInput(request))).toEqual(request);
+    expect(encodeResult(decodeResult(result))).toEqual(result);
+    expect(() => decodeInput({ threads: [{ modelFromPerson: "x".repeat(201) }] })).toThrow();
+  });
+
   it("decodes cross-provider delegated task requests and durable results", () => {
     const request = decodeDelegateTaskInput({
       task: "Inspect the workspace and report the result.",

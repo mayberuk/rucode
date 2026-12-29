@@ -15,6 +15,8 @@ import {
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpCreateThreadsInput,
+  OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpThreadListResult,
   type Project,
   type OrchestratorMcpFailure,
@@ -84,6 +86,7 @@ import * as Chief from "../chief/services.ts";
 import * as Gate from "../coordinator/AgentMessageGate.ts";
 import * as Directory from "../coordinator/CoordinatorDirectory.ts";
 import { SwitchSlot, unavailable } from "../coordinator/StopSwitch.ts";
+import { ThreadRoleSlot } from "../coordinator/ThreadRole.ts";
 import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
@@ -144,6 +147,7 @@ const sharedModelIds = (
   return entry?.models.map((model) => model.id);
 };
 const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
+const encodeCreatedThreads = Schema.encodeEffect(OrchestratorMcpCreateThreadsResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -6092,6 +6096,117 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ),
         );
       }),
+    );
+
+    it.effect(
+      "create_threads picks Claude models by work and replays the batch without another message",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* checkpointWorkspace("mcp-create-by-work");
+          yield* Effect.gen(function* () {
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            yield* orchestrator.dispatch({
+              type: "thread.create",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("parent:create"),
+              threadId: parentThreadId,
+              projectId,
+              title: "Prepare a report",
+              modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: cwd,
+            });
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("parent:start"),
+              threadId: parentThreadId,
+              messageId: MessageId.make("parent:message"),
+              text: "Start the report work.",
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+            const claudeTarget = { providerInstanceId: reviewId, model: "opus" };
+            const refused = yield* service
+              .createThreads(scope, { threads: [{ target: claudeTarget }] })
+              .pipe(Effect.flip);
+            assert.equal(refused.code, "invalid_request");
+            assert.equal(
+              refused.message,
+              "Say what this chat does: work is agreed-plan when it only carries out a plan the person agreed, analysis-or-decision when it analyses or decides.",
+            );
+            const request = {
+              clientRequestId: "report-batch",
+              threads: [
+                { target: claudeTarget, work: "agreed-plan", prompt: "Apply the approved edits." },
+                {
+                  target: { ...claudeTarget, model: "sonnet" },
+                  work: "analysis-or-decision",
+                  prompt: "Compare the proposed figures.",
+                },
+                { target: { model: "gpt-5.4" }, prompt: "Count the pages." },
+              ],
+            } as const satisfies OrchestratorMcpCreateThreadsInput;
+            const created = yield* service.createThreads(scope, request);
+            const encoded = yield* encodeCreatedThreads(created);
+            assert.deepEqual(
+              encoded.threads.map(({ model, modelReason }) => [model, modelReason]),
+              [
+                ["sonnet", "Used sonnet to carry out an agreed plan."],
+                ["opus", "Used opus for analysis or a decision."],
+                ["gpt-5.4", undefined],
+              ],
+            );
+            assert.deepEqual(yield* service.createThreads(scope, request), created);
+            const replayed = yield* service.createThreads(scope, {
+              ...request,
+              threads: request.threads.map(({ target, prompt }) => ({ target, prompt })),
+            });
+            assert.deepEqual(
+              replayed.threads.map(({ threadId, runId, model }) => ({ threadId, runId, model })),
+              created.threads.map(({ threadId, runId, model }) => ({ threadId, runId, model })),
+            );
+            const projections = yield* Effect.forEach(created.threads, ({ threadId }) =>
+              orchestrator.getThreadProjection(threadId),
+            );
+            assert.deepEqual(
+              projections.map(({ runs }) => runs.length),
+              [1, 1, 1],
+            );
+            assert.deepEqual(
+              projections.map(({ messages }) => messages.map(({ text }) => text)),
+              [
+                [
+                  "Apply the approved edits.\n\nThis chat carries out an agreed plan. If something the plan does not settle needs deciding, stop that part and send it back with coordinator_report_status as a question.",
+                ],
+                ["Compare the proposed figures."],
+                ["Count the pages."],
+              ],
+            );
+          }).pipe(
+            Effect.provide(
+              layerIsolatedMcpEnvironment({
+                name: "mcp-create-by-work",
+                runtimePolicyOverride: { cwd },
+                adapters: [
+                  makeStubAdapter(codexInstanceId, codex),
+                  makeStubAdapter(reviewId, claude),
+                ],
+                settings: configured,
+                providers: [codexSnapshot, claudeSnapshot(reviewId)],
+              }),
+            ),
+            Effect.provideService(ThreadRoleSlot, {
+              current: (thread) =>
+                Effect.succeed(thread.id === parentThreadId ? "coordinator" : null),
+            }),
+          );
+        }),
     );
 
     it.effect("create_threads reads a named profile, has no role default, and still retries", () =>

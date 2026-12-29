@@ -396,6 +396,26 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
     }),
   );
 
+  it.effect("advertises the launch work and model quote on both tools counted in the budget", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpServer.McpServer;
+      const launch = mcp.tools.find(({ tool }) => tool.name === "t3_thread_launch")?.tool;
+      const batch = mcp.tools.find(({ tool }) => tool.name === "create_threads")?.tool;
+      for (const tool of [launch, batch]) {
+        expect(tool?.description).toContain("agreed-plan (Sonnet) or analysis-or-decision (Opus)");
+        expect(tool?.description).toContain("RuCode cannot verify it.");
+      }
+      const workFields = {
+        work: { enum: ["agreed-plan", "analysis-or-decision"] },
+        modelFromPerson: { maxLength: 200 },
+      };
+      expect(launch?.inputSchema).toMatchObject({ properties: workFields });
+      expect(batch?.inputSchema).toMatchObject({
+        properties: { threads: { items: { properties: workFields } } },
+      });
+    }),
+  );
+
   // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth
   // needs the agent-context-increase label. Lower the values when the text shrinks.
   it.effect("agent context matches the committed budget", () =>
