@@ -3,7 +3,7 @@ import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/a
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, MessageCircleQuestionIcon, OrbitIcon } from "lucide-react";
+import { ChevronDownIcon, OrbitIcon } from "lucide-react";
 import { type MouseEventHandler, useId } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -13,7 +13,8 @@ import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import type { CoordinatorFeed } from "../../coordinator/coordinatorView.logic";
 import { Button } from "../../ui/button";
-import { AskWords, useAskWords } from "./AskLine";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { AskMark, useAskLabel } from "./AskMark";
 
 export interface CoordinatorTileProps {
   readonly environmentId: EnvironmentId | null;
@@ -26,13 +27,13 @@ export interface CoordinatorTileProps {
     | null;
   readonly ask: ThreadAsk | null;
   readonly driverCount: number;
-  readonly driverAsking?: boolean;
+  /** The ask that stands for the folded drivers. */
+  readonly driverAsk?: ThreadAsk | null;
   readonly nowMs: number;
   readonly expanded: boolean;
   readonly driverListId: string;
   readonly onToggleDrivers: () => void;
   readonly onOpen?: MouseEventHandler<HTMLAnchorElement>;
-  readonly onOpenAsk?: (() => void) | undefined;
 }
 
 const hasFailed = (connection: CoordinatorTileProps["connection"]) =>
@@ -42,23 +43,9 @@ const hasFailed = (connection: CoordinatorTileProps["connection"]) =>
     connection.phase === "offline" ||
     (connection.phase === "reconnecting" && connection.error !== null));
 
-function CoordinatorQuestion({
-  ask,
-  onOpen,
-}: {
-  ask: ThreadAsk;
-  onOpen: (() => void) | undefined;
-}) {
-  const text = useAskWords(ask);
-  return (
-    <>
-      <MessageCircleQuestionIcon
-        aria-hidden
-        className="ms-px size-3.5 shrink-0 text-warning-foreground"
-      />
-      <AskWords text={text} onOpen={onOpen} />
-    </>
-  );
+function CoordinatorAskTooltip({ ask, words }: { ask: ThreadAsk; words?: string | undefined }) {
+  const label = useAskLabel(ask);
+  return <TooltipPopup side="right">{words ?? label}</TooltipPopup>;
 }
 
 export function CoordinatorTile({
@@ -68,13 +55,12 @@ export function CoordinatorTile({
   connection,
   ask,
   driverCount,
-  driverAsking = false,
+  driverAsk = null,
   nowMs,
   expanded,
   driverListId,
   onToggleDrivers,
   onOpen,
-  onOpenAsk,
 }: CoordinatorTileProps) {
   const gt = useGT();
   const m = useMessages();
@@ -103,21 +89,30 @@ export function CoordinatorTile({
       : gt`Offline since ${{ time }}`
     : null;
   const question = reported && offlineText === null ? ask : null;
-  const hasDetail = offlineText !== null || question !== null;
   const state = feed.kind === "failed" || feed.kind === "unavailable" ? "waiting" : feed.kind;
+  const driverMark = question === null && count > 0 && !expanded ? driverAsk : null;
+  const driverWords = driverMark === null ? undefined : gt`Waiting on you`;
+  const marked = question ?? driverMark;
+  const link = (
+    <Link
+      to="/coordinator/$environmentId"
+      params={{ environmentId }}
+      data-sidebar-row="coordinator"
+      onClick={onOpen}
+      draggable={false}
+      aria-labelledby={`${id}-name`}
+      aria-describedby={offlineText !== null || question !== null ? `${id}-detail` : undefined}
+      className="absolute inset-0 rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[status=active]:bg-sidebar-row-active"
+    />
+  );
 
   return (
     <div data-coordinator-pinned="" data-coordinator-row={state} className="relative">
-      <Link
-        to="/coordinator/$environmentId"
-        params={{ environmentId }}
-        data-sidebar-row="coordinator"
-        onClick={onOpen}
-        draggable={false}
-        aria-labelledby={`${id}-name`}
-        aria-describedby={hasDetail ? `${id}-detail` : undefined}
-        className="absolute inset-0 rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[status=active]:bg-sidebar-row-active"
-      />
+      {/* Always wrapped, so an arriving ask does not remount the link and drop its focus. */}
+      <Tooltip disabled={marked === null}>
+        <TooltipTrigger render={link} />
+        {marked === null ? null : <CoordinatorAskTooltip ask={marked} words={driverWords} />}
+      </Tooltip>
       <div className="pointer-events-none relative flex h-9 min-w-0 items-center gap-2 ps-(--sidebar-row-content-inset) pe-1 select-none any-pointer-coarse:h-11">
         <OrbitIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
         <span
@@ -127,12 +122,12 @@ export function CoordinatorTile({
         >
           {title}
         </span>
-        {count > 0 && driverAsking && !expanded ? (
-          <MessageCircleQuestionIcon
-            role="img"
-            aria-label={gt`Waiting on you`}
-            className="size-3.5 shrink-0 text-warning-foreground"
-          />
+        {question !== null ? (
+          <span id={`${id}-detail`} className="contents">
+            <AskMark ask={question} tooltip={false} />
+          </span>
+        ) : driverMark !== null ? (
+          <AskMark ask={driverMark} words={driverWords} tooltip={false} />
         ) : null}
         {count > 0 ? (
           <div className="pointer-events-auto shrink-0">
@@ -149,19 +144,12 @@ export function CoordinatorTile({
           </div>
         ) : null}
       </div>
-      {hasDetail ? (
+      {offlineText !== null ? (
         <div
           id={`${id}-detail`}
-          className={cn(
-            "pointer-events-none relative -mt-1.5 flex min-w-0 items-center gap-2 ps-(--sidebar-row-content-inset) pe-2 pb-1.5 text-xs text-secondary-label",
-            question !== null && "any-pointer-coarse:mt-0 any-pointer-coarse:[&_button]:min-h-11",
-          )}
+          className="pointer-events-none relative -mt-1.5 flex min-w-0 items-center gap-2 ps-(--sidebar-row-content-inset) pe-2 pb-1.5 text-xs text-secondary-label"
         >
-          {question === null ? (
-            <span className="ms-6 min-w-0 truncate">{offlineText}</span>
-          ) : (
-            <CoordinatorQuestion ask={question} onOpen={onOpenAsk} />
-          )}
+          <span className="ms-6 min-w-0 truncate">{offlineText}</span>
         </div>
       ) : null}
     </div>

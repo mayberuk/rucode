@@ -49,7 +49,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useChatCanvas } from "../chat/ChatCanvasContext";
 import { ThreadDetailsCard } from "../chat/ThreadDetailsCard";
-import { useAskWords } from "../sidebar/profiles/AskLine";
+import { useAskWords } from "../sidebar/profiles/AskMark";
 import { runStageLabel, STAGE_LABELS } from "../coordinator/coordinatorView.logic";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
 import { openNoteSource } from "../notes/openNoteSource";

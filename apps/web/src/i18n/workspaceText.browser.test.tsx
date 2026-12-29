@@ -17,7 +17,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render, type Screen } from "../../test/render";
-import { AskLine } from "../components/sidebar/profiles/AskLine";
+import { AskMark } from "../components/sidebar/profiles/AskMark";
 import {
   CoordinatorTile,
   type CoordinatorTileProps,
@@ -160,6 +160,8 @@ async function useLocale(locale: string) {
 
 const shows = (screen: Screen, text: string) =>
   expect.element(screen.getByText(text, { exact: true }).first()).toBeInTheDocument();
+const marked = (screen: Screen, label: string) =>
+  expect.element(screen.getByRole("img", { name: label, exact: true })).toBeInTheDocument();
 const names = (screen: Screen, label: string) =>
   expect.element(screen.getByRole("button", { name: label, exact: true })).toBeInTheDocument();
 
@@ -173,7 +175,7 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
         locale,
       });
 
-      await shows(screen, text.translated(msg`Needs a decision`));
+      await marked(screen, text.translated(msg`Needs a decision`));
       await names(
         screen,
         text.translated(
@@ -182,34 +184,28 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
       );
     });
 
-    it("in the ask line", async () => {
+    it("on the ask marks", async () => {
       await using text = await useLocale(locale);
-      const count = 2;
+      const count = 3;
       await using screen = await render(
         <>
-          <AskLine
-            ask={ask("possible-question", count)}
-            nowMs={NOW}
-            compact={false}
-            onDismiss={() => {}}
-          />
-          <AskLine ask={ask("request")} nowMs={NOW} compact={false} />
-          <AskLine ask={ask("decision")} nowMs={NOW} compact={false} />
+          <AskMark ask={ask("possible-question")} />
+          <AskMark ask={ask("request")} />
+          <AskMark ask={ask("decision")} />
+          <AskMark ask={ask("action", count - 1)} />
         </>,
         { locale },
       );
 
-      await shows(screen, text.translated(msg`Has a question`));
-      await shows(screen, text.translated(msg`Has a request`));
-      await shows(screen, text.translated(msg`Needs a decision`));
-      await shows(screen, text.translated(msg`+${{ count }} more`));
-      await shows(
+      await marked(screen, text.translated(msg`May have a question`));
+      await marked(screen, text.translated(msg`Has a request`));
+      await marked(screen, text.translated(msg`Needs a decision`));
+      await marked(
         screen,
         text.translated(
-          msg`${plural({ count }, { one: part`${{ count }} more question`, other: part`${{ count }} more questions` })}`,
+          msg`${plural({ count }, { one: part`${{ count }} action waiting on you`, other: part`${{ count }} actions waiting on you` })}`,
         ),
       );
-      await names(screen, text.translated(msg`Dismiss possible question`));
     });
 
     it("on the docked shelves", async () => {

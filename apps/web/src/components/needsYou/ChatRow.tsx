@@ -6,7 +6,7 @@ import { plural, part, useGT } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { useAskWords } from "~/components/sidebar/profiles/AskLine";
+import { useAskWords } from "~/components/sidebar/profiles/AskMark";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";

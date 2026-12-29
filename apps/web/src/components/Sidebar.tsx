@@ -81,8 +81,8 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
+import { dismissibleQuestionCount } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import {
-  dismissibleQuestionKeys,
   resolveListedAncestorThreadRef,
   unloadedOlderSettledCount,
 } from "@t3tools/client-runtime/state/threads";
@@ -2038,6 +2038,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  // A waiting row opens its chat at the message that asks, which is its own navigation.
+  const activateThread = (threadRef: ScopedThreadRef, openQuestion?: () => void) => {
+    if (openQuestion === undefined) {
+      void navigateToThread(threadRef);
+      return;
+    }
+    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) clearSelection();
+    openQuestion();
+  };
+
   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
     clearSelection();
     if (isMobile) {
@@ -2177,7 +2187,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
-  const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
+  const handleThreadClick = (
+    event: ReactMouseEvent,
+    threadRef: ScopedThreadRef,
+    openQuestion?: () => void,
+  ) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
@@ -2208,7 +2222,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (!terminalOpen) composerRef?.current?.focusAtEnd();
       }
     }
-    navigateToThread(threadRef);
+    activateThread(threadRef, openQuestion);
     if (routeThreadKey !== threadKey) return;
     const doc = event.currentTarget.ownerDocument;
     restoreFocusOnThreadReenter(threadRef, doc);
@@ -3844,7 +3858,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-                dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
+                dismissibleQuestionCount: dismissibleQuestionCount(thread.source),
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
@@ -4636,7 +4650,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               ? gt({ context: "a thread that works for a coordinator" })`Driver`
                               : undefined
                           }
-                          askLine={details?.askLine}
+                          askMark={details?.askMark}
+                          onOpenQuestion={details?.onOpenQuestion}
                           statusPill={details?.statusPill}
                           // A number, so the memoized row can skip.
                           lostSinceMs={lostSince?.getTime() ?? null}
@@ -4660,7 +4675,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClickStable}
-                          onThreadActivate={navigateToThread}
+                          onThreadActivate={activateThread}
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}

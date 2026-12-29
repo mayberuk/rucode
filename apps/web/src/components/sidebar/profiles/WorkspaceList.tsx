@@ -13,12 +13,8 @@ import {
   type SettledGroup,
 } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type SidebarProfile,
-} from "@t3tools/contracts";
-
+import type { EnvironmentId, SidebarProfile } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { type MouseEvent, type ReactNode, useId, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -27,15 +23,15 @@ import { observeResize } from "~/lib/observeResize";
 import { useBoardEnvironments } from "~/pluginCards/live/liveAtoms";
 import { initiativeForThread } from "~/pluginCards/live/liveStateIndex";
 import { useEnvironmentConnection } from "~/state/presentation";
-import { useEnvironmentsWithScope } from "~/state/session";
 import { textDirection } from "~/textDirection";
+import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { serverNow } from "../../coordinator/coordinatorView.logic";
 import { useCoordinatorFeed } from "../../coordinator/useCoordinator";
 import type { SidebarSection } from "../../Sidebar.logic";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { watcherLabel } from "../rowLabels.logic";
-import { AskLine } from "./AskLine";
+import { AskMark } from "./AskMark";
 import { CoordinatorTile } from "./CoordinatorTile";
 import { DockedShelves, type DockedShelvesProps } from "./DockedShelves";
 import { DriverFoldList } from "./DriverRow";
@@ -52,7 +48,8 @@ const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 export interface WorkspaceRowDetails {
-  readonly askLine: ReactNode;
+  readonly askMark: ReactNode;
+  readonly onOpenQuestion: (() => void) | undefined;
   readonly statusPill: ReactNode;
 }
 
@@ -61,7 +58,7 @@ interface WorkspaceListProps {
   readonly arrangement: WorkspaceArrangement;
   readonly workspace: Pick<
     WorkspaceArrangementState,
-    "recordOf" | "lostSince" | "dismissQuestion" | "driversOpen" | "toggleDrivers"
+    "recordOf" | "lostSince" | "driversOpen" | "toggleDrivers"
   >;
   readonly waiting: ReadonlyArray<WaitingThread>;
   /** Unsent drafts, then the quiet threads with their group or project headings. */
@@ -104,6 +101,7 @@ export function WorkspaceList({
   dock,
 }: WorkspaceListProps) {
   const openAsk = useOpenAsk();
+  const messages = useMessages();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   const driverListId = useId();
@@ -113,10 +111,6 @@ export function WorkspaceList({
   const feed = useCoordinatorFeed(environmentId);
   const { connection } = useEnvironmentConnection(environmentId);
   const plugins = useBoardEnvironments(environmentId === null ? [] : [environmentId]);
-  const canDismissIn = useEnvironmentsWithScope(
-    waiting.map(({ thread }) => thread),
-    AuthOrchestrationOperateScope,
-  );
   const { driversOpen, lostSince, recordOf } = workspace;
   const { coordinator, drivers, driverAsks } = arrangement;
   const coordinatorAsk = coordinator?.ask ?? null;
@@ -166,6 +160,15 @@ export function WorkspaceList({
     };
   });
 
+  // An approval leads, so a folded one is not shown as a question.
+  const waitingDriverAsks = driverItems.flatMap((item) => (item.ask === null ? [] : [item.ask]));
+  const driverAsk =
+    waitingDriverAsks.find((ask) => ask.kind === "approval") ?? waitingDriverAsks[0] ?? null;
+  const openCoordinatorQuestion =
+    feed.kind !== "live" || coordinator === null || coordinatorAsk === null
+      ? undefined
+      : openAsk(coordinator.thread, coordinatorAsk, true);
+
   const tileNowMs = environmentId === null ? nowMs : nowIn(environmentId).getTime();
 
   const settledIn = (group: SettledGroup) =>
@@ -212,17 +215,12 @@ export function WorkspaceList({
           connection={connection}
           ask={coordinatorAsk}
           driverCount={drivers.length}
-          driverAsking={driverItems.some((item) => item.ask !== null)}
+          driverAsk={driverAsk}
           nowMs={tileNowMs}
           expanded={driversOpen}
           driverListId={driverListId}
           onToggleDrivers={workspace.toggleDrivers}
-          onOpen={openRow}
-          onOpenAsk={
-            coordinator === null || coordinatorAsk === null
-              ? undefined
-              : openAsk(coordinator.thread, coordinatorAsk, true)
-          }
+          onOpen={(event) => openRow(event, openCoordinatorQuestion)}
         />
       </div>
     </li>,
@@ -240,27 +238,21 @@ export function WorkspaceList({
     ...waiting.map(({ thread, ask }) => {
       const pill = pillOf(thread);
       const rowNowMs = nowIn(thread.environmentId).getTime();
+      const age =
+        ask.askedAt === null ? null : formatElapsedDurationLabel(ask.askedAt, rowNowMs, messages);
       return renderThreadRow(thread, "active", undefined, {
-        askLine: (
-          <AskLine
-            ask={ask}
-            nowMs={rowNowMs}
-            compact={compact}
-            onOpen={openAsk(thread, ask)}
-            {...(canDismissIn.has(thread.environmentId)
-              ? {
-                  onDismiss: () => void workspace.dismissQuestion(thread),
-                }
-              : {})}
-          />
+        askMark: <AskMark ask={ask} />,
+        // A lost machine may not hold the message, and its chat still opens.
+        onOpenQuestion: lostSince(thread.environmentId) === null ? openAsk(thread, ask) : undefined,
+        // Also with nothing in it: the icon already says what the row's own status would.
+        statusPill: (
+          <span className="flex items-center gap-1.5">
+            {pill === null ? null : (
+              <LivePillBadge pill={pill} nowMs={rowNowMs} compact={compact} />
+            )}
+            {age}
+          </span>
         ),
-        statusPill:
-          pill === null ? (
-            // Drawn empty, because the ask line already says what the row's own status would.
-            <></>
-          ) : (
-            <LivePillBadge pill={pill} nowMs={rowNowMs} compact={compact} />
-          ),
       });
     }),
 

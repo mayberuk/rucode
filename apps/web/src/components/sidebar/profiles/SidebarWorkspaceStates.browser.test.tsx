@@ -511,6 +511,9 @@ const words = (element: Element | null | undefined) => {
 };
 const row = (id: string) => rowElements().find((element) => idOf(element) === id)!;
 const rowWords = (id: string) => words(row(id));
+/** The kind of ask a row or tile marks with an icon, or null. */
+const askOn = (element: Element | null | undefined) =>
+  element?.querySelector("[data-ask]")?.getAttribute("data-ask") ?? null;
 const expectRows = (ids: ReadonlyArray<string>) => vi.waitFor(() => expect(listed()).toEqual(ids));
 const button = (name: string | RegExp) => page.getByRole("button", { name });
 const workspace = (name: string) =>
@@ -532,7 +535,8 @@ it.each(WIDTHS)("Back after 2 hours, at $width px", async ({ width }) => {
   await expectRows(["coordinator", ...QUIET, ...SHELVES]);
   await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
   await expect.element(workspace("Work")).toBeVisible();
-  expect(words(tile())).toEqual(["Coordinator", "4 drivers", "Merge the 1.5.0 release?"]);
+  expect(words(tile())).toEqual(["Coordinator", "4 drivers"]);
+  expect(askOn(tile())).toBe("question");
   expect(rowWords("probe")).toEqual([
     "cc-plugins",
     "3h",
@@ -758,7 +762,7 @@ it("keeps a chosen coordinator, its question and its drivers on a login listed f
   await expect.element(workspace("Work, 2 waiting")).toHaveAttribute("aria-pressed", "true");
   await button("1 driver").click();
   await expectRows(["coordinator", "sync"]);
-  expect(words(tile())).toContain("Merge the 1.5.0 release?");
+  expect(askOn(tile())).toBe("question");
 });
 
 const laptopCoordinator = chat("coordinator", "Laptop coordinator", PROJECT_ID, 4);
@@ -836,7 +840,7 @@ it.each([
     await coordinatorsNamed();
     await expectRowKeys(rows);
     await expect.element(workspace(count)).toBeVisible();
-    expect(words(tile())).toContain("Merge the 1.5.0 release?");
+    expect(askOn(tile())).toBe("question");
   },
 );
 
@@ -905,7 +909,7 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
     records: [failedRecord, record("shepherd", forPerson("Post it to the channel?", 1))],
   });
   await expect.element(workspace("Work")).toBeVisible();
-  await vi.waitFor(() => expect(rowWords("shepherd")).toContain("Post it to the channel?"));
+  await vi.waitFor(() => expect(askOn(row("shepherd"))).toBe("question"));
   await expectRows(expanded);
 });
 
@@ -1112,7 +1116,7 @@ it.each([
     withChief: EVERY_QUESTION,
     approval: false,
     name: "Personal",
-    tileWords: 2,
+    tileAsks: false,
   },
   {
     state: "holding only the coordinator's",
@@ -1120,7 +1124,7 @@ it.each([
     withChief: withChiefQuestions(["coordinator", "q0"]),
     approval: false,
     name: "Personal, 2 waiting",
-    tileWords: 2,
+    tileAsks: false,
   },
   {
     state: "holding every question but not a driver's approval",
@@ -1128,7 +1132,7 @@ it.each([
     withChief: EVERY_QUESTION,
     approval: true,
     name: "Personal, 1 waiting",
-    tileWords: 2,
+    tileAsks: false,
   },
   {
     state: "holding nothing",
@@ -1136,7 +1140,7 @@ it.each([
     withChief: [],
     approval: false,
     name: "Personal, 3 waiting",
-    tileWords: 3,
+    tileAsks: true,
   },
   {
     state: "switched off",
@@ -1144,7 +1148,7 @@ it.each([
     withChief: EVERY_QUESTION,
     approval: false,
     name: "Personal, 3 waiting",
-    tileWords: 3,
+    tileAsks: true,
   },
 ])("hides only the questions Chief holds: $state", async (expected) => {
   using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
@@ -1197,7 +1201,7 @@ it.each([
     .poll(() => page.getByRole("button", { name: /^Chief/ }).element().textContent)
     .toBe(expected.on ? "Chief" : "ChiefSwitched off");
   await expect.element(workspace(expected.name)).toBeVisible();
-  await expect.poll(() => words(tile())?.length).toBe(expected.tileWords);
+  await expect.poll(() => askOn(tile()) !== null).toBe(expected.tileAsks);
   await expect
     .element(page.getByRole("link", { name: /^(Needs you|Ready to try)/ }))
     .not.toBeInTheDocument();
@@ -1597,7 +1601,15 @@ const tagCommands = () =>
     command.type === "thread.tag.set" ? [[command.threadId, command.tag, command.tagged]] : [],
   );
 
-it("opens a chat at the message that asks when its question is clicked", async () => {
+/** Opens the row's menu from the keyboard, as the only way left to dismiss a possible question. */
+async function dismissFromMenu(title: string) {
+  const card = page.getByTestId("sidebar-row-card").filter({ hasText: title }).element();
+  (card as HTMLElement).focus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await page.getByRole("menuitem", { name: "Dismiss question" }).click();
+}
+
+it("opens a chat at the message that asks when its row is clicked", async () => {
   const messageId = MessageId.make("coordinator-assistant-0");
   const asking = withShell(coordinator, {
     openQuestions: coordinator.shell!.openQuestions!.map((open) => ({ ...open, messageId })),
@@ -1609,11 +1621,11 @@ it("opens a chat at the message that asks when its question is clicked", async (
   await using _scene = scene.disposal;
   await expectRows(["coordinator", "sort", "spend", "router"]);
 
-  await button("Should I port the tests too?").click();
+  await page.getByTestId("sidebar-row-card").filter({ hasText: "sort" }).click();
   await vi.waitFor(() => expect(scene.path()).toBe(`/${ENVIRONMENT_ID}/sort`));
   expect(scene.quoted()).toMatchObject({ threadId: "sort", messageId: "sort-assistant-0" });
 
-  await button("Merge the 1.5.0 release?").click();
+  await userEvent.click(document.querySelector('[data-sidebar-row="coordinator"]')!);
   await vi.waitFor(() => expect(scene.path()).toBe(`/coordinator/${ENVIRONMENT_ID}`));
   expect(scene.quoted()).toMatchObject({ threadId: "coordinator", messageId });
 });
@@ -1625,15 +1637,12 @@ it("dismisses a possible question for this answer only, and keeps one dismissal"
   });
   await using _scene = scene.disposal;
   await expectRows(["coordinator", "sort", "spend", "router"]);
-  expect(rowWords("sort")).toContain("Should I port the tests too?");
+  await expect.element(page.getByRole("img", { name: "May have a question" })).toBeVisible();
   await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
 
-  const dismiss = button("Dismiss possible question");
-  (dismiss.element() as HTMLElement).focus();
-  await userEvent.keyboard("{Enter}");
+  await dismissFromMenu("sort");
   await expectRows(["coordinator", "spend", "sort", "router"]);
   await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
-  expect(idOf(document.activeElement)).toBe("sort");
   await vi.waitFor(() =>
     expect(tagCommands()).toEqual([
       ["sort", dismissedAt(300), true],
@@ -1650,8 +1659,7 @@ it("keeps the question and the older dismissal when dismissing cannot be saved",
   );
   await using _scene = scene.disposal;
   await expectRows(["coordinator", "sort", "spend", "router"]);
-  (button("Dismiss possible question").element() as HTMLElement).focus();
-  await userEvent.keyboard("{Enter}");
+  await dismissFromMenu("sort");
   await vi.waitFor(() => rejectPendingCommand("The disk is full."));
   await expect.element(page.getByText("Failed to dismiss question")).toBeVisible();
   await expect.element(page.getByText("The disk is full.")).toBeVisible();
@@ -1698,8 +1706,7 @@ it.each([
   await vi.waitFor(() => {
     const asking = rowElements().filter(
       (element) =>
-        !element.closest("[inert], [data-coordinator-pinned]") &&
-        /2 or 4 cores|Merge the 1\.5\.0 release|Renumber our migrations/.test(element.textContent!),
+        !element.closest("[inert], [data-coordinator-pinned]") && askOn(element) !== null,
     );
     expect(asking.map(idOf)).toEqual(["coordinator"]);
   });

@@ -22,7 +22,7 @@ function row(overrides: Partial<DriverRowItem>) {
   return <DriverFoldList id="drivers" open drivers={[item]} nowMs={NOW} compact={false} />;
 }
 
-function tile(expanded: boolean, driverAsking: boolean) {
+function tile(expanded: boolean, driverAsk: "question" | "approval" | null) {
   return (
     <CoordinatorTile
       environmentId={ENV}
@@ -35,7 +35,7 @@ function tile(expanded: boolean, driverAsking: boolean) {
       connection={{ phase: "connected", error: null }}
       ask={null}
       driverCount={1}
-      driverAsking={driverAsking}
+      driverAsk={driverAsk && { kind: driverAsk, text: null, more: 0, askedAt: null }}
       nowMs={NOW}
       expanded={expanded}
       driverListId="drivers"
@@ -50,8 +50,8 @@ describe("driver marks", () => {
       row({ ask: { kind: "question", text: "Ship it?", more: 0, askedAt: null } }),
     );
 
-    expect(screen.container.querySelector("li a")!.textContent).toBe("CheckoutShip it?");
-    expect(screen.container.querySelector(".lucide-message-circle-question-mark")).not.toBeNull();
+    expect(screen.container.querySelector("li a")!.textContent).toBe("Checkout");
+    await expect.element(screen.getByRole("img", { name: "Has a question" })).toBeVisible();
     expect(screen.container.querySelector(".lucide-triangle-alert")).toBeNull();
   });
 
@@ -63,14 +63,17 @@ describe("driver marks", () => {
   });
 
   it("marks the folded coordinator row while a driver is asking", async () => {
-    await using screen = await render(tile(false, true));
+    await using screen = await render(tile(false, "approval"));
     const mark = screen.getByRole("img", { name: "Waiting on you" });
     await expect.element(mark).toBeVisible();
+    const approval = mark.element().innerHTML;
+    await screen.rerender(tile(false, "question"));
+    expect(mark.element().innerHTML).not.toBe(approval);
 
-    await screen.rerender(tile(true, true));
+    await screen.rerender(tile(true, "question"));
     await expect.element(mark).not.toBeInTheDocument();
 
-    await screen.rerender(tile(false, false));
+    await screen.rerender(tile(false, null));
     await expect.element(mark).not.toBeInTheDocument();
   });
 

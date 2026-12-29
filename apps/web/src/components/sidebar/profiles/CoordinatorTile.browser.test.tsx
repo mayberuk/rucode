@@ -91,8 +91,8 @@ describe("CoordinatorTile", () => {
   it("draws the live tile and opens the coordinator's chat on click", async () => {
     await using screen = await render(<Tile />);
 
-    expect(tileText(screen)).toBe("Coordinator2 driversMerge the 1.5.0 release?");
-    await expect.element(tileLink(screen)).toHaveAccessibleDescription("Merge the 1.5.0 release?");
+    expect(tileText(screen)).toBe("Coordinator2 drivers");
+    await expect.element(tileLink(screen)).toHaveAccessibleDescription("Has a question");
     expect(path(screen)).toBe("/");
 
     await userEvent.click(tileLink(screen));
@@ -159,7 +159,8 @@ describe("CoordinatorTile", () => {
       .element(screen.getByRole("button", { name: "2 drivers" }))
       .toHaveAttribute("aria-expanded", "true");
     await screen.rerender(<Tile driverCount={3} expanded />);
-    expect(tileText(screen)).toBe("Coordinator3 driversMerge the 1.5.0 release?");
+    expect(tileText(screen)).toBe("Coordinator3 drivers");
+    await expect.element(screen.getByRole("img", { name: "Has a question" })).toBeVisible();
   });
 
   it.each([
@@ -192,9 +193,10 @@ describe("CoordinatorTile", () => {
     "keeps the last question during reconnection or approval",
     async (connection) => {
       await using screen = await render(<Tile feed={lost} connection={connection} />);
-      expect(tileText(screen)).toBe("Coordinator2 driversMerge the 1.5.0 release?");
-      await screen.rerender(<Tile ask={{ ...question, text: "Ship the hotfix now?" }} />);
-      expect(tileText(screen)).toBe("Coordinator2 driversShip the hotfix now?");
+      expect(tileText(screen)).toBe("Coordinator2 drivers");
+      await expect.element(tileLink(screen)).toHaveAccessibleDescription("Has a question");
+      await screen.rerender(<Tile ask={{ ...question, more: 1 }} />);
+      await expect.element(tileLink(screen)).toHaveAccessibleDescription("2 questions");
     },
   );
 

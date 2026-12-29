@@ -3,7 +3,12 @@ import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
 import type { EnvironmentThreadShell } from "../models.ts";
-import { isHeldForInput, isLeftToCoordinator, isRecordedQuestion } from "../threadShell.ts";
+import {
+  dismissibleQuestionKeys,
+  isHeldForInput,
+  isLeftToCoordinator,
+  isRecordedQuestion,
+} from "../threadShell.ts";
 import { toSortableTimestamp } from "../threadSort.ts";
 import type { SidebarThreadStatus } from "./status.ts";
 
@@ -82,6 +87,13 @@ export function resolveWaitingAsk(
       return null;
   }
 }
+
+/** Whether the row shows a guess that the last reply asked something, which only a tag dismisses. */
+export const hasPossibleQuestion = (source: ThreadSource) => possibleQuestionAsk(source) !== null;
+
+/** How many questions a thread's menu offers to dismiss. */
+export const dismissibleQuestionCount = (source: ThreadSource) =>
+  dismissibleQuestionKeys(source).length + (hasPossibleQuestion(source) ? 1 : 0);
 
 type ListedQuestion = Pick<QuestionInboxItem, "source" | "question" | "decision">;
 

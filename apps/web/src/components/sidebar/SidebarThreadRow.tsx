@@ -15,7 +15,8 @@ import { splitTitleStatus, watcherLabel } from "./rowLabels.logic";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
-import { contextMenuSourceOf } from "../../contextMenuSource";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { useLongPress } from "~/hooks/useLongPress";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -173,7 +174,6 @@ import {
 } from "./SidebarThreadHostPressure";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
-  moveSidebarRowToken,
   resolveSidebarRowLines,
   sidebarRowItemFlexClassName,
   type SidebarRowItemId,
@@ -926,8 +926,12 @@ type SidebarThreadRowProps = {
   projectDisplayName: string | null;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
-  onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
-  onThreadActivate: (threadRef: ScopedThreadRef) => void;
+  onThreadClick: (
+    event: ReactMouseEvent,
+    threadRef: ScopedThreadRef,
+    openQuestion?: () => void,
+  ) => void;
+  onThreadActivate: (threadRef: ScopedThreadRef, openQuestion?: () => void) => void;
   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
   onRenameTitleChange: (title: string) => void;
   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
@@ -959,29 +963,20 @@ type SidebarThreadRowProps = {
   statusPill?: ReactNode;
   /** Card rows with no status pill: when contact with the login ended, stamped in its place. */
   lostSinceMs?: number | null;
-  /** Card rows: drawn instead of the bottom line, whatever the layout puts there. */
-  askLine?: ReactNode;
+  /** Card rows: the icon after the title for what the thread waits on. */
+  askMark?: ReactNode;
+  /** Set when a plain click should open the chat at the message that asks. */
+  onOpenQuestion?: (() => void) | undefined;
 };
 
 function withWorkspaceDetails(props: SidebarThreadRowProps): SidebarThreadRowProps {
   if (props.variant === "slim") {
-    return { ...props, roleLabel: undefined, statusPill: undefined, askLine: undefined };
+    return { ...props, roleLabel: undefined, statusPill: undefined, askMark: undefined };
   }
-  if (props.variant !== "card") return { ...props, statusPill: undefined, askLine: undefined };
-  const card =
-    props.statusPill == null && props.lostSinceMs != null
-      ? { ...props, statusPill: <AsOfStamp since={new Date(props.lostSinceMs)} /> }
-      : props;
-  if (card.askLine == null) return card;
-  // A title or time arranged on the bottom line moves up rather than vanish under the ask.
-  let layout = card.layout;
-  if (layout.bottom.some((token) => token.id === "title")) {
-    layout = moveSidebarRowToken(layout, "title", "middle", layout.middle.length);
-  }
-  if (layout.bottom.some((token) => token.id === "time")) {
-    layout = moveSidebarRowToken(layout, "time", "top", layout.top.length);
-  }
-  return { ...card, layout };
+  if (props.variant !== "card") return { ...props, statusPill: undefined, askMark: undefined };
+  return props.statusPill == null && props.lostSinceMs != null
+    ? { ...props, statusPill: <AsOfStamp since={new Date(props.lostSinceMs)} /> }
+    : props;
 }
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1050,7 +1045,7 @@ const NO_INTENT_PREFETCH = {
 
 export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: SidebarThreadRowProps) {
   const props = withWorkspaceDetails(rowProps);
-  const hasAsk = props.askLine != null;
+  const hasAsk = props.askMark != null;
   const hasPill = props.statusPill != null;
   const pillId = useId();
   const accountWaitId = useId();
@@ -1227,7 +1222,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   // A preview's sample thread does not exist on the server, so hovering it fetches nothing.
   const intentPrefetch = props.preview ? NO_INTENT_PREFETCH : threadPrefetch;
   const handleClick = (event: ReactMouseEvent) => {
-    onThreadClick(event, threadRef);
+    onThreadClick(event, threadRef, props.onOpenQuestion);
   };
   const wokeAt = isWoke ? props.wokeAt : null;
   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
@@ -1235,8 +1230,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     event.preventDefault();
     onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
+  const pressedAt = useRef({ x: 0, y: 0 });
+  // iPhone Safari sends no context-menu event for a held finger.
+  const hold = useLongPress(() => onContextMenu(threadRef, pressedAt.current, "mouse"));
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
+    openContextMenuFromKeyboard(event);
     if (
       event.key === "F2" &&
       !isRenaming &&
@@ -1248,7 +1247,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     }
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    onThreadActivate(threadRef);
+    onThreadActivate(threadRef, props.onOpenQuestion);
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
     if (
@@ -1908,6 +1907,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             {titleStatusTag}
             {title}
             {coordinatedMark}
+            {hasAsk ? (
+              <span id={askId} className="contents">
+                {props.askMark}
+              </span>
+            ) : null}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2012,11 +2016,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         },
   );
   const middleFolds = resolvedLines.middle === null;
-  const bottomFolds = !hasAsk && resolvedLines.bottom === null;
+  const bottomFolds = resolvedLines.bottom === null;
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
   const nameIsDrawn =
     Boolean(props.projectDisplayName) &&
-    (hasAsk ? (["top", "middle"] as const) : (["top", "middle", "bottom"] as const)).some((line) =>
+    (["top", "middle", "bottom"] as const).some((line) =>
       tokensFor(line).some((token) => token.id === "projectName"),
     );
   // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
@@ -2028,11 +2032,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
-  const metaLine = bottomFolds ? null : hasAsk ? (
-    <div id={askId} className="mt-0.5 min-w-0">
-      {props.askLine}
-    </div>
-  ) : (
+  const metaLine = bottomFolds ? null : (
     <div
       className={cn(
         // A kept line holds its height with nothing on it.
@@ -2420,10 +2420,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}
+            onPointerMove={hold.onPointerMove}
+            onPointerUp={hold.onPointerUp}
+            onPointerCancel={hold.onPointerCancel}
+            onContextMenuCapture={hold.onContextMenuCapture}
+            onClickCapture={hold.onClickCapture}
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}
+            // Captured, so a press that a nested control stops still ends the last hold.
+            onPointerDownCapture={(event) => {
+              pressedAt.current = { x: event.clientX, y: event.clientY };
+              hold.onPointerDown(event);
+              // A held finger in the rename field or on a row button is theirs.
+              if ((event.target as Element).closest("button, a, input")) hold.onPointerCancel();
+            }}
             onDoubleClick={handleDoubleClick}
             onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
