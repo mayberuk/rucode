@@ -178,14 +178,14 @@ const COORDINATOR: HelpPage = {
   "Never hand Biruk a command to run.": "never hands you a command to run",
   [RUCODE_FLAG_INSTRUCTION]: "reports anything in RuCode that got in its way",
   "You answer for what your threads cost.": "It answers for what its threads cost",
-  "On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders.":
+  "On a wake about spend, Codex share or machine load, check its threads against the standing orders.":
     "If costs rise, Codex gets too little of the work or the machine gets busy, it checks your standing orders",
-  "Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.":
+  "Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when work follows the orders, message nobody.":
     "corrects waste with a cheaper model, Codex or fewer jobs at once, and sends nothing when the work already follows your orders",
-  "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.":
+  "A fresh session keeps only this entry and your role text, so put lasting rules in `coordinator_standing_order`, not a file.":
     "It saves lasting rules as standing orders so they still apply when a new session starts",
   "Decide how to get it done.": "A coordinator decides how to get it done",
-  "Give every driver a finish time and a spending limit before it starts.":
+  "Give every driver a finish time and spending limit before it starts.":
     "Every driver gets a finish time and a spending limit before it starts",
   "On every wake, check each driver.": "Each time the coordinator wakes, it checks every driver",
   "Is it waiting for something you can settle now?":
@@ -197,12 +197,12 @@ const COORDINATOR: HelpPage = {
     "Is the driver past its finish time or spending faster than it progresses?",
   "Start ready work only if approved.": "The coordinator starts only approved work",
   "Use the smallest suitable model.": "uses the smallest model that can do the job",
-  "Record why approved work waits with `coordinator_piece_wait`.":
+  "Record why approved work waits (`coordinator_piece_wait`).":
     "The coordinator records why approved work waits and when the wait ends",
-  "Name what is missing from our own piece, or build ahead on its own branch.":
+  "If our own piece blocks it, name the gap or build ahead on a branch.":
     "When another piece of your own work holds it up, the coordinator names what is missing or builds ahead on its own branch",
   "Change course after a second failure.": "changes course after a second failure",
-  "Close each driver with one line comparing actual time and cost against the plan.":
+  "Close each driver with one line: time and cost against the plan.":
     "one line comparing actual time and cost against the plan",
 };
 
@@ -218,7 +218,7 @@ const COORDINATOR_WITH_CHIEF: HelpPage = {
 const COORDINATOR_WITHOUT_CHIEF: HelpPage = {
   "Outside the grant, raise a call card instead of acting.":
     "each coordinator asks you on its own page",
-  "When a part starts, raise one card with every step in it that only Biruk can do.":
+  "At part start, raise one card with every step only Biruk can do.":
     "At the start of each part, it puts every step only you can do into one request",
 };
 
