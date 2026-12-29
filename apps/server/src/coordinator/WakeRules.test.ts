@@ -1814,43 +1814,68 @@ describe("dispatch runs", () => {
       setState(threadId, { lastRunEndedAt: endedAt }),
       setRecord(threadId, { status: fact(null), lastHeardAt: at(-900) }),
     );
-  const idleCount = (rules: WakeRules["Service"]) =>
-    Effect.map(firesOf(rules, "idle-nothing-to-wait-on"), ({ firesToday }) => firesToday.length);
+  /** Every idle line not yet looked at, flushed by one urgent fire. */
+  const idleSaid = Effect.gen(function* () {
+    const rig = yield* Rig;
+    yield* Queue.clear(rig.urgent);
+    yield* sentinel;
+    yield* Queue.take(rig.urgent);
+    yield* TestClock.adjust("5 seconds");
+    return (yield* Queue.clear(rig.sent))
+      .flatMap(({ text }) => linesOf(text))
+      .filter((line) => line.includes("[idle-nothing-to-wait-on;"));
+  });
 
   it.effect.each(["the end of its turn", "the clock check"] as const)(
     "tells an idle chat once, noticed first by %s, until another run ends",
     (first) =>
       Effect.gen(function* () {
-        const { rules } = yield* begin;
+        yield* begin;
         const turnEnded = (since: string) =>
-          Effect.andThen(
-            publish({ kind: "thread-idle", threadId: worker, since }),
-            Effect.andThen(sentinel, nextMessage),
-          );
+          publish({ kind: "thread-idle", threadId: worker, since });
         yield* leftIdle(worker, at(-900));
         if (first === "the clock check") yield* ticks(1);
         yield* turnEnded(at(-900));
         yield* ticks(3);
-        assert.strictEqual(yield* idleCount(rules), 1);
+        assert.lengthOf(yield* idleSaid, 1);
+        yield* ticks(3);
+        assert.isEmpty(yield* idleSaid);
 
         yield* leftIdle(worker, at(100));
         yield* ticks(30);
-        assert.strictEqual(yield* idleCount(rules), 2);
+        assert.lengthOf(yield* idleSaid, 1);
         yield* turnEnded(at(100));
         yield* ticks(3);
-        assert.strictEqual(yield* idleCount(rules), 2);
+        assert.isEmpty(yield* idleSaid);
       }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a watch set on a chat already called idle does not repeat the alert", () =>
     Effect.gen(function* () {
-      const { rules } = yield* begin;
+      yield* begin;
       yield* leftIdle(worker, at(-900));
       yield* ticks(1);
-      assert.strictEqual(yield* idleCount(rules), 1);
+      assert.lengthOf(yield* idleSaid, 1);
       yield* saveWatch({ ...resultWatch, createdAt: at(30), dueAt: at(300) });
       yield* ticks(40);
-      assert.strictEqual(yield* idleCount(rules), 1);
+      assert.isEmpty(yield* idleSaid);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an alert the previous version remembered is not repeated after the update", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* (yield* store).putFact({
+        threadId: worker,
+        factKey: "budgetSaid",
+        value: [JSON.stringify([coordinator, worker, at(-3600), "nobody"])],
+        source: "coordinator",
+        observedAt: at(-600),
+        budgetSeconds: null,
+      });
+      yield* leftIdle(worker, at(-900));
+      yield* ticks(3);
+      assert.isEmpty(yield* idleSaid);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1858,28 +1883,21 @@ describe("dispatch runs", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(START);
       yield* (yield* WakeScheduler).start();
-      const rulesRun = <E, R>(body: (rules: WakeRules["Service"]) => Effect.Effect<void, E, R>) =>
+      const rulesRun = <A, E, R>(body: Effect.Effect<A, E, R>) =>
         Effect.gen(function* () {
-          const rules = yield* WakeRules;
-          yield* rules.start();
-          yield* body(rules);
+          yield* (yield* WakeRules).start();
+          return yield* body;
         }).pipe(Effect.scoped, Effect.provide(rulesLayer));
-      yield* leftIdle(worker, at(-900));
-      yield* setState(worker, { lastRunEndedAt: at(-900), turnRunning: true });
-      yield* rulesRun(() =>
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      const before = yield* rulesRun(
         Effect.gen(function* () {
           yield* setState(worker, { lastRunEndedAt: at(-900) });
           yield* publish({ kind: "thread-idle", threadId: worker, since: at(-900) });
-          yield* sentinel;
-          yield* nextMessage;
+          return yield* idleSaid;
         }),
       );
-      yield* rulesRun((rules) =>
-        Effect.gen(function* () {
-          yield* ticks(3);
-          assert.strictEqual(yield* idleCount(rules), 1);
-        }),
-      );
+      assert.lengthOf(before, 1);
+      assert.isEmpty(yield* rulesRun(Effect.andThen(ticks(3), idleSaid)));
     }).pipe(Effect.provide(testLayer)),
   );
 

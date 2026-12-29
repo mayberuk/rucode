@@ -1559,7 +1559,8 @@ const make = Effect.gen(function* () {
             : firedOnce("idle-nothing-to-wait-on", idleKey).pipe(
                 Effect.map((seen) => Option.isSome(seen) && seen.value.status !== "snoozed"),
               );
-        if (idleKey === undefined ? kept.includes(key) : yield* idleTold) continue;
+        // `kept` also holds the idle alerts told before they were saved under this key.
+        if (kept.includes(key) || (yield* idleTold)) continue;
         const money = what === "past-plan" || what === "spending-faster";
         const ruleId = money ? "thread-spend" : "idle-nothing-to-wait-on";
         const item: WakeItem = {

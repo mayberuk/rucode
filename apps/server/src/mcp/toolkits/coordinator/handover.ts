@@ -294,6 +294,7 @@ export const layer = Layer.effect(
     let carriedOverItems: number | null = null;
     let boundaryMessageId: MessageId | null = null;
     let lastSentAt: number | null = null;
+    let sentAtBefore: number | null = null;
     const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
     const timer = yield* FiberHandle.make<void, never>();
     const lock = yield* Semaphore.make(1);
@@ -475,6 +476,7 @@ export const layer = Layer.effect(
       carriedOverItems = null;
       boundaryMessageId = null;
       lastSentAt = yield* readSentAt(threadId);
+      sentAtBefore = null;
     });
 
     /** A person's queued message must run in the old session, or the fresh one takes it unread. */
@@ -590,6 +592,7 @@ export const layer = Layer.effect(
       freshRun = handoverRun;
       carriedOverItems = state.carriedOverItems;
       boundaryMessageId = result.success.messageId;
+      sentAtBefore = lastSentAt;
       yield* saveSentAt(state.threadId, now);
       return result.success.messageId;
     });
@@ -751,8 +754,8 @@ export const layer = Layer.effect(
             handoverRun = null;
             carriedOverItems = null;
             boundaryMessageId = null;
-            // It never started a session, so the next one has nothing to keep its distance from.
-            yield* saveSentAt(change.threadId, null);
+            // It never started a session, so the wait still counts from the one before.
+            yield* saveSentAt(change.threadId, sentAtBefore);
           }
           if (armed?.held) {
             yield* sendOrHold(armed, false);

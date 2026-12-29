@@ -1859,6 +1859,8 @@ it.effect("holds a second handover due to size until 30 minutes after the last o
   scenario({}, (h) =>
     Effect.gen(function* () {
       yield* h.usage(255000);
+      yield* h.usage(225000, dueAgain);
+      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 60 * MINUTE) });
       yield* h.usage(255000, dueAgain);
       expect(h.delivered).toHaveLength(1);
       expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 30 * MINUTE) });
@@ -1884,6 +1886,20 @@ it.effect.each(["at the forced line", "asked for by the coordinator"] as const)(
         expect(h.delivered).toHaveLength(2);
       }),
     ),
+);
+
+it.effect("still counts from the earlier handover when a later one stops before it starts", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(255000);
+      yield* h.usage(255000, afterHandover);
+      yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
+      expect(h.delivered).toHaveLength(2);
+      yield* h.runChange("coordinator-run-stopped", handoverRun);
+      yield* h.usage(255000, dueAgain);
+      expect(h.delivered).toHaveLength(2);
+    }),
+  ),
 );
 
 it.effect("sends at the cache lapse when that comes within the 30 minutes", () =>
