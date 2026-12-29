@@ -640,6 +640,56 @@ describe("CoordinatorRegistry stage evidence", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("does not count a pass again once its work is merged", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const gate = (overrides: Partial<DispatchRunView>) =>
+        store.putDispatchRun({
+          pid: 7,
+          openedAt: START,
+          view: dispatchRun({
+            role: "gate",
+            state: "settled",
+            outcome: "passed",
+            gate: { outcome: "passed", revision: "abc1234", failed: [], reused: false },
+            ...overrides,
+          }),
+        });
+      const linked = (mergedAt: string | null) =>
+        store.putFact({
+          threadId: worker,
+          factKey: "pullRequests",
+          value: [
+            {
+              number: 1,
+              title: "Coordinator registry",
+              repository: "github.com/mayberuk/rucode",
+              state: mergedAt === null ? "open" : "merged",
+              mergedAt,
+              checks: "unknown",
+              url: "https://github.com/mayberuk/rucode/pull/1",
+            },
+          ],
+          source: "rucode-events",
+          observedAt: START,
+          budgetSeconds: null,
+        });
+      const claim = registry
+        .reportStatus(worker, report("ready-to-merge"))
+        .pipe(Effect.map((result) => result.stageIgnored));
+      yield* gate({});
+      yield* TestClock.adjust("10 minutes");
+
+      yield* linked("2026-12-13T10:05:00.000Z");
+      assert.strictEqual(yield* claim, "passed-needs-evidence");
+
+      // Dispatch moves the gate run's time forward when it records the part's merge.
+      yield* gate({ lastRowAt: "2026-12-13T10:06:00.000Z", outcome: "part-merged" });
+      assert.strictEqual(yield* claim, "passed-needs-evidence");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   const pr = (state: "open" | "merged" | "closed", checks: "passing" | "unknown") => ({
     state,
     checks,
