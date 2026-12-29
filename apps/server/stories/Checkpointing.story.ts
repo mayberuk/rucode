@@ -105,7 +105,7 @@ describe("Spec: Checkpoint Rollback & Conversation Rewind", () => {
           threadId,
           runId: run.id,
           completedAt: DateTime.formatIso(run.completedAt!),
-          ...detectAsks(`**Just confirm — ${question}**`),
+          ...detectAsks(`**Just confirm — 1. ${question}**`),
           noReply: false,
         };
       }),
