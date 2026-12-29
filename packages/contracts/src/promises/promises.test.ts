@@ -222,6 +222,14 @@ it("links work, decides on one target, and undoes a decision", () => {
   expect(() => decodeTrack({ action: "undo", entryId: "promise-1" })).toThrow(/decisionId/);
 });
 
+it("rejects an end date on non-date decisions in Chief track input", () => {
+  const entry = { action: "decide", entryId: "promise-1", what: "drop", until: later };
+  const onPiece = { action: "decide", piece, what: "park", until: later };
+
+  expect(() => decodeTrack(entry)).toThrow("Only a date decision has an end.");
+  expect(() => decodeTrack(onPiece)).toThrow("Only a date decision has an end.");
+});
+
 it("accepts the five wait reasons and refuses others for both input and storage", () => {
   const target = { initiative: "billing", part: "layout" };
   const set = { ...target, action: "set", until: later };

@@ -78,7 +78,15 @@ export const ChiefTrackParameters = Schema.Union([
     entryId: PromiseEntry.fields.id,
     decisionId: Decision.fields.id,
   }),
-]);
+]).check(
+  Schema.makeFilter(
+    (input) =>
+      input.action !== "decide" ||
+      input.what === "date" ||
+      input.until === undefined ||
+      "Only a date decision has an end.",
+  ),
+);
 export type ChiefTrackParameters = typeof ChiefTrackParameters.Type;
 
 export const ChiefTrackResult = Schema.Struct({

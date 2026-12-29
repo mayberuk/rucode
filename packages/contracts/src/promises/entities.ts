@@ -293,14 +293,6 @@ export type PromiseMode = typeof PromiseMode.Type;
 export const promiseModeOf = (profile: ChiefProfile | null): PromiseMode =>
   profile?.on ? (profile.promises ?? "trial") : "off";
 
-export const PromiseList = Schema.Struct({
-  mode: PromiseMode,
-  since: At,
-  /** When the list last left Off. */
-  readingSince: At,
-});
-export type PromiseList = typeof PromiseList.Type;
-
 const LinkedChief = Schema.Struct({ environmentId: Environment, label: Label, createdAt: At });
 export const PromiseChiefs = Schema.Struct({ chiefs: Schema.Array(LinkedChief) });
 export type PromiseChiefs = typeof PromiseChiefs.Type;

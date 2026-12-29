@@ -40,7 +40,7 @@ import {
   PieceWaits,
   PromiseChiefs,
   PromiseEntry,
-  PromiseList,
+  PromiseMode,
   PromiseView,
   RemoteOversight,
   RemoteThread,
@@ -50,6 +50,7 @@ import {
   ThreadId,
   WakeDigest,
   BoardSegment,
+  isNonBlank,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -256,10 +257,17 @@ export interface CoordinatorRecord<Kind extends CoordinatorRecordKind = Coordina
   readonly body: CoordinatorRecordBody<Kind>;
 }
 
+const PromiseListAt = IsoDateTime.check(isNonBlank, Schema.isMaxLength(64));
+
 const settingSchemas = {
   chiefThreadId: Schema.NullOr(ThreadId),
   chiefProfile: Schema.NullOr(ChiefProfile),
-  promiseList: PromiseList,
+  promiseList: Schema.Struct({
+    mode: PromiseMode,
+    since: PromiseListAt,
+    /** When the list last left Off. */
+    readingSince: PromiseListAt,
+  }),
   promiseView: PromiseView,
   promiseChiefs: PromiseChiefs,
   chiefHold: ChiefHold,
