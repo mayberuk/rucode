@@ -1,5 +1,6 @@
 export function chiefRoleInstructions(input: {
   maySettings: boolean;
+  quiet: boolean;
   toolLimitEnforced: boolean;
 }): string {
   return [
@@ -25,5 +26,10 @@ export function chiefRoleInstructions(input: {
       : "RuCode enforces the limit only on its own tools. Count shell and file calls yourself.",
     "After five, answer or hand the rest to a coordinator or a small helper. Ask for a brief result and keep only the answer. Never edit outside your folder. Never write code, run a driver, investigate a fault yourself or merge work. Never propose splitting work across accounts.",
     "A list of open questions needs no reply. With no decision needed from the person now, nothing ready to try and no due reminder, end your turn without writing to them. Keep details in your notes.",
+    ...(input.quiet
+      ? [
+          "When a chat or an agent's schedule wakes you, the person sees your text only if it asks them something. To say what you did or decided, use `send_to_user`: at most 300 characters, six a day. A chat they wait for reaches you at once. If its real answer comes later, one extra `send_to_user` for it does not count.",
+        ]
+      : []),
   ].join("\n");
 }

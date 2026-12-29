@@ -1,16 +1,27 @@
-import type { ChiefCard, ChiefComingUp, ChiefMemory, ThreadId } from "@t3tools/contracts";
+import {
+  type ChiefCard,
+  type ChiefComingUp,
+  type ChiefMemory,
+  type RunId,
+  type ThreadId,
+  isQuiet,
+} from "@t3tools/contracts";
 import {
   COORDINATOR_CONTEXT_MAX_BYTES,
   byteLength,
   chiefRoleInstructions,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { singleLine } from "../coordinator/StandingOrders.ts";
+import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
+import * as Store from "../persistence/CoordinatorStore.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Services from "./services.ts";
+import { readWakeOrigin } from "./wakeCause.ts";
 
 const LOOKUPS_PER_TURN = 5;
 const ENTRY_MAX_BYTES = 600;
@@ -74,6 +85,46 @@ export const make = Effect.gen(function* () {
   );
   if (chief === null || directory === null || cards === null || records === null) return null;
 
+  const store = Option.getOrNull(yield* Effect.serviceOption(Store.CoordinatorStore));
+  const threads = Option.getOrNull(yield* Effect.serviceOption(Threads.ThreadManagementService));
+  const waiting = Effect.fn("ChiefTurnContext.waiting")(
+    function* (threadId: ThreadId, runId: RunId | null) {
+      if (!runId || !store || !threads) return null;
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      const run = runs[0];
+      if (!run || !(yield* readWakeOrigin({ threads, store }, run)).typed) return null;
+      return yield* store.inTransaction(
+        Effect.gen(function* () {
+          const rows = yield* store.listRecords({
+            kind: "chief-notice",
+            status: "kept",
+            oldestFirst: true,
+            limit: -1,
+          });
+          const title = "Pass these on now:";
+          let text = title;
+          const updatedAt = DateTime.formatIso(yield* DateTime.now);
+          for (const row of rows) {
+            const next = `${text}\n- ${row.body.text}`;
+            if (byteLength(next) > COORDINATOR_CONTEXT_MAX_BYTES) break;
+            text = next;
+            if (row.body.handedRunId !== runId) {
+              yield* store.putRecord({
+                ...row,
+                updatedAt,
+                body: { ...row.body, handedRunId: runId },
+              });
+            }
+          }
+          return text === title ? null : { key: "rucode_chief_waiting", text };
+        }),
+      );
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to read Chief's kept notices.", { cause }).pipe(Effect.as(null)),
+    ),
+  );
+
   const state = Effect.gen(function* () {
     return chiefStateText({
       cards: yield* cards.open,
@@ -101,13 +152,16 @@ export const make = Effect.gen(function* () {
       const driver = instances.find((entry) => entry.instanceId === providerInstanceId)?.driver;
       const role = chiefRoleInstructions({
         maySettings: here.profile.maySettings,
+        quiet: isQuiet(here.profile),
         // Only Claude's pre-tool hook sees shell and file calls.
         toolLimitEnforced: (driver ?? providerInstanceId) === "claudeAgent",
       });
       const text = yield* state;
+      const notices = yield* waiting(threadId, here.thread.activeRunId);
       return [
         { key: "rucode_chief", text: role },
         ...(text === null ? [] : [{ key: "rucode_chief_state", text }]),
+        ...(notices === null ? [] : [notices]),
       ];
     },
     Effect.catchCause((cause) =>

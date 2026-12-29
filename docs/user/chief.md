@@ -79,6 +79,10 @@ The answer goes back through the coordinator to the driver. Chief checks the wor
 
 **You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. It never sets a default or offers **Always** for these decisions.
 
+When another chat or an agent's schedule wakes Chief, routine replies fold into one line. You can open it to read everything. Questions stay visible. Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters. It saves any more for the next time you write.
+
+When Chief contacts a chat for you, its first reply within a day goes straight to Chief. If the answer comes later in those 24 hours, Chief can pass it on in one extra notice that doesn't count toward the six.
+
 Chief drafts messages for you. Nothing goes out until you press **Send**.
 
 Every promise becomes a reminder under **Coming up**. Chief gets the open questions as one list and doesn't reply to it. With no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you and keeps the details in its notes.

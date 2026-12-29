@@ -6,11 +6,13 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as PlanCheck from "../planCheck/PlanCheck.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefDirectory from "./ChiefDirectory.ts";
+import * as ChiefHold from "./ChiefHold.ts";
 import * as ChiefNotify from "./ChiefNotify.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as ChiefService from "./ChiefService.ts";
 import * as ChiefSettings from "./ChiefSettings.ts";
 import * as ChiefTurn from "./ChiefTurn.ts";
+import * as ChiefWakes from "./ChiefWakes.ts";
 import * as WorkState from "./WorkState.ts";
 
 export const layerCoordinatorInputs = Layer.merge(DriverBudgets.layer, StopSwitch.layer).pipe(
@@ -18,6 +20,8 @@ export const layerCoordinatorInputs = Layer.merge(DriverBudgets.layer, StopSwitc
 );
 
 export const layerChief = Layer.mergeAll(
+  ChiefHold.layer,
+  ChiefWakes.layer,
   ChiefNotify.layer,
   ChiefSettings.layer,
   ChiefTurn.layer,
