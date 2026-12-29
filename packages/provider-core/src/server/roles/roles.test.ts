@@ -5,6 +5,7 @@ import chiefGuide from "../../../../../docs/user/chief.md?raw";
 import coordinatorGuide from "../../../../../docs/user/coordinator.md?raw";
 import {
   byteLength,
+  chiefListInstructions,
   chiefRoleInstructions,
   COORDINATOR_CONTEXT_MAX_BYTES,
   coordinatorContextText,
@@ -247,7 +248,52 @@ function checkDuties(text: string, helpPage: HelpPage, helpText = guide) {
   }
 }
 
+const CHIEF_LIST_TRACKING: HelpPage = {
+  "When the person asks where things stand, answer with `chief_list` as it is, with its last line.":
+    "Ask where things stand and Chief gives you the list as it is, including the last line",
+  "When the person asks for something to be built, changed or removed, record it with `chief_track`, one ask for each thing, removals too, and answer Tracked with its name.":
+    "Chief tracks each thing you ask to build, change or remove and replies with Tracked and its name",
+  "When the person drops, parks or dates something, says it works or takes that back, record that with `chief_track` and say what you recorded.":
+    "Tell Chief when you drop or park work, set a date, say it works or take a decision back",
+};
+
+const CHIEF_LIST_ON: HelpPage = {
+  "`rucode_chief_list` holds what the person asked for, what is quiet and what could not be read.":
+    "The list shows your asks, work that has gone quiet and anything RuCode could not read",
+  "Use `chief_overview` only for detail.": "Chief opens its overview when it needs more detail",
+  ...CHIEF_LIST_TRACKING,
+  "A warning can be old: open `chief_list` before you act on it.":
+    "Chief checks the current list before acting on a warning",
+  "If nothing is recorded yet, read the piece's approval and ask the coordinator that owns it to go on or to record why it waits.":
+    "If there is still nothing recorded, Chief reads the approval and asks the coordinator to go on or record why it is waiting",
+  "Tell the person in one line with `send_to_user` that you asked.":
+    "Chief tells you in one line that it asked",
+  "Say started only when the list shows something recorded after you asked.":
+    "Chief says work started once the list shows something recorded after it asked",
+  "Never say done, and never say nobody is on it.": "The list shows what was recorded on the work",
+  "Say built, merged, released, installed or tried, as the list does.":
+    "Chief says built, merged, released, installed or tried when the list shows it",
+};
+
 describe("Chief", () => {
+  it.each(["on", "trial"] as const)("documents every rule for the list when it is %s", (mode) => {
+    const text = chiefListInstructions(mode);
+    const section = chiefGuide.split("## The list of promises\n")[1]?.split("\n## ")[0] ?? "";
+    checkDuties(
+      text,
+      mode === "on"
+        ? CHIEF_LIST_ON
+        : {
+            ...CHIEF_LIST_TRACKING,
+            "The list is on trial.":
+              "On Trial, Chief can show the list and record your asks and decisions",
+            "Nothing else may rest on it.": "Chief only uses the list for those things on Trial",
+          },
+      section.replaceAll(/\s+/g, " "),
+    );
+    assert.isBelow(byteLength(text), 1_600);
+  });
+
   it.each([
     { maySettings: true, toolLimitEnforced: true, quiet: true },
     { maySettings: true, toolLimitEnforced: false, quiet: true },
@@ -271,6 +317,16 @@ describe("Chief", () => {
       assert.isAtMost(byteLength(text) - byteLength(ordinary), 370);
       assert.isBelow(byteLength(text), COORDINATOR_CONTEXT_MAX_BYTES);
       assert.equal(coordinatorContextText(text), text);
+      const withList = chiefRoleInstructions({ ...input, listOn: true });
+      assert.equal(
+        withList,
+        text.replace(
+          "On every wake, use `chief_overview` to check every initiative.",
+          "On every wake, check every initiative in `rucode_chief_list`.",
+        ),
+      );
+      assert.isBelow(byteLength(withList), COORDINATOR_CONTEXT_MAX_BYTES);
+      assert.equal(coordinatorContextText(withList), withList);
     },
   );
 });

@@ -11,6 +11,7 @@ import {
   type ChiefComingUp,
   type ChiefMemory,
   type OrchestrationV2ThreadShell,
+  type PromiseMode,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
@@ -21,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeMessage, makeRun } from "../../testkit/PersistenceFixtures.ts";
@@ -28,6 +30,7 @@ import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.test
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { PromiseList } from "../promises/PromiseList.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
@@ -35,7 +38,7 @@ import * as ChiefService from "./ChiefService.ts";
 import * as ChiefTurnContext from "./ChiefTurnContext.ts";
 import * as Services from "./services.ts";
 
-const chiefThread = ThreadId.make("thread:chief");
+const chiefThread = ThreadId.make("mcp:launch:" + "a".repeat(64));
 const at = "2026-12-28T09:00:00.000Z";
 const now = Date.parse(at);
 const card = (id: string, short: string, status: ChiefCard["status"] = "open") => ({
@@ -111,6 +114,7 @@ const services = (
     readonly maySettings?: boolean;
     readonly quiet?: boolean;
     readonly activeRunId?: RunId;
+    readonly promises?: PromiseMode;
     readonly driver?: string;
     readonly find?: Services.ChiefDirectory["Service"]["find"];
     readonly open?: Services.ChiefCards["Service"]["open"];
@@ -140,6 +144,7 @@ const services = (
           maySettings: options.maySettings ?? true,
           ...(options.quiet === undefined ? {} : { quiet: options.quiet }),
           notify: "questions" as const,
+          promises: options.promises ?? "off",
         },
       }),
       find: options.find ?? Effect.succeed(null),
@@ -189,6 +194,97 @@ it.effect("offers Chief its role and state on every turn, so compaction gets the
     }
     expect(yield* entriesFor(ThreadId.make("thread:other"))).toBeNull();
   }).pipe(Effect.provide(services())),
+);
+
+const listServices = (
+  promises: PromiseMode,
+  owner: string | null,
+  turnText: PromiseList["Service"]["turnText"],
+) =>
+  Layer.merge(
+    services({ promises }),
+    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- inject list ownership and read failures without starting the polling loop.
+    Layer.mock(PromiseList)({ runsOn: Effect.succeed(owner), turnText }),
+  );
+
+it.effect("puts the list and its rules in separate entries on every Chief turn", () => {
+  const text = [
+    "1. Review desk: approved, nothing recorded since 16:48.",
+    '2. Notes in the sidebar: waits for you. "Keep the old view?"',
+    ...Array.from(
+      { length: 27 },
+      (_, index) => `${index + 3}. Draft ${index + 1}: last active 18:00.`,
+    ),
+    "Read 18:52 (desk) and 18:51 (work). 8 more.",
+  ].join("\n");
+  return Effect.gen(function* () {
+    const { entriesFor } = yield* context;
+    for (let turn = 0; turn < 2; turn++) {
+      const entries = (yield* entriesFor(chiefThread))!;
+      expect(entries.map(({ key }) => key)).toEqual([
+        "rucode_chief",
+        "rucode_chief_state",
+        "rucode_chief_list",
+        "rucode_chief_list_rules",
+      ]);
+      expect(entries[0]?.text).toContain(
+        "On every wake, check every initiative in `rucode_chief_list`.",
+      );
+      expect(entries[2]?.text).toBe(text);
+      expect(entries[3]?.text).toContain(
+        "A warning can be old: open `chief_list` before you act on it.",
+      );
+      expect(byteLength(entries[3]!.text)).toBeLessThan(1_600);
+    }
+  }).pipe(Effect.provide(listServices("on", null, Effect.succeed(text))));
+});
+
+it.effect("caps the list entry in bytes and escapes provider context delimiters", () =>
+  Effect.gen(function* () {
+    const entries = (yield* (yield* context).entriesFor(chiefThread))!;
+    expect(entries.find(({ key }) => key === "rucode_chief_list")?.text).toBe(
+      "[" + "界".repeat(999),
+    );
+  }).pipe(Effect.provide(listServices("on", null, Effect.succeed("<" + "界".repeat(1_200))))),
+);
+
+it.effect.each([
+  { mode: "trial", owner: null, rules: true },
+  { mode: "off", owner: null, rules: false },
+  { mode: "on", owner: "Workshop", rules: false },
+  { mode: "trial", owner: "Workshop", rules: false },
+] as const)("keeps today's role in $mode with list owner $owner", ({ mode, owner, rules }) =>
+  Effect.gen(function* () {
+    const entries = (yield* (yield* context).entriesFor(chiefThread))!;
+    expect(entries.map(({ key }) => key)).toEqual(
+      rules
+        ? ["rucode_chief", "rucode_chief_state", "rucode_chief_list_rules"]
+        : ["rucode_chief", "rucode_chief_state"],
+    );
+    expect(entries[0]?.text).toContain(
+      "On every wake, use `chief_overview` to check every initiative.",
+    );
+    if (rules) {
+      expect(entries[2]?.text).toContain("The list is on trial. Nothing else may rest on it.");
+      expect(entries[2]?.text).not.toContain("A warning can be old");
+    }
+  }).pipe(Effect.provide(listServices(mode, owner, Effect.die("The list must not be read")))),
+);
+
+it.effect.each([
+  { reason: "the read failed", read: Effect.fail(unreadable) },
+  { reason: "the read is not ready", read: Effect.succeed("") },
+])("starts the turn with a line saying the list could not be read when $reason", ({ read }) =>
+  Effect.gen(function* () {
+    const entries = (yield* (yield* context).entriesFor(chiefThread))!;
+    expect(entries.map(({ key }) => key)).toEqual([
+      "rucode_chief",
+      "rucode_chief_state",
+      "rucode_chief_list",
+      "rucode_chief_list_rules",
+    ]);
+    expect(entries[2]?.text).toBe("The list could not be read. Say so if asked.");
+  }).pipe(Effect.provide(listServices("on", null, read))),
 );
 
 it.effect("lists kept notices whole, measuring the waiting entry in bytes", () => {

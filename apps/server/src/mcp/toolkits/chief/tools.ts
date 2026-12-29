@@ -26,6 +26,11 @@ import {
   ChiefReceiveAnswerResult,
   ChiefWorkStateParameters,
   ChiefWorkStateResult,
+  ChiefListParameters,
+  ChiefListResult,
+  ChiefTrackParameters,
+  ChiefTrackResult,
+  ChiefWorkReadingResult,
   ChiefApplyReadyParameters,
   ChiefApplySettingParameters,
   ChiefApplySettingResult,
@@ -55,7 +60,44 @@ const named = <T extends Tool.Any>(tool: T, title: string, readOnly = false): T 
     .annotate(Tool.Destructive, false)
     .annotate(Tool.OpenWorld, false) as T;
 
-const chiefTools = [
+const [add, link, decideEntry, decidePiece, undo] = ChiefTrackParameters.members;
+// MCP needs a top-level object even though both decision targets share the same action tag.
+const trackParameters = Schema.Struct({
+  action: Schema.Literals(["add", "link", "decide", "undo"]),
+  name: Schema.optionalKey(add.fields.name),
+  asks: Schema.optionalKey(add.fields.asks),
+  links: add.fields.links,
+  entryId: Schema.optionalKey(link.fields.entryId),
+  replaces: link.fields.replaces,
+  what: Schema.optionalKey(decideEntry.fields.what),
+  until: decideEntry.fields.until,
+  ask: decideEntry.fields.ask,
+  piece: Schema.optionalKey(decidePiece.fields.piece),
+  decisionId: Schema.optionalKey(undo.fields.decisionId),
+}).pipe(Schema.decodeTo(ChiefTrackParameters));
+
+export const chiefTools = [
+  named(
+    Tool.make("chief_list", {
+      ...shared,
+      description:
+        "Read the list of promises. `now` gives a short list with its coverage line, `all` can be paged, `entry` gives one entry's full asks and decisions, and `initiative` gives its pieces and approvals. `trial` reports warnings over a date range (the past week by default).",
+      parameters: ChiefListParameters,
+      success: ChiefListResult,
+    }),
+    "Read the list of promises",
+    true,
+  ),
+  named(
+    Tool.make("chief_track", {
+      ...shared,
+      description:
+        "Record a person's asks, link their work, record a decision or undo it. When the person speaks of one piece, name that piece. Name the ask or the entry only when they mean all of it.",
+      parameters: trackParameters,
+      success: ChiefTrackResult,
+    }),
+    "Record a promise or decision",
+  ),
   named(
     Tool.make("chief_overview", {
       ...shared,
@@ -157,6 +199,15 @@ const chiefTools = [
 ] as const;
 
 const linkedTools = [
+  named(
+    Tool.make("chief_work_reading", {
+      ...shared,
+      description: "Read the recorded work facts and their times on this linked server.",
+      success: ChiefWorkReadingResult,
+    }),
+    "Read linked work facts",
+    true,
+  ),
   named(
     Tool.make("chief_apply_ready", {
       ...shared,

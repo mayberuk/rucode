@@ -39,6 +39,16 @@ Chief makes at most five look-ups per turn and hands longer jobs to a coordinato
 
 Chief edits files only in its own folder. It never writes code, runs a driver, investigates a fault itself or merges work. It never suggests splitting work across accounts.
 
+## The list of promises
+
+Ask where things stand and Chief gives you the list as it is, including the last line showing when each login was read. The list shows your asks, work that has gone quiet and anything RuCode could not read. Chief tracks each thing you ask to build, change or remove and replies with Tracked and its name. Tell Chief when you drop or park work, set a date, say it works or take a decision back. Chief tells you what it recorded.
+
+With the list On, Chief checks every initiative in the list when it wakes. Chief opens its overview when it needs more detail. The list shows what was recorded on the work. Chief says built, merged, released, installed or tried when the list shows it.
+
+RuCode warns Chief when an agreed piece has gone two hours without anything recorded or a reason for waiting. Chief checks the current list before acting on a warning. If there is still nothing recorded, Chief reads the approval and asks the coordinator to go on or record why it is waiting. Chief tells you in one line that it asked. Chief says work started once the list shows something recorded after it asked.
+
+On Trial, Chief can show the list and record your asks and decisions. Chief only uses the list for those things on Trial.
+
 ## Time and cost
 
 When a plan has an estimate and several steps or parts, a fresh helper checks the time and cost once. The chat that wrote the plan makes changes or explains why it kept the plan. Choose **Start** to hand the plan, hours and dollars to the coordinator.

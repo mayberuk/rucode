@@ -123,7 +123,7 @@ export const CHIEF_WAITING_CONTEXT_KEY = "rucode_chief_waiting";
 export const COORDINATOR_CONTEXT_MAX_BYTES = 3_500;
 
 export { coordinatorOversightInstructions, coordinatorRoleInstructions, RUCODE_FLAG_INSTRUCTION };
-export { chiefRoleInstructions } from "./roles/chiefRole.ts";
+export { chiefListInstructions, chiefRoleInstructions } from "./roles/chiefRole.ts";
 export { PLANNING_READING_RULE } from "./roles/planningRole.ts";
 
 /** The friction line and its newline, which an overseen thread's entry carries inside the cap. */

@@ -5,6 +5,9 @@ import { resolveT3McpToolDefinition, type T3McpToolPresentation } from "./t3McpT
 
 // Same English as each tool's displayName; a name missing here shows as authored.
 const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
+  ["Read the list of promises", msg("Read the list of promises")],
+  ["Record a promise or decision", msg("Record a promise or decision")],
+  ["Read linked work facts", msg("Read linked work facts")],
   ["Record why work waits", msg("Record why work waits")],
   ["Link a pull request", msg("Link a pull request")],
   ["Link pull requests", msg("Link pull requests")],
