@@ -60,10 +60,11 @@ const withoutLast = <A>(list: ReadonlyArray<A>, count: number) =>
 const needsLook = ({ health }: CoordinatorThreadRecord) =>
   health === "failed" || health === "attention";
 
-/** True when the reported stage predates the last merge and no pull request is left unmerged. */
-const mergedSinceStage = ({ pullRequests, stage }: CoordinatorThreadRecord) => {
+/** Settled, as a driver still at work can have merged its only pull request so far. */
+const mergedSinceStage = ({ pullRequests, settledAt, stage }: CoordinatorThreadRecord) => {
   const listed = pullRequests.value ?? [];
   return (
+    settledAt != null &&
     listed.every(({ state }) => state === "merged") &&
     listed.some(({ mergedAt }) => Date.parse(mergedAt ?? "") > Date.parse(stage.observedAt))
   );

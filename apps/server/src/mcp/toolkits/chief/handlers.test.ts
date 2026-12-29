@@ -1181,7 +1181,7 @@ it.effect("shows the finish time planned at launch until the thread reports one"
   }),
 );
 
-it.effect("says merged only when every pull request merged after the reported stage", () =>
+it.effect("says merged only for a settled thread whose pull requests all merged after its stage", () =>
   Effect.gen(function* () {
     const review = { stage: "in-review", step: "Checks running", stageSource: "status-tool" };
     const reported = (observedAt: string) => ({
@@ -1203,22 +1203,31 @@ it.effect("says merged only when every pull request merged after the reported st
       title: string,
       observedAt: string,
       pullRequests: ReadonlyArray<ReturnType<typeof pullRequest>>,
-    ) => thread_(title, title, { stage: reported(observedAt), pullRequests: fact(pullRequests) });
+      settledAt: string | null = last.mergedAt,
+    ) =>
+      thread_(title, title, {
+        settledAt,
+        health: "attention",
+        stage: reported(observedAt),
+        pullRequests: fact(pullRequests),
+      });
     const { answer } = yield* askWith(
       chiefOwn(),
       holding("Home", [
         work("Merged since", at, [first, last]),
         work("Moved on", "2026-12-20T11:30:00.000Z", [first, last]),
         work("One open", at, [last, pullRequest(3, null)]),
+        work("Still building", at, [first, last], null),
       ]),
     );
     const state = Object.fromEntries(
       answer.coordinators[0]!.work.map((entry) => [entry.title, entry.state]),
     );
     expect(state).toEqual({
-      "Merged since": "merged",
-      "Moved on": "in-review: Checks running",
-      "One open": "in-review: Checks running",
+      "Merged since": "merged (attention)",
+      "Moved on": "in-review: Checks running (attention)",
+      "One open": "in-review: Checks running (attention)",
+      "Still building": "in-review: Checks running (attention)",
     });
   }),
 );
