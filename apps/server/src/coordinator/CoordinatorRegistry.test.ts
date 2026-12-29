@@ -223,6 +223,8 @@ const turnEvent = (model: string, input: number, output: number) =>
     },
   }) satisfies OrchestrationV2DomainEvent;
 
+const planned60 = "1970-01-01T01:00:00.000Z";
+
 it.effect(
   "combines active turn time and priced spend with the current plan and distinct dispatch parts",
   () =>
@@ -230,7 +232,7 @@ it.effect(
       const registry = yield* setup;
       const store = yield* CoordinatorStore.CoordinatorStore;
       const budgets = yield* DriverBudgets;
-      yield* budgets.attach(worker, { highMinutes: 60, highUsd: 12, finishBy: null });
+      yield* budgets.attach(worker, { highMinutes: 60, highUsd: 12, finishBy: planned60 });
       yield* registry.start();
       const marker = yield* registry.changes.pipe(
         Stream.filter((change) => change.kind === "person-message"),
@@ -277,6 +279,7 @@ it.effect(
         activeMinutes: 15,
         spentUsd: 6,
         finishedShare: 0.5,
+        finishBy: planned60,
       });
       const planned = yield* registry.budgetRecords!((slug) => {
         assert.strictEqual(slug, "coordinator");
