@@ -32,6 +32,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { checkHardRules, HardRulesSlot } from "../../../coordinator/HardRules.ts";
 import { makeLaunchCheck } from "../../../coordinator/StopSwitch.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
@@ -1143,6 +1144,20 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           message:
             '"No project" is the built-in scratch project and cannot be deleted through MCP. The user can remove it in Settings.',
         });
+      if (input.force === true) {
+        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        if (thread !== undefined) {
+          const refusal = yield* checkHardRules(yield* HardRulesSlot, {
+            threadId: thread.threadId,
+            runId: null,
+            toolName: "t3_project_delete",
+            toolInput: input,
+            fromHelper: thread.subagent === true,
+          });
+          if (refusal !== null)
+            return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
+        }
+      }
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
       return yield* mutateProjectWithClone(projects, clones, {

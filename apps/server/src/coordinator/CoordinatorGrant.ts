@@ -546,6 +546,14 @@ const make = Effect.gen(function* () {
     record: boolean,
     reading?: EnvironmentReading,
   ) {
+    if (request.action === "delete" && request.target.kind === "worktree") {
+      return {
+        allowed: false,
+        reason: "still-yours",
+        entryId: null,
+        needsCallCard: false,
+      } satisfies GrantVerdict;
+    }
     const all = yield* entries;
     const facts = yield* gatherFacts(
       request,

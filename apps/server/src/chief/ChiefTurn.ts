@@ -19,6 +19,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { CoordinatorRunThreadsSlot } from "../coordinator/CoordinatorRunThreads.ts";
+import { checkHardRules, HardRulesSlot } from "../coordinator/HardRules.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import { ToolCallGate } from "../orchestration-v2/ToolCallGate.ts";
@@ -46,6 +47,7 @@ const storeFailure = () =>
 
 const makeGate = Effect.gen(function* () {
   const source = yield* GateSource;
+  const hardRules = yield* HardRulesSlot;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const gates = Effect.fn("ChiefTurn.gates")(function* (threadId: ThreadId) {
@@ -57,6 +59,8 @@ const makeGate = Effect.gen(function* () {
   });
   const check: (typeof ToolCallGate)["Service"]["check"] = Effect.fn("ChiefTurn.beforeTool")(
     function* (input) {
+      const refusal = yield* checkHardRules(hardRules, input);
+      if (refusal !== null) return { allow: false, reason: refusal } as const;
       const chief = source.chief;
       if (chief === null || !(yield* gates(input.threadId))) return allow;
       const name = input.toolName.replace(/^mcp__t3[-_]code(?:_direct)?__/, "");

@@ -9,6 +9,7 @@ import {
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -29,6 +30,8 @@ import {
   runEvent,
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
+import { HardRulesSlot, layerInstall as hardRulesLayer } from "../coordinator/HardRules.ts";
+import { ThreadRoleSlot, type ThreadRole } from "../coordinator/ThreadRole.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -183,6 +186,101 @@ it.effect(
         expect(yield* ask({ runId: next })).toMatchObject({ allow: false });
       }).pipe(Effect.provide(live)),
     ),
+);
+
+it.effect("checks agent-run chats and native helpers while only gating Chief handoffs", () =>
+  withFixture(({ live }) => {
+    const roles = new Map<ThreadId, ThreadRole>([
+      [chiefId, "chief"],
+      [targetId, "agent-chat"],
+      [ThreadId.make("coordinator"), "coordinator"],
+      [ThreadId.make("helper"), "helper"],
+      [ThreadId.make("own"), "own-chat"],
+    ]);
+    const unknown = ThreadId.make("unknown");
+    const roleLayer = Layer.succeed(ThreadRoleSlot, {
+      current: (thread) => Effect.succeed(roles.get(thread.id) ?? null),
+    });
+    const slotLayer = Layer.succeed(HardRulesSlot, { current: null });
+    return Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const gate = yield* ToolCallGate;
+      yield* sink.write({
+        events: [...roles.keys(), unknown].map((id) =>
+          threadCreatedEvent(`thread:${id}`, makeThread(id, now)),
+        ),
+      });
+      const ask = (threadId: ThreadId, fromHelper = false) =>
+        Effect.succeed({
+          threadId,
+          runId: run.id,
+          toolName: "Bash",
+          toolInput: { command: "git worktree remove x" },
+          fromHelper,
+        }).pipe(Effect.flatMap(gate.check));
+
+      for (const [id, role] of roles) {
+        const verdict = yield* ask(id, role === "agent-chat");
+        expect(verdict).toEqual(
+          role === "own-chat"
+            ? { allow: true }
+            : { allow: false, reason: expect.stringContaining("agents do not delete worktrees") },
+        );
+        expect(yield* gate.gates(id)).toBe(role === "chief");
+      }
+      expect(yield* ask(unknown)).toEqual({ allow: true });
+
+      const lookup = (threadId: ThreadId) =>
+        gate.check({
+          threadId,
+          runId: run.id,
+          toolName: "WebSearch",
+          toolInput: { query: "news" },
+          fromHelper: false,
+        });
+      for (let index = 0; index < 5; index++) {
+        expect(yield* lookup(chiefId)).toEqual({ allow: true });
+      }
+      expect(yield* lookup(chiefId)).toMatchObject({ allow: false });
+      expect(yield* lookup(targetId)).toEqual({ allow: true });
+    }).pipe(
+      Effect.provide(
+        hardRulesLayer.pipe(
+          Layer.provide(roleLayer),
+          Layer.provideMerge(live),
+          Layer.provideMerge(slotLayer),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect("allows a Chief shell call when the hard rules die or time out", () =>
+  withFixture(({ live }) => {
+    const slot: (typeof HardRulesSlot)["Service"] = {
+      current: () => Effect.die("role source unavailable"),
+    };
+    const slotLayer = Layer.succeed(HardRulesSlot, slot);
+    return Effect.gen(function* () {
+      const gate = yield* ToolCallGate;
+      const input = {
+        threadId: chiefId,
+        runId: run.id,
+        toolName: "Bash",
+        toolInput: { command: "git worktree remove x" },
+        fromHelper: false,
+      };
+      expect(yield* gate.gates(chiefId)).toBe(true);
+      expect(yield* gate.check(input)).toEqual({ allow: true });
+
+      const reading = yield* Deferred.make<void>();
+      slot.current = () => Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never));
+      const pending = yield* gate.check(input).pipe(Effect.forkScoped);
+      yield* Deferred.await(reading);
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(pending)).toEqual({ allow: true });
+    }).pipe(Effect.provide(live.pipe(Layer.provide(slotLayer))));
+  }),
 );
 
 it.effect("stores each chat under the message Chief was answering when it called the tool", () =>

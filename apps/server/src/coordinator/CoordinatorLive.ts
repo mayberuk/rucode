@@ -14,8 +14,9 @@ import { layer as registryLayer } from "./CoordinatorRegistry.ts";
 import * as CoordinatorService from "./CoordinatorService.ts";
 import { layer as ingestLayer } from "./DispatchFeedIngest.ts";
 import { layer as evidenceLayer } from "./EvidenceHelper.ts";
-import { layer as ordersLayer } from "./StandingOrders.ts";
+import * as HardRules from "./HardRules.ts";
 import * as LauncherTidying from "./LauncherTidying.ts";
+import { layer as ordersLayer } from "./StandingOrders.ts";
 import * as PeerStatusForward from "./PeerStatusForward.ts";
 import * as ThreadCoordination from "./ThreadCoordination.ts";
 import * as ThreadHygiene from "./ThreadHygiene.ts";
@@ -55,9 +56,10 @@ export const switchLive = StopSwitch.controlLayer.pipe(
 );
 
 /** Everything the coordinator needs from the server, in one layer; the ingest and wake loops start with it. */
-export const CoordinatorLive = Layer.merge(
+export const CoordinatorLive = Layer.mergeAll(
   CoordinatorService.layer,
   AgentMessageGate.layerInstall,
+  HardRules.layerInstall,
 ).pipe(
   Layer.provideMerge(PeerStatusForward.layer.pipe(Layer.provide(peerClient))),
   Layer.provideMerge(rulesLayer),

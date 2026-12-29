@@ -1,28 +1,35 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { layerCoordinatorInputs } from "../chief/ChiefLive.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { GitManager } from "../git/GitManager.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { HostResources } from "../resourceTelemetry/HostResources.ts";
+import { ServerActivation } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { stubEnvironment } from "./CoordinatorGrant.testkit.ts";
-import { grantLive, switchLive } from "./CoordinatorLive.ts";
+import { CoordinatorLive, grantLive, switchLive } from "./CoordinatorLive.ts";
+import { checkHardRules, HardRulesSlot } from "./HardRules.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { cacheWindowLayer, deliveryLayer } from "./WakeScheduler.ts";
-import { ThreadId } from "@t3tools/contracts";
+
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 
 // Everything under the peer client, and no peer client: the composition must bring its own.
@@ -42,6 +49,43 @@ const dependencies = Layer.mergeAll(
 );
 
 describe("CoordinatorLive", () => {
+  it.effect("installs the hard rules for the registered coordinator", () =>
+    Effect.gen(function* () {
+      const coordinator = ThreadId.make("coordinator");
+      const projection = yield* ProjectionStore.ProjectionStoreV2;
+      const registry = yield* CoordinatorRegistry;
+      const now = DateTime.makeUnsafe("2026-12-29T12:00:00Z");
+      yield* projection.apply(threadCreatedEvent("created:coordinator", makeThread(coordinator, now)));
+      yield* registry.setCoordinatorThread(coordinator);
+      const slot = yield* HardRulesSlot;
+      const refusal = yield* checkHardRules(slot, {
+        threadId: coordinator,
+        runId: null,
+        toolName: "Bash",
+        toolInput: { command: "git worktree remove x" },
+        fromHelper: false,
+      });
+      assert.include(refusal ?? "", "agents do not delete worktrees");
+    }).pipe(
+      Effect.provide(
+        CoordinatorLive.pipe(
+          Layer.provide(layerCoordinatorInputs),
+          Layer.provideMerge(
+            makeMcpTestBaseLayer({ databaseLayer: SqlitePersistence.layerMemory }),
+          ),
+          Layer.provideMerge(dependencies),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(HostResources)({}),
+              Layer.mock(GitManager)({}),
+              Layer.succeed(ServerActivation, Effect.never),
+              Layer.succeed(HardRulesSlot, { current: null }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
   it.effect("installs the switch for the coordinator and its scheduler", () =>
     Effect.gen(function* () {
       const registry = yield* CoordinatorRegistry;
