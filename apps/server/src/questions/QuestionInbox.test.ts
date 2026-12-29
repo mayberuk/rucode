@@ -1363,7 +1363,7 @@ it.effect.each(FAILURES)("dismisses nothing after a read that ends $status", ({ 
   }),
 );
 
-it.effect("holds threads with a question for the person, and overseen ones without a report", () =>
+it.effect("holds only threads with a question for the person after reading dispatch", () =>
   Effect.gen(function* () {
     const [asked, parked, forOthers, reported, aged, finished, quiet] = [
       "asked",
@@ -1390,29 +1390,18 @@ it.effect("holds threads with a question for the person, and overseen ones witho
     const h = yield* harness({
       questions,
       ready: [ready(reported, START), ready(aged, START, { agedOutAt: START, doneAt: START })],
-      overseen: [reported, aged, finished, quiet],
+      overseen: [asked, reported, aged, finished, quiet],
     });
     expect(yield* heldBy(h)).toEqual({
       withOpenQuestion: [asked, parked],
-      awaitingReady: [finished, quiet],
+      awaitingReady: [],
     });
 
     yield* h.list(...questions.slice(1));
     yield* h.inbox.refresh;
     expect(yield* Queue.take(h.holdChanges)).toBe(asked);
 
-    h.world.ready = [...h.world.ready, ready(finished, after(1))];
-    yield* h.readyChanged(finished);
-    expect(yield* Queue.take(h.holdChanges)).toBe(finished);
-
-    h.world.overseen = [...h.world.overseen, forOthers];
-    yield* h.overseenChanged(forOthers);
-    expect(yield* Queue.take(h.holdChanges)).toBe(forOthers);
-
-    expect(yield* heldBy(h)).toEqual({
-      withOpenQuestion: [parked],
-      awaitingReady: [forOthers, quiet],
-    });
+    expect(yield* heldBy(h)).toEqual({ withOpenQuestion: [parked], awaitingReady: [] });
   }),
 );
 
@@ -1431,10 +1420,14 @@ it.effect("holds every overseen thread and no other until dp has been read", () 
 
     yield* h.install;
     yield* h.inbox.refresh;
-    expect(yield* heldBy(h)).toEqual({ withOpenQuestion: [KITE], awaitingReady: [STRING] });
-    expect(new Set([yield* Queue.take(h.holdChanges), yield* Queue.take(h.holdChanges)])).toEqual(
-      new Set([KITE, BOAT]),
-    );
+    expect(yield* heldBy(h)).toEqual({ withOpenQuestion: [KITE], awaitingReady: [] });
+    expect(
+      new Set([
+        yield* Queue.take(h.holdChanges),
+        yield* Queue.take(h.holdChanges),
+        yield* Queue.take(h.holdChanges),
+      ]),
+    ).toEqual(new Set([KITE, BOAT, STRING]));
   }),
 );
 

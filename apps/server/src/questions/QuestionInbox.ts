@@ -507,16 +507,12 @@ const make = Effect.gen(function* () {
     if (questions === null) {
       return { withOpenQuestion: new Set<ThreadId>(), awaitingReady: new Set(overseen) };
     }
-    const reported = new Set(
-      (yield* readyToTry.list).flatMap((entry) =>
-        entry.source === "report" ? [entry.threadId] : [],
-      ),
-    );
+
     return {
       withOpenQuestion: new Set(
         questions.filter((question) => question.for === "person").flatMap(placesOf),
       ),
-      awaitingReady: new Set(overseen.filter((threadId) => !reported.has(threadId))),
+      awaitingReady: new Set<ThreadId>(),
     };
   });
 

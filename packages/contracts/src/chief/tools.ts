@@ -119,11 +119,15 @@ export const ChiefDraftMessageParameters = Schema.Struct({
 });
 export const ChiefDraftMessageResult = ChiefAskResult;
 
-export const ChiefReadyToTryParameters = Schema.Struct({
+export const ChiefApplyReadyParameters = Schema.Struct({
   ...ReadyToTryReport.fields,
   installedOn: Schema.optionalKey(ReadyToTryReport.fields.installedOn),
   threadId: ChiefFinished.fields.threadId,
   picture: ReadyToTryItem.fields.picture.schema.check(isNonBlank),
+});
+export const ChiefReadyToTryParameters = Schema.Struct({
+  ...ChiefApplyReadyParameters.fields,
+  environmentId: Schema.optionalKey(EnvironmentId),
 });
 export const ChiefReadyToTryResult = Schema.Struct({ item: ReadyToTryItem });
 

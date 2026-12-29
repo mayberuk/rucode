@@ -3,6 +3,7 @@ import type {
   ChiefAnswerCoordinatorParameters,
   ChiefAnswerInput,
   ChiefAnswerReadyInput,
+  ChiefApplyReadyParameters,
   ChiefApplySettingParameters,
   ChiefAskParameters,
   ChiefCard,
@@ -110,6 +111,10 @@ export class ChiefCards extends Context.Service<
     readonly sendDraft: Operation<ChiefCardInput, ChiefCard>;
     readonly readyToTry: Operation<
       typeof ChiefReadyToTryParameters.Type,
+      typeof ChiefReadyToTryResult.Type
+    >;
+    readonly applyReady: Operation<
+      typeof ChiefApplyReadyParameters.Type,
       typeof ChiefReadyToTryResult.Type
     >;
     readonly answerCoordinator: Operation<typeof ChiefAnswerCoordinatorParameters.Type, void>;

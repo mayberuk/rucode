@@ -1,6 +1,7 @@
 import {
   ChiefCard,
   ChiefError,
+  ChiefReadyToTryResult,
   MessageId,
   type ChiefAnswerInput,
   type ChiefCardAnswer,
@@ -22,7 +23,10 @@ import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
 import { workKey, type WorkChange } from "./WorkState.ts";
@@ -53,6 +57,7 @@ export const unavailable = ChiefCards.of({
   draft: notAvailable,
   sendDraft: notAvailable,
   readyToTry: notAvailable,
+  applyReady: notAvailable,
   answerCoordinator: notAvailable,
   receiveQuestion: notAvailable,
   receiveAnswer: notAvailable,
@@ -90,6 +95,7 @@ const approvedSetting = (card: Stored) =>
     ? card.settingChange
     : null;
 const validate = Schema.is(ChiefCard);
+const decodeRefusal = Schema.decodeUnknownOption(Schema.fromJsonString(ChiefError));
 /** Chief acts on these ids. Markdown shows nothing for a link definition, so its chat does not. */
 export const hiddenIds = (ids: ReadonlyArray<readonly [name: string, id: string]>) =>
   `\n\n${ids.map(([name, id]) => `[${name}]: <${id}>`).join("\n")}`;
@@ -138,6 +144,9 @@ const make = Effect.gen(function* () {
   if (!store || !records || !work || !random) return unavailable;
   const chief = optional(ChiefService);
   const directory = optional(ChiefDirectory);
+  const environment = optional(ServerEnvironment.ServerEnvironment);
+  const peers = optional(PeerMcpClient.PeerMcpClient);
+  const links = optional(PeerLinks.PeerLinks);
   const activeChief = Effect.gen(function* () {
     const local = directory && (yield* directory.here);
     if (!local || local.profile?.on === false) return yield* notAvailable();
@@ -618,6 +627,32 @@ const make = Effect.gen(function* () {
     );
   }, exclusive);
 
+  const applyReady = Effect.fn("ChiefCards.applyReady")(function* ({
+    threadId,
+    installedOn,
+    ...input
+  }: Input<"applyReady">) {
+    yield* ready.report(threadId, { ...input, installedOn: installedOn ?? [] }).pipe(
+      Effect.mapError((error) =>
+        error.detail === undefined
+          ? readyFailure()
+          : new ChiefError({ reason: "ready-failed", detail: error.detail }),
+      ),
+    );
+    const entry = yield* currentReady(threadId);
+    if (!entry) return yield* readyFailure();
+    const thread = projections
+      ? yield* projections.findThread(threadId).pipe(Effect.mapError(readyFailure))
+      : null;
+    return {
+      item: {
+        ...entry,
+        threadTitle: thread?.title ?? input.name,
+        settled: thread?.settledOverride === "settled",
+      },
+    };
+  }, exclusive);
+
   return ChiefCards.of({
     ask: Effect.fn("ChiefCards.ask")((input: Input<"ask">) => create(input)),
     draft: Effect.fn("ChiefCards.draft")((input: Input<"draft">) => create(input)),
@@ -769,26 +804,50 @@ const make = Effect.gen(function* () {
       });
     }, exclusive),
     readyToTry: Effect.fn("ChiefCards.readyToTry")(function* ({
-      threadId,
-      installedOn,
+      environmentId,
       ...input
     }: Input<"readyToTry">) {
-      yield* ready
-        .report(threadId, { ...input, installedOn: installedOn ?? [] })
-        .pipe(Effect.mapError(readyFailure));
-      const entry = yield* currentReady(threadId);
-      if (!entry) return yield* readyFailure();
-      const thread = projections
-        ? yield* projections.findThread(threadId).pipe(Effect.mapError(readyFailure))
-        : null;
-      return {
-        item: {
-          ...entry,
-          threadTitle: thread?.title ?? input.name,
-          settled: thread?.settledOverride === "settled",
-        },
-      };
-    }, exclusive),
+      if (environmentId === undefined) return yield* applyReady(input);
+      if (!environment) return yield* notAvailable();
+      if (environmentId === (yield* environment.getEnvironmentId)) return yield* applyReady(input);
+      if (!peers || links?.disabled !== undefined) return yield* notAvailable();
+      return yield* peers
+        .call({
+          environmentId,
+          tool: "chief_apply_ready",
+          arguments: input,
+          limits: { runtimeMode: "full-access", interactionMode: "default" },
+          success: ChiefReadyToTryResult,
+        })
+        .pipe(
+          Effect.mapError((error) => {
+            if (
+              error.code === "invalid_request" &&
+              error.message === "Tool 'chief_apply_ready' not found"
+            ) {
+              return new ChiefError({
+                reason: "linked-failed",
+                detail: "That computer needs the RuCode update before its work can be shown here.",
+              });
+            }
+            return Option.getOrElse(
+              decodeRefusal(error.message),
+              () => new ChiefError({ reason: "linked-failed", detail: error.message.slice(0, 2_000) }),
+            );
+          }),
+          Effect.timeoutOrElse({
+            duration: "10 seconds",
+            orElse: () =>
+              Effect.fail(
+                new ChiefError({
+                  reason: "linked-failed",
+                  detail: "That computer did not answer. Check its work to try before trying again.",
+                }),
+              ),
+          }),
+        );
+    }),
+    applyReady,
     answerReady: Effect.fn("ChiefCards.answerReady")(function* ({
       threadId,
       works,

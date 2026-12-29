@@ -14,11 +14,13 @@ import * as ChiefService from "./ChiefService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  ChiefApplyReadyParameters,
   ChiefError,
   CommandId,
   EnvironmentId,
   type MessageId,
   type OrchestrationV2ThreadShell,
+  OrchestratorMcpFailure,
   ThreadId,
   type ChiefAskParameters,
   type ChiefWorkRef,
@@ -29,10 +31,13 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { decodeAnswer } from "../coordinator/CoordinatorGrant.testkit.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
@@ -582,7 +587,7 @@ it.effect("refuses empty meanings, repeated work and a sixth open question", () 
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("records It works once and sends an approved draft once through the coordinator", () =>
+it.effect("stores ready work where the chat lives and handles answers and drafts once", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
@@ -654,6 +659,60 @@ it.effect("records It works once and sends an approved draft once through the co
       yield* cards.sendDraft({ cardId });
       yield* cards.sendDraft({ cardId });
       expect(f.sent).toEqual(["To Ops\nGo ahead"]);
+
+      const there = EnvironmentId.make("work");
+      const older = EnvironmentId.make("older");
+      const peer = Layer.mock(PeerMcpClient.PeerMcpClient)({
+        call: (request) =>
+          Effect.gen(function* () {
+            expect(request.tool).toBe("chief_apply_ready");
+            expect(request.limits).toEqual({ runtimeMode: "full-access", interactionMode: "default" });
+            if (request.environmentId === older) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "Tool 'chief_apply_ready' not found",
+              });
+            }
+            expect(request.environmentId).toBe(there);
+            expect(request.arguments).not.toHaveProperty("environmentId");
+            const input = yield* Schema.decodeUnknownEffect(ChiefApplyReadyParameters)(
+              request.arguments,
+            ).pipe(Effect.orDie);
+            const answer = yield* cards.applyReady(input).pipe(Effect.orDie);
+            return yield* decodeAnswer(request.success, answer);
+          }),
+      });
+      const localEnvironment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(here),
+        getDescriptor: Effect.die("unused"),
+      });
+      const localReports = Layer.succeed(ReadyToTry.ReadyToTry, {
+        ...ready,
+        report: () => Effect.die("A linked mark must not be written on Chief's server."),
+        list: Effect.succeed([]),
+      });
+      yield* Effect.gen(function* () {
+        const localCards = yield* Services.ChiefCards;
+        const localReady = yield* ReadyToTry.ReadyToTry;
+        const mark = {
+          threadId: f.threadId,
+          name: "Export reports",
+          firstStep: "Open Reports",
+          how: "Choose Export.",
+          picture: "reports.png",
+        };
+        const linked = yield* localCards.readyToTry({ ...mark, environmentId: there });
+        expect(linked.item).toMatchObject({ ...mark, doneAt: null });
+        expect(yield* ready.list).toMatchObject([{ ...mark, doneAt: null }]);
+        expect(yield* localReady.list).toEqual([]);
+        const error = yield* Effect.flip(localCards.readyToTry({ ...mark, environmentId: older }));
+        expect(error.detail).toBe(
+          "That computer needs the RuCode update before its work can be shown here.",
+        );
+      }).pipe(
+        Effect.provide(f.build().pipe(Layer.provideMerge(localReports))),
+        Effect.provide(Layer.merge(localEnvironment, peer)),
+      );
     }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports))));
   }).pipe(
     Effect.provide(
