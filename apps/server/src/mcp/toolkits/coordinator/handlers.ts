@@ -5,6 +5,7 @@ import {
   type ReportStatusParameters,
   type ReportStatusResult,
 } from "@t3tools/contracts";
+import { DRIVER_START_CHECK } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -212,7 +213,11 @@ const handlers = {
     Effect.map(service.completeCall(caller, callId, input), (call) => ({ call })),
   ),
   coordinator_check_grant: handler("coordinator", (service, caller, input) =>
-    service.checkGrant(caller, input),
+    Effect.map(service.checkGrant(caller, input), (verdict) =>
+      input.request.action === "start-driver"
+        ? { ...verdict, beforeStart: DRIVER_START_CHECK }
+        : verdict,
+    ),
   ),
   coordinator_record_creation: handler("coordinator-or-overseen", (service, caller, input) =>
     Effect.map(service.recordCreation(caller, input), ({ id }) => ({ id })),

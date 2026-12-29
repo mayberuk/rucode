@@ -79,7 +79,9 @@ Unless the list is Off, a chat called **List of promises: live view** gets a pos
 
 When a plan has an estimate and several steps or parts, a fresh helper checks the time and cost once. The chat that wrote the plan makes changes or explains why it kept the plan. Choose **Start** to hand the plan, hours and dollars to the coordinator.
 
-Every driver gets a finish time and a spending limit before it starts. Each time the coordinator wakes, it checks every driver.
+Every driver gets a finish time and a spending limit before it starts. Before a driver starts, the coordinator compares its order of work, finish time and brief with the plan. It corrects a finish more than twice the plan's longest estimate, or a part that waits for another without needing it, or writes down why. A request from Chief or the planning chat is not a reason. A plan above $50 that never had a time and cost check waits until one small helper has done it. No other plan gets another check. Chief never sets the order of work without giving the reason.
+
+Each time the coordinator wakes, it checks every driver.
 
 - Is the driver waiting for something the coordinator can settle now?
 - Is approved work ready with nobody on it?

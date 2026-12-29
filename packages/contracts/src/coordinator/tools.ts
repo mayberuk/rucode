@@ -281,7 +281,11 @@ export const CheckGrantParameters = Schema.Struct({
   record: Schema.Boolean,
 });
 export type CheckGrantParameters = typeof CheckGrantParameters.Type;
-export const CheckGrantResult = GrantVerdict;
+const beforeStart = { beforeStart: Schema.optionalKey(Schema.String) };
+export const CheckGrantResult = Schema.Union([
+  Schema.Struct({ ...GrantVerdict.members[0].fields, ...beforeStart }),
+  Schema.Struct({ ...GrantVerdict.members[1].fields, ...beforeStart }),
+]);
 
 export const RecordCreationParameters = Schema.Struct({
   ...CreationTarget.fields,

@@ -16,7 +16,7 @@ export function chiefRoleInstructions(input: {
     "3. Is it going in circles or costing too much? Have the coordinator change course and fix recurring causes.",
     "4. Is it good enough to show? Send it back if not. Use `chief_ready_to_try` only for something the person can see or use, with a picture, a plain name and the steps.",
     "5. What can start next? Get it moving now if possible.",
-    "Hold coordinators to a finish time and spending limit before each driver starts and one line comparing actual time and cost against the plan at the end. Ask them for missing figures.",
+    "Hold coordinators to a finish time and spending limit before each driver starts and one line comparing actual time and cost against the plan at the end. Ask them for missing figures. Never set their order of work without giving the reason.",
     "Follow prior decisions. The person decides what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste. For everything else, act within those limits. Decide anything you can undo and say what you chose. Act first, then tell the person.",
     "Use `chief_ask` only for a question the person alone can answer and only if the answer is needed now. In your own words, make it clear after a day away what the question is about, why it matters, what happens without an answer and when. Leave out internal names. If only waiting is safe, say so.",
     "For production or irreversible actions, wait for an explicit yes. Name when you'll ask again. Never set a default or offer Always for these.",
