@@ -567,7 +567,7 @@ const seedLaptopThreads = Layer.effectDiscard(
  * Environment A: its own orchestrator toolkit with forwarding, and a thread
  * caller whose modes the test picks. Its local threads never matter here.
  */
-const makeLaptop = Effect.fnUntraced(function* (gate = closedGate()) {
+const makeLaptop = Effect.fnUntraced(function* (gate = closedGate(), chief?: string) {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const layerLaptopCore = layerOrchestrationCore("peer-forwarding-laptop").pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -610,6 +610,7 @@ const makeLaptop = Effect.fnUntraced(function* (gate = closedGate()) {
     client: undefined,
     capabilities,
     issuedAt: 1,
+    ...(chief === undefined ? {} : { chiefThreadId: ThreadId.make(chief) }),
   });
   const call = (
     caller: string,
@@ -665,12 +666,13 @@ const setupLinked = (
   gates: { readonly box?: ReturnType<typeof closedGate> } & {
     readonly laptop?: ReturnType<typeof closedGate>;
   } = {},
+  chief?: string,
 ) =>
   Effect.gen(function* () {
     const seen = yield* Ref.make<Seen>(nothingSeen);
     const linkSession = yield* Ref.make("");
     const b = yield* serveBox(seen, linkSession, gates.box);
-    const a = yield* makeLaptop(gates.laptop);
+    const a = yield* makeLaptop(gates.laptop, chief);
     yield* linkTo(a.links, b, access);
     yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
     return { a, b, seen };
@@ -782,6 +784,33 @@ it.effect("only a linked coordinator's steer reaches a coordinator without waiti
       expect((yield* Ref.get(seen)).sends).toEqual([]);
 
       expect(yield* send("thread:laptop-full", "restart")).toMatchObject({ delivery: "batched" });
+      expect(yield* send("thread:laptop-full", "steer")).toMatchObject({ delivery: "started" });
+      expect((yield* Ref.get(seen)).sends.map((input) => input.mode)).toEqual(["steer"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a linked Chief's steer reaches a coordinator without waiting", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const gates = { box: closedGate() };
+      yield* installGate(gates.box, boxThread);
+      const { a, seen } = yield* setupLinked("auto", gates, "thread:laptop-full");
+      const send = (caller: string, mode: string) =>
+        a
+          .call(caller, "t3_thread_send", {
+            environmentId: box.environmentId,
+            threadId: boxThread,
+            message: `${mode} from ${caller}`,
+            mode,
+          })
+          .pipe(Effect.map((sent) => sent.structuredContent));
+
+      for (const mode of ["auto", "queue"])
+        expect(yield* send("thread:laptop-full", mode)).toMatchObject({ delivery: "batched" });
+      expect(yield* send("thread:laptop-other", "steer")).toMatchObject({ delivery: "batched" });
+      expect((yield* Ref.get(seen)).sends).toEqual([]);
+
       expect(yield* send("thread:laptop-full", "steer")).toMatchObject({ delivery: "started" });
       expect((yield* Ref.get(seen)).sends.map((input) => input.mode)).toEqual(["steer"]);
     }),

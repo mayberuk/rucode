@@ -10,13 +10,22 @@ interface Change {
 }
 
 export const NOBODY_MS = 10 * 60_000;
+const MAX_IDLE_CHECK_DELAY_MS = 6 * 60 * 60_000;
 const UNMERGED_MS = 30 * 60_000;
 const stopped = new Set(["idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
-type BudgetRecord = CoordinatorThreadRecord & {
+export type BudgetRecord = CoordinatorThreadRecord & {
+  readonly reportedNextExpected?: CoordinatorThreadRecord["nextExpected"];
   readonly idleSince?: string | null;
+  readonly watchDueAt?: number | undefined;
   readonly partsKnown?: boolean;
 };
+
+export function idleCheckDueAt(at: string | undefined, statedAt: string): number | undefined {
+  if (at === undefined) return undefined;
+  const dueAt = Date.parse(at);
+  return dueAt <= Date.parse(statedAt) + MAX_IDLE_CHECK_DELAY_MS ? dueAt : undefined;
+}
 
 function conditions(record: BudgetRecord, now: number) {
   const result = new Map<Condition, string>();
@@ -41,7 +50,10 @@ function conditions(record: BudgetRecord, now: number) {
         (run?.state === "silent" && run.silenceConfirmed === "gone") ||
         (status.value !== null && stopped.has(status.value.threadStatus)))
   ) {
+    const expected = record.reportedNextExpected ?? record.nextExpected;
     const since = Math.max(
+      record.watchDueAt ?? -Infinity,
+      idleCheckDueAt(expected.value?.dueAt, expected.observedAt) ?? -Infinity,
       ...[
         record.idleSince,
         record.link.createdAt,

@@ -7,6 +7,7 @@ import {
   coordinatorWakeMessageId,
   MessageId,
   ProviderDriverKind,
+  type ProviderInstanceId,
   WakeId,
   type CacheWindow,
   type Fact,
@@ -16,10 +17,8 @@ import {
   type WakeItem,
 } from "@t3tools/contracts";
 import { nextFlushAt } from "@t3tools/shared/coordinator";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -37,6 +36,8 @@ import { StopSwitch } from "../chief/services.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { resolveClaudeInstanceHome } from "../provider/Drivers/ClaudeHome.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { storeFailed } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { readCacheWindow } from "./readers/CacheWindowReader.ts";
@@ -117,17 +118,18 @@ export const cacheWindowLayer = Layer.effect(
   CacheWindowSource,
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const path = yield* Path.Path;
-    const home = yield* HostProcess.HomeDirectory;
-    const configured = yield* Config.String("CLAUDE_CONFIG_DIR").pipe(Config.option, Effect.orDie);
-    const claudeHome = Option.match(
-      Option.filter(configured, (dir) => dir.trim() !== ""),
-      {
-        onNone: () => path.join(home, ".claude"),
-        onSome: (dir) => path.resolve(dir.trim()),
-      },
-    );
+    const settings = yield* ServerSettings.ServerSettingsService;
     const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+
+    const claudeHomeOf = Effect.fn("CacheWindowSource.claudeHomeOf")(
+      function* (instanceId: ProviderInstanceId) {
+        const current = yield* settings.getSettings;
+        return yield* resolveClaudeInstanceHome(current.providerInstances[instanceId]).pipe(
+          Effect.provide(services),
+        );
+      },
+      Effect.orElseSucceed(() => null),
+    );
 
     const sessionOf = Effect.fn("CacheWindowSource.sessionOf")(
       function* (threadId: ThreadId) {
@@ -141,7 +143,7 @@ export const cacheWindowLayer = Layer.effect(
         );
         const sessionId = providerThread?.nativeThreadRef?.nativeId;
         return providerThread?.driver === CLAUDE_DRIVER && typeof sessionId === "string"
-          ? sessionId
+          ? { sessionId, instanceId: providerThread.providerInstanceId }
           : null;
       },
       Effect.orElseSucceed(() => null),
@@ -149,8 +151,10 @@ export const cacheWindowLayer = Layer.effect(
 
     return CacheWindowSource.of({
       read: Effect.fn("CacheWindowSource.read")(function* (threadId) {
-        const sessionId = yield* sessionOf(threadId);
-        if (sessionId !== null) {
+        const session = yield* sessionOf(threadId);
+        const claudeHome = session === null ? null : yield* claudeHomeOf(session.instanceId);
+        if (session !== null && claudeHome !== null) {
+          const { sessionId } = session;
           return yield* readCacheWindow({ claudeHome, sessionId }).pipe(Effect.provide(services));
         }
         // A non-Claude coordinator has no session file; the short window costs at most an extra wake.

@@ -59,6 +59,8 @@ export interface McpClientCaller {
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
   /** `senderThread` is that environment's coordinator. */
   readonly senderCoordinates?: boolean | undefined;
+  /** `senderThread` is that environment's Chief. */
+  readonly senderChief?: boolean | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
 }
@@ -89,6 +91,7 @@ export const SENDER_THREAD_HEADER = "t3-sender-thread";
  * its own, because older peers drop a sender header with a fourth part.
  */
 export const SENDER_COORDINATOR_HEADER = "t3-sender-coordinator";
+export const SENDER_CHIEF_HEADER = "t3-sender-chief";
 
 /** A header because older peers reject unknown tool arguments. */
 export const QUESTION_CURSOR_HEADER = "t3-question-cursor";

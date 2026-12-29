@@ -2208,7 +2208,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             expected === undefined ? undefined : String(expected),
           );
           assert.deepEqual(options.disallowedTools ?? [], [...tools]);
-          assert.equal(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, skillBudget);
+          assert.equal(settings?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, skillBudget);
 
           yield* h.claude.emitAndWait(
             F.assistantText("Working.", {
@@ -2251,7 +2251,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       const settings = typeof options.settings === "object" ? options.settings : undefined;
       assert.equal(settings?.autoCompactWindow, 225_000);
       assert.isUndefined(options.disallowedTools);
-      assert.isUndefined(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET);
+      assert.isUndefined(settings?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET);
       yield* h.finishTurn();
     }).pipe(
       Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed(null) }),
@@ -2342,7 +2342,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         const settings = typeof options.settings === "object" ? options.settings : undefined;
         assert.equal(settings?.autoCompactWindow, row.window);
         assert.deepEqual(options.disallowedTools ?? [], [...row.tools]);
-        assert.equal(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, row.budget);
+        assert.equal(settings?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, row.budget);
         yield* h.finishTurn();
       }
     }).pipe(
@@ -5119,6 +5119,10 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-trimmed-skills-" });
+      yield* fs.writeFileString(
+        path.join(homePath, "settings.json"),
+        JSON.stringify({ env: { SLASH_COMMAND_TOOL_CHAR_BUDGET: "55000" } }),
+      );
       const dir = path.join(homePath, "skills", "review");
       yield* fs.makeDirectory(dir, { recursive: true });
       yield* fs.writeFileString(
@@ -5130,7 +5134,12 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         runtimePolicy: { cwd: homePath },
       });
       yield* h.startTurn("$review the diff");
-      assert.equal(h.claude.latestOptions()?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, "8000");
+      const settings = h.claude.latestOptions()?.settings;
+      assert.isObject(settings);
+      assert.equal(
+        typeof settings === "object" ? settings.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET : undefined,
+        "8000",
+      );
       assert.deepEqual(h.claude.offers()[0]?.message.content, [
         { type: "text", text: "Ultrathink:\n/review the diff" },
         { type: "text", text: "/review the diff" },
@@ -5153,7 +5162,13 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         runtimePolicy: { cwd: homePath },
       });
       yield* fromEnv.startTurn("Continue.");
-      assert.equal(fromEnv.claude.latestOptions()?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, "17000");
+      const envSettings = fromEnv.claude.latestOptions()?.settings;
+      assert.equal(
+        typeof envSettings === "object"
+          ? envSettings.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET
+          : undefined,
+        "17000",
+      );
       yield* fromEnv.finishTurn();
 
       const fromLaunch = yield* makeClaudeHarness({

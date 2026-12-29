@@ -1,9 +1,4 @@
-import {
-  ClaudeSettings,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -20,7 +15,7 @@ import * as ProjectionStoreV2 from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
-import { resolveClaudeHomePath } from "../../provider/Drivers/ClaudeHome.ts";
+import { resolveClaudeInstanceHome } from "../../provider/Drivers/ClaudeHome.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
@@ -28,7 +23,6 @@ const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
-const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 
 export class PluginThreadIndex extends Context.Service<
   PluginThreadIndex,
@@ -256,19 +250,8 @@ export const make = Effect.fn("PluginThreadIndex.make")(function* (options?: {
   const claudeConfigDir = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
     const current = yield* settings.getSettings.pipe(Effect.option);
     if (Option.isNone(current)) return null;
-    const instance = current.value.providerInstances[instanceId];
-    if (instance !== undefined && instance.driver !== CLAUDE_DRIVER) return null;
-    const config = decodeClaudeSettings(instance?.config ?? {});
-    if (Option.isNone(config)) return null;
-    const configured = instance?.environment?.findLast(
-      (variable) => variable.name === "CLAUDE_CONFIG_DIR",
-    )?.value;
-    const configDir =
-      typeof configured === "string" ? configured : hostEnvironment.CLAUDE_CONFIG_DIR;
-    return yield* resolveClaudeHomePath(
-      config.value,
-      configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir },
-    ).pipe(
+    return yield* resolveClaudeInstanceHome(current.value.providerInstances[instanceId]).pipe(
+      Effect.provideService(HostProcess.Environment, hostEnvironment),
       Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
       Effect.provideService(Path.Path, path),
     );

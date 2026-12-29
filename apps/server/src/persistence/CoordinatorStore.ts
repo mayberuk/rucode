@@ -362,9 +362,11 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   readonly createdFrom?: IsoDateTime;
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
+  readonly updatedFrom?: IsoDateTime;
   readonly remindersDueBy?: IsoDateTime;
   readonly wakeCause?: ChiefWakeCause;
   readonly oldestFirst?: boolean;
+  readonly skipUnreadable?: boolean;
   readonly limit: number;
 }
 
@@ -666,6 +668,7 @@ const make = Effect.gen(function* () {
       threadId: Schema.NullOr(ThreadId),
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
+      updatedFrom: Schema.NullOr(IsoDateTime),
       remindersDueBy: Schema.NullOr(IsoDateTime),
       wakeCause: Schema.NullOr(ChiefWakeCause),
       oldestFirst: Schema.Boolean,
@@ -680,6 +683,7 @@ const make = Effect.gen(function* () {
         AND ${input.threadId === null ? sql`1 = 1` : sql`thread_id = ${input.threadId}`}
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
+        AND ${input.updatedFrom === null ? sql`1 = 1` : sql`updated_at >= ${input.updatedFrom}`}
       ORDER BY ${
         input.remindersDueBy === null
           ? sql``
@@ -948,11 +952,18 @@ const make = Effect.gen(function* () {
         threadId: input.threadId ?? null,
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
+        updatedFrom: input.updatedFrom ?? null,
         remindersDueBy: input.remindersDueBy ?? null,
         wakeCause: input.wakeCause ?? null,
         oldestFirst: input.oldestFirst ?? false,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
+      if (input.skipUnreadable) {
+        const decoded = yield* Effect.forEach(rows, (row) =>
+          decodeRecord(row, input.kind).pipe(Effect.option),
+        );
+        return decoded.flatMap((record) => (Option.isSome(record) ? [record.value] : []));
+      }
       return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));
     }),
 

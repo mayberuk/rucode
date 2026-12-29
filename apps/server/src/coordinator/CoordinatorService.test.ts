@@ -2189,6 +2189,7 @@ describe("coordinator profiles", () => {
               ),
             ),
             Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+            Layer.provideMerge(ServerSettings.layerTest()),
           ),
         );
         const service = Context.get(context, CoordinatorService);
