@@ -475,8 +475,8 @@ const inbox = (ready: QuestionInboxState["ready"]): QuestionInboxState => ({
 
 it.each([
   ["keeps ready work announced", false],
-  ["holds an answer to ready work", true],
-])("%s until its machine connects", async (_name, tapped) => {
+  ["shows a tapped old answer again with only Open", true],
+])("%s when its machine connects", async (_name, tapped) => {
   const known = readyWork("known");
   const knownId = `ready:${laptop}:known:${at}`;
   appAtomRegistry.reset();
@@ -531,9 +531,15 @@ it.each([
   expect(bridge.removeNotice).not.toHaveBeenCalled();
 
   await act(() => connected.resolve());
-  await vi.waitFor(() => expect(shown()).toContain(`ready:${laptop}:new:${at}`));
-  expect(shown()).toEqual(["pilot", `ready:${laptop}:new:${at}`]);
+  const newId = `ready:${laptop}:new:${at}`;
+  const expected = tapped ? ["pilot", knownId, newId] : ["pilot", newId];
+  await vi.waitFor(() => expect(shown()).toEqual(expected));
+  // Work on a server without Chief can't be answered from an alert, even by an older one.
+  if (tapped) {
+    const again = bridge.showNotice.mock.calls.find(([notice]) => notice.id === knownId)?.[0];
+    expect(again?.actions?.map(({ key }) => key)).toEqual(["open"]);
+  }
+  expect(answerReady).not.toHaveBeenCalled();
   expect(bridge.removeNotice).not.toHaveBeenCalled();
   expect(chief.screen.router?.state.location.pathname).toBe("/");
-  if (tapped) await vi.waitFor(() => expect(answerReady).toHaveBeenCalledOnce());
 });
