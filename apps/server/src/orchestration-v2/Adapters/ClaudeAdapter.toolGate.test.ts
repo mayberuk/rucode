@@ -20,7 +20,14 @@ import { ClaudeSdkFrames, makeFakeClaudeQueryRunner } from "./ClaudeQueryFake.ts
 const threadId = ThreadId.make("tool-gate-thread");
 const runId = RunId.make("tool-gate-run");
 const toolInput = { file_path: "/workspace/notes.md" };
-const checkInput = { threadId, runId, toolName: "Read", toolInput, fromHelper: false };
+const checkInput = {
+  threadId,
+  runId,
+  toolName: "Read",
+  toolInput,
+  fromHelper: false,
+  cwd: "/workspace",
+};
 const allow = { allow: true } as const;
 const settings = Schema.decodeSync(ClaudeSettings)({});
 
