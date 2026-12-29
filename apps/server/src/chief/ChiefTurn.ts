@@ -1,6 +1,7 @@
 import {
   ChiefError,
   type ChiefHandedOn,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type RunId,
   type ThreadId,
@@ -18,6 +19,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { CoordinatorRunThreadsSlot } from "../coordinator/CoordinatorRunThreads.ts";
+import { checkHardRules, HardRulesSlot } from "../coordinator/HardRules.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import { ToolCallGate } from "../orchestration-v2/ToolCallGate.ts";
@@ -45,6 +47,7 @@ const storeFailure = () =>
 
 const makeGate = Effect.gen(function* () {
   const source = yield* GateSource;
+  const hardRules = yield* HardRulesSlot;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const gates = Effect.fn("ChiefTurn.gates")(function* (threadId: ThreadId) {
@@ -56,6 +59,8 @@ const makeGate = Effect.gen(function* () {
   });
   const check: (typeof ToolCallGate)["Service"]["check"] = Effect.fn("ChiefTurn.beforeTool")(
     function* (input) {
+      const refusal = yield* checkHardRules(hardRules, input);
+      if (refusal !== null) return { allow: false, reason: refusal } as const;
       const chief = source.chief;
       if (chief === null || !(yield* gates(input.threadId))) return allow;
       const name = input.toolName.replace(/^mcp__t3[-_]code(?:_direct)?__/, "");
@@ -120,6 +125,95 @@ export const captureHandoff = Effect.fn("ChiefTurn.captureHandoff")(function* (
       threads: targets,
     });
   });
+});
+
+type ThreadService = Threads.ThreadManagementService["Service"];
+
+const messageParent = (message: OrchestrationV2ConversationMessage | undefined) =>
+  message?.delegatedCompletion?.parentRunId ?? message?.notification?.sourceRunId;
+
+export const walkTurnOrigin = Effect.fn("ChiefTurn.walkTurnOrigin")(function* (
+  run: OrchestrationV2Run,
+  input:
+    | { purpose: "wake"; threads: Pick<ThreadService, "getThreadRecords"> }
+    | { purpose: "completion"; threads: ThreadService },
+) {
+  const pending = [run];
+  const visited = new Set<RunId>();
+  const origins: OrchestrationV2Run[] = [];
+  const said: OrchestrationV2ConversationMessage[] = [];
+  let earlier: readonly OrchestrationV2Run[] | undefined;
+  let guessed = false;
+  let openingPrompt: OrchestrationV2ConversationMessage | undefined;
+  while (true) {
+    const origin = pending.pop();
+    if (!origin) break;
+    if (visited.has(origin.id)) continue;
+    visited.add(origin.id);
+    let prompt: OrchestrationV2ConversationMessage | undefined;
+    let parentId = origin.restartContinuationOfRunId;
+    const parentIds = new Set<RunId>();
+    if (input.purpose === "wake") {
+      parentId ??= origin.manualContinuationOfRunId ?? origin.usageLimitContinuationOfRunId;
+      const { messages } = yield* input.threads.getThreadRecords(run.threadId, ["messages"], {
+        messageRunIds: [origin.id],
+        messageRoles: ["user"],
+      });
+      prompt = messages.find((message) => message.id === origin.userMessageId);
+      if (!prompt) return;
+      said.push(...messages);
+      for (const message of messages) {
+        if (message.id === prompt.id) continue;
+        const source = messageParent(message);
+        if (source === undefined && message.notification) return;
+        if (source !== undefined && source !== origin.id) parentIds.add(source);
+      }
+    } else {
+      const messages = yield* input.threads.getMessagesById(run.threadId, [origin.userMessageId]);
+      prompt = messages.get(origin.userMessageId);
+    }
+
+    parentId ??= messageParent(prompt);
+    if (parentId === undefined && !prompt?.notification) {
+      if (origins.length === 0) openingPrompt = prompt;
+      origins.push(origin);
+      if (parentIds.size === 0) continue;
+    } else if (parentId === undefined) {
+      if (input.purpose === "wake") return;
+      guessed = true;
+    }
+
+    if (input.purpose === "wake") {
+      if (parentId !== undefined) parentIds.add(parentId);
+      const { runs } = yield* input.threads.getThreadRecords(run.threadId, ["runs"], {
+        runIds: [...parentIds],
+      });
+      let primary: OrchestrationV2Run | undefined;
+      for (const parent of runs) {
+        if (parent.ordinal >= origin.ordinal || !parentIds.delete(parent.id)) return;
+        if (parent.id === parentId) primary = parent;
+        else pending.push(parent);
+      }
+      if (parentIds.size > 0) return;
+      // Follow the opening prompt before any steers so its origin supplies the tell key.
+      if (primary) pending.push(primary);
+      continue;
+    }
+
+    if (!earlier) {
+      const { runs } = yield* input.threads.getThreadRecords(run.threadId, ["runs"]);
+      earlier = runs
+        .filter((turn) => turn.ordinal < run.ordinal && turn.startedAt !== null)
+        .toSorted((a, b) => b.ordinal - a.ordinal);
+    }
+    const previous = earlier.find(
+      (turn) => turn.ordinal < origin.ordinal && (parentId === undefined || turn.id === parentId),
+    );
+    if (!previous) return;
+    pending.push(previous);
+  }
+  const origin = origins[0];
+  if (origin) return { origin, prompt: openingPrompt, origins, said, guessed };
 });
 
 const finishedCutoff = (now: DateTime.Utc) =>
@@ -223,31 +317,9 @@ const make = Effect.gen(function* () {
     const launcher = thread.launchedFrom;
     const launchedHere =
       launcher?.environmentId === undefined || launcher.environmentId === environmentId;
-    let origin = run;
-    const readPrompt = (turn: OrchestrationV2Run) =>
-      threads
-        .getMessagesById(turn.threadId, [turn.userMessageId])
-        .pipe(Effect.map((messages) => messages.get(turn.userMessageId)));
-    let prompt = yield* readPrompt(origin);
-    const source = () =>
-      origin.restartContinuationOfRunId ??
-      prompt?.delegatedCompletion?.parentRunId ??
-      prompt?.notification?.sourceRunId;
-    if (source() || prompt?.notification) {
-      const { runs } = yield* threads.getThreadRecords(run.threadId, ["runs"]);
-      const earlier = runs
-        .filter((turn) => turn.ordinal < run.ordinal && turn.startedAt !== null)
-        .toSorted((a, b) => b.ordinal - a.ordinal);
-      while (source() || prompt?.notification) {
-        const parent = source();
-        const previous = earlier.find(
-          (turn) => turn.ordinal < origin.ordinal && (!parent || turn.id === parent),
-        );
-        if (!previous) return;
-        origin = previous;
-        prompt = yield* readPrompt(origin);
-      }
-    }
+    const result = yield* walkTurnOrigin(run, { purpose: "completion", threads });
+    if (!result) return;
+    const { origin, prompt } = result;
     const handedOnByRole = prompt?.createdBy === "agent" && startedByRole(prompt.senderThreadId);
     const launchedByRole =
       origin.ordinal === 1 &&

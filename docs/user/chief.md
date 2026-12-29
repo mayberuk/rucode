@@ -79,6 +79,12 @@ The answer goes back through the coordinator to the driver. Chief checks the wor
 
 **You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. It never sets a default or offers **Always** for these decisions.
 
+Messages from other chats normally arrive together about five minutes after the first one. If Chief is busy, the batch can wait a little longer. Your own messages go through as usual. Turn off **Hold agents' messages** in **Settings → Chief and coordinators** to release the batch and see replies as they come.
+
+When another chat or an agent's schedule wakes Chief, routine replies fold into one line. You can open it to read everything. Questions stay visible, along with due reminders, work ready to try and failures. Folding is on web and desktop only: the phone apps show routine replies in full. Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters. Questions and due reminders are outside that count. Chief saves any extra notices for the next time you write a message it can answer.
+
+When Chief contacts a chat for you, its first reply within a day goes straight to Chief. Even a quick acknowledgment uses that opening. If the answer comes later in those 24 hours, Chief can pass it on in one extra notice that doesn't count toward the six.
+
 Chief drafts messages for you. Nothing goes out until you press **Send**.
 
 Every promise becomes a reminder under **Coming up**. Chief gets the open questions as one list and doesn't reply to it. With no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you and keeps the details in its notes.
@@ -87,6 +93,8 @@ You can let Chief change settings and connections on linked machines. On its own
 
 ## Without Chief
 
-If you haven't set up Chief or you switch it off, each coordinator asks you on its own page. At the start of each part, it puts every step only you can do into one request. Nobody watches across workspaces. Your chat with Chief stays put. New messages wait until you switch it back on.
+If you haven't set up Chief or you switch it off, each coordinator asks you on its own page. At the start of each part, it puts every step only you can do into one request. Only Chief can mark new work **Ready to try**. Other agents can report what finished and how to try it. Existing ready items are still available in **Ready to try**.
+
+Your chat with Chief stays put. Any messages already held for Chief wait until you switch it back on.
 
 Questions from **your own chats** always stay in those chats, even with Chief on.

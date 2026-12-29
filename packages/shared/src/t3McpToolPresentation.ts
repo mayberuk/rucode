@@ -165,6 +165,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "capabilities",
   ),
   chief_work_state: tool(["Check", "Checking", "Checked", "linked work"], "capabilities"),
+  chief_apply_ready: tool(["Share", "Sharing", "Shared", "linked work to try"], "capabilities"),
   chief_apply_setting: tool(
     ["Apply", "Applying", "Applied", "a linked settings change"],
     "capabilities",

@@ -14,11 +14,13 @@ import * as ChiefService from "./ChiefService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  ChiefApplyReadyParameters,
   ChiefError,
   CommandId,
   EnvironmentId,
   type MessageId,
   type OrchestrationV2ThreadShell,
+  OrchestratorMcpFailure,
   ThreadId,
   type ChiefAskParameters,
   type ChiefWorkRef,
@@ -29,10 +31,13 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { decodeAnswer } from "../coordinator/CoordinatorGrant.testkit.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
@@ -40,6 +45,7 @@ import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as Services from "./services.ts";
 
+const decodeReady = Schema.decodeUnknownEffect(ChiefApplyReadyParameters);
 const here = EnvironmentId.make("desk");
 const ref: ChiefWorkRef = { kind: "pull-request", environmentId: here, id: "pr:1" };
 const at = "1970-01-01T00:01:00.000Z";
@@ -124,6 +130,7 @@ const fixture = Effect.gen(function* () {
   return {
     build,
     read,
+    pending: store.listRecords({ kind: "chief-delivery", status: "pending", limit: 1 }),
     state,
     messages,
     sent,
@@ -152,6 +159,7 @@ it.effect("takes an answer once it is saved, and tells Chief when Chief is back 
       yield* TestClock.adjust("1 minute");
       expect(f.messages).toHaveLength(1);
       expect(new Set(f.attempts).size).toBe(1);
+      expect(f.messages[0]?.key).toMatch(/^chief-answer:[^:]+$/);
     }).pipe(Effect.provide(f.build()));
   }).pipe(Effect.provide(database)),
 );
@@ -234,6 +242,17 @@ it.effect("tells Chief while the coordinator is unreachable and retries only its
         "From Build · Ship\nShip today\nApproved by the person to send to Ops. Delivery is not confirmed.",
       );
       expect(f.sent).toEqual([]);
+      const [pending] = yield* (yield* CoordinatorStore.CoordinatorStore).listRecords({
+        kind: "chief-delivery",
+        status: "pending",
+        limit: -1,
+      });
+      expect(pending?.body).toEqual({
+        text: f.messages[0]!.text,
+        coordinator: "To Ops\nShip today",
+        chiefSent: true,
+        by: "person",
+      });
     }).pipe(Effect.provide(f.build()));
     f.coordinator.off = false;
     yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
@@ -279,6 +298,31 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("retains Chief's answer key when only Chief's half needs another attempt", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    f.chief.off = true;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* cards.ask(tellsOps);
+      yield* cards.answerCoordinator({ ref, answer: yes });
+    }).pipe(Effect.provide(f.build()));
+    const [pending] = yield* store.listRecords({
+      kind: "chief-delivery",
+      status: "pending",
+      limit: -1,
+    });
+    const key = `chief-answer:by-chief:${pending!.id}`;
+    expect(pending!.body.by).toBe("chief");
+    expect(f.attempts).toEqual([key]);
+    f.chief.off = false;
+    yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
+    expect(f.messages.map((message) => message.key)).toEqual([key]);
+    expect(f.sent).toEqual(["To Ops\nShip today"]);
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("tells Chief that an automatic answer's message had no coordinator to go to", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -291,6 +335,7 @@ it.effect("tells Chief that an automatic answer's message had no coordinator to 
       expect(yield* f.read(id)).toMatchObject({ status: "acted", answer: { by: "time" } });
       expect(f.messages).toHaveLength(1);
       expect(shown(f.messages[0]?.text)).toContain("The message to Ops was not sent");
+      expect(f.messages[0]?.key).toMatch(/^chief-answer:by-time:[^:]+$/);
     }).pipe(Effect.provide(f.build()));
     yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
     yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
@@ -429,8 +474,17 @@ it.effect(
         expect((yield* Effect.flip(cards.changeAnswer({ cardId: locked.id }))).detail).toBe(
           "This can't be undone.",
         );
+        f.chief.off = true;
         yield* cards.changeAnswer({ cardId: auto.id });
+        const [reopened] = yield* (yield* CoordinatorStore.CoordinatorStore).listRecords({
+          kind: "chief-delivery",
+          status: "pending",
+          limit: -1,
+        });
+        expect(reopened!.body).not.toHaveProperty("by");
+        f.chief.off = false;
         yield* TestClock.adjust("2 minutes");
+        expect(f.messages.at(-1)?.key).toBe(`chief-answer:${reopened!.id}`);
         expect((yield* f.read(auto.id)).status).toBe("open");
       }).pipe(Effect.provide(f.build()));
     }).pipe(Effect.provide(database)),
@@ -480,6 +534,41 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("keeps the person's delivery when a card press finds changed work", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.chief.off = true;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id: cardId } = yield* cards.ask(ask);
+      f.state.fingerprint = "second";
+      expect(yield* cards.answer({ cardId, answer: yes })).toMatchObject({
+        status: "hidden",
+        answer: null,
+      });
+      const [pending] = yield* f.pending;
+      expect(pending?.body.by).toBe("person");
+      expect(f.attempts).toEqual([`chief-answer:${pending?.id}`]);
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("sends an agent wake when the work behind an open card changes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* cards.ask(ask);
+      f.state.fingerprint = "second";
+      yield* Queue.offer(f.changes, ref);
+      yield* Deferred.await(f.entered);
+      expect(f.attempts[0]).toMatch(/^chief-answer:by-chief:[^:]+$/);
+      const [pending] = yield* f.pending;
+      expect(pending?.body.by).toBe("chief");
+    }).pipe(Effect.provide(f.build(true)));
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("refuses empty meanings, repeated work and a sixth open question", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -499,7 +588,7 @@ it.effect("refuses empty meanings, repeated work and a sixth open question", () 
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("records It works once and sends an approved draft once through the coordinator", () =>
+it.effect("stores ready work where the chat lives and handles answers and drafts once", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
@@ -532,6 +621,13 @@ it.effect("records It works once and sends an approved draft once through the co
       ]);
       expect(f.messages).toHaveLength(1);
       expect(f.messages[0]?.text).toContain("It works");
+      expect(f.messages[0]?.key).toMatch(/^chief-answer:[^:]+$/);
+      const [report] = yield* (yield* CoordinatorStore.CoordinatorStore).listRecords({
+        kind: "chief-delivery",
+        status: "latest",
+        limit: -1,
+      });
+      expect(report!.body).not.toHaveProperty("by");
       expect(f.messages[0]?.text).toContain("Looks good");
       yield* ready.undoDone(f.threadId);
       yield* cards.answerReady(input);
@@ -564,6 +660,65 @@ it.effect("records It works once and sends an approved draft once through the co
       yield* cards.sendDraft({ cardId });
       yield* cards.sendDraft({ cardId });
       expect(f.sent).toEqual(["To Ops\nGo ahead"]);
+
+      const there = EnvironmentId.make("work");
+      const older = EnvironmentId.make("older");
+      const peer = Layer.succeed(PeerMcpClient.PeerMcpClient, {
+        diagnose: () => Effect.die("unused"),
+        call: (request) =>
+          Effect.gen(function* () {
+            expect(request.tool).toBe("chief_apply_ready");
+            expect(request.limits).toEqual({
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            });
+            if (request.environmentId === older) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "Tool 'chief_apply_ready' not found",
+              });
+            }
+            expect(request.environmentId).toBe(there);
+            expect(request.arguments).not.toHaveProperty("environmentId");
+            const input = yield* decodeReady(request.arguments).pipe(Effect.orDie);
+            const answer = yield* cards.applyReady(input).pipe(Effect.orDie);
+            return yield* decodeAnswer(request.success, answer);
+          }),
+      });
+      const localEnvironment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(here),
+        getDescriptor: Effect.die("unused"),
+      });
+      const localReports = Layer.succeed(ReadyToTry.ReadyToTry, {
+        ...ready,
+        report: () => Effect.die("A linked mark must not be written on Chief's server."),
+        list: Effect.succeed([]),
+      });
+      yield* Effect.gen(function* () {
+        const localCards = yield* Services.ChiefCards;
+        const localReady = yield* ReadyToTry.ReadyToTry;
+        const mark = {
+          threadId: f.threadId,
+          name: "Export reports",
+          firstStep: "Open Reports",
+          how: "Choose Export.",
+          picture: "reports.png",
+        };
+        const linked = yield* localCards.readyToTry({ ...mark, environmentId: there });
+        expect(linked.item).toMatchObject({ ...mark, doneAt: null });
+        expect(yield* ready.list).toMatchObject([{ ...mark, doneAt: null }]);
+        expect(yield* localReady.list).toEqual([]);
+        const error = yield* Effect.flip(localCards.readyToTry({ ...mark, environmentId: older }));
+        expect(error.detail).toBe(
+          "That computer needs the RuCode update before its work can be shown here.",
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.fresh(f.build()).pipe(
+            Layer.provideMerge(Layer.mergeAll(localReports, localEnvironment, peer)),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports))));
   }).pipe(
     Effect.provide(

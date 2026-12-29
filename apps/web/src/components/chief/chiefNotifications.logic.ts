@@ -46,13 +46,14 @@ function question(card: ChiefCard, m: MessageResolver, title: string): DesktopNo
 }
 
 export function openNotices(input: {
+  environmentId?: EnvironmentId;
   cards: readonly ChiefCard[];
   ready: readonly InboxReadyItem[];
   notify: ChiefProfile["notify"];
   workspace: (id: string) => string;
   m: MessageResolver;
 }): Map<string, Notice> {
-  const { cards, ready, notify, workspace, m } = input;
+  const { cards, ready, notify, workspace, m, environmentId } = input;
   const notices = new Map<string, Notice>();
   if (notify === "never") return notices;
   for (const card of cards) {
@@ -65,6 +66,7 @@ export function openNotices(input: {
       if (item.doneAt || item.agedOutAt || item.failed || !item.what || item.source !== "report")
         continue;
       const id = `ready:${item.environmentId}:${item.threadId}:${item.reportedAt}`;
+      const local = environmentId === undefined || environmentId === item.environmentId;
       notices.set(id, {
         ready: item,
         ...(item.picture ? { picture: item.picture } : {}),
@@ -72,12 +74,14 @@ export function openNotices(input: {
           id,
           title: m(msg("Ready to try")),
           body: item.what,
-          actions: [
-            open(m),
-            { key: "works", label: m(msg("It works")) },
-            { key: "wrong", label: m(msg("Not quite")) },
-          ],
-          replyPlaceholder: m(msg("What’s not right?")),
+          actions: local
+            ? [
+                open(m),
+                { key: "works", label: m(msg("It works")) },
+                { key: "wrong", label: m(msg("Not quite")) },
+              ]
+            : [open(m)],
+          ...(local ? { replyPlaceholder: m(msg("What’s not right?")) } : {}),
         },
       });
     }

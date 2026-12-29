@@ -9,6 +9,7 @@ import {
   MessageId,
   type ChiefCard,
   type ChiefSnapshot,
+  type ReadyToTryItem,
   type CoordinatorCall,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
@@ -22,7 +23,7 @@ import * as ChiefCards from "../../../chief/ChiefCards.ts";
 import * as Chief from "../../../chief/ChiefService.ts";
 import * as ChiefSettings from "../../../chief/ChiefSettings.ts";
 import * as WorkState from "../../../chief/WorkState.ts";
-import { ChiefService } from "../../../chief/services.ts";
+import { ChiefCards as ChiefCardsService, ChiefService } from "../../../chief/services.ts";
 import * as Coordinator from "../../../coordinator/CoordinatorService.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
@@ -72,11 +73,14 @@ const mcpClient = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
-const toolkitWith = (chief: Partial<ChiefService["Service"]>) =>
+const toolkitWith = (
+  chief: Partial<ChiefService["Service"]>,
+  cards: Layer.Layer<ChiefCardsService> = ChiefCards.layer,
+) =>
   McpHttpServer.layerChiefToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-    Layer.provide(Layer.mergeAll(WorkState.layer, ChiefCards.layer, ChiefSettings.layer)),
+    Layer.provide(Layer.mergeAll(WorkState.layer, cards, ChiefSettings.layer)),
     Layer.provide(
       Layer.succeed(ChiefService, {
         ...Chief.unavailable,
@@ -1102,6 +1106,60 @@ it.effect("binds the question to its sending link and the answer to the original
   }),
 );
 
+const readyArgs = {
+  threadId: ThreadId.make("driver"),
+  name: "Export reports",
+  firstStep: "Open Reports",
+  how: "Choose Export.",
+  picture: "reports.png",
+};
+
+it.effect("lets Chief mark linked work and only a full-access server apply it", () =>
+  Effect.gen(function* () {
+    const item: ReadyToTryItem = {
+      ...readyArgs,
+      threadTitle: "CSV export",
+      source: "report",
+      failed: false,
+      what: readyArgs.name,
+      link: null,
+      installedOn: [],
+      reportedAt: at,
+      agedOutAt: null,
+      doneAt: null,
+      settled: false,
+    };
+    const marks: Array<Parameters<ChiefCardsService["Service"]["readyToTry"]>[0]> = [];
+    const applied: Array<Parameters<ChiefCardsService["Service"]["applyReady"]>[0]> = [];
+    const cards = Layer.succeed(ChiefCardsService, {
+      ...ChiefCards.unavailable,
+      readyToTry: (input) =>
+        Effect.sync(() => {
+          marks.push(input);
+          return { item };
+        }),
+      applyReady: (input) =>
+        Effect.sync(() => {
+          applied.push(input);
+          return { item };
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const args = { ...readyArgs, environmentId: client.linkedEnvironmentId };
+      const marked = yield* call(local, "chief_ready_to_try", args);
+      expect(marked.structuredContent).toEqual({ item });
+      expect(marks).toEqual([args]);
+
+      const restricted = { ...linked, client: { ...client, access: "auto" as const } };
+      expect((yield* call(restricted, "chief_apply_ready", readyArgs)).isError).toBe(true);
+      expect(applied).toEqual([]);
+      const accepted = yield* call(linked, "chief_apply_ready", readyArgs);
+      expect(accepted.structuredContent).toEqual({ item });
+      expect(applied).toEqual([readyArgs]);
+    }).pipe(Effect.provide(toolkitWith({}, cards)));
+  }),
+);
+
 it.effect("refuses every linked write when a chat calls it directly", () =>
   Effect.gen(function* () {
     const writes = [
@@ -1129,6 +1187,7 @@ it.effect("refuses every linked write when a chat calls it directly", () =>
           },
         },
       },
+      { name: "chief_apply_ready", args: readyArgs },
       {
         name: "chief_apply_setting",
         args: { setting: "notify", valueJson: '"questions"', why: "Fewer interruptions" },

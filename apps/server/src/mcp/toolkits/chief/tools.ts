@@ -26,6 +26,7 @@ import {
   ChiefReceiveAnswerResult,
   ChiefWorkStateParameters,
   ChiefWorkStateResult,
+  ChiefApplyReadyParameters,
   ChiefApplySettingParameters,
   ChiefApplySettingResult,
   ChiefError,
@@ -156,6 +157,15 @@ const chiefTools = [
 ] as const;
 
 const linkedTools = [
+  named(
+    Tool.make("chief_apply_ready", {
+      ...shared,
+      description: "Show work to try on behalf of Chief on a linked server.",
+      parameters: ChiefApplyReadyParameters,
+      success: ChiefReadyToTryResult,
+    }),
+    "Show linked work to try",
+  ),
   named(
     Tool.make("chief_receive_question", {
       ...shared,

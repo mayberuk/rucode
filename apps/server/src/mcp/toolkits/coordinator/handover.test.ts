@@ -1108,7 +1108,8 @@ it.effect.each(["automatic", "manual"] as const)(
     return scenario({ pages: () => ({ items, earlierPosition: null }) }, (h) =>
       Effect.gen(function* () {
         h.current.activeRunId = turn;
-        if (kind === "automatic") yield* h.usage(180000);
+        const limits = { autoCompactThreshold: 300000, maxTokens: 333000 };
+        if (kind === "automatic") yield* h.usage(255000, limits);
         else {
           expect(yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" })).toEqual({
             armed: true,
@@ -1116,14 +1117,18 @@ it.effect.each(["automatic", "manual"] as const)(
             sentMessageId: null,
           });
         }
-        yield* h.usage(180001);
+        yield* h.usage(255001, limits);
         expect(yield* Queue.size(h.attempts)).toBe(0);
-        expect((yield* h.rotation).rotation).toBe("armed");
+        expect(yield* h.armed).toEqual({
+          sendAt: null,
+          note: kind === "automatic" ? automaticNote : "Go now.",
+        });
 
         items.push(messageItem(2, "assistant_message", "agent", "It is merged."));
         h.current.activeRunId = null;
         yield* h.runChange("coordinator-run-ended", turn);
-        yield* h.usage(180002);
+        expect(h.idleSinces).toEqual([T0]);
+        yield* h.usage(255002, limits);
         yield* h.runChange("coordinator-run-ended", turn);
         yield* TestClock.adjust(3 * 60 * MINUTE);
         expect(h.delivered).toHaveLength(1);
@@ -1152,7 +1157,7 @@ it.effect.each(["started", "queued"] as const)("waits for the end of a %s next r
   scenario({}, (h) =>
     Effect.gen(function* () {
       h.current.activeRunId = turn;
-      yield* h.usage(180000);
+      yield* h.usage(255000);
       h.current.activeRunId = state === "started" ? next : null;
       h.current.queuedRuns = state === "queued" ? [{ status: "queued" }] : [];
       yield* h.runChange("coordinator-run-ended", turn);
@@ -1173,7 +1178,7 @@ const runningTasks = Array.from({ length: 12 }, (_, index) => ({
   description: "Run checks",
 }));
 
-it.effect.each(["85% of the limit", "60 minutes"] as const)(
+it.effect.each(["95% of the limit", "60 minutes"] as const)(
   "sends in the middle of a turn at %s and names the work that was running",
   (cause) =>
     scenario({}, (h) =>
@@ -1191,16 +1196,16 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
           nativeAgent("Finished", { status: "completed" }),
           nativeAgent("Delegated", { origin: "app_owned" }),
         ];
-        yield* h.usage(180000, limits);
+        yield* h.usage(204000, limits);
         yield* TestClock.adjust(30 * MINUTE);
         yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
         yield* TestClock.adjust(30 * MINUTE - 1);
-        yield* h.usage(203999, limits);
+        yield* h.usage(227999, limits);
         expect(yield* Queue.size(h.attempts)).toBe(0);
 
         if (cause === "60 minutes") yield* TestClock.adjust(1);
         expect(yield* Queue.size(h.attempts)).toBe(0);
-        yield* h.usage(cause === "60 minutes" ? 203999 : 204000, limits);
+        yield* h.usage(cause === "60 minutes" ? 227999 : 228000, limits);
         expect(h.delivered).toHaveLength(1);
         expect(h.idleSinces).toEqual([null]);
         const message = sentText(h.delivered[0]);
@@ -1216,7 +1221,7 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
         ]);
         expect(message).not.toContain("(id old)");
 
-        yield* h.usage(210000, limits);
+        yield* h.usage(228001, limits);
         expect(h.delivered).toHaveLength(1);
       }),
     ),
@@ -1228,7 +1233,7 @@ it.effect.each(["at its end", "after a second refusal", "an hour into it"] as co
     scenario({ failSends: when === "after a second refusal" ? 2 : 1 }, (h) =>
       Effect.gen(function* () {
         h.current.activeRunId = turn;
-        yield* h.usage(180000);
+        yield* h.usage(255000);
         h.current.activeRunId = null;
         yield* h.runChange("coordinator-run-stopped", turn);
         yield* Queue.take(h.attempts);
@@ -1236,14 +1241,14 @@ it.effect.each(["at its end", "after a second refusal", "an hour into it"] as co
         yield* TestClock.adjust(5 * 60 * MINUTE);
         const turnStartedAt = iso(T0 + 5 * 60 * MINUTE);
         h.current.activeRunId = next;
-        yield* h.usage(180001, { turnStartedAt });
+        yield* h.usage(255001, { turnStartedAt });
         yield* TestClock.adjust(59 * MINUTE);
-        yield* h.usage(180002, { turnStartedAt });
+        yield* h.usage(255002, { turnStartedAt });
         expect(yield* Queue.size(h.attempts)).toBe(0);
 
         if (when === "an hour into it") {
           yield* TestClock.adjust(MINUTE);
-          yield* h.usage(180003, { turnStartedAt });
+          yield* h.usage(255003, { turnStartedAt });
           expect(h.idleSinces).toEqual([null]);
           return;
         }
@@ -1256,7 +1261,7 @@ it.effect.each(["at its end", "after a second refusal", "an hour into it"] as co
         }
         expect(h.delivered).toEqual([]);
         h.current.activeRunId = RunId.make("run:third");
-        yield* h.usage(180003, { turnStartedAt: iso(T0 + 6 * 60 * MINUTE) });
+        yield* h.usage(255003, { turnStartedAt: iso(T0 + 6 * 60 * MINUTE) });
         expect(h.idleSinces).toEqual([null]);
       }),
     ),
@@ -1268,11 +1273,11 @@ it.effect("does not force a handover while a person's fresh start is queued", ()
       h.current.activeRunId = turn;
       const queued = { status: "queued", freshContext: true } as const;
       h.current.queuedRuns = [{ ...queued, userMessageId: "message:person" }];
-      yield* h.usage(204000, { maxTokens: 240000 });
+      yield* h.usage(228000, { maxTokens: 240000 });
       expect(yield* Queue.size(h.attempts)).toBe(0);
 
       h.current.queuedRuns = [{ ...queued, userMessageId: "message:schedule" }];
-      yield* h.usage(204001, { maxTokens: 240000 });
+      yield* h.usage(228001, { maxTokens: 240000 });
       expect(h.delivered).toHaveLength(1);
     }),
   ),
@@ -1552,7 +1557,7 @@ it("advertises coordinator_handover as one object with no top-level anyOf", () =
   expect(advertised.required ?? []).toEqual([]);
 });
 
-it.effect.each([0, 149999])("stays idle at %s tokens", (usedTokens) =>
+it.effect.each([0, 224999])("stays idle at %s tokens", (usedTokens) =>
   scenario({}, (h) =>
     Effect.gen(function* () {
       expect(yield* h.rotation).toEqual({
@@ -1594,34 +1599,32 @@ const automaticSend = {
       automaticNote,
   },
 };
-it.effect.each([150000, 150001, 179999])(
-  "arms at %s and sends at the reported lapse",
-  (usedTokens) =>
-    scenario({}, (h) =>
-      Effect.gen(function* () {
-        yield* h.usage(usedTokens);
-        expect(yield* h.rotation).toEqual({ rotation: "armed", usedTokens, carriedOverItems: 3 });
-        expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) });
-        yield* TestClock.adjust(10 * MINUTE - 1);
-        expect(h.delivered).toEqual([]);
-        yield* TestClock.adjust(1);
-        expect(h.delivered).toEqual([automaticSend]);
-        expect(yield* h.rotation).toEqual({
-          rotation: "sent",
-          boundaryMessageId: sentMessageId,
-          usedTokens,
-          carriedOverItems: 3,
-        });
-      }),
-    ),
+it.effect.each([225000, 254999])("arms at %s and sends at the reported lapse", (usedTokens) =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(usedTokens);
+      expect(yield* h.rotation).toEqual({ rotation: "armed", usedTokens, carriedOverItems: 3 });
+      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) });
+      yield* TestClock.adjust(10 * MINUTE - 1);
+      expect(h.delivered).toEqual([]);
+      yield* TestClock.adjust(1);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(yield* h.rotation).toEqual({
+        rotation: "sent",
+        boundaryMessageId: sentMessageId,
+        usedTokens,
+        carriedOverItems: 3,
+      });
+    }),
+  ),
 );
 
 it.effect("moves the lapse without overwriting the first automatic note", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(150000);
+      yield* h.usage(225000);
       h.current.note = "different";
-      yield* h.usage(179999, { promptCacheExpiresAt: iso(T0 + 20 * MINUTE) });
+      yield* h.usage(254999, { promptCacheExpiresAt: iso(T0 + 20 * MINUTE) });
       expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 20 * MINUTE) });
       yield* TestClock.adjust(20 * MINUTE - 1);
       expect(h.delivered).toEqual([]);
@@ -1637,9 +1640,10 @@ it.effect(
   () =>
     scenario({}, (h) =>
       Effect.gen(function* () {
-        yield* h.usage(160000);
-        expect(yield* h.armed).not.toBeNull();
-        yield* h.usage(12000);
+        const limits = { autoCompactThreshold: 300000, maxTokens: 333000 };
+        yield* h.usage(225000, limits);
+        expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) });
+        yield* h.usage(12000, limits);
         expect(yield* h.armed).toBeNull();
         yield* TestClock.adjust(60 * MINUTE);
         expect(h.delivered).toEqual([]);
@@ -1652,7 +1656,7 @@ it.effect.each([null, "bad date"])(
   (promptCacheExpiresAt) =>
     scenario({ window: lapseIn(5) }, (h) =>
       Effect.gen(function* () {
-        yield* h.usage(150000, { promptCacheExpiresAt });
+        yield* h.usage(225000, { promptCacheExpiresAt });
         expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 5 * MINUTE) });
       }),
     ),
@@ -1661,10 +1665,10 @@ it.effect.each([null, "bad date"])(
 it.effect("sends once for three concurrent threshold updates and ignores a stale turn", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* Effect.all([h.usage(180000), h.usage(180000), h.usage(180000)], {
+      yield* Effect.all([h.usage(255000), h.usage(255000), h.usage(255000)], {
         concurrency: "unbounded",
       });
-      yield* h.usage(180001, { turnStartedAt: null });
+      yield* h.usage(255001, { turnStartedAt: null });
       yield* h.usage(1, { turnStartedAt: iso(T0 - 1) });
       yield* TestClock.adjust(60 * MINUTE);
       expect(h.delivered).toEqual([automaticSend]);
@@ -1673,7 +1677,7 @@ it.effect("sends once for three concurrent threshold updates and ignores a stale
       expect(yield* h.rotation).toEqual({
         rotation: "sent",
         boundaryMessageId: sentMessageId,
-        usedTokens: 180000,
+        usedTokens: 255000,
         carriedOverItems: 3,
       });
     }),
@@ -1683,8 +1687,8 @@ it.effect("sends once for three concurrent threshold updates and ignores a stale
 it.effect("ignores replayed usage from before startup and rotates for a current turn", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(180000, { turnStartedAt: iso(T0 - MINUTE) });
-      yield* h.usage(180000, { turnStartedAt: null });
+      yield* h.usage(255000, { turnStartedAt: iso(T0 - MINUTE) });
+      yield* h.usage(255000, { turnStartedAt: null });
       expect(h.delivered).toEqual([]);
       expect(h.current.contextReads).toBe(0);
       expect(yield* h.rotation).toEqual({
@@ -1692,7 +1696,7 @@ it.effect("ignores replayed usage from before startup and rotates for a current 
         usedTokens: null,
         carriedOverItems: null,
       });
-      yield* h.usage(180000);
+      yield* h.usage(255000);
       expect(h.delivered).toEqual([automaticSend]);
     }),
   ),
@@ -1701,13 +1705,13 @@ it.effect("ignores replayed usage from before startup and rotates for a current 
 it.effect("releases rotation when the handover run stops before its first turn", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(180000);
+      yield* h.usage(255000);
       yield* h.runChange("coordinator-run-stopped", RunId.make("run:wake"));
       expect((yield* h.rotation).rotation).toBe("sent");
       yield* h.runChange("coordinator-run-stopped", handoverRun);
       expect((yield* h.rotation).rotation).toBe("idle");
       expect(h.delivered).toEqual([automaticSend]);
-      yield* h.usage(180001, { runId: RunId.make("run:next"), turnStartedAt: iso(T0 + 1) });
+      yield* h.usage(255001, { runId: RunId.make("run:next"), turnStartedAt: iso(T0 + 1) });
       expect(h.delivered).toEqual([automaticSend, automaticSend]);
     }),
   ),
@@ -1716,12 +1720,12 @@ it.effect("releases rotation when the handover run stops before its first turn",
 it.effect("holds rotation through a queued wake until the handover run starts", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(180001);
+      yield* h.usage(255001);
       expect(h.delivered).toEqual([automaticSend]);
       yield* TestClock.adjust(1);
       const wake = { runId: RunId.make("run:wake"), turnStartedAt: iso(T0 + 1) };
       yield* h.usage(null, wake);
-      yield* h.usage(190000, wake);
+      yield* h.usage(285000, wake);
       expect(h.delivered).toHaveLength(1);
       expect((yield* h.rotation).rotation).toBe("sent");
       yield* TestClock.adjust(1);
@@ -1741,10 +1745,10 @@ it.effect("holds rotation through a queued wake until the handover run starts", 
         usedTokens: 32,
         carriedOverItems: 3,
       });
-      yield* h.usage(150000, fresh);
+      yield* h.usage(225000, fresh);
       expect(yield* h.rotation).toEqual({
         rotation: "armed",
-        usedTokens: 150000,
+        usedTokens: 225000,
         carriedOverItems: 3,
       });
       expect(h.delivered).toHaveLength(1);
@@ -1753,25 +1757,67 @@ it.effect("holds rotation through a queued wake until the handover run starts", 
 );
 
 it.effect.each([
-  { limits: { autoCompactThreshold: 200000, maxTokens: 100000 }, arm: 120000, send: 170000 },
-  { limits: { maxTokens: 100000 }, arm: 60000, send: 85000 },
-  { limits: { maxTokens: 100001 }, arm: 60001, send: 85001 },
-  { limits: { autoCompactThreshold: 500000 }, arm: 150000, send: 180000 },
-  { limits: { maxTokens: 0 }, arm: 150000, send: 180000 },
-  { limits: { maxTokens: null }, arm: 150000, send: 180000 },
-])("applies the smaller model and absolute limits at $arm and $send", ({ limits, arm, send }) =>
+  {
+    name: "Claude",
+    limits: { autoCompactThreshold: 300000, maxTokens: 333000 },
+    prepare: 225000,
+    due: 255000,
+    forced: 285000,
+  },
+  { name: "Codex", limits: { maxTokens: 272000 }, prepare: 204000, due: 231200, forced: 258400 },
+  { name: "unknown limit", limits: {}, prepare: 225000, due: 255000, forced: 285000 },
+  {
+    name: "nonpositive context size",
+    limits: { maxTokens: 0 },
+    prepare: 225000,
+    due: 255000,
+    forced: 285000,
+  },
+  {
+    name: "nonpositive reported threshold",
+    limits: { autoCompactThreshold: 0, maxTokens: 272000 },
+    prepare: 225000,
+    due: 255000,
+    forced: 285000,
+  },
+  {
+    name: "compaction limit greater than context size",
+    limits: { autoCompactThreshold: 200000, maxTokens: 100000 },
+    prepare: 150000,
+    due: 170000,
+    forced: 190000,
+  },
+  {
+    name: "fractional cutoffs",
+    limits: { maxTokens: 100001 },
+    prepare: 75001,
+    due: 85001,
+    forced: 95001,
+  },
+])("prepares, holds and forces at each $name boundary", ({ limits, prepare, due, forced }) =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(arm - 1, limits);
+      h.current.activeRunId = turn;
+      yield* h.usage(prepare - 1, limits);
       expect(yield* h.armed).toBeNull();
-      yield* h.usage(arm, limits);
-      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) });
-      yield* h.usage(send - 1, limits);
-      expect(h.delivered).toEqual([]);
-      yield* h.usage(send, limits);
-      expect(h.delivered).toEqual([automaticSend]);
+      expect(h.current.contextReads).toBe(0);
+      yield* h.usage(prepare, limits);
+      const prepared = { note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) };
+      const held = { note: automaticNote, sendAt: null };
+      expect(yield* h.armed).toEqual(prepared);
+      yield* h.usage(due - 1, limits);
+      expect(yield* h.armed).toEqual(prepared);
+      yield* h.usage(due, limits);
+      expect(yield* h.armed).toEqual(held);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      yield* h.usage(forced - 1, limits);
+      expect(yield* h.armed).toEqual(held);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      yield* h.usage(forced, limits);
+      expect(h.idleSinces).toEqual([null]);
+      expect(sentText(h.delivered[0])).toContain("The last turn may have said more");
       expect(yield* h.rotation).toEqual({
-        usedTokens: send,
+        usedTokens: forced,
         rotation: "sent",
         boundaryMessageId: sentMessageId,
         carriedOverItems: 3,
@@ -1782,13 +1828,30 @@ it.effect.each([
   ),
 );
 
+it.effect("forces at the first usage reading when already at 95 percent", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.activeRunId = turn;
+      yield* h.usage(285000, { autoCompactThreshold: 300000, maxTokens: 333000 });
+      expect(h.idleSinces).toEqual([null]);
+      expect(sentText(h.delivered[0])).toContain("The last turn may have said more");
+      expect(yield* h.rotation).toEqual({
+        usedTokens: 285000,
+        rotation: "sent",
+        boundaryMessageId: sentMessageId,
+        carriedOverItems: 3,
+      });
+    }),
+  ),
+);
+
 it.effect("preserves a manual note and its scope even on immediate rotation", () =>
   scenario({ window: lapseIn(40) }, (h) =>
     Effect.gen(function* () {
       yield* h.as(coordinatorScope).arm(armLater);
-      yield* h.usage(150000);
+      yield* h.usage(225000);
       expect(yield* h.armed).toEqual({ note: armLater.note, sendAt: iso(T0 + 40 * MINUTE) });
-      yield* h.usage(180000);
+      yield* h.usage(255000);
       expect(h.current.contextReads).toBe(0);
       expect(h.delivered).toEqual([
         {
@@ -1811,11 +1874,11 @@ it.effect.each(["missing", "failContext"] as const)(
     scenario({}, (h) =>
       Effect.gen(function* () {
         h.current[key] = true;
-        yield* h.usage(180000);
+        yield* h.usage(255000);
         expect(h.delivered).toEqual([]);
         expect(yield* h.armed).toBeNull();
         h.current[key] = false;
-        yield* h.usage(180000);
+        yield* h.usage(255000);
         expect(h.delivered).toEqual([automaticSend]);
       }),
     ),
@@ -1827,7 +1890,7 @@ it.effect.each(["manual", "automatic", "refused"] as const)(
     scenario({ window: lapseIn(10), failSends: kind === "refused" ? 1 : 0 }, (h) =>
       Effect.gen(function* () {
         if (kind === "manual") yield* h.as(coordinatorScope).arm(armLater);
-        else yield* h.usage(kind === "refused" ? 180000 : 150000);
+        else yield* h.usage(kind === "refused" ? 255000 : 225000);
         h.current.id = strangerThread;
         yield* TestClock.adjust(15 * MINUTE);
         yield* h.runChange("coordinator-run-ended", turn);
@@ -1841,7 +1904,7 @@ it.effect.each(["manual", "automatic", "refused"] as const)(
 it.effect("ignores a stale coordinator context before reading the note", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(180000, { threadId: strangerThread });
+      yield* h.usage(255000, { threadId: strangerThread });
       expect(h.current.contextReads).toBe(0);
       expect(h.delivered).toEqual([]);
       expect(yield* h.rotation).toEqual({
@@ -1853,15 +1916,15 @@ it.effect("ignores a stale coordinator context before reading the note", () =>
   ),
 );
 
-it.effect("sends immediately at the absolute cutoff without waiting for the lapse", () =>
+it.effect("sends immediately when due and idle without waiting for the lapse", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
-      yield* h.usage(180000);
+      yield* h.usage(255000);
       expect(h.delivered).toEqual([automaticSend]);
       expect(yield* h.rotation).toEqual({
         rotation: "sent",
         boundaryMessageId: sentMessageId,
-        usedTokens: 180000,
+        usedTokens: 255000,
         carriedOverItems: 3,
       });
       expect(yield* Registry.readRotation(strangerThread)).toEqual({
@@ -1878,10 +1941,10 @@ it.effect("carries zero items in an empty handover, excluding standing orders", 
     Effect.gen(function* () {
       h.current.note =
         "Overseen threads: 0.\nCalls: 0 wait for the person, 0 to review.\nStanding order: Run checks\n- lint";
-      yield* h.usage(150000);
+      yield* h.usage(225000);
       expect(yield* h.rotation).toEqual({
         rotation: "armed",
-        usedTokens: 150000,
+        usedTokens: 225000,
         carriedOverItems: 0,
       });
     }),
@@ -1893,10 +1956,10 @@ it.effect("counts listed calls and threads but excludes extra bullet lines in th
     Effect.gen(function* () {
       h.current.note =
         "Overseen threads: 1.\n- Pick a name (a): on-track, building\nCalls: 1 wait for the person, 0 to review.\n- Which one?\n- A\n- B (waits-for-you)";
-      yield* h.usage(150000);
+      yield* h.usage(225000);
       expect(yield* h.rotation).toEqual({
         rotation: "armed",
-        usedTokens: 150000,
+        usedTokens: 225000,
         carriedOverItems: 2,
       });
     }),

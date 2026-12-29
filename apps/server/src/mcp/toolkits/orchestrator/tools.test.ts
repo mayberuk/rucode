@@ -61,6 +61,22 @@ it("asks for a model on delegate_task and on every create_threads entry", () => 
   expect(create.description).toContain("Each entry needs `target.model` unless");
 });
 
+it("accepts the same optional work and quoted model fields on launches and batch entries", () => {
+  const decodeCreate = Schema.decodeUnknownSync(
+    OrchestratorToolkit.tools.create_threads.parametersSchema,
+  );
+  const quote = "  Use Opus for this.  ";
+  const threads = [
+    { work: "agreed-plan" },
+    { work: "analysis-or-decision", modelFromPerson: quote },
+    {},
+  ] as const;
+  expect(decodeCreate({ threads }).threads).toEqual(threads);
+  expect(decodeLaunch({ ...threads[1] })).toEqual(threads[1]);
+  expect(() => decodeCreate({ threads: [{ work: "research" }] })).toThrow();
+  expect(() => decodeLaunch({ modelFromPerson: "x".repeat(201) })).toThrow();
+});
+
 const decodeDelegate = Schema.decodeSync(OrchestratorToolkit.tools.delegate_task.parametersSchema);
 const decodeLaunch = Schema.decodeSync(ProjectToolkit.tools.t3_thread_launch.parametersSchema);
 

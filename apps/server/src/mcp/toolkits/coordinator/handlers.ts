@@ -13,7 +13,7 @@ import { ChiefCards, ChiefDirectory } from "../../../chief/services.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { WakeRules } from "../../../coordinator/WakeRules.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
-import { McpInvocationContext, isFullAccessLink } from "../../McpInvocationContext.ts";
+import { McpInvocationContext, isChief, isFullAccessLink } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   coordinatorService,
@@ -43,15 +43,12 @@ const handler = <P, A, R>(
     }),
   );
 
-/**
- * The ready report belongs to the thread, so it is kept first and whoever oversees the thread never
- * receives it: a coordinator on an older server would not know the field.
- */
 const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
   readyToTry,
   ...status
 }: ReportStatusParameters) {
-  const { thread } = yield* McpInvocationContext;
+  const scope = yield* McpInvocationContext;
+  const { thread } = scope;
   const reporter = Effect.gen(function* () {
     const caller = yield* requireRole("reporter");
     return { caller, service: yield* coordinatorService };
@@ -60,16 +57,29 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
     const { caller, service } = yield* reporter;
     return yield* service.reportStatus(caller, caller.threadId, status);
   }
-  const items = yield* ReadyToTry;
   const withdrawing = "withdrawn" in readyToTry;
-  const kept = yield* Effect.result(
-    withdrawing
-      ? items.withdraw(thread.threadId, readyToTry.withdrawn)
-      : items.report(thread.threadId, readyToTry),
-  );
-  const refusal = Result.isSuccess(kept)
-    ? null
-    : (kept.failure.detail ?? "The ready to try report could not be saved. Send it again.");
+  let refusal: string | null;
+  if (withdrawing) {
+    const items = yield* ReadyToTry;
+    const kept = yield* Effect.result(items.withdraw(thread.threadId, readyToTry.withdrawn));
+    refusal = Result.isSuccess(kept)
+      ? null
+      : (kept.failure.detail ?? "The ready to try report could not be saved. Send it again.");
+  } else if (isChief(scope, scope.chiefThreadId ?? (yield* chiefHere)?.thread.id)) {
+    refusal = "Use chief_ready_to_try.";
+  } else if (
+    thread.subagent !== true &&
+    (scope.coordinatorRole === "coordinator" ||
+      (yield* coordinatorService.pipe(
+        Effect.flatMap((service) => service.isCoordinatorThread(thread.threadId)),
+        Effect.orElseSucceed(() => false),
+      )))
+  ) {
+    refusal = "Only Chief can mark something ready to try. Send it to Chief.";
+  } else {
+    refusal =
+      "Only Chief can mark something ready to try. Tell your coordinator what is finished and how to try it, with coordinator_report_status.";
+  }
   const role = yield* Effect.result(reporter);
   if (Result.isFailure(role)) {
     const { reason, detail } = role.failure;
@@ -79,7 +89,13 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
       overseer: null,
       stageIgnored: null,
       woke: false,
-      message: `${refusal ?? (withdrawing ? "The ready to try item was withdrawn." : "The ready to try report was kept.")} No status was recorded: ${detail}`,
+      ...(withdrawing
+        ? {
+            message: `${refusal ?? "The ready to try item was withdrawn."} No status was recorded: ${detail}`,
+          }
+        : refusal === null
+          ? {}
+          : { message: refusal }),
     } satisfies ReportStatusResult;
   }
   const { caller, service } = role.success;

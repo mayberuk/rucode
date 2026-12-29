@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, MessageId, ThreadId, isNonBlank } from "../baseSchemas.ts";
+import { CHIEF_SNAPSHOT_WAKE_LIMIT, ChiefWake } from "./wake.ts";
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const Id = Text(256).check(isNonBlank);
@@ -156,6 +157,7 @@ export type ChiefMemory = typeof ChiefMemory.Type;
 
 export const ChiefProfile = Schema.Struct({
   on: Schema.Boolean,
+  quiet: Schema.optionalKey(Schema.Boolean),
   createdAt: At,
   maySettings: Schema.Boolean,
   notify: Schema.Literals(["questions", "questions-and-ready", "never"]),
@@ -165,6 +167,11 @@ export type ChiefProfile = typeof ChiefProfile.Type;
 export const ChiefSnapshot = Schema.Struct({
   chiefThreadId: Schema.NullOr(ChiefThreadRef.fields.threadId),
   profile: Schema.NullOr(ChiefProfile),
+  wakes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ runId: ChiefWake.fields.runId, class: ChiefWake.fields.class }),
+    ).check(Schema.isMaxLength(CHIEF_SNAPSHOT_WAKE_LIMIT)),
+  ),
   cards: Schema.Array(ChiefCard).check(Schema.isMaxLength(100)),
   comingUp: Schema.Array(ChiefComingUp).check(Schema.isMaxLength(100)),
   done: Schema.Array(ChiefDone).check(Schema.isMaxLength(100)),

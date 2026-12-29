@@ -4,7 +4,9 @@ import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
 import { plural, part, T, useGT, useMessages, Var } from "gt-react";
-import { formatShortTimestamp } from "../../timestampFormat";
+import { formatDateTimeTimestamp, formatShortTimestamp } from "../../timestampFormat";
+import { textDirection } from "~/textDirection";
+import { ExpandableText } from "../settings/ExpandableText";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import {
@@ -38,6 +40,7 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
+  chiefTellKey,
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2OpenQuestion,
@@ -127,7 +130,9 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
+  type CoordinatorWake,
   type MessagesTimelineRow,
+  type MessagesTimelineRowsInput,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
@@ -333,6 +338,7 @@ interface MessagesTimelineProps {
   /** Cards the thread's plugins drew, each with a renderer. */
   pluginCards?: ReadonlyArray<PluginCard> | undefined;
   openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion> | undefined;
+  chiefQuietRuns?: MessagesTimelineRowsInput["chiefQuietRuns"];
   latestRun: TimelineLatestRun | null;
   /** The run the screen reader announcer follows; see announcedRun. */
   announcedRun?: { readonly runId: RunId; readonly status: TimelineLatestRun["status"] } | null;
@@ -390,7 +396,7 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<HandoffTimelineRun & { readonly status: TimelineLatestRun["status"] }>;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -484,6 +490,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   timelineEntries,
   pluginCards,
   openQuestions,
+  chiefQuietRuns,
   findOpen = false,
   findExpanded = false,
   findQuery = "",
@@ -861,6 +868,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
     ...(pluginCards === undefined ? {} : { pluginCards }),
     openQuestions,
+    chiefQuietRuns,
+    chiefRunStatuses: chiefQuietRuns?.size
+      ? new Map(
+          runsProp
+            .filter(({ id }) => chiefQuietRuns.get(id) === null)
+            .map(({ id, status }) => [id, status]),
+        )
+      : undefined,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -1916,6 +1931,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
             <TranscriptMarkersContext value={transcriptMarkers}>
               <TimelineRowContent row={item} />
               {item.kind === "message" ? <AfterMessage messageId={item.message.id} /> : null}
+              {item.kind === "coordinator-wakes"
+                ? item.afterMessageIds?.map((id) => <AfterMessage key={id} messageId={id} />)
+                : null}
             </TranscriptMarkersContext>
           </AudioPreviewUnmountContext>
         </div>
@@ -2564,6 +2582,83 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   );
 }
 
+const HELD_BATCH_HEADER = /^(\d+) messages from other chats:\n/;
+const HELD_MESSAGE_HEADER =
+  /(^|\n\n)From (.+) · thread .+ · sent ((?:\d{4}-\d{2}-\d{2}T)?(?:[01]\d|2[0-3]):[0-5]\d)Z( \(this chat has since stopped\))?(?=\n)/g;
+
+function heldMessageTimestamp(sent: string, releasedAt: string): string {
+  if (sent.includes("T")) return `${sent}Z`;
+  // Older batches only stored a UTC clock time. Use its last occurrence before delivery.
+  const date = new Date(`${releasedAt.slice(0, 10)}T${sent}:00Z`);
+  if (date.getTime() > Date.parse(releasedAt)) date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString();
+}
+
+function WakeMessages({ wake }: { wake: CoordinatorWake }) {
+  const { threadRef, timestampFormat } = use(TimelineRowCtx);
+  const gt = useGT();
+  const delivered = wake.messages.join("\n\n");
+  const key = threadRef === null ? null : chiefTellKey(wake.id, threadRef.threadId);
+  const header =
+    key && /^(held|reply-for-person):/.test(key) ? HELD_BATCH_HEADER.exec(delivered) : null;
+  if (!header) return <p className="whitespace-pre-wrap text-muted-foreground">{delivered}</p>;
+
+  const count = Number(header[1]);
+  const heading = gt`${plural(
+    { count },
+    {
+      one: part`${{ count }} message from other chats`,
+      other: part`${{ count }} messages from other chats`,
+    },
+  )}:`;
+  const text =
+    heading +
+    "\n" +
+    delivered
+      .slice(header[0].length)
+      .replace(
+        HELD_MESSAGE_HEADER,
+        (_match, boundary: string, sender: string, sent: string, stopped?: string) => {
+          const sentAt = heldMessageTimestamp(sent, wake.createdAt);
+          const differentDay =
+            sent.includes("T") &&
+            new Date(sentAt).toDateString() !== new Date(wake.createdAt).toDateString();
+          const time = differentDay
+            ? formatDateTimeTimestamp(sentAt, timestampFormat)
+            : formatShortTimestamp(sentAt, timestampFormat);
+          return (
+            boundary +
+            (stopped
+              ? gt`From ${{ sender }} · ${{ time }} (this chat has since stopped)`
+              : gt`From ${{ sender }} · ${{ time }}`)
+          );
+        },
+      );
+  const preview = text.split("\n", 4).join("\n").slice(0, 240).trimEnd();
+  if (preview === text.trimEnd()) {
+    return (
+      <p
+        dir={textDirection(text)}
+        className="whitespace-pre-wrap text-muted-foreground wrap-anywhere"
+      >
+        {text}
+      </p>
+    );
+  }
+
+  return (
+    <div dir={textDirection(text)}>
+      <ExpandableText
+        text={text}
+        collapsedText={`${preview}…`}
+        collapsedClassName="line-clamp-4"
+        className="text-muted-foreground wrap-anywhere"
+        expandLabel={gt`Show all`}
+      />
+    </div>
+  );
+}
+
 function CoordinatorWakesTimelineRow({
   row,
 }: {
@@ -2574,31 +2669,35 @@ function CoordinatorWakesTimelineRow({
   const [expanded, setExpanded] = useState(false);
   const first = row.wakes[0]!;
   const count = row.wakes.length;
+  const chief = row.afterMessageIds !== undefined;
   const call = row.wakes.find((wake) => wake.call !== null)?.call ?? null;
-  const needsYou = call !== null || first.asked;
+  const needsYou = call !== null || first.asked || first.needsAttention || first.stoppedEarly;
   const time = formatShortTimestamp(first.createdAt, ctx.timestampFormat);
-  const label =
-    call !== null
+  const label = first.stoppedEarly
+    ? gt`Woke at ${{ time }} · stopped early`
+    : call !== null
       ? call.question === null
         ? gt`Woke at ${{ time }} · raised a call`
         : gt`Woke at ${{ time }} · raised a call: ${{ question: call.question }}`
       : first.asked
         ? gt`Woke at ${{ time }} · asked you a question`
-        : row.working
-          ? gt`${plural(
-              { count },
-              {
-                "=1": part`Woke at ${{ time }} · working…`,
-                other: part`Woke ${{ count }} times since ${{ time }} · working…`,
-              },
-            )}`
-          : gt`${plural(
-              { count },
-              {
-                "=1": part`Woke at ${{ time }} · nothing needed you`,
-                other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
-              },
-            )}`;
+        : first.needsAttention
+          ? gt`Woke at ${{ time }}`
+          : row.working
+            ? gt`${plural(
+                { count },
+                {
+                  "=1": part`Woke at ${{ time }} · working…`,
+                  other: part`Woke ${{ count }} times since ${{ time }} · working…`,
+                },
+              )}`
+            : gt`${plural(
+                { count },
+                {
+                  "=1": part`Woke at ${{ time }} · nothing needed you`,
+                  other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
+                },
+              )}`;
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -2614,18 +2713,22 @@ function CoordinatorWakesTimelineRow({
           )}
         >
           {needsYou ? <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" /> : null}
-          <span className="min-w-0 truncate">{label}</span>
+          <span className={cn("min-w-0", chief ? "whitespace-normal wrap-anywhere" : "truncate")}>
+            {label}
+          </span>
           {expanded ? (
             <ChevronDownIcon className="size-3.5 shrink-0" />
           ) : (
             <ChevronRightIcon className="size-3.5 shrink-0" />
           )}
         </button>
-        <TimelineRowTimestamp
-          createdAt={row.createdAt}
-          timestampFormat={ctx.timestampFormat}
-          className="ms-auto"
-        />
+        {chief ? null : (
+          <TimelineRowTimestamp
+            createdAt={row.createdAt}
+            timestampFormat={ctx.timestampFormat}
+            className="ms-auto"
+          />
+        )}
       </div>
       {expanded ? (
         <ol className="mt-2 flex flex-col gap-3 px-1 text-sm">
@@ -2643,11 +2746,7 @@ function CoordinatorWakesTimelineRow({
                     ))}
                   </ul>
                 ) : null}
-                {wake.messages.length > 0 ? (
-                  <p className="whitespace-pre-wrap text-muted-foreground">
-                    {wake.messages.join("\n\n")}
-                  </p>
-                ) : null}
+                {wake.messages.length > 0 ? <WakeMessages wake={wake} /> : null}
                 {wake.call !== null ? (
                   <p>
                     {wake.call.question === null

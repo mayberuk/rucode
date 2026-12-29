@@ -358,8 +358,9 @@ const run = Effect.gen(function* () {
       return size <= LIST_MAX_CHARS;
     });
     const questions = listed.flatMap(([, { question }]) => question ?? []);
+    const reminder = listed.some(([, item]) => item.scope === "reminders");
     const pending = {
-      id: `watch:${yield* random.uuidV4()}`,
+      id: `watch:${reminder ? "reminder:" : ""}${yield* random.uuidV4()}`,
       text:
         ["These need your attention:", ...listed.map(([, item]) => `- ${item.text}`)].join("\n") +
         (questions.length === 0

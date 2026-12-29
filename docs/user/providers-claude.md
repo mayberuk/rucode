@@ -30,7 +30,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 ## Compact long conversations
 
-- **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.
+- **Auto-compact threshold**. RuCode compacts your own chats at 400,000 tokens. To compact later, set **Auto-compact after** in the Claude instance settings to a higher value, up to 1,000,000 tokens. Agent-run chats compact at the threshold for their role. You can still turn off auto-compaction in Claude.
 - **Background compaction** in **Settings → Labs** lets T3 prepare a summary on a copy of the conversation as it nears Claude's limit, and continue from it at your next message once the summary is ready. If one long turn reaches the limit first, Claude compacts in place and pauses. Each summary [counts toward Claude usage](https://code.claude.com/docs/en/settings-reference#precomputecompactionenabled), even if you never use it. Set `"precomputeCompactionEnabled": false` in Claude's settings to skip background summaries while keeping automatic and manual compaction. While the agent has background work, a scheduled wakeup, or a running server such as a dev server or a database, the summary waits, because switching to the copy would stop that work. If the conversation fills up first, Claude compacts in place.
 - **Manual compaction**: Send `/compact` in chat.
 - **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance):

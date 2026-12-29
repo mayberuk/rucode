@@ -67,6 +67,7 @@ interface CompactToolOutput {
   guides?: Array<{ outcome: "started" | "running" | "failed" }>;
   checks?: Array<{ rerun: boolean }>;
   sentMessage?: string;
+  cardRaised?: true;
   homeWidgetId?: string;
 }
 
@@ -166,7 +167,8 @@ export function compactDynamicToolOutput(
   value: unknown,
   toolName?: string | null,
 ): CompactToolOutput | undefined {
-  const readsThread = resolveT3McpToolId(toolName) === "t3_thread_read";
+  const tool = resolveT3McpToolId(toolName);
+  const readsThread = tool === "t3_thread_read";
   const budget: ResultReadBudget = {
     // Thread-read pages can exceed the generic envelope budget before JSON escaping.
     remainingBytes: readsThread ? 128 * 1024 : MAX_PARSED_BYTES,
@@ -182,11 +184,17 @@ export function compactDynamicToolOutput(
       if (id !== undefined) output[key] = id;
     }
     if (
-      THREAD_ACTION_TOOLS.has(resolveT3McpToolId(toolName) ?? "") &&
+      THREAD_ACTION_TOOLS.has(tool ?? "") &&
       typeof data.link === "string" &&
       data.link.length <= 2048
     ) {
       output.link = data.link;
+    }
+    if (
+      tool === "chief_change_setting" &&
+      (Predicate.isObject(data.card) || data.cardRaised === true)
+    ) {
+      output.cardRaised = true;
     }
     if (data.status === "rolled_back") output.status = "rolled_back";
     for (const key of ["linkedCount", "unlinkedCount"] as const) {

@@ -9,6 +9,7 @@ export class ToolCallGate extends Context.Reference<{
     readonly toolName: string;
     readonly toolInput: unknown;
     readonly fromHelper: boolean;
+    readonly cwd?: string;
   }) => Effect.Effect<
     { readonly allow: true } | { readonly allow: false; readonly reason: string },
     unknown

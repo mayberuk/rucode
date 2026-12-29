@@ -12,6 +12,7 @@ import {
   MessageId,
   NodeId,
   NonNegativeInt,
+  isNonBlank,
   PositiveInt,
   ProjectId,
   RunId,
@@ -426,7 +427,18 @@ export const OrchestratorMcpTaskCancelResult = Schema.Struct({
 });
 export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelResult.Type;
 
+export const OrchestratorMcpModelFromPerson = Schema.String.check(
+  isNonBlank,
+  Schema.isMaxLength(200),
+);
+
+export const orchestratorMcpLaunchWorkFields = {
+  work: Schema.optional(Schema.Literals(["agreed-plan", "analysis-or-decision"])),
+  modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
+};
+
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
+  ...orchestratorMcpLaunchWorkFields,
   prompt: Schema.optional(OrchestratorMcpPrompt),
   title: Schema.optional(OrchestratorMcpTitle),
   target: Schema.optional(OrchestratorMcpTarget),
@@ -463,6 +475,8 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
   accountNotice: Schema.optional(Schema.String),
+  modelReason: Schema.optional(Schema.String),
+  modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 

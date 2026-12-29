@@ -91,6 +91,17 @@ const CHIEF: HelpPage = {
   "Keep details in your notes.": "keeps the details in its notes",
 };
 
+const CHIEF_QUIET: HelpPage = {
+  "When a chat or an agent's schedule wakes you, the person sees your text only if it asks them something.":
+    "When another chat or an agent's schedule wakes Chief, routine replies fold into one line. You can open it to read everything. Questions stay visible",
+  "To say what you did or decided, use `send_to_user`: at most 300 characters, six a day.":
+    "Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters",
+  "A chat they wait for reaches you at once.":
+    "its first reply within a day goes straight to Chief",
+  "If its real answer comes later, one extra `send_to_user` for it does not count.":
+    "Chief can pass it on in one extra notice that doesn't count toward the six",
+};
+
 const CHIEF_MAY_CHANGE_SETTINGS: HelpPage = {
   "Use `chief_change_setting` for settings and connections on linked machines.":
     "let Chief change settings and connections on linked machines",
@@ -233,19 +244,26 @@ function checkDuties(text: string, helpPage: HelpPage) {
 
 describe("Chief", () => {
   it.each([
-    { maySettings: true, toolLimitEnforced: true },
-    { maySettings: true, toolLimitEnforced: false },
-    { maySettings: false, toolLimitEnforced: true },
-    { maySettings: false, toolLimitEnforced: false },
+    { maySettings: true, toolLimitEnforced: true, quiet: true },
+    { maySettings: true, toolLimitEnforced: false, quiet: true },
+    { maySettings: false, toolLimitEnforced: true, quiet: true },
+    { maySettings: false, toolLimitEnforced: false, quiet: true },
+    { maySettings: true, toolLimitEnforced: true, quiet: false },
+    { maySettings: true, toolLimitEnforced: false, quiet: false },
+    { maySettings: false, toolLimitEnforced: true, quiet: false },
+    { maySettings: false, toolLimitEnforced: false, quiet: false },
   ])(
-    "keeps the brief intact with settings $maySettings and enforcement $toolLimitEnforced",
+    "keeps the brief intact with settings $maySettings, enforcement $toolLimitEnforced and quiet $quiet",
     (input) => {
       const text = chiefRoleInstructions(input);
       checkDuties(text, {
         ...CHIEF,
+        ...(input.quiet ? CHIEF_QUIET : {}),
         ...(input.maySettings ? CHIEF_MAY_CHANGE_SETTINGS : CHIEF_MAY_NOT_CHANGE_SETTINGS),
         ...(input.toolLimitEnforced ? LIMIT_ENFORCED : LIMIT_PARTLY_ENFORCED),
       });
+      const ordinary = chiefRoleInstructions({ ...input, quiet: false });
+      assert.isAtMost(byteLength(text) - byteLength(ordinary), 370);
       assert.isBelow(byteLength(text), COORDINATOR_CONTEXT_MAX_BYTES);
       assert.equal(coordinatorContextText(text), text);
     },

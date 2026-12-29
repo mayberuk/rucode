@@ -142,6 +142,7 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
       return { ...(first ?? { fingerprint: null }), ...(more ? { more: rest } : {}) };
     }),
   ),
+  chief_apply_ready: linkedWrite(Services.ChiefCards, (cards, input) => cards.applyReady(input)),
   chief_apply_setting: linkedWrite(Services.ChiefSettings, (settings, input) =>
     Effect.map(settings.apply(input), (done) => ({ done })),
   ),

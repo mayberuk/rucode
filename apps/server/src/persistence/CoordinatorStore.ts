@@ -1,16 +1,22 @@
 import {
+  ChiefAwaited,
   ChiefCard,
   ChiefCardAnswer,
-  ChiefReceiveAnswerParameters,
-  ChiefReceiveQuestionParameters,
   ChiefComingUp,
   ChiefCreateInput,
   ChiefDone,
   ChiefFinished,
   ChiefHandedOn,
+  ChiefHeldMessage,
+  ChiefHold,
   ChiefMemory,
+  ChiefNotice,
   ChiefProfile,
   ChiefPushSubscribeInput,
+  ChiefReceiveAnswerParameters,
+  ChiefReceiveQuestionParameters,
+  ChiefWake,
+  ChiefWakeCause,
   PlanCheckState,
   ProjectId,
   CommandId,
@@ -122,6 +128,10 @@ const RecordKindSchema = Schema.Literals([
   "remote-thread",
   "chief-card",
   "chief-delivery",
+  "chief-wake",
+  "chief-held",
+  "chief-awaited",
+  "chief-notice",
   "question-reply",
   "question-source",
   "question-route",
@@ -186,8 +196,13 @@ const recordBodySchemas = {
     ref: Schema.optionalKey(ChiefReceiveAnswerParameters.fields.ref),
     answer: Schema.optionalKey(ChiefCardAnswer),
   }),
+  "chief-wake": ChiefWake,
+  "chief-held": ChiefHeldMessage,
+  "chief-awaited": ChiefAwaited,
+  "chief-notice": ChiefNotice,
   "chief-delivery": Schema.Struct({
     text: Schema.String,
+    by: Schema.optionalKey(ChiefCardAnswer.fields.by),
     coordinator: Schema.optionalKey(Schema.String),
     chiefSent: Schema.optionalKey(Schema.Boolean),
     reminder: Schema.optionalKey(ChiefComingUp),
@@ -229,6 +244,7 @@ export interface CoordinatorRecord<Kind extends CoordinatorRecordKind = Coordina
 const settingSchemas = {
   chiefThreadId: Schema.NullOr(ThreadId),
   chiefProfile: Schema.NullOr(ChiefProfile),
+  chiefHold: ChiefHold,
   chiefWatch: Schema.Struct({
     said: Schema.Record(Schema.String, Schema.String),
     pending: Schema.NullOr(
@@ -321,6 +337,7 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
   readonly remindersDueBy?: IsoDateTime;
+  readonly wakeCause?: ChiefWakeCause;
   readonly oldestFirst?: boolean;
   readonly limit: number;
 }
@@ -624,6 +641,7 @@ const make = Effect.gen(function* () {
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
       remindersDueBy: Schema.NullOr(IsoDateTime),
+      wakeCause: Schema.NullOr(ChiefWakeCause),
       oldestFirst: Schema.Boolean,
       limit: Schema.Number,
     }),
@@ -632,6 +650,7 @@ const make = Effect.gen(function* () {
       ${selectRecords}
       WHERE kind = ${input.kind}
         AND ${input.status === null ? sql`1 = 1` : sql`status = ${input.status}`}
+        AND ${input.wakeCause === null ? sql`1 = 1` : sql`json_extract(body_json, '$.cause') = ${input.wakeCause}`}
         AND ${input.threadId === null ? sql`1 = 1` : sql`thread_id = ${input.threadId}`}
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
@@ -904,6 +923,7 @@ const make = Effect.gen(function* () {
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
         remindersDueBy: input.remindersDueBy ?? null,
+        wakeCause: input.wakeCause ?? null,
         oldestFirst: input.oldestFirst ?? false,
         limit: input.limit,
       }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));

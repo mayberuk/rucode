@@ -9,12 +9,14 @@ import {
   ChiefReadyToTryParameters,
   ChiefRpcs,
   ChiefSnapshot,
+  ChiefUpdateInput,
   PLAN_RPC_SCOPES,
   PLAN_WS_METHODS,
   PlanRpcs,
 } from "../index.ts";
 
 const at = "2026-12-27T16:00:00.000Z";
+const decodeChiefUpdate = Schema.decodeSync(ChiefUpdateInput);
 const keep = { key: "keep", label: "Keep the limit", means: ["The limit stays at $40."] };
 const raise = { key: "raise", label: "Raise the limit", means: ["The limit rises to $50."] };
 const otherwise = { optionKey: "keep", at };
@@ -251,6 +253,21 @@ it("round-trips the Chief snapshot through its JSON codec", () => {
   const decoded = Schema.decodeSync(codec)(snapshot);
   expect(decoded).toStrictEqual(snapshot);
   expect(Schema.encodeSync(codec)(decoded)).toStrictEqual(snapshot);
+  expect(decodeChiefUpdate({ quiet: false })).toEqual({ quiet: false });
+  const wakes = Array.from({ length: 400 }, (_, i) => ({
+    runId: `run-${i}`,
+    class: i === 0 ? null : "muted",
+  }));
+  const current = { ...snapshot, profile: { ...snapshot.profile, quiet: false }, wakes };
+  const updated = Schema.decodeSync(codec)(current);
+  expect(updated).toStrictEqual(current);
+  expect(Schema.encodeSync(codec)(updated)).toStrictEqual(current);
+  expect(() =>
+    Schema.decodeSync(codec)({
+      ...current,
+      wakes: [...wakes, { runId: "extra", class: "failed" }],
+    }),
+  ).toThrow(/wakes/);
   expect(() =>
     Schema.decodeSync(codec)({
       ...snapshot,

@@ -1,10 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  CHIEF_SNAPSHOT_WAKE_LIMIT,
+  CommandId,
   CoordinatorError,
   EnvironmentId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ServerSettingsError,
   ThreadId,
   type ChiefSnapshot,
@@ -18,11 +22,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
 import * as Coordinator from "../coordinator/CoordinatorService.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { CommandReceiptStoreV2 } from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -33,6 +39,7 @@ import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefDirectory from "./ChiefDirectory.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as ChiefService from "./ChiefService.ts";
+import { server } from "./chiefFlow.testkit.ts";
 import * as Services from "./services.ts";
 
 const desk = EnvironmentId.make("desk");
@@ -45,7 +52,7 @@ const freshProfile = {
   createdAt: "1970-01-01T00:00:00.000Z",
   maySettings: true,
   notify: "questions-and-ready",
-};
+} as const;
 
 const chat = (id: ThreadId, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
   ({
@@ -378,7 +385,8 @@ it.effect("queues what it tells Chief, under the same id when the same thing is 
       const { threadId } = yield* chief.create(input);
       yield* chief.tell("You asked to ship. The person said yes.", "answer:1");
       yield* chief.tell("You asked to ship. The person said yes.", "answer:1");
-      yield* chief.tell("Check the alerts.", "reminder:1");
+      yield* chief.tell("Check the alerts.", "reminder:1", threadId);
+      expect(f.sent[2]?.commandId).toBe(`chief-tell:${threadId}:reminder:1`);
       expect(f.sent.map(({ mode }) => mode)).toEqual(["queue", "queue", "queue"]);
       expect(f.sent[0]).toMatchObject({
         threadId,
@@ -400,17 +408,72 @@ it.effect(
       const f = yield* fixture({ rejectFirstCommand: true });
       yield* Effect.gen(function* () {
         const chief = yield* Services.ChiefService;
-        yield* chief.create(input);
+        const { threadId } = yield* chief.create(input);
         const wake = chief.tell("Check usage", "watch:usage");
-        expect(yield* Effect.isFailure(wake)).toBe(true);
+        expect(yield* Effect.flip(wake)).toMatchObject({ reason: "not-sent" });
         yield* wake;
         expect(f.sent[1]!.commandId).toBe(f.sent[0]!.commandId);
+        expect(f.sent[2]!.commandId).toBe(`chief-tell:${threadId}:watch:usage:retry:1`);
         expect(f.sent[2]!.commandId).not.toBe(f.sent[0]!.commandId);
         expect(f.sent[2]!.messageId).toBe(f.sent[0]!.messageId);
         yield* chief.tell("Check work", "watch:work");
         expect(f.sent.at(-1)?.text).toBe("Check work");
       }).pipe(Effect.provide(f.live));
     }),
+);
+
+it.effect("refuses a tell addressed to the former Chief before sending anything", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const { threadId } = yield* chief.create(input);
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({ chiefThreadId: named });
+      expect(yield* Effect.flip(chief.tell("Batch", "held:1", threadId))).toMatchObject({
+        reason: "not-sent",
+      });
+      expect(f.sent).toEqual([]);
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("distinguishes a missing receipt from a failed read, including after rejection", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const receipts = yield* CommandReceiptStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const read = ChiefService.wasTold(threads, named, "held:1");
+    expect(yield* ChiefService.wasTold({}, named, "held:1")).toBe("unknown");
+    expect(yield* read).toBe("no");
+    const first = {
+      commandId: CommandId.make("chief-tell:thread:named:held:1"),
+      threadId: named,
+      commandType: "message.dispatch",
+      acceptedAt: yield* DateTime.now,
+      resultSequence: 1,
+      status: "rejected",
+      error: "archived",
+    } as const;
+    const retry = {
+      ...first,
+      commandId: CommandId.make("chief-tell:thread:named:held:1:retry:1"),
+      status: "accepted",
+      error: null,
+    } as const;
+    yield* receipts.upsert({ ...first, status: "accepted", error: null });
+    expect(yield* read).toBe("yes");
+    yield* receipts.upsert(first);
+    expect(yield* read).toBe("no");
+    yield* receipts.upsert(retry);
+    expect(yield* read).toBe("yes");
+    for (const receipt of [first, retry]) {
+      yield* sql`UPDATE orchestration_command_receipts SET accepted_at = 'unreadable'
+        WHERE command_id = ${receipt.commandId}`;
+      expect(yield* read).toBe("unknown");
+      yield* receipts.upsert(receipt);
+      expect(yield* read).toBe("yes");
+    }
+  }).pipe(Effect.provide(server(".", desk).layer)),
 );
 
 it.effect("sends no wake while Chief is off, and deletes nothing", () =>
@@ -489,6 +552,13 @@ it.effect("keeps the snapshot up to date with records, the profile and the chat"
       const memory = yield* records.memories.put({ text: "Keep it short", workspaceId: null });
       const remembered = yield* until(({ memories }) => memories.length > 0);
       expect(Option.getOrThrow(remembered).memories).toEqual([memory]);
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect(yield* chief.update({ quiet: false })).toEqual({ ...freshProfile, quiet: false });
+      expect(yield* store.getSetting("chiefProfile")).toEqual(
+        Option.some({ ...freshProfile, quiet: false }),
+      );
+      const changed = yield* until(({ profile }) => profile?.quiet === false);
+      expect(Option.getOrThrow(changed).profile).toEqual({ ...freshProfile, quiet: false });
       yield* chief.update({ on: false });
       const off = yield* until(({ profile }) => profile?.on === false);
       expect(Option.getOrThrow(off).memories).toEqual([memory]);
@@ -497,6 +567,105 @@ it.effect("keeps the snapshot up to date with records, the profile and the chat"
       const archived = yield* until((snapshot) => snapshot.chiefThreadId === null);
       expect(Option.getOrThrow(archived)).toMatchObject({ profile: null, memories: [] });
     }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("publishes the newest 400 agent wakes, including unsettled ones", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const { threadId } = yield* chief.create(input);
+      for (let i = 0; i < 402; i++) {
+        const at = DateTime.formatIso(DateTime.makeUnsafe(i * 1000));
+        const runId = RunId.make(`run-${i}`);
+        yield* store.putRecord({
+          kind: "chief-wake",
+          id: runId,
+          status: null,
+          threadId,
+          createdAt: at,
+          updatedAt: at,
+          body: {
+            runId,
+            messageId: MessageId.make(`message-${i}`),
+            cause: i === 401 ? "person" : "agent",
+            class: i === 400 ? null : "muted",
+            at,
+          },
+        });
+      }
+      const snapshot = Option.getOrThrow(yield* Stream.runHead(chief.snapshot));
+      expect(snapshot.wakes).toEqual([
+        { runId: "run-400", class: null },
+        ...Array.from({ length: 399 }, (_, i) => ({ runId: `run-${399 - i}`, class: "muted" })),
+      ]);
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("keeps cards, memories and reminders in the overview when wakes reach the limit", () =>
+  Effect.gen(function* () {
+    const at = freshProfile.createdAt;
+    const snapshot: ChiefSnapshot = {
+      chiefThreadId: named,
+      profile: freshProfile,
+      wakes: Array.from({ length: CHIEF_SNAPSHOT_WAKE_LIMIT }, (_, i) => ({
+        runId: RunId.make(`run-for-background-check-${i}`),
+        class: "muted",
+      })),
+      cards: ["Web", "Desktop"].map((from) => ({
+        id: from,
+        kind: "question",
+        workspaceId: null,
+        from,
+        short: "Ship?",
+        text: `Ship ${from} today?`,
+        why: "Ready",
+        options: [
+          { key: "yes", label: "Ship", means: ["release"] },
+          { key: "no", label: "Wait", means: ["hold"] },
+        ],
+        otherwise: null,
+        askAgainAt: "2000-01-01T00:00:00.000Z",
+        irreversible: false,
+        refs: [],
+        askedAt: at,
+        status: "open",
+        laterUntil: null,
+        answer: null,
+        always: null,
+        draft: null,
+      })),
+      memories: ["Keep it short", "Use staging"].map((text) => ({
+        id: text,
+        text,
+        at,
+        workspaceId: null,
+        always: false,
+      })),
+      comingUp: ["Check alerts", "Review builds"].map((title) => ({
+        id: title,
+        title,
+        at,
+        kind: "reminder",
+        cardId: null,
+        workspaceId: null,
+      })),
+      done: [],
+      finished: [],
+      handedOn: [],
+    };
+    const overview = yield* ChiefService.overview(
+      { ...ChiefService.unavailable, snapshot: Stream.succeed(snapshot) },
+      named,
+    );
+    expect(overview.snapshot.cards).toEqual(snapshot.cards);
+    expect(overview.snapshot.memories).toEqual(snapshot.memories);
+    expect(overview.snapshot.comingUp).toEqual(snapshot.comingUp);
+    expect(overview.snapshot).not.toHaveProperty("wakes");
+    expect(JSON.stringify(overview).length).toBeLessThanOrEqual(20_000);
   }),
 );
 

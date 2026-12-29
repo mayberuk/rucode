@@ -614,6 +614,7 @@ const LinkedProbeToolkit = Toolkit.make(
   Tool.make("writes_with_capability", linkedProbe),
   Tool.make("writes_threads", linkedProbe),
   Tool.make("starts_threads", linkedProbe),
+  Tool.make("prepares_start", linkedProbe),
   Tool.make("writes_environment", linkedProbe),
 );
 /** Runs here, and tells whether `environmentId` reached the handler. */
@@ -630,7 +631,10 @@ const makeLinkedProbeServer = () => {
       call: (input) =>
         // oxlint-disable-next-line t3code/no-inline-schema-compile -- each tool call carries its own response schema
         Schema.decodeEffect(input.success)({
-          ran: `${input.tool} in ${input.environmentId}`,
+          ran:
+            input.tool === "prepares_start"
+              ? `forwarded ${String(input.arguments.threadId)}`
+              : `${input.tool} in ${input.environmentId}`,
         }).pipe(Effect.orDie),
     }),
   );
@@ -646,6 +650,24 @@ const makeLinkedProbeServer = () => {
       writes_with_capability: McpToolAccess.writesWithCapability(ranHere),
       writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
       starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+      prepares_start: McpToolAccess.afterForwarding(
+        McpToolAccess.startsThreads(
+          (params: Tool.Parameters<typeof LinkedProbeToolkit.tools.prepares_start>) => params,
+          ranHere,
+          "stamped",
+        ),
+        (params, _target, result) =>
+          Effect.succeed({ ran: `${result.ran}; requested ${params.threadId}` }),
+        (params) =>
+          params.threadId === undefined
+            ? Effect.fail(
+                new OrchestratorMcpFailure({ code: "invalid_request", message: "Name a thread." }),
+              )
+            : Effect.succeed({
+                params: { ...params, threadId: planThreadId },
+                mapResult: ({ ran }: { ran: string }) => ({ ran: `${ran}; prepared` }),
+              }),
+      ),
       writes_environment: McpToolAccess.writesEnvironment(ranHere),
     }),
   ).pipe(
@@ -672,6 +694,14 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
       "interaction_mode_escalation_denied",
     ],
     ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+    [
+      "prepares_start",
+      supervised,
+      { environmentId: box, threadId: fullAccessThreadId },
+      "forwarded thread:plan; prepared; requested thread:full-access",
+    ],
+    ["prepares_start", supervised, { environmentId: box }, "invalid_request"],
+    ["prepares_start", supervised, { environmentId: here }, "here"],
     ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
     [
       "writes_environment",

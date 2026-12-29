@@ -350,6 +350,7 @@ it.effect("groups three conditions from two workspaces and a reminder in one mes
     expect(f.messages).toEqual([]);
     yield* TestClock.adjust("1 second");
     const message = yield* Queue.take(f.sent);
+    expect(message.key).toMatch(/^watch:reminder:/);
     expect(message.text.split("\n").slice(1).sort()).toEqual([
       "- Desk: Reconcile invoices: nobody has worked on this for at least 10 minutes",
       "- Harbor Booking (Desk): Reminder due: Verify import",

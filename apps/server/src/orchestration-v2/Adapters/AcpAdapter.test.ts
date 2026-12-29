@@ -54,7 +54,10 @@ import {
 } from "@t3tools/provider-acp-registry/testing";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  CHIEF_WAITING_CONTEXT_KEY,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -4878,6 +4881,30 @@ describe("AcpAdapter", () => {
         assert.isAbove(acp.spawnCount(), 1);
         assert.include(postRestart.prompt, tag("Updated Jira issue PROJ-43"));
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("delivers separate kept notices with identical text on successive turns", () =>
+    Effect.gen(function* () {
+      const acp = yield* openAcpHarness();
+      const waitingText = "The report is ready.";
+      const waitingNote = `<external_${CHIEF_WAITING_CONTEXT_KEY}>${waitingText}</external_${CHIEF_WAITING_CONTEXT_KEY}>`;
+      const appNote = "<external_example_note>Review the summary.</external_example_note>";
+      const appContext = [
+        { key: CHIEF_WAITING_CONTEXT_KEY, text: waitingText },
+        { key: "example_note", text: "Review the summary." },
+      ];
+
+      yield* acp.thread.turn("/status", { appContext });
+      yield* acp.thread.turn("Read the report", { appContext });
+      yield* acp.thread.turn("Read the next report", { appContext });
+
+      const [slash, first = "", second = ""] = acp.controller().prompts().map(promptText);
+      assert.equal(slash, "/status");
+      assert.include(first, waitingNote);
+      assert.include(first, appNote);
+      assert.include(second, waitingNote);
+      assert.notInclude(second, appNote);
+    }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("converts M4A into a PCM16 WAV before sending an ACP audio block", () =>

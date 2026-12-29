@@ -2332,6 +2332,7 @@ it.effect(
         expect(yield* listed(yield* connect("outsideLinked"))).toEqual([]);
         const fullLink = yield* connect("fullLink");
         expect(yield* listed(fullLink)).toEqual([
+          "chief_apply_ready",
           "chief_apply_setting",
           "chief_receive_answer",
           "chief_receive_question",

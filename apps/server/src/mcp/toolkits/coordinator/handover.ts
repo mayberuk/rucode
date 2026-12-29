@@ -53,6 +53,11 @@ const ITEM_MAX_CHARS = 20_000;
  * how long a handover waits for a turn to end before it is sent in the middle of one.
  */
 const LONGEST_WINDOW_MS = 60 * 60_000;
+const DEFAULT_COMPACTION_LIMIT = 300_000;
+const PREPARE_PERCENT = 75;
+const DUE_PERCENT = 85;
+// The handover note itself needs a turn before Claude compacts.
+const FORCE_PERCENT = 95;
 
 export const CoordinatorHandoverInput = Schema.Union([
   Schema.Struct({
@@ -717,10 +722,10 @@ export const layer = Layer.effect(
         if (change.usedTokens === null) return;
         usedTokens = change.usedTokens;
         const limit = change.autoCompactThreshold ?? change.maxTokens;
-        const capacity = limit != null && limit > 0 ? limit : Infinity;
-        const contextFull = usedTokens * 100 >= capacity * 85;
-        const immediate = usedTokens >= 180000 || contextFull;
-        const belowArm = usedTokens < 150000 && usedTokens * 100 < capacity * 60;
+        const capacity = limit != null && limit > 0 ? limit : DEFAULT_COMPACTION_LIMIT;
+        const contextFull = usedTokens * 100 >= capacity * FORCE_PERCENT;
+        const immediate = usedTokens * 100 >= capacity * DUE_PERCENT;
+        const belowArm = usedTokens * 100 < capacity * PREPARE_PERCENT;
         const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");
         const expires = Number.isFinite(expiresAt) ? expiresAt : null;
         if (armed !== null) {

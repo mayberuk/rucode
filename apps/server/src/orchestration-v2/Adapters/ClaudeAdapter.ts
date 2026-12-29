@@ -108,7 +108,7 @@ import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { claudeScopedWindowId } from "@t3tools/shared/usageLimits";
 import { ClaudeHomeSlot } from "../../accounts/switching/ClaudeHomeUse.ts";
 import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
-import { parseCliArgs } from "@t3tools/shared/cliArgs";
+import { parseCliArgs, tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
   claudeMcpToolName,
@@ -244,6 +244,7 @@ import {
 import * as ServerConfig from "../../config.ts";
 import * as JarvisCli from "../../jarvis/JarvisCli.ts";
 import { CoordinatorRunThreadsSlot } from "../../coordinator/CoordinatorRunThreads.ts";
+import { ROLE_SETUP, ThreadRoleSlot, type RoleSetup } from "../../coordinator/ThreadRole.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
@@ -293,7 +294,10 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  CHIEF_WAITING_CONTEXT_KEY,
+  buildRuntimeInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   extractStreamedToolField,
   mcpToolPresentation,
@@ -2831,6 +2835,7 @@ export function claudeQueryEnvironment(
   subagentPromptCacheTtl: "5m" | "1h" | undefined,
   resume = false,
   coordinatorRun = false,
+  skillListChars: number | null = null,
 ): NodeJS.ProcessEnv {
   const promptCacheTtl =
     appThread.lineage.relationshipToParent === "subagent" &&
@@ -2847,11 +2852,13 @@ export function claudeQueryEnvironment(
   const withoutArtifacts = delegated && unset("CLAUDE_CODE_ARTIFACT");
   // Nobody chats in a thread an agent runs, and claude.ai connector tool lists cost it over 10k tokens.
   const withoutConnectors = (delegated || coordinatorRun) && unset("ENABLE_CLAUDEAI_MCP_SERVERS");
+  const trimSkillList = skillListChars !== null && unset("SLASH_COMMAND_TOOL_CHAR_BUDGET");
   if (
     promptCacheTtl === undefined &&
     !blockingMcpConnect &&
     !withoutArtifacts &&
-    !withoutConnectors
+    !withoutConnectors &&
+    !trimSkillList
   ) {
     return environment;
   }
@@ -2861,6 +2868,7 @@ export function claudeQueryEnvironment(
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
     ...(withoutArtifacts ? { CLAUDE_CODE_ARTIFACT: "0" } : {}),
     ...(withoutConnectors ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
+    ...(trimSkillList ? { SLASH_COMMAND_TOOL_CHAR_BUDGET: String(skillListChars) } : {}),
   };
 }
 
@@ -3132,6 +3140,33 @@ const CLAUDE_ACCOUNT_SWITCH_FLAG_VERSION = "2.1.346";
 const claudeAcceptsAccountSwitch = (version: string | undefined) =>
   version !== undefined && compareSemverVersions(version, CLAUDE_ACCOUNT_SWITCH_FLAG_VERSION) >= 0;
 
+const disallowedToolFlags = ["disallowedTools", "disallowed-tools"] as const;
+
+function claudeLaunchDisallowedTools(launchArgs: string | undefined): string[] {
+  const tokens = tokenizeCliArgs(launchArgs);
+  const tools: string[] = [];
+  for (let index = 0; index < tokens.length && tokens[index] !== "--"; index++) {
+    const token = tokens[index]!;
+    if (token === "--append-system-prompt") {
+      index++;
+      continue;
+    }
+    const flag = disallowedToolFlags.find(
+      (name) => token === `--${name}` || token.startsWith(`--${name}=`),
+    );
+    if (flag === undefined) continue;
+    const next = tokens[index + 1];
+    if (token.includes("=")) {
+      tools.push(token.slice(flag.length + 3));
+    } else if (next !== undefined && !next.startsWith("-")) {
+      do {
+        tools.push(tokens[++index]!);
+      } while (index + 1 < tokens.length && !tokens[index + 1]!.startsWith("-"));
+    }
+  }
+  return tools.filter((tool) => tool.trim().length > 0);
+}
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -3144,6 +3179,8 @@ export function makeClaudeQueryOptions(input: {
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
+  readonly roleSetup?: RoleSetup;
+  readonly roleCompactWindow?: string;
   readonly promptSuggestions?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
@@ -3233,6 +3270,24 @@ export function makeClaudeQueryOptions(input: {
       extraArgs["setting-sources"] = Array.from(new Set([...listed, "user"])).join(",");
     }
   }
+  const launchDisallowedTools =
+    input.roleSetup === undefined || restrictedLaunch
+      ? []
+      : claudeLaunchDisallowedTools(input.settings?.launchArgs);
+  // The SDK adds extraArgs after its own --disallowedTools. Send a single list.
+  if (input.roleSetup !== undefined) {
+    for (const flag of disallowedToolFlags) delete extraArgs[flag];
+  }
+  const disallowedTools =
+    input.roleSetup === undefined
+      ? [...(input.disallowedTools ?? [])]
+      : [
+          ...new Set([
+            ...(input.disallowedTools ?? []),
+            ...input.roleSetup.disallowedTools,
+            ...launchDisallowedTools,
+          ]),
+        ];
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
@@ -3280,9 +3335,7 @@ export function makeClaudeQueryOptions(input: {
         ? ({ ...sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
   const autoCompactWindow =
-    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
-      ? undefined
-      : input.settings.autoCompactWindow;
+    (input.roleCompactWindow ?? input.settings?.autoCompactWindow) || undefined;
   const compactQuerySettings =
     autoCompactWindow === undefined
       ? querySettings
@@ -3323,10 +3376,13 @@ export function makeClaudeQueryOptions(input: {
   const browserInstructions =
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const compactEnvironment = input.roleCompactWindow
+    ? { ...input.environment, CLAUDE_CODE_AUTO_COMPACT_WINDOW: input.roleCompactWindow }
+    : input.environment;
   const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
-      ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
-      : input.environment;
+    input.claudeInChrome === true && browserInstructions && compactEnvironment !== undefined
+      ? { ...compactEnvironment, CLAUDE_CODE_ENABLE_CFC: "1" }
+      : compactEnvironment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -3351,7 +3407,9 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
+    ...(disallowedTools.length === 0 && input.disallowedTools === undefined
+      ? {}
+      : { disallowedTools }),
     ...(input.settingSources === undefined ? {} : { settingSources: [...input.settingSources] }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
@@ -4352,7 +4410,10 @@ const unseenClaudeAppContext = (
   seen: ReadonlyMap<string, string> | undefined,
 ): ClaudeAppContext => {
   const digests = claudeAppContextDigests(appContext);
-  return appContext.filter((entry) => seen?.get(entry.key) !== digests.get(entry.key));
+  // Kept notices are separate deliveries even when their wording is identical.
+  return appContext.filter(
+    ({ key }) => key === CHIEF_WAITING_CONTEXT_KEY || seen?.get(key) !== digests.get(key),
+  );
 };
 
 // A slash command runs only when it opens a plain-text prompt; a note for it waits for the next one.
@@ -6752,6 +6813,7 @@ interface ClaudeLiveQueryContext {
   nativeThreadId: string;
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
+  readonly roleCompactWindow: string | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly jarvisThread: boolean;
@@ -7316,6 +7378,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     );
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const coordinatorRunThreads = yield* CoordinatorRunThreadsSlot;
+  const threadRoles = yield* ThreadRoleSlot;
   const toolCallGate = yield* ToolCallGate.ToolCallGate;
   const hasToolCallGate = toolCallGate !== ToolCallGate.defaultGate;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
@@ -7479,10 +7542,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     cwd: string | null,
     launchArgSettings: ClaudeSdkSettings | undefined,
   ) {
-    const { readEnv, envSources } = yield* readSettingsSnapshot(cwd, launchArgSettings);
+    const snapshot = yield* readSettingsSnapshot(cwd, launchArgSettings);
     return {
-      toolSearchOverride: claudeToolSearchOverride(readEnv("ENABLE_TOOL_SEARCH")),
-      allowMcpRetry: !envSources.some(hasMcpWait),
+      snapshot,
+      toolSearchOverride: claudeToolSearchOverride(snapshot.readEnv("ENABLE_TOOL_SEARCH")),
+      allowMcpRetry: !snapshot.envSources.some(hasMcpWait),
     };
   });
   // Claude Code connects Chrome in SDK sessions only when asked at startup. With browser access on
@@ -7525,6 +7589,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     cwd: string | null,
     modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
+    roleSetup?: RoleSetup,
+    snapshot?: Effect.Success<ReturnType<typeof readSettingsSnapshot>>,
   ) {
     const launchEnvString = (name: string) => {
       const value = launchArgSettings?.env?.[name];
@@ -7538,7 +7604,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     ) {
       return "";
     }
-    const { contents, readEnv } = yield* readSettingsSnapshot(cwd, launchArgSettings);
+    const { contents, readEnv } = snapshot ?? (yield* readSettingsSnapshot(cwd, launchArgSettings));
     // With auto-compaction off Claude never compacts, so there is no threshold to report.
     if (
       isClaudeEnvTruthy(readEnv("DISABLE_COMPACT")) ||
@@ -7554,8 +7620,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       (entry) => typeof entry?.autoCompactEnabled === "boolean",
     );
     if (explicitEnabled?.autoCompactEnabled === false) return "";
+    if (roleSetup?.keepLarger === false) return String(roleSetup.restartTokens);
+    const roleWindow = (configured: string) =>
+      roleSetup === undefined
+        ? configured
+        : String(Math.max(roleSetup.restartTokens, Number(configured)));
     if (adapterOptions.settings.autoCompactWindow !== "")
-      return adapterOptions.settings.autoCompactWindow;
+      return roleWindow(adapterOptions.settings.autoCompactWindow);
     const validWindow = (value: unknown) => {
       const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
       return typeof selected === "number" && selected >= 100_000 && selected <= 1_000_000
@@ -7566,7 +7637,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     const envValue = readEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
     const envWindow =
       envValue === undefined ? undefined : validWindow(parseClaudeEnvTokenCount(envValue));
-    if (envWindow !== undefined) return envWindow;
+    if (envWindow !== undefined) return roleWindow(envWindow);
     const model = compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
     const windowFrom = (settings: unknown) => {
       if (typeof settings !== "object" || settings === null) return undefined;
@@ -7583,9 +7654,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     };
     for (const entry of compactSources) {
       const value = windowFrom(entry);
-      if (value !== undefined) return value;
+      if (value !== undefined) return roleWindow(value);
     }
-    return "";
+    return roleWindow("");
   });
 
   const userInvocableSkills = (cwd: string | null) =>
@@ -16913,6 +16984,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                         toolName: hookInput.tool_name,
                         toolInput: hookInput.tool_input,
                         fromHelper: hookInput.agent_id !== undefined,
+                        cwd: hookInput.cwd,
                       }).pipe(
                         Effect.flatMap(toolCallGate.check),
                         Effect.map((decision) =>
@@ -17193,7 +17265,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
-          const { toolSearchOverride, allowMcpRetry } = startupEnvSettings;
+          const { snapshot, toolSearchOverride, allowMcpRetry } = startupEnvSettings;
+          const role = yield* threadRoles.current?.(turnInput.appThread) ?? Effect.succeed(null);
+          const roleSetup = role === null ? undefined : ROLE_SETUP[role];
+          const roleCompactWindow =
+            roleSetup === undefined
+              ? undefined
+              : yield* resolveAutoCompactWindow(
+                  turnInput.runtimePolicy.cwd,
+                  turnInput.modelSelection,
+                  launchArgSettings,
+                  roleSetup,
+                  snapshot,
+                );
           const closingExisting =
             existing !== null && (yield* Ref.get(queryContext)) === existing ? existing : null;
           const closedExistingNativeThreadId =
@@ -17279,6 +17363,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
             settings: adapterOptions.settings,
+            ...(roleSetup === undefined ? {} : { roleSetup }),
+            ...(roleCompactWindow === undefined ? {} : { roleCompactWindow }),
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
@@ -17293,6 +17379,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
               coordinatorRunThreads.current?.(turnInput.appThread) === true,
+              Object.keys(launchArgSettings?.env ?? {}).some(
+                (name) => name.toUpperCase() === "SLASH_COMMAND_TOOL_CHAR_BUDGET",
+              )
+                ? null
+                : roleSetup?.skillListChars,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
@@ -17429,6 +17520,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeThreadId,
             settingsCwd: turnInput.runtimePolicy.cwd,
             launchArgSettings,
+            roleCompactWindow,
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             jarvisThread,
@@ -17834,11 +17926,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               querySession.nativeThreadId,
               turnInput.appThread.title,
             );
-            const autoCompactWindow = yield* resolveAutoCompactWindow(
-              querySession.settingsCwd,
-              turnInput.modelSelection,
-              querySession.launchArgSettings,
-            );
+            const autoCompactWindow =
+              querySession.roleCompactWindow ??
+              (yield* resolveAutoCompactWindow(
+                querySession.settingsCwd,
+                turnInput.modelSelection,
+                querySession.launchArgSettings,
+              ));
             const context: ActiveClaudeTurnContext = {
               input:
                 querySession.nativeThreadId === nativeThreadId

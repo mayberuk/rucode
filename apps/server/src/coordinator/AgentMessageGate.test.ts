@@ -49,8 +49,14 @@ it.effect(
         ),
       );
       assert.isNull(yield* gate.batch(message));
+      const chief: Gate.ChiefGate = {
+        mark: () => Effect.void,
+        offer: (send) => Effect.succeed(send.threadId === sender ? { note: "Held" } : null),
+      };
       yield* Effect.gen(function* () {
         yield* Layer.build(install);
+        gate.chief = chief;
+        assert.isNull(yield* gate.chief.offer(message, Effect.succeed("no")));
         assert.isNull(yield* gate.batch({ ...message, createdBy: "user" }));
         assert.isNull(yield* gate.batch({ ...message, selfRefresh: true }));
         assert.isNull(yield* gate.batch({ ...message, threadId: sender }));
@@ -80,6 +86,11 @@ it.effect(
       }).pipe(Effect.scoped);
       assert.isNull(yield* gate.batch(message));
       assert.isFalse(yield* gate.coordinates(target));
+      assert.strictEqual(gate.chief, chief);
+      assert.deepEqual(
+        yield* gate.chief!.offer({ ...message, threadId: sender }, Effect.succeed("no")),
+        { note: "Held" },
+      );
       assert.lengthOf(items, 7);
       assert.equal(items[0]?.ruleId, "agent-message");
       assert.equal(items[0]?.message?.text, "x".repeat(4000));

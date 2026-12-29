@@ -32,6 +32,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { checkHardRules, HardRulesSlot } from "../../../coordinator/HardRules.ts";
 import { makeLaunchCheck } from "../../../coordinator/StopSwitch.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
@@ -77,6 +78,7 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
+import { OrchestratorToolkit } from "../orchestrator/tools.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -341,6 +343,11 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );
 
+const refuseLaunchWithoutModel = (modelSelection: ModelSelection) =>
+  refuseUnnamedModel(
+    `Pass modelSelection. This thread's own is ${encodeJson(modelSelection)}. No thread was created.`,
+  );
+
 const launchesThread = McpToolAccess.startsThreads(
   (input: Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>) => input,
   (input, { runtimeMode, interactionMode, linkOrigin }) =>
@@ -459,9 +466,7 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       // Inheriting would spend the caller's model on work nobody picked it for.
       if (!replaying && caller !== undefined && input.modelSelection === undefined)
-        return yield* refuseUnnamedModel(
-          `Pass modelSelection. This thread's own is ${encodeJson(caller.modelSelection)}. No thread was created.`,
-        );
+        return yield* refuseLaunchWithoutModel(caller.modelSelection);
       const project =
         replaying && input.workspaceStrategy?.type !== "existing_worktree"
           ? undefined
@@ -530,10 +535,9 @@ const launchesThread = McpToolAccess.startsThreads(
       } else {
         workspaceStrategy = input.workspaceStrategy;
       }
-      let validatedModelSelection = input.modelSelection;
-      if (!replaying && input.modelSelection !== undefined) {
-        const requestedSelection = input.modelSelection;
-        const { instanceId, model } = requestedSelection;
+      const validateLaunch = Effect.fnUntraced(function* (requestedSelection: ModelSelection) {
+        const { instanceId } = requestedSelection;
+        const chooseByWork = yield* OrchestrationMcp.callerChoosesModelByWork(scope, caller);
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models.
         const cwd =
@@ -542,7 +546,7 @@ const launchesThread = McpToolAccess.startsThreads(
             : project?.workspaceRoot;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
-        ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
+        ) {
           const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
             (candidate) => candidate.instanceId === instanceId,
           );
@@ -556,27 +560,39 @@ const launchesThread = McpToolAccess.startsThreads(
                 ? caller.modelSelection.options
                 : undefined,
           });
-          if (provider === undefined) return requestedSelection;
+          const workChoice =
+            chooseByWork && provider?.driver === "claudeAgent"
+              ? yield* OrchestrationMcp.chooseClaudeLaunchModel(input, requestedSelection, provider)
+              : undefined;
+          if (provider === undefined) return { selection: requestedSelection, workChoice };
+          const model = workChoice?.model ?? requestedSelection.model;
+          const selectedOptions =
+            workChoice === undefined ? requestedSelection.options : workChoice.options;
           const optionCatalogModel = OrchestrationMcp.modelCatalogSwitchedByOptions(
             provider,
             model,
-            requestedSelection.options,
+            selectedOptions,
           );
           if (optionCatalogModel === undefined) {
-            yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
+            yield* OrchestrationMcp.requireAdvertisedModel(
+              provider,
+              model,
+              workChoice === undefined || workChoice.modelFromPerson !== undefined,
+            );
           }
           const options = yield* OrchestrationMcp.validateModelOptions(
             provider,
             model,
-            requestedSelection.options,
+            selectedOptions,
             optionCatalogModel,
           );
-          return options === undefined || options === requestedSelection.options
-            ? requestedSelection
-            : { ...requestedSelection, options };
+          return {
+            selection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+            workChoice,
+          };
         });
         const checked = validateSelection(yield* registry.getProviders);
-        validatedModelSelection = yield* cwd === undefined
+        return yield* cwd === undefined
           ? checked
           : checked.pipe(
               Effect.catchIf(
@@ -591,7 +607,11 @@ const launchesThread = McpToolAccess.startsThreads(
                   ),
               ),
             );
-      }
+      });
+      const validatedLaunch =
+        replaying || input.modelSelection === undefined
+          ? undefined
+          : yield* validateLaunch(input.modelSelection);
       const projectSettings =
         replaying || project === undefined
           ? undefined
@@ -644,7 +664,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const projectDefaults = caller === undefined ? projectSettings : undefined;
       const modelSelection =
         launchedModel ??
-        validatedModelSelection ??
+        validatedLaunch?.selection ??
         (projectDefaults
           ? resolveNewThreadModelSelection({
               defaultSelection: projectDefaults.defaultModelSelection,
@@ -742,7 +762,10 @@ const launchesThread = McpToolAccess.startsThreads(
                 ...(caller === undefined && scope.client?.senderThread !== undefined
                   ? { linkedSender: scope.client.senderThread }
                   : {}),
-                text: input.message ?? "",
+                text: OrchestrationMcp.launchMessageForWork(
+                  input.message ?? "",
+                  validatedLaunch?.workChoice,
+                ),
                 attachments,
                 ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
               },
@@ -823,21 +846,26 @@ const launchesThread = McpToolAccess.startsThreads(
               run ?? thread,
             )
           : undefined;
-      return {
+      const launchedResult: Tool.Success<typeof ProjectToolkit.tools.t3_thread_launch> = {
         threadId: thread.id,
         ...(accountNotice && { accountNotice }),
         link,
         projectId: thread.projectId,
         modelSelection: thread.modelSelection,
+        ...OrchestrationMcp.launchWorkResult(
+          thread.modelSelection.model,
+          validatedLaunch?.workChoice,
+        ),
         runId: run?.id ?? null,
         status: run?.status ?? null,
         ...(launchRecord === undefined ? {} : { launchRecord }),
       };
+      return launchedResult;
     }),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
   // That machine can hold another account under any sign-in id, this thread's own included.
-  ({ caller }, { account, pool, modelSelection }) =>
+  ({ scope, caller }, { account, pool, modelSelection }) =>
     Effect.gen(function* () {
       if (!caller) return;
       const launchRefusal = yield* makeLaunchCheck;
@@ -849,12 +877,23 @@ const launchesThread = McpToolAccess.startsThreads(
       );
       if (refusal !== null)
         return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
-      if (threadAccountChoice(caller)._tag === "pinned" && (account ?? pool ?? modelSelection))
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message:
-            "personRequired: This thread's account is pinned, and the pin does not reach another machine. Leave out account, pool and modelSelection to start there on that machine's defaults, or ask a person to choose.",
-        });
+      const chooseByWork = yield* OrchestrationMcp.callerChoosesModelByWork(scope, caller);
+      if (threadAccountChoice(caller)._tag === "pinned") {
+        if (chooseByWork)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "personRequired: This thread's account is pinned, and the pin does not reach another machine. Send the work to that machine's coordinator, or ask a person to choose.",
+          });
+        if (account ?? pool ?? modelSelection)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "personRequired: This thread's account is pinned, and the pin does not reach another machine. Leave out account, pool and modelSelection to start there on that machine's defaults, or ask a person to choose.",
+          });
+      }
+      if (chooseByWork && modelSelection === undefined)
+        return yield* refuseLaunchWithoutModel(caller.modelSelection);
     }),
 );
 
@@ -919,6 +958,65 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           }).pipe(Effect.orElseSucceed(() => launched)),
         ),
       ),
+    (input, environmentId, forwarding) =>
+      Effect.gen(function* () {
+        const { work, modelFromPerson, ...params } = input;
+        const { scope, caller } = yield* loadCaller();
+        const selection = params.modelSelection;
+        if (
+          selection === undefined ||
+          !OrchestrationMcp.isNamedClaudeModel(selection.model) ||
+          !(yield* OrchestrationMcp.callerChoosesModelByWork(scope, caller))
+        )
+          return { params };
+        if (selection.instanceId !== "claudeAgent") {
+          const { providers } = yield* forwarding
+            .call(scope, OrchestratorToolkit.tools.orchestrator_capabilities, environmentId, {})
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logDebug("Could not check provider before linked launch", {
+                  cause,
+                  environmentId,
+                  instanceId: selection.instanceId,
+                }),
+              ),
+              Effect.mapError(
+                () =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message:
+                      "Could not check the provider on the linked computer. No thread was created. It is safe to try again.",
+                  }),
+              ),
+            );
+          const provider = providers.find(
+            ({ providerInstanceId }) => providerInstanceId === selection.instanceId,
+          );
+          if (provider?.driverKind !== "claudeAgent") return { params };
+        }
+        const choice = yield* OrchestrationMcp.chooseClaudeLaunchModel(
+          { work, modelFromPerson },
+          selection,
+        );
+        const { options: _options, ...accountModel } = selection;
+        return {
+          params: {
+            ...params,
+            modelSelection: {
+              ...accountModel,
+              model: choice.model,
+              ...(choice.options === undefined ? {} : { options: choice.options }),
+            },
+            ...(!params.message?.trim()
+              ? {}
+              : { message: OrchestrationMcp.launchMessageForWork(params.message, choice) }),
+          },
+          mapResult: (result: Tool.Success<typeof ProjectToolkit.tools.t3_thread_launch>) => ({
+            ...result,
+            ...OrchestrationMcp.launchWorkResult(result.modelSelection.model, choice),
+          }),
+        };
+      }),
   ),
   t3_thread_import: McpToolAccess.startsThreads(
     (input) => input,
@@ -1143,6 +1241,20 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           message:
             '"No project" is the built-in scratch project and cannot be deleted through MCP. The user can remove it in Settings.',
         });
+      if (input.force === true) {
+        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        if (thread !== undefined) {
+          const refusal = yield* checkHardRules(yield* HardRulesSlot, {
+            threadId: thread.threadId,
+            runId: null,
+            toolName: "t3_project_delete",
+            toolInput: input,
+            fromHelper: thread.subagent === true,
+          });
+          if (refusal !== null)
+            return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
+        }
+      }
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
       return yield* mutateProjectWithClone(projects, clones, {

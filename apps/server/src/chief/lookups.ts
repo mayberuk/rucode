@@ -22,6 +22,7 @@ const freeTools: ReadonlySet<string> = new Set([
   "Task",
   "ToolSearch",
   "delegate_task",
+  "send_to_user",
   "tool_search",
   ...chatHandoffTools,
 ]);

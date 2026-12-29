@@ -1,8 +1,17 @@
-import { EnvironmentId, MessageId, ThreadId, type ChiefCard } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+  type ChiefCard,
+  type ChiefProfile,
+  type ChiefSnapshot,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   answerTaken,
+  chiefQuietRuns,
   decideSend,
   placeTimelineParts,
   repeatsCard,
@@ -45,6 +54,37 @@ const answer = (fields: Partial<NonNullable<ChiefCard["answer"]>> = {}) => ({
   text: null,
   at: at("10:00"),
   ...fields,
+});
+
+it("uses recorded agent wakes only while quiet mode is on", () => {
+  const profile: ChiefProfile = {
+    on: true,
+    createdAt: at("09:00"),
+    maySettings: true,
+    notify: "questions",
+  };
+  const snapshot = {
+    profile,
+    wakes: [
+      { runId: RunId.make("routine"), class: "muted" },
+      { runId: RunId.make("question"), class: "question" },
+      { runId: RunId.make("unclassified"), class: null },
+      { runId: RunId.make("person"), class: "answer" },
+    ],
+  } satisfies Pick<ChiefSnapshot, "profile" | "wakes">;
+  expect([...chiefQuietRuns(snapshot)]).toEqual([
+    ["routine", "muted"],
+    ["question", "question"],
+    ["unclassified", null],
+  ]);
+  for (const full of [
+    null,
+    { profile },
+    { profile, wakes: [] },
+    { ...snapshot, profile: { ...profile, quiet: false } },
+  ]) {
+    expect(chiefQuietRuns(full).size).toBe(0);
+  }
 });
 
 describe("shownQuestion", () => {

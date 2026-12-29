@@ -60,6 +60,12 @@ const thread = { kind: "thread", threadId: launched } as const;
 const asCoordinator = { kind: "thread", threadId: coordinator } as const;
 const asMarked = { kind: "thread", threadId: marked } as const;
 const asStranger = { kind: "thread", threadId: ThreadId.make("thread:stranger") } as const;
+const cannotDeleteWorktree = {
+  allowed: false,
+  reason: "still-yours",
+  entryId: null,
+  needsCallCard: false,
+} as const;
 
 const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
   Layer.provideMerge(ServerConfig.layerTest(MAIN_CHECKOUT, { prefix: "coordinator-test-" })),
@@ -630,11 +636,8 @@ describe("CoordinatorGrant verdicts", () => {
           needsCallCard: true,
         },
       );
-      // The ledger entry is a folder: the same path as a worktree is not covered, nor is `..` an escape.
-      assert.strictEqual(
-        (yield* grant.check(person, deleting("worktree", scratch), false)).allowed,
-        false,
-      );
+
+      assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: scratch }));
       assert.strictEqual(
         (yield* grant.check(person, deleting("folder", `${scratch}/../../home/biruk`), false))
           .allowed,
@@ -657,9 +660,9 @@ describe("CoordinatorGrant verdicts", () => {
         const allowed = (request: GrantRequest) =>
           Effect.map(grant.check(person, request, false), (verdict) => verdict.allowed);
 
-        assert.isTrue(yield* allowed(deleting("worktree", LAUNCHED_WORKTREE)));
+        assert.isTrue(yield* grant.isOwnCreation({ kind: "worktree", path: LAUNCHED_WORKTREE }));
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: MARKED_WORKTREE }));
         assert.isTrue(yield* allowed(deleting("branch", LAUNCHED_BRANCH)));
-        assert.isFalse(yield* allowed(deleting("worktree", MARKED_WORKTREE)));
         assert.isFalse(yield* allowed(deleting("branch", MARKED_BRANCH)));
         assert.isFalse(yield* allowed(deleting("branch", LAUNCHED_WORKTREE)));
         assert.isFalse(yield* allowed(deleting("folder", LAUNCHED_WORKTREE)));
@@ -673,8 +676,7 @@ describe("CoordinatorGrant verdicts", () => {
       const registry = yield* CoordinatorRegistry;
       yield* registry.release(launched);
 
-      const verdict = yield* grant.check(person, deleting("worktree", LAUNCHED_WORKTREE), false);
-      assert.strictEqual(verdict.allowed, false);
+      assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: LAUNCHED_WORKTREE }));
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1109,7 +1111,7 @@ describe("CoordinatorGrant creation ledger", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("records a worktree under the managed directory and lets it be deleted", () =>
+  it.effect("records worktree ownership without granting deletion", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
       const config = yield* ServerConfig.ServerConfig;
@@ -1121,7 +1123,10 @@ describe("CoordinatorGrant creation ledger", () => {
       });
 
       assert.strictEqual(created.path, worktree);
-      assert.isTrue((yield* grant.check(person, deleting("worktree", worktree), false)).allowed);
+      assert.deepStrictEqual(
+        yield* grant.check(asCoordinator, deleting("worktree", worktree), true),
+        cannotDeleteWorktree,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1284,7 +1289,7 @@ describe("CoordinatorGrant creation ledger", () => {
       assert.strictEqual((yield* ledger).length, 0);
       assert.deepStrictEqual(
         yield* grant.check(person, deleting("worktree", markedWorktree), true),
-        notOwn,
+        cannotDeleteWorktree,
       );
       assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: alias }));
 
@@ -1439,7 +1444,7 @@ describe("CoordinatorGrant creation ledger", () => {
         assert.isFalse(yield* grant.isOwnCreation(target), `${target.kind} ${target.path}`);
         assert.deepStrictEqual(
           yield* grant.check(person, { action: "delete", target }, false),
-          notOwn,
+          target.kind === "worktree" ? cannotDeleteWorktree : notOwn,
         );
       }
       assert.isTrue(yield* grant.isOwnCreation({ kind: "branch", path: "feature/unmanaged" }));
@@ -1508,7 +1513,7 @@ describe("CoordinatorGrant creation ledger", () => {
       assert.isFalse(yield* grant.isOwnCreation(target));
       assert.deepStrictEqual(
         yield* grant.check(person, { action: "delete", target }, true),
-        notOwn,
+        cannotDeleteWorktree,
       );
     }).pipe(Effect.provide(testLayer)),
   );
@@ -1649,7 +1654,7 @@ describe("CoordinatorGrant creation ledger", () => {
         assert.isFalse(yield* grant.isOwnCreation(target), target.kind);
         assert.deepStrictEqual(
           yield* grant.check(person, deleting(target.kind, target.path), false),
-          notOwn,
+          target.kind === "worktree" ? cannotDeleteWorktree : notOwn,
           target.kind,
         );
       }

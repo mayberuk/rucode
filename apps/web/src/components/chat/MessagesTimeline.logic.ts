@@ -74,7 +74,9 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type MessageId,
+  type ChiefWakeClass,
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2OpenQuestion,
   type OrchestrationV2ThreadReference,
@@ -613,17 +615,19 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
 }
 
 export interface CoordinatorWake {
-  readonly id: MessageId;
+  readonly id: string;
   readonly createdAt: string;
   /** One line per digest item, without its rule and source tag. */
   readonly items: ReadonlyArray<string>;
-  /** Agent messages delivered by the wake, each with its `From` header. */
+  /** Delivered messages or a notification's summary and detail. */
   readonly messages: ReadonlyArray<string>;
   readonly reply: string | null;
   /** Set when the coordinator raised a call during this wake; the question is null when its input was not loaded. */
   readonly call: { readonly question: string | null } | null;
   /** The reply below the row asks a question that is still open. */
   readonly asked: boolean;
+  readonly needsAttention: boolean;
+  readonly stoppedEarly: boolean;
 }
 
 type MessagesTimelineRowContent =
@@ -635,6 +639,7 @@ type MessagesTimelineRowContent =
       working: boolean;
       /** Ids of the rows folded into this one, so Find can land on it. */
       memberIds: ReadonlyArray<string>;
+      afterMessageIds?: ReadonlyArray<MessageId>;
     }
   | {
       kind: "worktree-setup";
@@ -953,17 +958,21 @@ interface SupersededAttemptFold {
   readonly hiddenEntryIds: ReadonlySet<string>;
 }
 
-// Only an explicit final phase proves a reply cut short by steering was an answer.
 function retainedAssistantReplyEntryIds(
   timelineEntries: ReadonlyArray<TimelineEntry>,
+  chiefQuietRuns?: MessagesTimelineRowsInput["chiefQuietRuns"],
 ): ReadonlySet<string> {
   const replyEntryIds = new Set<string>();
   const lastOutputByAttemptId = new Map<RunAttemptId, TimelineEntry>();
   for (const entry of timelineEntries) {
     if (
       entry.kind === "message" &&
-      entry.projectedItem?.item.type === "assistant_message" &&
-      entry.projectedItem.item.phase === "final_answer"
+      // The wake fold needs every reply, including questions before the final answer.
+      ((entry.message.role === "assistant" &&
+        entry.message.runId &&
+        chiefQuietRuns?.has(entry.message.runId)) ||
+        (entry.projectedItem?.item.type === "assistant_message" &&
+          entry.projectedItem.item.phase === "final_answer"))
     )
       replyEntryIds.add(entry.id);
 
@@ -1324,6 +1333,7 @@ function groupTimelineEntriesByTurn(
     responseKey: RunId | null,
   ) => RunId | null = timelineEntryFoldRunId,
   separateWakeRunIds: ReadonlySet<RunId> = new Set(),
+  chiefQuietRuns?: MessagesTimelineRowsInput["chiefQuietRuns"],
 ) {
   const promptIndexByRunId = new Map<RunId, number>();
   for (const [index, entry] of timelineEntries.entries()) {
@@ -1348,6 +1358,8 @@ function groupTimelineEntriesByTurn(
       wake?.runId != null &&
       wake.runId !== previousKey &&
       !separateWakeRunIds.has(wake.runId) &&
+      !chiefQuietRuns?.has(previousKey) &&
+      !chiefQuietRuns?.has(wake.runId) &&
       wakes.matches(wake.projectedItem?.item, previousKey)
     ) {
       wakeTargetByRunId.set(wake.runId, previousKey);
@@ -1986,6 +1998,7 @@ function timelineRowEntries(
     | "latestRun"
     | "runningRunId"
     | "pendingApprovalRequestIds"
+    | "chiefQuietRuns"
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
@@ -2001,7 +2014,7 @@ function timelineRowEntries(
     const answeringFrom = answering ? lastResponseBoundaryIndex(entries) + 1 : entries.length;
     const terminalIds = deriveTerminalAssistantMessageIds(entries);
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
-    const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
+    const retainedReplyIds = retainedAssistantReplyEntryIds(entries, input.chiefQuietRuns);
     const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
     shown = entries.filter((entry, index) => {
       if (entry.kind !== "message") {
@@ -2094,6 +2107,8 @@ export function deriveMessagesTimelineRows(
     revealedMessageId?: MessageId | null;
     pluginCards?: ReadonlyArray<PluginCard>;
     openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion> | undefined;
+    chiefQuietRuns?: ReadonlyMap<RunId, ChiefWakeClass | null> | undefined;
+    chiefRunStatuses?: ReadonlyMap<RunId, TimelineLatestRun["status"]> | undefined;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -2149,7 +2164,10 @@ export function deriveMessagesTimelineRows(
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
-  const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
+  const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(
+    timelineEntries,
+    input.chiefQuietRuns,
+  );
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
     timelineEntries,
     failedRunIds,
@@ -2172,7 +2190,12 @@ export function deriveMessagesTimelineRows(
   const turnGroups =
     input.toolCallVisibility === "zen"
       ? null
-      : groupTimelineEntriesByTurn(timelineEntries, undefined, separateWakeRunIds);
+      : groupTimelineEntriesByTurn(
+          timelineEntries,
+          undefined,
+          separateWakeRunIds,
+          input.chiefQuietRuns,
+        );
   const foldsByAnchorEntryId =
     turnGroups === null
       ? new Map<string, TurnFold>()
@@ -3222,11 +3245,20 @@ export function deriveMessagesTimelineRows(
     input.timelineEntries,
     (entry) =>
       isPendingApproval(entry) ||
+      (entry.runId != null &&
+        input.chiefQuietRuns?.has(entry.runId) &&
+        entry.structuredPayload?.type === "notification" &&
+        entry.structuredPayload.outcome === "failed") ||
       (entry.itemType === "error" && entry.toolLifecycleStatus === "failed") ||
       entry.tone === "error" ||
       entry.sourceActivityKind === "runtime.error",
     input.revealedMessageId,
     input.openQuestions ?? [],
+    input.chiefQuietRuns,
+    (runId) =>
+      input.chiefRunStatuses?.get(runId) ??
+      (input.latestRun?.runId === runId ? input.latestRun.status : undefined),
+    input.isWorking ? unsettledRunId : null,
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3243,7 +3275,7 @@ export function deriveMessagesTimelineRows(
   });
 }
 
-const isWakeRow = (row: MessagesTimelineRow) =>
+const isCoordinatorWakeRow = (row: MessagesTimelineRow) =>
   row.kind === "message" &&
   row.message.role === "user" &&
   isCoordinatorWakeMessageId(row.message.id);
@@ -3279,7 +3311,8 @@ function raisedCallsByRunId(entries: ReadonlyArray<TimelineEntry>) {
 
 function rowRunIds(row: MessagesTimelineRow): ReadonlyArray<RunId> {
   if (row.kind === "turn-fold") return [row.runId];
-  if (row.kind === "message" && row.message.runId) return [row.message.runId];
+  if ((row.kind === "message" || row.kind === "assistant-meta") && row.message.runId)
+    return [row.message.runId];
   if (row.kind === "work" || row.kind === "work-live") {
     return row.groupedEntries.flatMap((entry) => entry.runId ?? []);
   }
@@ -3316,19 +3349,19 @@ const FOLDED_WAKE_ROW_KINDS = new Set<MessagesTimelineRow["kind"]>([
   "turn-fold",
 ]);
 
-/**
- * Folds each coordinator wake, its work and its reply into one row, shared by wakes in a row. A wake
- * that raised a call or asked a question still open gets its own row. Rows the person must still see
- * (errors, pending approvals, cards, a cited reply, an open question) stay after it.
- */
 function foldCoordinatorWakes(
   rows: ReadonlyArray<MessagesTimelineRow>,
   entries: ReadonlyArray<TimelineEntry>,
   keepsOwnRow: (entry: WorkLogEntry) => boolean,
   revealedMessageId: MessageId | null | undefined,
   openQuestions: ReadonlyArray<OrchestrationV2OpenQuestion>,
+  chiefQuietRuns: ReadonlyMap<RunId, ChiefWakeClass | null> | undefined,
+  runStatus: (runId: RunId) => TimelineLatestRun["status"] | undefined,
+  workingRunId: RunId | null,
 ): MessagesTimelineRow[] {
-  if (!rows.some(isWakeRow)) return [...rows];
+  if (!chiefQuietRuns?.size && !rows.some(isCoordinatorWakeRow)) return [...rows];
+  const needsAttention = (wakeClass: ChiefWakeClass | null | undefined) =>
+    wakeClass === "failed" || wakeClass === "ready-to-try" || wakeClass === "due-reminder";
   const calls = raisedCallsByRunId(entries);
   const shownCalls = new Set([...calls.values()].map((call) => call.question));
   const unshownCards = openQuestions.filter(
@@ -3340,16 +3373,19 @@ function foldCoordinatorWakes(
   );
   const result: MessagesTimelineRow[] = [];
   interface OpenWake {
-    readonly id: MessageId;
+    readonly id: string;
     readonly createdAt: string;
     readonly items: ReadonlyArray<string>;
     readonly messages: ReadonlyArray<string>;
     reply: string | null;
     working: boolean;
+    readonly stoppedEarly: boolean;
     historyEndOrdinal: number | undefined;
     readonly runIds: Set<RunId>;
     readonly memberIds: string[];
     readonly kept: MessagesTimelineRow[];
+    readonly chiefClass?: ChiefWakeClass | null;
+    readonly afterMessageIds?: MessageId[];
   }
   const asksOpenQuestion = (row: MessagesTimelineRow) =>
     (row.kind === "message" || row.kind === "assistant-meta") && askingIds.has(row.message.id);
@@ -3359,6 +3395,62 @@ function foldCoordinatorWakes(
     asksOpenQuestion(row) ||
     (row.kind === "work" && row.groupedEntries.some(keepsOwnRow));
   let open: OpenWake[] = [];
+  const seenChiefRuns = new Set<RunId>();
+  const wakeStart = (row: MessagesTimelineRow) => {
+    if (row.kind === "message" && isCoordinatorWakeRow(row)) {
+      return {
+        id: row.message.id,
+        createdAt: row.createdAt,
+        working: false,
+        stoppedEarly: false,
+        ...parseWakeDigest(row.message.text),
+      };
+    }
+    if (!chiefQuietRuns?.size || (row.kind !== "message" && row.kind !== "work")) return;
+    let runId: RunId | null | undefined;
+    let messages: string[];
+    if (row.kind === "message") {
+      const { message } = row;
+      if (message.role !== "user" || (messageIsSteer(message) && message.createdBy === "user"))
+        return;
+      runId = message.runId;
+      messages = [message.text];
+    } else {
+      const [notice] = row.groupedEntries;
+      if (
+        row.groupedEntries.length !== 1 ||
+        notice?.itemType !== "notification" ||
+        keepsOwnRow(notice)
+      )
+        return;
+      runId = notice.runId;
+      const item = notice.structuredPayload ?? notice.projectedItem?.item;
+      const detail = item?.type === "notification" ? item.detail : notice.detail;
+      messages = detail ? [notice.label, detail] : [notice.label];
+    }
+    if (!runId || seenChiefRuns.has(runId)) return;
+    const chiefClass = chiefQuietRuns.get(runId);
+    if (chiefClass === undefined || chiefClass === "answer") return;
+    const status = chiefClass === null ? runStatus(runId) : undefined;
+    const working =
+      chiefClass === null &&
+      (status === undefined
+        ? runId === workingRunId
+        : ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((open) => open === status));
+    const stoppedEarly = status === "interrupted" || status === "failed" || status === "cancelled";
+    if (chiefClass === null && !working && !stoppedEarly) return;
+    seenChiefRuns.add(runId);
+    return {
+      id: row.kind === "message" ? row.message.id : row.id,
+      createdAt: row.createdAt,
+      chiefClass,
+      working,
+      stoppedEarly,
+      afterMessageIds: row.kind === "message" ? [row.message.id] : [],
+      items: [],
+      messages,
+    };
+  };
 
   const push = (wakes: ReadonlyArray<OpenWake>, settled: ReadonlyArray<CoordinatorWake>) => {
     const last = wakes.at(-1);
@@ -3371,6 +3463,9 @@ function foldCoordinatorWakes(
       working: last.working,
       historyEndOrdinal: last.historyEndOrdinal,
       memberIds: wakes.flatMap((wake) => wake.memberIds),
+      ...(wakes.some((wake) => wake.afterMessageIds !== undefined)
+        ? { afterMessageIds: wakes.flatMap((wake) => wake.afterMessageIds ?? []) }
+        : {}),
     });
     for (const wake of wakes) result.push(...wake.kept);
   };
@@ -3394,9 +3489,17 @@ function foldCoordinatorWakes(
         messages: wake.messages,
         reply: wake.reply,
         call: call ?? null,
-        asked: wake.kept.some(asksOpenQuestion),
+        asked: wake.chiefClass === "question" || wake.kept.some(asksOpenQuestion),
+        needsAttention: needsAttention(wake.chiefClass),
+        stoppedEarly: wake.stoppedEarly,
       };
-      if (settled.call === null && !settled.asked) {
+      if (
+        settled.call === null &&
+        !settled.asked &&
+        !settled.needsAttention &&
+        !settled.stoppedEarly &&
+        (wake.chiefClass === undefined || wake.kept.length === 0)
+      ) {
         quiet.push(wake);
         quietSettled.push(settled);
         continue;
@@ -3411,13 +3514,11 @@ function foldCoordinatorWakes(
   };
 
   for (const row of rows) {
-    if (row.kind === "message" && isWakeRow(row)) {
+    const start = wakeStart(row);
+    if (start) {
       open.push({
-        id: row.message.id,
-        createdAt: row.createdAt,
-        ...parseWakeDigest(row.message.text),
+        ...start,
         reply: null,
-        working: false,
         historyEndOrdinal: timelineRowHistoryEndOrdinal(row),
         runIds: new Set(rowRunIds(row)),
         memberIds: [row.id],
@@ -3426,21 +3527,39 @@ function foldCoordinatorWakes(
       continue;
     }
     const wake = open.at(-1);
-    if (wake === undefined || (row.kind === "message" && row.message.role === "user")) {
+    const runIds = wake === undefined ? [] : rowRunIds(row);
+    if (
+      wake === undefined ||
+      (row.kind === "message" && row.message.role === "user") ||
+      (wake.chiefClass !== undefined &&
+        runIds.length > 0 &&
+        runIds.every((runId) => !wake.runIds.has(runId)))
+    ) {
       flush(row.createdAt ?? undefined);
       result.push(row);
       continue;
     }
-    for (const runId of rowRunIds(row)) wake.runIds.add(runId);
-    if (staysVisible(row)) {
+    for (const runId of runIds) wake.runIds.add(runId);
+    const isReply =
+      row.kind === "assistant-meta" || (row.kind === "message" && row.message.role === "assistant");
+    const showsChiefReply = wake.chiefClass === "question" || needsAttention(wake.chiefClass);
+    if (wake.stoppedEarly || staysVisible(row) || (isReply && showsChiefReply)) {
       wake.kept.push(row);
       continue;
     }
     wake.memberIds.push(row.id);
-    if (row.kind === "message" && row.message.role === "assistant" && row.message.text.trim()) {
-      wake.reply = row.message.text.trim();
+    if (row.kind === "message" && row.message.role === "assistant") {
+      wake.afterMessageIds?.push(row.message.id);
+      const text = row.message.text.trim();
+      if (text) {
+        wake.reply =
+          wake.chiefClass === undefined || wake.reply === null ? text : `${wake.reply}\n\n${text}`;
+      }
     }
-    if (row.kind === "thinking" || row.kind === "working" || row.kind === "work-live") {
+    if (
+      wake.chiefClass === undefined &&
+      (row.kind === "thinking" || row.kind === "working" || row.kind === "work-live")
+    ) {
       wake.working = true;
     }
     wake.historyEndOrdinal = timelineRowHistoryEndOrdinal(row) ?? wake.historyEndOrdinal;
@@ -3697,6 +3816,7 @@ function replaceStreamingMessageRows(
     pendingApprovalRequestIds: previousPendingApprovalRequestIds,
     availableRevertTurnCounts: previousAvailableRevertTurnCounts,
     pluginCards: previousCards,
+    chiefRunStatuses: previousChiefRunStatuses,
     ...previousContext
   } = previous.input;
   const {
@@ -3709,6 +3829,7 @@ function replaceStreamingMessageRows(
     pendingApprovalRequestIds,
     availableRevertTurnCounts,
     pluginCards,
+    chiefRunStatuses,
     ...context
   } = input;
   // Shell/checkpoint selectors rebuild summaries per event; compare contents.
@@ -3716,6 +3837,7 @@ function replaceStreamingMessageRows(
     timelineEntries.length !== previousEntries.length ||
     !shallow(previousContext, context) ||
     !shallow(previousCards, pluginCards) ||
+    !shallow(previousChiefRunStatuses, chiefRunStatuses) ||
     !shallow(previousRun, latestRun) ||
     !shallow(previousExpandedRuns, expandedRunIds) ||
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
@@ -4009,15 +4131,19 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         aw.working === bw.working &&
         aw.historyEndOrdinal === bw.historyEndOrdinal &&
         aw.memberIds.join("\n") === bw.memberIds.join("\n") &&
+        aw.afterMessageIds?.join("\n") === bw.afterMessageIds?.join("\n") &&
         aw.wakes.length === bw.wakes.length &&
         aw.wakes.every((wake, index) => {
           const other = bw.wakes[index]!;
           return (
             wake.id === other.id &&
+            wake.createdAt === other.createdAt &&
             wake.reply === other.reply &&
             wake.call?.question === other.call?.question &&
             (wake.call === null) === (other.call === null) &&
             wake.asked === other.asked &&
+            wake.needsAttention === other.needsAttention &&
+            wake.stoppedEarly === other.stoppedEarly &&
             wake.items.join("\n") === other.items.join("\n") &&
             wake.messages.join("\n") === other.messages.join("\n")
           );
@@ -4212,6 +4338,8 @@ export function sameRowsInput(
     const next = right[key];
     if (Object.is(previous, next)) continue;
     if (previous instanceof Set && next instanceof Set && shallow(previous, next)) continue;
+    if (key === "chiefRunStatuses" && shallow(left.chiefRunStatuses, right.chiefRunStatuses))
+      continue;
     if (key === "pluginCards") {
       const previousCards = left.pluginCards;
       const nextCards = right.pluginCards;

@@ -387,12 +387,32 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
         "Questions reach a coordinator on another server too.",
       );
       expect(description("coordinator_report_status")).toContain(
-        "Any thread, when its work is merged and installed, adds readyToTry. Only what the person can see or use themselves counts, never a tool or script for agents.",
+        "readyToTry is for Chief only; tell your coordinator what is finished and how to try it. withdrawn takes yours back.",
       );
-      for (const ready of ["coordinator_report_status", "chief_ready_to_try"]) {
-        expect(description(ready)).toContain("name says what they get in at most six plain words");
-        expect(description(ready)).toContain("firstStep is the first thing they do");
+      expect(description("chief_ready_to_try")).toContain(
+        "name says what they get in at most six plain words",
+      );
+      expect(description("chief_ready_to_try")).toContain("firstStep is the first thing they do");
+    }),
+  );
+
+  it.effect("advertises the launch work and model quote on both tools counted in the budget", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpServer.McpServer;
+      const launch = mcp.tools.find(({ tool }) => tool.name === "t3_thread_launch")?.tool;
+      const batch = mcp.tools.find(({ tool }) => tool.name === "create_threads")?.tool;
+      for (const tool of [launch, batch]) {
+        expect(tool?.description).toContain("agreed-plan (Sonnet) or analysis-or-decision (Opus)");
+        expect(tool?.description).toContain("RuCode cannot verify it.");
       }
+      const workFields = {
+        work: { enum: ["agreed-plan", "analysis-or-decision"] },
+        modelFromPerson: { maxLength: 200 },
+      };
+      expect(launch?.inputSchema).toMatchObject({ properties: workFields });
+      expect(batch?.inputSchema).toMatchObject({
+        properties: { threads: { items: { properties: workFields } } },
+      });
     }),
   );
 

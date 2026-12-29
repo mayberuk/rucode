@@ -22,6 +22,8 @@ it.effect("classifies the tool names Claude and RuCode actually send", () =>
       "mcp__t3-code__t3_thread_launch",
       "create_threads",
       "mcp__t3-code__delegate_task",
+      "send_to_user",
+      "mcp__t3-code__send_to_user",
     ]) {
       expect(
         yield* classifyLookup(path, fs, null, { toolName, toolInput: {}, fromHelper: false }),

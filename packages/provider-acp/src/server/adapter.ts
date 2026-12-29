@@ -164,7 +164,10 @@ import {
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  CHIEF_WAITING_CONTEXT_KEY,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -225,7 +228,10 @@ function unsentAcpAppContext(
   isNativeSlashCommand: boolean,
 ): ReadonlyArray<AcpAppContextEntry> {
   if (isNativeSlashCommand || appContext === undefined || appContext.length === 0) return [];
-  return appContext.filter((entry) => seen?.get(entry.key) !== entry.text);
+  // Kept notices are separate deliveries even when their wording is identical.
+  return appContext.filter(
+    ({ key, text }) => key === CHIEF_WAITING_CONTEXT_KEY || seen?.get(key) !== text,
+  );
 }
 
 function mergeAcpAppContext(

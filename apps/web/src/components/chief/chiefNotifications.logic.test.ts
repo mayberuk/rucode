@@ -142,7 +142,7 @@ it("lets the person send a complete draft but cannot approve a cut-off message",
   ).toEqual(["Open"]);
 });
 
-it("includes the picture of unfinished ready work and routes feedback to its own machine", () => {
+it("offers feedback for Chief's own ready work and only Open for ready work elsewhere", () => {
   const ready = {
     environmentId: EnvironmentId.make("here"),
     threadId: ThreadId.make("notes"),
@@ -160,15 +160,25 @@ it("includes the picture of unfinished ready work and routes feedback to its own
     settled: false,
   };
   const input = {
+    environmentId: ready.environmentId,
     cards: [],
-    ready: [ready, { ...ready, threadId: ThreadId.make("done"), doneAt: at }],
+    ready: [
+      ready,
+      { ...ready, environmentId: EnvironmentId.make("linked") },
+      { ...ready, threadId: ThreadId.make("done"), doneAt: at },
+    ],
     workspace: String,
     m: mSource,
   };
   expect(openNotices({ ...input, notify: "questions" }).size).toBe(0);
   const notices = openNotices({ ...input, notify: "questions-and-ready" });
-  expect(notices.size).toBe(1);
-  const [notice] = [...notices.values()];
+  expect(notices.size).toBe(2);
+  const [notice, linked] = [...notices.values()];
+  expect(linked?.input.actions).toEqual([{ key: "open", label: "Open" }]);
+  expect(linked?.input).not.toHaveProperty("replyPlaceholder");
+  expect(
+    noticeResponse(linked!, { kind: "reply", text: "It crashed.", id: linked!.input.id }),
+  ).toBeNull();
   expect(notice?.picture).toBe("/preview.png");
   // A typed reply is recorded as "It doesn't work", so the field has to ask for that.
   expect(notice?.input.replyPlaceholder).toBe("What’s not right?");

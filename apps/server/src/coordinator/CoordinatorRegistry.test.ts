@@ -3,6 +3,7 @@ import {
   CoordinatorError,
   EnvironmentId,
   EventId,
+  JARVIS_THREAD_TAG,
   NodeId,
   ProviderTurnId,
   ProviderThreadId,
@@ -12,6 +13,8 @@ import {
   ThreadId,
   type DispatchRunView,
   MessageId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
@@ -29,7 +32,9 @@ import { DriverBudgets } from "../chief/services.ts";
 import * as Budgets from "./DriverBudgets.ts";
 import { budgetChanges } from "./budgetWatch.ts";
 
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { importedMessageEvents } from "../orchestration-v2/importedHistory.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { choosingChief } from "../chief/chiefWatchHandover.ts";
@@ -38,6 +43,7 @@ import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
+import { ThreadRoleSlot } from "./ThreadRole.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
@@ -185,6 +191,414 @@ const setup = Effect.gen(function* () {
   yield* registry.setCoordinatorThread(coordinator);
   yield* registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" });
   return registry;
+});
+
+const chief = ThreadId.make("thread:chief");
+const here = EnvironmentId.make("here");
+const elsewhere = EnvironmentId.make("elsewhere");
+const linkedSender = {
+  environmentId: elsewhere,
+  threadId: coordinator,
+  title: "Remote coordinator",
+};
+const environmentLayer = Layer.succeed(ServerEnvironment, {
+  getEnvironmentId: Effect.succeed(here),
+  getDescriptor: Effect.die("getDescriptor is not read here"),
+});
+const roleLayer = testLayer.pipe(Layer.provide(environmentLayer));
+
+const sourceThread = (threadId: ThreadId, environmentId = here) => ({
+  environmentId,
+  threadId,
+  title: "Source",
+  file: "/work/handoff.md",
+});
+
+type OpeningSender = Pick<
+  OrchestrationV2ConversationMessage,
+  "createdBy" | "creationSource" | "senderThreadId" | "linkedSender"
+>;
+const personMessage = { createdBy: "user", creationSource: "web" } as const;
+const agentOrigin = { createdBy: "agent", creationSource: "mcp" } as const;
+const agentMessage = { ...agentOrigin, senderThreadId: coordinator };
+const systemMessage = { createdBy: "system", creationSource: "server" } as const;
+
+const roleThread = (id: ThreadId, fields: Partial<OrchestrationV2AppThread> = {}) => {
+  const event = threadCreated(id, null);
+  return { ...event, payload: { ...event.payload, ...fields } };
+};
+
+const runAndOpening = (threadId: ThreadId, ordinal: number, sender: OpeningSender) => {
+  const at = DateTime.makeUnsafe(START);
+  const runId = RunId.make(`${threadId}:run:${ordinal}`);
+  const messageId = MessageId.make(`${threadId}:opening:${ordinal}`);
+  return [
+    {
+      type: "message.updated",
+      id: EventId.make(`event:${messageId}`),
+      threadId,
+      runId,
+      occurredAt: at,
+      payload: {
+        ...sender,
+        id: messageId,
+        threadId,
+        runId,
+        nodeId: null,
+        role: "user",
+        text: "Start work.",
+        attachments: [],
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+    },
+    {
+      type: "run.created",
+      id: EventId.make(`event:${runId}`),
+      threadId,
+      runId,
+      occurredAt: at,
+      payload: {
+        id: runId,
+        threadId,
+        ordinal,
+        providerInstanceId: provider,
+        modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+        providerThreadId: null,
+        userMessageId: messageId,
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "queued",
+        queuePosition: ordinal,
+        requestedAt: at,
+        startedAt: null,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    },
+  ] as const satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+};
+
+describe("CoordinatorRegistry thread roles", () => {
+  it.effect("identifies Chief, the coordinator and helpers before they have run records", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const slot = yield* ThreadRoleSlot;
+      const resolve = slot.current!;
+      const child = roleThread(ThreadId.make("helper")).payload;
+      const lineage = { ...child.lineage, parentThreadId: coordinator, rootThreadId: coordinator };
+      const tags = [JARVIS_THREAD_TAG];
+      assert.strictEqual(yield* resolve(roleThread(chief, { tags }).payload), "chief");
+      assert.strictEqual(yield* resolve(roleThread(coordinator, { tags }).payload), "coordinator");
+      assert.strictEqual(
+        yield* resolve({ ...child, createdBy: "system", lineage, tags }),
+        "helper",
+      );
+      assert.strictEqual(
+        yield* resolve({
+          ...child,
+          createdBy: "agent",
+          lineage: { ...lineage, relationshipToParent: "subagent" },
+        }),
+        "helper",
+      );
+      assert.strictEqual(
+        yield* resolve({ ...child, createdBy: "agent", delegatedFrom: linkedSender }),
+        "helper",
+      );
+      yield* registry.setCoordinatorThread(null);
+      assert.isNull(yield* resolve(roleThread(coordinator).payload));
+    }).pipe(
+      Effect.provide(
+        roleLayer.pipe(Layer.provide(ServerSettings.layerTest({ chiefThreadId: chief }))),
+      ),
+    ),
+  );
+
+  const launches: ReadonlyArray<{
+    readonly name: string;
+    readonly thread: NonNullable<Parameters<typeof roleThread>[1]>;
+    readonly opening: OpeningSender;
+    readonly history?: boolean;
+    readonly expected: "own-chat" | "agent-chat";
+  }> = [
+    {
+      name: "automatic New thread",
+      thread: systemMessage,
+      opening: personMessage,
+      expected: "own-chat",
+    },
+    {
+      name: "workflow agent",
+      thread: {
+        ...systemMessage,
+        lineage: {
+          rootThreadId: worker,
+          parentThreadId: null,
+          relationshipToParent: null,
+          workflowStep: true,
+        },
+        workflowRun: {
+          environmentId: here,
+          runId: "workflow-run",
+          workflow: "Review",
+          step: "Inspect",
+        },
+      },
+      opening: systemMessage,
+      expected: "agent-chat",
+    },
+    {
+      name: "driver before its launch is registered",
+      thread: { ...agentOrigin, launchedFrom: { threadId: coordinator } },
+      opening: agentMessage,
+      expected: "agent-chat",
+    },
+    {
+      name: "continued Claude history",
+      thread: { ...systemMessage, historyOrigin: "v1_import" },
+      opening: personMessage,
+      history: true,
+      expected: "own-chat",
+    },
+    {
+      name: "move with copied user history",
+      thread: { ...agentOrigin, historyOrigin: "v1_import" },
+      opening: { ...agentOrigin, linkedSender },
+      history: true,
+      expected: "agent-chat",
+    },
+    {
+      name: "linked server launch",
+      thread: {
+        ...agentOrigin,
+        launchedFrom: { ...linkedSender, coordinates: true },
+      },
+      opening: { ...agentOrigin, linkedSender },
+      expected: "agent-chat",
+    },
+    {
+      name: "local sender on a user-authored opening",
+      thread: personMessage,
+      opening: { ...personMessage, senderThreadId: coordinator },
+      expected: "agent-chat",
+    },
+    {
+      name: "linked sender on a user-authored opening",
+      thread: personMessage,
+      opening: { ...personMessage, linkedSender },
+      expected: "agent-chat",
+    },
+  ];
+
+  it.effect.each(launches)(
+    "uses the first run for $name",
+    ({ thread, opening, history, expected }) =>
+      Effect.gen(function* () {
+        const { current: resolve } = yield* ThreadRoleSlot;
+        const sink = yield* EventSink.EventSinkV2;
+        const created = roleThread(worker, thread);
+        yield* sink.write({
+          events: [
+            created,
+            ...(history
+              ? importedMessageEvents({
+                  prefix: "role-test",
+                  threadId: worker,
+                  index: 0,
+                  message: {
+                    role: "user",
+                    text: "Copied history",
+                    createdAt: "2026-12-12T10:00:00.000Z",
+                  },
+                })
+              : []),
+          ],
+        });
+        assert.isNull(yield* resolve!(created.payload));
+        yield* sink.write({ events: runAndOpening(worker, 1, opening) });
+        assert.strictEqual(yield* resolve!(created.payload), expected);
+      }).pipe(Effect.provide(roleLayer)),
+  );
+
+  it.effect("treats a daily Jarvis chat with a system opening as the person's own chat", () =>
+    Effect.gen(function* () {
+      const { current: resolve } = yield* ThreadRoleSlot;
+      const sink = yield* EventSink.EventSinkV2;
+      const daily = roleThread(worker, { ...systemMessage, tags: [JARVIS_THREAD_TAG] });
+      yield* sink.write({
+        events: [
+          daily,
+          ...runAndOpening(worker, 1, systemMessage),
+          ...runAndOpening(worker, 2, personMessage),
+        ],
+      });
+      assert.strictEqual(yield* resolve!(daily.payload), "own-chat");
+    }).pipe(Effect.provide(roleLayer)),
+  );
+
+  it.effect.each([
+    { opening: personMessage, later: agentMessage, expected: "own-chat" },
+    { opening: agentMessage, later: personMessage, expected: "agent-chat" },
+  ] as const)(
+    "keeps $expected after a later run from another sender",
+    ({ opening, later, expected }) =>
+      Effect.gen(function* () {
+        yield* setup;
+        const { current: resolve } = yield* ThreadRoleSlot;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({
+          events: [...runAndOpening(worker, 2, later), ...runAndOpening(worker, 1, opening)],
+        });
+        assert.strictEqual(yield* resolve!(roleThread(worker).payload), expected);
+      }).pipe(Effect.provide(roleLayer)),
+  );
+
+  it.effect.each([
+    { name: "own chat", original: personMessage, handoff: agentMessage, expected: "own-chat" },
+    { name: "driver", original: agentMessage, handoff: personMessage, expected: "agent-chat" },
+    {
+      name: "daily Jarvis chat",
+      original: systemMessage,
+      handoff: agentMessage,
+      tags: [JARVIS_THREAD_TAG],
+      expected: "own-chat",
+    },
+  ] as const)(
+    "inherits the origin of a fresh handoff from a $name and of its successor",
+    ({ original, handoff, tags, expected }) =>
+      Effect.gen(function* () {
+        const { current: resolve } = yield* ThreadRoleSlot;
+        const sink = yield* EventSink.EventSinkV2;
+        const first = roleThread(ThreadId.make("fresh"), { handedOffFrom: sourceThread(worker) });
+        const second = roleThread(ThreadId.make("fresh-again"), {
+          handedOffFrom: sourceThread(first.threadId),
+        });
+        yield* sink.write({
+          events: [
+            roleThread(worker, { ...original, ...(tags ? { tags } : {}) }),
+            ...runAndOpening(worker, 1, original),
+            first,
+            ...runAndOpening(first.threadId, 1, handoff),
+            second,
+            ...runAndOpening(second.threadId, 1, handoff),
+          ],
+        });
+        assert.strictEqual(yield* resolve!(second.payload), expected);
+        assert.strictEqual(yield* resolve!(first.payload), expected);
+      }).pipe(Effect.provide(roleLayer)),
+  );
+
+  it.effect.each([
+    { name: "missing local source", source: sourceThread(worker), expected: null },
+    { name: "repeated source id", source: sourceThread(coordinator), expected: null },
+    {
+      name: "cycle through another chat",
+      source: sourceThread(worker),
+      cycle: true,
+      expected: null,
+    },
+    {
+      name: "source on a linked server",
+      source: sourceThread(coordinator, elsewhere),
+      expected: "agent-chat",
+    },
+  ] as const)("resolves a handoff with $name", (row) =>
+    Effect.gen(function* () {
+      const { current: resolve } = yield* ThreadRoleSlot;
+      const sink = yield* EventSink.EventSinkV2;
+      const handedOff = roleThread(coordinator, { handedOffFrom: row.source });
+      yield* sink.write({
+        events: [
+          ...("cycle" in row
+            ? [roleThread(worker, { handedOffFrom: sourceThread(coordinator) })]
+            : []),
+          handedOff,
+          ...runAndOpening(coordinator, 1, agentMessage),
+        ],
+      });
+      assert.strictEqual(yield* resolve!(handedOff.payload), row.expected);
+    }).pipe(Effect.provide(roleLayer)),
+  );
+
+  it.effect.each(["handoff source read", "run read", "message read", "missing message"] as const)(
+    "retries after a failed or incomplete %s and caches the resolved origin",
+    (failure) =>
+      Effect.gen(function* () {
+        let reads = 0;
+        const opening = runAndOpening(worker, 1, personMessage);
+        const error = new ProjectionStore.ProjectionStoreReadError({ threadId: worker });
+        const projectionWithFailure = Layer.effect(
+          ProjectionStore.ProjectionStoreV2,
+          Effect.map(ProjectionStore.ProjectionStoreV2, (real) => ({
+            ...real,
+            findThread: (threadId) => {
+              assert.strictEqual(threadId, worker);
+              return failure === "handoff source read" && reads++ === 0
+                ? Effect.fail(error)
+                : real.findThread(threadId);
+            },
+            getThreadRecords: (threadId, fields, filter) => {
+              assert.strictEqual(threadId, worker);
+              assert.deepStrictEqual<ReadonlyArray<string>>(fields, ["runs"]);
+              return failure === "run read" && reads++ === 0
+                ? Effect.fail(error)
+                : real.getThreadRecords(threadId, fields, filter);
+            },
+            getMessagesById: (threadId, ids) => {
+              assert.strictEqual(threadId, worker);
+              assert.deepStrictEqual(ids, [opening[1].payload.userMessageId]);
+              if (failure === "message read" && reads++ === 0) return Effect.fail(error);
+              if (failure === "missing message" && reads++ === 0) return Effect.succeed(new Map());
+              return real.getMessagesById(threadId, ids);
+            },
+          })),
+        );
+        const layer = registryLayer.pipe(
+          Layer.provideMerge(projectionWithFailure),
+          Layer.provideMerge(infra),
+          Layer.provide(environmentLayer),
+        );
+        yield* Effect.gen(function* () {
+          const { current: resolve } = yield* ThreadRoleSlot;
+          const sink = yield* EventSink.EventSinkV2;
+          const created = roleThread(worker);
+          const handedOff = roleThread(coordinator, { handedOffFrom: sourceThread(worker) });
+          yield* sink.write({
+            events: [
+              created,
+              ...opening,
+              handedOff,
+              ...runAndOpening(coordinator, 1, agentMessage),
+            ],
+          });
+          const target = failure === "handoff source read" ? handedOff : created;
+          assert.isNull(yield* resolve!(target.payload));
+          assert.strictEqual(yield* resolve!(target.payload), "own-chat");
+          assert.strictEqual(yield* resolve!(target.payload), "own-chat");
+          assert.strictEqual(reads, 2);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect.each([null, () => Effect.succeed("helper" as const)])(
+    "restores the previous role resolver when the registry closes (%s)",
+    (previous) => {
+      const slot = { current: previous };
+      return Effect.gen(function* () {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { current: resolve } = yield* ThreadRoleSlot;
+            assert.notStrictEqual(resolve, previous);
+            assert.isNull(yield* resolve!(roleThread(worker).payload));
+          }).pipe(Effect.provide(roleLayer)),
+        );
+        assert.strictEqual(slot.current, previous);
+      }).pipe(Effect.provideService(ThreadRoleSlot, slot));
+    },
+  );
 });
 
 const stageOf = (registry: CoordinatorRegistry["Service"]) =>

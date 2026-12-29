@@ -42,6 +42,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   ProviderDriverKind,
+  ProviderInstanceId,
   ProviderInteractionMode,
   ProviderSessionId,
   ProviderTurnId,
@@ -92,6 +93,7 @@ import { UsageLedgerUnavailableError } from "../../usage/ledger/UsageLedgerStore
 import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { CoordinatorRunThreadsSlot } from "../../coordinator/CoordinatorRunThreads.ts";
+import { ROLE_SETUP, ThreadRoleSlot } from "../../coordinator/ThreadRole.ts";
 import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
@@ -211,6 +213,8 @@ const wakeResult = F.result({ result: WAKE_ASSISTANT_TEXT, origin: { kind: "task
 
 interface ClaudeHarnessOptions {
   readonly accountKey?: AccountKey;
+  readonly instanceId?: ModelSelection["instanceId"];
+  readonly launchInstanceId?: ModelSelection["instanceId"];
   readonly poolMemory?: ProviderAdapter.ProviderAdapterOpenSessionInput["poolMemory"];
   readonly onUsageLimits?: ClaudeAdapter.ClaudeAdapterOptions["onUsageLimits"];
   readonly scopedLimitNames?: ClaudeAdapter.ClaudeAdapterOptions["scopedLimitNames"];
@@ -299,8 +303,12 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
 
   const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
   const continuationChanges = yield* PubSub.unbounded<void>();
+  const instanceId = options.instanceId ?? ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID;
   const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
-    instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+    instanceId,
+    ...(options.launchInstanceId === undefined
+      ? {}
+      : { launchInstanceId: options.launchInstanceId }),
     settings: options.settings ?? DEFAULT_CLAUDE_SETTINGS,
     environment: options.environment ?? {},
     attachmentsDir,
@@ -330,7 +338,10 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
   });
 
   const threadId = options.threadId ?? ThreadId.make("thread-claude-test");
-  const baseModelSelection = options.modelSelection ?? CLAUDE_TEST_MODEL_SELECTION;
+  const baseModelSelection = options.modelSelection ?? {
+    ...CLAUDE_TEST_MODEL_SELECTION,
+    instanceId,
+  };
   const baseRuntimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     ...CLAUDE_TEST_RUNTIME_POLICY,
     ...options.runtimePolicy,
@@ -898,6 +909,31 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       settings: { ...AUTO_COMPACT_CLAUDE_SETTINGS, launchArgs },
       ...overrides,
     });
+
+  it("merges launch arguments, query policy and the role's tool restrictions in one SDK option", () => {
+    const options = optionsWithLaunchArgs(
+      "default",
+      `--disallowedTools Read "Bash(git status:*)" --disallowed-tools=WebSearch --disallowedTools Workflow`,
+      { roleSetup: ROLE_SETUP.helper, disallowedTools: ["Edit", "Workflow"] },
+    );
+    assert.deepEqual(options.disallowedTools, [
+      "Edit",
+      "Workflow",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Read",
+      "Bash(git status:*)",
+      "WebSearch",
+    ]);
+    assert.notProperty(options.extraArgs ?? {}, "disallowedTools");
+    assert.notProperty(options.extraArgs ?? {}, "disallowed-tools");
+
+    const emptyFlag = optionsWithLaunchArgs("default", "--disallowedTools=", {
+      roleSetup: ROLE_SETUP.coordinator,
+    });
+    assert.deepEqual(emptyFlag.disallowedTools, ["Workflow", "ReportFindings"]);
+    assert.notProperty(emptyFlag.extraArgs ?? {}, "disallowedTools");
+  });
 
   it.each([
     ["--permission-mode acceptEdits", "acceptEdits"],
@@ -2115,6 +2151,206 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       assert.equal(h.claude.latestOptions()?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
       yield* h.finishTurn();
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  const roleCases = [
+    { role: "chief", window: 400_000, tools: [], skillBudget: undefined },
+    {
+      role: "coordinator",
+      window: 333_000,
+      tools: ["Workflow", "ReportFindings"],
+      skillBudget: "8000",
+    },
+    {
+      role: "agent-chat",
+      window: 333_000,
+      tools: ["Workflow", "ReportFindings"],
+      skillBudget: "8000",
+    },
+    {
+      role: "helper",
+      window: 300_000,
+      tools: ["Workflow", "ReportFindings", "ScheduleWakeup"],
+      skillBudget: "8000",
+    },
+    { role: "own-chat", window: 400_000, tools: [], skillBudget: undefined },
+  ] as const;
+
+  it.effect.each(roleCases)(
+    "applies the $role session setup to blank profiles, explicit windows, and compaction off",
+    ({ role, window, tools, skillBudget }) =>
+      Effect.gen(function* () {
+        const homePath = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "t3-claude-role-",
+        });
+        for (const [autoCompactWindow, disabled, expected] of [
+          ["", false, window],
+          ["333000", false, window],
+          ["500000", false, role === "own-chat" ? 500_000 : window],
+          ["500000", true, undefined],
+        ] as const) {
+          const h = yield* makeClaudeHarness({
+            settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath, autoCompactWindow },
+            environment: disabled ? { DISABLE_AUTO_COMPACT: "1" } : {},
+            runtimePolicy: { cwd: homePath },
+            modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
+          });
+          yield* h.startTurn("Continue.");
+          const options = h.claude.latestOptions()!;
+          const settings = typeof options.settings === "object" ? options.settings : undefined;
+          assert.equal(settings?.autoCompactWindow, expected);
+          assert.equal(
+            settings?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+            expected === undefined ? undefined : String(expected),
+          );
+          assert.equal(
+            options.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+            expected === undefined ? undefined : String(expected),
+          );
+          assert.deepEqual(options.disallowedTools ?? [], [...tools]);
+          assert.equal(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, skillBudget);
+
+          yield* h.claude.emitAndWait(
+            F.assistantText("Working.", {
+              usage: {
+                input_tokens: 1_000,
+                output_tokens: 75,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 0,
+              },
+            }),
+          );
+          yield* h.finishTurn();
+          const thresholds = h.harness
+            .eventsOf("provider_turn.updated")
+            .flatMap(({ providerTurn }) =>
+              providerTurn.tokenUsage ? [providerTurn.tokenUsage.autoCompactThreshold] : [],
+            );
+          assert.deepEqual(
+            [...new Set(thresholds)],
+            [expected === undefined ? undefined : expected - 33_000],
+          );
+        }
+      }).pipe(
+        Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed(role) }),
+        Effect.provide(layerAdapterTest),
+      ),
+  );
+
+  it.effect("keeps today's profile settings when the role reader returns null", () =>
+    Effect.gen(function* () {
+      const homePath = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "t3-claude-no-role-",
+      });
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath, autoCompactWindow: "225000" },
+        runtimePolicy: { cwd: homePath },
+      });
+      yield* h.startTurn("Continue.");
+      const options = h.claude.latestOptions()!;
+      const settings = typeof options.settings === "object" ? options.settings : undefined;
+      assert.equal(settings?.autoCompactWindow, 225_000);
+      assert.isUndefined(options.disallowedTools);
+      assert.isUndefined(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET);
+      yield* h.finishTurn();
+    }).pipe(
+      Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed(null) }),
+      Effect.provide(layerAdapterTest),
+    ),
+  );
+
+  it.effect.each([
+    { label: "environment", env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "520k" }, window: 520_000 },
+    { label: "settings file", settings: { autoCompactWindow: 500_000 }, window: 500_000 },
+    {
+      label: "automatic per-model window",
+      settings: { modelSettings: { "claude-opus-5-5": { autoCompactWindow: "auto" } } },
+      window: 400_000,
+    },
+    {
+      label: "compaction off in settings",
+      settings: { autoCompactEnabled: false },
+      window: undefined,
+    },
+  ])("applies the own-chat floor over the existing $label behavior", (row) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-own-chat-" });
+      if (row.settings) {
+        yield* fileSystem.writeFileString(
+          path.join(homePath, "settings.json"),
+          JSON.stringify(row.settings),
+        );
+      }
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath, autoCompactWindow: "" },
+        ...(row.env ? { environment: row.env } : {}),
+        runtimePolicy: { cwd: homePath },
+        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
+      });
+      yield* h.startTurn("Continue.");
+      const options = h.claude.latestOptions()!;
+      const settings = typeof options.settings === "object" ? options.settings : undefined;
+      assert.equal(settings?.autoCompactWindow, row.window);
+      yield* h.finishTurn();
+    }).pipe(
+      Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed("own-chat") }),
+      Effect.provide(layerAdapterTest),
+    ),
+  );
+
+  const movingThread = ThreadId.make("account-moving-chat");
+
+  it.effect.each([
+    {
+      role: "agent-chat",
+      movedWith: "250000",
+      window: 333_000,
+      tools: ["Workflow", "ReportFindings"],
+      budget: "8000",
+    },
+    { role: "own-chat", movedWith: "250000", window: 400_000, tools: [], budget: undefined },
+    { role: "own-chat", movedWith: "500000", window: 500_000, tools: [], budget: undefined },
+  ] as const)("applies the $role setup after an account move with a $movedWith profile", (row) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      for (const [index, account] of [
+        [1, "first-account"],
+        [2, "second-account"],
+      ] as const) {
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-role-move-",
+        });
+        const h = yield* makeClaudeHarness({
+          accountKey: AccountKey.make(account),
+          ...(index === 2
+            ? {
+                instanceId: ProviderInstanceId.make("claude-second-account"),
+                launchInstanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+              }
+            : {}),
+          threadId: movingThread,
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath, autoCompactWindow: row.movedWith },
+          runtimePolicy: { cwd: homePath },
+        });
+        yield* h.startTurn("Continue.", {
+          providerTurnOrdinal: index,
+          nativeThreadHasTurns: false,
+        });
+        const options = h.claude.latestOptions()!;
+        const settings = typeof options.settings === "object" ? options.settings : undefined;
+        assert.equal(settings?.autoCompactWindow, row.window);
+        assert.deepEqual(options.disallowedTools ?? [], [...row.tools]);
+        assert.equal(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, row.budget);
+        yield* h.finishTurn();
+      }
+    }).pipe(
+      Effect.provideService(ThreadRoleSlot, {
+        current: (thread) => Effect.succeed(thread.id === movingThread ? row.role : null),
+      }),
+      Effect.provide(layerAdapterTest),
+    ),
   );
 
   it.effect("syncs session title only when changed and retries a timed-out rename next turn", () =>
@@ -4878,6 +5114,68 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
 });
 
 describe("ClaudeAdapter skills, steering & model/selection updates", () => {
+  it.effect("still invokes a named skill when the role shortens the list", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-trimmed-skills-" });
+      const dir = path.join(homePath, "skills", "review");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(dir, "SKILL.md"),
+        "---\nname: review\ndescription: Review the diff\n---\nReview the changes.\n",
+      );
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+        runtimePolicy: { cwd: homePath },
+      });
+      yield* h.startTurn("$review the diff");
+      assert.equal(h.claude.latestOptions()?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, "8000");
+      assert.deepEqual(h.claude.offers()[0]?.message.content, [
+        { type: "text", text: "Ultrathink:\n/review the diff" },
+        { type: "text", text: "/review the diff" },
+      ]);
+      yield* h.finishTurn();
+    }).pipe(
+      Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed("agent-chat") }),
+      Effect.provide(layerAdapterTest),
+    ),
+  );
+
+  it.effect("honors a skill budget set in the instance environment or launch settings", () =>
+    Effect.gen(function* () {
+      const homePath = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "t3-claude-skill-budget-",
+      });
+      const fromEnv = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+        environment: { SLASH_COMMAND_TOOL_CHAR_BUDGET: "17000" },
+        runtimePolicy: { cwd: homePath },
+      });
+      yield* fromEnv.startTurn("Continue.");
+      assert.equal(fromEnv.claude.latestOptions()?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, "17000");
+      yield* fromEnv.finishTurn();
+
+      const fromLaunch = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          homePath,
+          launchArgs: `--settings '{"env":{"SLASH_COMMAND_TOOL_CHAR_BUDGET":"12000"}}'`,
+        },
+        runtimePolicy: { cwd: homePath },
+      });
+      yield* fromLaunch.startTurn("Continue.");
+      const options = fromLaunch.claude.latestOptions()!;
+      const settings = typeof options.settings === "object" ? options.settings : undefined;
+      assert.isUndefined(options.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET);
+      assert.equal(settings?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, "12000");
+      yield* fromLaunch.finishTurn();
+    }).pipe(
+      Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed("agent-chat") }),
+      Effect.provide(layerAdapterTest),
+    ),
+  );
+
   it.effect("carries earlier user-only skill instructions on sends with attachments", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -6358,6 +6656,26 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           }),
         ).pipe(Effect.provide(layerAdapterTest));
       }),
+  );
+
+  it.effect("delivers identical kept Chief notices on successive turns", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const appContext = [
+        { key: "rucode_chief_waiting", text: "Pass these on now:\n- Export ready" },
+      ];
+      for (const prompt of ["Any news?", "Anything else?"]) {
+        yield* h.startTurn(prompt, { appContext });
+        assert.deepEqual(h.claude.offers().at(-1)?.message.content, [
+          {
+            type: "text",
+            text: "<external_rucode_chief_waiting>Pass these on now:\n- Export ready</external_rucode_chief_waiting>",
+          },
+          { type: "text", text: prompt },
+        ]);
+        yield* h.finishTurn();
+      }
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   // regression: #38284 #38541 MCP app model context rides on turns/steers once and resends after compaction

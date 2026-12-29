@@ -15,6 +15,8 @@ import {
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpCreateThreadsInput,
+  OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpThreadListResult,
   type Project,
   type OrchestratorMcpFailure,
@@ -50,6 +52,8 @@ import {
 } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { McpSchema, McpServer } from "effect/ai";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -60,6 +64,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -69,12 +74,22 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as ChiefCards from "../chief/ChiefCards.ts";
+import * as ChiefDirectory from "../chief/ChiefDirectory.ts";
+import * as ChiefHold from "../chief/ChiefHold.ts";
+import * as ChiefRecords from "../chief/ChiefRecords.ts";
+import * as ChiefService from "../chief/ChiefService.ts";
+import { chief, driver as chiefDriver, server, until } from "../chief/chiefFlow.testkit.ts";
+import * as Chief from "../chief/services.ts";
 import * as Gate from "../coordinator/AgentMessageGate.ts";
+import * as Directory from "../coordinator/CoordinatorDirectory.ts";
 import { SwitchSlot, unavailable } from "../coordinator/StopSwitch.ts";
+import { ThreadRoleSlot } from "../coordinator/ThreadRole.ts";
 import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
@@ -97,6 +112,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { PersistenceSqlError } from "../persistence/Errors.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -111,6 +127,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
@@ -119,7 +136,8 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as UsageService from "../usage/UsageService.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import * as McpHttpServer from "./McpHttpServer.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
@@ -134,6 +152,7 @@ const sharedModelIds = (
   return entry?.models.map((model) => model.id);
 };
 const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
+const encodeCreatedThreads = Schema.encodeEffect(OrchestratorMcpCreateThreadsResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -6084,6 +6103,323 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    const withCoordinator = <E>(
+      check: (
+        service: OrchestratorMcpService.OrchestratorMcpService["Service"],
+        orchestrator: Orchestrator.OrchestratorV2["Service"],
+      ) => Effect.Effect<void, E>,
+      modelSelection: ModelSelection = { instanceId: codexInstanceId, model: "gpt-5.4" },
+      settings: TestServerSettingsInput = configured,
+    ) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("mcp-create-by-work");
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "Prepare a report",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Start the report work.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* check(service, orchestrator);
+        }).pipe(
+          Effect.provide(
+            layerIsolatedMcpEnvironment({
+              name: "mcp-create-by-work",
+              runtimePolicyOverride: { cwd },
+              adapters: [
+                makeStubAdapter(codexInstanceId, codex),
+                makeStubAdapter(reviewId, claude),
+                makeStubAdapter(spareId, claude),
+              ],
+              settings,
+              providers: [
+                codexSnapshot,
+                {
+                  ...claudeSnapshot(reviewId),
+                  models: claudeSnapshot(reviewId).models.map((model) => ({
+                    ...model,
+                    capabilities: {
+                      optionDescriptors: [
+                        {
+                          id: "effort",
+                          label: "Effort",
+                          type: "select",
+                          options: ["high", "xhigh", "max"].map((id) => ({ id, label: id })),
+                        },
+                        { id: "fastMode", label: "Fast mode", type: "boolean" },
+                      ],
+                    },
+                  })),
+                },
+                providerSnapshot({ instanceId: spareId, driver: claude, model: "opus" }),
+              ],
+            }),
+          ),
+          Effect.provideService(ThreadRoleSlot, {
+            current: (thread) =>
+              Effect.succeed(thread.id === parentThreadId ? "coordinator" : null),
+          }),
+        );
+      });
+
+    it.effect(
+      "create_threads picks Claude models by work and replays the batch without another message",
+      () =>
+        withCoordinator((service, orchestrator) =>
+          Effect.gen(function* () {
+            const claudeTarget = { providerInstanceId: reviewId, model: "opus" };
+            const refused = yield* service
+              .createThreads(scope, { threads: [{ target: claudeTarget }] })
+              .pipe(Effect.flip);
+            assert.equal(refused.code, "invalid_request");
+            assert.equal(
+              refused.message,
+              "Say what this chat does: work is agreed-plan when it only carries out a plan the person agreed, analysis-or-decision when it analyses or decides.",
+            );
+            const request = {
+              clientRequestId: "report-batch",
+              threads: [
+                { target: claudeTarget, work: "agreed-plan", prompt: "Apply the approved edits." },
+                {
+                  target: { ...claudeTarget, model: "sonnet" },
+                  work: "analysis-or-decision",
+                  prompt: "Compare the proposed figures.",
+                },
+                { target: { model: "gpt-5.4" }, prompt: "Count the pages." },
+              ],
+            } as const satisfies OrchestratorMcpCreateThreadsInput;
+            const created = yield* service.createThreads(scope, request);
+            const encoded = yield* encodeCreatedThreads(created);
+            assert.deepEqual(
+              encoded.threads.map(({ model, modelReason }) => [model, modelReason]),
+              [
+                ["sonnet", "Used sonnet to carry out an agreed plan."],
+                ["opus", "Used opus for analysis or a decision."],
+                ["gpt-5.4", undefined],
+              ],
+            );
+            assert.deepEqual(yield* service.createThreads(scope, request), created);
+            const replayed = yield* service.createThreads(scope, {
+              ...request,
+              threads: request.threads.map(({ target, prompt }) => ({ target, prompt })),
+            });
+            assert.deepEqual(
+              replayed.threads.map(({ threadId, runId, model }) => ({ threadId, runId, model })),
+              created.threads.map(({ threadId, runId, model }) => ({ threadId, runId, model })),
+            );
+            const projections = yield* Effect.forEach(created.threads, ({ threadId }) =>
+              orchestrator.getThreadProjection(threadId),
+            );
+            assert.deepEqual(
+              projections.map(({ runs }) => runs.length),
+              [1, 1, 1],
+            );
+            assert.deepEqual(
+              projections.map(({ messages }) => messages.map(({ text }) => text)),
+              [
+                [
+                  "Apply the approved edits.\n\nThis chat carries out an agreed plan. If something the plan does not settle needs deciding, stop that part and send it back with coordinator_report_status as a question.",
+                ],
+                ["Compare the proposed figures."],
+                ["Count the pages."],
+              ],
+            );
+          }),
+        ),
+    );
+
+    it.effect("create_threads keeps a quoted model over the agreed-plan default", () =>
+      withCoordinator((service) =>
+        Effect.gen(function* () {
+          const quote = "Use Opus for the report.";
+          const result = yield* service.createThreads(scope, {
+            threads: [
+              {
+                target: { providerInstanceId: reviewId, model: "opus" },
+                work: "agreed-plan",
+                modelFromPerson: quote,
+              },
+            ],
+          });
+          const [thread] = (yield* encodeCreatedThreads(result)).threads;
+          assert.equal(thread?.model, "opus");
+          assert.equal(thread?.modelFromPerson, quote);
+          assert.equal(
+            thread?.modelReason,
+            "Used opus because the caller quoted the person's model choice.",
+          );
+        }),
+      ),
+    );
+
+    it.effect("create_threads refuses a missing work model before creating a thread", () =>
+      withCoordinator((service, orchestrator) =>
+        Effect.gen(function* () {
+          const error = yield* service
+            .createThreads(scope, {
+              threads: [
+                { target: { providerInstanceId: spareId, model: "opus" }, work: "agreed-plan" },
+              ],
+            })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "model_unavailable");
+          assert.match(
+            error.message,
+            /^Model claude-sonnet-.* is not advertised by provider claude-spare\./,
+          );
+          assert.equal(yield* orchestrator.countThreads(), 1);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      { name: "named without work", target: { profile: "reviewer" } },
+      {
+        name: "selected by instance for an agreed plan",
+        target: { providerInstanceId: reviewId },
+        work: "agreed-plan",
+      },
+    ] as const)("create_threads keeps the saved profile $name", ({ name: _, ...entry }) =>
+      withCoordinator((service, orchestrator) =>
+        Effect.gen(function* () {
+          const request = { clientRequestId: "profile-choice", threads: [entry] };
+          const created = yield* service.createThreads(scope, request);
+          const child = yield* orchestrator.getThreadProjection(created.threads[0]!.threadId);
+          assert.deepEqual(child.thread.modelSelection, reviewerSelection);
+          assert.deepEqual(yield* service.createThreads(scope, request), created);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      { instanceId: reviewId, effort: "high", expected: "high" },
+      { instanceId: reviewId, effort: "max", expected: "xhigh" },
+      { instanceId: spareId, effort: "high", expected: "high" },
+    ])(
+      "create_threads inherits Opus effort $effort up to the cap on $instanceId",
+      ({ instanceId, effort, expected }) =>
+        withCoordinator(
+          (service, orchestrator) =>
+            Effect.gen(function* () {
+              const coordinator = {
+                ...scope,
+                thread: { ...scope.thread!, providerInstanceId: instanceId },
+              };
+              const result = yield* service.createThreads(coordinator, {
+                threads: [{ target: { model: "opus" }, work: "analysis-or-decision" }],
+              });
+              const child = yield* orchestrator.getThreadProjection(result.threads[0]!.threadId);
+              assert.deepEqual(child.thread.modelSelection, {
+                instanceId,
+                model: "opus",
+                options: [{ id: "effort", value: expected }],
+              });
+            }),
+          { instanceId, model: "opus", options: [{ id: "effort", value: effort }] },
+        ),
+    );
+
+    it.effect("create_threads caps inherited effort when a quote or profile picks the model", () =>
+      withCoordinator(
+        (service, orchestrator) =>
+          Effect.gen(function* () {
+            const coordinator = {
+              ...scope,
+              thread: { ...scope.thread!, providerInstanceId: reviewId },
+            };
+            const quote = {
+              target: { model: "opus" },
+              modelFromPerson: "Use Opus for the report.",
+            };
+            const created = yield* service.createThreads(coordinator, {
+              threads: [
+                quote,
+                { target: { profile: "reviewer" } },
+                {
+                  ...quote,
+                  target: { ...quote.target, options: [{ id: "effort", value: "max" }] },
+                },
+              ],
+            });
+            const children = yield* Effect.forEach(created.threads, ({ threadId }) =>
+              orchestrator.getThreadProjection(threadId),
+            );
+            assert.deepEqual(
+              children.map(({ thread }) => thread.modelSelection.options),
+              [
+                [{ id: "effort", value: "xhigh" }],
+                [{ id: "effort", value: "xhigh" }],
+                [{ id: "effort", value: "max" }],
+              ],
+            );
+          }),
+        { instanceId: reviewId, model: "opus", options: [{ id: "effort", value: "max" }] },
+        {
+          providerInstances: {
+            ...configured.providerInstances,
+            [reviewId]: {
+              driver: claude,
+              enabled: true,
+              delegateProfile: { name: "reviewer", model: "opus" },
+            },
+          },
+        },
+      ),
+    );
+
+    it.effect(
+      "create_threads preserves inherited effort when all requested options are filtered",
+      () =>
+        withCoordinator(
+          (service, orchestrator) =>
+            Effect.gen(function* () {
+              const coordinator = {
+                ...scope,
+                thread: { ...scope.thread!, providerInstanceId: reviewId },
+              };
+              const work = "analysis-or-decision";
+              const created = yield* service.createThreads(coordinator, {
+                threads: [
+                  {
+                    work,
+                    target: { model: "opus", options: [{ id: "unsupported", value: true }] },
+                  },
+                  { work, target: { model: "opus", options: [] } },
+                ],
+              });
+              const children = yield* Effect.forEach(created.threads, ({ threadId }) =>
+                orchestrator.getThreadProjection(threadId),
+              );
+              assert.deepEqual(
+                children.map(({ thread }) => thread.modelSelection.options),
+                [[{ id: "effort", value: "high" }], []],
+              );
+            }),
+          { instanceId: reviewId, model: "opus", options: [{ id: "effort", value: "high" }] },
+        ),
+    );
+
     it.effect("create_threads reads a named profile, has no role default, and still retries", () =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-profile-threads");
@@ -6430,6 +6766,544 @@ const coordinates = (coordinator: ThreadId) => ({
   batch: () => Effect.succeed(null),
   coordinates: (threadId: ThreadId) => Effect.succeed(threadId === coordinator),
 });
+
+const chiefFixture = Effect.gen(function* () {
+  const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const local = server(cwd, "desk", `${cwd}/chief.sqlite`);
+  const control = { full: false, unreadable: false, coordinatorOffers: 0 };
+  const gate = Gate.AgentMessageGate.of({
+    chief: null,
+    batch: () =>
+      Effect.sync(() => {
+        control.coordinatorOffers++;
+        return null;
+      }),
+    coordinates: () => Effect.succeed(false),
+  });
+  const threads = Layer.effect(
+    ThreadManagementService.ThreadManagementService,
+    Effect.map(ThreadManagementService.ThreadManagementService, (real) => ({
+      ...real,
+      receiptOf: (id: CommandId) => {
+        if (!control.unreadable) return real.receiptOf!(id);
+        control.unreadable = false;
+        return Effect.succeed("unknown" as const);
+      },
+    })),
+  );
+  const storage = Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (store) =>
+      CoordinatorStore.CoordinatorStore.of({
+        ...store,
+        putRecord: (row) =>
+          control.full && row.kind === "chief-held"
+            ? Effect.fail(new PersistenceSqlError({ operation: "write held message" }))
+            : store.putRecord(row),
+      }),
+    ),
+  );
+  const live = Layer.merge(ChiefHold.layer, OrchestratorMcpService.layer).pipe(
+    Layer.provideMerge(ChiefService.layer),
+    Layer.provideMerge(Layer.succeed(Chief.ChiefCards, ChiefCards.unavailable)),
+    Layer.provideMerge(Layer.merge(ChiefDirectory.layer, ChiefRecords.layer)),
+    Layer.provideMerge(Directory.layer),
+    Layer.provideMerge(Layer.merge(threads, storage)),
+    Layer.provideMerge(local.layer),
+  );
+  const context = yield* Layer.build(live).pipe(Effect.provideService(Gate.AgentMessageGate, gate));
+  yield* local.create(chief).pipe(Effect.provideContext(context));
+  const mcp = Context.get(context, OrchestratorMcpService.OrchestratorMcpService);
+  const service = Context.get(context, Chief.ChiefService);
+  const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
+  const settings = Context.get(context, ServerSettings.ServerSettingsService);
+  const records = Context.get(context, CoordinatorStore.CoordinatorStore);
+  const scope = { ...linkedCoordinator, environmentId: EnvironmentId.make("desk") };
+  const send = (clientRequestId: string, message: string, mode?: "queue" | "steer") =>
+    mcp
+      .sendToThread(scope, { threadId: chief, clientRequestId, message, ...(mode ? { mode } : {}) })
+      .pipe(Effect.provideService(Gate.AgentMessageGate, gate));
+  const write = (text: string) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`write:${text}`),
+      threadId: chief,
+      messageId: MessageId.make(`person:${text}`),
+      text,
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+  const mark = () =>
+    gate.chief!.mark({
+      callerThreadId: chief,
+      text: "Investigate this.",
+      targets: [scope.client!.senderThread!],
+    });
+  const read = orchestrator.getThreadProjection(chief);
+  const replyQueued = until(
+    (event) =>
+      event.type === "run.created" &&
+      event.payload.userMessageId.startsWith("chief-tell:chief:reply-for-person:"),
+  ).pipe(Effect.provideContext(context));
+  return {
+    gate,
+    control,
+    context,
+    local,
+    service,
+    settings,
+    orchestrator,
+    records,
+    read,
+    scope,
+    send,
+    mark,
+    write,
+    mcp,
+    replyQueued,
+  };
+});
+
+it.effect(
+  "replays held sends before the coordinator gate across delivery, quiet changes and a move",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* chiefFixture;
+      const original = yield* f.send("request", "Only once", "steer");
+      assert.equal(original.delivery, "batched");
+      const repeat = Effect.gen(function* () {
+        assert.deepEqual(yield* f.send("request", "Only once"), original);
+        const refused = yield* f.send("request", "A different message").pipe(Effect.flip);
+        assert.equal(refused.code, "invalid_request");
+        assert.include(refused.message, "already used for a different message");
+      });
+      yield* repeat;
+      assert.equal(f.control.coordinatorOffers, 0);
+      assert.isEmpty((yield* f.read).messages);
+      yield* TestClock.adjust("5 minutes");
+      yield* until((event) => event.type === "run.created" && event.threadId === chief).pipe(
+        Effect.provideContext(f.context),
+      );
+      yield* repeat;
+      yield* f.service.update({ quiet: false });
+      yield* repeat;
+      const direct = yield* f.send("direct", "Sent while off", "queue");
+      assert.equal(direct.delivery, "queued");
+      yield* f.service.update({ quiet: true });
+      yield* repeat;
+      f.control.unreadable = true;
+      const unknown = yield* f.send("direct", "Sent while off", "queue").pipe(Effect.flip);
+      assert.equal(
+        unknown.message,
+        "RuCode could not check whether this message already arrived. Send it again with the same clientRequestId.",
+      );
+      assert.equal((yield* f.send("direct", "Sent while off", "queue")).runId, direct.runId);
+      const changed = yield* f.send("direct", "Different", "queue").pipe(Effect.flip);
+      assert.include(changed.message, "already used for a different message");
+      const replacement = ThreadId.make("replacement");
+      yield* f.local.create(replacement).pipe(Effect.provideContext(f.context));
+      yield* f.settings.updateSettings({ chiefThreadId: replacement });
+      yield* repeat;
+      yield* TestClock.adjust("15 minutes");
+      const messages = (yield* f.read).messages;
+      assert.lengthOf(messages, 2);
+      assert.include(messages[0]!.text, "Only once");
+      assert.equal(messages[1]!.text, "Sent while off");
+      assert.isEmpty((yield* f.orchestrator.getThreadProjection(replacement)).messages);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const chiefAttachments = Effect.fn("test.chiefAttachments")(function* (
+  f: Pick<Effect.Success<typeof chiefFixture>, "context" | "scope" | "gate">,
+) {
+  const toolkit = yield* Layer.build(
+    McpHttpServer.layerAttachmentToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(Layer.merge(AssetSigner.layer, DocumentText.layer)),
+    ),
+  ).pipe(Effect.provideContext(f.context));
+  const mcp = Context.get(toolkit, McpServer.McpServer);
+  const clientInfo = { name: "test", version: "1" };
+  const client = McpSchema.McpServerClient.of({
+    clientId: 1,
+    clientCapabilities: {},
+    clientInfo,
+    protocolVersion: "2025-06-18",
+    initializePayload: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo },
+    getClient: Effect.die("unused"),
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    mcp
+      .callTool({ name, arguments: args })
+      .pipe(
+        Effect.provideService(McpInvocationContext, f.scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(Gate.AgentMessageGate, f.gate),
+      );
+  const { attachmentsDir } = Context.get(f.context, ServerConfig.ServerConfig);
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return Effect.fn("test.prepareChiefAttachment")(function* (
+    clientRequestId: string,
+    message: string,
+  ) {
+    const upload = { type: "image", name: "diagram.png", mimeType: "image/png", sizeBytes: 4 };
+    const prepared = yield* call("t3_attachment_prepare_upload", { upload });
+    assert.isFalse(prepared.isError);
+    const { attachmentId } = prepared.structuredContent as { readonly attachmentId: string };
+    yield* fs.writeFile(path.join(attachmentsDir, `${attachmentId}.png`), new Uint8Array(4));
+    return {
+      send: call("t3_thread_send_attachments", {
+        threadId: chief,
+        clientRequestId,
+        message,
+        attachments: [{ ...upload, id: attachmentId }],
+      }),
+    };
+  });
+});
+
+it.effect("delivers a Chief attachment send behind earlier text from the same chat", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const other: McpInvocationScope = {
+      ...f.scope,
+      requestNamespace: "client:other",
+      client: {
+        ...f.scope.client!,
+        senderThread: { ...f.scope.client!.senderThread!, threadId: ThreadId.make("other-chat") },
+      },
+    };
+    assert.equal((yield* f.send("first", "First update")).delivery, "batched");
+    assert.equal(
+      (yield* f.mcp
+        .sendToThread(other, { threadId: chief, message: "Unrelated update" })
+        .pipe(Effect.provideService(Gate.AgentMessageGate, f.gate))).delivery,
+      "batched",
+    );
+    assert.equal((yield* f.send("second", "Second update")).delivery, "batched");
+
+    const prepare = yield* chiefAttachments(f);
+    const { send: sendAttachment } = yield* prepare("attachment", "Here is the diagram");
+    const sent = yield* sendAttachment;
+    assert.isFalse(sent.isError, JSON.stringify(sent.content));
+    assert.deepEqual((yield* sendAttachment).structuredContent, sent.structuredContent);
+
+    const { messages } = yield* f.read;
+    assert.lengthOf(messages, 2);
+    assert.match(messages[0]!.text, /First update[\s\S]+Second update/);
+    assert.notInclude(messages[0]!.text, "Unrelated update");
+    assert.equal(messages[1]!.text, "Here is the diagram");
+    assert.equal(messages[1]!.attachments[0]?.name, "diagram.png");
+    const stillHeld = yield* f.records.listRecords({
+      kind: "chief-held",
+      status: "held",
+      limit: -1,
+    });
+    assert.deepEqual(
+      stillHeld.map(({ body }) => body.text),
+      ["Unrelated update"],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("queues a second attachment behind the first after held text starts Chief", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const prepare = yield* chiefAttachments(f);
+    assert.equal((yield* f.send("update", "Status update")).delivery, "batched");
+    const firstAttachment = yield* prepare("first-attachment", "First diagram");
+    const first = yield* firstAttachment.send;
+    assert.isFalse(first.isError, JSON.stringify(first.content));
+    const { turn } = yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    assert.include(turn.message.text, "Status update");
+    const secondAttachment = yield* prepare("second-attachment", "Second diagram");
+    const second = yield* secondAttachment.send;
+    assert.isFalse(second.isError, JSON.stringify(second.content));
+
+    const { runs, messages } = yield* f.read;
+    const queued = runs.filter((run) => run.status === "queued");
+    assert.deepEqual(
+      queued.map((run) => messages.find((message) => message.id === run.userMessageId)?.text),
+      ["First diagram", "Second diagram"],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("queues an attachment behind the same chat's oversized text", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const prepare = yield* chiefAttachments(f);
+    yield* f.write("Review the notes.");
+    yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    const text = "Notes from the meeting. ".repeat(2_100);
+    const long = yield* f.send("long-update", text);
+    assert.equal(long.delivery, "queued");
+    const record = Option.getOrThrow(yield* f.records.getRecord("chief-held", long.messageId));
+    assert.equal(record.status, "passed");
+    const attachment = yield* prepare("attachment", "Meeting diagram");
+    const sent = yield* attachment.send;
+    assert.isFalse(sent.isError, JSON.stringify(sent.content));
+
+    const { runs, messages } = yield* f.read;
+    const queued = runs.filter((run) => run.status === "queued");
+    assert.lengthOf(queued, 2);
+    assert.equal(queued[0]?.userMessageId, long.messageId);
+    assert.equal(
+      messages.find((message) => message.id === queued[1]?.userMessageId)?.text,
+      "Meeting diagram",
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("queues direct text behind the same chat's attachment when quiet ends", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const prepare = yield* chiefAttachments(f);
+    yield* f.send("update", "Status update");
+    const attachment = yield* prepare("attachment", "Draft diagram");
+    const sent = yield* attachment.send;
+    assert.isFalse(sent.isError, JSON.stringify(sent.content));
+    yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    yield* f.service.update({ quiet: false });
+
+    const followUp = yield* f.send("follow-up", "The diagram is ready.");
+    assert.equal(followUp.delivery, "queued");
+    const { runs, messages } = yield* f.read;
+    const queued = runs.filter((run) => run.status === "queued");
+    assert.deepEqual(
+      queued.map((run) => messages.find((message) => message.id === run.userMessageId)?.text),
+      ["Draft diagram", "The diagram is ready."],
+    );
+
+    const other = yield* f.mcp
+      .sendToThread(
+        {
+          ...f.scope,
+          requestNamespace: "client:other-environment",
+          client: {
+            ...f.scope.client!,
+            senderThread: {
+              ...f.scope.client!.senderThread!,
+              environmentId: EnvironmentId.make("other-environment"),
+            },
+          },
+        },
+        { threadId: chief, message: "An unrelated update." },
+      )
+      .pipe(Effect.provideService(Gate.AgentMessageGate, f.gate));
+    assert.equal(other.delivery, "steered");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("lets a chat steer Chief after Stop pauses its earlier queued message", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    yield* f.service.update({ quiet: false });
+    yield* f.write("Work in progress.");
+    const running = yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    const queued = yield* f.send("queued", "An earlier update.", "queue");
+    assert.equal(queued.delivery, "queued");
+
+    yield* f.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop"),
+      threadId: chief,
+    });
+    const stopped = yield* f.read;
+    assert.isTrue(stopped.runs.find((run) => run.id === queued.runId)?.queueHeld);
+    const turn = stopped.providerTurns[0]!;
+    yield* Queue.offer(running.events, {
+      type: "provider_turn.updated",
+      driver: chiefDriver,
+      providerTurn: { ...turn, status: "interrupted", completedAt: yield* DateTime.now },
+    });
+    yield* Queue.offer(running.events, {
+      type: "turn.terminal",
+      driver: chiefDriver,
+      providerThreadId: turn.providerThreadId,
+      providerTurnId: turn.id,
+      runOrdinal: running.turn.runOrdinal,
+      status: "interrupted",
+      failure: null,
+      threadDisposition: "reusable",
+    });
+    yield* until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.id === running.turn.runId &&
+        event.payload.status === "interrupted",
+    ).pipe(Effect.provideContext(f.context));
+
+    yield* f.orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("agent:resume"),
+      threadId: chief,
+      messageId: MessageId.make("agent:resume"),
+      text: "Start a new turn.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    yield* f.local.turn(chief, 2).pipe(Effect.provideContext(f.context));
+
+    const next = yield* f.send("next", "A new update.");
+    assert.equal(next.delivery, "steered");
+    assert.isTrue((yield* f.read).runs.find((run) => run.id === queued.runId)?.queueHeld);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("delivers directly when saving the hold fails, then replays without a second send", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    f.control.full = true;
+    const first = yield* f.send("fallback", "Do not lose this.");
+    assert.notEqual(first.delivery, "batched");
+    assert.isTrue(Option.isNone(yield* f.records.getRecord("chief-held", first.messageId)));
+    f.control.full = false;
+    assert.equal((yield* f.send("fallback", "Do not lose this.")).runId, first.runId);
+    yield* TestClock.adjust("15 minutes");
+    assert.deepEqual(
+      (yield* f.read).messages.map((m) => m.text),
+      ["Do not lose this."],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "queues a whole long message behind earlier messages, even on retry while Chief works",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* chiefFixture;
+      yield* f.write("work");
+      yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+      yield* f.send("one", "earlier");
+      yield* f.send("two", "later");
+      yield* f.mark();
+      const text = "L".repeat(120_000);
+      const first = yield* f.send("long", text);
+      assert.equal(first.delivery, "queued");
+      assert.equal((yield* f.send("long", text)).runId, first.runId);
+      assert.include(
+        (yield* f.send("long", "changed").pipe(Effect.flip)).message,
+        "different message",
+      );
+      const record = Option.getOrThrow(yield* f.records.getRecord("chief-held", first.messageId));
+      assert.equal(record.status, "passed");
+      assert.equal(record.body.awaited, "person");
+      yield* f.mark();
+      yield* f.send("reply", "fresh answer");
+      yield* f.replyQueued;
+      const projection = yield* f.read;
+      assert.deepEqual(
+        projection.runs.map((run) => run.status),
+        ["running", "queued", "queued", "queued"],
+      );
+      const texts = projection.runs.map(
+        (run) => projection.messages.find((message) => message.id === run.userMessageId)!.text,
+      );
+      assert.match(texts[1]!, /earlier[\s\S]+later/);
+      assert.equal(texts[2], text);
+      assert.include(texts[3]!, "fresh answer");
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("Stop pauses an awaited reply and a person's next message releases it", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    yield* f.send("waiting", "ordinary");
+    yield* f.write("first");
+    const running = yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    assert.deepEqual(
+      (yield* f.read).messages.map((m) => m.text),
+      ["first"],
+    );
+    yield* f.mark();
+    yield* f.send("answer", "awaited");
+    yield* f.replyQueued;
+    const before = yield* f.read;
+    const queued = before.runs.find((run) => run.status === "queued")!;
+    assert.notEqual(queued.id, running.turn.runId);
+    assert.match(
+      before.messages.find((m) => m.id === queued.userMessageId)!.text,
+      /ordinary[\s\S]+awaited/,
+    );
+    yield* f.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop"),
+      threadId: chief,
+    });
+    const stopped = yield* f.read;
+    assert.isTrue(stopped.runs.find((run) => run.id === queued.id)?.queueHeld);
+    const turn = before.providerTurns[0]!;
+    yield* Queue.offer(running.events, {
+      type: "provider_turn.updated",
+      driver: chiefDriver,
+      providerTurn: { ...turn, status: "interrupted", completedAt: yield* DateTime.now },
+    });
+    yield* Queue.offer(running.events, {
+      type: "turn.terminal",
+      driver: chiefDriver,
+      providerThreadId: turn.providerThreadId,
+      providerTurnId: turn.id,
+      runOrdinal: running.turn.runOrdinal,
+      status: "interrupted",
+      failure: null,
+      threadDisposition: "reusable",
+    });
+    yield* until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.id === running.turn.runId &&
+        event.payload.status === "interrupted",
+    ).pipe(Effect.provideContext(f.context));
+    yield* f.write("continue");
+    const resumed = yield* f.read;
+    assert.isNotTrue(resumed.runs.find((run) => run.id === queued.id)?.queueHeld);
+    assert.lengthOf(
+      resumed.messages.filter((m) => m.id === queued.userMessageId),
+      1,
+    );
+    assert.isTrue(resumed.messages.some((m) => m.text === "continue" && m.createdBy === "user"));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("Chief can restart its own chat with fresh context while quiet", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    yield* f.write("work");
+    yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    const result = yield* f.mcp
+      .sendToThread(
+        {
+          environmentId: EnvironmentId.make("desk"),
+          requestNamespace: "provider:chief",
+          thread: {
+            threadId: chief,
+            providerSessionId: "session",
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        },
+        {
+          threadId: ThreadId.make("self"),
+          message: "Start over.",
+          freshContext: true,
+          clientRequestId: "self",
+        },
+      )
+      .pipe(Effect.provideService(Gate.AgentMessageGate, f.gate));
+    assert.equal(result.threadId, chief);
+    assert.notEqual(result.delivery, "batched");
+    assert.isTrue(Option.isNone(yield* f.records.getRecord("chief-held", result.messageId)));
+    assert.isTrue((yield* f.read).messages.some((message) => message.text === "Start over."));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
   const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");

@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type ChiefCard,
   type ChiefComingUp,
@@ -16,11 +17,15 @@ import {
   COORDINATOR_CONTEXT_MAX_BYTES,
   byteLength,
 } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
+import { makeMessage, makeRun } from "../../testkit/PersistenceFixtures.ts";
+import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -104,6 +109,8 @@ const services = (
   options: {
     readonly on?: boolean;
     readonly maySettings?: boolean;
+    readonly quiet?: boolean;
+    readonly activeRunId?: RunId;
     readonly driver?: string;
     readonly find?: Services.ChiefDirectory["Service"]["find"];
     readonly open?: Services.ChiefCards["Service"]["open"];
@@ -122,11 +129,16 @@ const services = (
     }),
     Layer.succeed(Services.ChiefDirectory, {
       here: Effect.succeed({
-        thread: { id: chiefThread, providerInstanceId: instance } as OrchestrationV2ThreadShell,
+        thread: {
+          id: chiefThread,
+          providerInstanceId: instance,
+          activeRunId: options.activeRunId ?? null,
+        } as OrchestrationV2ThreadShell,
         profile: {
           on,
           createdAt: at,
           maySettings: options.maySettings ?? true,
+          ...(options.quiet === undefined ? {} : { quiet: options.quiet }),
           notify: "questions" as const,
         },
       }),
@@ -137,7 +149,7 @@ const services = (
       open: options.open ?? Effect.succeed([]),
     }),
     ChiefRecords.layer.pipe(
-      Layer.provide(
+      Layer.provideMerge(
         Layer.merge(
           CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
           NodeCrypto.layer,
@@ -172,10 +184,65 @@ it.effect("offers Chief its role and state on every turn, so compaction gets the
       const entries = (yield* entriesFor(chiefThread))!;
       expect(entries.map(({ key }) => key)).toEqual(["rucode_chief", "rucode_chief_state"]);
       expect(entries[0]!.text).toMatch(/^You are Chief\b/);
+      expect(entries[0]!.text).toContain("at most 300 characters, six a day");
       expect(entries[1]!.text).toContain("Keep it short");
     }
     expect(yield* entriesFor(ThreadId.make("thread:other"))).toBeNull();
   }).pipe(Effect.provide(services())),
+);
+
+it.effect("lists kept notices whole, measuring the waiting entry in bytes", () => {
+  const run = makeRun(chiefThread, RunId.make("typed"), DateTime.makeUnsafe(at), {
+    status: "running",
+  });
+  const prompt = makeMessage(chiefThread, run.userMessageId, run.requestedAt, {
+    role: "user",
+    runId: run.id,
+  });
+  const texts = ["a", "b", "c", "d"].map((prefix) => prefix + "文".repeat(299));
+  return Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    for (const [index, text] of texts.entries()) {
+      yield* store.putRecord({
+        kind: "chief-notice",
+        id: String(index),
+        threadId: chiefThread,
+        status: "kept",
+        createdAt: at,
+        updatedAt: at,
+        body: { text, runId: RunId.make("earlier"), day: "2026-12-28", handedRunId: null },
+      });
+    }
+    const entries = yield* (yield* context).entriesFor(chiefThread);
+    expect(entries?.at(-1)).toEqual({
+      key: "rucode_chief_waiting",
+      text: `Pass these on now:\n- ${texts[0]}\n- ${texts[1]}\n- ${texts[2]}`,
+    });
+    const rows = yield* store.listRecords({ kind: "chief-notice", oldestFirst: true, limit: -1 });
+    expect(rows.map(({ body }) => body.handedRunId)).toEqual([run.id, run.id, run.id, null]);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        services({ activeRunId: run.id }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the active prompt is needed to establish a typed turn.
+        Layer.mock(ThreadManagementService)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...idleThreadProjection(liveThreadShell(chiefThread)),
+              runs: [run],
+              messages: [prompt],
+            }),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect("omits the short notice instructions when holding is off", () =>
+  Effect.gen(function* () {
+    const [role] = (yield* (yield* context).entriesFor(chiefThread))!;
+    expect(role!.text).not.toContain("send_to_user");
+  }).pipe(Effect.provide(services({ quiet: false }))),
 );
 
 it.effect("gives a Chief that is off nothing", () =>
