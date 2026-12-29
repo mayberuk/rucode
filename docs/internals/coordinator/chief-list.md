@@ -8,13 +8,13 @@ for whoever adds to it.
 
 All live in the coordinator store (`CoordinatorStore`) of the server that keeps them.
 
-| Record or setting | Holds | Lives on |
-| --- | --- | --- |
-| `promise` (`PromiseEntry`) | name, the person's messages, asks, links, decisions | Chief's server |
-| `work-reading` (`KeptReading`) | the last reading of each login, failures and pull request changes | Chief's server |
-| `list-event` (`ListEvent`) | `warning`, `recorded`, `outage`, `cut`; removed after 60 days | Chief's server |
-| `piece-wait` (`PieceWaits`) | why a piece waits | the piece's server |
-| `promiseList`, `promiseView`, `promiseChiefs` | mode and start times, the live view chat, linked Chiefs | Chief's server |
+| Record or setting                             | Holds                                                             | Lives on           |
+| --------------------------------------------- | ----------------------------------------------------------------- | ------------------ |
+| `promise` (`PromiseEntry`)                    | name, the person's messages, asks, links, decisions               | Chief's server     |
+| `work-reading` (`KeptReading`)                | the last reading of each login, failures and pull request changes | Chief's server     |
+| `list-event` (`ListEvent`)                    | `warning`, `recorded`, `outage`, `cut`; removed after 60 days     | Chief's server     |
+| `piece-wait` (`PieceWaits`)                   | why a piece waits                                                 | the piece's server |
+| `promiseList`, `promiseView`, `promiseChiefs` | mode and start times, the live view chat, linked Chiefs           | Chief's server     |
 
 ## A piece's facts
 
@@ -30,14 +30,14 @@ approvals, the run feed, the pull request and the branch.
   initiative. A run or gate after a merge opens the piece again.
 - A release is tracked only for the `rucode` repository, from local release tags.
 
-| Fact | Source | Age |
-| --- | --- | --- |
-| Pieces, approvals, gates | dispatch ledger and run feed | read per reading; a reading is reused for a minute |
-| Branch commits | local git | as last fetched |
-| Pull request state and checks | synced pull requests | `syncedAt`; the line says "as of" after 30 minutes |
-| Chats | RuCode's thread list | your own chats active in the last 7 days |
-| Questions, ready work, waits | the coordinator store | per reading |
-| Another login | `chief_work_reading` over a full-access link | asked about once a minute, 10 second limit |
+| Fact                          | Source                                       | Age                                                |
+| ----------------------------- | -------------------------------------------- | -------------------------------------------------- |
+| Pieces, approvals, gates      | dispatch ledger and run feed                 | read per reading; a reading is reused for a minute |
+| Branch commits                | local git                                    | as last fetched                                    |
+| Pull request state and checks | synced pull requests                         | `syncedAt`; the line says "as of" after 30 minutes |
+| Chats                         | RuCode's thread list                         | your own chats active in the last 7 days           |
+| Questions, ready work, waits  | the coordinator store                        | per reading                                        |
+| Another login                 | `chief_work_reading` over a full-access link | asked about once a minute, 10 second limit         |
 
 A reading counts as fresh for three minutes (`READING_COUNTS_MS`).
 
@@ -55,11 +55,11 @@ no other open ask still wants it.
 since something was recorded. A wait ends at the earliest of `until`, `nextCheckAt`, being ended, or
 being replaced.
 
-| Reason | Longest | Also needs |
-| --- | --- | --- |
-| `our-piece` | 8 hours | `need` naming the missing thing (12 characters or more) |
-| `your-answer`, `usage-limit`, `machine-slot` | 24 hours | |
-| `other-person` | 14 days | `person` and `nextCheckAt` within 24 hours |
+| Reason                                       | Longest  | Also needs                                              |
+| -------------------------------------------- | -------- | ------------------------------------------------------- |
+| `our-piece`                                  | 8 hours  | `need` naming the missing thing (12 characters or more) |
+| `your-answer`, `usage-limit`, `machine-slot` | 24 hours |                                                         |
+| `other-person`                               | 14 days  | `person` and `nextCheckAt` within 24 hours              |
 
 ## Warnings
 
@@ -71,12 +71,12 @@ Old initiatives (14 days without an event and no open link) get none.
 
 ## When a source fails
 
-| Source | Lines that say "can't tell since" |
-| --- | --- |
-| `login`, `initiatives`, `feed`, `pull-requests`, `waits` | every piece of that login |
-| `initiative:<slug>` | that initiative's pieces |
-| `branches:<repository>` | that repository's pieces |
-| `chats`, `calls`, `ready` | lines about those chats or items |
+| Source                                                   | Lines that say "can't tell since" |
+| -------------------------------------------------------- | --------------------------------- |
+| `login`, `initiatives`, `feed`, `pull-requests`, `waits` | every piece of that login         |
+| `initiative:<slug>`                                      | that initiative's pieces          |
+| `branches:<repository>`                                  | that repository's pieces          |
+| `chats`, `calls`, `ready`                                | lines about those chats or items  |
 
 A covered piece gets no quiet warning, since silence proves nothing. A source failing for two hours
 gets its own warning. Other lines keep their state and warnings. An initiative, or a piece of an
