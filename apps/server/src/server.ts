@@ -1050,6 +1050,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
         // A ready-to-merge report reads the host; the registry finds the service only if given here.
         Layer.provide(layerPullRequestService),
+        Layer.provide(ReadyToTry.layer),
       ),
     ),
     Layer.provide(

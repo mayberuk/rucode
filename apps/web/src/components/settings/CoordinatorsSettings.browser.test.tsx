@@ -2,11 +2,13 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import {
+  ChiefError,
   CoordinatorError,
   EnvironmentId,
   ThreadId,
   type CoordinatorProfile,
   type ChiefMemory,
+  type ChiefProfile,
   type CoordinatorSnapshot,
   type GrantAction,
   type GrantEntry,
@@ -31,6 +33,14 @@ const harness = vi.hoisted(() => ({
   feeds: new Map<string, CoordinatorFeed>(),
   loading: { kind: "loading" } as CoordinatorFeed,
   listeners: new Set<() => void>(),
+  subscribe(listener: () => void) {
+    harness.listeners.add(listener);
+    return () => harness.listeners.delete(listener);
+  },
+  publishChief(chief: unknown) {
+    this.chief = chief;
+    for (const listener of this.listeners) listener();
+  },
   publish(id: string, feed: CoordinatorFeed) {
     this.feeds.set(id, feed);
     for (const listener of this.listeners) listener();
@@ -76,13 +86,9 @@ vi.mock(import("~/state/session"), async (original) => ({
 
 vi.mock("../coordinator/useCoordinator", async () => {
   const { useSyncExternalStore } = await import("react");
-  const subscribe = (listener: () => void) => {
-    harness.listeners.add(listener);
-    return () => harness.listeners.delete(listener);
-  };
   return {
     useCoordinatorFeed: (id: string | null) =>
-      useSyncExternalStore(subscribe, () => harness.feeds.get(id ?? "") ?? harness.loading),
+      useSyncExternalStore(harness.subscribe, () => harness.feeds.get(id ?? "") ?? harness.loading),
     useCoordinatorHomes: () => harness.homes,
     useCoordinatorNow: () => harness.now,
     refreshCoordinatorFeed: harness.refresh,
@@ -110,7 +116,10 @@ vi.mock("../../rpc/chief", async () => {
   };
 });
 
-vi.mock("../chief/useChief", () => ({ useChief: () => harness.chief }));
+vi.mock("../chief/useChief", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return { useChief: () => useSyncExternalStore(harness.subscribe, () => harness.chief) };
+});
 
 vi.mock(import("~/state/server"), async (original) => {
   const actual = await original();
@@ -300,6 +309,9 @@ function arrange({
     connected?: boolean;
     memories?: ReadonlyArray<ChiefMemory>;
     notify?: "questions" | "questions-and-ready";
+    promises?: ChiefProfile["promises"];
+    listRunsOn?: string;
+    environmentId?: EnvironmentId;
   } | null;
   homes?: ReadonlyArray<EnvironmentId>;
 } = {}) {
@@ -308,13 +320,13 @@ function arrange({
     profile: null,
     feed: { kind: "loading" },
   }));
-  harness.chief = {
+  const chiefState = {
     status: "ready",
     chief:
       chief === null
         ? null
         : {
-            environmentId: PERSONAL,
+            environmentId: chief.environmentId ?? PERSONAL,
             threadId: ThreadId.make("thread-chief"),
             connected: chief.connected ?? true,
             profile: {
@@ -322,10 +334,12 @@ function arrange({
               createdAt: GENERATED_AT,
               maySettings: true,
               notify: chief.notify ?? "questions",
+              ...(chief.promises === undefined ? {} : { promises: chief.promises }),
             },
           },
-    snapshot: { memories: chief?.memories ?? [] },
+    snapshot: { memories: chief?.memories ?? [], listRunsOn: chief?.listRunsOn },
   };
+  harness.chief = chiefState;
   harness.environments = environments;
   harness.isReady = isReady;
   harness.now = NOW;
@@ -334,6 +348,7 @@ function arrange({
   harness.listeners.clear();
   const registry = AtomRegistry.make({ initialValues: [[localEnvironmentIdAtom, PERSONAL]] });
   return {
+    chiefState,
     ui: (
       <RegistryContext.Provider value={registry}>
         <CoordinatorsSettings />
@@ -856,6 +871,7 @@ describe("CoordinatorsSettings", () => {
         .element(page.getByRole("link", { name: "Set up" }))
         .toHaveAttribute("href", "/chief");
       expect(page.getByRole("switch", { name: "Use Chief" }).elements()).toHaveLength(0);
+      expect(page.getByRole("heading", { name: "List of promises" }).elements()).toHaveLength(0);
     });
   });
 
@@ -921,6 +937,155 @@ describe("CoordinatorsSettings", () => {
       } finally {
         await page.viewport(innerWidth, innerHeight);
       }
+    });
+
+    describe("the list of promises", () => {
+      const choice = () => page.getByRole("combobox", { name: "List of promises" });
+      const option = (name: string) => page.getByRole("option", { name, exact: true });
+      const description = "Trial answers when you ask and only writes down its warnings.";
+
+      it.each([
+        ["Off", "off", "on", "On"],
+        ["Trial", "trial", "off", "Off"],
+        ["On", "on", "trial", "Trial"],
+      ] as const)(
+        "saves %s on Chief's server and reads it after reload",
+        async (label, mode, previous, previousLabel) => {
+          using arranged = arrange({ chief: { promises: previous, environmentId: WORK } });
+          const { chiefState } = arranged;
+          const savedChief = chiefState.chief!;
+          harness.updateChief.mockImplementation(async (request: unknown) => {
+            expect(request).toEqual({ environmentId: WORK, input: { promises: mode } });
+            const profile = { ...savedChief.profile, promises: mode };
+            harness.chief = { ...chiefState, chief: { ...savedChief, profile } };
+            return accepted(profile);
+          });
+
+          {
+            await using _screen = await render(arranged.ui);
+            await expect.element(choice()).toHaveTextContent(previousLabel);
+            await userEvent.click(choice());
+            await expect.element(option("Off")).toBeVisible();
+            expect(
+              page
+                .getByRole("option")
+                .elements()
+                .map((item) => item.textContent?.trim()),
+            ).toEqual(["Off", "Trial", "On"]);
+            await userEvent.click(option(label));
+            await expect.element(choice()).toHaveTextContent(label);
+          }
+
+          await using _reloaded = await render(arranged.ui);
+          await expect.element(choice()).toHaveTextContent(label);
+          expect(harness.updateChief).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it("is disabled while Chief loads and defaults to Trial if no choice was stored", async () => {
+        using arranged = arrange();
+        harness.chief = { status: "loading" };
+        await using screen = await render(arranged.ui);
+        await expect.element(choice()).toBeDisabled();
+        await expect.element(choice()).toHaveTextContent("Loading…");
+
+        await act(() => harness.publishChief(arranged.chiefState));
+        await expect.element(choice()).toBeEnabled();
+        await expect.element(choice()).toHaveTextContent("Trial");
+        await expect.element(screen.getByText(description, { exact: true })).toBeVisible();
+        const hold = screen.getByRole("heading", { name: "Hold agents' messages" }).element();
+        const row = choice().element().closest('[data-slot="settings-row"]');
+        expect(hold.closest('[data-slot="settings-row"]')?.nextElementSibling).toBe(row);
+        expect(harness.updateChief).not.toHaveBeenCalled();
+      });
+
+      it("shows the server running the list and keeps the choice usable at phone width", async () => {
+        const listRunsOn =
+          "devbox · sharedworkspacecoordinatorbackupforremotedevelopmentandtesting";
+        const notice = `The list runs on ${listRunsOn}. This choice does nothing here.`;
+        using arranged = arrange({ chief: { promises: "off", listRunsOn } });
+        const { innerWidth, innerHeight } = window;
+        await page.viewport(390, 844);
+        try {
+          await using screen = await render(arranged.ui);
+          const details = screen.getByText(notice, { exact: true });
+          await expect.element(details).toBeVisible();
+          const text = details.element().closest("p")!;
+          expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+          expect(screen.getByText(description, { exact: true }).elements()).toHaveLength(0);
+          await expect.element(choice()).toBeEnabled();
+          await expect.element(choice()).toHaveTextContent("Off");
+          await userEvent.click(choice());
+          await expect.element(option("On")).toBeVisible();
+        } finally {
+          await page.viewport(innerWidth, innerHeight);
+        }
+      });
+
+      it("restores the stored choice with an inline error and allows a retry", async () => {
+        using arranged = arrange({ chief: { promises: "off" } });
+        const refusal = "Chief could not save the list setting.";
+        const request = { environmentId: PERSONAL, input: { promises: "on" } };
+        harness.updateChief
+          .mockImplementationOnce(async (input: unknown) => {
+            expect(input).toEqual(request);
+            return AsyncResult.failure(
+              Cause.fail(new ChiefError({ reason: "store-failed", detail: refusal })),
+            );
+          })
+          .mockImplementationOnce(async (input: unknown) => {
+            expect(input).toEqual(request);
+            return accepted();
+          });
+        await using _screen = await render(arranged.ui);
+        await userEvent.click(choice());
+        await userEvent.click(option("On"));
+
+        const row = within(choice().element().closest('[data-slot="settings-row"]')!);
+        const error = row.getByRole("alert");
+        await expect.element(error).toHaveTextContent(refusal);
+        await expect.element(choice()).toHaveTextContent("Off");
+        await expect.element(choice()).toBeEnabled();
+
+        await userEvent.click(choice());
+        await userEvent.click(option("On"));
+        await expect.element(choice()).toHaveTextContent("On");
+        await expect.element(error).not.toBeInTheDocument();
+        expect(harness.updateChief.mock.calls).toEqual([[request], [request]]);
+      });
+
+      it("keeps an unknown save disabled until a fresh profile arrives on reconnect", async () => {
+        using arranged = arrange({ chief: { promises: "off" } });
+        const { chiefState } = arranged;
+        const savedChief = chiefState.chief!;
+        harness.updateChief.mockImplementation(async (input: unknown) => {
+          expect(input).toEqual({ environmentId: PERSONAL, input: { promises: "on" } });
+          return lostReply;
+        });
+        await using screen = await render(arranged.ui);
+        await userEvent.click(choice());
+        await userEvent.click(option("On"));
+        await expect.element(choice()).toBeDisabled();
+        await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+
+        await act(() =>
+          harness.publishChief({ ...chiefState, chief: { ...savedChief, connected: false } }),
+        );
+        await expect.element(choice()).toBeDisabled();
+
+        await act(() => harness.publishChief(chiefState));
+        await expect.element(choice()).toBeDisabled();
+
+        await act(() =>
+          harness.publishChief({
+            ...chiefState,
+            chief: { ...savedChief, profile: { ...savedChief.profile } },
+          }),
+        );
+        await expect.element(choice()).toBeEnabled();
+        await expect.element(choice()).toHaveTextContent("Off");
+        expect(harness.updateChief).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("saves when it notifies", async () => {
@@ -997,6 +1162,9 @@ describe("CoordinatorsSettings", () => {
         await expect.element(control).toBeChecked();
         await expect.element(control).toBeDisabled();
       }
+      const promises = page.getByRole("combobox", { name: "List of promises" });
+      await expect.element(promises).toHaveTextContent("Trial");
+      await expect.element(promises).toBeDisabled();
     });
   });
 

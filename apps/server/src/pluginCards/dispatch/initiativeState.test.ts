@@ -177,24 +177,35 @@ it.layer(NodeServices.layer)("dispatch initiative state", (it) => {
     { name: "missing", approval: undefined },
     { name: "null", approval: null },
     { name: "unknown", approval: { actor: "observer", at: "2026-12-20T22:00:00Z" } },
-    { name: "stale", approval: { actor: "person", at: "2026-12-20T22:00:00Z", stale: true } },
-  ])("keeps a stage with a $name approval", ({ approval }) =>
+    {
+      name: "stale",
+      approval: { actor: "person", at: "2026-12-20T22:00:00Z", stale: true },
+      also: { approvalOutOfDate: true },
+    },
+    {
+      name: "stale and unnamed",
+      approval: { actor: "", at: "2026-12-20T22:00:00Z", stale: true },
+      also: { approvalOutOfDate: true },
+    },
+  ])("keeps a stage with a $name approval", ({ approval, also }) =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* readShow({ stages: [{ ...stage, approval }] }), {
         ...expectedLegacy,
-        stages: [{ ...stage, approval: null }],
+        stages: [{ ...stage, approval: null, ...also }],
         backlog: [],
       });
     }),
   );
 
-  it.effect("ignores malformed stages while keeping the backlog and legacy state", () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(
-        yield* readShow({ stages: [{ ...stage, needsPerson: "yes" }], backlog: [backlogEntry] }),
-        { ...expectedLegacy, stages: null, backlog: [backlogEntry] },
-      );
-    }),
+  it.effect(
+    "reports malformed stages as unreadable while keeping the backlog and legacy state",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* readShow({ stages: [{ ...stage, needsPerson: "yes" }], backlog: [backlogEntry] }),
+          { ...expectedLegacy, stages: null, stagesUnreadable: true, backlog: [backlogEntry] },
+        );
+      }),
   );
 
   it.effect("reads the stages and backlog that dp 1.26.0 prints", () =>
@@ -232,6 +243,7 @@ it.layer(NodeServices.layer)("dispatch initiative state", (it) => {
           plans: { written: 3, total: 3 },
           needsPerson: true,
           approval: null,
+          approvalOutOfDate: true,
         },
       ]);
       assert.deepStrictEqual(result?.backlog, [
