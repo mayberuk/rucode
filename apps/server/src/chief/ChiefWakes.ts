@@ -22,8 +22,9 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ChiefService, ChiefWakes } from "./services.ts";
 import { readWakeOrigin } from "./wakeCause.ts";
-import { classifyChiefText } from "./wakeText.ts";
+import { classifyChiefText, textAsks } from "./wakeText.ts";
 
+const isDueReminder = (tellKey: string | null) => tellKey?.startsWith("watch:reminder:") === true;
 const shown = { shown: true } as const;
 const tooLong = {
   shown: false,
@@ -65,6 +66,7 @@ const make = Effect.gen(function* () {
       const origin = yield* readWakeOrigin({ threads, store }, run);
       if (origin.cause === "person") return shown;
       if (text.length > CHIEF_NOTICE_MAX_CHARS) return tooLong;
+      if (isDueReminder(origin.tellKey) || textAsks(text)) return shown;
 
       const chats = new Set<string>();
       if (origin.tellKey?.startsWith("held:")) {
@@ -169,29 +171,41 @@ const make = Effect.gen(function* () {
           turnItemRunIds: [run.id],
         },
       );
-      const succeeded = new Set<string>();
+      let cardRaised = false;
+      let readyToTry = false;
+      let noticeShown = false;
       for (const item of turnItems) {
         if (item.type !== "dynamic_tool" || item.status !== "completed") continue;
         const name = resolveT3McpToolId(item.toolName);
-        if (
-          name === "chief_ask" ||
-          name === "chief_confirm_card" ||
-          name === "chief_ready_to_try" ||
-          name === "send_to_user"
-        ) {
-          if (!compactDynamicToolOutput(item.output)?.isError) succeeded.add(name);
-        } else if (sentMessageFromToolItem(item) !== undefined) {
-          succeeded.add("send_to_user");
+        switch (name) {
+          case "chief_ask":
+          case "chief_confirm_card":
+          case "chief_draft_message":
+            cardRaised ||= !compactDynamicToolOutput(item.output)?.isError;
+            break;
+          case "chief_change_setting": {
+            const output = compactDynamicToolOutput(item.output, name);
+            cardRaised ||= output?.cardRaised === true && !output.isError;
+            break;
+          }
+          case "chief_ready_to_try":
+            readyToTry ||= !compactDynamicToolOutput(item.output)?.isError;
+            break;
+          case "send_to_user":
+            noticeShown ||= !compactDynamicToolOutput(item.output)?.isError;
+            break;
+          default:
+            noticeShown ||= sentMessageFromToolItem(item) !== undefined;
         }
       }
       classification = classifyChiefText({
         cause,
         failed: run.status !== "completed",
         text: messages.map(({ text }) => text).join("\n"),
-        cardRaised: succeeded.has("chief_ask") || succeeded.has("chief_confirm_card"),
-        readyToTry: succeeded.has("chief_ready_to_try"),
-        dueReminder: origin.tellKey?.startsWith("watch:reminder:") === true,
-        noticeShown: succeeded.has("send_to_user"),
+        cardRaised,
+        readyToTry,
+        dueReminder: isDueReminder(origin.tellKey),
+        noticeShown,
       });
     }
     const body: ChiefWake = {
@@ -215,10 +229,14 @@ const make = Effect.gen(function* () {
 
   const prune = Effect.fn("ChiefWakes.prune")(function* () {
     const createdBefore = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 30 }));
-    for (const kind of ["chief-wake", "chief-notice"] as const) {
+    for (const filter of [
+      { kind: "chief-wake" },
+      { kind: "chief-notice", status: "shown" },
+      { kind: "chief-notice", status: "given" },
+    ] as const) {
       while (true) {
-        const rows = yield* store.listRecords({ kind, createdBefore, limit: 100 });
-        for (const row of rows) yield* store.removeRecord(kind, row.id);
+        const rows = yield* store.listRecords({ ...filter, createdBefore, limit: 100 });
+        for (const row of rows) yield* store.removeRecord(filter.kind, row.id);
         if (rows.length < 100) break;
       }
     }

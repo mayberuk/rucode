@@ -10,6 +10,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { compactT3McpToolOutput } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -120,6 +121,12 @@ const fixture = Effect.gen(function* () {
     return { notice, fill, waiting, stop: Scope.close(scope, Exit.void) };
   });
 
+  const racing = Store.CoordinatorStore.of({
+    ...store,
+    // Let the competing caller read the same allowance if the first has no transaction.
+    putRecord: (record) => Effect.yieldNow.pipe(Effect.andThen(store.putRecord(record))),
+  });
+
   const wake = (run: OrchestrationV2Run) =>
     store.getRecord("chief-wake", run.id).pipe(Effect.map((row) => Option.getOrThrow(row).body));
   const emit = Effect.fn("test.emit")(function* (run: OrchestrationV2Run) {
@@ -171,12 +178,13 @@ const fixture = Effect.gen(function* () {
     run: OrchestrationV2Run,
     name: string,
     isError = false,
+    output: unknown = name === "send_to_user" ? { sentMessage: "Sent" } : {},
   ) {
     const id = TurnItemId.make(`${run.id}-${name}`);
     const item = makeDynamicToolItem(chief, id, yield* DateTime.now, {
       runId: run.id,
       toolName: `mcp__t3-code__${name}`,
-      output: isError ? { isError: true } : name === "send_to_user" ? { sentMessage: "Sent" } : {},
+      output: isError ? { isError: true } : output,
     });
     yield* projection.apply(turnItemUpdatedEvent(id, item));
   });
@@ -214,7 +222,20 @@ const fixture = Effect.gen(function* () {
     });
   };
   const notices = store.listRecords({ kind: "chief-notice", oldestFirst: true, limit: -1 });
-  return { serve, start, finish, wake, message, tool, store, profile, notices, mark, batch };
+  return {
+    serve,
+    start,
+    finish,
+    wake,
+    message,
+    tool,
+    store,
+    racing,
+    profile,
+    notices,
+    mark,
+    batch,
+  };
 });
 
 it.effect(
@@ -251,7 +272,7 @@ it.effect(
 it.effect("only one of two simultaneous calls gets the sixth notice", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
-    const { notice, fill } = yield* f.serve();
+    const { notice, fill } = yield* f.serve(f.racing);
     const run = yield* f.start();
     yield* fill(run, 5);
     const results = yield* Effect.all([notice(run, "A"), notice(run, "B")], {
@@ -281,6 +302,27 @@ it.effect(
       expect((yield* f.finish(run)).class).toBe("muted");
       expect(yield* f.notices).toEqual([]);
     }).pipe(Effect.provide(database)),
+);
+
+it.effect.each([
+  ["watch:reminder:export", "Time to check the draft."],
+  ["watch:chat:export", "Please confirm the export."],
+  ["watch:chat:export", "Ship it?"],
+] as const)("shows %s notice '%s' outside the daily count", ([key, text]) =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const { notice, fill } = yield* f.serve();
+    const first = yield* f.start(tell(key));
+    expect(yield* notice(first, text.padEnd(301, "x"))).toEqual(tooLong);
+    expect(yield* notice(first, text)).toEqual(shown);
+    yield* f.finish(first);
+    const routine = yield* f.start();
+    yield* fill(routine);
+    yield* f.finish(routine);
+    const next = yield* f.start(tell(`${key}-again`));
+    expect(yield* notice(next, text)).toEqual(shown);
+    expect(yield* f.notices).toHaveLength(6);
+  }).pipe(Effect.provide(database)),
 );
 
 it.effect("shows the notice when the stored count cannot be read", () =>
@@ -317,7 +359,7 @@ it.effect(
       yield* f.batch("answer");
       yield* first.stop;
 
-      const { notice } = yield* f.serve();
+      const { notice } = yield* f.serve(f.racing);
       const other = yield* f.start(tell("held:other"));
       expect(yield* notice(other, "Different chat")).toEqual(kept);
       yield* f.finish(other);
@@ -411,6 +453,53 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("leaves notices waiting through slash commands until a prompt can carry them", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const { fill, notice, waiting } = yield* f.serve();
+    const run = yield* f.start();
+    yield* fill(run);
+    expect(yield* notice(run, "Export ready")).toEqual(kept);
+    yield* f.finish(run);
+    for (const text of ["/compact", "  /review draft"]) {
+      const command = yield* f.start({ ...typed, text });
+      expect(yield* waiting).toBeUndefined();
+      yield* f.finish(command);
+      expect((yield* f.notices).at(-1)).toMatchObject({
+        status: "kept",
+        body: { handedRunId: null },
+      });
+    }
+    const prompt = yield* f.start({ ...typed, text: "/notes/draft looks good" });
+    expect(yield* waiting).toBe("Pass these on now:\n- Export ready");
+    yield* f.finish(prompt);
+    expect((yield* f.notices).at(-1)?.status).toBe("given");
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("prunes old shown and given notices but still delivers a kept notice after 31 days", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const server = yield* f.serve();
+    const run = yield* f.start();
+    yield* server.fill(run);
+    expect(yield* server.notice(run, "Already delivered")).toEqual(kept);
+    yield* f.finish(run);
+    const first = yield* f.start(typed);
+    expect(yield* server.waiting).toContain("Already delivered");
+    yield* f.finish(first);
+    const later = yield* f.start();
+    expect(yield* server.notice(later, "Still waiting")).toEqual(kept);
+    yield* f.finish(later);
+    yield* TestClock.adjust("31 days");
+    expect((yield* f.notices).map(({ status }) => status)).toEqual(["kept"]);
+    const next = yield* f.start(typed);
+    expect(yield* server.waiting).toBe("Pass these on now:\n- Still waiting");
+    yield* f.finish(next);
+    expect((yield* f.notices).at(-1)?.status).toBe("given");
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect.each(["interrupted", "failed"] as const)(
   "keeps a notice after a typed turn is %s",
   (status) =>
@@ -479,6 +568,8 @@ it.effect("rereads the cause when the person steers an agent wake", () =>
 it.effect.each([
   ["chief_ask", false, "question"],
   ["chief_confirm_card", false, "question"],
+  ["chief_draft_message", false, "question"],
+  ["chief_draft_message", true, "muted"],
   ["chief_ready_to_try", false, "ready-to-try"],
   ["send_to_user", false, "short-notice"],
   ["send_to_user", true, "muted"],
@@ -490,6 +581,24 @@ it.effect.each([
     const run = yield* f.start();
     yield* f.tool(run, name, isError);
     expect((yield* f.finish(run)).class).toBe(expected);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("only a settings change that raises an approval card is a question", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.serve();
+    const direct = yield* f.start();
+    yield* f.tool(direct, "chief_change_setting", false, { done: { id: "updated" } });
+    expect((yield* f.finish(direct)).class).toBe("muted");
+    const result = [
+      { type: "text", text: JSON.stringify({ card: { id: "approval", kind: "confirm" } }) },
+    ];
+    for (const output of [result, compactT3McpToolOutput("chief_change_setting", result)]) {
+      const approval = yield* f.start();
+      yield* f.tool(approval, "chief_change_setting", false, output);
+      expect((yield* f.finish(approval)).class).toBe("question");
+    }
   }).pipe(Effect.provide(database)),
 );
 

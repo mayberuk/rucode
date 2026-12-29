@@ -4,6 +4,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
+import { SLASH_COMMAND_PATTERN, trimMessageText } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -17,6 +18,7 @@ export interface WakeOrigin {
   readonly cause: ChiefWakeCause;
   readonly ownAct: boolean;
   readonly typed: boolean;
+  readonly slashCommand?: true;
   readonly tellKey: string | null;
 }
 
@@ -64,6 +66,9 @@ export const readWakeOrigin = Effect.fn("ChiefWakes.readWakeOrigin")(
       cause: ownAct || awaited ? "person" : "agent",
       ownAct,
       typed,
+      ...(typed && SLASH_COMMAND_PATTERN.test(trimMessageText(prompt.text))
+        ? { slashCommand: true }
+        : {}),
       tellKey,
     } satisfies WakeOrigin;
   },

@@ -117,6 +117,7 @@ export function buildWorkspaceInstructions(
 export const COORDINATOR_APP_CONTEXT_KEY = "rucode_coordinator";
 export const COORDINATOR_MANDATE_CONTEXT_KEY = "rucode_coordinator_mandate";
 export const COORDINATOR_WAITING_CONTEXT_KEY = "rucode_coordinator_waiting";
+export const CHIEF_WAITING_CONTEXT_KEY = "rucode_chief_waiting";
 
 // Codex truncates context entries over 4,000 bytes; this leaves headroom under that.
 export const COORDINATOR_CONTEXT_MAX_BYTES = 3_500;

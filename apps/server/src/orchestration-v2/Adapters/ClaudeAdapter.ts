@@ -294,7 +294,10 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  CHIEF_WAITING_CONTEXT_KEY,
+  buildRuntimeInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   extractStreamedToolField,
   mcpToolPresentation,
@@ -4407,7 +4410,10 @@ const unseenClaudeAppContext = (
   seen: ReadonlyMap<string, string> | undefined,
 ): ClaudeAppContext => {
   const digests = claudeAppContextDigests(appContext);
-  return appContext.filter((entry) => seen?.get(entry.key) !== digests.get(entry.key));
+  // Kept notices are separate deliveries even when their wording is identical.
+  return appContext.filter(
+    ({ key }) => key === CHIEF_WAITING_CONTEXT_KEY || seen?.get(key) !== digests.get(key),
+  );
 };
 
 // A slash command runs only when it opens a plain-text prompt; a note for it waits for the next one.

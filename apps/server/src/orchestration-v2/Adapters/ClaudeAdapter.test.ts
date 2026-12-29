@@ -6658,6 +6658,26 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
       }),
   );
 
+  it.effect("delivers identical kept Chief notices on successive turns", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const appContext = [
+        { key: "rucode_chief_waiting", text: "Pass these on now:\n- Export ready" },
+      ];
+      for (const prompt of ["Any news?", "Anything else?"]) {
+        yield* h.startTurn(prompt, { appContext });
+        assert.deepEqual(h.claude.offers().at(-1)?.message.content, [
+          {
+            type: "text",
+            text: "<external_rucode_chief_waiting>Pass these on now:\n- Export ready</external_rucode_chief_waiting>",
+          },
+          { type: "text", text: prompt },
+        ]);
+        yield* h.finishTurn();
+      }
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #38284 #38541 MCP app model context rides on turns/steers once and resends after compaction
   it.effect(
     "sends MCP app model context with turns, deduplicates, rides on steers, and resends after compaction",

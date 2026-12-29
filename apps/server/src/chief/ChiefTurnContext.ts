@@ -7,6 +7,7 @@ import {
   isQuiet,
 } from "@t3tools/contracts";
 import {
+  CHIEF_WAITING_CONTEXT_KEY,
   COORDINATOR_CONTEXT_MAX_BYTES,
   byteLength,
   chiefRoleInstructions,
@@ -92,7 +93,10 @@ export const make = Effect.gen(function* () {
       if (!runId || !store || !threads) return null;
       const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       const run = runs[0];
-      if (!run || !(yield* readWakeOrigin({ threads, store }, run)).typed) return null;
+      if (!run) return null;
+      const origin = yield* readWakeOrigin({ threads, store }, run);
+      // Slash commands can complete without sending any context to the model.
+      if (!origin.typed || origin.slashCommand) return null;
       return yield* store.inTransaction(
         Effect.gen(function* () {
           const rows = yield* store.listRecords({
@@ -116,7 +120,7 @@ export const make = Effect.gen(function* () {
               });
             }
           }
-          return text === title ? null : { key: "rucode_chief_waiting", text };
+          return text === title ? null : { key: CHIEF_WAITING_CONTEXT_KEY, text };
         }),
       );
     },
