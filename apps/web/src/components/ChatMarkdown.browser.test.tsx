@@ -2242,8 +2242,16 @@ describe("confirm block", () => {
     await expect.element(screen.getByText("Needs your call", { exact: true })).toBeVisible();
 
     await focusOn(optionsIn(screen, 1)[0]!);
+    // Read at the DOM change: focus moves on 200 ms later and collapses the row, options and all.
+    const shownPick = new Promise<boolean[]>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        resolve(pressedIn(screen, 1));
+      });
+      observer.observe(rowOf(screen, 1), { subtree: true, attributeFilter: ["aria-pressed"] });
+    });
     await userEvent.keyboard("1");
-    expect(pressedIn(screen, 1)).toEqual([true, false]);
+    expect(await shownPick).toEqual([true, false]);
     await vi.waitFor(() => expect(document.activeElement).toBe(optionsIn(screen, 2)[0]));
     expect(stateOf(screen, 1)).toBe("answered");
     expect(rowOf(screen, 1).textContent).toBe("1Push the branch and open a draft PR?Yes");
