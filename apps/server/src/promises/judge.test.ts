@@ -521,12 +521,6 @@ describe("judge", () => {
       { waits: [waits("layout", wait(approval, utc(26, "23:00:00")))] },
     ],
     ["shows after Layout when Layout is quiet", {}, {}],
-
-    [
-      "shows after Layout when Layout can't be read",
-      {},
-      { failures: { "branches:reviewdesk": { at: approval, why: "unreadable" } } },
-    ],
     [
       "shows after Layout when Layout is parked",
       {},
@@ -554,6 +548,28 @@ describe("judge", () => {
       expect(result.upcoming.some(({ piece }) => piece?.part === "desk")).toBe(false);
     },
   );
+
+  it("still warns about Desk when Layout can't be read, unless Layout is then parked", () => {
+    const pieces = [
+      agreedPiece("desk", { repo: "rucode", dependsOn: ["layout"] }),
+      agreedPiece("layout"),
+    ];
+    const failures = { "branches:reviewdesk": { at: approval, why: "unreadable" } };
+    const result = judge(input(late, pieces, { failures }), late);
+    expect(result.pieces[0]).toMatchObject({ state: "quiet" });
+    expect(warningTimes(result)).toContainEqual({
+      item: "desk",
+      nth: 1,
+      dueAt: ms(26, "18:48:18"),
+    });
+    const park = decision("park", { piece: ref("layout"), at: utc(26, "18:00:00") });
+    const parked = judge(
+      input(late, pieces, { failures, entries: [entry("ask", [], [park])] }),
+      late,
+    );
+    expect(parked.pieces[0]).toMatchObject({ state: "after" });
+    expect(parked.upcoming.some(({ piece }) => piece?.part === "desk")).toBe(false);
+  });
 
   it("shows after Layout when Layout is waiting for another unfinished piece", () => {
     const recorded = { at: utc(26, "18:59:00"), what: "run" };

@@ -463,8 +463,12 @@ function judgeInitiative(
     const blocked = dependencies.filter(({ part }) => {
       const dependency = contexts.get(part)!;
       // A dependency with unfinished work of its own blocks here, including cycles.
-      if (dependency.dependencies.length || dependency.failure !== undefined) return true;
-      const { state } = evaluate(dependency, at).status;
+      if (dependency.dependencies.length) return true;
+      // An unreadable source stops the quiet clock at its last read; a later park or wait applies.
+      const { decision, wait } = evaluate(dependency, at);
+      const { failure } = dependency;
+      const readAt = failure === undefined ? at : Math.min(at, Date.parse(failure.since));
+      const { state } = status(dependency, readAt, decision, wait);
       return (
         state === "dropped" ||
         state === "parked" ||

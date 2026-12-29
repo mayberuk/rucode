@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
+import { judge, nextListMessage } from "./judge.ts";
 import { coverageLine, listText, type ListInput } from "./listText.ts";
 
 const local = (hour: number, minute: number, day = 26, second = 0) =>
@@ -326,6 +327,91 @@ it("keeps the question and grouped lines when a source stops answering", () => {
   expect(outage.lines.map(({ key, text }) => [key, text])).toEqual(
     healthy.lines.map(({ key, text }) => [key, text + " Can't tell since 18:52."]),
   );
+});
+
+const longThreadId = ThreadId.make("mcp:launch:" + "0123456789abcdef".repeat(4));
+const longDesk: PieceFacts = {
+  ...desk,
+  part: "answer-questions-and-approvals-from-the-sidebar",
+  title: "Answer questions and approvals from the sidebar",
+  repo: "rucode",
+  dependsOn: [],
+};
+const asking = {
+  threadId: longThreadId,
+  title: "Sidebar questions and approvals",
+  working: false,
+  at,
+  asks: { text: "Which colour should the badge be?", askedAt: local(18, 50) },
+};
+const longDeskLine =
+  'Review desk, "Answer questions and approv…": approved, nothing recorded since 16:48.';
+const askingLine =
+  'Sidebar questions and approvals: waits for you. "Which colour should the badge be?"' +
+  ' (chat "Sidebar questions and a…"), asked 18:50.';
+const warned = (base: ListInput) => nextListMessage(judge(base, now).upcoming, null, now);
+const deskWarning = {
+  items: [{ piece: { part: longDesk.part }, nth: 1, dueAt: Date.parse(local(18, 48)) }],
+};
+
+it("keeps a quiet warning and a question when the repository it depends on can't be read", () => {
+  const dependency: PieceFacts = {
+    ...layout,
+    part: "keep-one-layout-for-every-review-screen",
+    title: "Keep one layout for every review screen",
+    recorded: { at: local(16, 50), what: "run" },
+  };
+  const healthy = input({
+    initiatives: [
+      { ...review, pieces: [{ ...longDesk, dependsOn: [dependency.part] }, dependency] },
+    ],
+    chats: [asking],
+  });
+  const [only] = healthy.logins;
+  const failed: ListInput = {
+    ...healthy,
+    logins: [
+      {
+        ...only!,
+        kept: {
+          ...only!.kept,
+          failedSince: { "branches:reviewdesk": { at: local(18, 30), why: "timeout" } },
+        },
+      },
+    ],
+  };
+  expect(listText(failed, { lines: 15 }).lines.map(({ text }) => text)).toEqual([
+    longDeskLine + ' It waits on "Keep one layout for every review sc…".',
+    askingLine,
+  ]);
+  expect(warned(failed)).toMatchObject(deskWarning);
+});
+
+it.each([
+  ["works", [longDeskLine, askingLine]],
+  ["drop", [askingLine]],
+] as const)("after %s closes a promise, lists what still needs you", (what, expected) => {
+  const links = [
+    { kind: "thread", environmentId: here, id: longThreadId },
+    { kind: "initiative", environmentId: here, id: "review" },
+  ] as const;
+  const base: ListInput = {
+    ...input({ initiatives: [{ ...review, pieces: [longDesk] }], chats: [asking] }),
+    entries: [
+      {
+        open: false,
+        entry: {
+          ...entry,
+          links,
+          decisions: [{ what, links, id: what, messages: [message], at }],
+        },
+      },
+    ],
+  };
+  expect(listText(base, { lines: 15 }).lines.map(({ text }) => text)).toEqual(expected);
+  // A drop holds the work it names, so only "works" leaves a warning to show.
+  if (what === "works") expect(warned(base)).toMatchObject(deskWarning);
+  else expect(judge(base, now).upcoming).toEqual([]);
 });
 
 it("keeps work linked to a closed promise out of the current list", () => {

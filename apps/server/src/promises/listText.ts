@@ -376,9 +376,11 @@ function resultLines(input: ListInput) {
           l.kind === "thread" && l.id === c.threadId && l.environmentId === c.login.environmentId,
       ),
     );
-    for (const p of work) linked.add(p);
-    for (const c of threads) used.add(c);
-    if (open || all) group(key("entry", entry.id), entry.name, work, threads, entry);
+    const shown = open || all;
+    // A closed promise must not take warned (quiet) work or a question out of the list.
+    for (const p of work) if (shown || p.old || p.lastKnownState !== "quiet") linked.add(p);
+    for (const c of threads) if (shown || !c.question) used.add(c);
+    if (shown) group(key("entry", entry.id), entry.name, work, threads, entry);
   }
   for (const login of input.logins) {
     for (const initiative of login.kept.reading?.initiatives ?? []) {
