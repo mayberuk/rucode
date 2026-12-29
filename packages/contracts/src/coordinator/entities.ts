@@ -257,6 +257,8 @@ export const CoordinatorThreadBudget = Schema.Struct({
   activeMinutes: BudgetAmount,
   spentUsd: BudgetAmount,
   finishedShare: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  /** Planned at launch or plan approval. A server that predates the field sends none. */
+  finishBy: Schema.optionalKey(IsoDateTime),
 });
 export type CoordinatorThreadBudget = typeof CoordinatorThreadBudget.Type;
 

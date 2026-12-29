@@ -60,24 +60,35 @@ const withoutLast = <A>(list: ReadonlyArray<A>, count: number) =>
 const needsLook = ({ health }: CoordinatorThreadRecord) =>
   health === "failed" || health === "attention";
 
+/** True when the reported stage predates the last merge and no pull request is left unmerged. */
+const mergedSinceStage = ({ pullRequests, stage }: CoordinatorThreadRecord) => {
+  const listed = pullRequests.value ?? [];
+  return (
+    listed.every(({ state }) => state === "merged") &&
+    listed.some(({ mergedAt }) => Date.parse(mergedAt ?? "") > Date.parse(stage.observedAt))
+  );
+};
+
 const localWork = (thread: CoordinatorThreadRecord): Ranked => {
   const { waitingOn, nextExpected, status, spend, stage, health } = thread;
   const needs = status.value?.needs;
   const limit = spend.value?.ceilingUsd ?? thread.budget?.highUsd;
+  const shownStage = mergedSinceStage(thread) ? "merged" : stage.value?.stage;
+  const finishBy = thread.budget?.finishBy;
   const urgency =
-    needsLook(thread) || stage.value?.stage === "blocked" || waitingOn.value?.kind === "person"
+    needsLook(thread) || shownStage === "blocked" || waitingOn.value?.kind === "person"
       ? ATTENTION
       : thread.helper != null && thread.group !== "needs-you"
         ? HELPER_URGENCY
         : GROUP_URGENCY[thread.group];
-  const step = stage.value?.step;
+  const step = shownStage === "merged" ? null : stage.value?.step;
   return {
     urgency,
     entry: {
       title: line(thread.title, 80),
       threadId: thread.threadId,
       state: line(
-        `${stage.value?.stage ?? "no stage"}${step ? `: ${step}` : ""}${health === "ok" ? "" : ` (${health})`}`,
+        `${shownStage ?? "no stage"}${step ? `: ${step}` : ""}${health === "ok" ? "" : ` (${health})`}`,
         100,
       ),
       ...present(
@@ -86,7 +97,9 @@ const localWork = (thread: CoordinatorThreadRecord): Ranked => {
       ),
       ...present(
         "finish",
-        nextExpected.value && line(`${nextExpected.value.dueAt} ${nextExpected.value.label}`, 80),
+        nextExpected.value
+          ? line(`${nextExpected.value.dueAt} ${nextExpected.value.label}`, 80)
+          : finishBy && `${finishBy} planned finish`,
       ),
       ...present(
         "money",

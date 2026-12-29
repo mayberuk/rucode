@@ -1153,3 +1153,72 @@ it.effect("refuses every linked write when a chat calls it directly", () =>
     }
   }).pipe(Effect.provide(toolkit)),
 );
+
+it.effect("shows the finish time planned at launch until the thread reports one", () =>
+  Effect.gen(function* () {
+    const budget = {
+      highMinutes: 60,
+      highUsd: 8,
+      activeMinutes: 5,
+      spentUsd: 1,
+      finishedShare: 0,
+      finishBy: "2026-12-20T11:00:00.000Z",
+    };
+    const { answer } = yield* askWith(
+      chiefOwn(),
+      holding("Home", [
+        thread_("quiet", "Quiet", { budget, nextExpected: fact(null) }),
+        thread_("reporting", "Reporting", { budget }),
+      ]),
+    );
+    const finish = Object.fromEntries(
+      answer.coordinators[0]!.work.map((work) => [work.title, work.finish]),
+    );
+    expect(finish).toEqual({
+      Quiet: "2026-12-20T11:00:00.000Z planned finish",
+      Reporting: "2026-12-20T12:30:00.000Z Draft pull request",
+    });
+  }),
+);
+
+it.effect("says merged only when every pull request merged after the reported stage", () =>
+  Effect.gen(function* () {
+    const review = { stage: "in-review", step: "Checks running", stageSource: "status-tool" };
+    const reported = (observedAt: string) => ({
+      ...fact(review as NonNullable<CoordinatorThreadRecord["stage"]["value"]>),
+      observedAt,
+    });
+    const pullRequest = (number: number, mergedAt: string | null) => ({
+      number,
+      title: "Made-up change",
+      repository: "made-up/sample",
+      state: mergedAt === null ? ("open" as const) : ("merged" as const),
+      mergedAt,
+      checks: "passing" as const,
+      url: `https://example.test/made-up/sample/pull/${number}`,
+    });
+    const first = pullRequest(1, "2026-12-20T09:00:00.000Z");
+    const last = pullRequest(2, "2026-12-20T11:00:00.000Z");
+    const work = (
+      title: string,
+      observedAt: string,
+      pullRequests: ReadonlyArray<ReturnType<typeof pullRequest>>,
+    ) => thread_(title, title, { stage: reported(observedAt), pullRequests: fact(pullRequests) });
+    const { answer } = yield* askWith(
+      chiefOwn(),
+      holding("Home", [
+        work("Merged since", at, [first, last]),
+        work("Moved on", "2026-12-20T11:30:00.000Z", [first, last]),
+        work("One open", at, [last, pullRequest(3, null)]),
+      ]),
+    );
+    const state = Object.fromEntries(
+      answer.coordinators[0]!.work.map((entry) => [entry.title, entry.state]),
+    );
+    expect(state).toEqual({
+      "Merged since": "merged",
+      "Moved on": "in-review: Checks running",
+      "One open": "in-review: Checks running",
+    });
+  }),
+);

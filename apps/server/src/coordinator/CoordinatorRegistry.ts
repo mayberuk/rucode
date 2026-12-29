@@ -1329,6 +1329,7 @@ const make = Effect.gen(function* () {
         activeMinutes,
         spentUsd: spend.value?.usd ?? 0,
         finishedShare: finishedShare(parts, planned?.ids),
+        ...(plan?.finishBy == null ? {} : { finishBy: plan.finishBy }),
       };
     }
     const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
