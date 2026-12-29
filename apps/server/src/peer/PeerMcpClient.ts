@@ -58,6 +58,8 @@ export class PeerMcpClient extends Context.Service<
       readonly sender?: OrchestrationV2LinkedSender;
       /** `sender` is this environment's coordinator, sent as `T3-Sender-Coordinator`. */
       readonly senderCoordinates?: boolean;
+      /** `sender` is this environment's Chief, sent as `T3-Sender-Chief`. */
+      readonly senderChief?: boolean;
       readonly success: S;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
     /**
@@ -369,6 +371,7 @@ const make = Effect.gen(function* () {
               ...(input.senderCoordinates
                 ? { [McpInvocationContext.SENDER_COORDINATOR_HEADER]: "true" }
                 : {}),
+              ...(input.senderChief ? { [McpInvocationContext.SENDER_CHIEF_HEADER]: "true" } : {}),
             };
       // The peer keeps the name this environment paired with; this one follows a rename.
       const labelHeader = {

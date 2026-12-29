@@ -321,6 +321,7 @@ const withSenderThread = (
           senderThread: decoded.value,
           senderCoordinates:
             request.headers[McpInvocationContext.SENDER_COORDINATOR_HEADER] === "true",
+          senderChief: request.headers[McpInvocationContext.SENDER_CHIEF_HEADER] === "true",
         },
       };
 };

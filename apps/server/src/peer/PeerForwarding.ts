@@ -228,6 +228,7 @@ const make = Effect.gen(function* () {
     return yield* peers.call({
       environmentId,
       senderCoordinates,
+      senderChief: McpInvocationContext.isChief(scope, scope.chiefThreadId),
       tool: toolName,
       questionCursor,
       arguments: args,

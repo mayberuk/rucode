@@ -1,6 +1,11 @@
-import type { ClaudeSettings, ProviderInstanceEnvironment } from "@t3tools/contracts";
+import {
+  ClaudeSettings,
+  type ProviderInstanceConfig,
+  type ProviderInstanceEnvironment,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -8,12 +13,13 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { expandHomePath, expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
+const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
@@ -32,6 +38,26 @@ export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function
     return path.resolve(inherited);
   }
   return path.resolve(path.join(home, ".claude"));
+});
+
+/** The config folder an account's Claude sessions run in; null when the account is not Claude. */
+export const resolveClaudeInstanceHome = Effect.fn("resolveClaudeInstanceHome")(function* (
+  instance: ProviderInstanceConfig | undefined,
+) {
+  if (instance !== undefined && instance.driver !== "claudeAgent") return null;
+  const config = decodeClaudeSettings(instance?.config ?? {});
+  if (Option.isNone(config)) return null;
+  const configured = instance?.environment?.findLast(
+    (variable) => variable.name === "CLAUDE_CONFIG_DIR",
+  )?.value;
+  const configDir =
+    typeof configured === "string"
+      ? expandHomeVariable("CLAUDE_CONFIG_DIR", configured, yield* HostProcess.HomeDirectory)
+      : (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+  return yield* resolveClaudeHomePath(
+    config.value,
+    configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir },
+  );
 });
 
 export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function* (

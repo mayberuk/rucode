@@ -3,6 +3,7 @@ import {
   CommandId,
   MessageId,
   ProviderDriverKind,
+  ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
   type CacheWindow,
@@ -12,7 +13,7 @@ import {
   type WakeItem,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import * as ConfigProvider from "effect/ConfigProvider";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,6 +31,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import {
   CacheWindowSource,
@@ -832,7 +834,11 @@ it.layer(NodeServices.layer)("the cache window source", (it) => {
   const SESSION = "6e67a33e-c729-44db-9a4b-1d3d611dd8df";
   const providerThreadId = ProviderThreadId.make("provider-thread:coordinator");
 
-  const sourceFor = (driver: string, claudeHome: string) =>
+  const sourceFor = (
+    driver: string,
+    claudeHome: string,
+    account: { readonly instanceId: string; readonly homePath: string } | null = null,
+  ) =>
     cacheWindowLayer.pipe(
       Layer.provide(
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -849,6 +855,7 @@ it.layer(NodeServices.layer)("the cache window source", (it) => {
                     {
                       id: providerThreadId,
                       driver: ProviderDriverKind.make(driver),
+                      providerInstanceId: ProviderInstanceId.make(account?.instanceId ?? driver),
                       nativeThreadRef: { nativeId: SESSION },
                     },
                   ],
@@ -857,26 +864,43 @@ it.layer(NodeServices.layer)("the cache window source", (it) => {
         }),
       ),
       Layer.provide(
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { CLAUDE_CONFIG_DIR: claudeHome } })),
+        ServerSettings.layerTest(
+          account === null
+            ? {}
+            : {
+                providerInstances: {
+                  [ProviderInstanceId.make(account.instanceId)]: {
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    config: { homePath: account.homePath },
+                  },
+                },
+              },
+        ),
       ),
+      Layer.provide(Layer.succeed(HostProcess.Environment, { CLAUDE_CONFIG_DIR: claudeHome })),
     );
+
+  const writeSession = Effect.fnUntraced(function* (claudeHome: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = path.join(claudeHome, "projects", "rucode");
+    yield* fs.makeDirectory(dir, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(dir, `${SESSION}.jsonl`),
+      `${JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-12-13T10:10:00.000Z",
+        message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 500 } } },
+      })}\n`,
+    );
+  });
 
   it.effect("reads the coordinator's own Claude session file under CLAUDE_CONFIG_DIR", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
       const claudeHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wake-claude-" });
-      const dir = path.join(claudeHome, "projects", "rucode");
-      yield* fs.makeDirectory(dir, { recursive: true });
-      yield* fs.writeFileString(
-        path.join(dir, `${SESSION}.jsonl`),
-        `${JSON.stringify({
-          type: "assistant",
-          timestamp: "2026-12-13T10:10:00.000Z",
-          message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 500 } } },
-        })}\n`,
-      );
+      yield* writeSession(claudeHome);
       const fact = yield* Effect.flatMap(CacheWindowSource, (source) =>
         source.read(coordinator),
       ).pipe(Effect.provide(sourceFor("claudeAgent", claudeHome)));
@@ -905,6 +929,51 @@ it.layer(NodeServices.layer)("the cache window source", (it) => {
         observedAt: at(0),
         budgetSeconds: 6 * 3600,
       });
+    }),
+  );
+
+  it.effect("keeps a routine message waiting on an account with its own Claude folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const serverHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wake-claude-" });
+      const accountHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wake-account-" });
+      yield* writeSession(accountHome);
+      const source = sourceFor("claudeAgent", serverHome, {
+        instanceId: "claude_second",
+        homePath: accountHome,
+      });
+
+      yield* Effect.gen(function* () {
+        const { scheduler, rig } = yield* begin;
+        yield* scheduler.enqueue(messageOf("The build is done."), false);
+        assert.deepStrictEqual((yield* scheduler.cacheWindow)?.value, {
+          windowSeconds: 3600,
+          lastModelCallAt: "2026-12-13T10:10:00.000Z",
+          lapsesAt: "2026-12-13T11:10:00.000Z",
+        });
+        assert.strictEqual(yield* scheduler.nextBatchAt, "2026-12-13T11:09:00.000Z");
+        assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+      }).pipe(
+        Effect.provide(schedulerLayer.pipe(Layer.provide(source), Layer.provideMerge(infra))),
+      );
+    }),
+  );
+
+  it.effect("assumes a five-minute window when the account's folder has no session file", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const fs = yield* FileSystem.FileSystem;
+      const serverHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wake-claude-" });
+      const accountHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wake-account-" });
+      const source = sourceFor("claudeAgent", serverHome, {
+        instanceId: "claude_second",
+        homePath: accountHome,
+      });
+      const fact = yield* Effect.flatMap(CacheWindowSource, (windows) =>
+        windows.read(coordinator),
+      ).pipe(Effect.provide(source));
+      assert.strictEqual(fact.source, "assumed");
+      assert.strictEqual(fact.value?.windowSeconds, 300);
     }),
   );
 });
