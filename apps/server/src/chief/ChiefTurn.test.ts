@@ -106,24 +106,26 @@ const withFixture = <A, E, R>(
   test: (fx: Effect.Success<typeof fixture>) => Effect.Effect<A, E, R>,
 ) => fixture.pipe(Effect.flatMap(test), Effect.provide(NodeServices.layer));
 
+const testGate = Effect.map(ToolCallGate, (gate) => ({
+  ask: (change: Partial<Parameters<typeof gate.check>[0]> = {}) =>
+    Effect.succeed({
+      threadId: chiefId,
+      runId: run.id,
+      toolName: "WebSearch",
+      toolInput: { query: "news" },
+      fromHelper: false,
+      ...change,
+    }).pipe(Effect.flatMap(gate.check), Effect.orDie),
+  gates: (threadId: ThreadId) =>
+    Effect.succeed(threadId).pipe(Effect.flatMap(gate.gates), Effect.orDie),
+}));
+
 it.effect(
   "refuses the sixth look-up only in that run and leaves Chief's handoffs and helpers available",
   () =>
     withFixture(({ live }) =>
       Effect.gen(function* () {
-        const gate = yield* ToolCallGate;
-        const ask = (change: Partial<Parameters<typeof gate.check>[0]> = {}) =>
-          Effect.succeed({
-            threadId: chiefId,
-            runId: run.id,
-            toolName: "WebSearch",
-            toolInput: { query: "news" },
-            fromHelper: false,
-            ...change,
-          }).pipe(Effect.flatMap(gate.check), Effect.orDie);
-
-        const gates = (threadId: ThreadId) =>
-          Effect.succeed(threadId).pipe(Effect.flatMap(gate.gates), Effect.orDie);
+        const { ask, gates } = yield* testGate;
         expect(yield* gates(chiefId)).toBe(true);
         expect(yield* gates(targetId)).toBe(false);
         for (const toolName of [
@@ -204,40 +206,32 @@ it.effect("checks agent-run chats and native helpers while only gating Chief han
     const slotLayer = Layer.succeed(HardRulesSlot, { current: null });
     return Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
-      const gate = yield* ToolCallGate;
+      const { ask, gates } = yield* testGate;
       yield* sink.write({
         events: [...roles.keys(), unknown].map((id) =>
           threadCreatedEvent(`thread:${id}`, makeThread(id, now)),
         ),
       });
-      const ask = (threadId: ThreadId, fromHelper = false) =>
-        Effect.succeed({
+      const removeWorktree = (threadId: ThreadId, fromHelper = false) =>
+        ask({
           threadId,
-          runId: run.id,
           toolName: "Bash",
           toolInput: { command: "git worktree remove x" },
           fromHelper,
-        }).pipe(Effect.flatMap(gate.check));
+        });
 
       for (const [id, role] of roles) {
-        const verdict = yield* ask(id, role === "agent-chat");
+        const verdict = yield* removeWorktree(id, role === "agent-chat");
         expect(verdict).toEqual(
           role === "own-chat"
             ? { allow: true }
             : { allow: false, reason: expect.stringContaining("agents do not delete worktrees") },
         );
-        expect(yield* gate.gates(id)).toBe(role === "chief");
+        expect(yield* gates(id)).toBe(role === "chief");
       }
-      expect(yield* ask(unknown)).toEqual({ allow: true });
+      expect(yield* removeWorktree(unknown)).toEqual({ allow: true });
 
-      const lookup = (threadId: ThreadId) =>
-        gate.check({
-          threadId,
-          runId: run.id,
-          toolName: "WebSearch",
-          toolInput: { query: "news" },
-          fromHelper: false,
-        });
+      const lookup = (threadId: ThreadId) => ask({ threadId });
       for (let index = 0; index < 5; index++) {
         expect(yield* lookup(chiefId)).toEqual({ allow: true });
       }
@@ -262,20 +256,17 @@ it.effect("allows a Chief shell call when the hard rules die or time out", () =>
     };
     const slotLayer = Layer.succeed(HardRulesSlot, slot);
     return Effect.gen(function* () {
-      const gate = yield* ToolCallGate;
+      const { ask, gates } = yield* testGate;
       const input = {
-        threadId: chiefId,
-        runId: run.id,
         toolName: "Bash",
         toolInput: { command: "git worktree remove x" },
-        fromHelper: false,
       };
-      expect(yield* gate.gates(chiefId)).toBe(true);
-      expect(yield* gate.check(input)).toEqual({ allow: true });
+      expect(yield* gates(chiefId)).toBe(true);
+      expect(yield* ask(input)).toEqual({ allow: true });
 
       const reading = yield* Deferred.make<void>();
       slot.current = () => Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never));
-      const pending = yield* gate.check(input).pipe(Effect.forkScoped);
+      const pending = yield* ask(input).pipe(Effect.forkScoped);
       yield* Deferred.await(reading);
       yield* TestClock.adjust("5 seconds");
       expect(yield* Fiber.join(pending)).toEqual({ allow: true });

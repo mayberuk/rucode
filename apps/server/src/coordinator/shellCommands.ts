@@ -106,7 +106,11 @@ function simpleCommands(line: string): string[][] | null {
   return commands;
 }
 
-function skipOptions(args: ReadonlyArray<string>, start: number, takesValue: ReadonlyArray<string>) {
+function skipOptions(
+  args: ReadonlyArray<string>,
+  start: number,
+  takesValue: ReadonlyArray<string>,
+) {
   let index = start;
   for (; index < args.length; index++) {
     const arg = args[index];

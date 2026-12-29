@@ -1,17 +1,17 @@
-
-import { ThreadId, type RepositoryIdentity } from "@t3tools/contracts";
+import { CommandId, ThreadId, type RepositoryIdentity } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { ProjectService } from "../project/ProjectService.ts";
+import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { RepositoryIdentityResolver } from "../project/RepositoryIdentityResolver.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import { removeLinkedWorktree } from "../vcs/worktreeRemoval.ts";
 import { checkHardRules, HardRulesSlot, layerInstall } from "./HardRules.ts";
@@ -52,39 +52,28 @@ const fixture = Effect.gen(function* () {
     locator: { source: "git-remote", remoteName: "origin", remoteUrl: `https://${canonicalKey}` },
     ...(origin === undefined ? {} : { origin: { canonicalKey: origin } }),
   });
-  const repositoryIdentities = [
-    identity("github.com/mayberuk/rucode"),
-    identity("github.com/contributor/cc-plugins", "github.com/mayberuk/cc-plugins"),
-    identity("github.com/other/rucode"),
-    null,
-    identity("github.com/mayberuk/rucode"),
-    identity("github.com/mayberuk/rucode"),
-  ];
-  const projects = Layer.mock(ProjectService)({
-    getShell: (projectId) => {
-      const index = threads.findIndex((thread) => thread.projectId === projectId);
-      return Effect.succeed(
-        index < 0
-          ? Option.none()
-          : Option.some({
-              id: projectId,
-              title: "Test project",
-              workspaceRoot: cwd,
-              repositoryIdentity: repositoryIdentities[index] ?? null,
-              defaultModelSelection: null,
-              scripts: [],
-              createdAt: DateTime.formatIso(now),
-              updatedAt: DateTime.formatIso(now),
-            }),
-      );
-    },
-  });
+  const repositories = new Map<string, RepositoryIdentity>([
+    [agent, identity("github.com/mayberuk/rucode")],
+    [fork, identity("github.com/contributor/cc-plugins", "github.com/mayberuk/cc-plugins")],
+    [other, identity("github.com/other/rucode")],
+    [own, identity("github.com/mayberuk/rucode")],
+    [unknownRole, identity("github.com/mayberuk/rucode")],
+  ]);
+  const enrichment = ProjectEnrichmentService.layer.pipe(
+    Layer.provide(
+      Layer.succeed(RepositoryIdentityResolver, {
+        resolve: (root) => Effect.succeed(repositories.get(path.basename(root)) ?? null),
+      }),
+    ),
+  );
   const slot = { current: null };
-  yield* Layer.build(
+  const built = yield* Layer.build(
     layerInstall.pipe(
-      Layer.provide(projects),
+      Layer.provideMerge(ProjectService.layer),
+      Layer.provide(enrichment),
       Layer.provide(roles),
       Layer.provide(Layer.succeed(HardRulesSlot, slot)),
+      Layer.fresh,
     ),
   );
 
@@ -97,7 +86,8 @@ const fixture = Effect.gen(function* () {
       fromHelper: false,
       cwd: at,
     });
-  return { ask, cwd, fs, path };
+  const projects = yield* ProjectService.ProjectService.pipe(Effect.provideContext(built));
+  return { ask, cwd, fs, path, threads, projects };
 });
 
 it.effect("refuses worktree deletion and allows ordinary shell commands", () =>
@@ -180,7 +170,16 @@ it.effect("refuses worktree deletion and allows ordinary shell commands", () =>
 
 it.effect("requires a test slot only for unfiltered suites in the listed repositories", () =>
   Effect.gen(function* () {
-    const { ask } = yield* fixture;
+    const { ask, cwd, path, threads, projects } = yield* fixture;
+    for (const { id, projectId } of threads) {
+      yield* projects.create({
+        commandId: CommandId.make(`create:${id}`),
+        projectId,
+        title: id,
+        workspaceRoot: path.join(cwd, id),
+        createWorkspaceRootIfMissing: true,
+      });
+    }
     const refused = [
       "vp test",
       "vp test run",

@@ -65,7 +65,7 @@ const cannotDeleteWorktree = {
   reason: "still-yours",
   entryId: null,
   needsCallCard: false,
-};
+} as const;
 
 const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
   Layer.provideMerge(ServerConfig.layerTest(MAIN_CHECKOUT, { prefix: "coordinator-test-" })),
@@ -1654,7 +1654,7 @@ describe("CoordinatorGrant creation ledger", () => {
         assert.isFalse(yield* grant.isOwnCreation(target), target.kind);
         assert.deepStrictEqual(
           yield* grant.check(person, deleting(target.kind, target.path), false),
-          notOwn,
+          target.kind === "worktree" ? cannotDeleteWorktree : notOwn,
           target.kind,
         );
       }

@@ -5,11 +5,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 
-import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import {
+  ProjectionStoreV2,
+  type ProjectionStoreV2Error,
+} from "../orchestration-v2/ProjectionStore.ts";
 import type { ToolCallGate } from "../orchestration-v2/ToolCallGate.ts";
 import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts";
-import { ProjectService } from "../project/ProjectService.ts";
+import { type ProjectOperationError, ProjectService } from "../project/ProjectService.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import { ThreadRoleSlot } from "./ThreadRole.ts";
 import { shellCommands, type ShellCommand } from "./shellCommands.ts";
@@ -25,7 +29,9 @@ const testSlotRule =
   "Rule: no full test run without a slot. Run only the files you changed, or put 'dp gate-lock --deadline-seconds 1800 --' in front so it waits its turn.";
 
 type ToolInput = Parameters<(typeof ToolCallGate)["Service"]["check"]>[0];
-type Check = (input: ToolInput) => Effect.Effect<string | null, unknown>;
+type Check = (
+  input: ToolInput,
+) => Effect.Effect<string | null, PlatformError | ProjectionStoreV2Error | ProjectOperationError>;
 
 export class HardRulesSlot extends Context.Reference<{ current: Check | null }>(
   "t3/coordinator/HardRulesSlot",
@@ -33,8 +39,8 @@ export class HardRulesSlot extends Context.Reference<{ current: Check | null }>(
 ) {}
 
 export const checkHardRules = (slot: (typeof HardRulesSlot)["Service"], input: ToolInput) =>
-  Effect.suspend(() =>
-    slot.current?.(input).pipe(Effect.timeout("5 seconds")) ?? Effect.succeed(null),
+  Effect.suspend(
+    () => slot.current?.(input).pipe(Effect.timeout("5 seconds")) ?? Effect.succeed(null),
   ).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not check agent hard rules", cause).pipe(Effect.as(null)),
@@ -189,18 +195,25 @@ function isWholeTestRun({ name, args }: ShellCommand): boolean {
       (name === "go" && option === "-p") ||
       (name === "pytest" && option === "-p");
     if (!unfiltered && FILTER_OPTIONS.has(option)) filtered = true;
-    if (!arg.includes("=") && OPTIONS_WITH_VALUES.has(option) && !args[index + 1]?.startsWith("-")) {
+    if (
+      !arg.includes("=") &&
+      OPTIONS_WITH_VALUES.has(option) &&
+      !args[index + 1]?.startsWith("-")
+    ) {
       index++;
     }
   }
   if (filtered) return false;
+  if (name === "vitest" && positional[0] === "run") return positional.length === 1;
   if (TEST_COMMANDS.has(name)) return positional.length === 0;
   if (name === "go")
     return positional[0] === "test" && positional[1] === "./..." && positional.length === 2;
   if (name === "cargo") return positional[0] === "test" && positional.length === 1;
   const [first, second, third] = positional;
   if (first === "test") {
-    return positional.length === 1 || (name === "vp" && second === "run" && positional.length === 2);
+    return (
+      positional.length === 1 || (name === "vp" && second === "run" && positional.length === 2)
+    );
   }
   return first === "run" && second === "test" && third === undefined;
 }
@@ -226,8 +239,9 @@ export const layerInstall = Layer.effectDiscard(
 
     const entryAt = (at: string) =>
       fs.lstat(at).pipe(
-        Effect.catch((error) =>
-          error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(error),
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed(null),
         ),
       );
 
@@ -245,7 +259,8 @@ export const layerInstall = Layer.effectDiscard(
             path.basename(admin) === "worktrees" &&
             (path.basename(repository).endsWith(".git") ||
               (yield* entryAt(path.join(repository, "HEAD")))?.type === "File")
-          ) return true;
+          )
+            return true;
         }
       }
       if (depth === 0) return false;
@@ -257,7 +272,8 @@ export const layerInstall = Layer.effectDiscard(
             (entry.type === "Unknown" &&
               (yield* entryAt(path.join(directory, entry.name)))?.type === "Directory")) &&
           (yield* containsWorktree(path.join(directory, entry.name), depth - 1))
-        ) return true;
+        )
+          return true;
       }
       return false;
     });
@@ -302,7 +318,10 @@ export const layerInstall = Layer.effectDiscard(
           : null;
       }
       for (const target of removalTargets) {
-        if ((yield* entryAt(target))?.type === "Directory" && (yield* containsWorktree(target, 2))) {
+        if (
+          (yield* entryAt(target))?.type === "Directory" &&
+          (yield* containsWorktree(target, 2))
+        ) {
           return worktreeRule;
         }
       }

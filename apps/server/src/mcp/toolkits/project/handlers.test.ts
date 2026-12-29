@@ -2568,47 +2568,55 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
-it.effect("refuses forced project deletion by a Codex agent when an archived chat has a worktree", () =>
-  Effect.gen(function* () {
-    const deleted: ProjectId[] = [];
-    const caller = liveThreadShell(ThreadId.make("thread:codex-agent"));
-    const { projectId, call, built } = yield* clientLaunchHarness({
-      runtimeModeCeiling: "full-access",
-      launched: [],
-      callerThread: caller,
-      projectDeletionRole: "agent-chat",
-      onDeleteProject: (id) => {
-        deleted.push(id);
-      },
-    });
-    const now = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
-    const projections = yield* ProjectionStoreV2.pipe(Effect.provideContext(built));
-    const archived = ThreadId.make("thread:archived-worktree");
-    yield* projections.apply(
-      threadCreatedEvent("created:caller", makeThread(caller.id, now, {
-        projectId: caller.projectId,
-        providerInstanceId: caller.providerInstanceId,
-        modelSelection: caller.modelSelection,
-        createdBy: "agent",
-        creationSource: "mcp",
-      })),
-    );
-    yield* projections.apply(
-      threadCreatedEvent("created:archived", makeThread(archived, now, {
-        projectId,
-        archivedAt: now,
-        worktreePath: "/worktrees/feature",
-      })),
-    );
+it.effect(
+  "refuses forced project deletion by a Codex agent when an archived chat has a worktree",
+  () =>
+    Effect.gen(function* () {
+      const deleted: ProjectId[] = [];
+      const caller = liveThreadShell(ThreadId.make("thread:codex-agent"));
+      const { projectId, call, built } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        callerThread: caller,
+        projectDeletionRole: "agent-chat",
+        onDeleteProject: (id) => {
+          deleted.push(id);
+        },
+      });
+      const now = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+      const projections = yield* ProjectionStoreV2.pipe(Effect.provideContext(built));
+      const archived = ThreadId.make("thread:archived-worktree");
+      yield* projections.apply(
+        threadCreatedEvent(
+          "created:caller",
+          makeThread(caller.id, now, {
+            projectId: caller.projectId,
+            providerInstanceId: caller.providerInstanceId,
+            modelSelection: caller.modelSelection,
+            createdBy: "agent",
+            creationSource: "mcp",
+          }),
+        ),
+      );
+      yield* projections.apply(
+        threadCreatedEvent(
+          "created:archived",
+          makeThread(archived, now, {
+            projectId,
+            archivedAt: now,
+            worktreePath: "/worktrees/feature",
+          }),
+        ),
+      );
 
-    const refused = yield* call("t3_project_delete", { projectId, force: true });
-    expect(refused.at(-1)?.result).toMatchObject({
-      code: "invalid_request",
-      message:
-        "Rule: agents do not delete worktrees. Archive or settle the chat and the machine removes its folder after saving it. If it must go now, ask the person to remove it in RuCode.",
-    });
-    expect(deleted).toEqual([]);
-  }),
+      const refused = yield* call("t3_project_delete", { projectId, force: true });
+      expect(refused.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message:
+          "Rule: agents do not delete worktrees. Archive or settle the chat and the machine removes its folder after saving it. If it must go now, ask the person to remove it in RuCode.",
+      });
+      expect(deleted).toEqual([]);
+    }),
 );
 
 it.effect("a project read reports the automatic pull that Settings applies", () =>
