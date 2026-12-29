@@ -145,11 +145,12 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
   const linked = (yield* linkedCoordinators).flatMap(({ entry, ...from }) =>
     linkedDraft(from, entry),
   );
+  const { wakes: _, cards, ...rest } = snapshot.value;
   return fitChiefOverview(
     {
-      ...snapshot.value,
+      ...rest,
       // Chief was told each answer when it was given; here they would only take up its context.
-      cards: snapshot.value.cards.filter(({ answer }) => answer === null),
+      cards: cards.filter(({ answer }) => answer === null),
     },
     [...local, ...linked],
   );

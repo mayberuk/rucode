@@ -393,7 +393,7 @@ const make = Effect.gen(function* () {
 
   const refresh = Effect.fn("ChiefCards.refresh")(function* (
     card: Stored,
-    source?: "confirm" | "time" | WorkChange,
+    source: "confirm" | ChiefCardAnswer["by"] | WorkChange = "chief",
   ) {
     if (!active(card) || !card.refs.length) return card;
     const change = typeof source === "object" ? source : undefined;
@@ -425,7 +425,7 @@ const make = Effect.gen(function* () {
     if (moved && card.status !== "hidden") {
       const next = { ...updated, status: "hidden" as const };
       yield* save(next, {
-        by: "chief",
+        by: typeof source === "object" ? "chief" : source,
         text: question(card, {
           before: "The work changed. Please confirm or withdraw this question.",
         }),
@@ -452,7 +452,7 @@ const make = Effect.gen(function* () {
     )
       return yield* invalid("Choose an option or write an answer.");
     if (option?.tells) yield* checkReplies(card);
-    const checked = yield* refresh(card, by === "time" ? "time" : undefined);
+    const checked = yield* refresh(card, by);
     if (checked.status === "hidden" || checked.status === "overtaken") return toCard(checked);
     const at = yield* now;
     const next: Stored = {

@@ -124,6 +124,7 @@ const fixture = Effect.gen(function* () {
   return {
     build,
     read,
+    pending: store.listRecords({ kind: "chief-delivery", status: "pending", limit: 1 }),
     state,
     messages,
     sent,
@@ -527,6 +528,25 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("keeps the person's delivery when a card press finds changed work", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.chief.off = true;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id: cardId } = yield* cards.ask(ask);
+      f.state.fingerprint = "second";
+      expect(yield* cards.answer({ cardId, answer: yes })).toMatchObject({
+        status: "hidden",
+        answer: null,
+      });
+      const [pending] = yield* f.pending;
+      expect(pending?.body.by).toBe("person");
+      expect(f.attempts).toEqual([`chief-answer:${pending?.id}`]);
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("sends an agent wake when the work behind an open card changes", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -537,6 +557,8 @@ it.effect("sends an agent wake when the work behind an open card changes", () =>
       yield* Queue.offer(f.changes, ref);
       yield* Deferred.await(f.entered);
       expect(f.attempts[0]).toMatch(/^chief-answer:by-chief:[^:]+$/);
+      const [pending] = yield* f.pending;
+      expect(pending?.body.by).toBe("chief");
     }).pipe(Effect.provide(f.build(true)));
   }).pipe(Effect.provide(database)),
 );

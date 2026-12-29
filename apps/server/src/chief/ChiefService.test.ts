@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  CHIEF_SNAPSHOT_WAKE_LIMIT,
   CommandId,
   CoordinatorError,
   EnvironmentId,
@@ -51,7 +52,7 @@ const freshProfile = {
   createdAt: "1970-01-01T00:00:00.000Z",
   maySettings: true,
   notify: "questions-and-ready",
-};
+} as const;
 
 const chat = (id: ThreadId, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
   ({
@@ -601,6 +602,70 @@ it.effect("publishes the newest 400 agent wakes, including unsettled ones", () =
         ...Array.from({ length: 399 }, (_, i) => ({ runId: `run-${399 - i}`, class: "muted" })),
       ]);
     }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("keeps cards, memories and reminders in the overview when wakes reach the limit", () =>
+  Effect.gen(function* () {
+    const at = freshProfile.createdAt;
+    const snapshot: ChiefSnapshot = {
+      chiefThreadId: named,
+      profile: freshProfile,
+      wakes: Array.from({ length: CHIEF_SNAPSHOT_WAKE_LIMIT }, (_, i) => ({
+        runId: RunId.make(`run-for-background-check-${i}`),
+        class: "muted",
+      })),
+      cards: ["Web", "Desktop"].map((from) => ({
+        id: from,
+        kind: "question",
+        workspaceId: null,
+        from,
+        short: "Ship?",
+        text: `Ship ${from} today?`,
+        why: "Ready",
+        options: [
+          { key: "yes", label: "Ship", means: ["release"] },
+          { key: "no", label: "Wait", means: ["hold"] },
+        ],
+        otherwise: null,
+        askAgainAt: "2000-01-01T00:00:00.000Z",
+        irreversible: false,
+        refs: [],
+        askedAt: at,
+        status: "open",
+        laterUntil: null,
+        answer: null,
+        always: null,
+        draft: null,
+      })),
+      memories: ["Keep it short", "Use staging"].map((text) => ({
+        id: text,
+        text,
+        at,
+        workspaceId: null,
+        always: false,
+      })),
+      comingUp: ["Check alerts", "Review builds"].map((title) => ({
+        id: title,
+        title,
+        at,
+        kind: "reminder",
+        cardId: null,
+        workspaceId: null,
+      })),
+      done: [],
+      finished: [],
+      handedOn: [],
+    };
+    const overview = yield* ChiefService.overview(
+      { ...ChiefService.unavailable, snapshot: Stream.succeed(snapshot) },
+      named,
+    );
+    expect(overview.snapshot.cards).toEqual(snapshot.cards);
+    expect(overview.snapshot.memories).toEqual(snapshot.memories);
+    expect(overview.snapshot.comingUp).toEqual(snapshot.comingUp);
+    expect(overview.snapshot).not.toHaveProperty("wakes");
+    expect(JSON.stringify(overview).length).toBeLessThanOrEqual(20_000);
   }),
 );
 

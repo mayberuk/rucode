@@ -61,7 +61,9 @@ export const readWakeOrigin = Effect.fn("ChiefWakes.readWakeOrigin")(
       tellKey,
     } satisfies WakeOrigin;
   },
-  Effect.catch(() =>
-    Effect.logWarning("Chief could not read what started the turn.").pipe(Effect.as(unknownOrigin)),
+  Effect.catch((error) =>
+    Effect.logWarning("Chief could not read what started the turn.", { error }).pipe(
+      Effect.as(unknownOrigin),
+    ),
   ),
 );
