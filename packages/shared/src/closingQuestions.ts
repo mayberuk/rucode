@@ -183,24 +183,25 @@ const mayHoldQuestions = (message: string) =>
 const linesOf = (message: string) =>
   message.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
 
+const EXAMPLE_LEAD_IN = /\b(?:lines?|format|example|buttons?)\b[^.?!]*:\s*$/i;
+
 /** "End with this line:" introduces the format, not a question. */
 const introducesExample = (lines: ReadonlyArray<string>, before: number) =>
-  lines
-    .slice(0, before)
-    .findLast((line) => line.trim() !== "")
-    ?.trimEnd()
-    .endsWith(":") === true;
+  EXAMPLE_LEAD_IN.test(lines.slice(0, before).findLast((line) => line.trim() !== "") ?? "");
 
-/** Whether a message asks a question at all, even one `parseClosingQuestions` turns down. */
-export function writesQuestion(message: string): boolean {
-  if (!mayHoldQuestions(message)) return false;
+/** Every question a message asks, including those `parseClosingQuestions` gives no buttons. */
+export function writtenQuestions(
+  message: string,
+): ReadonlyArray<Pick<ClosingQuestion, "label" | "text">> {
+  const closing = parseClosingQuestions(message);
+  if (closing !== null) return closing.questions;
+  if (!mayHoldQuestions(message)) return [];
   const lines = linesOf(message);
-  return readHeaders(lines).headers.some(({ line }) => !introducesExample(lines, line));
+  return readHeaders(lines).headers.filter(({ line }) => !introducesExample(lines, line));
 }
 
 /**
- * The questions an agent's message ends with, or null when it does not end by asking. The chat's
- * answer buttons and the server's record of open questions both come from this one reading.
+ * The questions an agent's message ends with, or null when they can't have answer buttons.
  */
 export function parseClosingQuestions(message: string): ClosingQuestions | null {
   if (!mayHoldQuestions(message)) return null;

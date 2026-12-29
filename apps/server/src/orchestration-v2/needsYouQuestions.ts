@@ -11,7 +11,7 @@ import {
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
-import { parseClosingQuestions, writesQuestion } from "@t3tools/shared/closingQuestions";
+import { writtenQuestions } from "@t3tools/shared/closingQuestions";
 import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";
 
@@ -51,9 +51,9 @@ function summarizeQuestion(text: string): string {
   return `${(boundary > 0 ? prefix.slice(0, boundary) : prefix).trimEnd()}…`;
 }
 
-function closingQuestions(finalMessage: string): ReadonlyArray<DetectedQuestion> {
+function recordedQuestions(finalMessage: string): ReadonlyArray<DetectedQuestion> {
   const questions = new Map<string, DetectedQuestion>();
-  for (const asked of parseClosingQuestions(finalMessage)?.questions ?? []) {
+  for (const asked of writtenQuestions(finalMessage)) {
     const text = asked.text.replaceAll("**", "").trim();
     const key = NodeCrypto.createHash("sha256")
       .update(text.replace(/\s+/g, " "))
@@ -99,11 +99,10 @@ function endsInQuestion(finalMessage: string): boolean {
 }
 
 export function detectAsks(finalMessage: string): DetectedAsks {
-  const questions = closingQuestions(finalMessage);
+  const questions = recordedQuestions(finalMessage);
   return {
     questions,
-    possibleQuestion:
-      questions.length === 0 && (endsInQuestion(finalMessage) || writesQuestion(finalMessage)),
+    possibleQuestion: questions.length === 0 && endsInQuestion(finalMessage),
   };
 }
 
@@ -160,7 +159,7 @@ export function recordAsks(
     dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(
       (key) => !answered || askedKeys.has(key) || isCallKey(key),
     ),
-    // Only a guess, so any later reply that does not ask withdraws it.
+    // Only a guess, so any later reply that does not end in a question withdraws it.
     possibleQuestionAt: asks.possibleQuestion ? (previous.possibleQuestionAt ?? completedAt) : null,
   };
 }

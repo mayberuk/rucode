@@ -985,6 +985,12 @@ describe("parseConfirmSection", () => {
       questions: [question({ number: 1, ...SHIP })],
     },
     {
+      name: "a question between an ordinary lead-in and a closing sentence",
+      input: "One thing for you:\n\n**Just confirm — 1. Ship it?**\n\nI will wait.",
+      body: "One thing for you:",
+      questions: [question({ number: 1, ...SHIP, explanation: "I will wait." })],
+    },
+    {
       name: "a bold list item after a question as its explanation",
       input: "**Just confirm — 1. Ship it?**\n**2. Release** goes out tonight.",
       body: "",

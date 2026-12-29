@@ -90,16 +90,23 @@ describe("detectAsks", () => {
   });
 
   it.each([
+    ["followed by a section", "**Just confirm — 1. Deploy now?**\n- Yes\n\n**The rest**\n- Done"],
     [
-      "followed by a section",
-      "**Just confirm — 1. Deploy now?**\n- Yes\n- No\n\n**The rest**\n- Done",
+      "followed by two paragraphs",
+      "**Just confirm — 1. Deploy now?**\n\nIt is green.\n\nI will wait.",
     ],
     [
-      "sharing its number",
-      "**Just confirm — 1. Deploy now?**\n**Just confirm — 1. Keep watching?**\n- Yes",
+      "with an ordinary lead-in",
+      "One thing for you:\n\n**Just confirm — 1. Deploy now?**\n\nI will wait.",
     ],
-  ])("still marks a question %s, which gets no buttons", (_name, message) => {
-    expect(detectAsks(message)).toStrictEqual({ questions: [], possibleQuestion: true });
+  ])("records a question %s", (_name, message) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [deploy], possibleQuestion: false });
+  });
+
+  it("records both questions that share a number", () => {
+    expect(
+      detectAsks("**Just confirm — 1. Deploy now?**\n**Needs your call — 1. Use the preview?**"),
+    ).toStrictEqual({ questions: [deploy, preview], possibleQuestion: false });
   });
 
   it.each([
