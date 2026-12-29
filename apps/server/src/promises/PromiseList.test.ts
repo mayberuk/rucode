@@ -161,7 +161,7 @@ function fixture(remote?: Reading.WorkReading["Service"]) {
     Reading.WorkReading.of({
       read: Effect.suspend(() => reading(there, "work", state.remote)),
     });
-  const live = (file?: string) => {
+  const live = (file?: string, afterHistory = Effect.void) => {
     const stalled = Latch.makeUnsafe();
     const activation = Latch.makeUnsafe();
     const storage = Store.layer.pipe(
@@ -301,6 +301,13 @@ function fixture(remote?: Reading.WorkReading["Service"]) {
       }),
     );
     const service = List.layer.pipe(
+      Layer.updateService(Store.CoordinatorStore, (store) => ({
+        ...store,
+        listRecords: (query) =>
+          query.kind === "list-event" && query.oldestFirst && !query.status
+            ? store.listRecords(query).pipe(Effect.tap(() => afterHistory))
+            : store.listRecords(query),
+      })),
       Layer.provideMerge(Chief.layer),
       Layer.provideMerge(Layer.merge(Records.layer, Directory.layer)),
       Layer.provideMerge(CoordinatorDirectory.layer),
@@ -987,6 +994,141 @@ it.effect(
         );
       }).pipe(Effect.provide(remote));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const questionThread = ThreadId.make("mcp:launch:" + "b".repeat(64));
+const waitingDesk = "review-desk-with-shared-layout";
+const openQuestion = {
+  threadId: questionThread,
+  title: "Sidebar",
+  at: at(11, 54),
+  working: false,
+  asks: { text: "Keep the old view?", askedAt: at(11, 54) },
+};
+
+function withQuestion() {
+  const setup = fixture();
+  setup.state.thread = ThreadId.make("mcp:launch:" + "a".repeat(64));
+  setup.state.local = {
+    initiatives: [{ ...review, pieces: [{ ...piece, part: waitingDesk }] }],
+    chats: [openQuestion],
+  };
+  setup.state.remote = { chats: [] };
+  return setup;
+}
+
+const checkQuestion = Effect.gen(function* () {
+  const list = yield* List.PromiseList;
+  const { lines } = yield* list.list("now");
+  expect(lines.map(({ key, text }) => [key, text])).toEqual([
+    [JSON.stringify([here, "initiative", "review"]), line],
+    [
+      JSON.stringify([here, "thread", questionThread]),
+      'Sidebar: waits for you. "Keep the old view?" (chat "Sidebar"), asked 11:54.',
+    ],
+  ]);
+});
+
+it.effect("nothing is told before the first round of readings after a restart", () =>
+  Effect.gen(function* () {
+    const file = yield* db;
+    const { state, live } = withQuestion();
+    yield* TestClock.setTime(Date.parse(at(12)));
+    const previous = yield* saved.pipe(Effect.provide(live(file)));
+    expect(previous.map((row) => row.id).toSorted()).toEqual([here, there].toSorted());
+    state.fault = "timeout";
+    yield* TestClock.adjust("17 seconds");
+    yield* Effect.gen(function* () {
+      yield* TestClock.adjust("9 seconds");
+      expect(yield* saved).toEqual(previous);
+      expect(yield* events).toEqual([]);
+      expect(state.attempts).toEqual([]);
+      yield* TestClock.adjust("1 second");
+      yield* checkQuestion;
+      expect([...state.accepted.values()]).toEqual([alert]);
+      expect((yield* events).map(({ body }) => body.type).toSorted()).toEqual([
+        "outage",
+        "warning",
+      ]);
+    }).pipe(Effect.provide(live(file)));
+  }),
+);
+
+it.effect("a warning written meanwhile is counted", () =>
+  Effect.gen(function* () {
+    const file = yield* db;
+    const { state, live } = withQuestion();
+    yield* TestClock.setTime(Date.parse(at(12, 0, 17)));
+    yield* checkQuestion.pipe(Effect.provide(live(file)));
+    expect([...state.accepted.values()]).toEqual([alert]);
+    yield* TestClock.adjust("2 hours");
+
+    const read = yield* Latch.make();
+    const resume = yield* Latch.make();
+    const competing = yield* Effect.forkScoped(
+      checkQuestion.pipe(Effect.provide(live(file, read.open.pipe(Effect.andThen(resume.await))))),
+    );
+    yield* read.await;
+    yield* Effect.gen(function* () {
+      yield* checkQuestion;
+      const both = [alert, "From the list of promises, as of 14:00.\n- still " + line];
+      expect([...state.accepted.values()]).toEqual(both);
+      yield* resume.open;
+      yield* Fiber.join(competing);
+      yield* TestClock.adjust("2 hours");
+      const rows = yield* events;
+      expect(
+        rows.map(({ status, body }) => [
+          status,
+          body.type === "warning" && body.at,
+          body.type === "warning" && body.items.map(({ nth, piece }) => [nth, piece?.part]),
+        ]),
+      ).toEqual([
+        ["sent", at(12, 0, 17), [[1, waitingDesk]]],
+        ["sent", at(14, 0, 17), [[2, waitingDesk]]],
+      ]);
+      expect(state.attempts).toEqual(
+        rows.map(({ id }) => "chief-tell:" + state.thread + ":promise-list:" + id),
+      );
+      expect([...state.accepted.values()]).toEqual(both);
+    }).pipe(Effect.provide(live(file)));
+  }),
+);
+
+it.effect("off and on again repeats nothing", () =>
+  Effect.gen(function* () {
+    const { state, live } = withQuestion();
+    yield* TestClock.setTime(Date.parse(at(12, 0, 17)));
+    yield* Effect.gen(function* () {
+      const list = yield* List.PromiseList;
+      const service = yield* ChiefService;
+      const change = Effect.fnUntraced(function* (promises: PromiseMode) {
+        const pass = yield* Effect.forkScoped(Stream.runHead(list.changes), {
+          startImmediately: true,
+        });
+        yield* service.update({ promises });
+        yield* Fiber.join(pass);
+      });
+      yield* checkQuestion;
+      expect([...state.accepted.values()]).toEqual([alert]);
+      yield* change("off");
+      expect(yield* list.forPost).toBeNull();
+      yield* TestClock.adjust("3 hours");
+      expect(state.attempts).toHaveLength(1);
+      yield* change("on");
+      yield* checkQuestion;
+      const both = [alert, "From the list of promises, as of 15:00.\n- still " + line];
+      expect([...state.accepted.values()]).toEqual(both);
+      const before = yield* events;
+      yield* change("off");
+      yield* TestClock.adjust("2 hours");
+      yield* change("on");
+      yield* checkQuestion;
+      expect(yield* events).toEqual(before);
+      expect(state.attempts).toHaveLength(2);
+      expect([...state.accepted.values()]).toEqual(both);
+    }).pipe(Effect.provide(live()));
+  }),
 );
 
 it.effect("batches a second warning at two hours and never sends a third", () =>

@@ -1,0 +1,99 @@
+{
+  "initiative": { "slug": "canvas-kit", "title": "Canvas kit", "repos": ["studio"] },
+  "parts": [
+    {
+      "id": "shared-canvas-layout",
+      "title": "Layout",
+      "repo": "studio",
+      "zone": [],
+      "wave": 1,
+      "status": "planned",
+      "dependsOn": []
+    },
+    {
+      "id": "canvas-review-desk",
+      "title": "Desk",
+      "repo": "studio",
+      "zone": [],
+      "wave": 2,
+      "status": "planned",
+      "dependsOn": ["shared-canvas-layout"]
+    },
+    {
+      "id": "canvas-browser-extension",
+      "title": "Extension",
+      "repo": "studio",
+      "zone": [],
+      "wave": 3,
+      "status": "planned",
+      "dependsOn": ["canvas-review-desk"]
+    },
+    {
+      "id": "canvas-export-tools",
+      "title": "Export",
+      "repo": "studio",
+      "zone": [],
+      "wave": 4,
+      "status": "planned",
+      "dependsOn": ["canvas-browser-extension"]
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-12-26T15:44:44Z",
+      "events": [{ "type": "initiative-created" }, { "type": "split" }]
+    },
+    {
+      "at": "2026-12-26T16:28:01Z",
+      "status": { "canvas-review-desk": "specced" },
+      "events": [
+        {
+          "type": "spec-emitted",
+          "part": "canvas-review-desk",
+          "plan": "desk.md"
+        },
+        { "type": "nod", "stage": 1, "batch": "Start with the shared layout" }
+      ]
+    },
+    {
+      "at": "2026-12-26T16:48:18Z",
+      "events": [
+        { "type": "nod", "stage": 2, "batch": "Build the desk" },
+        { "type": "nod", "stage": 3, "batch": "Connect the extension" },
+        { "type": "nod", "stage": 4, "batch": "Add exports" }
+      ]
+    },
+    {
+      "at": "2026-12-26T20:45:00Z",
+      "status": { "shared-canvas-layout": "gate-pass" },
+      "events": [
+        {
+          "type": "gate-pass",
+          "part": "shared-canvas-layout",
+          "wave": 1,
+          "of": 2,
+          "gate": "tests"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-27T23:26:18Z",
+      "events": [
+        {
+          "type": "gate-pass",
+          "part": "shared-canvas-layout",
+          "wave": 2,
+          "of": 2,
+          "gate": "tests"
+        }
+      ]
+    }
+  ],
+  "run": {
+    "part": "shared-canvas-layout",
+    "from": "2026-12-26T16:55:00Z",
+    "through": "2026-12-27T23:26:00Z",
+    "everyMinutes": 10
+  },
+  "firstDeskRun": { "part": "canvas-review-desk", "at": "2026-12-27T23:46:56Z" }
+}
