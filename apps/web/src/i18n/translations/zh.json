@@ -9737,7 +9737,7 @@
   "f747f15315fb3022": "创建 API 令牌",
   "733db4a56e82c7a4": "git.cafe token，优先于 CAFE_TOKEN 和 cafe 登录使用，因此无需登录 CLI 即可使用 GitCafe。",
   "cac6fd72a138de86": "例如：--chrome",
-  "517b443f80c8d58e": "例如：300000",
+  "cde3cf9fbc7e3716": "例如：500000",
   "f3d4fabbd2a83a79": "可选",
   "a2976980f358fad0": "自动",
   "25692f9f3c0e85da": "注册表默认",

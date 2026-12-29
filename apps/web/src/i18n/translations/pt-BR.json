@@ -10673,7 +10673,7 @@
   "f747f15315fb3022": "Criar um token de API",
   "733db4a56e82c7a4": "Um token do git.cafe, usado antes de CAFE_TOKEN e do cafe login, para que o GitCafe funcione sem login na CLI.",
   "cac6fd72a138de86": "ex.: --chrome",
-  "517b443f80c8d58e": "ex.: 300000",
+  "cde3cf9fbc7e3716": "ex.: 500000",
   "f3d4fabbd2a83a79": "Opcional",
   "a2976980f358fad0": "Automático",
   "25692f9f3c0e85da": "Padrão do registro",

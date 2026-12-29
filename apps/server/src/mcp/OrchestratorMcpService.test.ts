@@ -6915,6 +6915,56 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+const chiefAttachments = Effect.fn("test.chiefAttachments")(function* (
+  f: Pick<Effect.Success<typeof chiefFixture>, "context" | "scope" | "gate">,
+) {
+  const toolkit = yield* Layer.build(
+    McpHttpServer.layerAttachmentToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(Layer.merge(AssetSigner.layer, DocumentText.layer)),
+    ),
+  ).pipe(Effect.provideContext(f.context));
+  const mcp = Context.get(toolkit, McpServer.McpServer);
+  const clientInfo = { name: "test", version: "1" };
+  const client = McpSchema.McpServerClient.of({
+    clientId: 1,
+    clientCapabilities: {},
+    clientInfo,
+    protocolVersion: "2025-06-18",
+    initializePayload: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo },
+    getClient: Effect.die("unused"),
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    mcp
+      .callTool({ name, arguments: args })
+      .pipe(
+        Effect.provideService(McpInvocationContext, f.scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(Gate.AgentMessageGate, f.gate),
+      );
+  const { attachmentsDir } = Context.get(f.context, ServerConfig.ServerConfig);
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return Effect.fn("test.prepareChiefAttachment")(function* (
+    clientRequestId: string,
+    message: string,
+  ) {
+    const upload = { type: "image", name: "diagram.png", mimeType: "image/png", sizeBytes: 4 };
+    const prepared = yield* call("t3_attachment_prepare_upload", { upload });
+    assert.isFalse(prepared.isError);
+    const { attachmentId } = prepared.structuredContent as { readonly attachmentId: string };
+    yield* fs.writeFile(path.join(attachmentsDir, `${attachmentId}.png`), new Uint8Array(4));
+    return {
+      send: call("t3_thread_send_attachments", {
+        threadId: chief,
+        clientRequestId,
+        message,
+        attachments: [{ ...upload, id: attachmentId }],
+      }),
+    };
+  });
+});
+
 it.effect("delivers a Chief attachment send behind earlier text from the same chat", () =>
   Effect.gen(function* () {
     const f = yield* chiefFixture;
@@ -6935,44 +6985,8 @@ it.effect("delivers a Chief attachment send behind earlier text from the same ch
     );
     assert.equal((yield* f.send("second", "Second update")).delivery, "batched");
 
-    const toolkit = yield* Layer.build(
-      McpHttpServer.layerAttachmentToolkit.pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provide(Layer.merge(AssetSigner.layer, DocumentText.layer)),
-      ),
-    ).pipe(Effect.provideContext(f.context));
-    const mcp = Context.get(toolkit, McpServer.McpServer);
-    const clientInfo = { name: "test", version: "1" };
-    const client = McpSchema.McpServerClient.of({
-      clientId: 1,
-      clientCapabilities: {},
-      clientInfo,
-      protocolVersion: "2025-06-18",
-      initializePayload: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo },
-      getClient: Effect.die("unused"),
-    });
-    const call = (name: string, args: Record<string, unknown>) =>
-      mcp
-        .callTool({ name, arguments: args })
-        .pipe(
-          Effect.provideService(McpInvocationContext, f.scope),
-          Effect.provideService(McpSchema.McpServerClient, client),
-          Effect.provideService(Gate.AgentMessageGate, f.gate),
-        );
-    const upload = { type: "image", name: "diagram.png", mimeType: "image/png", sizeBytes: 4 };
-    const prepared = yield* call("t3_attachment_prepare_upload", { upload });
-    assert.isFalse(prepared.isError);
-    const { attachmentId } = prepared.structuredContent as { readonly attachmentId: string };
-    const { attachmentsDir } = Context.get(f.context, ServerConfig.ServerConfig);
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* fs.writeFile(path.join(attachmentsDir, `${attachmentId}.png`), new Uint8Array(4));
-    const sendAttachment = call("t3_thread_send_attachments", {
-      threadId: chief,
-      clientRequestId: "attachment",
-      message: "Here is the diagram",
-      attachments: [{ ...upload, id: attachmentId }],
-    });
+    const prepare = yield* chiefAttachments(f);
+    const { send: sendAttachment } = yield* prepare("attachment", "Here is the diagram");
     const sent = yield* sendAttachment;
     assert.isFalse(sent.isError, JSON.stringify(sent.content));
     assert.deepEqual((yield* sendAttachment).structuredContent, sent.structuredContent);
@@ -6982,7 +6996,7 @@ it.effect("delivers a Chief attachment send behind earlier text from the same ch
     assert.match(messages[0]!.text, /First update[\s\S]+Second update/);
     assert.notInclude(messages[0]!.text, "Unrelated update");
     assert.equal(messages[1]!.text, "Here is the diagram");
-    assert.equal(messages[1]!.attachments[0]?.name, upload.name);
+    assert.equal(messages[1]!.attachments[0]?.name, "diagram.png");
     const stillHeld = yield* f.records.listRecords({
       kind: "chief-held",
       status: "held",
@@ -6992,6 +7006,95 @@ it.effect("delivers a Chief attachment send behind earlier text from the same ch
       stillHeld.map(({ body }) => body.text),
       ["Unrelated update"],
     );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("queues a second attachment behind the first after held text starts Chief", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const prepare = yield* chiefAttachments(f);
+    assert.equal((yield* f.send("update", "Status update")).delivery, "batched");
+    const firstAttachment = yield* prepare("first-attachment", "First diagram");
+    const first = yield* firstAttachment.send;
+    assert.isFalse(first.isError, JSON.stringify(first.content));
+    const { turn } = yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    assert.include(turn.message.text, "Status update");
+    const secondAttachment = yield* prepare("second-attachment", "Second diagram");
+    const second = yield* secondAttachment.send;
+    assert.isFalse(second.isError, JSON.stringify(second.content));
+
+    const { runs, messages } = yield* f.read;
+    const queued = runs.filter((run) => run.status === "queued");
+    assert.deepEqual(
+      queued.map((run) => messages.find((message) => message.id === run.userMessageId)?.text),
+      ["First diagram", "Second diagram"],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("queues an attachment behind the same chat's oversized text", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const prepare = yield* chiefAttachments(f);
+    yield* f.write("Review the notes.");
+    yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    const text = "Notes from the meeting. ".repeat(2_100);
+    const long = yield* f.send("long-update", text);
+    assert.equal(long.delivery, "queued");
+    const record = Option.getOrThrow(yield* f.records.getRecord("chief-held", long.messageId));
+    assert.equal(record.status, "passed");
+    const attachment = yield* prepare("attachment", "Meeting diagram");
+    const sent = yield* attachment.send;
+    assert.isFalse(sent.isError, JSON.stringify(sent.content));
+
+    const { runs, messages } = yield* f.read;
+    const queued = runs.filter((run) => run.status === "queued");
+    assert.lengthOf(queued, 2);
+    assert.equal(queued[0]?.userMessageId, long.messageId);
+    assert.equal(
+      messages.find((message) => message.id === queued[1]?.userMessageId)?.text,
+      "Meeting diagram",
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("queues direct text behind the same chat's attachment when quiet ends", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const prepare = yield* chiefAttachments(f);
+    yield* f.send("update", "Status update");
+    const attachment = yield* prepare("attachment", "Draft diagram");
+    const sent = yield* attachment.send;
+    assert.isFalse(sent.isError, JSON.stringify(sent.content));
+    yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    yield* f.service.update({ quiet: false });
+
+    const followUp = yield* f.send("follow-up", "The diagram is ready.");
+    assert.equal(followUp.delivery, "queued");
+    const { runs, messages } = yield* f.read;
+    const queued = runs.filter((run) => run.status === "queued");
+    assert.deepEqual(
+      queued.map((run) => messages.find((message) => message.id === run.userMessageId)?.text),
+      ["Draft diagram", "The diagram is ready."],
+    );
+
+    const other = yield* f.mcp
+      .sendToThread(
+        {
+          ...f.scope,
+          requestNamespace: "client:other-environment",
+          client: {
+            ...f.scope.client!,
+            senderThread: {
+              ...f.scope.client!.senderThread!,
+              environmentId: EnvironmentId.make("other-environment"),
+            },
+          },
+        },
+        { threadId: chief, message: "An unrelated update." },
+      )
+      .pipe(Effect.provideService(Gate.AgentMessageGate, f.gate));
+    assert.equal(other.delivery, "steered");
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

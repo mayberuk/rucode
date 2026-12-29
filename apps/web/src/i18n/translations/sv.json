@@ -10445,7 +10445,7 @@
   "f747f15315fb3022": "Skapa en API-token",
   "733db4a56e82c7a4": "En git.cafe-token som används före CAFE_TOKEN och cafe-inloggningen, så att GitCafe fungerar utan att CLI:t är inloggat.",
   "cac6fd72a138de86": "t.ex. --chrome",
-  "517b443f80c8d58e": "t.ex. 300000",
+  "cde3cf9fbc7e3716": "t.ex. 500000",
   "f3d4fabbd2a83a79": "Valfritt",
   "a2976980f358fad0": "Automatiskt",
   "25692f9f3c0e85da": "Registrets standard",

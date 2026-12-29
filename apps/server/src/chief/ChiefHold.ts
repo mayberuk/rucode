@@ -296,6 +296,48 @@ const install = Effect.gen(function* () {
     return retryAt;
   });
 
+  const hasQueuedFromSender = Effect.fn("ChiefHold.hasQueuedFromSender")(function* (
+    current: { threadId: ThreadId; environmentId: EnvironmentId },
+    sender: { threadId: ThreadId; environmentId: EnvironmentId },
+  ) {
+    const { runs } = yield* threads.getThreadRecords(current.threadId, ["runs"], {
+      runStatuses: ["queued"],
+    });
+    const batches = new Set<string>();
+    const direct = [];
+    for (const run of runs) {
+      const key = chiefTellKey(run.userMessageId, current.threadId);
+      if (key?.startsWith("held:") || key?.startsWith("reply-for-person:")) {
+        batches.add(key.slice(key.indexOf(":") + 1));
+      } else {
+        direct.push(run.userMessageId);
+      }
+    }
+    if (direct.length > 0) {
+      const messages = yield* threads.getMessagesById(current.threadId, direct);
+      for (const message of messages.values()) {
+        if (
+          (message.linkedSender?.threadId ?? message.senderThreadId) === sender.threadId &&
+          (message.linkedSender?.environmentId ?? current.environmentId) === sender.environmentId
+        )
+          return true;
+      }
+    }
+    if (batches.size === 0) return false;
+    const released = yield* store.listRecords({
+      kind: "chief-held",
+      status: "released",
+      limit: -1,
+    });
+    return released.some(
+      ({ body }) =>
+        body.threadId === sender.threadId &&
+        body.environmentId === sender.environmentId &&
+        body.batchId !== null &&
+        batches.has(body.batchId),
+    );
+  });
+
   const consider = Effect.fn("ChiefHold.consider")(function* (
     send: Send,
     alreadySent: Parameters<ChiefGate["offer"]>[1],
@@ -310,28 +352,11 @@ const install = Effect.gen(function* () {
     if (environmentId === current.environmentId && send.senderThreadId === current.threadId)
       return null;
     const holding = !send.hasAttachments && current.on && (yield* quiet);
+    const sender = { threadId: send.senderThreadId, environmentId };
     const fromSender = ({ body }: Held) =>
-      body.threadId === send.senderThreadId && body.environmentId === environmentId;
+      body.threadId === sender.threadId && body.environmentId === sender.environmentId;
     if (!holding && !(yield* held).some(fromSender)) {
-      if (waiting.some(fromSender)) return { queue: true } as const;
-      const { runs } = yield* threads.getThreadRecords(current.threadId, ["runs"], {
-        runStatuses: ["queued"],
-      });
-      const batches = new Set<string>();
-      for (const run of runs) {
-        const key = chiefTellKey(run.userMessageId, current.threadId);
-        if (key?.startsWith("held:") || key?.startsWith("reply-for-person:"))
-          batches.add(key.slice(key.indexOf(":") + 1));
-      }
-      if (batches.size === 0) return null;
-      const released = yield* store.listRecords({
-        kind: "chief-held",
-        status: "released",
-        limit: -1,
-      });
-      return released.some(
-        (row) => fromSender(row) && row.body.batchId && batches.has(row.body.batchId),
-      )
+      return waiting.some(fromSender) || (yield* hasQueuedFromSender(current, sender))
         ? ({ queue: true } as const)
         : null;
     }
@@ -411,7 +436,11 @@ const install = Effect.gen(function* () {
         ),
       );
     if (pass) return { queue: true } as const;
-    return row ? { note: note(row) } : holding ? null : retrySend;
+    if (row) return { note: note(row) };
+    if (!holding) return retrySend;
+    return waiting.some(fromSender) || (yield* hasQueuedFromSender(current, sender))
+      ? ({ queue: true } as const)
+      : null;
   });
 
   let chiefId: ThreadId | null = null;

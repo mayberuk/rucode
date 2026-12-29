@@ -242,7 +242,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     ),
   ],
   ["e.g. --chrome", msg("e.g. --chrome")],
-  ["e.g. 300000", msg("e.g. 300000")],
+  ["e.g. 500000", msg("e.g. 500000")],
   ["Optional", msg({ context: "placeholder of an optional settings field" })`Optional`],
   ["Automatic", msg({ context: "placeholder, chosen automatically when empty" })`Automatic`],
   ["Registry default", msg("Registry default")],

@@ -1033,7 +1033,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         description:
           "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
         providerSettingsForm: {
-          placeholder: "e.g. 300000",
+          placeholder: "e.g. 500000",
           clearWhenEmpty: "omit",
         },
       }),
