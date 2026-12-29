@@ -18,6 +18,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -33,6 +34,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { OrchestratorDomainEventStreamError } from "../orchestration-v2/Orchestrator.ts";
 import * as Projection from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
@@ -46,6 +48,7 @@ import * as ChiefTurnContext from "./ChiefTurnContext.ts";
 import * as ChiefWakes from "./ChiefWakes.ts";
 import * as Services from "./services.ts";
 
+const isStreamError = Schema.is(OrchestratorDomainEventStreamError);
 const chief = ThreadId.make("chief");
 const desk = EnvironmentId.make("desk");
 const sender = ThreadId.make("sender");
@@ -71,7 +74,9 @@ const fixture = Effect.gen(function* () {
   yield* TestClock.setTime(Date.parse(at));
   const store = yield* Store.CoordinatorStore;
   const projection = yield* Projection.ProjectionStoreV2;
-  const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const events = yield* Queue.unbounded<
+    OrchestrationV2DomainEvent | OrchestratorDomainEventStreamError
+  >();
   yield* projection.apply(threadCreatedEvent("created", makeThread(chief, yield* DateTime.now)));
   let activeRunId: RunId | null = null;
   let ordinal = 0;
@@ -100,7 +105,12 @@ const fixture = Effect.gen(function* () {
           Layer.mock(ThreadManagementService)({
             getThreadRecords: (id, fields, filter) =>
               projection.getThreadRecords(id, fields, filter).pipe(Effect.orDie),
-            streamReactorEvents: () => Stream.fromQueue(events),
+            streamReactorEvents: () =>
+              Stream.fromQueue(events).pipe(
+                Stream.mapEffect((event) =>
+                  isStreamError(event) ? Effect.fail(event) : Effect.succeed(event),
+                ),
+              ),
           }),
         ),
       ),
@@ -224,6 +234,7 @@ const fixture = Effect.gen(function* () {
   const notices = store.listRecords({ kind: "chief-notice", oldestFirst: true, limit: -1 });
   return {
     serve,
+    failStream: Queue.offer(events, new OrchestratorDomainEventStreamError()),
     start,
     finish,
     wake,
@@ -267,6 +278,18 @@ it.effect(
       expect(yield* restarted.notice(run, "Tomorrow")).toEqual(kept);
       expect((yield* f.notices).at(-1)?.body.day).toBe("2026-07-07");
     }).pipe(Effect.provide(database)),
+);
+
+it.effect("records a new Chief wake after the lifecycle stream fails", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.serve();
+    yield* f.finish(yield* f.start());
+    yield* f.failStream;
+    yield* TestClock.adjust("1 minute");
+    const run = yield* f.start();
+    expect(yield* f.finish(run)).toMatchObject({ runId: run.id, cause: "agent", class: "muted" });
+  }).pipe(Effect.provide(database)),
 );
 
 it.effect("only one of two simultaneous calls gets the sixth notice", () =>

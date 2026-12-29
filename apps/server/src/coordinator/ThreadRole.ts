@@ -1,5 +1,6 @@
 import {
   isDelegatedAppThread,
+  isJarvisThread,
   type OrchestrationV2AppThread,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -10,7 +11,7 @@ export type ThreadRole = "chief" | "coordinator" | "agent-chat" | "helper" | "ow
 
 export type RoleThread = Pick<
   OrchestrationV2AppThread,
-  "id" | "createdBy" | "lineage" | "delegatedFrom" | "handedOffFrom"
+  "id" | "createdBy" | "lineage" | "delegatedFrom" | "handedOffFrom" | "tags"
 >;
 
 export function threadRole(
@@ -25,7 +26,7 @@ export function threadRole(
   if (thread.id === facts.coordinatorThreadId) return "coordinator";
   if (isDelegatedAppThread(thread)) return "helper";
   if (thread.createdBy === "system" && thread.lineage.parentThreadId !== null) return "helper";
-  return facts.startedByPerson ? "own-chat" : "agent-chat";
+  return facts.startedByPerson || isJarvisThread(thread) ? "own-chat" : "agent-chat";
 }
 
 export interface RoleSetup {

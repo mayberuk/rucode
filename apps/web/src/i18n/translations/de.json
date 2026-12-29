@@ -10927,7 +10927,7 @@
   "ceb988ed045d885d": "Pfad zur Claude-Binärdatei dieser Instanz.",
   "64c54bc5fecc68d1": "Eigenes Claude-Home- und Konfigurationsverzeichnis. Hält .claude.json und .claude getrennt.",
   "a3b693fb7ca3174e": "Zusätzliche CLI-Argumente, die beim Sitzungsstart übergeben werden.",
-  "551d98dc74df638a": "Nach 100.000 bis 1.000.000 Tokens komprimieren. Leer lassen, um den Standard von Claude zu verwenden.",
+  "d3707e2073dbe353": "Deine eigenen Chats werden bei 400.000 Token komprimiert, sofern du keinen höheren Schwellenwert bis zu 1.000.000 festlegst. Von Agenten geführte Chats verwenden den Schwellenwert ihrer Rolle. Du kannst die automatische Komprimierung weiterhin ausschalten.",
   "82b13c46005c2eab": "Wann ein inaktiver Thread mit über 200.000 Tokens komprimiert wird: nachdem du zurückkommst, kurz bevor sein Prompt-Cache abläuft, oder nie. Überschreibt den Standard unter Anbieter > Erweitert.",
   "64565bcf0b25ff9e": "Google-Konto und Gemini Enterprise nutzen deinen bestehenden Tarif. Gemini-API-Schlüssel und Agent Platform rechnen pro Nutzung über deinen Schlüssel oder dein Google-Cloud-Projekt ab.",
   "d7577da004121503": "Express-Schlüssel für Gemini oder Vertex AI. Wird separat auf dem Host gespeichert.",

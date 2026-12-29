@@ -8,7 +8,9 @@ import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as Upload from "../../../assets/AttachmentUpload.ts";
+import { AgentMessageGate } from "../../../coordinator/AgentMessageGate.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -140,6 +142,41 @@ export const layer = McpToolAccess.toLayer(
               projection.thread.id,
               input,
             );
+            const gate = yield* AgentMessageGate;
+            const threads = yield* ThreadManagement.ThreadManagementService;
+            const linked = scope.client?.senderThread;
+            const offered = yield* (
+              gate.chief?.offer(
+                {
+                  threadId: projection.thread.id,
+                  messageId,
+                  createdBy: "agent",
+                  linked: scope.client?.linked === true || caller?.linkOrigin !== undefined,
+                  mode: "auto",
+                  senderCoordinates: false,
+                  startsNewTurn: false,
+                  selfRefresh: false,
+                  senderThreadId: caller?.id ?? linked?.threadId ?? null,
+                  senderEnvironmentId: linked?.environmentId ?? scope.environmentId,
+                  senderTitle: caller?.title ?? linked?.title ?? scope.client?.label ?? "Agent",
+                  environmentLabel: scope.client?.linked ? scope.client.label : "local",
+                  text: input.message ?? "",
+                  hasAttachments: true,
+                },
+                Effect.gen(function* () {
+                  const receipt = yield* (
+                    threads.receiptOf?.(commandId) ?? Effect.succeed("unknown")
+                  );
+                  if (receipt === "none") return "no" as const;
+                  return receipt === "unknown" ? receipt : ("yes" as const);
+                }),
+              ) ?? Effect.succeed(null)
+            );
+            if (offered && "retry" in offered)
+              return yield* new OrchestratorMcpFailure({
+                code: "orchestration_error",
+                message: offered.retry,
+              });
             const result = yield* sendToThread({
               retryable: input.clientRequestId !== undefined,
               projectId: projection.thread.projectId,
@@ -153,7 +190,7 @@ export const layer = McpToolAccess.toLayer(
                 : {}),
               text: input.message ?? "",
               attachments,
-              mode: "auto",
+              mode: offered && "queue" in offered ? "queue" : "auto",
               createdBy: "agent",
               creationSource: "mcp",
             }).pipe(

@@ -151,8 +151,10 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Additional CLI arguments passed on session start."),
   ],
   [
-    "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
-    msg("Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default."),
+    "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
+    msg(
+      "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
+    ),
   ],
   [
     "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",

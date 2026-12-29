@@ -211,9 +211,10 @@ follow their usual rules.
   agent tool if any chat in the project has a worktree, including archived chats and calls from
   other providers. The coordinator's grant check refuses requests to delete a worktree. Archiving
   and settling a chat still let the machine clean up its worktree.
-- **Get a slot for a full test run.** Claude's Bash hook checks unfiltered suite commands in
-  `github.com/mayberuk/rucode` and `github.com/mayberuk/cc-plugins`, including forks whose origin
-  matches. The list is `SLOT_REPOSITORIES` in
+- **Get a slot for a full test run.** Claude's Bash hook checks unfiltered suite commands when
+  the chat's project matches `github.com/mayberuk/rucode` or `github.com/mayberuk/cc-plugins`,
+  including forks whose origin matches. The rule follows the chat's project wherever the command
+  runs. The list is `SLOT_REPOSITORIES` in
   [HardRules.ts](../../../apps/server/src/coordinator/HardRules.ts). Run selected files or tests, or
   put `dp gate-lock --deadline-seconds 1800 --` before a full suite so it waits its turn.
 

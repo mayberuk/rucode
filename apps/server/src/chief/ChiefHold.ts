@@ -72,8 +72,12 @@ const replay = (saved: Held, text: string): Offered => {
   return saved.status === "passed" ? { queue: true } : { note: note(saved) };
 };
 
-const entry = (message: ChiefHeldMessage, stopped: boolean) =>
-  `From ${message.title} (${message.environmentLabel}) · thread ${message.threadId} · sent ${time(message.at)}` +
+const entry = (message: ChiefHeldMessage, stopped: boolean, local: EnvironmentId) =>
+  `From ${message.title} (${message.environmentLabel}) · thread ` +
+  (message.environmentId === local
+    ? message.threadId
+    : `${JSON.stringify(message.threadId)} on linked environment ${JSON.stringify(message.environmentId)}`) +
+  ` · sent ${time(message.at)}` +
   (stopped ? " (this chat has since stopped)" : "") +
   "\n" +
   message.text;
@@ -217,7 +221,7 @@ const install = Effect.gen(function* () {
         const id = chatId(row.body);
         const inactive = states.get(id) ?? (yield* stopped(row.body, current.environmentId));
         states.set(id, inactive);
-        const line = entry(row.body, inactive);
+        const line = entry(row.body, inactive, current.environmentId);
         if (entries.length > 0 && tooLong(render([...entries, line]))) break;
         entries.push(line);
         batch.push(row);
@@ -249,14 +253,18 @@ const install = Effect.gen(function* () {
     .getSetting("chiefProfile")
     .pipe(Effect.map((profile) => isQuiet(Option.getOrNull(profile))));
 
-  const release = Effect.fn("ChiefHold.release")(function* (flush: boolean) {
+  const release = Effect.fn("ChiefHold.release")(function* (
+    flush: boolean,
+    fromSender?: (row: Held) => boolean,
+  ) {
     const now = yield* Clock.currentTimeMillis;
     if (now < retryAt) return retryAt;
     const current = yield* chief.current;
     if (!current?.on) return Infinity;
     const pending = Option.getOrNull(yield* store.getSetting("chiefHold"))?.pending;
     if (pending) yield* deliver(pending, current.threadId);
-    let rows = yield* held;
+    const backlog = yield* held;
+    let rows = fromSender === undefined ? backlog : backlog.filter(fromSender);
     while (rows.length > 0) {
       const index = rows.findIndex(({ body }) => body.awaited !== null);
       if (index >= 0) {
@@ -301,7 +309,7 @@ const install = Effect.gen(function* () {
     const environmentId = send.senderEnvironmentId ?? current.environmentId;
     if (environmentId === current.environmentId && send.senderThreadId === current.threadId)
       return null;
-    const holding = current.on && (yield* quiet);
+    const holding = !send.hasAttachments && current.on && (yield* quiet);
     const fromSender = ({ body }: Held) =>
       body.threadId === send.senderThreadId && body.environmentId === environmentId;
     if (!holding && !(yield* held).some(fromSender)) {
@@ -331,6 +339,17 @@ const install = Effect.gen(function* () {
     if (receipt === "yes") return null;
     if (receipt === "unknown") return receiptRetry;
 
+    const retrySend = current.on
+      ? releaseRetry
+      : {
+          retry:
+            "Chief is off. When Chief is switched on again, resend this with the same clientRequestId.",
+        };
+    if (send.hasAttachments) {
+      yield* release(true, fromSender).pipe(Effect.catch(retry), Effect.ensuring(wake));
+      return (yield* held).some(fromSender) ? retrySend : ({ queue: true } as const);
+    }
+
     if (lastSeq === undefined) {
       const rows = yield* store.listRecords({ kind: "chief-held", limit: -1 });
       lastSeq = rows.reduce((max, row) => Math.max(max, row.body.seq), 0);
@@ -349,13 +368,7 @@ const install = Effect.gen(function* () {
       batchId: null,
       ...(!current.on ? { heldWhileOff: true } : {}),
     };
-    const pass = tooLong(render([entry(message, false)]));
-    const retrySend = current.on
-      ? releaseRetry
-      : {
-          retry:
-            "Chief is off. When Chief is switched on again, resend this with the same clientRequestId.",
-        };
+    const pass = tooLong(render([entry(message, false, current.environmentId)]));
     if (pass || !holding) {
       const next = yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
       const remaining = yield* held;

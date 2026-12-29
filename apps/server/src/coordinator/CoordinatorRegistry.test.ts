@@ -3,6 +3,7 @@ import {
   CoordinatorError,
   EnvironmentId,
   EventId,
+  JARVIS_THREAD_TAG,
   NodeId,
   ProviderTurnId,
   ProviderThreadId,
@@ -288,9 +289,13 @@ describe("CoordinatorRegistry thread roles", () => {
       const resolve = slot.current!;
       const child = roleThread(ThreadId.make("helper")).payload;
       const lineage = { ...child.lineage, parentThreadId: coordinator, rootThreadId: coordinator };
-      assert.strictEqual(yield* resolve(roleThread(chief).payload), "chief");
-      assert.strictEqual(yield* resolve(roleThread(coordinator).payload), "coordinator");
-      assert.strictEqual(yield* resolve({ ...child, createdBy: "system", lineage }), "helper");
+      const tags = [JARVIS_THREAD_TAG];
+      assert.strictEqual(yield* resolve(roleThread(chief, { tags }).payload), "chief");
+      assert.strictEqual(yield* resolve(roleThread(coordinator, { tags }).payload), "coordinator");
+      assert.strictEqual(
+        yield* resolve({ ...child, createdBy: "system", lineage, tags }),
+        "helper",
+      );
       assert.strictEqual(
         yield* resolve({
           ...child,
@@ -418,6 +423,22 @@ describe("CoordinatorRegistry thread roles", () => {
       }).pipe(Effect.provide(roleLayer)),
   );
 
+  it.effect("treats a daily Jarvis chat with a system opening as the person's own chat", () =>
+    Effect.gen(function* () {
+      const { current: resolve } = yield* ThreadRoleSlot;
+      const sink = yield* EventSink.EventSinkV2;
+      const daily = roleThread(worker, { ...systemMessage, tags: [JARVIS_THREAD_TAG] });
+      yield* sink.write({
+        events: [
+          daily,
+          ...runAndOpening(worker, 1, systemMessage),
+          ...runAndOpening(worker, 2, personMessage),
+        ],
+      });
+      assert.strictEqual(yield* resolve!(daily.payload), "own-chat");
+    }).pipe(Effect.provide(roleLayer)),
+  );
+
   it.effect.each([
     { opening: personMessage, later: agentMessage, expected: "own-chat" },
     { opening: agentMessage, later: personMessage, expected: "agent-chat" },
@@ -438,9 +459,16 @@ describe("CoordinatorRegistry thread roles", () => {
   it.effect.each([
     { name: "own chat", original: personMessage, handoff: agentMessage, expected: "own-chat" },
     { name: "driver", original: agentMessage, handoff: personMessage, expected: "agent-chat" },
+    {
+      name: "daily Jarvis chat",
+      original: systemMessage,
+      handoff: agentMessage,
+      tags: [JARVIS_THREAD_TAG],
+      expected: "own-chat",
+    },
   ] as const)(
     "inherits the origin of a fresh handoff from a $name and of its successor",
-    ({ original, handoff, expected }) =>
+    ({ original, handoff, tags, expected }) =>
       Effect.gen(function* () {
         const { current: resolve } = yield* ThreadRoleSlot;
         const sink = yield* EventSink.EventSinkV2;
@@ -450,7 +478,7 @@ describe("CoordinatorRegistry thread roles", () => {
         });
         yield* sink.write({
           events: [
-            roleThread(worker),
+            roleThread(worker, { ...original, ...(tags ? { tags } : {}) }),
             ...runAndOpening(worker, 1, original),
             first,
             ...runAndOpening(first.threadId, 1, handoff),

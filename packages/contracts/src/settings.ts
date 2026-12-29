@@ -1031,7 +1031,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Auto-compact after",
         description:
-          "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
+          "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
         providerSettingsForm: {
           placeholder: "e.g. 300000",
           clearWhenEmpty: "omit",

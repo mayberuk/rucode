@@ -243,13 +243,14 @@ const make = Effect.gen(function* () {
   });
   yield* forkParked(
     threads.streamReactorEvents("lifecycle").pipe(
+      Stream.tapError((error) => Effect.logWarning("Chief could not follow wakes.", { error })),
+      Stream.retry(Schedule.spaced("1 minute")),
       Stream.runForEach((event) => {
         if (event.type !== "run.created" && event.type !== "run.updated") return Effect.void;
         return record(event.payload).pipe(
           Effect.catch((error) => Effect.logWarning("Chief could not record a wake.", { error })),
         );
       }),
-      Effect.catch((error) => Effect.logWarning("Chief could not follow wakes.", { error })),
     ),
   );
   yield* forkParked(

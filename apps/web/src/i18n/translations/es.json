@@ -10692,7 +10692,7 @@
   "ceb988ed045d885d": "Ruta al binario de Claude que usa esta instancia.",
   "64c54bc5fecc68d1": "Directorio personalizado de inicio y configuración de Claude. Mantiene .claude.json y .claude separados.",
   "a3b693fb7ca3174e": "Argumentos de CLI adicionales que se pasan al iniciar la sesión.",
-  "551d98dc74df638a": "Compacta tras 100 000 a 1 000 000 de tokens. Déjalo vacío para usar el valor predeterminado de Claude.",
+  "d3707e2073dbe353": "Tus propios chats se compactan a los 400 000 tokens, salvo que fijes un umbral más alto, de hasta 1 000 000. Los chats gestionados por agentes usan el umbral de su rol. Puedes seguir desactivando la compactación automática.",
   "82b13c46005c2eab": "Cuándo compactar un hilo inactivo de más de 200 000 tokens: cuando vuelvas, justo antes de que caduque su caché de prompts, o nunca. Sustituye el valor predeterminado de Proveedores > Avanzado.",
   "64565bcf0b25ff9e": "Cuenta de Google y Gemini Enterprise usan tu plan actual. Clave de API de Gemini y Agent Platform cobran por uso en tu clave o proyecto de Google Cloud.",
   "d7577da004121503": "Clave exprés de Gemini o Vertex AI. Se guarda por separado en el host.",

@@ -2,6 +2,7 @@ import {
   CoordinatorError,
   CoordinatorThreadRecord,
   IsoDateTime,
+  isJarvisThread,
   isOrchestrationV2WorkActive,
   OrchestrationV2ProviderFailureClass,
   RunId,
@@ -1086,6 +1087,10 @@ const make = Effect.gen(function* () {
     let source = thread;
     let startedByPerson: boolean;
     while (true) {
+      if (isJarvisThread(source)) {
+        startedByPerson = true;
+        break;
+      }
       const cached = personByThread.get(source.id);
       if (cached !== undefined) {
         startedByPerson = cached;

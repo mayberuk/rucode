@@ -25,6 +25,7 @@ export interface Send {
   readonly senderTitle: string;
   readonly environmentLabel: string;
   readonly text: string;
+  readonly hasAttachments?: true;
 }
 
 export type Offered =

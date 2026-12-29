@@ -81,7 +81,7 @@ The answer goes back through the coordinator to the driver. Chief checks the wor
 
 Messages from other chats normally arrive together about five minutes after the first one. If Chief is busy, the batch can wait a little longer. Your own messages go through as usual. Turn off **Hold agents' messages** in **Settings → Chief and coordinators** to release the batch and see replies as they come.
 
-When another chat or an agent's schedule wakes Chief, routine replies fold into one line. You can open it to read everything. Questions stay visible, along with due reminders, work ready to try and failures. Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters. Questions and due reminders are outside that count. Chief saves any extra notices for the next time you write a message it can answer.
+When another chat or an agent's schedule wakes Chief, routine replies fold into one line on web and desktop. You can open it to read everything. The phone apps show routine replies in full. Questions stay visible, along with due reminders, work ready to try and failures. Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters. Questions and due reminders are outside that count. Chief saves any extra notices for the next time you write a message it can answer.
 
 When Chief contacts a chat for you, its first reply within a day goes straight to Chief. Even a quick acknowledgment uses that opening. If the answer comes later in those 24 hours, Chief can pass it on in one extra notice that doesn't count toward the six.
 

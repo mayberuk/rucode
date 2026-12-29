@@ -462,7 +462,9 @@ it.effect("matches a linked chat by environment and expires a mark after a day",
     });
     yield* f.released(1);
     expect(f.deliveries).toHaveLength(1);
-    expect(f.deliveries[0]?.text).toContain("From A (Box) · thread a · sent 00:00Z\nremote");
+    expect(f.deliveries[0]?.text).toContain(
+      'From A (Box) · thread "a" on linked environment "work" · sent 00:00Z\nremote',
+    );
     yield* f.mark(a);
     yield* f.finish;
     yield* TestClock.adjust("24 hours");
@@ -663,6 +665,21 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("gives Chief the reply address when two senders share a chat id and server label", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    yield* f.send("From here");
+    yield* f.send("From the linked server", a, { linked: true, senderEnvironmentId: work });
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(2);
+    expect(f.deliveries[0]?.text).toContain("thread a · sent 00:00Z\nFrom here");
+    expect(f.deliveries[0]?.text).toContain(
+      'thread "a" on linked environment "work" · sent 00:00Z\nFrom the linked server',
+    );
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("marks a stopped linked sender but leaves an unreachable sender unmarked", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -674,7 +691,9 @@ it.effect("marks a stopped linked sender but leaves an unreachable sender unmark
     yield* TestClock.adjust("5 minutes");
     yield* f.released(2);
     expect(f.deliveries.map((d) => d.text)).toEqual([
-      "2 messages from other chats:\nFrom A (Box) · thread a · sent 00:00Z (this chat has since stopped)\nstopped\n\nFrom B (Box) · thread b · sent 00:00Z\nunreachable",
+      "2 messages from other chats:\n" +
+        'From A (Box) · thread "a" on linked environment "work" · sent 00:00Z (this chat has since stopped)\nstopped\n\n' +
+        'From B (Box) · thread "b" on linked environment "work" · sent 00:00Z\nunreachable',
     ]);
   }).pipe(Effect.provide(database)),
 );

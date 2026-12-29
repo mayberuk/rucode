@@ -10421,7 +10421,7 @@
   "ceb988ed045d885d": "Sökväg till Claude-binären som den här instansen använder.",
   "64c54bc5fecc68d1": "Anpassad hem- och konfigurationskatalog för Claude. Håller .claude.json och .claude separata.",
   "a3b693fb7ca3174e": "Extra CLI-argument som skickas när sessionen startar.",
-  "551d98dc74df638a": "Komprimera efter 100 000 till 1 000 000 token. Lämna tomt för att använda Claudes standard.",
+  "d3707e2073dbe353": "Dina egna chattar komprimeras vid 400 000 token om du inte ställer in en högre gräns, upp till 1 000 000. Agentstyrda chattar använder gränsen för sin roll. Du kan fortfarande stänga av automatisk komprimering.",
   "82b13c46005c2eab": "När en inaktiv tråd över 200 000 token ska komprimeras: när du kommer tillbaka, precis innan dess promptcache går ut, eller aldrig. Åsidosätter standardvärdet i Leverantörer > Avancerat.",
   "64565bcf0b25ff9e": "Google-konto och Gemini Enterprise använder din befintliga plan. Gemini API-nyckel och Agent Platform debiteras per användning via din nyckel eller ditt Google Cloud-projekt.",
   "d7577da004121503": "Express-nyckel för Gemini eller Vertex AI. Lagras separat på värden.",

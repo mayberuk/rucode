@@ -52,6 +52,7 @@ import {
 } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { McpSchema, McpServer } from "effect/ai";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -63,6 +64,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -72,6 +74,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -124,6 +127,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
@@ -132,7 +136,8 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as UsageService from "../usage/UsageService.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import * as McpHttpServer from "./McpHttpServer.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
@@ -6852,6 +6857,7 @@ const chiefFixture = Effect.gen(function* () {
     orchestrator,
     records,
     read,
+    scope,
     send,
     mark,
     write,
@@ -6907,6 +6913,86 @@ it.effect(
       assert.equal(messages[1]!.text, "Sent while off");
       assert.isEmpty((yield* f.orchestrator.getThreadProjection(replacement)).messages);
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("delivers a Chief attachment send behind earlier text from the same chat", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    const other: McpInvocationScope = {
+      ...f.scope,
+      requestNamespace: "client:other",
+      client: {
+        ...f.scope.client!,
+        senderThread: { ...f.scope.client!.senderThread!, threadId: ThreadId.make("other-chat") },
+      },
+    };
+    assert.equal((yield* f.send("first", "First update")).delivery, "batched");
+    assert.equal(
+      (yield* f.mcp
+        .sendToThread(other, { threadId: chief, message: "Unrelated update" })
+        .pipe(Effect.provideService(Gate.AgentMessageGate, f.gate))).delivery,
+      "batched",
+    );
+    assert.equal((yield* f.send("second", "Second update")).delivery, "batched");
+
+    const toolkit = yield* Layer.build(
+      McpHttpServer.layerAttachmentToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(Layer.merge(AssetSigner.layer, DocumentText.layer)),
+      ),
+    ).pipe(Effect.provideContext(f.context));
+    const mcp = Context.get(toolkit, McpServer.McpServer);
+    const clientInfo = { name: "test", version: "1" };
+    const client = McpSchema.McpServerClient.of({
+      clientId: 1,
+      clientCapabilities: {},
+      clientInfo,
+      protocolVersion: "2025-06-18",
+      initializePayload: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo },
+      getClient: Effect.die("unused"),
+    });
+    const call = (name: string, args: Record<string, unknown>) =>
+      mcp
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext, f.scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(Gate.AgentMessageGate, f.gate),
+        );
+    const upload = { type: "image", name: "diagram.png", mimeType: "image/png", sizeBytes: 4 };
+    const prepared = yield* call("t3_attachment_prepare_upload", { upload });
+    assert.isFalse(prepared.isError);
+    const { attachmentId } = prepared.structuredContent as { readonly attachmentId: string };
+    const { attachmentsDir } = Context.get(f.context, ServerConfig.ServerConfig);
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.writeFile(path.join(attachmentsDir, `${attachmentId}.png`), new Uint8Array(4));
+    const sendAttachment = call("t3_thread_send_attachments", {
+      threadId: chief,
+      clientRequestId: "attachment",
+      message: "Here is the diagram",
+      attachments: [{ ...upload, id: attachmentId }],
+    });
+    const sent = yield* sendAttachment;
+    assert.isFalse(sent.isError, JSON.stringify(sent.content));
+    assert.deepEqual((yield* sendAttachment).structuredContent, sent.structuredContent);
+
+    const { messages } = yield* f.read;
+    assert.lengthOf(messages, 2);
+    assert.match(messages[0]!.text, /First update[\s\S]+Second update/);
+    assert.notInclude(messages[0]!.text, "Unrelated update");
+    assert.equal(messages[1]!.text, "Here is the diagram");
+    assert.equal(messages[1]!.attachments[0]?.name, upload.name);
+    const stillHeld = yield* f.records.listRecords({
+      kind: "chief-held",
+      status: "held",
+      limit: -1,
+    });
+    assert.deepEqual(
+      stillHeld.map(({ body }) => body.text),
+      ["Unrelated update"],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("delivers directly when saving the hold fails, then replays without a second send", () =>
