@@ -6098,39 +6098,90 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    const withCoordinator = <E>(
+      check: (
+        service: OrchestratorMcpService.OrchestratorMcpService["Service"],
+        orchestrator: Orchestrator.OrchestratorV2["Service"],
+      ) => Effect.Effect<void, E>,
+      modelSelection: ModelSelection = { instanceId: codexInstanceId, model: "gpt-5.4" },
+    ) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("mcp-create-by-work");
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "Prepare a report",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Start the report work.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* check(service, orchestrator);
+        }).pipe(
+          Effect.provide(
+            layerIsolatedMcpEnvironment({
+              name: "mcp-create-by-work",
+              runtimePolicyOverride: { cwd },
+              adapters: [
+                makeStubAdapter(codexInstanceId, codex),
+                makeStubAdapter(reviewId, claude),
+                makeStubAdapter(spareId, claude),
+              ],
+              settings: configured,
+              providers: [
+                codexSnapshot,
+                {
+                  ...claudeSnapshot(reviewId),
+                  models: claudeSnapshot(reviewId).models.map((model) => ({
+                    ...model,
+                    capabilities: {
+                      optionDescriptors: [
+                        {
+                          id: "effort",
+                          label: "Effort",
+                          type: "select",
+                          options: ["high", "xhigh", "max"].map((id) => ({ id, label: id })),
+                        },
+                        { id: "fastMode", label: "Fast mode", type: "boolean" },
+                      ],
+                    },
+                  })),
+                },
+                providerSnapshot({ instanceId: spareId, driver: claude, model: "opus" }),
+              ],
+            }),
+          ),
+          Effect.provideService(ThreadRoleSlot, {
+            current: (thread) =>
+              Effect.succeed(thread.id === parentThreadId ? "coordinator" : null),
+          }),
+        );
+      });
+
     it.effect(
       "create_threads picks Claude models by work and replays the batch without another message",
       () =>
-        Effect.gen(function* () {
-          const cwd = yield* checkpointWorkspace("mcp-create-by-work");
-          yield* Effect.gen(function* () {
-            const orchestrator = yield* Orchestrator.OrchestratorV2;
-            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-            yield* orchestrator.dispatch({
-              type: "thread.create",
-              createdBy: "user",
-              creationSource: "web",
-              commandId: CommandId.make("parent:create"),
-              threadId: parentThreadId,
-              projectId,
-              title: "Prepare a report",
-              modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
-              runtimeMode: "full-access",
-              interactionMode: "default",
-              branch: null,
-              worktreePath: cwd,
-            });
-            yield* orchestrator.dispatch({
-              type: "message.dispatch",
-              createdBy: "user",
-              creationSource: "web",
-              commandId: CommandId.make("parent:start"),
-              threadId: parentThreadId,
-              messageId: MessageId.make("parent:message"),
-              text: "Start the report work.",
-              attachments: [],
-              dispatchMode: { type: "start_immediately" },
-            });
+        withCoordinator((service, orchestrator) =>
+          Effect.gen(function* () {
             const claudeTarget = { providerInstanceId: reviewId, model: "opus" };
             const refused = yield* service
               .createThreads(scope, { threads: [{ target: claudeTarget }] })
@@ -6188,25 +6239,99 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 ["Count the pages."],
               ],
             );
-          }).pipe(
-            Effect.provide(
-              layerIsolatedMcpEnvironment({
-                name: "mcp-create-by-work",
-                runtimePolicyOverride: { cwd },
-                adapters: [
-                  makeStubAdapter(codexInstanceId, codex),
-                  makeStubAdapter(reviewId, claude),
-                ],
-                settings: configured,
-                providers: [codexSnapshot, claudeSnapshot(reviewId)],
-              }),
-            ),
-            Effect.provideService(ThreadRoleSlot, {
-              current: (thread) =>
-                Effect.succeed(thread.id === parentThreadId ? "coordinator" : null),
-            }),
+          }),
+        ),
+    );
+
+    it.effect("create_threads keeps a quoted model over the agreed-plan default", () =>
+      withCoordinator((service) =>
+        Effect.gen(function* () {
+          const quote = "Use Opus for the report.";
+          const result = yield* service.createThreads(scope, {
+            threads: [
+              {
+                target: { providerInstanceId: reviewId, model: "opus" },
+                work: "agreed-plan",
+                modelFromPerson: quote,
+              },
+            ],
+          });
+          const [thread] = (yield* encodeCreatedThreads(result)).threads;
+          assert.equal(thread?.model, "opus");
+          assert.equal(thread?.modelFromPerson, quote);
+          assert.equal(
+            thread?.modelReason,
+            "Used opus because the caller quoted the person's model choice.",
           );
         }),
+      ),
+    );
+
+    it.effect("create_threads refuses a missing work model before creating a thread", () =>
+      withCoordinator((service, orchestrator) =>
+        Effect.gen(function* () {
+          const error = yield* service
+            .createThreads(scope, {
+              threads: [
+                { target: { providerInstanceId: spareId, model: "opus" }, work: "agreed-plan" },
+              ],
+            })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "model_unavailable");
+          assert.match(
+            error.message,
+            /^Model claude-sonnet-.* is not advertised by provider claude-spare\./,
+          );
+          assert.equal(yield* orchestrator.countThreads(), 1);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      { name: "named without work", target: { profile: "reviewer" } },
+      {
+        name: "selected by instance for an agreed plan",
+        target: { providerInstanceId: reviewId },
+        work: "agreed-plan",
+      },
+    ] as const)("create_threads keeps the saved profile $name", ({ name: _, ...entry }) =>
+      withCoordinator((service, orchestrator) =>
+        Effect.gen(function* () {
+          const request = { clientRequestId: "profile-choice", threads: [entry] };
+          const created = yield* service.createThreads(scope, request);
+          const child = yield* orchestrator.getThreadProjection(created.threads[0]!.threadId);
+          assert.deepEqual(child.thread.modelSelection, reviewerSelection);
+          assert.deepEqual(yield* service.createThreads(scope, request), created);
+        }),
+      ),
+    );
+
+    it.effect.each([
+      { instanceId: reviewId, effort: "high", expected: "high" },
+      { instanceId: reviewId, effort: "max", expected: "xhigh" },
+      { instanceId: spareId, effort: "high", expected: "high" },
+    ])(
+      "create_threads inherits Opus effort $effort up to the cap on $instanceId",
+      ({ instanceId, effort, expected }) =>
+        withCoordinator(
+          (service, orchestrator) =>
+            Effect.gen(function* () {
+              const coordinator = {
+                ...scope,
+                thread: { ...scope.thread!, providerInstanceId: instanceId },
+              };
+              const result = yield* service.createThreads(coordinator, {
+                threads: [{ target: { model: "opus" }, work: "analysis-or-decision" }],
+              });
+              const child = yield* orchestrator.getThreadProjection(result.threads[0]!.threadId);
+              assert.deepEqual(child.thread.modelSelection, {
+                instanceId,
+                model: "opus",
+                options: [{ id: "effort", value: expected }],
+              });
+            }),
+          { instanceId, model: "opus", options: [{ id: "effort", value: effort }] },
+        ),
     );
 
     it.effect("create_threads reads a named profile, has no role default, and still retries", () =>

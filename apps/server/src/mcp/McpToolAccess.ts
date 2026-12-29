@@ -83,6 +83,8 @@ type Forwarded<P, A, E, R> = (
 ) => Effect.Effect<A, E, R>;
 type PrepareForwarding<P, A, E, R> = (
   params: P,
+  environmentId: EnvironmentId,
+  forwarding: PeerForwarding.PeerForwarding["Service"],
 ) => Effect.Effect<{ readonly params: P; readonly mapResult?: (result: A) => A }, E, R>;
 let prepareForwardingOf: <Handler>(
   declaration: Declaration<Handler>,
@@ -590,7 +592,8 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
           });
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
-        const prepared = prepare === undefined ? undefined : yield* prepare(params);
+        const prepared =
+          prepare === undefined ? undefined : yield* prepare(params, target, forwarding.value);
         // `remote` has checked an account or pool in them.
         const sent = { ...(prepared?.params ?? params), environmentId } as Pick<
           CheckedAccountRequest,

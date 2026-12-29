@@ -116,6 +116,7 @@ const clientLaunchHarness = (input: {
   readonly tidied?: Array<{ readonly driverId: ThreadId; readonly record: LaunchRecord }>;
   /** Threads already on this machine besides the caller. */
   readonly otherThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly peerDrivers?: Readonly<Record<string, string>>;
   /** Every call forwarded to a linked environment. Without it, forwarding is real. */
   readonly peerCalls?: Array<{
     readonly tool: string;
@@ -348,6 +349,12 @@ const clientLaunchHarness = (input: {
               ...real,
               call: ((_scope, tool, environmentId, params) => {
                 input.peerCalls?.push({ tool: tool.name, environmentId, params });
+                if (tool.name === "orchestrator_capabilities")
+                  return Effect.succeed({
+                    providers: Object.entries(input.peerDrivers ?? {}).map(
+                      ([providerInstanceId, driverKind]) => ({ providerInstanceId, driverKind }),
+                    ),
+                  });
                 return Effect.succeed(
                   tool.name === "t3_thread_launch"
                     ? {
@@ -2158,6 +2165,7 @@ it.effect(
 
 it.effect.each([
   { role: "chief", pinned: false, selection: undefined, refusal: missingModel },
+  { role: "coordinator", pinned: false, selection: workModel, refusal: missingWork },
   { role: "coordinator", pinned: false, selection: undefined, refusal: missingModel },
   { role: "coordinator", pinned: true, selection: undefined, refusal: "pinned" },
   { role: "coordinator", pinned: true, selection: workModel, refusal: "pinned" },
@@ -2205,6 +2213,64 @@ it.effect.each([
         });
       }
     }),
+);
+
+it.effect("a coordinator's linked analysis launch replaces Fable with Opus and caps effort", () =>
+  Effect.gen(function* () {
+    const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+    const launch = yield* launchForInitiative(
+      { callerThread: launcherThread, callerRole: "coordinator", peerCalls },
+      {
+        environmentId: EnvironmentId.make("environment:linked"),
+        modelSelection: { ...workModel, model: "fable", options: [{ id: "effort", value: "max" }] },
+        work: "analysis-or-decision",
+      },
+    );
+    expect(peerCalls).toHaveLength(1);
+    expect(peerCalls[0]?.params).toMatchObject({
+      modelSelection: { ...workModel, model: "opus", options: [{ id: "effort", value: "xhigh" }] },
+      message: "Run the part",
+    });
+    expect(peerCalls[0]?.params).not.toHaveProperty("work");
+    expect(launch.result?.modelReason).toBe("Used opus for analysis or a decision.");
+  }),
+);
+
+it.effect.each([
+  { instance: "cursor", driver: "cursor" },
+  { instance: "editor", driver: "cursor" },
+  { instance: "reviewer", driver: "claudeAgent" },
+])("a linked Claude model follows the driver of $instance", ({ instance, driver }) =>
+  Effect.gen(function* () {
+    const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+    const modelSelection = {
+      instanceId: ProviderInstanceId.make(instance),
+      model: "claude-opus-4-8",
+    };
+    const launch = yield* launchForInitiative(
+      {
+        callerThread: launcherThread,
+        callerRole: "chief",
+        peerCalls,
+        peerDrivers: { [instance]: driver },
+      },
+      {
+        environmentId: EnvironmentId.make("environment:linked"),
+        modelSelection,
+        ...(instance === "editor" ? {} : { work: "agreed-plan" }),
+      },
+    );
+    const sent = peerCalls.find(({ tool }) => tool === "t3_thread_launch");
+    expect(sent?.params).not.toHaveProperty("work");
+    expect(sent?.params).toMatchObject({
+      modelSelection:
+        driver === "claudeAgent" ? { ...modelSelection, model: "sonnet" } : modelSelection,
+      message: driver === "claudeAgent" ? `Run the part\n\n${agreedPlanSuffix}` : "Run the part",
+    });
+    expect(launch.result?.modelReason).toBe(
+      driver === "claudeAgent" ? "Used sonnet to carry out an agreed plan." : undefined,
+    );
+  }),
 );
 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>

@@ -257,7 +257,7 @@ interface ProfiledTarget {
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
-  readonly workChoice?: ClaudeLaunchModelChoice;
+  readonly launchWork?: LaunchWork;
 }
 
 type TerminalTaskStatus = Extract<
@@ -557,7 +557,7 @@ export const callerChoosesModelByWork = Effect.fn("mcp.callerChoosesModelByWork"
 });
 
 export const isNamedClaudeModel = (model: string): boolean =>
-  /^(?:claude|opus|sonnet|haiku)\b/i.test(model);
+  /^(?:claude|opus|sonnet|haiku|fable)\b/i.test(model);
 
 export const chooseClaudeLaunchModel = Effect.fn("mcp.chooseClaudeLaunchModel")(function* (
   input: LaunchWork,
@@ -579,37 +579,43 @@ export const chooseClaudeLaunchModel = Effect.fn("mcp.chooseClaudeLaunchModel")(
     provider === undefined
       ? BUNDLED_CLAUDE_MODEL_CATALOG.models.find((entry) => entry.model.slug === bundledSlug)?.model
       : (advertisedModel(provider, alias) ?? advertisedModel(provider, bundledSlug));
-  const descriptors = model?.capabilities?.optionDescriptors ?? [];
-  const options = selection.options?.flatMap((option) => {
-    const descriptor = descriptors.find(({ id }) => id === option.id);
-    if (descriptor === undefined) return [];
-    if (descriptor.type === "boolean") return typeof option.value === "boolean" ? [option] : [];
-    const value =
-      option.id === "effort" &&
-      (option.value === "max" || option.value === "ultracode" || option.value === "ultrathink")
-        ? "xhigh"
-        : option.value;
-    return descriptor.options.some(({ id }) => id === value) ? [{ ...option, value }] : [];
-  });
   return {
     model: provider === undefined ? alias : (model?.slug ?? bundledSlug),
-    options,
+    options: claudeLaunchOptions(selection.options, model?.capabilities?.optionDescriptors ?? []),
     work,
     modelFromPerson,
   };
 });
 
+function claudeLaunchOptions(
+  options: ModelSelection["options"],
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+) {
+  return options?.flatMap((option) => {
+    const value =
+      option.id === "effort" &&
+      (option.value === "max" || option.value === "ultracode" || option.value === "ultrathink")
+        ? "xhigh"
+        : option.value;
+    if (descriptors === undefined) return [{ ...option, value }];
+    const descriptor = descriptors.find(({ id }) => id === option.id);
+    if (descriptor === undefined) return [];
+    if (descriptor.type === "boolean") return typeof value === "boolean" ? [option] : [];
+    return descriptor.options.some(({ id }) => id === value) ? [{ ...option, value }] : [];
+  });
+}
+
 const agreedPlanMessage =
   "This chat carries out an agreed plan. If something the plan does not settle needs deciding, stop that part and send it back with coordinator_report_status as a question.";
 
-export const launchMessageForWork = (text: string, choice: ClaudeLaunchModelChoice | undefined) =>
+export const launchMessageForWork = (text: string, choice: LaunchWork | undefined) =>
   choice?.work !== "agreed-plan" || text.endsWith(agreedPlanMessage)
     ? text
     : text.trim() === ""
       ? agreedPlanMessage
       : `${text}\n\n${agreedPlanMessage}`;
 
-export const launchWorkResult = (model: string, choice: ClaudeLaunchModelChoice | undefined) =>
+export const launchWorkResult = (model: string, choice: LaunchWork | undefined) =>
   choice === undefined
     ? {}
     : choice.modelFromPerson !== undefined
@@ -2559,7 +2565,7 @@ const make = Effect.gen(function* () {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
-    readonly launchWork?: LaunchWork | undefined;
+    readonly launchWork?: OrchestratorMcpCreateThreadRequest | undefined;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
@@ -2643,13 +2649,13 @@ const make = Effect.gen(function* () {
     }
 
     const inheritedSelection = input.parent.thread.modelSelection;
+    const launchWork = provider.driver === "claudeAgent" ? input.launchWork : undefined;
+    // A model filled in by a saved profile is already the person's choice.
     const workChoice =
-      input.launchWork !== undefined &&
-      input.target?.model !== undefined &&
-      provider.driver === "claudeAgent"
+      launchWork?.target?.model !== undefined
         ? yield* chooseClaudeLaunchModel(
-            input.launchWork,
-            { model: input.target.model, options: input.target.options },
+            launchWork,
+            { model: launchWork.target.model, options: input.target?.options },
             provider,
           )
         : undefined;
@@ -2704,16 +2710,15 @@ const make = Effect.gen(function* () {
     }
 
     const inheritsOptions =
-      !modelPickedByWork &&
       instanceId === inheritedSelection.instanceId &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
-    let options = inheritsOptions
-      ? knownOptions(
-          withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
-          descriptors,
-        )
+    const inheritedOptions = inheritsOptions
+      ? withLegacyUltracodeEffort(descriptors, inheritedSelection.options)
       : undefined;
+    let options = modelPickedByWork
+      ? claudeLaunchOptions(inheritedOptions, descriptors)
+      : knownOptions(inheritedOptions, descriptors);
     if (requestedOptions !== undefined || antigravityTarget !== undefined) {
       const selections = new Map(
         (requestedOptions?.length === 0 ? [] : (options ?? [])).map((selection) => [
@@ -2732,7 +2737,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
-      ...(workChoice === undefined ? {} : { workChoice }),
+      ...(launchWork === undefined ? {} : { launchWork }),
     };
   });
 
@@ -4595,7 +4600,7 @@ const make = Effect.gen(function* () {
                         requestKey: key,
                         index,
                       }),
-                      text: launchMessageForWork(request.prompt, target.workChoice),
+                      text: launchMessageForWork(request.prompt, target.launchWork),
                       attachments: [],
                     };
               const account = launch.isRetry
@@ -4748,9 +4753,11 @@ const make = Effect.gen(function* () {
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
                 );
-              let workChoice = target.workChoice;
+              const modelFromProfile = request.target?.model === undefined;
+              let workChoice = modelFromProfile ? undefined : target.launchWork;
               if (
                 chooseByWork &&
+                !modelFromProfile &&
                 launch.isRetry &&
                 request.work !== undefined &&
                 request.modelFromPerson === undefined

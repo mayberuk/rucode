@@ -78,6 +78,7 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
+import { OrchestratorToolkit } from "../orchestrator/tools.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -957,7 +958,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           }).pipe(Effect.orElseSucceed(() => launched)),
         ),
       ),
-    (input) =>
+    (input, environmentId, forwarding) =>
       Effect.gen(function* () {
         const { work, modelFromPerson, ...params } = input;
         const { scope, caller } = yield* loadCaller();
@@ -968,6 +969,18 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           !(yield* OrchestrationMcp.callerChoosesModelByWork(scope, caller))
         )
           return { params };
+        if (selection.instanceId !== "claudeAgent") {
+          const { providers } = yield* forwarding.call(
+            scope,
+            OrchestratorToolkit.tools.orchestrator_capabilities,
+            environmentId,
+            {},
+          );
+          const provider = providers.find(
+            ({ providerInstanceId }) => providerInstanceId === selection.instanceId,
+          );
+          if (provider?.driverKind !== "claudeAgent") return { params };
+        }
         const choice = yield* OrchestrationMcp.chooseClaudeLaunchModel(
           { work, modelFromPerson },
           selection,
