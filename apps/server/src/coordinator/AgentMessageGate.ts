@@ -1,4 +1,4 @@
-import type { CoordinatorError, MessageId, ThreadId } from "@t3tools/contracts";
+import type { CoordinatorError, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -9,7 +9,7 @@ import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { WakeRules } from "./WakeRules.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
-interface Send {
+export interface Send {
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
   readonly createdBy: "agent" | "user";
@@ -21,18 +21,40 @@ interface Send {
   readonly startsNewTurn: boolean;
   readonly selfRefresh: boolean;
   readonly senderThreadId: ThreadId | null;
+  readonly senderEnvironmentId?: EnvironmentId;
   readonly senderTitle: string;
   readonly environmentLabel: string;
   readonly text: string;
 }
 
+export type Offered =
+  | null
+  | { queue: true }
+  | { note: string }
+  | { changed: true }
+  | { retry: string };
+
+export interface ChiefGate {
+  readonly offer: (
+    send: Send,
+    alreadySent: Effect.Effect<"yes" | "no" | "unknown">,
+  ) => Effect.Effect<Offered>;
+  readonly mark: (input: {
+    readonly callerThreadId: ThreadId;
+    readonly targets: ReadonlyArray<{ environmentId: EnvironmentId; threadId: ThreadId }>;
+    readonly text: string;
+  }) => Effect.Effect<void>;
+}
+
 interface Holder {
+  chief?: ChiefGate | null;
   batch: (send: Send) => Effect.Effect<string | null, CoordinatorError>;
   coordinates: (threadId: ThreadId) => Effect.Effect<boolean>;
 }
 
 export class AgentMessageGate extends Context.Reference<Holder>("t3/coordinator/AgentMessageGate", {
   defaultValue: () => ({
+    chief: null,
     batch: () => Effect.succeed(null),
     coordinates: () => Effect.succeed(false),
   }),
