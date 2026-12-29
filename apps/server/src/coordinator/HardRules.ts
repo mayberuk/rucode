@@ -155,7 +155,6 @@ const OPTIONS_WITH_VALUES = new Set([
   "--shard",
   "--timeout",
   "--testTimeout",
-  "--bail",
   "--repeat",
   "--jobs",
   "-j",
@@ -164,7 +163,6 @@ const OPTIONS_WITH_VALUES = new Set([
   "--target-dir",
   "--profile",
   "--manifest-path",
-  "--color",
   "--capture",
   "--tb",
   "--maxfail",
@@ -208,10 +206,14 @@ function isWholeTestRun({ name, args }: ShellCommand): boolean {
       (name === "go" && option === "-p") ||
       (name === "pytest" && option === "-p");
     if (!unfiltered && FILTER_OPTIONS.has(option)) filtered = true;
+    const nextArg = args[index + 1];
     if (
       !arg.includes("=") &&
-      OPTIONS_WITH_VALUES.has(option) &&
-      !args[index + 1]?.startsWith("-")
+      nextArg !== undefined &&
+      !nextArg.startsWith("-") &&
+      (OPTIONS_WITH_VALUES.has(option) ||
+        (arg === "--bail" && /^\d+$/.test(nextArg)) ||
+        (arg === "--color" && /^(?:yes|no|auto|always|never)$/.test(nextArg)))
     ) {
       index++;
     }
