@@ -49,6 +49,32 @@ RuCode warns Chief when an agreed piece has gone two hours without anything reco
 
 On Trial, Chief can show the list and record your asks and decisions. Chief only uses the list for those things on Trial.
 
+### What to ask and what a line means
+
+Ask “where do things stand?”, ask for all of it, for one thing in full or for one initiative's pieces. On Trial, you can also ask for the trial page: the warnings it wrote down.
+
+Each line names the thing and what was last recorded on it. The list covers your tracked asks, initiatives, your own recent chats and their questions, and work ready to try. It does not cover chats agents started or chats idle for more than a week.
+
+- **Nothing recorded since** a time does not mean nobody is working. It means no commit, pull request change or other record was seen.
+- A line saying **can't tell since** a time means a source could not be read. The line shows what was last known.
+- **Tracked** means your ask is on the list. It does not mean work has started.
+
+Only you can drop, park or date something, or take that back. Parking one piece parks no other.
+
+### The three settings
+
+Choose **List of promises** in **Settings → Chief and coordinators**.
+
+- **Off:** nothing is read, checked or sent.
+- **Trial** (the default): Chief answers when you ask, and warnings are only written down.
+- **On:** Chief also gets the list and its warnings.
+
+With Chiefs on several linked servers, the list runs on the server whose Chief was made first. The setting on the others does nothing; ask that Chief instead.
+
+### The live view
+
+Unless the list is Off, a chat called **List of promises: live view** gets a post at most every half hour: what changed since the last one and the list now. On Trial it also holds new warnings marked “NOT sent”, which means they were only written down. Archive the chat to stop the posts and unarchive it to start them again. Ask Chief any questions; the posts are only for reading.
+
 ## Time and cost
 
 When a plan has an estimate and several steps or parts, a fresh helper checks the time and cost once. The chat that wrote the plan makes changes or explains why it kept the plan. Choose **Start** to hand the plan, hours and dollars to the coordinator.
