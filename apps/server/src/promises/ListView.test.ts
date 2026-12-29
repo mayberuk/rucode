@@ -14,6 +14,7 @@ import {
   ThreadId,
   type ListEvent,
   type ListLine,
+  type LoginReading,
   type OrchestrationV2ServerCommand,
   type PieceFacts,
 } from "@t3tools/contracts";
@@ -46,7 +47,7 @@ import * as Store from "../persistence/CoordinatorStore.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ListView from "./ListView.ts";
-import { listText } from "./listText.ts";
+import { coverageGaps, listText, type ListInput } from "./listText.ts";
 import { PromiseList, type PostSource } from "./PromiseList.ts";
 
 const now = Date.parse("2026-12-29T18:52:00");
@@ -155,84 +156,97 @@ it("a half hour without a change is one line", () => {
   ).toMatchObject({ text: "18:52: nothing changed since 18:22.", changed: false });
 });
 
-const linesSyncedAt = (readAt: number, syncedAt: number): PostSource => {
-  const environmentId = EnvironmentId.make("biruk");
-  const facts: PieceFacts = {
-    part: "desk",
-    title: "Desk",
-    repo: "reviewdesk",
-    repoFound: true,
-    stage: 1,
-    status: "open",
-    dependsOn: [],
-    planned: true,
-    agreed: { at: iso(-300 * minute), by: "person", text: "Go", outOfDate: false },
-    startedAt: null,
-    recorded: { at: iso(-300 * minute), what: "approved" },
-    ranAt: null,
-    finished: null,
-    request: {
-      url: "https://example.org/pull/1",
-      state: "open",
-      checks: "waiting",
-      head: null,
-      syncedAt: iso(syncedAt),
+const biruk = EnvironmentId.make("biruk");
+const remote = EnvironmentId.make("work");
+const quietPiece = (part: string, title: string): PieceFacts => ({
+  part,
+  title,
+  repo: "reviewdesk",
+  repoFound: true,
+  stage: 1,
+  status: "open",
+  dependsOn: [],
+  planned: true,
+  agreed: { at: iso(-300 * minute), by: "person", text: "Go", outOfDate: false },
+  startedAt: null,
+  recorded: { at: iso(-300 * minute), what: "approved" },
+  ranAt: null,
+  finished: null,
+  request: null,
+  marks: { built: { state: "no" }, merged: { state: "no" }, released: { state: "cannot-tell" } },
+});
+const listLogin = (
+  environmentId: EnvironmentId,
+  readAt: number,
+  patch: Partial<LoginReading> = {},
+  failedSince: ListInput["logins"][number]["kept"]["failedSince"] = {},
+): ListInput["logins"][number] => ({
+  environmentId,
+  label: environmentId,
+  linked: true,
+  readable: true,
+  tooOld: false,
+  kept: {
+    linkedSince: iso(-300 * minute),
+    receivedAt: iso(readAt),
+    failedSince,
+    requests: {},
+    reading: {
+      environmentId,
+      label: environmentId,
+      readAt: iso(readAt),
+      version: "1.10.0",
+      initiatives: [],
+      closedEarlier: [],
+      waits: [],
+      chats: [],
+      calls: [],
+      ready: [],
+      failed: [],
+      readyLostBefore: null,
+      leftOut: { chats: 0, calls: 0, ready: 0 },
+      ...patch,
     },
-    marks: {
-      built: { state: "no" },
-      merged: { state: "no" },
-      released: { state: "cannot-tell" },
-    },
-  };
-  const list = listText(
+  },
+});
+const withPieces = (...pieces: PieceFacts[]): Partial<LoginReading> => ({
+  initiatives: [
     {
-      now: now + readAt,
-      entries: [],
-      told: new Map(),
-      logins: [
-        {
-          environmentId,
-          label: "biruk",
-          linked: true,
-          readable: true,
-          tooOld: false,
-          kept: {
-            linkedSince: iso(-300 * minute),
-            receivedAt: iso(readAt),
-            failedSince: {},
-            requests: {},
-            reading: {
-              environmentId,
-              label: "biruk",
-              readAt: iso(readAt),
-              version: "1.10.0",
-              initiatives: [
-                {
-                  slug: "review",
-                  title: "Review desk",
-                  lastEventAt: iso(-300 * minute),
-                  paused: "no",
-                  closed: false,
-                  pieces: [facts],
-                },
-              ],
-              closedEarlier: [],
-              waits: [],
-              chats: [],
-              calls: [],
-              ready: [],
-              failed: [],
-              readyLostBefore: null,
-              leftOut: { chats: 0, calls: 0, ready: 0 },
-            },
-          },
-        },
-      ],
+      slug: "review",
+      title: "Review desk",
+      lastEventAt: iso(-300 * minute),
+      paused: "no",
+      closed: false,
+      pieces,
     },
-    { lines: 15 },
-  );
-  return { list, all: list.lines, gaps: [] };
+  ],
+});
+const realList = (at: number, ...logins: ListInput["logins"]): PostSource => {
+  const input = { now: now + at, entries: [], told: new Map(), logins };
+  return {
+    list: listText(input, { lines: 15 }),
+    all: listText({ ...input, view: "all" }, { lines: Number.MAX_SAFE_INTEGER }).lines,
+    gaps: coverageGaps(input),
+  };
 };
+const linesSyncedAt = (readAt: number, syncedAt: number) =>
+  realList(
+    readAt,
+    listLogin(
+      biruk,
+      readAt,
+      withPieces({
+        ...quietPiece("desk", "Desk"),
+        request: {
+          url: "https://example.org/pull/1",
+          state: "open",
+          checks: "waiting",
+          head: null,
+          syncedAt: iso(syncedAt),
+        },
+      }),
+    ),
+  );
 
 it("a later sync time is not a change", () => {
   const before = linesSyncedAt(-30 * minute, -82 * minute);
@@ -308,54 +322,121 @@ it("limits changes and trial warnings separately, and keeps the list's own text"
   );
 });
 
+const asking = (at: number) =>
+  listLogin(biruk, at, {
+    chats: [
+      {
+        threadId: ThreadId.make(
+          "e8ca69b3-d3c4-4407-9905-4d64e349096c:::1d31180d-5109-48bd-93c1-0c8eb6cfde27",
+        ),
+        title: "Notes 4",
+        working: false,
+        at: iso(-240 * minute),
+        asks: { text: "Keep the old view?", askedAt: iso(-230 * minute) },
+      },
+    ],
+  });
+const workPieces = (count: number) =>
+  withPieces(
+    ...Array.from({ length: count }, (_, index) =>
+      quietPiece(`piece-${index + 1}`, `Piece ${index + 1}`),
+    ),
+  );
+const readWork = (at: number, count: number) =>
+  realList(at, asking(at), listLogin(remote, at, workPieces(count)));
+const stoppedWork = (count: number) =>
+  realList(
+    0,
+    asking(0),
+    listLogin(remote, -20 * minute, workPieces(count), {
+      login: { at: iso(-20 * minute), why: "offline" },
+    }),
+  );
+const dueWarning = "On trial, NOT sent to Chief:\n- 18:48: " + piece.text;
+const openQuestion = 'waits for you. "Keep the old view?"';
+
 describe("a failed reading is a change and says since when", () => {
-  it.each(["old", "missing"] as const)("when a source is %s", (failure) => {
-    const other = line("other-login", "Other login: working.", "working");
-    const last = earlier(
-      failure === "missing" ? [question, other] : [piece, question, other],
-      "earlier-warning",
-    );
-    const affected = { ...piece, text: piece.text + " Can't tell since 18:22." };
-    const gap =
-      failure === "missing"
-        ? line("remote-login", "Remote login since 18:22", "unread since 18:22")
-        : line("desk", "Desk since 18:22", "failed at 18:22");
-    const report = source(failure === "missing" ? [question, other] : [affected, question, other], [
-      gap,
-    ]);
-    const change =
-      failure === "missing"
-        ? "- Can't tell: Remote login since 18:22."
-        : "- Can't tell: Desk since 18:22.";
+  it.each([
+    {
+      failure: "a login stopped answering",
+      report: stoppedWork(1),
+      gap: "- Can't tell: work since 18:32.",
+      had: 1,
+      pieces: 1,
+    },
+    {
+      failure: "a login was never read",
+      report: realList(0, asking(0), {
+        ...listLogin(remote, 0, {}, { login: { at: iso(-20 * minute), why: "offline" } }),
+        kept: {
+          linkedSince: iso(-20 * minute),
+          receivedAt: null,
+          reading: null,
+          requests: {},
+          failedSince: { login: { at: iso(-20 * minute), why: "offline" } },
+        },
+      }),
+      gap: "- Can't tell: work since 18:32.",
+      had: 0,
+      pieces: 0,
+    },
+    {
+      failure: "one source of a login cannot be read",
+      report: realList(
+        0,
+        asking(0),
+        listLogin(remote, 0, workPieces(1), {
+          feed: { at: iso(-20 * minute), why: "unreadable" },
+        }),
+      ),
+      gap: "- Can't tell: work feed since 18:32.",
+      had: 1,
+      pieces: 1,
+    },
+  ])("when $failure", ({ report, gap, had, pieces }) => {
+    const before = readWork(-30 * minute, had);
     const post = ListView.nextPost({
       source: report,
       warnings: [warning],
-      last,
+      last: earlier(before.all),
       trial: true,
       now,
     });
-    expect(post.text).toBe(
-      [
-        "18:52. Changed since 18:22:",
-        change,
-        "",
-        "On trial, NOT sent to Chief:",
-        "- 18:48: " + piece.text,
-        "",
-        report.list.text,
-        "",
-        closing,
-      ].join("\n"),
+    const changes = post.text.split("\n\n")[0]!.split("\n");
+    expect(changes[0]).toBe("18:52. Changed since 18:22:");
+    expect(changes).toContain(gap);
+    expect(changes.filter((text) => text.startsWith("- Changed: Review desk"))).toHaveLength(
+      pieces,
     );
-    expect(post.lines).toEqual(report.all);
-    expect(post.gaps).toEqual([gap]);
-    expect(
-      ListView.nextPost({ source: report, warnings: [], last, trial: true, now }),
-    ).toMatchObject({
-      changed: true,
-      text: ["18:52. Changed since 18:22:", change, "", report.list.text, "", closing].join("\n"),
-    });
+    expect(post.text).toContain(dueWarning);
+    expect(post.text).toContain(openQuestion);
   });
+});
+
+it("names the login it cannot read, and reads again, among more than ten changes", () => {
+  const good = readWork(-30 * minute, 12);
+  const failed = ListView.nextPost({
+    source: stoppedWork(12),
+    warnings: [warning],
+    last: earlier(good.all),
+    trial: true,
+    now,
+  });
+  const changesOf = (text: string) => text.split("\n\n")[0]!.split("\n").slice(1);
+  expect(changesOf(failed.text)).toHaveLength(11);
+  expect(changesOf(failed.text).slice(9)).toEqual(["- Can't tell: work since 18:32.", "3 more"]);
+  expect(failed.text).toContain(dueWarning);
+  expect(failed.text).toContain(openQuestion);
+  const recovered = ListView.nextPost({
+    source: readWork(30 * minute, 12),
+    warnings: [warning],
+    last: failed,
+    trial: true,
+    now: now + 30 * minute,
+  });
+  expect(changesOf(recovered.text).slice(9)).toEqual(["- Can be read again: work.", "3 more"]);
+  expect(recovered.text).toContain(dueWarning);
+  expect(recovered.text).toContain(openQuestion);
 });
 
 it("a list that can't be made keeps the last good post for comparison", () => {
@@ -389,7 +470,7 @@ it("a list that can't be made keeps the last good post for comparison", () => {
     }).text,
   ).toBe(
     [
-      "19:22. Changed since 18:52:",
+      "19:22. Changed since 18:22:",
       "- Changed: Review desk: merged.",
       "",
       recovered.list.text,
@@ -397,6 +478,15 @@ it("a list that can't be made keeps the last good post for comparison", () => {
       closing,
     ].join("\n"),
   );
+  expect(
+    ListView.nextPost({
+      source: source([piece, question]),
+      warnings: [],
+      last: failed,
+      trial: true,
+      now: now + 30 * minute,
+    }).text,
+  ).toBe("19:22: nothing changed since 18:22.");
 });
 
 const chiefId = ThreadId.make(
@@ -699,7 +789,7 @@ it.effect("posts once every thirty minutes for a day without starting a turn", (
         yield* advance(30 * minute);
         expect((yield* saved)?.last).toMatchObject({
           text:
-            "19:52. Changed since 19:22:\n- Changed: Review desk: merged.\n\n" +
+            "19:52. Changed since 18:22:\n- Changed: Review desk: merged.\n\n" +
             recovered.list.text +
             "\n\n" +
             closing,

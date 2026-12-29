@@ -81,7 +81,7 @@ export const chiefTools = [
     Tool.make("chief_list", {
       ...shared,
       description:
-        "Read the list of promises. `now` gives a short list with its coverage line, `all` can be paged, `entry` gives one entry's full asks and decisions, and `initiative` gives its pieces and approvals. `trial` reports warnings over a date range (the past week by default).",
+        "Read the list of promises. `now` gives a short list with its coverage line, `all` can be paged, `entry` gives one entry's full asks and decisions, and `initiative` gives its pieces and approvals. `trial` reports warnings from `from` to `to` (the past week by default); each is a date like 2026-12-27, which covers that whole day, or a full time. `refs` gives the ids behind the numbered lines and pieces, for `entry`, `initiative` and `chief_track`; never guess one.",
       parameters: ChiefListParameters,
       success: ChiefListResult,
     }),

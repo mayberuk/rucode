@@ -64,11 +64,12 @@ function changesBetween(
   return changes;
 }
 
-function withLimit(lines: ReadonlyArray<string>, suffix: string) {
-  return [
-    ...lines.slice(0, 10),
-    ...(lines.length > 10 ? [String(lines.length - 10) + suffix] : []),
-  ].join("\n");
+// `kept` follows `lines` but is never the part that gets cut.
+function withLimit(lines: ReadonlyArray<string>, suffix: string, kept: ReadonlyArray<string> = []) {
+  const last = kept.slice(0, 10);
+  const shown = [...lines.slice(0, 10 - last.length), ...last];
+  const hidden = lines.length + kept.length - shown.length;
+  return [...shown, ...(hidden ? [String(hidden) + suffix] : [])].join("\n");
 }
 
 export function nextPost(input: {
@@ -116,29 +117,33 @@ export function nextPost(input: {
   }
 
   const changes = last
-    ? [
-        ...changesBetween(last.lines, source.all, {
-          added: "- New: ",
-          changed: "- Changed: ",
-          removed: (text) => "- No longer listed: " + text,
-        }),
-        ...changesBetween(last.gaps, source.gaps, {
-          added: "- Can't tell: ",
-          changed: "- Can't tell: ",
-          removed: (text) => {
-            const since = text.lastIndexOf(" since ");
-            return "- Can be read again: " + (since < 0 ? text : text.slice(0, since));
-          },
-        }).map((line) => (line.endsWith(".") ? line : line + ".")),
-      ]
+    ? changesBetween(last.lines, source.all, {
+        added: "- New: ",
+        changed: "- Changed: ",
+        removed: (text) => "- No longer listed: " + text,
+      })
     : [];
-  const changed = changes.length > 0 || warningLines.length > 0;
+  const gapChanges = last
+    ? changesBetween(last.gaps, source.gaps, {
+        added: "- Can't tell: ",
+        changed: "- Can't tell: ",
+        removed: (text) => {
+          const since = text.lastIndexOf(" since ");
+          return "- Can be read again: " + (since < 0 ? text : text.slice(0, since));
+        },
+      }).map((line) => (line.endsWith(".") ? line : line + "."))
+    : [];
+  const different = changes.length + gapChanges.length > 0;
+  const changed = different || warningLines.length > 0;
+  // An unreadable post keeps the last good lines, so the comparison dates from that post.
+  const compared = unreadableDetails(last)?.[1] ?? last?.at ?? at;
   const text =
     last && !changed
-      ? `${time}: nothing changed since ${stamp(last.at, now)}.`
+      ? `${time}: nothing changed since ${stamp(compared, now)}.`
       : [
-          last && changes.length
-            ? `${time}. Changed since ${stamp(last.at, now)}:\n` + withLimit(changes, " more")
+          different
+            ? `${time}. Changed since ${stamp(compared, now)}:\n` +
+              withLimit(changes, " more", gapChanges)
             : "",
           trial,
           source.list.text,

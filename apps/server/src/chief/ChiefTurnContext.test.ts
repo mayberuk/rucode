@@ -328,6 +328,48 @@ it.effect.each([
   }).pipe(Effect.provide(listServices(mode, owner, Effect.die("The list must not be read")))),
 );
 
+it.effect.each(["trial", "on"] as const)(
+  "still sends the rules in %s when the list's server has not answered",
+  (mode) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      yield* (yield* Services.ChiefRecords).comingUp.put(reminder("Check the alerts", at));
+      const { entriesFor } = yield* context;
+      const asked = yield* Effect.forkChild(entriesFor(chiefThread), { startImmediately: true });
+      yield* TestClock.adjust("1 second");
+      const entries = (yield* Fiber.join(asked))!;
+      expect(entries.map(({ key }) => key)).toEqual([
+        "rucode_chief",
+        "rucode_chief_state",
+        ...(mode === "on" ? ["rucode_chief_list"] : []),
+        "rucode_chief_list_rules",
+      ]);
+      expect(entries[1]!.text).toContain("card-1: Ship today?");
+      expect(entries[1]!.text).toContain("Check the alerts");
+      const rules = entries.at(-1)!.text;
+      if (mode === "trial") {
+        expect(rules).toContain("The list is on trial. Nothing else may rest on it.");
+      } else {
+        expect(entries[2]!.text).toBe("The list could not be read. Say so if asked.");
+        expect(rules).toContain("A warning can be old: open `chief_list` before you act on it.");
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          services({
+            promises: mode,
+            open: Effect.succeed([card("card-1", "Ship today?") as ChiefCard]),
+          }),
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- a list server that never answers cannot be produced by the polling loop here.
+          Layer.mock(PromiseList)({
+            runsOn: Effect.never,
+            turnText: Effect.die("The list must not be read"),
+          }),
+        ),
+      ),
+    ),
+);
+
 it.effect.each([
   { reason: "the read failed", read: Effect.fail(unreadable) },
   { reason: "the read is not ready", read: Effect.succeed("") },

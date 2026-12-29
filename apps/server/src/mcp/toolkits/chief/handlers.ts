@@ -106,6 +106,21 @@ const requireList = Effect.gen(function* () {
   return { list, threadId, activeRunId: here.thread.activeRunId };
 });
 
+// Parsed as written, a bare date would be the UTC midnight that starts it and drop the day.
+const reportTime = Effect.fn("Chief.reportTime")(function* (value: string, end: boolean) {
+  if (Number.isNaN(Date.parse(value)))
+    return yield* new ChiefError({
+      reason: "invalid-request",
+      detail: "Give from and to as a date like 2026-12-27 or a full time.",
+    });
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return value;
+  const day = DateTime.makeZonedUnsafe(value, {
+    timeZone: DateTime.zoneMakeLocal(),
+    adjustForTimeZone: true,
+  });
+  return DateTime.formatIso(end ? DateTime.endOf(day, "day") : day);
+});
+
 const track = Effect.fn("Chief.track")(function* (input: ChiefTrackParameters) {
   const { threadId, activeRunId } = yield* requireList;
   const entries = yield* available(PromiseEntries);
@@ -133,13 +148,23 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
     Effect.gen(function* () {
       const { list } = yield* requireList;
       if (input.view === "trial") {
-        const end = input.to === undefined ? yield* DateTime.now : DateTime.makeUnsafe(input.to);
-        const from = input.from ?? DateTime.formatIso(DateTime.subtract(end, { days: 7 }));
-        const to = input.to ?? DateTime.formatIso(end);
+        const to =
+          input.to === undefined
+            ? DateTime.formatIso(yield* DateTime.now)
+            : yield* reportTime(input.to, true);
+        const from =
+          input.from === undefined
+            ? DateTime.formatIso(DateTime.subtract(DateTime.makeUnsafe(to), { days: 7 }))
+            : yield* reportTime(input.from, false);
         return { text: yield* list.trial(from, to), leftOut: 0 };
       }
-      const { text, leftOut, entry } = yield* list.list(input);
-      return { text, leftOut, ...(entry === undefined ? {} : { entry }) };
+      const { text, leftOut, entry, refs } = yield* list.list(input);
+      return {
+        text,
+        leftOut,
+        ...(entry === undefined ? {} : { entry }),
+        ...(refs === undefined ? {} : { refs }),
+      };
     }),
   ),
   chief_track: McpToolAccess.either(

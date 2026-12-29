@@ -28,10 +28,22 @@ export const ChiefListParameters = Schema.Struct({
 });
 export type ChiefListParameters = typeof ChiefListParameters.Type;
 
+/** What one numbered line, or one piece of a detail view, is about. */
+export const ChiefListRef = Schema.Struct({
+  line: Schema.optionalKey(PositiveInt),
+  title: Schema.optionalKey(Schema.String),
+  entryId: Schema.optionalKey(PromiseEntry.fields.id),
+  environmentId: Schema.optionalKey(PieceRef.fields.environmentId),
+  initiative: Schema.optionalKey(PieceRef.fields.initiative),
+  part: Schema.optionalKey(PieceRef.fields.part),
+});
+export type ChiefListRef = typeof ChiefListRef.Type;
+
 export const ChiefListResult = Schema.Struct({
   text: Schema.String,
   leftOut: NonNegativeInt,
   entry: Schema.optionalKey(PromiseEntry),
+  refs: Schema.optionalKey(Schema.Array(ChiefListRef)),
 });
 export type ChiefListResult = typeof ChiefListResult.Type;
 

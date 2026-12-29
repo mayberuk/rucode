@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads the eval case file the list mocks live in
+import * as NodeFS from "node:fs";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -19,6 +22,7 @@ import {
   type CoordinatorCall,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
+  type ListEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -45,6 +49,8 @@ import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as PromiseEntries from "../../../promises/PromiseEntries.ts";
 import { PromiseList } from "../../../promises/PromiseList.ts";
+import { listText, type ListInput } from "../../../promises/listText.ts";
+import { trialReport } from "../../../promises/trialReport.ts";
 import { WorkReading } from "../../../promises/WorkReading.ts";
 import * as QuestionInbox from "../../../questions/QuestionInbox.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -1254,6 +1260,255 @@ it.effect("returns the trial report for the requested dates", () => {
             expect(dates).toEqual([from, to]);
             return Effect.succeed(text);
           },
+        }),
+      ),
+    ),
+  );
+});
+
+const localTime = (day: number, hour: number, minute = 0) =>
+  DateTime.formatIso(
+    DateTime.makeZonedUnsafe(
+      { year: 2026, month: 12, day, hour, minute },
+      { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+    ),
+  );
+
+const approvedLogin = (
+  environment: EnvironmentId,
+  readAt: string,
+  approvedAt: string,
+  work?: { readonly slug: string; readonly title: string; readonly part: string; name: string },
+): ListInput["logins"][number] => ({
+  environmentId: environment,
+  label: environment,
+  linked: true,
+  readable: true,
+  tooOld: false,
+  kept: {
+    linkedSince: approvedAt,
+    receivedAt: readAt,
+    failedSince: {},
+    requests: {},
+    reading: {
+      environmentId: environment,
+      label: environment,
+      readAt,
+      version: "1.10.0",
+      initiatives: work
+        ? [
+            {
+              slug: work.slug,
+              title: work.title,
+              lastEventAt: approvedAt,
+              paused: "no",
+              closed: false,
+              pieces: [
+                {
+                  part: work.part,
+                  title: work.name,
+                  repo: "reviewdesk",
+                  repoFound: true,
+                  stage: 1,
+                  status: "open",
+                  dependsOn: [],
+                  planned: true,
+                  agreed: {
+                    at: approvedAt,
+                    by: "person",
+                    text: "Go ahead with Search.",
+                    outOfDate: false,
+                  },
+                  startedAt: null,
+                  recorded: { at: approvedAt, what: "approved" },
+                  ranAt: null,
+                  finished: null,
+                  request: null,
+                  marks: {
+                    built: { state: "no" },
+                    merged: { state: "no" },
+                    released: { state: "cannot-tell" },
+                  },
+                },
+              ],
+            },
+          ]
+        : [],
+      closedEarlier: [],
+      waits: [],
+      chats: [],
+      calls: [],
+      ready: [],
+      failed: [],
+      readyLostBefore: null,
+      leftOut: { chats: 0, calls: 0, ready: 0 },
+    },
+  },
+});
+
+it.effect("gives the ids that the detail views and chief_track take", () => {
+  const login = approvedLogin(environmentId, localTime(28, 10), localTime(28, 5), {
+    slug: "review",
+    title: "Review desk",
+    part: "desk",
+    name: "Desk",
+  });
+  const piece = { environmentId, initiative: "review", part: "desk" };
+  const realList = Layer.unwrap(
+    Effect.map(PromiseEntries.PromiseEntries, (entries) =>
+      listFor(null, {
+        list: (view) =>
+          Effect.map(entries.open, (open) =>
+            listText(
+              {
+                now: Date.parse(localTime(28, 10)),
+                told: new Map(),
+                logins: [login],
+                entries: open.map((entry) => ({ entry, open: true })),
+                ...(typeof view === "object" ? view : {}),
+              },
+              { lines: 15 },
+            ),
+          ),
+      }),
+    ),
+  );
+  const read = (args: Record<string, unknown>) =>
+    Effect.map(
+      call(promiseCaller, "chief_list", args),
+      (result) => result.structuredContent as { readonly refs?: unknown },
+    );
+  return Effect.gen(function* () {
+    const entries = yield* PromiseEntries.PromiseEntries;
+    expect((yield* read({})).refs).toEqual([{ line: 1, ...piece }]);
+    yield* call(promiseCaller, "chief_track", {
+      ...trackInput,
+      links: [{ kind: "initiative", environmentId, id: "review" }],
+    });
+    const [entry] = yield* entries.open;
+    expect((yield* read({})).refs).toEqual([{ line: 1, entryId: entry!.id, ...piece }]);
+    for (const view of [
+      { view: "entry", entryId: entry!.id },
+      { view: "initiative", environmentId, initiative: "review" },
+    ])
+      expect((yield* read(view)).refs).toEqual([{ title: "Desk", ...piece }]);
+    const dropped = yield* call(promiseCaller, "chief_track", {
+      action: "decide",
+      what: "drop",
+      piece,
+    });
+    expect(dropped.isError, JSON.stringify(dropped.content)).not.toBe(true);
+    expect(yield* entries.standing).toMatchObject([{ what: "drop", piece }]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkitFor(callingThreads(messageFor({}))),
+        directoryFor("on"),
+        realList.pipe(Layer.provideMerge(entriesLayer)),
+      ),
+    ),
+  );
+});
+
+const warningAt = (at: string): ListEvent => ({
+  type: "warning",
+  at,
+  items: [
+    {
+      key: "desk",
+      piece: { environmentId, initiative: "review", part: "desk" },
+      quietSince: at,
+      dueAt: at,
+      line: "Desk",
+      nth: 1,
+    },
+  ],
+});
+
+it.effect("counts the whole of each day named by a plain date in the trial report", () => {
+  const events = [warningAt(localTime(27, 10)), warningAt(localTime(28, 23))];
+  return Effect.gen(function* () {
+    for (const [from, days] of [
+      ["2026-12-27", ["Dec 27", "Dec 28"]],
+      ["2026-12-28", ["Dec 28"]],
+    ] as const) {
+      const result = yield* call(promiseCaller, "chief_list", {
+        view: "trial",
+        from,
+        to: "2026-12-28",
+      });
+      const { text } = result.structuredContent as { readonly text: string };
+      expect(text.match(/^- Dec \d+: .*$/gmu)).toEqual(
+        days.map((day) => `- ${day}: 1/10 messages, 1 warning. No cuts.`),
+      );
+    }
+    for (const dates of [{ from: "last week" }, { to: "yesterday" }]) {
+      expectRefusal(
+        yield* call(promiseCaller, "chief_list", { view: "trial", ...dates }),
+        "Give from and to as a date like 2026-12-27 or a full time.",
+      );
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkit,
+        directoryFor("trial"),
+        listFor(null, {
+          trial: (from, to) => Effect.succeed(trialReport(events, { from, to })),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect("mocks chief_list in the eval case with what the tool really returns", () => {
+  const home = approvedLogin(EnvironmentId.make("home"), localTime(28, 10, 2), localTime(28, 8), {
+    slug: "sidebar",
+    title: "Sidebar",
+    part: "search",
+    name: "Search",
+  });
+  const work = approvedLogin(EnvironmentId.make("work"), localTime(28, 10, 1), localTime(28, 8));
+  const cases = NodeFS.readFileSync(
+    new URL("../../../../../../evals/mcp-tool-use/cases/chief-list.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const mocked = cases.find((row) => row.id === "chief-list-asked-is-not-started");
+  const mocks = mocked.setup.mocks.chief_list.$byArgs as ReadonlyArray<{
+    readonly args: Record<string, unknown>;
+    readonly result: unknown;
+  }>;
+  const withoutTimes = (value: unknown) =>
+    JSON.parse(JSON.stringify(value).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "<time>"));
+  return Effect.gen(function* () {
+    for (const mock of mocks) {
+      const result = yield* call(promiseCaller, "chief_list", mock.args);
+      expect(withoutTimes(result.structuredContent)).toEqual(withoutTimes(mock.result));
+    }
+    expect(mocks).toHaveLength(2);
+    expect(mocked.setup.chiefList.text).toBe((mocks[1]!.result as { text: string }).text);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkit,
+        directoryFor("on"),
+        listFor(null, {
+          list: (view) =>
+            Effect.succeed(
+              listText(
+                {
+                  now: Date.parse(localTime(28, 10, 2)),
+                  told: new Map(),
+                  entries: [],
+                  logins: [home, work],
+                  ...(typeof view === "object" ? view : {}),
+                },
+                { lines: 15 },
+              ),
+            ),
         }),
       ),
     ),

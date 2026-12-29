@@ -195,9 +195,10 @@ export const make = Effect.gen(function* () {
       if (mode === "on" && listHome === undefined)
         yield* Effect.logWarning("The list of promises is unavailable for this turn.");
       const home = mode === "off" || listHome === undefined ? undefined : yield* listHome;
-      const localMode = home === null ? mode : "off";
+      // An owner not known yet still gets the rules: only a named other server takes them away.
+      const localMode = typeof home === "string" || list === null ? "off" : mode;
       const role = chiefRoleInstructions({
-        listOn: localMode === "on",
+        listOn: localMode === "on" && home === null,
         maySettings: here.profile.maySettings,
         quiet: isQuiet(here.profile),
         // Only Claude's pre-tool hook sees shell and file calls.

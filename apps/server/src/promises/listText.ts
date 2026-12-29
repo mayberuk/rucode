@@ -1,6 +1,7 @@
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import type {
   ChiefListParameters,
+  ChiefListRef,
   ChiefListResult,
   ListLine,
   LoginReading,
@@ -216,6 +217,7 @@ function resultLines(input: ListInput) {
   const byInitiative = Map.groupBy(pieces, (p) => p.initiative);
   const old = new Set<string>();
   const rows: Array<{ line: ListLine; rank: number; age: number }> = [];
+  const refs = new Map<ListLine, ChiefListRef>();
   const linked = new Set<JudgedPiece>();
   const linkedInitiatives = new Set<string>();
   const conversations = input.logins.flatMap(chats);
@@ -226,6 +228,7 @@ function resultLines(input: ListInput) {
     work: JudgedPiece[],
     threads: Chat[],
     entry?: PromiseEntry,
+    home?: Pick<ChiefListRef, "environmentId" | "initiative">,
   ) {
     const sorted = work.toSorted((a, b) => rank(a) - rank(b) || age(a) - age(b));
     const p = sorted[0];
@@ -265,11 +268,10 @@ function resultLines(input: ListInput) {
       const failed = piece?.cantTellSince ? undefined : (threadFailure ?? workFailure);
       const gap =
         failed && priority >= 2 ? " Can't tell since " + stamp(failed, input.now) + "." : "";
-      rows.push({
-        line: { key, text: clip(clean(text), 155 - gap.length) + gap, facts },
-        rank: priority,
-        age: piece && priority === 0 ? age(piece) : Infinity,
-      });
+      const line = { key, text: clip(clean(text), 155 - gap.length) + gap, facts };
+      rows.push({ line, rank: priority, age: piece && priority === 0 ? age(piece) : Infinity });
+      const about = { ...(entry ? { entryId: entry.id } : home), ...piece?.piece };
+      if (Object.keys(about).length) refs.set(line, about);
     };
     const urgent = sorted.filter((p) => rank(p) === 0);
     if (urgent.length) {
@@ -387,14 +389,23 @@ function resultLines(input: ListInput) {
         old.add(id);
         continue;
       }
-      group(id, initiative.title, work, []);
+      const { environmentId } = login;
+      group(id, initiative.title, work, [], undefined, {
+        environmentId,
+        initiative: initiative.slug,
+      });
     }
   }
   for (const c of conversations) if (!used.has(c)) group(c.key, c.ready?.name ?? c.title, [], [c]);
   return {
     lines: rows.sort((a, b) => a.rank - b.rank || a.age - b.age).map((r) => r.line),
     old: old.size,
+    refs,
   };
+}
+
+function pieceRefs(pieces: ReadonlyArray<JudgedPiece>) {
+  return pieces.length ? { refs: pieces.map((p) => ({ title: p.facts.title, ...p.piece })) } : {};
 }
 
 function entryDetail(entry: PromiseEntry) {
@@ -423,7 +434,9 @@ export function listText(input: ListInput, limits: { lines: number; bytes?: numb
   const coverage = coverageLine(input);
   if (input.view === "entry") {
     const entry = input.entries.find((r) => r.entry.id === input.entryId)?.entry;
+    const links = entry?.links.map((l) => liveLink(l, entry.links)) ?? [];
     return {
+      ...pieceRefs(judge(input, input.now).pieces.filter((p) => links.some((l) => matches(l, p)))),
       text: entry ? entryDetail(entry) : "That promise is missing.",
       coverage,
       lines: [],
@@ -449,13 +462,14 @@ export function listText(input: ListInput, limits: { lines: number; bytes?: numb
       ])
       .join("\n");
     return {
+      ...pieceRefs(work),
       text: (text || "That initiative is missing.") + "\n" + coverage,
       coverage,
       lines: [],
       leftOut: 0,
     };
   }
-  const { lines: sorted, old } = resultLines(input);
+  const { lines: sorted, old, refs: about } = resultLines(input);
   const start = ((input.page ?? 1) - 1) * limits.lines;
   const lines = sorted.slice(start, start + limits.lines);
   const bytes = limits.bytes ?? Infinity;
@@ -464,7 +478,13 @@ export function listText(input: ListInput, limits: { lines: number; bytes?: numb
     const counts = [leftOut && leftOut + " more", old && old + " old"].filter(Boolean).join(", ");
     const footer = coverage + (counts ? " " + counts + "." : "");
     const text = [...lines.map((l, n) => n + 1 + ". " + l.text), footer].join("\n");
-    if (Buffer.byteLength(text) <= bytes) return { text, leftOut, lines, coverage: footer };
+    if (Buffer.byteLength(text) <= bytes) {
+      const refs = lines.flatMap((l, n) => {
+        const ref = about.get(l);
+        return ref ? [{ line: n + 1, ...ref }] : [];
+      });
+      return { text, leftOut, lines, coverage: footer, ...(refs.length ? { refs } : {}) };
+    }
     if (!lines.length) {
       let short = counts ? counts + "." : "";
       for (const c of coverage) {
