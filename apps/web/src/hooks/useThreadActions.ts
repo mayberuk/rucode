@@ -15,7 +15,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { hasPossibleQuestion } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { dismissibleQuestionsThrough } from "@t3tools/client-runtime/state/threads";
+import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -444,6 +446,7 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
+  const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
   const dismissQuestionsMutation = useOrchestrationCommand(threadEnvironment.dismissQuestions, {
     reportFailure: false,
   });
@@ -1280,8 +1283,27 @@ export function useThreadActions() {
     return result;
   };
 
+  // A possible question is not recorded, so dismissing it tags the run that asked.
+  const dismissPossibleQuestion = async (
+    { environmentId, threadId }: ScopedThreadRef,
+    tag: string,
+    tags: ReadonlyArray<string>,
+  ) => {
+    const saved = await setTag({ environmentId, input: { threadId, tag, tagged: true } });
+    if (saved._tag === "Failure") return saved;
+    for (const older of tags) {
+      if (older === tag || !isQuestionDismissedTag(older)) continue;
+      await setTag({ environmentId, input: { threadId, tag: older, tagged: false } });
+    }
+    return saved;
+  };
+
   const dismissThreadQuestions = async (target: ScopedThreadRef) => {
     const source = resolveThreadTarget(target)?.thread.source;
+    if (source?.latestRunCompletedAt != null && hasPossibleQuestion(source)) {
+      const tag = questionDismissedTag(source.latestRunCompletedAt);
+      return dismissPossibleQuestion(target, tag, source.tags ?? []);
+    }
     return dismissQuestionsMutation({
       environmentId: target.environmentId,
       input: {

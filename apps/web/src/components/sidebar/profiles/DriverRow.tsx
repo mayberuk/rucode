@@ -16,7 +16,7 @@ import { formatUsd } from "@t3tools/shared/usageFormat";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages, part, plural } from "gt-react";
-import { MessageCircleQuestionIcon, TriangleAlertIcon } from "lucide-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { type MouseEventHandler, type ReactNode, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -27,6 +27,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ProjectFavicon } from "../../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { AskMark, useAskLabel } from "./AskMark";
 import { LivePillBadge } from "./LivePillBadge";
 
 export interface DriverRowItem {
@@ -70,6 +71,10 @@ function RailItem({ last, children }: { last: boolean; children: ReactNode }) {
   );
 }
 
+function AskTooltipLine({ ask }: { ask: ThreadAsk }) {
+  return <span className="block">{useAskLabel(ask)}</span>;
+}
+
 function DriverRow({
   item: { thread, pill, fact, spend, ask, troubled, onOpen },
   nowMs,
@@ -101,15 +106,15 @@ function DriverRow({
       words = fact.text;
       break;
   }
-  if (ask != null) {
-    words = ask.text ?? (ask.kind === "failed" ? gt`Run failed` : gt`Waiting on you`);
-  } else if (troubled && fact?.kind !== "blocker") {
+  if (troubled && fact?.kind !== "blocker") {
     words = gt`Run failed`;
   }
   const cost =
-    compact || spend === null || pill !== null || ask != null || troubled
+    compact || spend === null || pill !== null || troubled
       ? null
       : `${spend.estimated ? "~" : ""}${formatUsd(spend.usd, locale)}`;
+  // A failed run already has its own triangle and words.
+  const mark = ask == null || (troubled && ask.kind === "failed") ? null : ask;
   const row = (
     <Link
       to="/$environmentId/$threadId"
@@ -133,16 +138,12 @@ function DriverRow({
         >
           {title}
         </span>
+        {mark === null ? null : <AskMark ask={mark} tooltip={false} />}
       </span>
       {words === null && cost === null && pill === null ? null : (
         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-secondary-label">
           {troubled ? (
             <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-foreground" />
-          ) : ask != null ? (
-            <MessageCircleQuestionIcon
-              aria-hidden
-              className="size-3.5 shrink-0 text-warning-foreground"
-            />
           ) : null}
           <span className="min-w-0 flex-1 truncate">{words}</span>
           {pill === null ? null : <LivePillBadge pill={pill} nowMs={nowMs} compact={compact} />}
@@ -158,6 +159,7 @@ function DriverRow({
         <span className="block" dir={textDirection(title)}>
           {title}
         </span>
+        {mark === null ? null : <AskTooltipLine ask={mark} />}
         {words === null ? null : (
           <span className="block" dir={textDirection(words)}>
             {words}

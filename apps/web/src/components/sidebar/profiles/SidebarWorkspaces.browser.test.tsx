@@ -405,10 +405,7 @@ it("offers neither the move nor a dismissal where this client may only read", as
   await using _app = app;
   await workspace("Work, 1 waiting").click();
   await expectRows(["work-audit", "work-maybe"].map((name) => `${readOnly}:${name}`));
-  await expect.element(page.getByText("Has a question")).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Dismiss possible question" }))
-    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("img", { name: "May have a question" })).toBeVisible();
   await page
     .getByTestId("sidebar-row-card")
     .filter({ hasText: "work-audit" })
@@ -425,6 +422,9 @@ it("shows loading rows until the open workspace's threads arrive", async () => {
   await workspace("Work").click();
   await expect.element(page.getByRole("status", { name: "Loading threads" })).toBeVisible();
   await expect.element(page.getByText("No threads yet")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Dismiss question" }))
+    .not.toBeInTheDocument();
 
   second.sendThreads();
   await expectRows([workRow("work-audit"), workRow("work-driver"), workRow("work-question")]);
