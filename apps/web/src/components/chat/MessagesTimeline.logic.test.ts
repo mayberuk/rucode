@@ -2,6 +2,7 @@ import {
   coordinatorWakeMessageId,
   ThreadId,
   WakeId,
+  type ChiefWakeClass,
   type PluginCard,
   type PluginCardPlacement,
   type PluginDecisionAnswerProgress,
@@ -44,6 +45,7 @@ import {
   sameRowsInput,
   timelineEntryStartsResponse,
   type MessagesTimelineRow,
+  type MessagesTimelineRowsInput,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
@@ -5395,6 +5397,111 @@ describe("coordinator wakes", () => {
 
     expect(calls(10)).toEqual([["Hold the release cut?"], ["quiet"]]);
     expect(calls(31)).toEqual([["quiet", "quiet"]]);
+  });
+
+  describe("Chief wakes", () => {
+    const runId = RunId.make("chief-wake");
+    const deliveredText = "Held messages\n\nFrom Review Desk\n- Checks passed [staging]";
+    const wake = message("chief-tell:chief:held:1", "user", runId, 11, deliveredText);
+    const reply = message("chief-reply", "assistant", runId, 12, "I checked the results.");
+    const rows = (
+      wakeClass: ChiefWakeClass | null | undefined,
+      extra: Partial<MessagesTimelineRowsInput> = {},
+    ) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: [wake, reply],
+        chiefQuietRuns: wakeClass === undefined ? new Map() : new Map([[runId, wakeClass]]),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        ...extra,
+      });
+
+    it("folds muted wakes with the exact delivered text and keeps their message anchors", () => {
+      expect(rows("muted")).toMatchObject([
+        {
+          kind: "coordinator-wakes",
+          working: false,
+          afterMessageIds: ["chief-tell:chief:held:1", "chief-reply"],
+          wakes: [{ items: [], messages: [deliveredText], reply: "I checked the results." }],
+        },
+      ]);
+    });
+
+    it.each(["question", "ready-to-try", "due-reminder", "failed"] as const)(
+      "keeps the %s reply immediately after the wake",
+      (wakeClass) => {
+        expect(rows(wakeClass)).toMatchObject([
+          { kind: "coordinator-wakes", wakes: [{ reply: null }] },
+          { kind: "message", message: { id: "chief-reply" } },
+        ]);
+      },
+    );
+
+    it("shows a short notice while folding the rest", () => {
+      expect(
+        rows("short-notice", {
+          timelineEntries: [
+            wake,
+            {
+              kind: "sent-message",
+              id: "notice",
+              createdAt: at(11),
+              runId,
+              text: "The archive is ready.",
+            },
+            reply,
+          ],
+        }),
+      ).toMatchObject([
+        { kind: "coordinator-wakes", wakes: [{ reply: "I checked the results." }] },
+        { kind: "sent-message", text: "The archive is ready." },
+      ]);
+    });
+
+    it("keeps an approval visible even if the wake is muted", () => {
+      const fixture = makeStreamingTimelineFixture();
+      const source = fixture.visibleTurnItems[0]!;
+      const requestId = RuntimeRequestId.make("chief-approval");
+      const approval = deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          {
+            ...source,
+            item: {
+              ...source.item,
+              type: "approval_request",
+              runId,
+              status: "waiting",
+              requestId,
+              requestKind: "command",
+              prompt: "Allow pwd?",
+            },
+          },
+        ],
+        optimisticMessages: [],
+      });
+      expect(
+        rows("muted", {
+          timelineEntries: [wake, ...approval, reply],
+          pendingApprovalRequestIds: new Set([requestId]),
+        }),
+      ).toMatchObject([
+        { kind: "coordinator-wakes", wakes: [{ reply: "I checked the results." }] },
+        { kind: "work", groupedEntries: [{ itemType: "approval_request" }] },
+      ]);
+    });
+
+    it("folds streaming text while working and shows it in full if the run ends unclassified", () => {
+      expect(rows(null, { isWorking: true, runningRunId: runId })).toMatchObject([
+        { kind: "coordinator-wakes", working: true, wakes: [{ reply: "I checked the results." }] },
+      ]);
+      for (const result of [rows(null), rows(undefined)]) {
+        expect(result).toMatchObject([
+          { kind: "message", message: { role: "user", text: deliveredText } },
+          { kind: "message", message: { id: "chief-reply" } },
+        ]);
+      }
+    });
   });
 
   it("keeps delivered messages and errors, and counts a call only once it succeeded", () => {

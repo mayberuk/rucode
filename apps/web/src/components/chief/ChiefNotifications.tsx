@@ -108,6 +108,7 @@ function ChiefDelivery({
   const canAnswer = useAtomValue(answerChiefCard.permissionAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const notices = openNotices({
+    environmentId,
     cards: snapshot.cards,
     ready,
     notify: snapshot.profile?.notify ?? "never",

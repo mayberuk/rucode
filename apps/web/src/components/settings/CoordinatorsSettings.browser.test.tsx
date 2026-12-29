@@ -827,6 +827,7 @@ describe("CoordinatorsSettings", () => {
       ).toEqual(["Chief", "Personal", "Coordinator"]);
       for (const name of [
         "Use Chief",
+        "Hold agents' messages",
         "May change settings and connections",
         "Coordinate this workspace",
         "Start and stop its own drivers",
@@ -884,6 +885,42 @@ describe("CoordinatorsSettings", () => {
 
       await expect.element(page.getByRole("alert")).toHaveTextContent("Chief could not be saved.");
       await expect.element(use).toBeChecked();
+    });
+
+    it("defaults to holding messages, restores the switch after a refusal, and can retry on a phone", async () => {
+      using arranged = arrange();
+      harness.updateChief
+        .mockResolvedValueOnce(refused("Could not save message delivery."))
+        .mockResolvedValueOnce(accepted());
+      const { innerWidth, innerHeight } = window;
+      await page.viewport(390, 844);
+      try {
+        await using _screen = await render(arranged.ui);
+        const hold = page.getByRole("switch", { name: "Hold agents' messages" });
+        await expect.element(hold).toBeChecked();
+        await expect
+          .element(
+            page.getByText(
+              "Delivered together every 5 minutes. Updates that need nothing from you stay folded.",
+            ),
+          )
+          .toBeVisible();
+
+        await userEvent.click(hold);
+        await expect
+          .element(page.getByRole("alert"))
+          .toHaveTextContent("Could not save message delivery.");
+        await expect.element(hold).toBeChecked();
+
+        await userEvent.click(hold);
+        await expect.element(hold).not.toBeChecked();
+        expect(harness.updateChief.mock.calls).toEqual([
+          [{ environmentId: PERSONAL, input: { quiet: false } }],
+          [{ environmentId: PERSONAL, input: { quiet: false } }],
+        ]);
+      } finally {
+        await page.viewport(innerWidth, innerHeight);
+      }
     });
 
     it("saves when it notifies", async () => {
@@ -951,7 +988,11 @@ describe("CoordinatorsSettings", () => {
       using arranged = arrange({ chief: { connected: false } });
       await using _screen = await render(arranged.ui);
 
-      for (const name of ["Use Chief", "May change settings and connections"]) {
+      for (const name of [
+        "Use Chief",
+        "Hold agents' messages",
+        "May change settings and connections",
+      ]) {
         const control = page.getByRole("switch", { name });
         await expect.element(control).toBeChecked();
         await expect.element(control).toBeDisabled();

@@ -14,7 +14,7 @@ import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
@@ -35,7 +35,13 @@ import {
 } from "~/rpc/chief";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { answerTaken, decideSend, repeatsCard, type SendDecision } from "./chiefConversation.logic";
+import {
+  answerTaken,
+  chiefQuietRuns,
+  decideSend,
+  repeatsCard,
+  type SendDecision,
+} from "./chiefConversation.logic";
 import { wantedQuestionAtom } from "./wantedQuestion";
 
 type Answer = ChiefAnswerInput["answer"];
@@ -73,6 +79,8 @@ export function useChiefConversation(input: {
     isChief ? chiefSnapshotAtomFamily({ environmentId, input: {} }) : NOT_CHIEF,
   );
   const snapshot = Option.getOrNull(AsyncResult.value(result));
+  const wakeSnapshot = result._tag === "Success" ? result.value : null;
+  const quietRuns = useMemo(() => chiefQuietRuns(wakeSnapshot), [wakeSnapshot]);
   const answerCard = useAtomCommand(answerChiefCard, { reportFailure: false });
   const snooze = useAtomCommand(snoozeChiefCard, { reportFailure: false });
   const bringBackCard = useAtomCommand(bringBackChiefCard, { reportFailure: false });
@@ -155,6 +163,7 @@ export function useChiefConversation(input: {
     /** The typed line whose answer is sent only when it is sent again. */
     confirming,
     stopConfirming: () => setConfirming(null),
+    quietRuns,
     hidesMessage: (message: { readonly id: string; readonly text: string }) =>
       repeatsCard(message, snapshot?.cards ?? null),
     /** The shelf says which question is on screen; only that one can be answered by typing. */

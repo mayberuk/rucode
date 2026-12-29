@@ -98,16 +98,16 @@ function ChiefSwitch({
 }: {
   readonly title: string;
   readonly description?: string | undefined;
-  readonly field: "on" | "maySettings";
+  readonly field: "on" | "quiet" | "maySettings";
   readonly chief: ResolvedChief;
   readonly disabled: boolean;
 }) {
   const update = useAtomCommand(updateChief, { reportFailure: false });
-  const saved = useSaved(chief.profile[field], chief.profile);
+  const saved = useSaved(chief.profile[field] ?? true, chief.profile);
   return (
     <SettingsRow
       title={title}
-      description={saved.value ? description : undefined}
+      description={field === "quiet" || saved.value ? description : undefined}
       control={
         <Switch
           aria-label={title}
@@ -267,6 +267,13 @@ function ChiefRows({
   return (
     <>
       <ChiefSwitch title={gt`Use Chief`} field="on" chief={chief} disabled={disabled} />
+      <ChiefSwitch
+        title={gt`Hold agents' messages`}
+        description={gt`Delivered together every 5 minutes. Updates that need nothing from you stay folded.`}
+        field="quiet"
+        chief={chief}
+        disabled={disabled}
+      />
       <ChiefSwitch
         title={gt`May change settings and connections`}
         description={gt`Asks first: access, sign-ins, anything permanent`}

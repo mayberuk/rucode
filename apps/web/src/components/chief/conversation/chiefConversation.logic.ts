@@ -1,11 +1,32 @@
 import { finishedByDay } from "@t3tools/client-runtime/state/chief/view";
-import type { ChiefAnswerInput, ChiefCard, ChiefFinished, ChiefHandedOn } from "@t3tools/contracts";
+import {
+  isQuiet,
+  type ChiefAnswerInput,
+  type ChiefCard,
+  type ChiefFinished,
+  type ChiefHandedOn,
+  type ChiefSnapshot,
+  type ChiefWakeClass,
+  type RunId,
+} from "@t3tools/contracts";
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 
 /** Keeps a key already on its way down off a question, or a confirmation, that only just appeared. */
 const SETTLE_MS = 500;
 
 type Answer = ChiefAnswerInput["answer"];
+
+export function chiefQuietRuns(
+  snapshot: Pick<ChiefSnapshot, "profile" | "wakes"> | null,
+): ReadonlyMap<RunId, ChiefWakeClass | null> {
+  return new Map(
+    snapshot && isQuiet(snapshot.profile)
+      ? snapshot.wakes?.flatMap(({ runId, class: wakeClass }) =>
+          wakeClass === "answer" ? [] : [[runId, wakeClass] as const],
+        )
+      : undefined,
+  );
+}
 
 export type SendDecision =
   | { readonly kind: "message" }

@@ -128,6 +128,7 @@ import {
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
   type MessagesTimelineRow,
+  type MessagesTimelineRowsInput,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
@@ -333,6 +334,7 @@ interface MessagesTimelineProps {
   /** Cards the thread's plugins drew, each with a renderer. */
   pluginCards?: ReadonlyArray<PluginCard> | undefined;
   openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion> | undefined;
+  chiefQuietRuns?: MessagesTimelineRowsInput["chiefQuietRuns"];
   latestRun: TimelineLatestRun | null;
   /** The run the screen reader announcer follows; see announcedRun. */
   announcedRun?: { readonly runId: RunId; readonly status: TimelineLatestRun["status"] } | null;
@@ -484,6 +486,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   timelineEntries,
   pluginCards,
   openQuestions,
+  chiefQuietRuns,
   findOpen = false,
   findExpanded = false,
   findQuery = "",
@@ -861,6 +864,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
     ...(pluginCards === undefined ? {} : { pluginCards }),
     openQuestions,
+    chiefQuietRuns,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -1916,6 +1920,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
             <TranscriptMarkersContext value={transcriptMarkers}>
               <TimelineRowContent row={item} />
               {item.kind === "message" ? <AfterMessage messageId={item.message.id} /> : null}
+              {item.kind === "coordinator-wakes"
+                ? item.afterMessageIds?.map((id) => <AfterMessage key={id} messageId={id} />)
+                : null}
             </TranscriptMarkersContext>
           </AudioPreviewUnmountContext>
         </div>

@@ -61,7 +61,7 @@ import {
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { AfterTimelineMessageCtx, TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
@@ -294,6 +294,46 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
   environmentQuery.error = "Pull request not found";
   environmentQuery.data = { tasks: scheduledTasks };
 }
+
+it("opens a quiet Chief wake with the keyboard and keeps its attached line visible on a phone", async () => {
+  const runId = RunId.make("chief-wake");
+  const text = "From Review Desk\nThe checks passed on staging.";
+  const reply = "Chief checked the results.";
+  const entries = [
+    message(text, { runId, createdBy: "agent" }, "chief-tell:chief:held:1"),
+    message(reply, { runId, role: "assistant" }, "chief-reply"),
+  ];
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(390, 844);
+  try {
+    const container = document.createElement("div");
+    container.style.cssText = "height: 700px; display: flex; flex-direction: column;";
+    await using screen = await render(
+      <AfterTimelineMessageCtx
+        value={(id) => (id === "chief-reply" ? <p>Handed on to Review Desk</p> : null)}
+      >
+        <MessagesTimeline
+          {...baseProps()}
+          timelineEntries={entries}
+          chiefQuietRuns={new Map([[runId, "muted"]])}
+        />
+      </AfterTimelineMessageCtx>,
+      { container },
+    );
+    const fold = page.getByRole("button", { name: /Woke at .*nothing needed you/ });
+    await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+    await expect.element(page.getByText("Handed on to Review Desk")).toBeVisible();
+    expect(page.getByText(reply).query()).toBeNull();
+    (fold.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByText(/The checks passed on staging/)).toBeVisible();
+    await expect.element(page.getByText(reply)).toBeVisible();
+    expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
+  } finally {
+    await page.viewport(innerWidth, innerHeight);
+  }
+});
 
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";

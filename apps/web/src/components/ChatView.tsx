@@ -4524,6 +4524,7 @@ export default function ChatView(props: ChatViewProps) {
                     threadDetailRef={routeThreadDetailRef}
                     entriesInput={timelineEntriesInput}
                     hidesMessage={chief?.hidesMessage}
+                    chiefQuietRuns={chief?.quietRuns}
                     draftEntries={isServerThread ? null : draftTimelineEntries}
                     openQuestions={serverProjection?.thread.openQuestions}
                     activeThreadKey={activeThreadKey}
