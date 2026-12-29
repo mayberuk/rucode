@@ -306,6 +306,7 @@ const install = Effect.gen(function* () {
     const batches = new Set<string>();
     const direct = [];
     for (const run of runs) {
+      if (run.queueHeld === true) continue;
       const key = chiefTellKey(run.userMessageId, current.threadId);
       if (key?.startsWith("held:") || key?.startsWith("reply-for-person:")) {
         batches.add(key.slice(key.indexOf(":") + 1));

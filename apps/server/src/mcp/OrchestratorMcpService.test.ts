@@ -7098,6 +7098,64 @@ it.effect("queues direct text behind the same chat's attachment when quiet ends"
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("lets a chat steer Chief after Stop pauses its earlier queued message", () =>
+  Effect.gen(function* () {
+    const f = yield* chiefFixture;
+    yield* f.service.update({ quiet: false });
+    yield* f.write("Work in progress.");
+    const running = yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+    const queued = yield* f.send("queued", "An earlier update.", "queue");
+    assert.equal(queued.delivery, "queued");
+
+    yield* f.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop"),
+      threadId: chief,
+    });
+    const stopped = yield* f.read;
+    assert.isTrue(stopped.runs.find((run) => run.id === queued.runId)?.queueHeld);
+    const turn = stopped.providerTurns[0]!;
+    yield* Queue.offer(running.events, {
+      type: "provider_turn.updated",
+      driver: chiefDriver,
+      providerTurn: { ...turn, status: "interrupted", completedAt: yield* DateTime.now },
+    });
+    yield* Queue.offer(running.events, {
+      type: "turn.terminal",
+      driver: chiefDriver,
+      providerThreadId: turn.providerThreadId,
+      providerTurnId: turn.id,
+      runOrdinal: running.turn.runOrdinal,
+      status: "interrupted",
+      failure: null,
+      threadDisposition: "reusable",
+    });
+    yield* until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.id === running.turn.runId &&
+        event.payload.status === "interrupted",
+    ).pipe(Effect.provideContext(f.context));
+
+    yield* f.orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("agent:resume"),
+      threadId: chief,
+      messageId: MessageId.make("agent:resume"),
+      text: "Start a new turn.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    yield* f.local.turn(chief, 2).pipe(Effect.provideContext(f.context));
+
+    const next = yield* f.send("next", "A new update.");
+    assert.equal(next.delivery, "steered");
+    assert.isTrue((yield* f.read).runs.find((run) => run.id === queued.runId)?.queueHeld);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("delivers directly when saving the hold fails, then replays without a second send", () =>
   Effect.gen(function* () {
     const f = yield* chiefFixture;
