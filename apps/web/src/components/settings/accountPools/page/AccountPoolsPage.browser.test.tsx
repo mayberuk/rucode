@@ -432,6 +432,7 @@ it.each([false, true])(
     fits(dialog().element());
     fits(submit.element());
     await dialog().getByRole("combobox", { name: "Replacement pool" }).click();
+    await expect.element(page.getByRole("option", { name: "Work" })).toBeVisible();
     expect(
       page
         .getByRole("option")
