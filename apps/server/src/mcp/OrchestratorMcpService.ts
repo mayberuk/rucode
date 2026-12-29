@@ -180,6 +180,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import {
   callerThread,
   clientModeCeiling,
+  isChief,
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
@@ -5164,6 +5165,7 @@ const make = Effect.gen(function* () {
         linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
         mode: input.mode ?? "auto",
         senderCoordinates: scope.client?.senderCoordinates === true,
+        senderChief: scope.client?.senderChief === true || isChief(scope, scope.chiefThreadId),
         startsNewTurn: input.freshContext === true || input.outputSchema !== undefined,
         selfRefresh: input.freshContext === true && parent?.thread.id === input.threadId,
         senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
@@ -5227,7 +5229,7 @@ const make = Effect.gen(function* () {
       // The gate let this past the batch, so a coordinator with no turn to take it gets a turn
       // of its own rather than a refusal that loses the message.
       const interrupts =
-        scope.client?.senderCoordinates === true &&
+        (send.senderCoordinates || send.senderChief === true) &&
         mode === "steer" &&
         (yield* gate.coordinates(input.threadId));
       const result = yield* deliver(mode).pipe(

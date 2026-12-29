@@ -7540,12 +7540,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
     );
   });
 
-  it.effect("queues a linked coordinator's steer behind a coordinator's open question", () => {
+  it.effect.each([
+    ["coordinator", linkedCoordinator],
+    [
+      "Chief",
+      {
+        ...linkedCoordinator,
+        client: { ...linkedCoordinator.client!, senderCoordinates: false, senderChief: true },
+      },
+    ],
+  ] as const)("queues a linked %s's steer behind a coordinator's open question", ([, scope]) => {
     const busy = liveThreadShell(ThreadId.make("thread:asking-coordinator"));
     const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];
     return Effect.gen(function* () {
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
-      const sent = yield* mcp.sendToThread(linkedCoordinator, {
+      const sent = yield* mcp.sendToThread(scope, {
         threadId: busy.id,
         message: "Now.",
         mode: "steer",
@@ -8665,6 +8674,83 @@ it.layer(
     }).pipe(
       Effect.provide(layerOrchestratorMcp()),
       Effect.provideService(Gate.AgentMessageGate, coordinates(idle.id)),
+    );
+  });
+
+  it.effect("wakes an idle coordinator for Chief's steer and no one else's", () => {
+    const idle = liveThreadShell(ThreadId.make("thread:chief-target"));
+    const chiefShell = liveThreadShell(ThreadId.make("thread:chief"));
+    const otherShell = liveThreadShell(ThreadId.make("thread:not-chief"));
+    const scopeOf = (threadId: ThreadId): McpInvocationScope => ({
+      environmentId: EnvironmentId.make("environment:thread-lookup"),
+      requestNamespace: `provider-session:${threadId}`,
+      thread: {
+        threadId,
+        providerSessionId: `provider-session:${threadId}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      chiefThreadId: chiefShell.id,
+      issuedAt: 1,
+    });
+    const gate = { batch: () => Effect.succeed(null), coordinates: () => Effect.succeed(false) };
+    return Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      for (const shell of [idle, chiefShell, otherShell]) {
+        const runId = RunId.make(`run:${shell.id}`);
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`seed:${shell.id}`),
+              type: "thread.created",
+              threadId: shell.id,
+              occurredAt: DateTime.makeUnsafe(0),
+              payload: idleThreadProjection(shell).thread,
+            },
+            ...(shell === idle
+              ? []
+              : [
+                  {
+                    id: EventId.make(`seed:run:${shell.id}`),
+                    type: "run.created" as const,
+                    threadId: shell.id,
+                    runId,
+                    occurredAt: DateTime.makeUnsafe(0),
+                    payload: makeRun({ id: runId, threadId: shell.id }),
+                  },
+                ]),
+          ],
+        });
+      }
+      /* oxlint-disable t3code/no-mock-soup-in-tests -- the real gate needs a whole running coordinator around it. */
+      yield* Gate.layerInstall.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(CoordinatorRegistry)({ coordinatorThreadId: Effect.succeed(idle.id) }),
+            Layer.mock(WakeRules)({ agentMessage: () => Effect.void }),
+            Layer.mock(WakeScheduler)({ nextBatchAt: Effect.succeed("2026-12-13T11:09:00.000Z") }),
+          ),
+        ),
+        Layer.build,
+      );
+      /* oxlint-enable t3code/no-mock-soup-in-tests */
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const send = (from: ThreadId, mode: "auto" | "steer") =>
+        mcp.sendToThread(scopeOf(from), {
+          threadId: idle.id,
+          message: "Now.",
+          mode,
+          clientRequestId: `${mode}:${from}`,
+        });
+
+      assert.equal((yield* send(otherShell.id, "steer")).delivery, "batched");
+      assert.equal((yield* send(chiefShell.id, "auto")).delivery, "batched");
+      assert.equal((yield* send(chiefShell.id, "steer")).delivery, "started");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerOrchestratorMcp()),
+      Effect.provideService(Gate.AgentMessageGate, gate),
     );
   });
 });
