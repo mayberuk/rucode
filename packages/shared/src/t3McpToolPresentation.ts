@@ -140,6 +140,10 @@ const PULL_REQUEST_SEARCH = tool(
 );
 
 const T3_MCP_TOOL_DEFINITIONS = {
+  coordinator_piece_wait: tool(
+    ["Record", "Recording", "Recorded", "why work waits"],
+    "capabilities",
+  ),
   chief_overview: tool(["Read", "Reading", "Read", "Chief’s overview"], "capabilities"),
   chief_ask: tool(["Ask", "Asking", "Asked", "a question"], "capabilities"),
   chief_confirm_card: tool(["Confirm", "Confirming", "Confirmed", "a question"], "capabilities"),
@@ -164,6 +168,9 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Receive", "Receiving", "Received", "a linked answer"],
     "capabilities",
   ),
+  chief_list: tool(["Read", "Reading", "Read", "the list of promises"], "capabilities"),
+  chief_track: tool(["Record", "Recording", "Recorded", "a promise or decision"], "capabilities"),
+  chief_work_reading: tool(["Read", "Reading", "Read", "linked work facts"], "capabilities"),
   chief_work_state: tool(["Check", "Checking", "Checked", "linked work"], "capabilities"),
   chief_apply_ready: tool(["Share", "Sharing", "Shared", "linked work to try"], "capabilities"),
   chief_apply_setting: tool(

@@ -6,6 +6,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as PluginThreadIndex from "../pluginCards/core/PluginThreadIndex.ts";
+import * as WorkReading from "../promises/WorkReading.ts";
 import * as AgentMessageGate from "./AgentMessageGate.ts";
 import { layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as directoryLayer } from "./CoordinatorDirectory.ts";
@@ -67,7 +68,12 @@ export const CoordinatorLive = Layer.mergeAll(
   Layer.provideMerge(readings),
   Layer.provideMerge(switchLive),
   Layer.provideMerge(
-    Layer.mergeAll(ThreadHygiene.layer, LauncherTidying.layer, ThreadCoordination.layer),
+    Layer.mergeAll(
+      ThreadHygiene.layer,
+      LauncherTidying.layer,
+      ThreadCoordination.layer,
+      WorkReading.layer,
+    ),
   ),
   Layer.provideMerge(foundation),
   Layer.provideMerge(directory),

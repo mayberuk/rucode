@@ -11,6 +11,7 @@ import {
   RunId,
   ServerSettingsError,
   ThreadId,
+  promiseModeOf,
   type ChiefSnapshot,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
@@ -23,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
 import * as Coordinator from "../coordinator/CoordinatorService.ts";
@@ -566,6 +568,143 @@ it.effect("keeps the snapshot up to date with records, the profile and the chat"
       yield* Queue.offer(f.events, { type: "thread.archived" } as OrchestrationV2DomainEvent);
       const archived = yield* until((snapshot) => snapshot.chiefThreadId === null);
       expect(Option.getOrThrow(archived)).toMatchObject({ profile: null, memories: [] });
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("keeps the trial reading clock when switching on and restarts it after Off", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const first = "2026-12-29T08:00:00.000Z";
+      const on = "2026-12-29T09:00:00.000Z";
+      const off = "2026-12-29T10:00:00.000Z";
+      const resumed = "2026-12-29T11:00:00.000Z";
+      const snapshot = Stream.runHead(chief.snapshot).pipe(Effect.map(Option.getOrThrow));
+
+      expect(promiseModeOf((yield* snapshot).profile)).toBe("off");
+      yield* TestClock.setTime(Date.parse(first));
+      yield* chief.create(input);
+      expect(promiseModeOf((yield* snapshot).profile)).toBe("trial");
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(
+        Option.some({ mode: "trial", since: first, readingSince: first }),
+      );
+
+      yield* TestClock.setTime(Date.parse(on));
+      const profile = { ...freshProfile, createdAt: first, promises: "on" };
+      expect(yield* chief.update({ promises: "on" })).toStrictEqual(profile);
+      expect(yield* store.getSetting("chiefProfile")).toStrictEqual(Option.some(profile));
+      expect((yield* snapshot).profile).toStrictEqual(profile);
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(
+        Option.some({ mode: "on", since: on, readingSince: first }),
+      );
+
+      yield* TestClock.setTime(Date.parse(off));
+      yield* chief.update({ on: false });
+      expect(promiseModeOf((yield* snapshot).profile)).toBe("off");
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(
+        Option.some({ mode: "off", since: off, readingSince: first }),
+      );
+
+      yield* TestClock.setTime(Date.parse(resumed));
+      yield* chief.update({ notify: "never" });
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(
+        Option.some({ mode: "off", since: off, readingSince: first }),
+      );
+      yield* chief.update({ on: true });
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(
+        Option.some({ mode: "on", since: resumed, readingSince: resumed }),
+      );
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("starts both clocks for a legacy profile when the choice first changes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture({ chats: [chat(named)] });
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ chiefThreadId: named });
+      yield* store.putSetting("chiefThreadId", named, freshProfile.createdAt);
+      yield* store.putSetting("chiefProfile", freshProfile, freshProfile.createdAt);
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(Option.none());
+      expect(promiseModeOf(Option.getOrThrow(yield* Stream.runHead(chief.snapshot)).profile)).toBe(
+        "trial",
+      );
+
+      const now = "2026-12-29T09:00:00.000Z";
+      yield* TestClock.setTime(Date.parse(now));
+      yield* chief.update({ promises: "on" });
+      expect(yield* store.getSetting("promiseList")).toStrictEqual(
+        Option.some({ mode: "on", since: now, readingSince: now }),
+      );
+    }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect.each(["chiefProfile", "promiseList"] as const)(
+  "rolls back the update when %s cannot be saved",
+  (key) =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      yield* Effect.gen(function* () {
+        const chief = yield* Services.ChiefService;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const sql = yield* SqlClient.SqlClient;
+        yield* chief.create(input);
+        yield* sql.unsafe(`CREATE TRIGGER fail_chief_setting BEFORE INSERT ON coordinator_kv
+          WHEN NEW.key = 'setting:${key}'
+          BEGIN SELECT RAISE(ABORT, 'Chief setting write failed'); END`);
+
+        const error = yield* Effect.flip(chief.update({ promises: "on", quiet: false }));
+        expect(error).toMatchObject({
+          reason: "store-failed",
+          detail: "Could not save Chief's settings.",
+        });
+        expect(yield* store.getSetting("chiefProfile")).toStrictEqual(Option.some(freshProfile));
+        expect(yield* store.getSetting("promiseList")).toStrictEqual(
+          Option.some({
+            mode: "trial",
+            since: freshProfile.createdAt,
+            readingSince: freshProfile.createdAt,
+          }),
+        );
+      }).pipe(Effect.provide(f.live));
+    }),
+);
+
+it.effect("names the linked server in a fresh snapshot when its Chief is older", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const local = "2026-12-29T09:00:00.000Z";
+      const older = "2026-12-29T08:00:00.000Z";
+      const younger = "2026-12-29T10:00:00.000Z";
+      const snapshot = Stream.runHead(chief.snapshot).pipe(Effect.map(Option.getOrThrow));
+      yield* TestClock.setTime(Date.parse(local));
+      yield* chief.create(input);
+      expect(yield* snapshot).not.toHaveProperty("listRunsOn");
+
+      const linked = {
+        environmentId: EnvironmentId.make("work"),
+        label: "Workshop",
+        createdAt: older,
+      };
+      yield* store.putSetting("promiseChiefs", { chiefs: [linked] }, local);
+      expect((yield* snapshot).listRunsOn).toBe("Workshop");
+
+      yield* store.putSetting(
+        "promiseChiefs",
+        { chiefs: [{ ...linked, createdAt: younger }] },
+        younger,
+      );
+      expect(yield* snapshot).not.toHaveProperty("listRunsOn");
     }).pipe(Effect.provide(f.live));
   }),
 );

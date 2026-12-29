@@ -2,8 +2,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import chiefGuide from "../../../../../docs/user/chief.md?raw";
+import coordinatorGuide from "../../../../../docs/user/coordinator.md?raw";
 import {
   byteLength,
+  chiefListInstructions,
   chiefRoleInstructions,
   COORDINATOR_CONTEXT_MAX_BYTES,
   coordinatorContextText,
@@ -176,14 +178,14 @@ const COORDINATOR: HelpPage = {
   "Never hand Biruk a command to run.": "never hands you a command to run",
   [RUCODE_FLAG_INSTRUCTION]: "reports anything in RuCode that got in its way",
   "You answer for what your threads cost.": "It answers for what its threads cost",
-  "On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders.":
+  "On a wake about spend, Codex share or machine load, check its threads against the standing orders.":
     "If costs rise, Codex gets too little of the work or the machine gets busy, it checks your standing orders",
-  "Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.":
+  "Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when work follows the orders, message nobody.":
     "corrects waste with a cheaper model, Codex or fewer jobs at once, and sends nothing when the work already follows your orders",
-  "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.":
+  "A fresh session keeps only this entry and your role text, so put lasting rules in `coordinator_standing_order`, not a file.":
     "It saves lasting rules as standing orders so they still apply when a new session starts",
   "Decide how to get it done.": "A coordinator decides how to get it done",
-  "Give every driver a finish time and a spending limit before it starts.":
+  "Give every driver a finish time and spending limit before it starts.":
     "Every driver gets a finish time and a spending limit before it starts",
   "On every wake, check each driver.": "Each time the coordinator wakes, it checks every driver",
   "Is it waiting for something you can settle now?":
@@ -195,8 +197,12 @@ const COORDINATOR: HelpPage = {
     "Is the driver past its finish time or spending faster than it progresses?",
   "Start ready work only if approved.": "The coordinator starts only approved work",
   "Use the smallest suitable model.": "uses the smallest model that can do the job",
+  "Record why approved work waits (`coordinator_piece_wait`).":
+    "The coordinator records why approved work waits and when the wait ends",
+  "If our own piece blocks it, name the gap or build ahead on a branch.":
+    "When another piece of your own work holds it up, the coordinator names what is missing or builds ahead on its own branch",
   "Change course after a second failure.": "changes course after a second failure",
-  "Close each driver with one line comparing actual time and cost against the plan.":
+  "Close each driver with one line: time and cost against the plan.":
     "one line comparing actual time and cost against the plan",
 };
 
@@ -212,7 +218,7 @@ const COORDINATOR_WITH_CHIEF: HelpPage = {
 const COORDINATOR_WITHOUT_CHIEF: HelpPage = {
   "Outside the grant, raise a call card instead of acting.":
     "each coordinator asks you on its own page",
-  "When a part starts, raise one card with every step in it that only Biruk can do.":
+  "At part start, raise one card with every step only Biruk can do.":
     "At the start of each part, it puts every step only you can do into one request",
 };
 
@@ -230,19 +236,64 @@ const sentences = (text: string) =>
         : line.replace(/^\d+\. /, "").split(/(?<=[.?]) (?=[A-Z`])/),
     );
 
-function checkDuties(text: string, helpPage: HelpPage) {
+function checkDuties(text: string, helpPage: HelpPage, helpText = guide) {
   const told = sentences(text);
   for (const duty of told) {
     const explanation = helpPage[duty];
-    assert.isDefined(explanation, `chief.md is missing the duty: ${duty}`);
-    assert.include(guide, explanation, `chief.md is missing the duty: ${duty}`);
+    assert.isDefined(explanation, `Help pages are missing the duty: ${duty}`);
+    assert.include(helpText, explanation, `Help pages are missing the duty: ${duty}`);
   }
   for (const duty of Object.keys(helpPage)) {
     assert.include(told, duty, `Missing instruction: ${duty}`);
   }
 }
 
+const CHIEF_LIST_TRACKING: HelpPage = {
+  "When the person asks where things stand, answer with `chief_list` as it is, with its last line.":
+    "Ask where things stand and Chief gives you the list as it is, including the last line",
+  "When the person asks for something to be built, changed or removed, record it with `chief_track`, one ask for each thing, removals too, and answer Tracked with its name.":
+    "Chief tracks each thing you ask to build, change or remove and replies with Tracked and its name",
+  "When the person drops, parks or dates something, says it works or takes that back, record that with `chief_track` and say what you recorded.":
+    "Tell Chief when you drop or park work, set a date, say it works or take a decision back",
+};
+
+const CHIEF_LIST_ON: HelpPage = {
+  "`rucode_chief_list` holds what the person asked for, what is quiet and what could not be read.":
+    "The list shows your asks, work that has gone quiet and anything RuCode could not read",
+  "Use `chief_overview` only for detail.": "Chief opens its overview when it needs more detail",
+  ...CHIEF_LIST_TRACKING,
+  "A warning can be old: open `chief_list` before you act on it.":
+    "Chief checks the current list before acting on a warning",
+  "If nothing is recorded yet, read the piece's approval and ask the coordinator that owns it to go on or to record why it waits.":
+    "If there is still nothing recorded, Chief reads the approval and asks the coordinator to go on or record why it is waiting",
+  "Tell the person in one line with `send_to_user` that you asked.":
+    "Chief tells you in one line that it asked",
+  "Say started only when the list shows something recorded after you asked.":
+    "Chief says work started once the list shows something recorded after it asked",
+  "Never say done, and never say nobody is on it.": "The list shows what was recorded on the work",
+  "Say built, merged, released, installed or tried, as the list does.":
+    "Chief says built, merged, released, installed or tried when the list shows it",
+};
+
 describe("Chief", () => {
+  it.each(["on", "trial"] as const)("documents every rule for the list when it is %s", (mode) => {
+    const text = chiefListInstructions(mode);
+    const section = chiefGuide.split("## The list of promises\n")[1]?.split("\n## ")[0] ?? "";
+    checkDuties(
+      text,
+      mode === "on"
+        ? CHIEF_LIST_ON
+        : {
+            ...CHIEF_LIST_TRACKING,
+            "The list is on trial.":
+              "On Trial, Chief can show the list and record your asks and decisions",
+            "Nothing else may rest on it.": "Chief only uses the list for those things on Trial",
+          },
+      section.replaceAll(/\s+/g, " "),
+    );
+    assert.isBelow(byteLength(text), 1_600);
+  });
+
   it.each([
     { maySettings: true, toolLimitEnforced: true, quiet: true },
     { maySettings: true, toolLimitEnforced: false, quiet: true },
@@ -266,6 +317,16 @@ describe("Chief", () => {
       assert.isAtMost(byteLength(text) - byteLength(ordinary), 370);
       assert.isBelow(byteLength(text), COORDINATOR_CONTEXT_MAX_BYTES);
       assert.equal(coordinatorContextText(text), text);
+      const withList = chiefRoleInstructions({ ...input, listOn: true });
+      assert.equal(
+        withList,
+        text.replace(
+          "On every wake, use `chief_overview` to check every initiative.",
+          "On every wake, check every initiative in `rucode_chief_list`.",
+        ),
+      );
+      assert.isBelow(byteLength(withList), COORDINATOR_CONTEXT_MAX_BYTES);
+      assert.equal(coordinatorContextText(withList), withList);
     },
   );
 });
@@ -274,10 +335,14 @@ describe("Workspace coordinator", () => {
   it.each([true, false])("accounts for every driver with hasChief=%s", (hasChief) => {
     const role = coordinatorRoleInstructions({ hasChief });
     const oversight = coordinatorOversightInstructions({ hasChief });
-    checkDuties(`${role}\n${oversight}`, {
-      ...COORDINATOR,
-      ...(hasChief ? COORDINATOR_WITH_CHIEF : COORDINATOR_WITHOUT_CHIEF),
-    });
+    checkDuties(
+      `${role}\n${oversight}`,
+      {
+        ...COORDINATOR,
+        ...(hasChief ? COORDINATOR_WITH_CHIEF : COORDINATOR_WITHOUT_CHIEF),
+      },
+      `${guide} ${coordinatorGuide.replaceAll(/\s+/g, " ")}`,
+    );
     assert.isAtMost(byteLength(role), 2_400);
     assert.equal(coordinatorContextText(role), role);
     assert.equal(coordinatorContextText(oversight), oversight);

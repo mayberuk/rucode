@@ -119,6 +119,15 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   five-minute window with source `assumed`. It has no lapse time, so the batch flushes at once: there
   is no cache entry to protect. `wakePacing.test.ts` pins this behaviour.
 
+## The overview
+
+`coordinator_overview` is what a coordinator reads on waking: problems first, then calls waiting for
+an answer, unfinished pieces and chats. Each section counts what it leaves out. `threadId` or `part`
+gives one record in full, in pages.
+
+`coordinator_piece_wait` records why an approved piece on this login waits, or ends the wait early.
+The [list of promises](chief-list.md#waits) holds the reasons and limits.
+
 ## What wakes it
 
 Each rule here exists because the first day's cost was mostly wakes nobody needed.

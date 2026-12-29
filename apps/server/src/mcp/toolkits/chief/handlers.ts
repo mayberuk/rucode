@@ -1,10 +1,20 @@
-import { type ChiefError, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  ChiefError,
+  OrchestratorMcpFailure,
+  promiseModeOf,
+  type ChiefTrackParameters,
+} from "@t3tools/contracts";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as ChiefService from "../../../chief/ChiefService.ts";
 import * as Services from "../../../chief/services.ts";
+import { personMessages } from "../../../promises/personMessages.ts";
+import { PromiseEntries } from "../../../promises/PromiseEntries.ts";
+import { PromiseList } from "../../../promises/PromiseList.ts";
+import { WorkReading } from "../../../promises/WorkReading.ts";
 import * as QuestionInbox from "../../../questions/QuestionInbox.ts";
 import * as Invocation from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -76,7 +86,98 @@ const linkedWrite = <P, A, I, S>(
     { linkedCallers: "allowed" },
   );
 
+const requireList = Effect.gen(function* () {
+  const { threadId } = yield* requireChief;
+  const list = yield* available(PromiseList);
+  const owner = yield* list.runsOn;
+  const directory = yield* available(Services.ChiefDirectory);
+  const here = yield* directory.here;
+  if (here?.thread.id !== threadId) return yield* denied;
+  if (owner !== null)
+    return yield* new ChiefError({
+      reason: "not-available",
+      detail: `The list of promises runs on ${owner}. Ask the Chief there.`,
+    });
+  if (promiseModeOf(here.profile) === "off")
+    return yield* new ChiefError({
+      reason: "not-available",
+      detail: "The list of promises is switched off.",
+    });
+  return { list, threadId, activeRunId: here.thread.activeRunId };
+});
+
+// Parsed as written, a bare date would be the UTC midnight that starts it and drop the day.
+const reportTime = Effect.fn("Chief.reportTime")(function* (value: string, end: boolean) {
+  if (Number.isNaN(Date.parse(value)))
+    return yield* new ChiefError({
+      reason: "invalid-request",
+      detail: "Give from and to as a date like 2026-12-27 or a full time.",
+    });
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return value;
+  const day = DateTime.makeZonedUnsafe(value, {
+    timeZone: DateTime.zoneMakeLocal(),
+    adjustForTimeZone: true,
+  });
+  return DateTime.formatIso(end ? DateTime.endOf(day, "day") : day);
+});
+
+const track = Effect.fn("Chief.track")(function* (input: ChiefTrackParameters) {
+  const { threadId, activeRunId } = yield* requireList;
+  const entries = yield* available(PromiseEntries);
+  if (input.action === "link")
+    return yield* entries.link(input.entryId, input.links, input.replaces);
+  const messages = yield* personMessages(threadId, activeRunId);
+  switch (input.action) {
+    case "add":
+      return yield* entries.add(messages, input.name, input.asks, input.links);
+    case "decide":
+      return yield* entries.decide(
+        messages,
+        input.piece === undefined ? { entryId: input.entryId } : { piece: input.piece },
+        input.what,
+        input.ask,
+        input.until,
+      );
+    case "undo":
+      return yield* entries.undo(messages, input.decisionId, input.entryId);
+  }
+});
+
 export const layer = McpToolAccess.toLayer(ChiefToolkit, {
+  chief_list: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const { list } = yield* requireList;
+      if (input.view === "trial") {
+        const to =
+          input.to === undefined
+            ? DateTime.formatIso(yield* DateTime.now)
+            : yield* reportTime(input.to, true);
+        const from =
+          input.from === undefined
+            ? DateTime.formatIso(DateTime.subtract(DateTime.makeUnsafe(to), { days: 7 }))
+            : yield* reportTime(input.from, false);
+        return { text: yield* list.trial(from, to), leftOut: 0 };
+      }
+      const { text, leftOut, entry, refs } = yield* list.list(input);
+      return {
+        text,
+        leftOut,
+        ...(entry === undefined ? {} : { entry }),
+        ...(refs === undefined ? {} : { refs }),
+      };
+    }),
+  ),
+  chief_track: McpToolAccess.either(
+    () => Invocation.chiefToolVisible(false, false),
+    McpToolAccess.writesWithCapability(track),
+    McpToolAccess.reads(() => Effect.fail(denied)),
+  ),
+  chief_work_reading: McpToolAccess.reads(() =>
+    requireLink.pipe(
+      Effect.andThen(available(WorkReading)),
+      Effect.flatMap(({ read }) => read),
+    ),
+  ),
   chief_overview: McpToolAccess.reads(() =>
     requireChief.pipe(
       Effect.flatMap(({ service, threadId }) => ChiefService.overview(service, threadId)),

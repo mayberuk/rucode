@@ -130,6 +130,8 @@ export interface DispatchInitiativeStage {
     readonly at: string | null;
     readonly summary: string | null;
   } | null;
+  /** A later split outgrew the approval, which `approval` then leaves out. */
+  readonly approvalOutOfDate?: boolean;
 }
 
 export interface DispatchBacklogEntry {
@@ -173,6 +175,8 @@ export interface DispatchInitiativeState {
   }>;
   readonly deliveries: ReadonlyArray<{ readonly part: string; readonly mr: string }>;
   readonly stages?: ReadonlyArray<DispatchInitiativeStage> | null;
+  /** dp reported stages that could not be decoded, so `stages` is null without meaning none. */
+  readonly stagesUnreadable?: boolean;
   readonly backlog?: ReadonlyArray<DispatchBacklogEntry>;
   readonly closed: boolean;
 }
@@ -233,7 +237,9 @@ export const readInitiativeState = Effect.fn("DispatchReader.readInitiativeState
                 summary: approval.summary ?? null,
               }
             : null,
+        ...(approval?.stale && { approvalOutOfDate: true }),
       })) ?? null,
+    ...(stages === null && state.stages != null && { stagesUnreadable: true }),
     backlog: (backlog ?? []).map(({ part, stage, outcome, interfaces, dependsOn }) => ({
       part,
       stage,

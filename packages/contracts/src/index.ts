@@ -106,4 +106,5 @@ export * from "./clientRpcPermissions.ts";
 export * from "./readAloud.ts";
 export * from "./coordinator/index.ts";
 export * from "./chief/index.ts";
+export * from "./promises/index.ts";
 export * from "./planCheck.ts";

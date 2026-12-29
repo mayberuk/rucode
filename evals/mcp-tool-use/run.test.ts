@@ -943,6 +943,7 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
 
 const COORDINATOR_ONLY_TOOLS = [
   "coordinator_overview",
+  "coordinator_piece_wait",
   "coordinator_handover_context",
   "coordinator_oversee",
   "coordinator_release",

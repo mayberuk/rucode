@@ -34,7 +34,14 @@ import {
   EnvironmentId,
   GrantEntryId,
   IsoDateTime,
+  KeptReading,
+  ListEvent,
   OverseenLink,
+  PieceWaits,
+  PromiseChiefs,
+  PromiseEntry,
+  PromiseMode,
+  PromiseView,
   RemoteOversight,
   RemoteThread,
   RoutingTarget,
@@ -43,6 +50,7 @@ import {
   ThreadId,
   WakeDigest,
   BoardSegment,
+  isNonBlank,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -143,6 +151,10 @@ const RecordKindSchema = Schema.Literals([
   "chief-push",
   "chief-push-pending",
   "plan-check",
+  "promise",
+  "piece-wait",
+  "work-reading",
+  "list-event",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
@@ -226,6 +238,10 @@ const recordBodySchemas = {
     retryAt: Schema.Int,
   }),
   "plan-check": PlanCheckState,
+  promise: PromiseEntry,
+  "piece-wait": PieceWaits,
+  "work-reading": KeptReading,
+  "list-event": ListEvent,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
@@ -241,9 +257,19 @@ export interface CoordinatorRecord<Kind extends CoordinatorRecordKind = Coordina
   readonly body: CoordinatorRecordBody<Kind>;
 }
 
+const PromiseListAt = IsoDateTime.check(isNonBlank, Schema.isMaxLength(64));
+
 const settingSchemas = {
   chiefThreadId: Schema.NullOr(ThreadId),
   chiefProfile: Schema.NullOr(ChiefProfile),
+  promiseList: Schema.Struct({
+    mode: PromiseMode,
+    since: PromiseListAt,
+    /** When the list last left Off. */
+    readingSince: PromiseListAt,
+  }),
+  promiseView: PromiseView,
+  promiseChiefs: PromiseChiefs,
   chiefHold: ChiefHold,
   chiefWatch: Schema.Struct({
     said: Schema.Record(Schema.String, Schema.String),

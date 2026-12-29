@@ -24,6 +24,10 @@ Choose the coordinator in the sidebar, or search for it in the command palette. 
 
 Questions the coordinator passes up appear in [Chief](./chief.md#how-a-question-reaches-you). Answer calls that stay with the coordinator in the **Needs you** section of its desk. That's also where they go when Chief is off. Questions are shown inline there. Standing orders are under **What it remembers**, and permissions appear under **Without asking you, it may** and **Always asks first**. Both are in **Settings → Coordinators and machines**.
 
+The coordinator records why approved work waits and when the wait ends. When another piece of your own work holds it up, the coordinator names what is missing or builds ahead on its own branch.
+
+The coordinator is asked to say why something waits because approved work with nothing recorded for two hours otherwise counts as quiet in Chief's [list of promises](./chief.md#the-list-of-promises). The list finds a piece's work by a branch with the piece's name. If the work is in a branch with another name, have its pull request named in the ledger. A renamed or split piece stays in the list until the old one is marked dropped.
+
 ## Choose a model for a new chat
 
 When Chief or a coordinator launches a Claude chat, it uses Sonnet to carry out a plan you've agreed to and Opus for analysis or decisions. Tell Chief or the coordinator if you want a particular model. Your choice wins. A saved delegate profile also supplies your choice of model when the agent uses it to start chats in a batch.

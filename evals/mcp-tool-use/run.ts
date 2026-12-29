@@ -68,6 +68,8 @@ import {
   PULL_REQUEST_LINKING_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
   byteLength,
+  chiefListInstructions,
+  chiefRoleInstructions,
   coordinatorContextText,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
@@ -86,6 +88,7 @@ import {
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { CoordinatorToolkit } from "../../apps/server/src/mcp/toolkits/coordinator/tools.ts";
+import { chiefTools } from "../../apps/server/src/mcp/toolkits/chief/tools.ts";
 import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
@@ -410,6 +413,7 @@ const McpToolUseWorld = Schema.StructWithRest(
 );
 
 const CoordinatorRole = Schema.Literals(["coordinator", "overseen"]);
+type ToolRole = typeof CoordinatorRole.Type | "chief";
 
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
@@ -436,6 +440,12 @@ export const McpToolUseCase = Schema.Struct({
      * For `coordinator`: its permissions and standing orders, which T3 sends as a second entry.
      */
     coordinatorContext: Schema.optional(Schema.String),
+    chiefList: Schema.optional(
+      Schema.Struct({
+        mode: Schema.Literals(["on", "trial"]),
+        text: Schema.optional(Schema.String),
+      }),
+    ),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -609,7 +619,12 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   MessageToolkit,
   UsageToolkit,
-].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
+]
+  .flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools))
+  .concat(chiefTools);
+const chiefOnly: ReadonlySet<string> = new Set(
+  chiefTools.map((tool) => `${T3_PREFIX}${tool.name}`),
+);
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
   t3SourceTools.map((tool) => [
@@ -693,7 +708,7 @@ const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
 /** With no role only the status tool shows, since every thread is offered it; the other coordinator tools are hidden. */
 const visibleT3Tools = (options: {
-  readonly role?: typeof CoordinatorRole.Type | undefined;
+  readonly role?: ToolRole | undefined;
   readonly subagent?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
@@ -703,12 +718,16 @@ const visibleT3Tools = (options: {
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       !linkedOutsideCallersOnly.has(tool.name) &&
+      (!chiefOnly.has(tool.name) || options.role === "chief") &&
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(coordinatorOnly.has(tool.name) && options.role !== "coordinator") &&
       !(overseenOnly.has(tool.name) && options.role !== "overseen") &&
-      !(coordinatorOrOverseen.has(tool.name) && options.role === undefined) &&
+      !(
+        coordinatorOrOverseen.has(tool.name) &&
+        (options.role === undefined || options.role === "chief")
+      ) &&
       !(
         options.subagent === true &&
         (hiddenFromSubagents.has(tool.name) || visibleToThreads.has(tool.name))
@@ -844,7 +863,7 @@ export const buildBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
-    readonly role?: typeof CoordinatorRole.Type | undefined;
+    readonly role?: ToolRole | undefined;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -945,7 +964,7 @@ const buildCodexBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
-    readonly role?: typeof CoordinatorRole.Type | undefined;
+    readonly role?: ToolRole | undefined;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -1372,6 +1391,27 @@ const coordinatorContextEntries = ({ id, setup }: McpToolUseCase) => {
   return entries.map(({ key, body }) => `<external_${key}>${body}</external_${key}>`);
 };
 
+const chiefContextEntries = (sample: Sample) => {
+  const list = sample.testCase.setup.chiefList;
+  if (list === undefined) return [];
+  const listOn = list.mode === "on";
+  const role = chiefRoleInstructions({
+    listOn,
+    maySettings: false,
+    quiet: true,
+    toolLimitEnforced: sample.base.codex === undefined,
+  });
+  return [
+    `<external_rucode_chief>${role}</external_rucode_chief>`,
+    ...(listOn && list.text !== undefined
+      ? [
+          `<external_rucode_chief_list>${coordinatorContextText(list.text)}</external_rucode_chief_list>`,
+        ]
+      : []),
+    `<external_rucode_chief_list_rules>${chiefListInstructions(list.mode)}</external_rucode_chief_list_rules>`,
+  ];
+};
+
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
 export const buildMessages = (sample: Sample) => {
   const { testCase, base, tools } = sample;
@@ -1404,7 +1444,11 @@ export const buildMessages = (sample: Sample) => {
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
-  push("user", ...coordinatorContextEntries(testCase).map(text));
+  push(
+    "user",
+    ...coordinatorContextEntries(testCase).map(text),
+    ...chiefContextEntries(sample).map(text),
+  );
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
   for (const turn of priorTurns) {
@@ -3745,7 +3789,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = defaultAgentFeedback,
-    coordinatorRole?: typeof CoordinatorRole.Type,
+    toolRole?: ToolRole,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3760,7 +3804,7 @@ const main = Effect.gen(function* () {
               browserAccess,
               agentFeedback,
               arm: flags.arm,
-              role: coordinatorRole,
+              role: toolRole,
             }),
           ),
         )
@@ -3776,7 +3820,7 @@ const main = Effect.gen(function* () {
               browserAccess,
               agentFeedback,
               arm: flags.arm,
-              role: coordinatorRole,
+              role: toolRole,
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
@@ -3787,13 +3831,13 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.coordinatorRole ?? ""}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.chiefList === undefined ? (setup.coordinatorRole ?? "") : "chief"}`;
   const base = yield* buildFor("top", true, true, true);
   const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback, coordinatorRole] = key.split(":") as [
+    const [role, device, browser, forge, feedback, toolRole] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
       string,
       string,
@@ -3809,7 +3853,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
-        coordinatorRole === "" ? undefined : (coordinatorRole as typeof CoordinatorRole.Type),
+        toolRole === "" ? undefined : (toolRole as ToolRole),
       ),
     );
   }

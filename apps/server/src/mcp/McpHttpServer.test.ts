@@ -2336,6 +2336,7 @@ it.effect(
           "chief_apply_setting",
           "chief_receive_answer",
           "chief_receive_question",
+          "chief_work_reading",
           "chief_work_state",
         ]);
         expect(yield* listed(chief)).toEqual([
@@ -2344,10 +2345,12 @@ it.effect(
           "chief_change_setting",
           "chief_confirm_card",
           "chief_draft_message",
+          "chief_list",
           "chief_overview",
           "chief_ready_to_try",
           "chief_remember",
           "chief_remind",
+          "chief_track",
           "chief_withdraw_card",
         ]);
         const overview = { name: "chief_overview", arguments: {} };

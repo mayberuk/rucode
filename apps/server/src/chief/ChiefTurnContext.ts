@@ -5,12 +5,15 @@ import {
   type RunId,
   type ThreadId,
   isQuiet,
+  promiseModeOf,
 } from "@t3tools/contracts";
 import {
   CHIEF_WAITING_CONTEXT_KEY,
   COORDINATOR_CONTEXT_MAX_BYTES,
   byteLength,
+  chiefListInstructions,
   chiefRoleInstructions,
+  coordinatorContextText,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -20,12 +23,23 @@ import * as Option from "effect/Option";
 import { singleLine } from "../coordinator/StandingOrders.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
+import { PromiseList } from "../promises/PromiseList.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Services from "./services.ts";
 import { readWakeOrigin } from "./wakeCause.ts";
 
 const LOOKUPS_PER_TURN = 5;
 const ENTRY_MAX_BYTES = 600;
+const LIST_MAX_BYTES = 3_000;
+const listUnreadable = "The list could not be read. Say so if asked.";
+const listEntry = (text: string) => ({
+  key: "rucode_chief_list",
+  // Use one-byte replacements so escaping a name never displaces the coverage line.
+  text: coordinatorContextText(
+    text.replaceAll("<", "[").replaceAll(">", "]"),
+    COORDINATOR_CONTEXT_MAX_BYTES - LIST_MAX_BYTES,
+  ),
+});
 /** A linked server that does not answer must not hold up a coordinator's turn. */
 const FIND_TIMEOUT = "1 second";
 
@@ -86,6 +100,29 @@ export const make = Effect.gen(function* () {
   );
   if (chief === null || directory === null || cards === null || records === null) return null;
 
+  const list = Option.getOrNull(yield* Effect.serviceOption(PromiseList));
+  const listHome = list?.runsOn.pipe(
+    Effect.timeout(FIND_TIMEOUT),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not tell where the list of promises runs.", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+  const listText = list?.turnText.pipe(
+    Effect.filterOrElse(
+      (text) => text !== "",
+      () =>
+        Effect.logWarning("The list of promises is not ready for this turn.").pipe(
+          Effect.as(listUnreadable),
+        ),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to read the list of promises for Chief's turn.", { cause }).pipe(
+        Effect.as(listUnreadable),
+      ),
+    ),
+  );
   const store = Option.getOrNull(yield* Effect.serviceOption(Store.CoordinatorStore));
   const threads = Option.getOrNull(yield* Effect.serviceOption(Threads.ThreadManagementService));
   const waiting = Effect.fn("ChiefTurnContext.waiting")(
@@ -154,7 +191,14 @@ export const make = Effect.gen(function* () {
       const { providerInstanceId } = here.thread;
       const instances = providers === null ? [] : yield* providers.getProviders;
       const driver = instances.find((entry) => entry.instanceId === providerInstanceId)?.driver;
+      const mode = promiseModeOf(here.profile);
+      if (mode === "on" && listHome === undefined)
+        yield* Effect.logWarning("The list of promises is unavailable for this turn.");
+      const home = mode === "off" || listHome === undefined ? undefined : yield* listHome;
+      // An owner not known yet still gets the rules: only a named other server takes them away.
+      const localMode = typeof home === "string" || list === null ? "off" : mode;
       const role = chiefRoleInstructions({
+        listOn: localMode === "on" && home === null,
         maySettings: here.profile.maySettings,
         quiet: isQuiet(here.profile),
         // Only Claude's pre-tool hook sees shell and file calls.
@@ -162,10 +206,23 @@ export const make = Effect.gen(function* () {
       });
       const text = yield* state;
       const notices = yield* waiting(threadId, here.thread.activeRunId);
+      const promises =
+        mode === "on" && typeof home !== "string"
+          ? listEntry(home === null && listText !== undefined ? yield* listText : listUnreadable)
+          : null;
       return [
         { key: "rucode_chief", text: role },
         ...(text === null ? [] : [{ key: "rucode_chief_state", text }]),
         ...(notices === null ? [] : [notices]),
+        ...(promises === null ? [] : [promises]),
+        ...(localMode === "off"
+          ? []
+          : [
+              {
+                key: "rucode_chief_list_rules",
+                text: coordinatorContextText(chiefListInstructions(localMode)),
+              },
+            ]),
       ];
     },
     Effect.catchCause((cause) =>

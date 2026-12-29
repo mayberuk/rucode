@@ -2,9 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
@@ -21,9 +23,11 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ReadyToTry from "../questions/ReadyToTry.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { ServerActivation } from "../serverActivation.ts";
@@ -31,6 +35,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { stubEnvironment } from "./CoordinatorGrant.testkit.ts";
 import { CoordinatorLive, grantLive, switchLive } from "./CoordinatorLive.ts";
+import { WorkReading } from "../promises/WorkReading.ts";
 import { checkHardRules, HardRulesSlot } from "./HardRules.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
@@ -55,6 +60,27 @@ const dependencies = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeCrypto.layerDigest)),
 );
 
+const live = CoordinatorLive.pipe(
+  Layer.provide(layerCoordinatorInputs),
+  Layer.provide(
+    Layer.mergeAll(
+      OrchestrationEventStore.layer,
+      HostResources.layer.pipe(Layer.provide(NativeTelemetryClient.layerTest())),
+      GitManager.layer.pipe(
+        Layer.provide(PullRequestService.layer),
+        Layer.provide(PullRequestProviderRegistry.layer),
+        Layer.provide(PullRequestFilesViewed.layer),
+        Layer.provide(PullRequestReadCache.layer),
+        Layer.provide(SourceControlRateLimit.layer),
+      ),
+      Layer.succeed(ServerActivation, Effect.never),
+    ),
+  ),
+  Layer.provideMerge(Layer.succeed(HardRulesSlot, { current: null })),
+  Layer.provideMerge(makeMcpTestBaseLayer({ databaseLayer: SqlitePersistence.layerMemory })),
+  Layer.provideMerge(dependencies),
+);
+
 describe("CoordinatorLive", () => {
   it.effect("installs the hard rules for the registered coordinator", () =>
     Effect.gen(function* () {
@@ -75,32 +101,34 @@ describe("CoordinatorLive", () => {
         fromHelper: false,
       });
       assert.include(refusal ?? "", "agents do not delete worktrees");
-    }).pipe(
-      Effect.provide(
-        CoordinatorLive.pipe(
-          Layer.provide(layerCoordinatorInputs),
-          Layer.provide(
-            Layer.mergeAll(
-              OrchestrationEventStore.layer,
-              HostResources.layer.pipe(Layer.provide(NativeTelemetryClient.layerTest())),
-              GitManager.layer.pipe(
-                Layer.provide(PullRequestService.layer),
-                Layer.provide(PullRequestProviderRegistry.layer),
-                Layer.provide(PullRequestFilesViewed.layer),
-                Layer.provide(PullRequestReadCache.layer),
-                Layer.provide(SourceControlRateLimit.layer),
+    }).pipe(Effect.provide(live)),
+  );
+  it.effect("offers the reading of this login's work, ready to try included", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-coordinator-live-reading-" });
+      const reading = yield* WorkReading.pipe(
+        Effect.flatMap(({ read }) => read),
+        Effect.provide(
+          live.pipe(
+            Layer.provide(
+              ReadyToTry.layer.pipe(
+                Layer.provide(ProcessRunner.layer),
+                Layer.provide(dependencies),
               ),
-              Layer.succeed(ServerActivation, Effect.never),
+            ),
+            Layer.provide(
+              Layer.succeed(HostProcess.Environment, {
+                DISPATCH_INITIATIVES_ROOT: `${root}/initiatives`,
+                DP_RUN_FEED: `${root}/runs.jsonl`,
+              }),
             ),
           ),
-          Layer.provideMerge(Layer.succeed(HardRulesSlot, { current: null })),
-          Layer.provideMerge(
-            makeMcpTestBaseLayer({ databaseLayer: SqlitePersistence.layerMemory }),
-          ),
-          Layer.provideMerge(dependencies),
         ),
-      ),
-    ),
+      );
+      assert.deepStrictEqual(reading.failed, []);
+      assert.deepStrictEqual(reading.initiatives, []);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
   it.effect("installs the switch for the coordinator and its scheduler", () =>
     Effect.gen(function* () {

@@ -5,13 +5,14 @@ import {
   AuthSettingsWriteScope,
   type ChiefProfile,
   type ChiefSnapshot,
+  type PromiseMode,
   type ServerSettings,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CircleAlertIcon, ConciergeBellIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { forgetChiefMemory, rememberForChief, updateChief } from "../../rpc/chief";
 import { useEnvironments } from "../../state/environments";
@@ -177,6 +178,74 @@ function NotifyRow({
   );
 }
 
+function PromisesRow({
+  chief,
+  disabled,
+  listRunsOn,
+}: {
+  readonly chief: ResolvedChief | null;
+  readonly disabled: boolean;
+  readonly listRunsOn?: string | undefined;
+}) {
+  const gt = useGT();
+  const descriptionId = useId();
+  const update = useAtomCommand(updateChief, { reportFailure: false });
+  const saved = useSaved(
+    chief === null ? null : (chief.profile.promises ?? "trial"),
+    chief?.profile,
+  );
+  const title = gt`List of promises`;
+  const labels: Record<PromiseMode, string> = {
+    off: gt`Off`,
+    trial: gt({ context: "setting mode for trying a feature" })`Trial`,
+    on: gt`On`,
+  };
+  return (
+    <SettingsRow
+      title={title}
+      description={
+        <span id={descriptionId} className="wrap-anywhere">
+          {listRunsOn === undefined
+            ? gt`Trial answers when you ask and only writes down its warnings.`
+            : gt`The list runs on ${{ label: listRunsOn }}. This choice does nothing here.`}
+        </span>
+      }
+      control={
+        <Select<PromiseMode>
+          value={saved.value}
+          disabled={disabled || saved.busy}
+          onValueChange={(promises) => {
+            if (chief === null || promises === null || promises === saved.value) return;
+            void saved.save(promises, () =>
+              update({ environmentId: chief.environmentId, input: { promises } }),
+            );
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-auto sm:min-w-56 sm:max-w-80"
+            aria-label={title}
+            aria-describedby={descriptionId}
+          >
+            <SelectValue className="my-1 whitespace-normal" placeholder={gt`Loading…`}>
+              {saved.value === null ? null : labels[saved.value]}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {Object.entries(labels).map(([value, label]) => (
+              <SelectItem key={value} hideIndicator value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    >
+      <SaveError error={saved.error} />
+    </SettingsRow>
+  );
+}
+
 const QUIET_PRESETS = {
   night: { phoneQuietHoursEnabled: true, phoneQuietHoursFrom: "22:00", phoneQuietHoursTo: "07:00" },
   late: { phoneQuietHoursEnabled: true, phoneQuietHoursFrom: "23:00", phoneQuietHoursTo: "08:00" },
@@ -274,6 +343,7 @@ function ChiefRows({
         chief={chief}
         disabled={disabled}
       />
+      <PromisesRow chief={chief} disabled={disabled} listRunsOn={snapshot?.listRunsOn} />
       <ChiefSwitch
         title={gt`May change settings and connections`}
         description={gt`Asks first: access, sign-ins, anything permanent`}
@@ -322,6 +392,7 @@ export function ChiefSettingsSection({
         <>
           <SettingsSkeletonRow />
           <SettingsSkeletonRow />
+          <PromisesRow chief={null} disabled />
         </>
       ) : state.chief === null ? (
         <SettingsRow

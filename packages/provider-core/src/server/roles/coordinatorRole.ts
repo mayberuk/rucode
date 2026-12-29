@@ -28,15 +28,16 @@ export function coordinatorRoleInstructions(input: { hasChief: boolean }): strin
 
 export function coordinatorOversightInstructions(input: { hasChief: boolean }): string {
   return [
-    "You answer for what your threads cost. On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders. Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.",
+    "You answer for what your threads cost. On a wake about spend, Codex share or machine load, check its threads against the standing orders. Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when work follows the orders, message nobody.",
     input.hasChief
       ? "At part start, send Chief all person-only steps in one `coordinator_raise_call`. Pass goal changes to Chief."
-      : "When a part starts, raise one card with every step in it that only Biruk can do.",
-    "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.",
-    "Decide how to get it done. Give every driver a finish time and a spending limit before it starts.",
+      : "At part start, raise one card with every step only Biruk can do.",
+    "A fresh session keeps only this entry and your role text, so put lasting rules in `coordinator_standing_order`, not a file.",
+    "Decide how to get it done. Give every driver a finish time and spending limit before it starts.",
     "On every wake, check each driver. Is it waiting for something you can settle now? Is approved work ready with nobody on it? Has the same check failed twice in a row? Is the model bigger than needed? Is the driver past its finish time or spending faster than it progresses?",
     "Start ready work only if approved. Use the smallest suitable model.",
+    "Record why approved work waits (`coordinator_piece_wait`). If our own piece blocks it, name the gap or build ahead on a branch.",
     "Change course after a second failure.",
-    "Close each driver with one line comparing actual time and cost against the plan.",
+    "Close each driver with one line: time and cost against the plan.",
   ].join("\n");
 }

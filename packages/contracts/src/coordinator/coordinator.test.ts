@@ -30,6 +30,8 @@ import {
   Creation,
   Fact,
   GrantRequest,
+  OverviewParameters,
+  OverviewResult,
   RaiseCallParameters,
   RemoteOversight,
   RemoteThread,
@@ -42,6 +44,53 @@ import {
 
 const T0 = "2026-12-13T09:00:00.000Z";
 const T1 = "2026-12-13T09:05:00.000Z";
+
+const decodeOverview = Schema.decodeSync(OverviewResult);
+const encodeOverview = Schema.encodeSync(OverviewResult);
+const decodeOverviewParameters = Schema.decodeSync(OverviewParameters);
+
+it("decodes a short overview and uncut detail, with one-based page numbers", () => {
+  const summary = {
+    asOf: T0,
+    problems: { lines: ["Failed chat build"], leftOut: 2 },
+    calls: {
+      lines: [
+        {
+          id: "call_ship",
+          question: "Ship?",
+          threadId: "build",
+          since: T1,
+          status: "waits-for-you",
+        },
+      ],
+      leftOut: 1,
+    },
+    pieces: { lines: [], leftOut: 0 },
+    chats: {
+      lines: ["changed build Build | failed"],
+      leftOut: 3,
+      comparison: "Changes since the last overview.",
+    },
+    more: ["whole", "chats"],
+  } as const;
+  const detail = { asOf: T0, page: 2, hasMore: false, text: '{ "title": "Build" }' };
+  assert.deepEqual(encodeOverview(decodeOverview(summary)), summary);
+  assert.deepEqual(encodeOverview(decodeOverview(detail)), detail);
+  assert.isTrue(
+    refuses(OverviewResult, { ...summary, problems: { lines: ["x".repeat(201)], leftOut: 0 } }),
+  );
+  assert.isTrue(
+    refuses(OverviewResult, {
+      ...summary,
+      calls: { lines: [{ ...summary.calls.lines[0], question: "x".repeat(121) }], leftOut: 0 },
+    }),
+  );
+  assert.isTrue(refuses(OverviewParameters, { part: "whole", page: 0 }));
+  assert.deepEqual(decodeOverviewParameters({ part: "whole", page: 1 }), {
+    part: "whole",
+    page: 1,
+  });
+});
 
 const decodeSnapshot = Schema.decodeSync(CoordinatorSnapshot);
 const encodeSnapshot = Schema.encodeSync(CoordinatorSnapshot);

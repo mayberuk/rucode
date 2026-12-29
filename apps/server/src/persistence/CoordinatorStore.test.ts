@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   GrantEntry,
   MessageId,
+  ProjectId,
   RunId,
   StandingOrder,
   ThreadId,
@@ -195,6 +196,123 @@ const roundTripsRecord = <Kind extends CoordinatorRecordKind>(
     assert.deepEqual(yield* store.getRecord(kind, `${kind}-id`), Option.some(record), kind);
     assert.deepEqual(yield* store.listRecords({ kind, limit: 10 }), [record], `${kind} listed`);
   });
+
+test("round-trips the four promise record kinds, including the person's entire message", () =>
+  Effect.gen(function* () {
+    const piece = {
+      environmentId: remoteThread.environmentId,
+      initiative: "billing",
+      part: "layout",
+    };
+    yield* roundTripsRecord("promise", {
+      id: "95daeab0-eb0e-4ba8-8d98-6cb1213c97d3",
+      name: "Billing",
+      messages: [
+        {
+          threadId: thread("chief"),
+          messageId: MessageId.make("request"),
+          text: "ABC".repeat(20_000),
+          at: T0,
+        },
+      ],
+      asks: [{ n: 1, text: "Keep the layout", remove: false }],
+      links: [{ environmentId: piece.environmentId, kind: "piece", id: "billing/layout", ask: 1 }],
+      decisions: [{ id: "decision-1", what: "park", piece, links: [], messages: [], at: T1 }],
+      createdAt: T0,
+    });
+    yield* roundTripsRecord("piece-wait", {
+      initiative: piece.initiative,
+      part: piece.part,
+      firstSetAt: T0,
+      waits: [
+        {
+          reason: "other-person",
+          person: "Pat",
+          until: T3,
+          nextCheckAt: T2,
+          setAt: T1,
+          setBy: thread("coordinator"),
+        },
+      ],
+    });
+    yield* roundTripsRecord("work-reading", {
+      reading: {
+        environmentId: piece.environmentId,
+        label: "Desk",
+        readAt: T1,
+        version: "1.0.0",
+        failed: [{ source: "feed", why: "Could not read" }],
+        initiatives: [],
+        closedEarlier: [],
+        waits: [],
+        chats: [],
+        calls: [],
+        ready: [],
+        readyLostBefore: null,
+        leftOut: { chats: 0, calls: 0, ready: 0 },
+      },
+      receivedAt: T2,
+      linkedSince: T0,
+      failedSince: { feed: { at: T1, why: "Could not read" } },
+      requests: {
+        "https://example.com/pull/1": {
+          state: "open",
+          checks: "pending",
+          head: "abc",
+          changedAt: T1,
+        },
+      },
+    });
+    yield* roundTripsRecord("list-event", {
+      type: "warning",
+      at: T2,
+      items: [
+        {
+          key: "billing/layout",
+          piece,
+          nth: 1,
+          quietSince: T0,
+          dueAt: T2,
+          line: "Layout is quiet.",
+        },
+      ],
+      to: thread("chief"),
+    });
+  }));
+
+test("round-trips the list mode, live view and linked Chiefs settings", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    const list = { mode: "on", since: T1, readingSince: T0 } as const;
+    const post = {
+      id: "post-1",
+      at: T1,
+      text: "Layout is quiet.",
+      changed: true,
+      lines: [{ key: "billing/layout", text: "Layout is quiet.", facts: "quiet" }],
+      gaps: [{ key: "feed", text: "Cannot read the feed.", facts: "failed" }],
+      warningId: "warning-1",
+    };
+    const view = {
+      threadId: thread("live-view"),
+      projectId: ProjectId.make("scratch"),
+      worktreePath: "/scratch/live-view",
+      createdAt: T0,
+      made: true,
+      last: post,
+      pending: null,
+      sleepAt: T2,
+    };
+    const chiefs = {
+      chiefs: [{ environmentId: remoteThread.environmentId, label: "Desk", createdAt: T0 }],
+    };
+    yield* store.putSetting("promiseList", list, T1);
+    yield* store.putSetting("promiseView", view, T1);
+    yield* store.putSetting("promiseChiefs", chiefs, T1);
+    assert.deepEqual(yield* store.getSetting("promiseList"), Option.some(list));
+    assert.deepEqual(yield* store.getSetting("promiseView"), Option.some(view));
+    assert.deepEqual(yield* store.getSetting("promiseChiefs"), Option.some(chiefs));
+  }));
 
 const rawRecord = (kind: string, id: string, bodyJson: string) =>
   Effect.gen(function* () {

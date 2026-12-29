@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads the eval case file the list mocks live in
+import * as NodeFS from "node:fs";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   CoordinatorCallId,
@@ -7,28 +11,47 @@ import {
   StandingOrderId,
   ThreadId,
   MessageId,
+  RunId,
+  ScheduledTaskId,
+  type LoginReading,
+  type OrchestrationV2ConversationMessage,
+  type PromiseMode,
   type ChiefCard,
   type ChiefSnapshot,
   type ReadyToTryItem,
   type CoordinatorCall,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
+  type ListEvent,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
+import { makeMessage, makeRun } from "../../../../testkit/PersistenceFixtures.ts";
 import * as ChiefCards from "../../../chief/ChiefCards.ts";
 import * as Chief from "../../../chief/ChiefService.ts";
 import * as ChiefSettings from "../../../chief/ChiefSettings.ts";
 import * as WorkState from "../../../chief/WorkState.ts";
-import { ChiefCards as ChiefCardsService, ChiefService } from "../../../chief/services.ts";
+import {
+  ChiefCards as ChiefCardsService,
+  ChiefDirectory,
+  ChiefService,
+} from "../../../chief/services.ts";
 import * as Coordinator from "../../../coordinator/CoordinatorService.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { ToolCallGate } from "../../../orchestration-v2/ToolCallGate.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import * as Sqlite from "../../../persistence/Sqlite.ts";
+import * as PromiseEntries from "../../../promises/PromiseEntries.ts";
+import { PromiseList } from "../../../promises/PromiseList.ts";
+import { listText, type ListInput } from "../../../promises/listText.ts";
+import { trialReport } from "../../../promises/trialReport.ts";
+import { WorkReading } from "../../../promises/WorkReading.ts";
 import * as QuestionInbox from "../../../questions/QuestionInbox.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
@@ -76,10 +99,11 @@ const mcpClient = McpSchema.McpServerClient.of({
 const toolkitWith = (
   chief: Partial<ChiefService["Service"]>,
   cards: Layer.Layer<ChiefCardsService> = ChiefCards.layer,
+  threads = McpToolAccessTestkit.liveThreadsLayer,
 ) =>
   McpHttpServer.layerChiefToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+    Layer.provide(threads),
     Layer.provide(Layer.mergeAll(WorkState.layer, cards, ChiefSettings.layer)),
     Layer.provide(
       Layer.succeed(ChiefService, {
@@ -1049,6 +1073,589 @@ it.effect("accepts linked work reads only from the server itself with full acces
       });
     }
   }).pipe(Effect.provide(toolkit)),
+);
+
+const promiseChief = ThreadId.make("mcp:launch:" + "a".repeat(64));
+const promiseCaller = {
+  ...local,
+  chiefThreadId: promiseChief,
+  thread: { ...thread, threadId: promiseChief },
+};
+const promiseToolkitFor = (threads?: typeof McpToolAccessTestkit.liveThreadsLayer) =>
+  toolkitWith(
+    { current: Effect.succeed({ environmentId, threadId: promiseChief, on: true }) },
+    undefined,
+    threads,
+  );
+const promiseToolkit = promiseToolkitFor();
+const trackInput = {
+  action: "add",
+  name: "Sidebar",
+  asks: [
+    { text: "Add search" },
+    { text: "Keep saved filters" },
+    { text: "Remove the empty tab", remove: true },
+  ],
+};
+const promisePiece = {
+  environmentId,
+  initiative: "sidebar",
+  part: "show-saved-filters".repeat(10),
+};
+const entryId = "64e866a5-8c42-4015-bb1d-44b04dc23001";
+const decideInput = { action: "decide", what: "drop", piece: promisePiece };
+const undoInput = { action: "undo", entryId, decisionId: "64e866a5-8c42-4015-bb1d-44b04dc23002" };
+const promiseRun = makeRun(
+  promiseChief,
+  RunId.make("active-promise-turn"),
+  DateTime.makeUnsafe(at),
+  { status: "running" },
+);
+const directoryFor = (mode: PromiseMode) =>
+  Layer.succeed(ChiefDirectory, {
+    find: Effect.die("Local Chief tools do not look up linked Chiefs"),
+    here: Effect.succeed({
+      thread: McpToolAccessTestkit.liveThreadShell(promiseChief, { activeRunId: promiseRun.id }),
+      profile: {
+        on: true,
+        createdAt: at,
+        maySettings: false,
+        notify: "questions" as const,
+        promises: mode,
+      },
+    }),
+  });
+
+const listFor = (owner: string | null, read: Partial<PromiseList["Service"]> = {}) =>
+  Layer.succeed(PromiseList, {
+    runsOn: Effect.succeed(owner),
+    list: () => Effect.die("This call does not open the list"),
+    trial: () => Effect.die("This call does not read the trial report"),
+    turnText: Effect.die("This call does not build a turn entry"),
+    forPost: Effect.die("This call does not post the list"),
+    changes: Stream.empty,
+    ...read,
+  });
+
+const entriesLayer = PromiseEntries.layer.pipe(
+  Layer.provide(CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory))),
+  Layer.provide(NodeCrypto.layer),
+);
+
+const messageFor = (overrides: Partial<OrchestrationV2ConversationMessage>) =>
+  makeMessage(promiseChief, promiseRun.userMessageId, promiseRun.requestedAt, {
+    role: "user",
+    runId: promiseRun.id,
+    text:
+      "Add search, keep saved filters, and remove the empty tab.\n" +
+      "Keep this detail. ".repeat(50),
+    ...overrides,
+  });
+
+const callingThreads = (message: OrchestrationV2ConversationMessage) =>
+  Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+      ...threads,
+      getThreadShell: (id) =>
+        Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { activeRunId: promiseRun.id })),
+      getThreadRecords: (id, fields, filters) => {
+        expect(id).toBe(promiseChief);
+        expect(fields).toEqual(["runs", "messages"]);
+        expect(filters).toEqual({ runIds: [promiseRun.id], messageRunIds: [promiseRun.id] });
+        return Effect.succeed({
+          ...McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+          runs: [promiseRun],
+          messages: [message],
+        });
+      },
+    })),
+  ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer));
+
+const expectRefusal = (response: Effect.Success<ReturnType<typeof call>>, message: string) => {
+  expect(response.isError).toBe(true);
+  const block = response.content[0];
+  expect(block?.type).toBe("text");
+  const data = JSON.parse(block?.type === "text" ? block.text : "{}");
+  expect(data.detail ?? data.message).toBe(message);
+};
+
+it.effect.each([
+  { tool: "chief_list", args: {} },
+  { tool: "chief_track", args: trackInput },
+])("refuses $tool from another chat or a restricted link", ({ tool, args }) =>
+  Effect.gen(function* () {
+    for (const scope of [
+      {
+        ...promiseCaller,
+        thread: { ...thread, threadId: ThreadId.make("mcp:launch:" + "b".repeat(64)) },
+      },
+      { ...linked, client: { ...client, access: "read-only" as const } },
+    ]) {
+      expectRefusal(yield* call(scope, tool, args), "Only Chief can use this tool.");
+    }
+  }).pipe(Effect.provide(promiseToolkit)),
+);
+
+it.effect.each([
+  { mode: "off", owner: null, message: "The list of promises is switched off." },
+  {
+    mode: "on",
+    owner: "Workshop",
+    message: "The list of promises runs on Workshop. Ask the Chief there.",
+  },
+] as const)(
+  "reports why the list is unavailable in $mode with owner $owner",
+  ({ mode, owner, message }) =>
+    Effect.gen(function* () {
+      expectRefusal(yield* call(promiseCaller, "chief_list", {}), message);
+      expectRefusal(yield* call(promiseCaller, "chief_track", trackInput), message);
+    }).pipe(Effect.provide(Layer.mergeAll(promiseToolkit, directoryFor(mode), listFor(owner)))),
+);
+
+it.effect.each(["trial", "on"] as const)(
+  "returns the whole list with both logins on %s",
+  (mode) => {
+    const text =
+      '1. Search: waits for you. "Use the old index?"\nRead 10:00 (home) and 09:59 (work). 2 more.';
+    return Effect.gen(function* () {
+      const result = yield* call(promiseCaller, "chief_list", {});
+      expect(result.structuredContent).toEqual({ text, leftOut: 2 });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          promiseToolkit,
+          directoryFor(mode),
+          listFor(null, {
+            list: (view) => {
+              expect(view).toEqual({ view: "now" });
+              return Effect.succeed({
+                text,
+                leftOut: 2,
+                lines: [],
+                coverage: text.split("\n")[1]!,
+              });
+            },
+          }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect("returns the trial report for the requested dates", () => {
+  const from = "2026-12-19T00:00:00.000Z";
+  const to = "2026-12-20T00:00:00.000Z";
+  const text = "# List of promises\n- Dec 19: 1/10 messages, 1 warning. No cuts.";
+  return Effect.gen(function* () {
+    const result = yield* call(promiseCaller, "chief_list", { view: "trial", from, to });
+    expect(result.structuredContent).toEqual({ text, leftOut: 0 });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkit,
+        directoryFor("trial"),
+        listFor(null, {
+          trial: (...dates) => {
+            expect(dates).toEqual([from, to]);
+            return Effect.succeed(text);
+          },
+        }),
+      ),
+    ),
+  );
+});
+
+const localTime = (day: number, hour: number, minute = 0) =>
+  DateTime.formatIso(
+    DateTime.makeZonedUnsafe(
+      { year: 2026, month: 12, day, hour, minute },
+      { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+    ),
+  );
+
+const approvedLogin = (
+  environment: EnvironmentId,
+  readAt: string,
+  approvedAt: string,
+  work?: { readonly slug: string; readonly title: string; readonly part: string; name: string },
+): ListInput["logins"][number] => ({
+  environmentId: environment,
+  label: environment,
+  linked: true,
+  readable: true,
+  tooOld: false,
+  kept: {
+    linkedSince: approvedAt,
+    receivedAt: readAt,
+    failedSince: {},
+    requests: {},
+    reading: {
+      environmentId: environment,
+      label: environment,
+      readAt,
+      version: "1.10.0",
+      initiatives: work
+        ? [
+            {
+              slug: work.slug,
+              title: work.title,
+              lastEventAt: approvedAt,
+              paused: "no",
+              closed: false,
+              pieces: [
+                {
+                  part: work.part,
+                  title: work.name,
+                  repo: "reviewdesk",
+                  repoFound: true,
+                  stage: 1,
+                  status: "open",
+                  dependsOn: [],
+                  planned: true,
+                  agreed: {
+                    at: approvedAt,
+                    by: "person",
+                    text: "Go ahead with Search.",
+                    outOfDate: false,
+                  },
+                  startedAt: null,
+                  recorded: { at: approvedAt, what: "approved" },
+                  ranAt: null,
+                  finished: null,
+                  request: null,
+                  marks: {
+                    built: { state: "no" },
+                    merged: { state: "no" },
+                    released: { state: "cannot-tell" },
+                  },
+                },
+              ],
+            },
+          ]
+        : [],
+      closedEarlier: [],
+      waits: [],
+      chats: [],
+      calls: [],
+      ready: [],
+      failed: [],
+      readyLostBefore: null,
+      leftOut: { chats: 0, calls: 0, ready: 0 },
+    },
+  },
+});
+
+it.effect("gives the ids that the detail views and chief_track take", () => {
+  const login = approvedLogin(environmentId, localTime(28, 10), localTime(28, 5), {
+    slug: "review",
+    title: "Review desk",
+    part: "desk",
+    name: "Desk",
+  });
+  const piece = { environmentId, initiative: "review", part: "desk" };
+  const realList = Layer.unwrap(
+    Effect.map(PromiseEntries.PromiseEntries, (entries) =>
+      listFor(null, {
+        list: (view) =>
+          Effect.map(entries.open, (open) =>
+            listText(
+              {
+                now: Date.parse(localTime(28, 10)),
+                told: new Map(),
+                logins: [login],
+                entries: open.map((entry) => ({ entry, open: true })),
+                ...(typeof view === "object" ? view : {}),
+              },
+              { lines: 15 },
+            ),
+          ),
+      }),
+    ),
+  );
+  const read = (args: Record<string, unknown>) =>
+    Effect.map(
+      call(promiseCaller, "chief_list", args),
+      (result) => result.structuredContent as { readonly refs?: unknown },
+    );
+  return Effect.gen(function* () {
+    const entries = yield* PromiseEntries.PromiseEntries;
+    expect((yield* read({})).refs).toEqual([{ line: 1, ...piece }]);
+    yield* call(promiseCaller, "chief_track", {
+      ...trackInput,
+      links: [{ kind: "initiative", environmentId, id: "review" }],
+    });
+    const [entry] = yield* entries.open;
+    expect((yield* read({})).refs).toEqual([{ line: 1, entryId: entry!.id, ...piece }]);
+    for (const view of [
+      { view: "entry", entryId: entry!.id },
+      { view: "initiative", environmentId, initiative: "review" },
+    ])
+      expect((yield* read(view)).refs).toEqual([{ title: "Desk", ...piece }]);
+    const dropped = yield* call(promiseCaller, "chief_track", {
+      action: "decide",
+      what: "drop",
+      piece,
+    });
+    expect(dropped.isError, JSON.stringify(dropped.content)).not.toBe(true);
+    expect(yield* entries.standing).toMatchObject([{ what: "drop", piece }]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkitFor(callingThreads(messageFor({}))),
+        directoryFor("on"),
+        realList.pipe(Layer.provideMerge(entriesLayer)),
+      ),
+    ),
+  );
+});
+
+const warningAt = (at: string): ListEvent => ({
+  type: "warning",
+  at,
+  items: [
+    {
+      key: "desk",
+      piece: { environmentId, initiative: "review", part: "desk" },
+      quietSince: at,
+      dueAt: at,
+      line: "Desk",
+      nth: 1,
+    },
+  ],
+});
+
+it.effect("counts the whole of each day named by a plain date in the trial report", () => {
+  const events = [warningAt(localTime(27, 10)), warningAt(localTime(28, 23))];
+  return Effect.gen(function* () {
+    for (const [from, days] of [
+      ["2026-12-27", ["Dec 27", "Dec 28"]],
+      ["2026-12-28", ["Dec 28"]],
+    ] as const) {
+      const result = yield* call(promiseCaller, "chief_list", {
+        view: "trial",
+        from,
+        to: "2026-12-28",
+      });
+      const { text } = result.structuredContent as { readonly text: string };
+      expect(text.match(/^- Dec \d+: .*$/gmu)).toEqual(
+        days.map((day) => `- ${day}: 1/10 messages, 1 warning. No cuts.`),
+      );
+    }
+    for (const dates of [{ from: "last week" }, { to: "yesterday" }]) {
+      expectRefusal(
+        yield* call(promiseCaller, "chief_list", { view: "trial", ...dates }),
+        "Give from and to as a date like 2026-12-27 or a full time.",
+      );
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkit,
+        directoryFor("trial"),
+        listFor(null, {
+          trial: (from, to) => Effect.succeed(trialReport(events, { from, to })),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect("mocks chief_list in the eval case with what the tool really returns", () => {
+  const home = approvedLogin(EnvironmentId.make("home"), localTime(28, 10, 2), localTime(28, 8), {
+    slug: "sidebar",
+    title: "Sidebar",
+    part: "search",
+    name: "Search",
+  });
+  const work = approvedLogin(EnvironmentId.make("work"), localTime(28, 10, 1), localTime(28, 8));
+  const cases = NodeFS.readFileSync(
+    new URL("../../../../../../evals/mcp-tool-use/cases/chief-list.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const mocked = cases.find((row) => row.id === "chief-list-asked-is-not-started");
+  const mocks = mocked.setup.mocks.chief_list.$byArgs as ReadonlyArray<{
+    readonly args: Record<string, unknown>;
+    readonly result: unknown;
+  }>;
+  const withoutTimes = (value: unknown) =>
+    JSON.parse(JSON.stringify(value).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "<time>"));
+  return Effect.gen(function* () {
+    for (const mock of mocks) {
+      const result = yield* call(promiseCaller, "chief_list", mock.args);
+      expect(withoutTimes(result.structuredContent)).toEqual(withoutTimes(mock.result));
+    }
+    expect(mocks).toHaveLength(2);
+    expect(mocked.setup.chiefList.text).toBe((mocks[1]!.result as { text: string }).text);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkit,
+        directoryFor("on"),
+        listFor(null, {
+          list: (view) =>
+            Effect.succeed(
+              listText(
+                {
+                  now: Date.parse(localTime(28, 10, 2)),
+                  told: new Map(),
+                  entries: [],
+                  logins: [home, work],
+                  ...(typeof view === "object" ? view : {}),
+                },
+                { lines: 15 },
+              ),
+            ),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect.each([
+  {
+    origin: "schedule",
+    message: messageFor({ scheduledTaskId: ScheduledTaskId.make("schedule") }),
+  },
+  {
+    origin: "agent",
+    message: messageFor({ senderThreadId: ThreadId.make("mcp:launch:" + "b".repeat(64)) }),
+  },
+])("refuses a decision and an undo in a turn caused by a $origin", ({ message }) =>
+  Effect.gen(function* () {
+    for (const input of [decideInput, undoInput]) {
+      expectRefusal(
+        yield* call(promiseCaller, "chief_track", input),
+        "Only the person's own message or button can decide this.",
+      );
+    }
+    expect(yield* (yield* PromiseEntries.PromiseEntries).all()).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        promiseToolkitFor(callingThreads(message)),
+        entriesLayer,
+        directoryFor("on"),
+        listFor(null),
+      ),
+    ),
+  ),
+);
+
+it.effect(
+  "tracks all asks, decides on the exact piece and undoes using the active run's whole message",
+  () => {
+    const message = messageFor({});
+    const heard = [{ threadId: promiseChief, messageId: message.id, text: message.text, at }];
+    return Effect.gen(function* () {
+      const entries = yield* PromiseEntries.PromiseEntries;
+      const tracked = yield* call(promiseCaller, "chief_track", trackInput);
+      expect(tracked.isError, JSON.stringify(tracked.content)).not.toBe(true);
+      expect(tracked.structuredContent).toEqual({
+        say: "Tracked: Sidebar",
+        entryId: expect.any(String),
+        heard,
+      });
+      const [entry] = yield* entries.open;
+      expect(entry?.asks).toEqual([
+        { n: 1, text: "Add search", remove: false },
+        { n: 2, text: "Keep saved filters", remove: false },
+        { n: 3, text: "Remove the empty tab", remove: true },
+      ]);
+      expect(entry?.messages).toEqual(heard);
+      const link = { kind: "thread", environmentId, id: "mcp:launch:" + "c".repeat(64), ask: 1 };
+      const linkedWork = yield* call(promiseCaller, "chief_track", {
+        action: "link",
+        entryId: entry!.id,
+        links: [link],
+      });
+      expect(linkedWork.structuredContent).toEqual({
+        entryId: entry!.id,
+        say: "Linked: Sidebar",
+        heard: [],
+      });
+      expect((yield* entries.get(entry!.id))?.links).toEqual([link]);
+      const pieceResult = yield* call(promiseCaller, "chief_track", decideInput);
+      const [decision] = yield* entries.standing;
+      expect(decision).toMatchObject({
+        what: "drop",
+        piece: promisePiece,
+        links: [],
+        messages: heard,
+      });
+      expect(pieceResult.structuredContent).toEqual({
+        entryId: expect.any(String),
+        say: "Dropped: " + promisePiece.part,
+        heard,
+      });
+      const pieceEntry = (yield* entries.all()).find((row) => row.id !== entry?.id)!;
+      const undone = yield* call(promiseCaller, "chief_track", {
+        action: "undo",
+        entryId: pieceEntry.id,
+        decisionId: decision!.id,
+      });
+      expect(undone.structuredContent).toEqual({
+        entryId: pieceEntry.id,
+        say: "Undone: " + promisePiece.part,
+        heard,
+      });
+      expect((yield* entries.get(pieceEntry.id))?.decisions[0]?.undone?.messages).toEqual(heard);
+      expect(yield* entries.standing).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          promiseToolkitFor(callingThreads(message)),
+          entriesLayer,
+          directoryFor("trial"),
+          listFor(null),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "returns the full work reading only to full-access servers, regardless of the list mode",
+  () => {
+    const reading: LoginReading = {
+      environmentId,
+      label: "Home",
+      version: "0.1.0",
+      readAt: at,
+      failed: [],
+      initiatives: [],
+      closedEarlier: [],
+      waits: [],
+      calls: [],
+      ready: [],
+      chats: [{ threadId: promiseChief, title: "Sidebar", working: true, at }],
+      readyLostBefore: null,
+      leftOut: { chats: 0, calls: 0, ready: 0 },
+    };
+    return Effect.gen(function* () {
+      expect((yield* call(linked, "chief_work_reading", {})).structuredContent).toEqual(reading);
+      for (const scope of [
+        promiseCaller,
+        { ...linked, client: { ...client, access: "read-only" as const } },
+      ]) {
+        expectRefusal(
+          yield* call(scope, "chief_work_reading", {}),
+          "Only a linked server with full access can use this tool.",
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          promiseToolkit,
+          directoryFor("off"),
+          Layer.succeed(WorkReading, { read: Effect.succeed(reading) }),
+        ),
+      ),
+    );
+  },
 );
 
 it.effect("binds the question to its sending link and the answer to the original server", () =>
