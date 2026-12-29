@@ -1560,11 +1560,11 @@ const reportWith = Effect.fnUntraced(function* (
               on: options.chiefOn,
               createdAt: entry.reportedAt,
               maySettings: true,
-              notify: "never",
+              notify: "never" as const,
             },
           },
     ),
-    find: Effect.succeed(options.chiefOn === undefined ? null : { place: "here" }),
+    find: Effect.succeed(options.chiefOn === undefined ? null : { place: "here" as const }),
   });
   const layer = options.coordinator === false ? harness.withoutCoordinator : harness.layer;
   const result = yield* call("coordinator_report_status", args, scope).pipe(

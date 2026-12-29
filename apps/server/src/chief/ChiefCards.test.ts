@@ -45,6 +45,7 @@ import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as Services from "./services.ts";
 
+const decodeReady = Schema.decodeUnknownEffect(ChiefApplyReadyParameters);
 const here = EnvironmentId.make("desk");
 const ref: ChiefWorkRef = { kind: "pull-request", environmentId: here, id: "pr:1" };
 const at = "1970-01-01T00:01:00.000Z";
@@ -662,7 +663,8 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
 
       const there = EnvironmentId.make("work");
       const older = EnvironmentId.make("older");
-      const peer = Layer.mock(PeerMcpClient.PeerMcpClient)({
+      const peer = Layer.succeed(PeerMcpClient.PeerMcpClient, {
+        diagnose: () => Effect.die("unused"),
         call: (request) =>
           Effect.gen(function* () {
             expect(request.tool).toBe("chief_apply_ready");
@@ -678,9 +680,7 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
             }
             expect(request.environmentId).toBe(there);
             expect(request.arguments).not.toHaveProperty("environmentId");
-            const input = yield* Schema.decodeUnknownEffect(ChiefApplyReadyParameters)(
-              request.arguments,
-            ).pipe(Effect.orDie);
+            const input = yield* decodeReady(request.arguments).pipe(Effect.orDie);
             const answer = yield* cards.applyReady(input).pipe(Effect.orDie);
             return yield* decodeAnswer(request.success, answer);
           }),
@@ -713,8 +713,11 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
           "That computer needs the RuCode update before its work can be shown here.",
         );
       }).pipe(
-        Effect.provide(f.build().pipe(Layer.provideMerge(localReports))),
-        Effect.provide(Layer.merge(localEnvironment, peer)),
+        Effect.provide(
+          Layer.fresh(f.build()).pipe(
+            Layer.provideMerge(Layer.mergeAll(localReports, localEnvironment, peer)),
+          ),
+        ),
       );
     }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports))));
   }).pipe(

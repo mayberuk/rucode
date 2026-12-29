@@ -5132,6 +5132,7 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       yield* h.startTurn("$review the diff");
       assert.equal(h.claude.latestOptions()?.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET, "8000");
       assert.deepEqual(h.claude.offers()[0]?.message.content, [
+        { type: "text", text: "Ultrathink:\n/review the diff" },
         { type: "text", text: "/review the diff" },
       ]);
       yield* h.finishTurn();

@@ -49,6 +49,7 @@ describe("Chief tools", () => {
     ["chief_receive_question", "Receive a linked question"],
     ["chief_receive_answer", "Receive a linked answer"],
     ["chief_work_state", "Check linked work"],
+    ["chief_apply_ready", "Share linked work to try"],
     ["chief_apply_setting", "Apply a linked settings change"],
   ])("names %s in the work log", (name, displayName) => {
     expect(resolveT3McpToolPresentation(`mcp__t3-code__${name}`)).toEqual({

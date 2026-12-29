@@ -5461,17 +5461,20 @@ describe("coordinator wakes", () => {
 
     it("keeps an approval visible even if the wake is muted", () => {
       const fixture = makeStreamingTimelineFixture();
-      const source = fixture.visibleTurnItems[0]!;
+      const base = fixture.base("chief-approval", runId, 11);
       const requestId = RuntimeRequestId.make("chief-approval");
       const approval = deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: [
           {
-            ...source,
+            position: 0,
+            visibility: "local",
+            sourceThreadId: fixture.threadId,
+            sourceItemId: base.id,
             item: {
-              ...source.item,
+              ...base,
               type: "approval_request",
-              runId,
               status: "waiting",
+              completedAt: null,
               requestId,
               requestKind: "command",
               prompt: "Allow pwd?",

@@ -8,6 +8,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -188,7 +189,7 @@ const setup = Effect.gen(function* () {
     ),
   );
   const context = yield* Layer.build(layer);
-  const server = yield* McpServer.McpServer.pipe(Effect.provideContext(context));
+  const server = Context.get(context, McpServer.McpServer);
   const call = (name: string, args: Record<string, unknown>) =>
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpInvocationContext, {
@@ -201,10 +202,11 @@ const setup = Effect.gen(function* () {
           subagent: control.helper,
         },
         client: undefined,
-        capabilities: new Set(["orchestration"]),
+        capabilities: new Set(["orchestration"] as const),
         issuedAt: 1,
       }),
       Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideContext(context),
     );
   return { call, read, control, seen };
 });
@@ -215,7 +217,8 @@ it.effect(
     Effect.gen(function* () {
       const { call, read, control, seen } = yield* setup;
       const message = "Look into the failure.";
-      yield* call("t3_thread_send", { threadId: "local", message });
+      const sent = yield* call("t3_thread_send", { threadId: "local", message });
+      expect(sent).toMatchObject({ isError: false, structuredContent: { threadId: "local" } });
       yield* call("t3_thread_send", { threadId: "remote", environmentId: there, message });
       control.timeout = true;
       const failed = yield* call("t3_thread_send", {

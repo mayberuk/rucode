@@ -14,7 +14,7 @@ import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
@@ -80,7 +80,7 @@ export function useChiefConversation(input: {
   );
   const snapshot = Option.getOrNull(AsyncResult.value(result));
   const wakeSnapshot = result._tag === "Success" ? result.value : null;
-  const quietRuns = useMemo(() => chiefQuietRuns(wakeSnapshot), [wakeSnapshot]);
+  const quietRuns = chiefQuietRuns(wakeSnapshot);
   const answerCard = useAtomCommand(answerChiefCard, { reportFailure: false });
   const snooze = useAtomCommand(snoozeChiefCard, { reportFailure: false });
   const bringBackCard = useAtomCommand(bringBackChiefCard, { reportFailure: false });

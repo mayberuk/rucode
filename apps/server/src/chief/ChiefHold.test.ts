@@ -167,7 +167,7 @@ const fixture = Effect.gen(function* () {
     const scope = yield* Effect.acquireRelease(Scope.make(), (s) => Scope.close(s, Exit.void));
     yield* Layer.buildWithScope(live, scope);
     yield* TestClock.adjust(0);
-    return Scope.close(scope, Exit.void);
+    return { stop: Scope.close(scope, Exit.void) };
   });
   const mark = Effect.fn("test.mark")(function* (
     threadId: ThreadId,
@@ -436,7 +436,7 @@ it.effect(
 it.effect("a restart after the deadline recovers the order even when the clock tied", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
-    const stop = yield* f.start();
+    const { stop } = yield* f.start();
     yield* f.send("first", a, { messageId: MessageId.make("z") });
     yield* f.send("second", b, { messageId: MessageId.make("a") });
     yield* stop;
@@ -459,7 +459,7 @@ it.effect.each([
 ] as const)("restarts $interrupt acceptance, moving Chief = $move", ({ interrupt, move }) =>
   Effect.gen(function* () {
     const f = yield* fixture;
-    const stop = yield* f.start();
+    const { stop } = yield* f.start();
     f.control.interrupt = interrupt;
     yield* f.send("survive");
     yield* TestClock.adjust("5 minutes");
@@ -581,7 +581,7 @@ it.effect.each([
 ])("keeps the mark for $size until earlier sends succeed", ({ text, restart }) =>
   Effect.gen(function* () {
     const f = yield* fixture;
-    const stop = yield* f.start();
+    const { stop } = yield* f.start();
     yield* f.send("one");
     yield* f.send("two");
     yield* f.mark(a);
