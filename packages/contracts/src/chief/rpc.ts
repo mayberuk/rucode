@@ -79,6 +79,7 @@ export const ChiefCreateInput = Schema.Struct({
 export type ChiefCreateInput = typeof ChiefCreateInput.Type;
 export const ChiefUpdateInput = Schema.Struct({
   on: Schema.optionalKey(ChiefProfile.fields.on),
+  quiet: ChiefProfile.fields.quiet,
   maySettings: Schema.optionalKey(ChiefProfile.fields.maySettings),
   notify: Schema.optionalKey(ChiefProfile.fields.notify),
 });

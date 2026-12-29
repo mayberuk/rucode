@@ -34,6 +34,7 @@ import type {
   CoordinatorThreadBudget,
   EnvironmentId,
   OrchestrationV2ThreadShell,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -60,10 +61,20 @@ export class ChiefService extends Context.Service<
     readonly snapshot: Stream.Stream<ChiefSnapshot, ChiefError>;
     readonly create: Operation<ChiefCreateInput, { threadId: ThreadId; profile: ChiefProfile }>;
     readonly update: Operation<ChiefUpdateInput, ChiefProfile>;
-    readonly tell: (text: string, key: string) => Result<void>;
+    readonly tell: (text: string, key: string, onlyTo?: ThreadId) => Result<void>;
     readonly folder: Result<string | null>;
   }
 >()("t3/chief/services/ChiefService") {}
+
+export class ChiefWakes extends Context.Service<
+  ChiefWakes,
+  {
+    readonly notice: Operation<
+      { readonly threadId: ThreadId; readonly runId: RunId; readonly text: string },
+      { readonly shown: true } | { readonly shown: false; readonly reason: string }
+    >;
+  }
+>()("t3/chief/services/ChiefWakes") {}
 
 export interface SettingProposal {
   readonly setting: string;

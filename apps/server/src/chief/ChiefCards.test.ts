@@ -152,6 +152,7 @@ it.effect("takes an answer once it is saved, and tells Chief when Chief is back 
       yield* TestClock.adjust("1 minute");
       expect(f.messages).toHaveLength(1);
       expect(new Set(f.attempts).size).toBe(1);
+      expect(f.messages[0]?.key).toMatch(/^chief-answer:[^:]+$/);
     }).pipe(Effect.provide(f.build()));
   }).pipe(Effect.provide(database)),
 );
@@ -234,6 +235,17 @@ it.effect("tells Chief while the coordinator is unreachable and retries only its
         "From Build · Ship\nShip today\nApproved by the person to send to Ops. Delivery is not confirmed.",
       );
       expect(f.sent).toEqual([]);
+      const [pending] = yield* (yield* CoordinatorStore.CoordinatorStore).listRecords({
+        kind: "chief-delivery",
+        status: "pending",
+        limit: -1,
+      });
+      expect(pending?.body).toEqual({
+        text: f.messages[0]!.text,
+        coordinator: "To Ops\nShip today",
+        chiefSent: true,
+        by: "person",
+      });
     }).pipe(Effect.provide(f.build()));
     f.coordinator.off = false;
     yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
@@ -279,6 +291,31 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("retains Chief's answer key when only Chief's half needs another attempt", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    f.chief.off = true;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* cards.ask(tellsOps);
+      yield* cards.answerCoordinator({ ref, answer: yes });
+    }).pipe(Effect.provide(f.build()));
+    const [pending] = yield* store.listRecords({
+      kind: "chief-delivery",
+      status: "pending",
+      limit: -1,
+    });
+    const key = `chief-answer:by-chief:${pending!.id}`;
+    expect(pending!.body.by).toBe("chief");
+    expect(f.attempts).toEqual([key]);
+    f.chief.off = false;
+    yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
+    expect(f.messages.map((message) => message.key)).toEqual([key]);
+    expect(f.sent).toEqual(["To Ops\nShip today"]);
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("tells Chief that an automatic answer's message had no coordinator to go to", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -291,6 +328,7 @@ it.effect("tells Chief that an automatic answer's message had no coordinator to 
       expect(yield* f.read(id)).toMatchObject({ status: "acted", answer: { by: "time" } });
       expect(f.messages).toHaveLength(1);
       expect(shown(f.messages[0]?.text)).toContain("The message to Ops was not sent");
+      expect(f.messages[0]?.key).toMatch(/^chief-answer:by-time:[^:]+$/);
     }).pipe(Effect.provide(f.build()));
     yield* store.putSetting("coordinatorThreadId", ThreadId.make("replacement"), at);
     yield* Services.ChiefCards.pipe(Effect.provide(f.build()));
@@ -429,8 +467,17 @@ it.effect(
         expect((yield* Effect.flip(cards.changeAnswer({ cardId: locked.id }))).detail).toBe(
           "This can't be undone.",
         );
+        f.chief.off = true;
         yield* cards.changeAnswer({ cardId: auto.id });
+        const [reopened] = yield* (yield* CoordinatorStore.CoordinatorStore).listRecords({
+          kind: "chief-delivery",
+          status: "pending",
+          limit: -1,
+        });
+        expect(reopened!.body).not.toHaveProperty("by");
+        f.chief.off = false;
         yield* TestClock.adjust("2 minutes");
+        expect(f.messages.at(-1)?.key).toBe(`chief-answer:${reopened!.id}`);
         expect((yield* f.read(auto.id)).status).toBe("open");
       }).pipe(Effect.provide(f.build()));
     }).pipe(Effect.provide(database)),
@@ -532,6 +579,13 @@ it.effect("records It works once and sends an approved draft once through the co
       ]);
       expect(f.messages).toHaveLength(1);
       expect(f.messages[0]?.text).toContain("It works");
+      expect(f.messages[0]?.key).toMatch(/^chief-answer:[^:]+$/);
+      const [report] = yield* (yield* CoordinatorStore.CoordinatorStore).listRecords({
+        kind: "chief-delivery",
+        status: "latest",
+        limit: -1,
+      });
+      expect(report!.body).not.toHaveProperty("by");
       expect(f.messages[0]?.text).toContain("Looks good");
       yield* ready.undoDone(f.threadId);
       yield* cards.answerReady(input);

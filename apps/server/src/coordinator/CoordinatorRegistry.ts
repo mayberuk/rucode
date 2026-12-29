@@ -43,6 +43,7 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { evaluatePullRequestWatch, PUSH_GRACE_MS } from "../orchestration-v2/pullRequestWatch.ts";
@@ -62,6 +63,7 @@ import { finishedShare } from "./DispatchFeedIngest.ts";
 import type { WakeInputs } from "./WakeRules.ts";
 import { LaunchRecord } from "./launchRecord.ts";
 import { CoordinatorRunThreadsSlot, isCoordinatorRunThread } from "./CoordinatorRunThreads.ts";
+import { ThreadRoleSlot, threadRole, type RoleThread } from "./ThreadRole.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 
@@ -522,6 +524,7 @@ const make = Effect.gen(function* () {
   const projects = yield* Effect.serviceOption(ProjectService);
   const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
   const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const environment = yield* Effect.serviceOption(ServerEnvironment);
   const pullRequestService = yield* Effect.serviceOption(PullRequestService);
   const ingestContext = yield* Effect.context<
     EventSink.EventSinkV2 | ProjectionStore.ProjectionStoreV2 | CoordinatorStore.CoordinatorStore
@@ -1072,6 +1075,78 @@ const make = Effect.gen(function* () {
     () =>
       Effect.sync(() => {
         runThreads.current = previousRunThreads;
+      }),
+  );
+
+  const personByThread = new Map<ThreadId, boolean>();
+  const readStartedByPerson = Effect.fn("CoordinatorRegistry.readStartedByPerson")(function* (
+    thread: RoleThread,
+  ) {
+    const seen = new Set<ThreadId>();
+    let source = thread;
+    let startedByPerson: boolean;
+    while (true) {
+      const cached = personByThread.get(source.id);
+      if (cached !== undefined) {
+        startedByPerson = cached;
+        break;
+      }
+      seen.add(source.id);
+      const from = source.handedOffFrom;
+      if (from !== undefined) {
+        if (Option.isNone(environment)) return null;
+        if (from.environmentId === (yield* environment.value.getEnvironmentId)) {
+          if (seen.has(from.threadId)) return null;
+          const previous = yield* projections.findThread(from.threadId);
+          if (previous === null) return null;
+          source = previous;
+          continue;
+        }
+      }
+      // Imported history describes the message role, but the first run records who started it here.
+      const { runs } = yield* projections.getThreadRecords(source.id, ["runs"]);
+      let first = runs[0];
+      for (const run of runs) {
+        if (first === undefined || run.ordinal < first.ordinal) first = run;
+      }
+      if (first === undefined) return null;
+      const messages = yield* projections.getMessagesById(source.id, [first.userMessageId]);
+      const opening = messages.get(first.userMessageId);
+      if (opening === undefined) return null;
+      startedByPerson =
+        opening.createdBy === "user" &&
+        opening.senderThreadId === undefined &&
+        opening.linkedSender === undefined;
+      break;
+    }
+    for (const id of seen) personByThread.set(id, startedByPerson);
+    return startedByPerson;
+  });
+
+  const resolveThreadRole = Effect.fn("CoordinatorRegistry.resolveThreadRole")(
+    function* (thread: RoleThread) {
+      const facts = {
+        chiefThreadId: yield* chiefId,
+        coordinatorThreadId,
+        startedByPerson: false,
+      };
+      const role = threadRole(thread, facts);
+      if (role !== "agent-chat") return role;
+      const startedByPerson = yield* readStartedByPerson(thread);
+      return startedByPerson === null ? null : threadRole(thread, { ...facts, startedByPerson });
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
+  const roles = yield* ThreadRoleSlot;
+  const previousRole = roles.current;
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      roles.current = resolveThreadRole;
+    }),
+    () =>
+      Effect.sync(() => {
+        roles.current = previousRole;
       }),
   );
 

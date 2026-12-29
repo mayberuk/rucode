@@ -210,26 +210,31 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(failure));
   });
   const deliver = Effect.fn("ChiefCards.deliver")(function* (id: string, body: Delivery) {
+    const chiefOnly = {
+      text: body.text,
+      ...(body.by === undefined ? {} : { by: body.by }),
+    };
     if (body.ready?.works) {
       const current = yield* currentReady(body.ready.threadId);
       if (current?.reportedAt === body.ready.reportedAt && current.doneAt === null)
         yield* ready.markDone(current.threadId).pipe(Effect.mapError(readyFailure));
       // A retry after Undo must only deliver the message.
-      yield* putDelivery(id, { text: body.text });
+      yield* putDelivery(id, chiefOnly);
     }
     if (body.reminder) yield* records.comingUp.put(body.reminder);
     const coordinator = body.coordinator
       ? yield* Effect.result(send("coordinatorThreadId", body.coordinator, `chief-message:${id}`))
       : undefined;
+    const actor = body.by === "time" || body.by === "chief" ? `by-${body.by}:` : "";
     const result = body.chiefSent
       ? undefined
-      : yield* Effect.result(send("chiefThreadId", body.text, `chief-answer:${id}`));
+      : yield* Effect.result(send("chiefThreadId", body.text, `chief-answer:${actor}${id}`));
     if (coordinator?._tag === "Failure") {
       if (result?._tag === "Success") yield* putDelivery(id, { ...body, chiefSent: true });
       return yield* coordinator.failure;
     }
     if (result?._tag === "Failure") {
-      if (coordinator) yield* putDelivery(id, { text: body.text });
+      if (coordinator) yield* putDelivery(id, chiefOnly);
       return yield* result.failure;
     }
     yield* store.removeRecord("chief-delivery", id).pipe(Effect.mapError(failure));
@@ -482,6 +487,7 @@ const make = Effect.gen(function* () {
     return yield* save(
       next,
       {
+        by,
         text: question(card, {
           after: card.draft
             ? `Approved by the person to send to ${card.draft.to}. Delivery is not confirmed.`

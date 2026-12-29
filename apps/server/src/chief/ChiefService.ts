@@ -1,4 +1,5 @@
 import {
+  CHIEF_SNAPSHOT_WAKE_LIMIT,
   ChiefError,
   ChiefSnapshot,
   CommandId,
@@ -157,6 +158,27 @@ export const overview = Effect.fn("ChiefService.overview")(function* (
 const failure = (reason: string, detail: string) => new ChiefError({ reason, detail });
 const notSetUp = () => failure("not-set-up", "Chief is not set up.");
 
+type ThreadReceipts = Pick<ThreadManagement.ThreadManagementService["Service"], "receiptOf">;
+
+const tellId = (threadId: ThreadId, key: string) => `chief-tell:${threadId}:${key}`;
+const tellCommandId = (id: string, attempt: number) =>
+  CommandId.make(attempt === 0 ? id : `${id}:retry:${attempt}`);
+
+export const wasTold = Effect.fn("ChiefService.wasTold")(function* (
+  threads: ThreadReceipts,
+  threadId: ThreadId,
+  key: string,
+): Effect.fn.Return<"yes" | "no" | "unknown"> {
+  if (!threads.receiptOf) return "unknown";
+  const id = tellId(threadId, key);
+  for (let attempt = 0; ; attempt++) {
+    const receipt = yield* threads.receiptOf(tellCommandId(id, attempt));
+    if (receipt === "rejected") continue;
+    if (receipt === "unknown") return "unknown";
+    return receipt === "accepted" ? "yes" : "no";
+  }
+});
+
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -295,15 +317,20 @@ const make = Effect.gen(function* () {
     return profile;
   }, lifecycle.withPermit);
 
-  const tell = Effect.fn("ChiefService.tell")(function* (text: string, key: string) {
+  const tell = Effect.fn("ChiefService.tell")(function* (
+    text: string,
+    key: string,
+    onlyTo?: ThreadId,
+  ) {
     const chief = yield* located;
     if (chief === null) return yield* notSetUp();
-    if (!chief.profile.on) return yield* failure("off", "Chief is off.");
     const { id: threadId, projectId } = chief.thread;
-    // The chat is part of the id, so a new Chief is still told what an earlier one was.
-    const id = `chief-tell:${threadId}:${key}`;
+    if (onlyTo !== undefined && threadId !== onlyTo)
+      return yield* failure("not-sent", "Chief is now another chat.");
+    if (!chief.profile.on) return yield* failure("off", "Chief is off.");
+    const id = tellId(threadId, key);
     for (let attempt = 0; ; attempt++) {
-      const commandId = CommandId.make(attempt === 0 ? id : `${id}:retry:${attempt}`);
+      const commandId = tellCommandId(id, attempt);
       const result = yield* Effect.result(
         threads.sendToThread({
           projectId,
@@ -341,6 +368,13 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
     );
 
+  const wakes = store
+    .listRecords({ kind: "chief-wake", wakeCause: "agent", limit: CHIEF_SNAPSHOT_WAKE_LIMIT })
+    .pipe(
+      Effect.map((rows) => rows.map(({ body }) => ({ runId: body.runId, class: body.class }))),
+      Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+    );
+
   const answeredCards = Effect.forEach(["answered", "acted"] as const, (status) =>
     store.listRecords({ kind: "chief-card", status, limit: 100 }),
   ).pipe(
@@ -360,6 +394,7 @@ const make = Effect.gen(function* () {
     return {
       chiefThreadId: chief.thread.id,
       profile: chief.profile,
+      wakes: yield* wakes,
       cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,
       done: yield* records.done.list,

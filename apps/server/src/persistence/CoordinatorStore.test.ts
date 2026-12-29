@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   GrantEntry,
   MessageId,
+  RunId,
   StandingOrder,
   ThreadId,
   WakeDigest,
@@ -253,6 +254,22 @@ test("round-trips a remote oversight record through get and list", () =>
     releasedAt: null,
   }));
 
+test("keeps the pending Chief batch intact until it is cleared", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    const pending = {
+      id: "batch",
+      key: "held:batch",
+      threadId: thread("chief"),
+      messageIds: [MessageId.make("first"), MessageId.make("second")],
+      text: "First\nSecond",
+    };
+    yield* store.putSetting("chiefHold", { pending }, T0);
+    assert.deepStrictEqual(yield* store.getSetting("chiefHold"), Option.some({ pending }));
+    yield* store.putSetting("chiefHold", { pending: null }, T1);
+    assert.deepStrictEqual(yield* store.getSetting("chiefHold"), Option.some({ pending: null }));
+  }));
+
 test("round-trips a remote thread record through get and list", () =>
   roundTripsRecord("remote-thread", remoteThread));
 
@@ -260,6 +277,40 @@ test("round-trips a record of every kind equal to the one written", () =>
   Effect.gen(function* () {
     const environmentId = EnvironmentId.make("desk-env");
     const threadId = thread("driver");
+    const runId = RunId.make("run-1");
+    const messageId = MessageId.make("message-1");
+    yield* roundTripsRecord("chief-wake", {
+      runId,
+      messageId,
+      cause: "agent",
+      class: "question",
+      at: T0,
+    });
+    yield* roundTripsRecord("chief-held", {
+      messageId,
+      seq: 1,
+      text: "  Keep the full text.\n",
+      environmentId,
+      threadId,
+      title: "Build",
+      environmentLabel: "Desk",
+      at: T0,
+      awaited: "person",
+      batchId: "batch",
+    });
+    yield* roundTripsRecord("chief-awaited", {
+      by: "person",
+      at: T0,
+      until: T1,
+      noticeLeft: true,
+    });
+    yield* roundTripsRecord("chief-notice", {
+      runId,
+      text: "Build finished.",
+      day: "2026-12-13",
+      handedRunId: null,
+    });
+    yield* roundTripsRecord("chief-delivery", { text: "Wait", by: "time" });
     yield* roundTripsRecord("chief-card", {
       id: "card",
       kind: "message",

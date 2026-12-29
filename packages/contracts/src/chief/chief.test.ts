@@ -9,6 +9,7 @@ import {
   ChiefReadyToTryParameters,
   ChiefRpcs,
   ChiefSnapshot,
+  ChiefUpdateInput,
   PLAN_RPC_SCOPES,
   PLAN_WS_METHODS,
   PlanRpcs,
@@ -251,6 +252,21 @@ it("round-trips the Chief snapshot through its JSON codec", () => {
   const decoded = Schema.decodeSync(codec)(snapshot);
   expect(decoded).toStrictEqual(snapshot);
   expect(Schema.encodeSync(codec)(decoded)).toStrictEqual(snapshot);
+  expect(Schema.decodeSync(ChiefUpdateInput)({ quiet: false })).toEqual({ quiet: false });
+  const wakes = Array.from({ length: 400 }, (_, i) => ({
+    runId: `run-${i}`,
+    class: i === 0 ? null : "muted",
+  }));
+  const current = { ...snapshot, profile: { ...snapshot.profile, quiet: false }, wakes };
+  const updated = Schema.decodeSync(codec)(current);
+  expect(updated).toStrictEqual(current);
+  expect(Schema.encodeSync(codec)(updated)).toStrictEqual(current);
+  expect(() =>
+    Schema.decodeSync(codec)({
+      ...current,
+      wakes: [...wakes, { runId: "extra", class: "failed" }],
+    }),
+  ).toThrow(/wakes/);
   expect(() =>
     Schema.decodeSync(codec)({
       ...snapshot,
