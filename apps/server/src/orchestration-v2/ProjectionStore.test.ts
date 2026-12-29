@@ -9662,7 +9662,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     ["running", "agent", true],
     ["running", "user", false],
     ["completed", "user", false],
-    ["failed", "user", true],
+    ["failed", "user", false],
   ] as const)(
     "a %s run on a message by the %s leaves earlier questions waiting: %s",
     ([status, createdBy, waits]) =>

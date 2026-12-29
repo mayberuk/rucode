@@ -6,6 +6,7 @@ import {
   type RunId,
 } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { parseClosingQuestions, type ClosingQuestion } from "@t3tools/shared/closingQuestions";
 
 export type ConfirmGroup = "just-confirm" | "needs-your-call";
 
@@ -19,7 +20,7 @@ export interface ConfirmOption {
 }
 
 export interface ConfirmQuestion {
-  /** 1..N across both groups. */
+  /** As the agent numbered it, rising across both groups. */
   readonly number: number;
   readonly group: ConfirmGroup;
   /** "Just confirm" or "Needs your call", as the agent wrote it. */
@@ -29,6 +30,8 @@ export interface ConfirmQuestion {
   /** True only for a "Pick any:" question that has answer lines. */
   readonly multiple: boolean;
   readonly options: ReadonlyArray<ConfirmOption>;
+  /** Markdown the agent wrote around the question and its answers. */
+  readonly explanation?: string;
 }
 
 export interface ConfirmSection {
@@ -60,10 +63,6 @@ interface SentAnswerPick {
   readonly edited: boolean;
 }
 
-const QUESTION_LINE =
-  /^ {0,3}\*\*(Just confirm|Needs your call)\s+[—–-]\s+([1-9]\d{0,8})\.\s+(\S.*?)\*\*[ \t]*$/;
-const ANSWER_LINE = /^ {0,3}- +(\S.*)$/;
-const FENCE_OPENER = /^ {0,3}(?:`{3,}|~{3,})/;
 const PICK_ANY_PREFIX = /^pick any:\s*/i;
 const MY_PICK_SUFFIX = /\s*\(my pick\)\s*$/i;
 
@@ -75,95 +74,38 @@ const YES_NO_OPTIONS: ReadonlyArray<ConfirmOption> = [
   { label: "No", reply: "no", suggested: false },
 ];
 
-interface DraftQuestion {
-  readonly label: string;
-  readonly number: number;
-  readonly text: string;
-  readonly answers: string[];
-}
-
 function isBlank(line: string): boolean {
   return line.trim() === "";
 }
 
-function buildQuestion(draft: DraftQuestion): ConfirmQuestion | null {
-  const group: ConfirmGroup = draft.label === "Just confirm" ? "just-confirm" : "needs-your-call";
-  const text = draft.text.replace(PICK_ANY_PREFIX, "").trim();
-  if (text === "") return null;
-
-  const options: ConfirmOption[] = [];
-  for (const answer of draft.answers) {
-    const label = answer.replace(MY_PICK_SUFFIX, "").trim();
-    if (label === "") return null;
-    options.push({ label, reply: label, suggested: label !== answer.trim() });
-  }
-
-  const base = { number: draft.number, group, groupLabel: draft.label, text };
-  if (options.length > 0) {
+function buildQuestion(asked: ClosingQuestion): ConfirmQuestion {
+  const group: ConfirmGroup = asked.label === "Just confirm" ? "just-confirm" : "needs-your-call";
+  const base = {
+    number: asked.number,
+    group,
+    groupLabel: asked.label,
+    text: asked.text.replace(PICK_ANY_PREFIX, "").trim(),
+    ...(asked.explanation === undefined ? {} : { explanation: asked.explanation }),
+  };
+  if (asked.answers.length > 0) {
     return {
       ...base,
       kind: "choice",
-      multiple: PICK_ANY_PREFIX.test(draft.text),
-      options,
+      multiple: PICK_ANY_PREFIX.test(asked.text),
+      options: asked.answers.map((answer) => {
+        const label = answer.replace(MY_PICK_SUFFIX, "").trim();
+        return { label, reply: label, suggested: label !== answer.trim() };
+      }),
     };
   }
-  return group === "just-confirm"
+  return group === "just-confirm" && !asked.unclearAnswers
     ? { ...base, kind: "yes-no", multiple: false, options: YES_NO_OPTIONS }
     : { ...base, kind: "open", multiple: false, options: [] };
 }
 
 export function parseConfirmSection(text: string): ConfirmSection | null {
-  if (!text.includes("**Just confirm") && !text.includes("**Needs your call")) return null;
-
-  // Offsets come from the original text so `body` stays a prefix of it; matching ignores "\r".
-  const rawLines = text.split("\n");
-  const lines = rawLines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-
-  let start = lines.length;
-  while (
-    start > 0 &&
-    (isBlank(lines[start - 1]!) ||
-      QUESTION_LINE.test(lines[start - 1]!) ||
-      ANSWER_LINE.test(lines[start - 1]!))
-  ) {
-    start -= 1;
-  }
-  while (start < lines.length && isBlank(lines[start]!)) start += 1;
-  if (start >= lines.length || !QUESTION_LINE.test(lines[start]!)) return null;
-
-  let fenceLines = 0;
-  for (let index = 0; index < start; index += 1) {
-    if (FENCE_OPENER.test(lines[index]!)) fenceLines += 1;
-  }
-  if (fenceLines % 2 === 1) return null;
-
-  const drafts: DraftQuestion[] = [];
-  for (let index = start; index < lines.length; index += 1) {
-    const line = lines[index]!;
-    const questionMatch = QUESTION_LINE.exec(line);
-    if (questionMatch) {
-      drafts.push({
-        label: questionMatch[1]!,
-        number: Number(questionMatch[2]),
-        text: questionMatch[3]!,
-        answers: [],
-      });
-      continue;
-    }
-    const answerMatch = ANSWER_LINE.exec(line);
-    if (answerMatch) drafts[drafts.length - 1]!.answers.push(answerMatch[1]!);
-  }
-
-  const questions: ConfirmQuestion[] = [];
-  for (const [index, draft] of drafts.entries()) {
-    if (draft.number !== index + 1) return null;
-    const built = buildQuestion(draft);
-    if (!built) return null;
-    questions.push(built);
-  }
-
-  const offset = rawLines.slice(0, start).reduce((sum, line) => sum + line.length + 1, 0);
-  return { body: text.slice(0, offset).trimEnd(), questions };
+  const closing = parseClosingQuestions(text);
+  return closing && { body: closing.body, questions: closing.questions.map(buildQuestion) };
 }
 
 export function toggleConfirmAnswer(

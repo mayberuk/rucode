@@ -638,6 +638,13 @@ describe("useHeldAnswersStore", () => {
 
 describe("parseConfirmSection", () => {
   const PUSH = "Push the branch and open a draft PR?";
+  const SHIP = {
+    group: "just-confirm",
+    groupLabel: "Just confirm",
+    text: "Ship it?",
+    kind: "yes-no",
+    options: YES_NO,
+  } as const;
 
   const parses: ReadonlyArray<{
     name: string;
@@ -893,6 +900,143 @@ describe("parseConfirmSection", () => {
         },
       ],
     },
+    {
+      name: "a bullet list that ends the body",
+      input: "Done:\n\n- Tests\n- Docs\n\n**Just confirm — 1. Ship it?**",
+      body: "Done:\n\n- Tests\n- Docs",
+      questions: [question({ number: 1, ...SHIP })],
+    },
+    {
+      name: "text behind the closing bold, with answers",
+      input:
+        "**Needs your call — 1. Which one?** It changes `main`. See [the plan](/plan.md).\n- A (my pick)\n- B",
+      body: "",
+      questions: [
+        question({
+          number: 1,
+          options: [option("A", true), option("B")],
+          explanation: "It changes `main`. See [the plan](/plan.md).",
+        }),
+      ],
+    },
+    {
+      name: "a paragraph before the answers and one after them",
+      input:
+        "**Needs your call — 1. Which one?**\n\nToday it waits.\n- A (my pick)\n- B\n\nNothing runs until then.",
+      body: "",
+      questions: [
+        question({
+          number: 1,
+          options: [option("A", true), option("B")],
+          explanation: "Today it waits.\n\nNothing runs until then.",
+        }),
+      ],
+    },
+    {
+      name: "text between two questions",
+      input: "**Just confirm — 1. Ship it?**\nIt is a draft.\n**Just confirm — 2. Tag it?**",
+      body: "",
+      questions: [
+        question({ number: 1, ...SHIP, explanation: "It is a draft." }),
+        question({ number: 2, ...SHIP, text: "Tag it?" }),
+      ],
+    },
+    {
+      name: "bold on the label only",
+      input: "**Needs your call — 1.** Which name?",
+      body: "",
+      questions: [question({ number: 1, text: "Which name?", kind: "open", options: [] })],
+    },
+    {
+      name: "a bold word inside a question with text behind it",
+      input: "**Just confirm — 1. Ship **all** of it?** It is a draft.",
+      body: "",
+      questions: [
+        question({
+          number: 1,
+          ...SHIP,
+          text: "Ship **all** of it?",
+          explanation: "It is a draft.",
+        }),
+      ],
+    },
+    {
+      name: "a colon before the number, and numbers that skip",
+      input: "**Just confirm: 3. Ship it?**\n**Just confirm — 7. Tag it?**",
+      body: "",
+      questions: [
+        question({ number: 3, ...SHIP }),
+        question({ number: 7, ...SHIP, text: "Tag it?" }),
+      ],
+    },
+    {
+      name: "a second question that leaves the label out",
+      input: "**Needs your call — 1. Which one?**\n- A\n- B\n- C\n**2. Which name?**",
+      body: "",
+      questions: [
+        question({ number: 1 }),
+        question({ number: 2, text: "Which name?", kind: "open", options: [] }),
+      ],
+    },
+    {
+      name: "questions without numbers, counted in order",
+      input: "**Just confirm — Ship it?**\n**Just confirm — Tag it?**",
+      body: "",
+      questions: [
+        question({ number: 1, ...SHIP }),
+        question({ number: 2, ...SHIP, text: "Tag it?" }),
+      ],
+    },
+    {
+      name: "an answer wrapped onto the next line",
+      input: "**Needs your call — 1. Which one?**\n- A, which\n  is quick\n- B",
+      body: "",
+      questions: [question({ number: 1, options: [option("A, which is quick"), option("B")] })],
+    },
+    {
+      name: "a list that may not be answers as a typed answer beside a good question",
+      input:
+        "**Just confirm — 1. Ship it?**\n**Just confirm — 2. Tag it?**\n\nStill open:\n- Docs\n- Tests",
+      body: "",
+      questions: [
+        question({ number: 1, ...SHIP }),
+        question({
+          number: 2,
+          ...SHIP,
+          text: "Tag it?",
+          kind: "open",
+          options: [],
+          explanation: "Still open:\n- Docs\n- Tests",
+        }),
+      ],
+    },
+    {
+      name: "an empty answer line as a typed answer",
+      input: "**Needs your call — 1. Which one?**\n- A\n- ",
+      body: "",
+      questions: [question({ number: 1, kind: "open", options: [], explanation: "- A\n-" })],
+    },
+    {
+      name: "a code block under a question that is not the last",
+      input:
+        "**Just confirm — 1. Ship it?**\n```\n**Just confirm — 9. No?**\n```\n**Just confirm — 2. Tag it?**",
+      body: "",
+      questions: [
+        question({
+          number: 1,
+          ...SHIP,
+          explanation: "```\n**Just confirm — 9. No?**\n```",
+        }),
+        question({ number: 2, ...SHIP, text: "Tag it?" }),
+      ],
+    },
+    {
+      name: "only the closing questions when an earlier one is inside the message",
+      input:
+        "**Just confirm — 1. Tag it?**\n\n## Results\n\nAll green.\n\n**Just confirm — 1. Ship it?**",
+      body: "**Just confirm — 1. Tag it?**\n\n## Results\n\nAll green.",
+      questions: [question({ number: 1, ...SHIP })],
+    },
   ];
 
   it.each(parses)("parses: $name", ({ input, body, questions }) => {
@@ -909,18 +1053,35 @@ describe("parseConfirmSection", () => {
     { name: "empty input", input: "" },
     { name: "a plain numbered list at the end", input: "Notes:\n\n1. foo\n2. bar" },
     {
-      name: "a bold question line mid-message followed by prose",
-      input: "**Just confirm — 1. Ship it?**\n\nThanks, that is all.",
+      name: "a question followed by two paragraphs",
+      input: "**Just confirm — 1. Ship it?**\n\nIt is a draft.\n\nThe tests passed too.",
     },
     {
-      name: "the question line is not the end: prose between two questions",
-      input: "**Just confirm — 1. A?**\nprose\n**Just confirm — 2. B?**",
+      name: "a question followed by a long paragraph",
+      input: `**Just confirm — 1. Ship it?**\n\n${"Then more happened. ".repeat(30)}`,
     },
-    { name: "numbering that starts at 2", input: "**Just confirm — 2. Ship it?**" },
     {
-      name: "numbering that skips",
-      input: "**Just confirm — 1. A?**\n**Needs your call — 3. B?**",
+      name: "a question followed by a section",
+      input: "**Needs your call — 1. Which?**\n- A\n- B\n\n**Status of the rest**\n- Done",
     },
+    {
+      name: "a question followed by a heading",
+      input: "**Just confirm — 1. Ship it?**\n\n## Results",
+    },
+    {
+      name: "a question followed by a code block",
+      input: "**Just confirm — 1. Ship it?**\n\n```\nexample\n```",
+    },
+    { name: "a quoted question", input: "They asked:\n\n> **Just confirm — 1. Ship it?**" },
+    { name: "a question in inline code", input: "End with `**Just confirm — 1. Ship it?**`" },
+    { name: "a question in a list", input: "- **Just confirm — 1. Ship it?**" },
+    { name: "the bare format", input: "Use this:\n\n**Just confirm — 1. [a yes/no question]**" },
+    { name: "the bare format with dots", input: "Use this:\n\n**Needs your call — 1. …**" },
+    {
+      name: "a group name on its own line",
+      input: "**Needs your call**\n\n**1. Which?**\n- It takes a day.\n- It costs more.",
+    },
+    { name: "a label without a dash or a number", input: "**Needs your call:** Which one?" },
     {
       name: "numbering out of order",
       input: "**Just confirm — 2. A?**\n**Just confirm — 1. B?**",
@@ -932,43 +1093,18 @@ describe("parseConfirmSection", () => {
     { name: "a zero-padded number", input: "**Just confirm — 01. Ship it?**" },
     { name: "an unknown label", input: "**Heads up — 1. Ship it?**" },
     {
-      name: "an unknown label after a real one",
+      name: "an unknown bold line after a real question",
       input: "**Just confirm — 1. A?**\n**Heads up — 2. B?**",
     },
     { name: "a lowercase label", input: "**just confirm — 1. Ship it?**" },
-    { name: "a missing closing bold marker", input: "**Just confirm — 1. Ship it?" },
     { name: "empty question text", input: "**Just confirm — 1. **" },
     {
       name: "a question that is only the Pick any: prefix",
       input: "**Needs your call — 1. Pick any:**",
     },
     {
-      name: "a trailing sentence after the answers",
-      input: "**Needs your call — 1. Which?**\n- A\n- B\n\nLet me know.",
-    },
-    {
-      name: "an answer line before any question line in the trailing run",
-      input: "- stray\n**Just confirm — 1. Ship it?**",
-    },
-    {
-      name: "a bullet list above the section, blank line between",
-      input: "Intro\n\n- stray\n\n**Just confirm — 1. Ship it?**",
-    },
-    {
-      name: "an answer line with no text",
-      input: "**Needs your call — 1. Which?**\n- A\n- ",
-    },
-    {
-      name: "an answer that is only the (my pick) marker",
-      input: "**Needs your call — 1. Which?**\n- (my pick)",
-    },
-    {
       name: "a question line indented four spaces",
       input: "    **Just confirm — 1. Ship it?**",
-    },
-    {
-      name: "an answer line indented four spaces",
-      input: "**Needs your call — 1. Which?**\n    - A",
     },
     {
       name: "the section inside an unclosed backtick fence",

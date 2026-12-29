@@ -14,7 +14,7 @@ export function SentAnswersCard({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {lines.map((line) => {
-        const question = questions[line.number - 1]!;
+        const question = questions.find(({ number }) => number === line.number)!;
         return (
           <div
             key={line.number}

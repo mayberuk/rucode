@@ -241,6 +241,9 @@ it.effect("keeps the person's questions through an agent's run, until the overse
       "Keep the existing name?",
       "Ship this on Friday?",
     ]);
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const marked = yield* projections.getThreadShell(threadId);
+    expect(marked?.openQuestions?.map(({ summary }) => summary)).toEqual(["Ship this on Friday?"]);
 
     yield* orchestrator.dispatch({
       type: "thread.coordination.sync",
@@ -260,7 +263,7 @@ it.effect("keeps the person's questions through an agent's run, until the overse
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("keeps a question waiting when the person's next run ends without a reply", () =>
+it.effect("keeps a question on record, unmarked, when their next run ends without a reply", () =>
   Effect.gen(function* () {
     yield* setup;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -271,7 +274,7 @@ it.effect("keeps a question waiting when the person's next run ends without a re
     const thread = yield* completeRun(2, "");
     expect(thread.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
     const after = yield* projections.getThreadShell(threadId);
-    expect(after?.pendingRuntimeRequest).toEqual(before?.pendingRuntimeRequest);
+    expect(after?.pendingRuntimeRequest).toBeNull();
   }).pipe(Effect.provide(layerTest)),
 );
 
