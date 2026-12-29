@@ -750,7 +750,8 @@ export const makeReaders = Effect.gen(function* () {
       ...(entry?.roots ?? []),
       ...(entry?.worktrees ?? []),
     ]);
-    let answer: "no" | "failed" = "no";
+    let foundPause = false;
+    let failed = false;
     for (const checkout of checkouts) {
       const text = yield* fs
         .readFileString(path.join(checkout, ".claude", "work", "grant.json"))
@@ -760,12 +761,12 @@ export const makeReaders = Effect.gen(function* () {
         );
       if (Option.isSome(text) && text.value === null) continue;
       const grant = Option.flatMap(text, decodeGrant);
-      if (Option.isNone(grant)) answer = "failed";
+      if (Option.isNone(grant)) failed = true;
       else if (grant.value.state === "paused" && (grant.value.initiative ?? slug) === slug) {
-        return "yes" as const;
+        foundPause = true;
       }
     }
-    return answer;
+    return { paused: foundPause, failed };
   });
 
   const feedFiles = new Map<string, FeedFile>();

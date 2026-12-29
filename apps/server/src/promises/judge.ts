@@ -255,17 +255,6 @@ function failuresFor(login: JudgeLogin, now: number): ReadonlyArray<Failure> {
     for (const { source, why } of kept.reading.failed) {
       failures.set(source, { source, since, showAt, why });
     }
-    for (const { paused, slug } of kept.reading.initiatives) {
-      const source = `initiative:${slug}`;
-      if (paused === "failed" && !failures.has(source)) {
-        failures.set(source, {
-          source,
-          since,
-          showAt,
-          why: "the dispatch pause could not be read",
-        });
-      }
-    }
   }
   const freshUntil = Date.parse(kept.receivedAt ?? kept.linkedSince) + READING_COUNTS_MS;
   if (kept.reading === null || !login.readable || login.tooOld || now >= freshUntil) {
@@ -555,6 +544,7 @@ function judgeInitiative(
         ? [`Can't tell since ${clock.format(Date.parse(failure.since))}.`]
         : []),
       ...(initiative.paused === "yes" ? ["Paused in dispatch."] : []),
+      ...(initiative.paused === "failed" ? ["Dispatch pause could not be read."] : []),
       ...(facts.repoFound ? [] : ["Its repository was not found here, so commits are not seen."]),
     ];
     const detail = oneLine(`${initiative.title}, "${facts.title}": ${status.text}`);
@@ -654,17 +644,26 @@ export function judge(
         ...judgeInitiative(initiative, login, failures, waits, entries, input.told, now, upcoming),
       );
     }
-    const hasAgreedWork =
+    const hasUnfinishedWork =
       reading === null ||
       reading.initiatives.some(({ pieces }) =>
-        pieces.some(({ agreed, finished }) => agreed !== null && finished === null),
+        pieces.some(
+          ({ agreed, startedAt, finished }) =>
+            finished === null && (agreed !== null || startedAt !== null),
+        ),
       );
     for (const { source, since, why } of failures) {
       const missingInitiatives = source === "initiatives" && reading?.initiatives.length === 0;
       const missingInitiative =
         source.startsWith("initiative:") &&
         !reading?.initiatives.some(({ slug }) => source === `initiative:${slug}`);
-      if (!hasAgreedWork && !missingInitiatives && !missingInitiative) continue;
+      if (
+        !hasUnfinishedWork &&
+        !missingInitiatives &&
+        !missingInitiative &&
+        !source.startsWith("pause:")
+      )
+        continue;
       const key = JSON.stringify([login.environmentId, source, since]);
       if (input.told.get(key)?.length) continue;
       const quietSince = Date.parse(since);

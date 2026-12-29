@@ -1106,8 +1106,32 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
         );
       }
       const reading = yield* read;
-      assert.deepStrictEqual(reading.failed, []);
+      assert.deepStrictEqual(
+        reading.failed,
+        paused === "failed"
+          ? [{ source: "pause:refresh", why: "Could not read its dispatch grant.json" }]
+          : [],
+      );
       assert.strictEqual(reading.initiatives[0]?.paused, paused);
+    }),
+  );
+
+  it.effect("a readable pause does not hide an unreadable grant in another checkout", () =>
+    Effect.gen(function* () {
+      const { refresh, repository, live, write, fs, path, read } = yield* makeLogin();
+      const app = yield* refresh(["desk"]);
+      const second = yield* repository("second");
+      yield* live("refresh", [app.folder, second.folder]);
+      yield* write(path.join(app.folder, ".claude", "work", "grant.json"), '{"state":"paused"}');
+      yield* fs.makeDirectory(path.join(second.folder, ".claude", "work", "grant.json"), {
+        recursive: true,
+      });
+
+      const reading = yield* read;
+      assert.strictEqual(reading.initiatives[0]?.paused, "yes");
+      assert.deepStrictEqual(reading.failed, [
+        { source: "pause:refresh", why: "Could not read its dispatch grant.json" },
+      ]);
     }),
   );
 

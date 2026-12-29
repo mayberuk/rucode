@@ -2,11 +2,13 @@ import type {
   Decision,
   EnvironmentId,
   KeptReading,
+  LoginReading,
   PieceFacts,
   PieceWaits,
   PromiseEntry,
   PromiseLink,
   ThreadId,
+  WorkInitiative,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -65,12 +67,13 @@ function input(
   options: {
     waits?: ReadonlyArray<PieceWaits>;
     failures?: KeptReading["failedSince"];
+    failed?: LoginReading["failed"];
     receivedAt?: string;
     noReading?: boolean;
     linked?: boolean;
     readable?: boolean;
     tooOld?: boolean;
-    paused?: boolean;
+    paused?: WorkInitiative["paused"];
     lastEventAt?: string;
     entries?: JudgeInput["entries"];
     told?: JudgeInput["told"];
@@ -97,13 +100,13 @@ function input(
                 label: "Home",
                 readAt,
                 version: "1",
-                failed: [],
+                failed: options.failed ?? [],
                 initiatives: [
                   {
                     slug: "review-desk",
                     title: "Review desk",
                     lastEventAt: options.lastEventAt ?? approval,
-                    paused: options.paused ? "yes" : "no",
+                    paused: options.paused ?? "no",
                     closed: false,
                     pieces,
                   },
@@ -614,7 +617,7 @@ describe("judge", () => {
 
   it("a repository that is not found is named in the line", () => {
     const result = judge(
-      input(late, [agreedPiece("desk", { repoFound: false })], { paused: true }),
+      input(late, [agreedPiece("desk", { repoFound: false })], { paused: "yes" }),
       late,
     );
     expect(warningTimes(result)).toEqual([{ item: "desk", nth: 1, dueAt: ms(26, "18:48:18") }]);
@@ -735,6 +738,51 @@ describe("judge", () => {
     },
   );
 
+  it("warns about an unreadable pause from its first failure and still judges the pieces", () => {
+    const source = "pause:review-desk";
+    const failedAt = utc(26, "19:00:00");
+    const dueAt = ms(26, "21:00:00");
+    const why = "Could not read its dispatch grant.json";
+    const options = {
+      paused: "failed",
+      failed: [{ source, why }],
+      failures: { [source]: { at: failedAt, why } },
+    } as const;
+    const key = JSON.stringify(["home", source, failedAt]);
+
+    for (const now of [dueAt - 1_000, dueAt, ms(27, "19:00:00")]) {
+      const result = judge(input(now, [desk], options), now);
+      expect(result.pieces[0]?.state).toBe("quiet");
+      expect(result.pieces[0]?.line).toContain("Dispatch pause could not be read.");
+      expect(warningTimes(result)).toEqual([
+        { item: "desk", nth: 1, dueAt: ms(26, "18:48:18") },
+        { item: source, nth: 1, dueAt },
+      ]);
+      const warnings = result.upcoming.filter((item) => item.source === source);
+      expect(nextListMessage(warnings, null, now)).toMatchObject(
+        now < dueAt ? { at: dueAt } : { items: [{ source, key, dueAt }] },
+      );
+    }
+
+    const noPieces = judge(input(dueAt, [], options), dueAt);
+    expect(warningTimes(noPieces)).toEqual([{ item: source, nth: 1, dueAt }]);
+  });
+
+  it("warns about a failed feed when only work started without a yes is unfinished", () => {
+    const failedAt = utc(26, "17:00:00");
+    const dueAt = ms(26, "19:00:00");
+    const started = agreedPiece("desk", { agreed: null, startedAt: approval });
+    const result = judge(
+      input(dueAt, [started], { failures: { feed: { at: failedAt, why: "unreadable feed" } } }),
+      dueAt,
+    );
+    expect(result.pieces[0]?.state).toBe("cant-tell");
+    expect(warningTimes(result)).toEqual([{ item: "feed", nth: 1, dueAt }]);
+    expect(nextListMessage(result.upcoming, null, dueAt)).toMatchObject({
+      items: [{ key: JSON.stringify(["home", "feed", failedAt]) }],
+    });
+  });
+
   it("ages out a kept login reading at three minutes", () => {
     const receivedAt = utc(26, "19:00:00");
     const check = ms(26, "19:03:00");
@@ -784,7 +832,7 @@ describe("judge", () => {
 
   it("a sleeping login without agreed work tells nothing", () => {
     const finished = agreedPiece("desk", { finished: merged });
-    const notAgreed = agreedPiece("layout", { agreed: null, startedAt: approval });
+    const notAgreed = agreedPiece("layout", { agreed: null, recorded: null });
     const failure = { at: approval, why: "unreadable" };
     const options = { failures: { feed: failure, initiatives: failure } };
     expect(judge(input(late, [finished, notAgreed], options), late).upcoming).toEqual([]);

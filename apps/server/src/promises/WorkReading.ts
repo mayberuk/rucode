@@ -306,12 +306,14 @@ const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (initiative) {
         const { slug, file, ledger, state, facts } = initiative;
         const closed = ledger.closed !== null;
+        const pause = closed ? null : yield* readers.paused(slug, live.entries.get(slug) ?? null);
+        if (pause?.failed) fail(`pause:${slug}`, "Could not read its dispatch grant.json");
         return {
           slug,
           title: clip(state.initiative.title, 300),
           closed,
           lastEventAt: ledger.lastAt ?? file.modifiedAt,
-          paused: closed ? "no" : yield* readers.paused(slug, live.entries.get(slug) ?? null),
+          paused: pause?.paused ? "yes" : pause?.failed ? "failed" : "no",
           pieces: yield* Effect.forEach(facts, (piece) =>
             Effect.map(released(initiative, piece), (mark) => ({
               ...piece,
