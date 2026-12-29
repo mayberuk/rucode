@@ -328,7 +328,6 @@ const make = Effect.gen(function* () {
               }
             : answer,
           now,
-          { local: environmentId === here },
         );
         const at = iso(now);
         const row: ReadingRow = {

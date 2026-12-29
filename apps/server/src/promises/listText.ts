@@ -267,7 +267,7 @@ function resultLines(input: ListInput) {
         failed && priority >= 2 ? " Can't tell since " + stamp(failed, input.now) + "." : "";
       rows.push({
         line: { key, text: clip(clean(text), 155 - gap.length) + gap, facts },
-        rank: gap && threadFailure && !work.length ? 1 : priority,
+        rank: priority,
         age: piece && priority === 0 ? age(piece) : Infinity,
       });
     };

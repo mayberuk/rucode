@@ -409,6 +409,50 @@ it.effect("a reused local reading leaves the login readable and its warning due"
   }),
 );
 
+it.effect("keeps a healthy login's question ahead of idle chats from an unreachable login", () =>
+  Effect.gen(function* () {
+    const { state, live } = fixture();
+    const question = ThreadId.make("mcp:launch:" + "a".repeat(64));
+    state.local = {
+      ...state.local,
+      chats: [
+        {
+          threadId: question,
+          title: "Sidebar",
+          working: false,
+          at: at(11, 54),
+          asks: { text: "Proceed?", askedAt: at(11, 54) },
+        },
+      ],
+    };
+    state.remote = {
+      chats: Array.from({ length: 20 }, (_, i) => ({
+        threadId: ThreadId.make("mcp:launch:" + i.toString(16).padStart(64, "0")),
+        title: `Idle ${i}`,
+        working: false,
+        at: at(11, 54),
+      })),
+    };
+    yield* TestClock.setTime(Date.parse(at(11, 54)));
+    yield* Effect.gen(function* () {
+      const list = yield* List.PromiseList;
+      state.peer = { ...link, status: "unreachable" };
+      yield* TestClock.adjust("6 minutes");
+      const before = yield* list.list("now");
+      expect(before.lines[0]?.key).toContain(question);
+      expect(before.lines[0]?.text).toContain('Sidebar: waits for you. "Proceed?"');
+      expect(before.lines[2]?.text).toContain("Idle 0: last active 11:54. Can't tell since 11:55.");
+      expect(before.leftOut).toBe(7);
+      expect(state.attempts).toEqual([]);
+      yield* TestClock.adjust("17 seconds");
+      expect([...state.accepted.values()]).toEqual([alert]);
+      const after = yield* list.list("now");
+      expect(after.lines[1]?.key).toContain(question);
+      expect(after.lines[2]?.text).toContain("Idle 0");
+    }).pipe(Effect.provide(live()));
+  }),
+);
+
 it.effect("writes trial warnings without a chat and tells once when switched on", () =>
   Effect.gen(function* () {
     const { state, live } = fixture();
@@ -578,7 +622,7 @@ it.effect.each(["login", "chats"] as const)(
         yield* TestClock.adjust("1 second");
         const list = yield* List.PromiseList;
         const first = yield* list.forPost;
-        expect(first?.list.lines[0]?.text).toBe(
+        expect(first?.list.lines.find(({ text }) => text.startsWith("work chat:"))?.text).toBe(
           "work chat: last active 09:00. Can't tell since 12:01.",
         );
         expect(first?.list.text).toContain("since 12:01");

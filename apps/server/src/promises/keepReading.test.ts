@@ -6,7 +6,9 @@ import {
   type PieceFacts,
 } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
+import { judge, nextListMessage, type JudgeInput } from "./judge.ts";
 import { keepReading } from "./keepReading.ts";
+import { listText } from "./listText.ts";
 
 const environmentId = EnvironmentId.make("work");
 const first = "2026-12-26T10:00:00.000Z";
@@ -64,25 +66,77 @@ const read = (prev: KeptReading, readAt: string, patch: Partial<LoginReading> = 
   keepReading(prev, { environmentId, reading: { ...login, readAt, ...patch } }, Date.parse(readAt));
 const prior = read(empty, first);
 
-it.each([
-  [
-    "an answer from the wrong login is not a reading",
-    { ...login, environmentId: EnvironmentId.make("other"), readAt: second },
-  ],
-  ["an answer whose read time stands still is not a reading", login],
-  [
-    "an answer with an older timestamp is not a reading",
-    { ...login, readAt: "2026-12-25T10:00:00Z" },
-  ],
-] as const)("%s", (_, reading) => {
+it("an answer from the wrong login is not a reading", () => {
+  const reading = { ...login, environmentId: EnvironmentId.make("other"), readAt: second };
+  const next = keepReading(prior, { environmentId, reading }, Date.parse(second));
+  expect(next.reading).toEqual(login);
+  expect(next.receivedAt).toBe(first);
+  expect(next.failedSince.login).toEqual({ at: second, why: "another login answered" });
+});
+
+it("an answer whose read time stands still changes nothing for three minutes", () => {
+  const recordedAt = "2026-12-26T08:01:30.000Z";
+  const threadId = ThreadId.make("mcp:launch:" + "a".repeat(64));
+  const reading: LoginReading = {
+    ...login,
+    initiatives: [
+      {
+        ...initiative,
+        pieces: [
+          {
+            ...desk,
+            startedAt: recordedAt,
+            ranAt: recordedAt,
+            recorded: { at: recordedAt, what: "run" },
+          },
+        ],
+      },
+    ],
+    chats: [
+      {
+        threadId,
+        title: "Sidebar",
+        working: false,
+        at: first,
+        asks: { text: "Proceed?", askedAt: first },
+      },
+    ],
+  };
+  const answer = { environmentId, reading };
+  const original = keepReading(empty, answer, Date.parse(first));
+  const kept = keepReading(original, answer, Date.parse(second));
+  expect(kept).toBe(original);
+  expect(kept.failedSince).toEqual({});
+  const input: JudgeInput = {
+    logins: [{ environmentId, label: "Work", linked: true, readable: true, tooOld: false, kept }],
+    entries: [],
+    told: new Map(),
+  };
+  const now = Date.parse("2026-12-26T10:01:30.000Z");
+  const fresh = listText({ ...input, now }, { lines: 15 });
+  expect(fresh.lines.find((line) => line.key.includes(threadId))?.text).toContain("waits for you");
+  expect(fresh.text).not.toContain("Can't tell");
+  expect(nextListMessage(judge(input, now).upcoming, null, now)).toMatchObject({
+    items: [{ piece: { environmentId, initiative: "review", part: "desk" }, dueAt: now }],
+  });
+  const staleAt = Date.parse(fourth);
+  expect(keepReading(kept, answer, staleAt)).toBe(original);
+  const stale = listText({ ...input, now: staleAt }, { lines: 15 });
+  expect(stale.coverage).toContain("Can't tell: Work since");
+  expect(stale.lines.find(({ text }) => text.includes('"Desk"'))?.text).toContain(
+    "Can't tell since",
+  );
+});
+
+it("an answer with an older timestamp is not a reading", () => {
+  const reading = { ...login, readAt: "2026-12-25T10:00:00Z" };
   const next = keepReading(
     prior,
     { environmentId, reading: { ...reading, chats: [] } },
     Date.parse(second),
   );
-  expect(next.reading).toEqual(login);
-  expect(next.receivedAt).toBe(first);
-  expect(next.failedSince.login?.at).toBe(second);
+  expect(next).toBe(prior);
+  expect(next.failedSince).toEqual({});
 });
 
 it.each([
