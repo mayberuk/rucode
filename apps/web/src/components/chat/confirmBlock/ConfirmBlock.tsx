@@ -93,7 +93,7 @@ function Explanation({
   return (
     <div
       data-confirm-explanation
-      className="col-start-2 mt-0.5 min-w-0 text-muted-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0"
+      className="col-start-2 mt-0.5 mb-1 min-w-0 text-muted-foreground [&>:first-child]:mt-0! [&>:last-child]:mb-0!"
     >
       {render(question.explanation)}
     </div>

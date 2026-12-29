@@ -99,8 +99,11 @@ On web and desktop, your answers stay with the question block while you write yo
 You can edit an option or add a note in the block. When you send your message, your answers
 go with any text you type in the composer.
 
-A thread shows **Input** until you answer the questions in its last reply. To set them aside
-without answering, choose **Dismiss question** from the thread's menu.
+Text the agent wrote around a question shows under it. When it isn't clear which lines are
+answers, you get a text field instead of buttons.
+
+A thread shows **Input** until you answer the questions in its last reply, or until a newer
+reply doesn't ask them. To set them aside without answering, choose **Dismiss question** from the thread's menu.
 
 ## Recall a sent prompt
 
