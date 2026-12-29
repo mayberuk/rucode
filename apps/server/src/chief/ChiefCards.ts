@@ -632,13 +632,15 @@ const make = Effect.gen(function* () {
     installedOn,
     ...input
   }: Input<"applyReady">) {
-    yield* ready.report(threadId, { ...input, installedOn: installedOn ?? [] }).pipe(
-      Effect.mapError((error) =>
-        error.detail === undefined
-          ? readyFailure()
-          : new ChiefError({ reason: "ready-failed", detail: error.detail }),
-      ),
-    );
+    yield* ready
+      .report(threadId, { ...input, installedOn: installedOn ?? [] })
+      .pipe(
+        Effect.mapError((error) =>
+          error.detail === undefined
+            ? readyFailure()
+            : new ChiefError({ reason: "ready-failed", detail: error.detail }),
+        ),
+      );
     const entry = yield* currentReady(threadId);
     if (!entry) return yield* readyFailure();
     const thread = projections
@@ -832,7 +834,8 @@ const make = Effect.gen(function* () {
             }
             return Option.getOrElse(
               decodeRefusal(error.message),
-              () => new ChiefError({ reason: "linked-failed", detail: error.message.slice(0, 2_000) }),
+              () =>
+                new ChiefError({ reason: "linked-failed", detail: error.message.slice(0, 2_000) }),
             );
           }),
           Effect.timeoutOrElse({
@@ -841,7 +844,8 @@ const make = Effect.gen(function* () {
               Effect.fail(
                 new ChiefError({
                   reason: "linked-failed",
-                  detail: "That computer did not answer. Check its work to try before trying again.",
+                  detail:
+                    "That computer did not answer. Check its work to try before trying again.",
                 }),
               ),
           }),

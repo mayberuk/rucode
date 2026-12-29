@@ -5036,7 +5036,8 @@ const make = Effect.gen(function* () {
           `clientRequestId ${input.clientRequestId} was already used for a different message, so this message was not sent. Use a new clientRequestId.`,
         );
       if (offered && "changed" in offered) return yield* changed();
-      if (offered && "retry" in offered) return yield* failure("orchestration_error", offered.retry);
+      if (offered && "retry" in offered)
+        return yield* failure("orchestration_error", offered.retry);
       const mode = offered && "queue" in offered ? "queue" : send.mode;
       const note =
         offered === null

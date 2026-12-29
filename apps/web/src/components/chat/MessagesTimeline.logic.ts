@@ -3435,8 +3435,7 @@ function foldCoordinatorWakes(
 
   for (const row of rows) {
     const wakeClass = chiefWakeClass(row);
-    const chiefRunId =
-      wakeClass !== undefined && row.kind === "message" ? row.message.runId : null;
+    const chiefRunId = wakeClass !== undefined && row.kind === "message" ? row.message.runId : null;
     if (
       row.kind === "message" &&
       (isCoordinatorWakeRow(row) || (chiefRunId && !seenChiefRuns.has(chiefRunId)))

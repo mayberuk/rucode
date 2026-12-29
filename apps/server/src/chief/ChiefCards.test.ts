@@ -666,7 +666,10 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
         call: (request) =>
           Effect.gen(function* () {
             expect(request.tool).toBe("chief_apply_ready");
-            expect(request.limits).toEqual({ runtimeMode: "full-access", interactionMode: "default" });
+            expect(request.limits).toEqual({
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            });
             if (request.environmentId === older) {
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",

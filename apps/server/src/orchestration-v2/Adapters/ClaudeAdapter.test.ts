@@ -306,7 +306,9 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
   const instanceId = options.instanceId ?? ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID;
   const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
     instanceId,
-    ...(options.launchInstanceId === undefined ? {} : { launchInstanceId: options.launchInstanceId }),
+    ...(options.launchInstanceId === undefined
+      ? {}
+      : { launchInstanceId: options.launchInstanceId }),
     settings: options.settings ?? DEFAULT_CLAUDE_SETTINGS,
     environment: options.environment ?? {},
     attachmentsDir,
@@ -336,7 +338,10 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
   });
 
   const threadId = options.threadId ?? ThreadId.make("thread-claude-test");
-  const baseModelSelection = options.modelSelection ?? { ...CLAUDE_TEST_MODEL_SELECTION, instanceId };
+  const baseModelSelection = options.modelSelection ?? {
+    ...CLAUDE_TEST_MODEL_SELECTION,
+    instanceId,
+  };
   const baseRuntimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     ...CLAUDE_TEST_RUNTIME_POLICY,
     ...options.runtimePolicy,
@@ -2221,9 +2226,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             .flatMap(({ providerTurn }) =>
               providerTurn.tokenUsage ? [providerTurn.tokenUsage.autoCompactThreshold] : [],
             );
-          assert.deepEqual([...new Set(thresholds)], [
-            expected === undefined ? undefined : expected - 33_000,
-          ]);
+          assert.deepEqual(
+            [...new Set(thresholds)],
+            [expected === undefined ? undefined : expected - 33_000],
+          );
         }
       }).pipe(
         Effect.provideService(ThreadRoleSlot, { current: () => Effect.succeed(role) }),
@@ -2261,7 +2267,11 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       settings: { modelSettings: { "claude-opus-5-5": { autoCompactWindow: "auto" } } },
       window: 400_000,
     },
-    { label: "compaction off in settings", settings: { autoCompactEnabled: false }, window: undefined },
+    {
+      label: "compaction off in settings",
+      settings: { autoCompactEnabled: false },
+      window: undefined,
+    },
   ])("applies the own-chat floor over the existing $label behavior", (row) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -2309,7 +2319,9 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         [1, "first-account"],
         [2, "second-account"],
       ] as const) {
-        const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-role-move-" });
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-role-move-",
+        });
         const h = yield* makeClaudeHarness({
           accountKey: AccountKey.make(account),
           ...(index === 2
@@ -2322,7 +2334,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath, autoCompactWindow: row.movedWith },
           runtimePolicy: { cwd: homePath },
         });
-        yield* h.startTurn("Continue.", { providerTurnOrdinal: index, nativeThreadHasTurns: false });
+        yield* h.startTurn("Continue.", {
+          providerTurnOrdinal: index,
+          nativeThreadHasTurns: false,
+        });
         const options = h.claude.latestOptions()!;
         const settings = typeof options.settings === "object" ? options.settings : undefined;
         assert.equal(settings?.autoCompactWindow, row.window);

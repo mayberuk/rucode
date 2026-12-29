@@ -6,7 +6,6 @@ import {
   EnvironmentId,
   MessageId,
   ProviderInstanceId,
-
   RunId,
   ThreadId,
   type CoordinatorErrorReason,
@@ -1597,20 +1596,22 @@ it.effect.each([
     false,
   ],
   ["Chief", threadScope(chiefThread), chiefThread, "Use chief_ready_to_try.", false],
-] as const)("refuses a ready mark from %s and preserves status handling", ([, scope, id, message, recorded]) =>
-  Effect.gen(function* () {
-    for (const chiefOn of [true, false]) {
-      const { calls, result, entries } = yield* reportWith(withReady, scope, { chiefOn });
-      expect(result.isError).toBeFalsy();
-      expect(result.structuredContent).toStrictEqual(
-        recorded
-          ? { ...recordedStatus, message }
-          : { recorded: false, overseer: null, stageIgnored: null, woke: false, message },
-      );
-      expect(calls).toStrictEqual(recorded ? [statusCall(id)] : []);
-      expect(entries).toEqual([savedReady(id)]);
-    }
-  }),
+] as const)(
+  "refuses a ready mark from %s and preserves status handling",
+  ([, scope, id, message, recorded]) =>
+    Effect.gen(function* () {
+      for (const chiefOn of [true, false]) {
+        const { calls, result, entries } = yield* reportWith(withReady, scope, { chiefOn });
+        expect(result.isError).toBeFalsy();
+        expect(result.structuredContent).toStrictEqual(
+          recorded
+            ? { ...recordedStatus, message }
+            : { recorded: false, overseer: null, stageIgnored: null, woke: false, message },
+        );
+        expect(calls).toStrictEqual(recorded ? [statusCall(id)] : []);
+        expect(entries).toEqual([savedReady(id)]);
+      }
+    }),
 );
 
 it.effect("refuses the mark without a reachable Chief or configured coordinator", () =>

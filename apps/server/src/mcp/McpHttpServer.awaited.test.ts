@@ -57,11 +57,9 @@ const tools = Toolkit.make(
   ProjectToolkit.tools.t3_thread_launch,
   OrchestratorToolkit.tools.create_threads,
 );
-const support = Layer.mergeAll(
-  OrchestratorMcpService.layer,
-  DocumentText.layer,
-  Store.layer,
-).pipe(Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "chief-awaits" })));
+const support = Layer.mergeAll(OrchestratorMcpService.layer, DocumentText.layer, Store.layer).pipe(
+  Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "chief-awaits" })),
+);
 
 const setup = Effect.gen(function* () {
   const store = yield* Store.CoordinatorStore;
@@ -211,46 +209,54 @@ const setup = Effect.gen(function* () {
   return { call, read, control, seen };
 });
 
-it.effect("marks both sends before dispatch, including a timeout, and marks every returned launch", () =>
-  Effect.gen(function* () {
-    const { call, read, control, seen } = yield* setup;
-    const message = "Look into the failure.";
-    yield* call("t3_thread_send", { threadId: "local", message });
-    yield* call("t3_thread_send", { threadId: "remote", environmentId: there, message });
-    control.timeout = true;
-    const failed = yield* call("t3_thread_send", { threadId: "timeout", environmentId: there, message });
-    expect(failed.isError).toBe(true);
-    control.helper = true;
-    yield* call("t3_thread_send_attachments", {
-      threadId: "image",
-      message,
-      attachments: [{ type: "image", id: "png", name: "test.png", mimeType: "image/png", sizeBytes: 1 }],
-    });
-    control.helper = false;
-    yield* call("t3_thread_launch", { title: "Build", message });
-    yield* call("create_threads", { threads: [{ prompt: "Build." }, { prompt: "Review." }] });
-    expect(seen).toEqual([
-      ["local", "waiting"],
-      ["remote", "waiting"],
-      ["timeout", "waiting"],
-      ["image", "waiting"],
-    ]);
-    for (const id of [
-      "desk:local",
-      "box:remote",
-      "box:timeout",
-      "desk:image",
-      "desk:launched",
-      "desk:created-0",
-      "desk:created-1",
-    ]) {
-      expect(yield* read(id)).toMatchObject({
-        status: "waiting",
-        body: { by: "person", noticeLeft: true, until: "1970-01-02T00:00:00.000Z" },
+it.effect(
+  "marks both sends before dispatch, including a timeout, and marks every returned launch",
+  () =>
+    Effect.gen(function* () {
+      const { call, read, control, seen } = yield* setup;
+      const message = "Look into the failure.";
+      yield* call("t3_thread_send", { threadId: "local", message });
+      yield* call("t3_thread_send", { threadId: "remote", environmentId: there, message });
+      control.timeout = true;
+      const failed = yield* call("t3_thread_send", {
+        threadId: "timeout",
+        environmentId: there,
+        message,
       });
-    }
-    expect(yield* read("desk:remote")).toBeNull();
-  }).pipe(Effect.provide(support)),
+      expect(failed.isError).toBe(true);
+      control.helper = true;
+      yield* call("t3_thread_send_attachments", {
+        threadId: "image",
+        message,
+        attachments: [
+          { type: "image", id: "png", name: "test.png", mimeType: "image/png", sizeBytes: 1 },
+        ],
+      });
+      control.helper = false;
+      yield* call("t3_thread_launch", { title: "Build", message });
+      yield* call("create_threads", { threads: [{ prompt: "Build." }, { prompt: "Review." }] });
+      expect(seen).toEqual([
+        ["local", "waiting"],
+        ["remote", "waiting"],
+        ["timeout", "waiting"],
+        ["image", "waiting"],
+      ]);
+      for (const id of [
+        "desk:local",
+        "box:remote",
+        "box:timeout",
+        "desk:image",
+        "desk:launched",
+        "desk:created-0",
+        "desk:created-1",
+      ]) {
+        expect(yield* read(id)).toMatchObject({
+          status: "waiting",
+          body: { by: "person", noticeLeft: true, until: "1970-01-02T00:00:00.000Z" },
+        });
+      }
+      expect(yield* read("desk:remote")).toBeNull();
+    }).pipe(Effect.provide(support)),
 );
 
 it.effect.each(["agent", "answer"] as const)("only asking in an %s turn marks chats", (origin) =>
@@ -260,7 +266,9 @@ it.effect.each(["agent", "answer"] as const)("only asking in an %s turn marks ch
     yield* call("t3_thread_send", { threadId: "worker", message: "Thanks." });
     expect(yield* read("desk:worker")).toBeNull();
     yield* call("t3_thread_send", { threadId: "worker", message: "Ready?" });
-    yield* call("create_threads", { threads: [{ prompt: "Build." }, { prompt: "Please confirm." }] });
+    yield* call("create_threads", {
+      threads: [{ prompt: "Build." }, { prompt: "Please confirm." }],
+    });
     for (const id of ["desk:worker", "desk:created-0", "desk:created-1"])
       expect(yield* read(id)).toMatchObject({
         status: "waiting",
@@ -278,7 +286,10 @@ it.effect("another caller cannot mark a chat and a failed mark cannot stop the s
     control.full = true;
     const sent = yield* call("t3_thread_send", { threadId: "worker", message: "Ready?" });
     expect(sent.isError).toBe(false);
-    expect(seen).toEqual([["worker", null], ["worker", null]]);
+    expect(seen).toEqual([
+      ["worker", null],
+      ["worker", null],
+    ]);
     expect(yield* read("desk:worker")).toBeNull();
   }).pipe(Effect.provide(support)),
 );

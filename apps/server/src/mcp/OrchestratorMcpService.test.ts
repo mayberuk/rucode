@@ -6522,56 +6522,70 @@ const chiefFixture = Effect.gen(function* () {
       event.payload.userMessageId.startsWith("chief-tell:chief:reply-for-person:"),
   ).pipe(Effect.provideContext(context));
   return {
-    gate, control, context, local, service, settings, orchestrator, records,
-    read, send, mark, write, mcp, replyQueued,
+    gate,
+    control,
+    context,
+    local,
+    service,
+    settings,
+    orchestrator,
+    records,
+    read,
+    send,
+    mark,
+    write,
+    mcp,
+    replyQueued,
   };
 });
 
-it.effect("replays held sends before the coordinator gate across delivery, quiet changes and a move", () =>
-  Effect.gen(function* () {
-    const f = yield* chiefFixture;
-    const original = yield* f.send("request", "Only once", "steer");
-    assert.equal(original.delivery, "batched");
-    const repeat = Effect.gen(function* () {
-      assert.deepEqual(yield* f.send("request", "Only once"), original);
-      const refused = yield* f.send("request", "A different message").pipe(Effect.flip);
-      assert.equal(refused.code, "invalid_request");
-      assert.include(refused.message, "already used for a different message");
-    });
-    yield* repeat;
-    assert.equal(f.control.coordinatorOffers, 0);
-    assert.isEmpty((yield* f.read).messages);
-    yield* TestClock.adjust("5 minutes");
-    yield* until((event) => event.type === "run.created" && event.threadId === chief).pipe(
-      Effect.provideContext(f.context),
-    );
-    yield* repeat;
-    yield* f.service.update({ quiet: false });
-    yield* repeat;
-    const direct = yield* f.send("direct", "Sent while off", "queue");
-    assert.equal(direct.delivery, "queued");
-    yield* f.service.update({ quiet: true });
-    yield* repeat;
-    f.control.unreadable = true;
-    const unknown = yield* f.send("direct", "Sent while off", "queue").pipe(Effect.flip);
-    assert.equal(
-      unknown.message,
-      "RuCode could not check whether this message already arrived. Send it again with the same clientRequestId.",
-    );
-    assert.equal((yield* f.send("direct", "Sent while off", "queue")).runId, direct.runId);
-    const changed = yield* f.send("direct", "Different", "queue").pipe(Effect.flip);
-    assert.include(changed.message, "already used for a different message");
-    const replacement = ThreadId.make("replacement");
-    yield* f.local.create(replacement).pipe(Effect.provideContext(f.context));
-    yield* f.settings.updateSettings({ chiefThreadId: replacement });
-    yield* repeat;
-    yield* TestClock.adjust("15 minutes");
-    const messages = (yield* f.read).messages;
-    assert.lengthOf(messages, 2);
-    assert.include(messages[0]!.text, "Only once");
-    assert.equal(messages[1]!.text, "Sent while off");
-    assert.isEmpty((yield* f.orchestrator.getThreadProjection(replacement)).messages);
-  }).pipe(Effect.provide(NodeServices.layer)),
+it.effect(
+  "replays held sends before the coordinator gate across delivery, quiet changes and a move",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* chiefFixture;
+      const original = yield* f.send("request", "Only once", "steer");
+      assert.equal(original.delivery, "batched");
+      const repeat = Effect.gen(function* () {
+        assert.deepEqual(yield* f.send("request", "Only once"), original);
+        const refused = yield* f.send("request", "A different message").pipe(Effect.flip);
+        assert.equal(refused.code, "invalid_request");
+        assert.include(refused.message, "already used for a different message");
+      });
+      yield* repeat;
+      assert.equal(f.control.coordinatorOffers, 0);
+      assert.isEmpty((yield* f.read).messages);
+      yield* TestClock.adjust("5 minutes");
+      yield* until((event) => event.type === "run.created" && event.threadId === chief).pipe(
+        Effect.provideContext(f.context),
+      );
+      yield* repeat;
+      yield* f.service.update({ quiet: false });
+      yield* repeat;
+      const direct = yield* f.send("direct", "Sent while off", "queue");
+      assert.equal(direct.delivery, "queued");
+      yield* f.service.update({ quiet: true });
+      yield* repeat;
+      f.control.unreadable = true;
+      const unknown = yield* f.send("direct", "Sent while off", "queue").pipe(Effect.flip);
+      assert.equal(
+        unknown.message,
+        "RuCode could not check whether this message already arrived. Send it again with the same clientRequestId.",
+      );
+      assert.equal((yield* f.send("direct", "Sent while off", "queue")).runId, direct.runId);
+      const changed = yield* f.send("direct", "Different", "queue").pipe(Effect.flip);
+      assert.include(changed.message, "already used for a different message");
+      const replacement = ThreadId.make("replacement");
+      yield* f.local.create(replacement).pipe(Effect.provideContext(f.context));
+      yield* f.settings.updateSettings({ chiefThreadId: replacement });
+      yield* repeat;
+      yield* TestClock.adjust("15 minutes");
+      const messages = (yield* f.read).messages;
+      assert.lengthOf(messages, 2);
+      assert.include(messages[0]!.text, "Only once");
+      assert.equal(messages[1]!.text, "Sent while off");
+      assert.isEmpty((yield* f.orchestrator.getThreadProjection(replacement)).messages);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("delivers directly when saving the hold fails, then replays without a second send", () =>
@@ -6584,38 +6598,49 @@ it.effect("delivers directly when saving the hold fails, then replays without a 
     f.control.full = false;
     assert.equal((yield* f.send("fallback", "Do not lose this.")).runId, first.runId);
     yield* TestClock.adjust("15 minutes");
-    assert.deepEqual((yield* f.read).messages.map((m) => m.text), ["Do not lose this."]);
+    assert.deepEqual(
+      (yield* f.read).messages.map((m) => m.text),
+      ["Do not lose this."],
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("queues a whole long message behind earlier messages, even on retry while Chief works", () =>
-  Effect.gen(function* () {
-    const f = yield* chiefFixture;
-    yield* f.write("work");
-    yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
-    yield* f.send("one", "earlier");
-    yield* f.send("two", "later");
-    yield* f.mark();
-    const text = "L".repeat(120_000);
-    const first = yield* f.send("long", text);
-    assert.equal(first.delivery, "queued");
-    assert.equal((yield* f.send("long", text)).runId, first.runId);
-    assert.include((yield* f.send("long", "changed").pipe(Effect.flip)).message, "different message");
-    const record = Option.getOrThrow(yield* f.records.getRecord("chief-held", first.messageId));
-    assert.equal(record.status, "passed");
-    assert.equal(record.body.awaited, "person");
-    yield* f.mark();
-    yield* f.send("reply", "fresh answer");
-    yield* f.replyQueued;
-    const projection = yield* f.read;
-    assert.deepEqual(projection.runs.map((run) => run.status), ["running", "queued", "queued", "queued"]);
-    const texts = projection.runs.map((run) =>
-      projection.messages.find((message) => message.id === run.userMessageId)!.text,
-    );
-    assert.match(texts[1]!, /earlier[\s\S]+later/);
-    assert.equal(texts[2], text);
-    assert.include(texts[3]!, "fresh answer");
-  }).pipe(Effect.provide(NodeServices.layer)),
+it.effect(
+  "queues a whole long message behind earlier messages, even on retry while Chief works",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* chiefFixture;
+      yield* f.write("work");
+      yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
+      yield* f.send("one", "earlier");
+      yield* f.send("two", "later");
+      yield* f.mark();
+      const text = "L".repeat(120_000);
+      const first = yield* f.send("long", text);
+      assert.equal(first.delivery, "queued");
+      assert.equal((yield* f.send("long", text)).runId, first.runId);
+      assert.include(
+        (yield* f.send("long", "changed").pipe(Effect.flip)).message,
+        "different message",
+      );
+      const record = Option.getOrThrow(yield* f.records.getRecord("chief-held", first.messageId));
+      assert.equal(record.status, "passed");
+      assert.equal(record.body.awaited, "person");
+      yield* f.mark();
+      yield* f.send("reply", "fresh answer");
+      yield* f.replyQueued;
+      const projection = yield* f.read;
+      assert.deepEqual(
+        projection.runs.map((run) => run.status),
+        ["running", "queued", "queued", "queued"],
+      );
+      const texts = projection.runs.map(
+        (run) => projection.messages.find((message) => message.id === run.userMessageId)!.text,
+      );
+      assert.match(texts[1]!, /earlier[\s\S]+later/);
+      assert.equal(texts[2], text);
+      assert.include(texts[3]!, "fresh answer");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("Stop pauses an awaited reply and a person's next message releases it", () =>
@@ -6624,14 +6649,20 @@ it.effect("Stop pauses an awaited reply and a person's next message releases it"
     yield* f.send("waiting", "ordinary");
     yield* f.write("first");
     const running = yield* f.local.turn(chief).pipe(Effect.provideContext(f.context));
-    assert.deepEqual((yield* f.read).messages.map((m) => m.text), ["first"]);
+    assert.deepEqual(
+      (yield* f.read).messages.map((m) => m.text),
+      ["first"],
+    );
     yield* f.mark();
     yield* f.send("answer", "awaited");
     yield* f.replyQueued;
     const before = yield* f.read;
     const queued = before.runs.find((run) => run.status === "queued")!;
     assert.notEqual(queued.id, running.turn.runId);
-    assert.match(before.messages.find((m) => m.id === queued.userMessageId)!.text, /ordinary[\s\S]+awaited/);
+    assert.match(
+      before.messages.find((m) => m.id === queued.userMessageId)!.text,
+      /ordinary[\s\S]+awaited/,
+    );
     yield* f.orchestrator.dispatch({
       type: "thread.stop",
       commandId: CommandId.make("stop"),
@@ -6655,13 +6686,19 @@ it.effect("Stop pauses an awaited reply and a person's next message releases it"
       failure: null,
       threadDisposition: "reusable",
     });
-    yield* until((event) => event.type === "run.updated" &&
-      event.payload.id === running.turn.runId && event.payload.status === "interrupted",
+    yield* until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.id === running.turn.runId &&
+        event.payload.status === "interrupted",
     ).pipe(Effect.provideContext(f.context));
     yield* f.write("continue");
     const resumed = yield* f.read;
     assert.isNotTrue(resumed.runs.find((run) => run.id === queued.id)?.queueHeld);
-    assert.lengthOf(resumed.messages.filter((m) => m.id === queued.userMessageId), 1);
+    assert.lengthOf(
+      resumed.messages.filter((m) => m.id === queued.userMessageId),
+      1,
+    );
     assert.isTrue(resumed.messages.some((m) => m.text === "continue" && m.createdBy === "user"));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

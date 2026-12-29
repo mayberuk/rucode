@@ -1604,70 +1604,68 @@ const makeChiefHandoff = Effect.gen(function* () {
   );
   const holder = yield* AgentMessageGate;
   const gate = yield* ToolCallGate.ToolCallGate;
-  return Effect.fnUntraced(
-    function* (name: string, payload: unknown) {
-      const scope = Option.getOrUndefined(
-        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-      );
-      if (scope?.thread === undefined || scope.client !== undefined || !Predicate.isObject(payload))
-        return undefined;
-      const { threadId } = scope.thread;
-      const environmentId = isEnvironmentId(payload.environmentId)
-        ? payload.environmentId
-        : scope.environmentId;
-      const sending = name === "t3_thread_send" || name === "t3_thread_send_attachments";
-      const text =
-        name === "create_threads" && Array.isArray(payload.threads)
-          ? payload.threads
-              .map((item: unknown) =>
-                Predicate.isObject(item) && typeof item.prompt === "string" ? item.prompt : "",
-              )
-              .join("\n")
-          : typeof payload.message === "string"
-            ? payload.message
-            : "";
-      const chief = holder.chief;
-      if (
-        chief &&
-        sending &&
-        isThreadId(payload.threadId) &&
-        payload.threadId !== "self" &&
-        (payload.threadId !== threadId || environmentId !== scope.environmentId)
-      ) {
-        yield* chief.mark({
-          callerThreadId: threadId,
-          targets: [{ environmentId, threadId: payload.threadId }],
-          text,
-        });
-      }
-      const record =
-        turn && threads && scope.thread.subagent !== true
-          ? yield* captureHandoff(gate, threads, turn, threadId).pipe(
-              Effect.catch((cause) =>
-                Effect.logWarning("Chief could not find the handoff's message.", { cause }).pipe(
-                  Effect.as(undefined),
-                ),
-              ),
+  return Effect.fnUntraced(function* (name: string, payload: unknown) {
+    const scope = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    );
+    if (scope?.thread === undefined || scope.client !== undefined || !Predicate.isObject(payload))
+      return undefined;
+    const { threadId } = scope.thread;
+    const environmentId = isEnvironmentId(payload.environmentId)
+      ? payload.environmentId
+      : scope.environmentId;
+    const sending = name === "t3_thread_send" || name === "t3_thread_send_attachments";
+    const text =
+      name === "create_threads" && Array.isArray(payload.threads)
+        ? payload.threads
+            .map((item: unknown) =>
+              Predicate.isObject(item) && typeof item.prompt === "string" ? item.prompt : "",
             )
-          : undefined;
-      if (!record && (sending || !chief)) return undefined;
+            .join("\n")
+        : typeof payload.message === "string"
+          ? payload.message
+          : "";
+    const chief = holder.chief;
+    if (
+      chief &&
+      sending &&
+      isThreadId(payload.threadId) &&
+      payload.threadId !== "self" &&
+      (payload.threadId !== threadId || environmentId !== scope.environmentId)
+    ) {
+      yield* chief.mark({
+        callerThreadId: threadId,
+        targets: [{ environmentId, threadId: payload.threadId }],
+        text,
+      });
+    }
+    const record =
+      turn && threads && scope.thread.subagent !== true
+        ? yield* captureHandoff(gate, threads, turn, threadId).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Chief could not find the handoff's message.", { cause }).pipe(
+                Effect.as(undefined),
+              ),
+            ),
+          )
+        : undefined;
+    if (!record && (sending || !chief)) return undefined;
 
-      return (result: unknown) =>
-        Effect.gen(function* () {
-          if (!isCallToolResult(result) || toolOutcome(result).outcome !== "ok") return;
-          const targets = resultThreadIds(result.structuredContent)
-            .filter((target) => target !== threadId || environmentId !== scope.environmentId)
-            .map((target) => ({ environmentId, threadId: ThreadId.make(target) }));
-          if (!sending && chief && targets.length > 0)
-            yield* chief.mark({ callerThreadId: threadId, targets, text });
-          if (record) yield* record(targets);
-        }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Chief could not record a chat handoff.", { cause }),
-          ),
-        );
-    },
-  );
+    return (result: unknown) =>
+      Effect.gen(function* () {
+        if (!isCallToolResult(result) || toolOutcome(result).outcome !== "ok") return;
+        const targets = resultThreadIds(result.structuredContent)
+          .filter((target) => target !== threadId || environmentId !== scope.environmentId)
+          .map((target) => ({ environmentId, threadId: ThreadId.make(target) }));
+        if (!sending && chief && targets.length > 0)
+          yield* chief.mark({ callerThreadId: threadId, targets, text });
+        if (record) yield* record(targets);
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Chief could not record a chat handoff.", { cause }),
+        ),
+      );
+  });
 });
 
 /** Each tool call gets a span named for its tool; arguments stay out, as they carry prompts and IDs. */
@@ -1681,17 +1679,16 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const name = options.tool.name;
-      const handle =
-        chatHandoffTools.has(name)
-          ? (payload: unknown) =>
-              chiefHandoff(name, payload).pipe(
-                Effect.flatMap((record) =>
-                  record === undefined
-                    ? options.handle(payload)
-                    : options.handle(payload).pipe(Effect.tap(record)),
-                ),
-              )
-          : options.handle;
+      const handle = chatHandoffTools.has(name)
+        ? (payload: unknown) =>
+            chiefHandoff(name, payload).pipe(
+              Effect.flatMap((record) =>
+                record === undefined
+                  ? options.handle(payload)
+                  : options.handle(payload).pipe(Effect.tap(record)),
+              ),
+            )
+        : options.handle;
       return server.addTool({
         ...options,
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
