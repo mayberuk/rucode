@@ -11,8 +11,11 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+/** @public How long a login reading stays fresh, in milliseconds. */
 export const READING_COUNTS_MS = 180_000;
+/** @public Delay in milliseconds before a warning for quiet work or a failed source. */
 export const QUIET_MS = 7_200_000;
+/** @public Minimum milliseconds between warning messages. */
 export const MESSAGE_GAP_MS = 7_200_000;
 
 const HOUR_MS = 3_600_000;

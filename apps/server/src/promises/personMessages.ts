@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import type { ProjectionRecords } from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 
+/** @public Recognizes a message the person typed or a card they answered. */
 export const isPersonsAct = (message: OrchestrationV2ConversationMessage): boolean => {
   if (message.createdBy === "agent" && message.creationSource === "server") {
     const key = chiefTellKey(message.id, message.threadId);
