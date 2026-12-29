@@ -13,7 +13,7 @@ import {
 } from "./readers.ts";
 
 /** What the run feed records on one piece. */
-export interface PieceFeed {
+interface PieceFeed {
   readonly startedAt: string | null;
   /** Its last run or gate. */
   readonly ranAt: string | null;
@@ -238,7 +238,9 @@ export function pieceFacts(input: PieceFactsInput): ReadonlyArray<PieceFacts> {
       null,
     );
 
-    const gateCommit = finalGate(gates)?.commit ?? null;
+    const gate = finalGate(gates);
+    const heldGate = gate?.commit == null ? undefined : branches?.held.get(gate.commit);
+    const gateHeldAt = heldGate?.at ?? null;
     const ledgerMerges = row?.mergedAt ?? [];
     const merges = [
       ...(ledgerMerges.length === 0 && status === "merged" ? [lastAt] : ledgerMerges).map((at) => ({
@@ -246,25 +248,29 @@ export function pieceFacts(input: PieceFactsInput): ReadonlyArray<PieceFacts> {
         by: "ledger" as const,
       })),
       { at: request?.mergedAt ?? null, by: "pull-request" as const },
-      {
-        at: gateCommit === null ? null : (branches?.held.get(gateCommit)?.at ?? null),
-        by: "final-gate" as const,
-      },
+      { at: gateHeldAt, by: "final-gate" as const },
       {
         at: branch === null ? null : (branches?.held.get(branch.commit)?.at ?? null),
         by: "branch" as const,
       },
     ];
-    const merge = merges.reduce<{ at: string; by: (typeof merges)[number]["by"] } | null>(
+    // A run or gate after a merge opens the piece again.
+    const stillFinished = (at: string | null): at is string =>
+      byNow(at) && (ranAt === null || Date.parse(at) >= Date.parse(ranAt));
+    const timedMerge = merges.reduce<{ at: string; by: (typeof merges)[number]["by"] } | null>(
       (first, { at, by }) =>
-        byNow(at) &&
-        // A run or gate after a merge opens the piece again.
-        (ranAt === null || Date.parse(at) >= Date.parse(ranAt)) &&
-        (first === null || Date.parse(at) < Date.parse(first.at))
+        stillFinished(at) && (first === null || Date.parse(at) < Date.parse(first.at))
           ? { at, by }
           : first,
       null,
     );
+    // A fast-forward leaves no merge commit. Use the gate's time if no timed merge is known.
+    const passedAt = gate?.at ?? null;
+    const merge =
+      timedMerge ??
+      (heldGate?.direct && byNow(gateHeldAt) && stillFinished(passedAt)
+        ? { at: passedAt, by: "final-gate" as const }
+        : null);
     const finished: PieceFacts["finished"] =
       merge !== null
         ? { ...merge, reason: "merged" }

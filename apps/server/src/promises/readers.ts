@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { truncate } from "@t3tools/shared/String";
+import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -50,7 +50,23 @@ const NEWLINE = 0x0a;
 const utf8 = new TextDecoder();
 
 /** `max` as the contracts count it, the dots of a cut text included. */
-export const clip = (text: string, max: number) => truncate(text, max - 3);
+export function clip(text: string, max: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= max) return trimmed;
+  const suffix = "...".slice(0, max);
+  const limit = max - suffix.length;
+  const characters: string[] = [];
+  let units = 0;
+  let end = 0;
+  for (const character of trimmed) {
+    characters.push(character);
+    if (units + character.length > limit) break;
+    units += character.length;
+    end += 1;
+  }
+  end = graphemeCutIndex(characters, end);
+  return trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "") + suffix;
+}
 
 const textOf = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? value : null;
@@ -422,7 +438,7 @@ export interface BranchTip {
   readonly at: string;
 }
 
-export interface HeldCommit {
+interface HeldCommit {
   /** It stands on the default branch's own line, as a new branch without commits does. */
   readonly direct: boolean;
   /** When the default branch first held it. */
@@ -466,13 +482,13 @@ const LiveFile = Schema.fromJsonString(
 );
 const decodeLiveFile = Schema.decodeUnknownOption(LiveFile);
 
-export interface LiveEntry {
+interface LiveEntry {
   readonly driverFolder: string | null;
   readonly roots: ReadonlyArray<string>;
   readonly worktrees: ReadonlyArray<string>;
 }
 
-export interface LiveEntries {
+interface LiveEntries {
   /** By initiative, the newest file first. Null where the file could not be read. */
   readonly entries: ReadonlyMap<string, LiveEntry | null>;
 }

@@ -405,7 +405,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
   const dropTable = (table: string) => (login: Login) => login.sql`DROP TABLE ${login.sql(table)}`;
   const failures: ReadonlyArray<{
     readonly source: string;
-    readonly how: string;
+
     readonly failed: ReadonlyArray<string>;
     readonly harm: (
       login: Login,
@@ -413,7 +413,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
   }> = [
     {
       source: "initiatives folder",
-      how: "it is a file",
+
       failed: ["initiatives"],
       harm: ({ fs, initiatives, root, path, write }) =>
         fs
@@ -422,7 +422,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     },
     {
       source: "ledger",
-      how: "it cannot be opened",
+
       failed: ["initiative:refresh"],
       harm: ({ fs, ledgerFile }) =>
         fs
@@ -430,8 +430,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
           .pipe(Effect.andThen(fs.makeDirectory(ledgerFile("refresh")))),
     },
     {
-      source: "ledger",
-      how: "a line in the middle is cut",
+      source: "damaged ledger",
       failed: ["initiative:refresh"],
       harm: ({ write, ledgerFile }) =>
         write(
@@ -441,33 +440,32 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     },
     {
       source: "answer of dispatch",
-      how: "it fails",
+
       failed: ["initiative:refresh"],
       harm: ({ fs, path, root }) => fs.remove(path.join(root, "shown", "refresh.json")),
     },
     {
       source: "initiative's own live file",
-      how: "it is damaged",
+
       failed: ["initiative:refresh"],
       harm: ({ write, path, initiatives }) =>
         write(path.join(initiatives, ".live", "refresh.json"), '{"repos":'),
     },
     {
       source: "run feed",
-      how: "a line in the middle is cut",
+
       failed: ["feed"],
       harm: ({ write, feedFile }) =>
         write(feedFile, `{"ts":"${at(-HOUR)}","ev\n${lines([{ ts: at(-HOUR), event: "x" }])}`),
     },
     {
-      source: "run feed",
-      how: "its backup cannot be opened",
+      source: "run feed backup",
       failed: ["feed"],
       harm: ({ fs, feedFile }) => fs.makeDirectory(`${feedFile}.1`, { recursive: true }),
     },
     {
       source: "repository",
-      how: "git does not know it",
+
       failed: ["branches:app"],
       harm: ({ fs, write, path, root }) => {
         const folder = path.join(root, "repos", "app", ".git");
@@ -477,47 +475,54 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
       },
     },
     {
-      source: "chats and their synced pull requests",
-      how: "the database lost them",
+      source: "synced pull requests",
       failed: ["chats", "pull-requests"],
       harm: dropTable("orchestration_v2_projection_threads"),
     },
     {
-      source: "coordinator's records",
-      how: "the database lost them",
-      failed: ["calls", "waits"],
-      harm: dropTable("coordinator_records"),
+      source: "coordinator's questions",
+      failed: ["calls"],
+      harm: ({ sql }) => sql`
+        INSERT INTO coordinator_records (kind, id, status, created_at, updated_at, body_json)
+        VALUES ('call', 'damaged', 'waits-for-you', ${at(-HOUR)}, ${at(-HOUR)}, '{}')
+      `,
+    },
+    {
+      source: "recorded waits",
+      failed: ["waits"],
+      harm: ({ sql }) => sql`
+        INSERT INTO coordinator_records (kind, id, status, created_at, updated_at, body_json)
+        VALUES ('piece-wait', 'damaged', 'open', ${at(-HOUR)}, ${at(-HOUR)}, '{}')
+      `,
     },
     {
       source: "ready to try list",
-      how: "it broke after the server had read it",
+
       failed: ["ready"],
       harm: ({ read, fs, readyFile }) =>
         read.pipe(Effect.andThen(fs.makeDirectory(readyFile, { recursive: true }))),
     },
   ];
-  it.effect.each(failures)(
-    "a failed read of the $source is not an empty one: $how",
-    ({ failed, harm }) =>
-      Effect.gen(function* () {
-        const login = yield* makeLogin();
-        yield* login.refresh(["desk"]);
-        yield* harm(login);
-        const reading = yield* login.later;
-        assert.deepStrictEqual(
-          reading.failed.map(({ source }) => source),
-          failed,
-        );
-        assert.isTrue(reading.failed.every(({ why }) => why.trim() !== ""));
-        const silenced = failed.some((source) => source.startsWith("initiative"));
-        assert.lengthOf(reading.initiatives, silenced ? 0 : 1);
-      }),
+  it.effect.each(failures)("a failed read of the $source is not an empty one", ({ failed, harm }) =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin();
+      yield* login.refresh(["desk"]);
+      yield* harm(login);
+      const reading = yield* login.later;
+      assert.deepStrictEqual(
+        reading.failed.map(({ source }) => source),
+        failed,
+      );
+      assert.isTrue(reading.failed.every(({ why }) => why.trim() !== ""));
+      const silenced = failed.some((source) => source.startsWith("initiative"));
+      assert.lengthOf(reading.initiatives, silenced ? 0 : 1);
+    }),
   );
 
   it.effect.each([
-    { without: "ready to try", source: "ready" },
-    { without: "settings", source: "chats" },
-  ] as const)("a server without $without says that $source cannot be read", ({ without, source }) =>
+    { without: "ready to try", source: "ready", name: "ready to try service" },
+    { without: "settings", source: "chats", name: "chat list" },
+  ] as const)("a failed read of the $name is not an empty one", ({ without, source }) =>
     Effect.gen(function* () {
       const { read } = yield* makeLogin({ without });
       assert.deepStrictEqual(
@@ -701,7 +706,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     }),
   );
 
-  it.effect("sees a merge when only the default branch moved, and when it came in", () =>
+  it.effect("a merge that moves only the default branch is seen", () =>
     Effect.gen(function* () {
       const { refresh, read, later } = yield* makeLogin();
       const app = yield* refresh(["desk"]);
@@ -753,6 +758,23 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     of: 1,
   });
 
+  it.effect("sees a fast-forward merge after the final gate passed", () =>
+    Effect.gen(function* () {
+      const { refresh, ledger, read, later } = yield* makeLogin();
+      const app = yield* refresh(["desk"]);
+      yield* app.run(0, "checkout", "-q", "-b", "desk");
+      const head = yield* app.commit(-5 * HOUR);
+      yield* ledger("refresh", [...planned(["desk"]), gated(head)], -MINUTE);
+      assert.isNull(pieceOf(yield* read, "desk").finished);
+
+      yield* app.run(0, "checkout", "-q", "main");
+      yield* app.run(-3 * HOUR, "merge", "-q", "--ff-only", "desk");
+      const { finished, marks } = pieceOf(yield* later, "desk");
+      assert.deepStrictEqual(finished, { at: at(-4 * HOUR), reason: "merged", by: "final-gate" });
+      assert.strictEqual(marks.merged.state, "yes");
+    }),
+  );
+
   it.effect("proves a merge by the final gate's commit once the branch is gone", () =>
     Effect.gen(function* () {
       const { refresh, ledger, read } = yield* makeLogin();
@@ -800,7 +822,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     }),
   );
 
-  it.effect("finds each piece's repository by the last part of its name", () =>
+  it.effect("a piece in a second repository is found", () =>
     Effect.gen(function* () {
       const { refresh, repository, ledger, showing, live, read } = yield* makeLogin();
       const app = yield* refresh(["desk"]);
@@ -989,7 +1011,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     }),
   );
 
-  it.effect("names the releases as failed when the record of the last fetch cannot be read", () =>
+  it.effect("a failed read of the release tags is not an empty one", () =>
     Effect.gen(function* () {
       const { repository, ledger, showing, live, read, fs, path } = yield* makeLogin();
       const rucode = yield* repository("rucode");
@@ -1269,6 +1291,37 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
           places: [{ place: "biruk", item: "RuCode", ok: true }],
         },
       ]);
+    }),
+  );
+
+  it.effect("keeps ready names that fit the contract's limit", () =>
+    Effect.gen(function* () {
+      const { write, readyFile, read } = yield* makeLogin();
+      const names = [58, 59, 60].map((length) => "n".repeat(length));
+      yield* write(
+        readyFile,
+        JSON.stringify({
+          version: 1,
+          entries: names.map((name, index) => readyEntry(`thread:ready-${index}`, { name })),
+        }),
+      );
+      const { ready, failed } = yield* read;
+      assert.deepStrictEqual(failed, []);
+      assert.deepStrictEqual(ready.map(({ name }) => name).toSorted(), names);
+    }),
+  );
+
+  it.effect("clips chat titles to the contract's UTF-16 limit without splitting emoji", () =>
+    Effect.gen(function* () {
+      const { chat, read } = yield* makeLogin();
+      const prefix = "x".repeat(250);
+      yield* chat("thread:emoji", { title: prefix + "😀".repeat(200) });
+      const { chats, failed } = yield* read;
+      assert.deepStrictEqual(failed, []);
+      assert.deepStrictEqual(
+        chats.map(({ title }) => title),
+        [prefix + "😀".repeat(23) + "..."],
+      );
     }),
   );
 

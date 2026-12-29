@@ -130,12 +130,41 @@ describe("the ledger's rows", () => {
     assert.isNull(ledgerRows(`${lines(created)}${line}\n${lines(...begun.slice(1))}`));
   });
 
-  it("a note is not a step", () => {
+  it("a note is not a recorded fact", () => {
     const ledger = ledgerOf(...begun, row("discovery", "15:00", "desk", { text: "Odd" }));
     const facts = joined(ledger);
     assert.deepStrictEqual(facts.recorded, { at: at("08:20"), what: "plan written" });
     assert.isNull(facts.startedAt);
     assert.strictEqual(ledger.lastAt, at("15:00"));
+  });
+
+  it("a renamed piece stays until it is marked dropped", () => {
+    const renamed = split("10:00", "new-desk");
+    const dropped = split("12:00", { id: "desk", status: "dropped" }, "new-desk");
+    const read = (oldStatus: string, ...rows: ReadonlyArray<object>) =>
+      pieceFacts({
+        now: NOW,
+        state: { parts: [part("desk", { status: oldStatus }), part("new-desk")], stages: null },
+        ledger: ledgerOf(...begun, renamed, ...rows),
+        ledgerModifiedAt: at("22:00"),
+        feed: new Map(),
+        repositories: new Map(),
+        requests: [],
+      });
+    const before = read("specced");
+    assert.deepStrictEqual(
+      before.map(({ part }) => part),
+      ["desk", "new-desk"],
+    );
+    assert.deepStrictEqual(before[0]?.recorded, { at: at("08:20"), what: "plan written" });
+    assert.isNull(before[0]?.finished);
+    const after = read("dropped", dropped);
+    assert.deepStrictEqual(after[0]?.finished, {
+      at: at("12:00"),
+      reason: "dropped",
+      by: "ledger",
+    });
+    assert.isNull(after[1]?.finished);
   });
 
   it("is closed until a later row opens it again", () => {
@@ -250,13 +279,12 @@ describe("the run feed's rows", () => {
     );
   const forOne = [{ slug: "one", part: "desk", ran: at("12:00"), last: at("12:00") }];
 
+  it("a row that fits two initiatives belongs to none", () => {
+    assert.deepStrictEqual(counted([inFolder], { one: holds(), two: holds() }), []);
+  });
+
   it.each([
     { name: "one initiative has the piece", ledgers: { one: holds() }, expected: forOne },
-    {
-      name: "two open initiatives have it",
-      ledgers: { one: holds(), two: holds() },
-      expected: [],
-    },
     {
       name: "the second was closed before the row",
       ledgers: { one: holds(), two: holds({ type: "initiative-closed", at: at("11:59") }) },
@@ -316,19 +344,16 @@ describe("finished", () => {
 
   it.each([
     {
-      name: "the ledger",
       ledger: ledgerOf(...begun, row("merged", "15:00", "desk", { commit: COMMIT })),
       input: {},
       by: "ledger",
     },
     {
-      name: "its pull request",
       ledger: ledgerOf(...begun),
       input: { requests: [request({ state: "merged", mergedAt: at("15:00") })] },
       by: "pull-request",
     },
     {
-      name: "the commit of its final gate",
       ledger: ledgerOf(...begun, gate("13:00", 1), gate("14:00", 2)),
       input: {
         repository: { branches: { tips: new Map(), held: branchesOf([], heldAt("15:00")).held } },
@@ -336,7 +361,6 @@ describe("finished", () => {
       by: "final-gate",
     },
     {
-      name: "its branch",
       ledger: ledgerOf(...begun),
       input: {
         repository: {
@@ -345,10 +369,28 @@ describe("finished", () => {
       },
       by: "branch",
     },
-  ] as const)("is merged by $name", ({ ledger, input, by }) => {
+  ] as const)("finished by $by", ({ ledger, input, by }) => {
     const facts = joined(ledger, input);
     assert.deepStrictEqual(facts.finished, { at: at("15:00"), reason: "merged", by });
     assert.strictEqual(facts.marks.merged.state, "yes");
+  });
+
+  it("a later run reopens a piece whose final gate passed on the default branch", () => {
+    const ledger = ledgerOf(...begun, gate("14:00", 2));
+    const branches = branchesOf([], { [COMMIT]: { direct: true, time: "13:00" } });
+    const repository = { branches };
+    assert.deepStrictEqual(joined(ledger, { repository }).finished, {
+      at: at("14:00"),
+      reason: "merged",
+      by: "final-gate",
+    });
+    assert.deepStrictEqual(
+      joined(ledgerOf(...begun, gate("14:00", 2), row("merged", "14:30", "desk")), { repository })
+        .finished,
+      { at: at("14:30"), reason: "merged", by: "ledger" },
+    );
+    const feed = new Map([["desk", { startedAt: at("15:00"), ranAt: at("15:00"), last: null }]]);
+    assert.isNull(joined(ledger, { repository, feed }).finished);
   });
 
   it("is not merged by a gate of an earlier step", () => {
@@ -357,7 +399,7 @@ describe("finished", () => {
     assert.isNull(facts.finished);
   });
 
-  it("takes the earliest merge that is not before the last run or gate", () => {
+  it("the earliest proof of a merge gives its time", () => {
     const ledger = ledgerOf(...begun, row("merged", "18:00", "desk"));
     const input = {
       requests: [request({ state: "merged", mergedAt: at("15:00") })],
@@ -397,21 +439,17 @@ describe("finished", () => {
 
   const dropped = split("16:00", { id: "desk", status: "dropped" });
   const closing = { type: "initiative-closed", at: at("17:00") };
-  it.each([
-    { name: "dropped", rows: [dropped], status: "dropped", time: "16:00", reason: "dropped" },
-    { name: "closed", rows: [closing], status: "specced", time: "17:00", reason: "closed" },
-    {
-      name: "dropped, then closed",
-      rows: [dropped, closing],
-      status: "dropped",
-      time: "16:00",
-      reason: "dropped",
-    },
-  ])("is $name and never merged or released", ({ rows, status, time, reason }) => {
-    const facts = joined(ledgerOf(...begun, ...rows), { status });
-    assert.deepStrictEqual<unknown>(facts.finished, { at: at(time), reason, by: "ledger" });
-    assert.strictEqual(facts.marks.merged.state, "no");
-    assert.notStrictEqual(facts.marks.released.state, "yes");
+  it("a closed or dropped piece is not merged", () => {
+    for (const { rows, status, time, reason } of [
+      { rows: [dropped], status: "dropped", time: "16:00", reason: "dropped" },
+      { rows: [closing], status: "specced", time: "17:00", reason: "closed" },
+      { rows: [dropped, closing], status: "dropped", time: "16:00", reason: "dropped" },
+    ]) {
+      const facts = joined(ledgerOf(...begun, ...rows), { status });
+      assert.deepStrictEqual<unknown>(facts.finished, { at: at(time), reason, by: "ledger" });
+      assert.strictEqual(facts.marks.merged.state, "no");
+      assert.notStrictEqual(facts.marks.released.state, "yes");
+    }
   });
 
   it("is merged when a proof of it stands beside the closing", () => {
@@ -431,7 +469,7 @@ describe("its branch", () => {
     joined(ledgerOf(...begun), { repository: { branches } }).recorded;
   const plan = { at: at("08:20"), what: "plan written" };
 
-  it("counts the newest commit, local or fetched", () => {
+  it("a commit on the piece's branch is a recorded fact", () => {
     assert.deepStrictEqual(
       recordedWith(
         branchesOf([
@@ -443,23 +481,11 @@ describe("its branch", () => {
     );
   });
 
-  it.each([
-    {
-      name: "it stands on the default branch's own line",
-      branches: branchesOf([{ commit: COMMIT, time: "14:00" }], {
-        [COMMIT]: { direct: true, time: "14:00" },
-      }),
-    },
-    {
-      name: "it is as old as the initiative",
-      branches: branchesOf([{ commit: COMMIT, time: "08:00" }]),
-    },
-    {
-      name: "its commit is later than the reading",
-      branches: branchesOf([{ commit: COMMIT, time: "23:01" }]),
-    },
-  ])("does not count when $name", ({ branches }) => {
-    assert.deepStrictEqual(recordedWith(branches), plan);
+  const assertIgnoredBranch = (branches: BranchFacts) => {
+    const facts = joined(ledgerOf(...begun), { repository: { branches } });
+    assert.deepStrictEqual(facts.recorded, plan);
+    assert.isNull(facts.finished);
+    assert.strictEqual(facts.marks.merged.state, "no");
     // A counted branch would show here that its last commit is not the one the gate passed.
     const gate = row("gate-pass", "08:30", "desk", { revision: OTHER, wave: 1, of: 1 });
     const { built } = joined(ledgerOf(...begun, gate), { repository: { branches } }).marks;
@@ -468,6 +494,22 @@ describe("its branch", () => {
       at: at("08:30"),
       detail: `checks passed on ${OTHER}`,
     });
+  };
+
+  it("a branch without commits of its own is not merged", () => {
+    assertIgnoredBranch(
+      branchesOf([{ commit: COMMIT, time: "14:00" }], {
+        [COMMIT]: { direct: true, time: "14:00" },
+      }),
+    );
+  });
+
+  it("does not count when it is as old as the initiative", () => {
+    assertIgnoredBranch(branchesOf([{ commit: COMMIT, time: "08:00" }]));
+  });
+
+  it("a time after the reading is ignored", () => {
+    assertIgnoredBranch(branchesOf([{ commit: COMMIT, time: "23:01" }]));
   });
 
   it("a gate for a commit that is not its last is not built", () => {

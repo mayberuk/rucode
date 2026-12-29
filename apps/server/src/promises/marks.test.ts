@@ -192,7 +192,7 @@ describe("released", () => {
     }),
   );
 
-  it.effect("says no when the tags were fetched after the merge and none holds it", () =>
+  it.effect("released and installed are never read from merged", () =>
     Effect.gen(function* () {
       const mark = yield* releasedMark({
         repository: "rucode",
@@ -205,23 +205,21 @@ describe("released", () => {
     }),
   );
 
-  it.effect.each([
-    { name: "before the merge", fetchedAt: "2026-12-21T09:59:59Z" },
-    { name: "in the same moment", fetchedAt: MERGED_AT },
-    { name: "at a time nobody recorded", fetchedAt: null },
-  ])("old tags never say not released: fetched $name", ({ fetchedAt }) =>
+  it.effect("old tags never say not released", () =>
     Effect.gen(function* () {
-      const mark = yield* releasedMark({
-        repository: "rucode",
-        mergedAt: MERGED_AT,
-        commits: [HEAD],
-        tags: tags(fetchedAt),
-        tagsWith: holding({ [HEAD]: [] }),
-      });
-      assert.deepStrictEqual(mark, {
-        state: "cannot-tell",
-        detail: "the release tags were last fetched before the merge",
-      });
+      for (const fetchedAt of ["2026-12-21T09:59:59Z", MERGED_AT, null]) {
+        const mark = yield* releasedMark({
+          repository: "rucode",
+          mergedAt: MERGED_AT,
+          commits: [HEAD],
+          tags: tags(fetchedAt),
+          tagsWith: holding({ [HEAD]: [] }),
+        });
+        assert.deepStrictEqual(mark, {
+          state: "cannot-tell",
+          detail: "the release tags were last fetched before the merge",
+        });
+      }
     }),
   );
 
@@ -244,7 +242,7 @@ describe("released", () => {
       change: { commits: [] },
       detail: "none of its commits is in the default branch as last fetched",
     },
-  ])("released and installed are never read from merged: $name", ({ change, detail }) =>
+  ])("requires release evidence when there is $name", ({ change, detail }) =>
     Effect.gen(function* () {
       const mark = yield* releasedMark({
         repository: "rucode",

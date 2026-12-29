@@ -11,6 +11,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -26,7 +27,13 @@ import * as Entries from "./PromiseEntries.ts";
 
 const at = "2026-12-29T12:00:00.000Z";
 const later = "2026-12-29T13:00:00.000Z";
-const future = new Date(2027, 0, 4, 12).toISOString();
+const future = DateTime.formatIso(
+  DateTime.makeZonedUnsafe(
+    { year: 2027, month: 1, day: 4, hour: 12 },
+    { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+  ),
+);
+const decodeTrackResult = Schema.decodeEffect(ChiefTrackResult);
 const name = "Two logins";
 const threadId = ThreadId.make("chief");
 const person = {
@@ -82,7 +89,7 @@ const status = Effect.fn("test.promiseStatus")(function* (id: string) {
   return row.status;
 });
 
-it.effect("tracks whole messages with their ids and numbers only new asks", () =>
+it.effect("his message is stored whole", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(at));
     const entries = yield* Entries.PromiseEntries;
@@ -182,7 +189,7 @@ it.effect("adds links without a person message and keeps the original decision l
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("follows two pull request replacements and stops at the first repeated link", () =>
+it.effect("a link follows two replacements to the live one", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(at));
     const entries = yield* Entries.PromiseEntries;
@@ -214,111 +221,107 @@ it.effect("follows two pull request replacements and stops at the first repeated
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "keeps a piece decision exact after relinking and reopening the store, then records undo",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-promise-entries-" });
-      const file = path.join(directory, "promises.sqlite");
-      yield* TestClock.setTime(Date.parse(at));
-      const { entryId, parked } = yield* Effect.gen(function* () {
-        const entries = yield* Entries.PromiseEntries;
-        const { entryId } = yield* entries.add([person], name, [askOne], [layout, page]);
-        const result = yield* entries.decide([button], { piece: layoutPiece }, "park");
-        expect(result).toEqual({ say: "Parked: layout", entryId, heard: [button] });
-        const [parked] = yield* entries.standing;
-        assert.isDefined(parked);
-        expect(parked).toEqual({
-          id: parked.id,
-          what: "park",
-          piece: layoutPiece,
-          links: [],
-          messages: [button],
-          at,
-        });
-        yield* entries.link(entryId, [{ ...layout, id: "desk/new-layout" }], layout);
-        expect(yield* status(entryId)).toBe("open");
-        return { entryId, parked };
-      }).pipe(Effect.provide(withFile(file)));
-
-      yield* TestClock.setTime(Date.parse(later));
-      yield* Effect.gen(function* () {
-        const entries = yield* Entries.PromiseEntries;
-        expect(yield* entries.standing).toEqual([parked]);
-        expect(yield* entries.undo([followedUp], parked.id)).toEqual({
-          say: "Undone: layout",
-          entryId,
-          heard: [followedUp],
-        });
-        expect((yield* entries.get(entryId))?.decisions).toEqual([
-          { ...parked, undone: { at: later, messages: [followedUp] } },
-        ]);
-        expect(yield* entries.standing).toEqual([]);
-        expect(yield* entries.decide([followedUp], { entryId }, "works", 1)).toEqual({
-          say: "Works: Keep the layout",
-          entryId,
-          heard: [followedUp],
-        });
-        expect((yield* entries.standing).map(({ links }) => links)).toEqual([
-          [{ ...layout, id: "desk/new-layout" }, page],
-        ]);
-        expect(yield* status(entryId)).toBe("closed");
-      }).pipe(Effect.provide(withFile(file)));
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect(
-  "closes only when every ask stands dropped or works and reopens when a decision is undone",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(at));
+it.effect("a decision on a piece keeps that piece through new links and a restart", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-promise-entries-" });
+    const file = path.join(directory, "promises.sqlite");
+    yield* TestClock.setTime(Date.parse(at));
+    const { entryId, parked } = yield* Effect.gen(function* () {
       const entries = yield* Entries.PromiseEntries;
-      const { entryId } = yield* entries.add(
-        [person],
-        name,
-        [askOne, askTwo],
-        [layout, page, oldPage],
-      );
-      yield* entries.decide([button], { piece: layoutPiece }, "works");
-      yield* entries.decide([person], { entryId }, "drop", 2);
+      const { entryId } = yield* entries.add([person], name, [askOne], [layout, page]);
+      const result = yield* entries.decide([button], { piece: layoutPiece }, "park");
+      expect(result).toEqual({ say: "Parked: layout", entryId, heard: [button] });
+      const [parked] = yield* entries.standing;
+      assert.isDefined(parked);
+      expect(parked).toEqual({
+        id: parked.id,
+        what: "park",
+        piece: layoutPiece,
+        links: [],
+        messages: [button],
+        at,
+      });
+      yield* entries.link(entryId, [{ ...layout, id: "desk/new-layout" }], layout);
       expect(yield* status(entryId)).toBe("open");
-      yield* entries.decide([button], { entryId }, "works", 1);
-      const decisions = yield* entries.standing;
-      expect(
-        decisions.map(({ what, ask, piece, links, messages }) => ({
-          what,
-          ask,
-          piece,
-          links,
-          messages,
-        })),
-      ).toEqual([
-        { what: "works", piece: layoutPiece, links: [], messages: [button] },
-        { what: "drop", ask: 2, links: [oldPage], messages: [person] },
-        { what: "works", ask: 1, links: [layout, page], messages: [button] },
-      ]);
-      expect(yield* entries.open).toEqual([]);
-      expect(yield* status(entryId)).toBe("closed");
-      expect((yield* entries.all()).map(({ id }) => id)).toEqual([entryId]);
-      const works = decisions[2]!;
-      yield* TestClock.setTime(Date.parse(later));
-      expect(yield* entries.undo([followedUp], works.id)).toEqual({
-        say: "Undone: Keep the layout",
+      return { entryId, parked };
+    }).pipe(Effect.provide(withFile(file)));
+
+    yield* TestClock.setTime(Date.parse(later));
+    yield* Effect.gen(function* () {
+      const entries = yield* Entries.PromiseEntries;
+      expect(yield* entries.standing).toEqual([parked]);
+      expect(yield* entries.undo([followedUp], parked.id)).toEqual({
+        say: "Undone: layout",
         entryId,
         heard: [followedUp],
       });
-      expect(yield* status(entryId)).toBe("open");
-      expect(yield* entries.standing).toEqual(decisions.slice(0, 2));
       expect((yield* entries.get(entryId))?.decisions).toEqual([
-        ...decisions.slice(0, 2),
-        { ...works, undone: { at: later, messages: [followedUp] } },
+        { ...parked, undone: { at: later, messages: [followedUp] } },
       ]);
-      yield* entries.decide([person], { entryId }, "drop");
+      expect(yield* entries.standing).toEqual([]);
+      expect(yield* entries.decide([followedUp], { entryId }, "works", 1)).toEqual({
+        say: "Works: Keep the layout",
+        entryId,
+        heard: [followedUp],
+      });
+      expect((yield* entries.standing).map(({ links }) => links)).toEqual([
+        [{ ...layout, id: "desk/new-layout" }, page],
+      ]);
       expect(yield* status(entryId)).toBe("closed");
-      expect((yield* entries.standing).at(-1)?.links).toEqual([layout, page, oldPage]);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(withFile(file)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("an entry stays open until every ask is settled by him", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const entries = yield* Entries.PromiseEntries;
+    const { entryId } = yield* entries.add(
+      [person],
+      name,
+      [askOne, askTwo],
+      [layout, page, oldPage],
+    );
+    yield* entries.decide([button], { piece: layoutPiece }, "works");
+    yield* entries.decide([person], { entryId }, "drop", 2);
+    expect(yield* status(entryId)).toBe("open");
+    yield* entries.decide([button], { entryId }, "works", 1);
+    const decisions = yield* entries.standing;
+    expect(
+      decisions.map(({ what, ask, piece, links, messages }) => ({
+        what,
+        ask,
+        piece,
+        links,
+        messages,
+      })),
+    ).toEqual([
+      { what: "works", piece: layoutPiece, links: [], messages: [button] },
+      { what: "drop", ask: 2, links: [oldPage], messages: [person] },
+      { what: "works", ask: 1, links: [layout, page], messages: [button] },
+    ]);
+    expect(yield* entries.open).toEqual([]);
+    expect(yield* status(entryId)).toBe("closed");
+    expect((yield* entries.all()).map(({ id }) => id)).toEqual([entryId]);
+    const works = decisions[2]!;
+    yield* TestClock.setTime(Date.parse(later));
+    expect(yield* entries.undo([followedUp], works.id)).toEqual({
+      say: "Undone: Keep the layout",
+      entryId,
+      heard: [followedUp],
+    });
+    expect(yield* status(entryId)).toBe("open");
+    expect(yield* entries.standing).toEqual(decisions.slice(0, 2));
+    expect((yield* entries.get(entryId))?.decisions).toEqual([
+      ...decisions.slice(0, 2),
+      { ...works, undone: { at: later, messages: [followedUp] } },
+    ]);
+    yield* entries.decide([person], { entryId }, "drop");
+    expect(yield* status(entryId)).toBe("closed");
+    expect((yield* entries.standing).at(-1)?.links).toEqual([layout, page, oldPage]);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("puts a piece decision in the newest open entry with the exact piece", () =>
@@ -346,7 +349,7 @@ it.effect("puts a piece decision in the newest open entry with the exact piece",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("creates an entry for an unlinked piece and keeps its last decision after closing", () =>
+it.effect("a decision holds after its entry closed", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(at));
     const entries = yield* Entries.PromiseEntries;
@@ -374,6 +377,31 @@ it.effect("creates an entry for an unlinked piece and keeps its last decision af
     yield* TestClock.setTime(Date.parse(later));
     yield* entries.undo([followedUp], drop.id);
     expect(yield* status(recorded.entryId)).toBe("open");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an undone decision leaves the entry as it was", () =>
+  Effect.gen(function* () {
+    const entries = yield* Entries.PromiseEntries;
+    const { entryId } = yield* entries.add([person], name, [askOne], [layout]);
+    const before = yield* entries.get(entryId);
+    const dropped = yield* entries.decide([button], { entryId }, "drop", 1);
+    expect(dropped).toEqual({ say: "Dropped: Keep the layout", entryId, heard: [button] });
+    expect(yield* status(entryId)).toBe("closed");
+    const [decision] = yield* entries.standing;
+    assert.isDefined(decision);
+    expect(yield* entries.undo([followedUp], decision.id)).toEqual({
+      say: "Undone: Keep the layout",
+      entryId,
+      heard: [followedUp],
+    });
+    expect(yield* entries.open).toEqual([
+      {
+        ...before,
+        decisions: [{ ...decision, undone: expect.objectContaining({ messages: [followedUp] }) }],
+      },
+    ]);
+    expect(yield* entries.standing).toEqual([]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -408,7 +436,7 @@ it.effect("makes a valid one-line result without shortening stored ask text", ()
     const text = "Keep both:\n" + "x".repeat(1970) + "\nThen follow up.";
     const { entryId } = yield* entries.add([person], "Two\nlogins", [{ text, remove: false }], []);
     const result = yield* entries.decide([person], { entryId }, "date", 1, future);
-    expect(Schema.decodeUnknownSync(ChiefTrackResult)(result)).toEqual(result);
+    expect(yield* decodeTrackResult(result)).toEqual(result);
     expect((yield* entries.get(entryId))?.asks).toEqual([{ n: 1, text, remove: false }]);
   }).pipe(Effect.provide(layer)),
 );
@@ -438,26 +466,31 @@ it.effect("refuses to track a turn with no person message", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["decide", "undo"] as const)(
-  "refuses to %s without a person's own act and changes nothing",
-  (operation) =>
-    Effect.gen(function* () {
-      const entries = yield* Entries.PromiseEntries;
-      const { entryId } = yield* entries.add([person], name, [askOne], [layout]);
-      yield* entries.decide([button], { entryId }, "park", 1);
-      const before = yield* entries.get(entryId);
-      assert.isNotNull(before);
-      const call =
-        operation === "decide"
-          ? entries.decide([], { piece: { ...layoutPiece, part: "new" } }, "drop")
-          : entries.undo([], before.decisions[0]!.id);
-      expect((yield* call.pipe(Effect.flip)).detail).toBe(
-        "Only the person's own message or button can decide this.",
-      );
-      expect(yield* entries.all()).toEqual([before]);
-      expect(yield* status(entryId)).toBe("open");
-      expect(yield* entries.standing).toEqual(before.decisions);
-    }).pipe(Effect.provide(layer)),
+it.effect.each([
+  ["refuses to decide without a person's own act and changes nothing", "decide"],
+  ["only a turn he caused undoes a decision", "undo"],
+] as const)("%s", ([, operation]) =>
+  Effect.gen(function* () {
+    const entries = yield* Entries.PromiseEntries;
+    const { entryId } = yield* entries.add([person], name, [askOne], [layout]);
+    yield* entries.decide([button], { entryId }, "park", 1);
+    const before = yield* entries.get(entryId);
+    assert.isNotNull(before);
+    const call =
+      operation === "decide"
+        ? entries.decide([], { piece: { ...layoutPiece, part: "new" } }, "drop")
+        : entries.undo([], before.decisions[0]!.id);
+    expect((yield* call.pipe(Effect.flip)).detail).toBe(
+      "Only the person's own message or button can decide this.",
+    );
+    expect(yield* entries.all()).toEqual([before]);
+    expect(yield* status(entryId)).toBe("open");
+    expect(yield* entries.standing).toEqual(before.decisions);
+    if (operation === "undo") {
+      yield* entries.undo([followedUp], before.decisions[0]!.id);
+      expect(yield* entries.standing).toEqual([]);
+    }
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([

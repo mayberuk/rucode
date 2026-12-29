@@ -8,7 +8,8 @@ import type {
   PromiseLink,
   ThreadId,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vitest";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
 
 import { judge, nextListMessage, waitRefusal, type JudgeInput, type Quiet } from "./judge.ts";
 
@@ -16,8 +17,14 @@ const environmentId = "home" as EnvironmentId;
 const setBy = "coordinator" as ThreadId;
 const utc = (day: number, time: string) => `2026-12-${day}T${time}Z`;
 const ms = (day: number, time: string) => Date.parse(utc(day, time));
+const iso = (epochMillis: number) => DateTime.formatIso(DateTime.makeUnsafe(epochMillis));
 const local = (day: number, hour: number, minute = 0) =>
-  new Date(2026, 11, day, hour, minute).toISOString();
+  DateTime.formatIso(
+    DateTime.makeZonedUnsafe(
+      { year: 2026, month: 12, day, hour, minute },
+      { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+    ),
+  );
 const approval = utc(26, "16:48:18");
 const ref = (part: string) => ({ environmentId, initiative: "review-desk", part });
 
@@ -69,7 +76,7 @@ function input(
     told?: JudgeInput["told"];
   } = {},
 ): JudgeInput {
-  const readAt = options.receivedAt ?? new Date(now).toISOString();
+  const readAt = options.receivedAt ?? iso(now);
   return {
     logins: [
       {
@@ -190,13 +197,7 @@ describe("judge", () => {
       state: "parked",
       phrase: "parked by you on",
     },
-    {
-      name: "an out-of-date approval takes precedence over a wait",
-      piece: agreedPiece("desk", { agreed: { ...desk.agreed!, outOfDate: true } }),
-      options: { waits: [laterWait] },
-      state: "needs-yes-again",
-      phrase: "needs a yes again",
-    },
+
     {
       name: "no approval takes precedence over a wait",
       piece: agreedPiece("desk", { agreed: null, recorded: null }),
@@ -225,14 +226,7 @@ describe("judge", () => {
       state: "after",
       phrase: "after Layout",
     },
-    {
-      name: "a started piece without approval can go quiet",
-      piece: agreedPiece("desk", { agreed: null, startedAt: approval }),
-      options: {},
-      state: "quiet",
-      phrase: "started, no yes recorded",
-      dueAt: ms(26, "18:48:18"),
-    },
+
     {
       name: "a started piece with an out-of-date approval still moves",
       piece: agreedPiece("desk", {
@@ -254,6 +248,24 @@ describe("judge", () => {
     );
   });
 
+  it("an approval that is out of date warns nobody", () => {
+    const stale = agreedPiece("desk", { agreed: { ...desk.agreed!, outOfDate: true } });
+    for (const options of [{}, { waits: [laterWait] }]) {
+      const result = judge(input(late, [stale], options), late);
+      expect(result.pieces[0]?.state).toBe("needs-yes-again");
+      expect(result.pieces[0]?.line).toContain("needs a yes again");
+      expect(result.upcoming).toEqual([]);
+    }
+  });
+
+  it("a started piece without a yes is judged like an agreed one", () => {
+    const started = agreedPiece("desk", { agreed: null, startedAt: approval, recorded: null });
+    const result = judge(input(late, [started]), late);
+    expect(result.pieces[0]?.state).toBe("quiet");
+    expect(result.pieces[0]?.line).toContain("started, no yes recorded");
+    expect(warningTimes(result)).toEqual([{ item: "desk", nth: 1, dueAt: ms(26, "18:48:18") }]);
+  });
+
   it.each([
     ["dropped", "dropped"],
     ["closed", "closed, no merge found"],
@@ -266,7 +278,7 @@ describe("judge", () => {
     expect(result.upcoming).toEqual([]);
   });
 
-  it("warns twice about Desk while Layout keeps moving and leaves Extension after Desk", () => {
+  it("a piece that waits on one being worked on is told at two hours", () => {
     const key = JSON.stringify(["home", "review-desk", "desk", approval, null]);
     const extension = agreedPiece("extension", { stage: 2, dependsOn: ["desk", "layout"] });
     const firstDue = ms(26, "18:48:18");
@@ -282,7 +294,7 @@ describe("judge", () => {
     for (const [now, told, state, nth, dueAt, due] of cases) {
       const layout = agreedPiece("layout", {
         startedAt: approval,
-        recorded: { at: new Date(now - 600_000).toISOString(), what: "gate passed" },
+        recorded: { at: iso(now - 600_000), what: "gate passed" },
       });
       const result = judge(
         input(now, [agreedPiece("desk", { dependsOn: ["layout"] }), layout, extension], {
@@ -312,6 +324,27 @@ describe("judge", () => {
         ]);
       else expect("at" in message && message.at).toBe(dueAt ?? now + 6_600_000);
     }
+  });
+
+  it("work under another branch name is told as nothing recorded", () => {
+    const now = Date.parse(local(26, 19));
+    const lastRecorded = local(26, 16, 48);
+    const result = judge(
+      input(
+        now,
+        [
+          agreedPiece("desk", {
+            recorded: { at: lastRecorded, what: "approved" },
+          }),
+        ],
+        { lastEventAt: local(26, 18, 59) },
+      ),
+      now,
+    );
+    expect(nextListMessage(result.upcoming, null, now)).toMatchObject({
+      items: [{ piece: ref("desk"), dueAt: Date.parse(local(26, 18, 48)) }],
+      text: expect.stringContaining("approved, nothing recorded since 16:48"),
+    });
   });
 
   it.each([
@@ -378,7 +411,7 @@ describe("judge", () => {
     ]);
   });
 
-  it("resets Desk's clock when Layout finishes on Dec 27", () => {
+  it("a piece that became free is told again", () => {
     const layoutFinished = utc(27, "23:26:18");
     const due = ms(28, "01:26:18");
     const layout = agreedPiece("layout", {
@@ -386,15 +419,10 @@ describe("judge", () => {
       finished: { ...merged, at: layoutFinished },
       marks,
     });
-    const options = {
-      told: new Map([
-        [
-          JSON.stringify(["home", "review-desk", "desk", approval, null]),
-          [ms(26, "18:48:18"), ms(26, "20:48:18")],
-        ],
-      ]),
-      lastEventAt: layoutFinished,
-    };
+    const oldKey = JSON.stringify(["home", "review-desk", "desk", approval, null]);
+    const newKey = JSON.stringify(["home", "review-desk", "desk", layoutFinished, null]);
+    const told = new Map([[oldKey, [ms(26, "18:48:18"), ms(26, "20:48:18")]]]);
+    const options = { told, lastEventAt: layoutFinished };
     for (const [now, state] of [
       [due - 1_000, "moving"],
       [due, "quiet"],
@@ -407,10 +435,17 @@ describe("judge", () => {
           quietSince: ms(27, "23:26:18"),
           dueAt: due,
           nth: 1,
-          key: JSON.stringify(["home", "review-desk", "desk", layoutFinished, null]),
+          key: newKey,
         }),
       ]);
     }
+
+    told.set(newKey, [due]);
+    const secondDue = ms(28, "03:26:18");
+    const result = judge(input(secondDue, [desk, layout], options), secondDue);
+    expect(nextListMessage(result.upcoming, due, secondDue)).toMatchObject({
+      items: [{ piece: ref("desk"), nth: 2, dueAt: secondDue }],
+    });
   });
 
   it.each([
@@ -455,17 +490,29 @@ describe("judge", () => {
   );
 
   it.each([
-    ["held", {}, { waits: [waits("layout", wait(approval, utc(26, "23:00:00")))] }],
-    ["quiet", {}, {}],
-    ["waiting for another unfinished piece", { dependsOn: ["extension"] }, {}],
     [
-      "can't tell",
+      "a piece behind a held one is not told",
+      {},
+      { waits: [waits("layout", wait(approval, utc(26, "23:00:00")))] },
+    ],
+    ["shows after Layout when Layout is quiet", {}, {}],
+    [
+      "shows after Layout when Layout is waiting for another unfinished piece",
+      { dependsOn: ["extension"] },
+      {},
+    ],
+    [
+      "shows after Layout when Layout can't be read",
       {},
       { failures: { "branches:reviewdesk": { at: approval, why: "unreadable" } } },
     ],
-    ["parked", {}, { entries: [entry("ask", [], [decision("park", { piece: ref("layout") })])] }],
+    [
+      "shows after Layout when Layout is parked",
+      {},
+      { entries: [entry("ask", [], [decision("park", { piece: ref("layout") })])] },
+    ],
   ] satisfies ReadonlyArray<[string, Partial<PieceFacts>, Parameters<typeof input>[2]]>)(
-    "shows after Layout when Layout is %s",
+    "%s",
     (_, facts, options) => {
       const result = judge(
         input(
@@ -487,6 +534,31 @@ describe("judge", () => {
     },
   );
 
+  it("only the next piece of a chain is told", () => {
+    const ids = [
+      "desk",
+      "layout",
+      "extension",
+      "docs",
+      "tests",
+      "review",
+      "polish",
+      "merge",
+      "release",
+      "install",
+    ];
+    const pieces = ids.map((id, index) =>
+      agreedPiece(id, { dependsOn: ids.slice(Math.max(0, index - 1), index) }),
+    );
+    const result = judge(input(late, pieces), late);
+    expect(warningTimes(result)).toEqual([{ item: "desk", nth: 1, dueAt: ms(26, "18:48:18") }]);
+    expect(result.pieces.map(({ state }) => state)).toEqual([
+      "quiet",
+      ...Array<string>(9).fill("after"),
+    ]);
+    expect(result.pieces.at(-1)?.line).toBe('Review desk, "Install": after Release.');
+  });
+
   it("shows dependency loops as after and names at most two pieces", () => {
     const result = judge(
       input(late, [
@@ -507,7 +579,7 @@ describe("judge", () => {
     ]);
   });
 
-  it("reports a dispatch pause and missing repository without silencing the warning", () => {
+  it("a repository that is not found is named in the line", () => {
     const result = judge(
       input(late, [agreedPiece("desk", { repoFound: false })], { paused: true }),
       late,
@@ -590,7 +662,26 @@ describe("judge", () => {
     },
   );
 
-  it("ages out a kept login reading at three minutes and measures a never-read outage from linking", () => {
+  it("a source that never heals does not hide the next failure", () => {
+    const source = "initiative:review-desk";
+    const ledgerSince = utc(26, "17:00:00");
+    const feedSince = utc(26, "19:00:00");
+    const now = ms(26, "21:00:00");
+    const failures = {
+      [source]: { at: ledgerSince, why: "unreadable ledger" },
+      feed: { at: feedSince, why: "unreadable feed" },
+    };
+    const told = new Map([
+      [JSON.stringify(["home", source, ledgerSince]), [Date.parse(feedSince)]],
+    ]);
+    const result = judge(input(now, [desk], { failures, told }), now);
+    expect(warningTimes(result)).toEqual([{ item: "feed", nth: 1, dueAt: now }]);
+    expect(nextListMessage(result.upcoming, Date.parse(feedSince), now)).toMatchObject({
+      items: [{ key: JSON.stringify(["home", "feed", feedSince]) }],
+    });
+  });
+
+  it("ages out a kept login reading at three minutes", () => {
     const receivedAt = utc(26, "19:00:00");
     const check = ms(26, "19:03:00");
     expect(
@@ -599,12 +690,21 @@ describe("judge", () => {
     const stale = judge(input(check, [desk], { receivedAt }), check);
     expect(stale.pieces[0]?.state).toBe("cant-tell");
     expect(warningTimes(stale)).toEqual([{ item: "login", nth: 1, dueAt: ms(26, "21:03:00") }]);
-    expect(
-      warningTimes(judge(input(late, [], { noReading: true, readable: false }), late)),
-    ).toEqual([{ item: "login", nth: 1, dueAt: ms(26, "18:48:18") }]);
+
     expect(judge(input(late, [desk], { linked: false }), late)).toEqual({
       pieces: [],
       upcoming: [],
+    });
+  });
+
+  it("a login that was never read is told after two hours", () => {
+    const due = ms(26, "18:48:18");
+    const options = { noReading: true, readable: false };
+    const before = judge(input(due - 1_000, [], options), due - 1_000);
+    expect(nextListMessage(before.upcoming, null, due - 1_000)).toEqual({ at: due });
+    const result = judge(input(due, [], options), due);
+    expect(nextListMessage(result.upcoming, null, due)).toMatchObject({
+      items: [{ source: "login", nth: 1, dueAt: due }],
     });
   });
 
@@ -628,7 +728,7 @@ describe("judge", () => {
     ]);
   });
 
-  it("only warns of an outage after an unread login or unfinished approved work", () => {
+  it("a sleeping login without agreed work tells nothing", () => {
     const finished = agreedPiece("desk", { finished: merged });
     const notAgreed = agreedPiece("layout", { agreed: null, startedAt: approval });
     const options = { failures: { feed: { at: approval, why: "unreadable" } } };
@@ -681,7 +781,7 @@ describe("judge", () => {
     expect(closed.upcoming).toEqual([]);
   });
 
-  it("keeps a piece decision on Desk alone after links change and the entry closes", () => {
+  it("a parked piece does not park its neighbour", () => {
     const park = decision("park", { piece: ref("desk") });
     for (const promise of [
       entry("ask", [pieceLink("desk"), pieceLink("layout")], [park]),
@@ -696,7 +796,7 @@ describe("judge", () => {
     }
   });
 
-  it("follows a live link while leaving a past decision with its own links", () => {
+  it("a piece linked after the decision is not held by it", () => {
     const links = [
       {
         ...pieceLink("desk"),
@@ -763,7 +863,7 @@ describe("judge", () => {
     expect(result.upcoming).toEqual([]);
   });
 
-  it("shows a drop that is still moving since the recorded fact", () => {
+  it("dropped work that still moves says so", () => {
     const at = local(26, 9, 10);
     const now = Date.parse(local(26, 10));
     const result = judge(
@@ -807,7 +907,7 @@ describe("judge", () => {
 });
 
 describe("nextListMessage", () => {
-  it("combines what is still quiet two hours after a message", () => {
+  it("what falls due within two hours goes in one message", () => {
     const parts = ["first", "second", "third", "fourth"];
     const pieces = ["08:00:00", "08:20:00", "08:30:00", "09:55:00"].map((time, index) =>
       agreedPiece(parts[index]!, { recorded: { at: utc(26, time), what: "approved" } }),
@@ -907,28 +1007,24 @@ describe("waitRefusal", () => {
   const nameMissing = "Name what is missing from that piece, or build ahead on its own branch.";
   const hour = 3_600_000;
 
-  it.each([
-    ["our-piece", 8, { need }],
-    ["your-answer", 24, {}],
-    ["usage-limit", 24, {}],
-    ["machine-slot", 24, {}],
-    ["other-person", 336, { person: "Layout owner", nextCheckAt: local(27, 10) }],
-  ] satisfies ReadonlyArray<[Wait["reason"], number, Partial<Wait>]>)(
-    "limits %s from the first wait, including renewals and changed reasons",
-    (reason, hours, fields) => {
+  it("new words never make a wait longer", () => {
+    const cases: ReadonlyArray<[Wait["reason"], number, Partial<Wait>]> = [
+      ["our-piece", 8, { need }],
+      ["your-answer", 24, {}],
+      ["usage-limit", 24, {}],
+      ["machine-slot", 24, {}],
+      ["other-person", 336, { person: "Layout owner", nextCheckAt: local(27, 10) }],
+    ];
+    for (const [reason, hours, fields] of cases) {
       const setAt = local(26, 17);
       const limit = first + hours * hour;
       for (const offset of [-1_000, 0]) {
         expect(
-          waitRefusal(
-            wait(setAt, new Date(limit + offset).toISOString(), { reason, ...fields }),
-            first,
-            piece,
-          ),
+          waitRefusal(wait(setAt, iso(limit + offset), { reason, ...fields }), first, piece),
         ).toBeNull();
       }
       const reply = waitRefusal(
-        wait(setAt, new Date(limit + 1_000).toISOString(), { reason, ...fields }),
+        wait(setAt, iso(limit + 1_000), { reason, ...fields }),
         first,
         piece,
       );
@@ -936,8 +1032,8 @@ describe("waitRefusal", () => {
       expect(reply).toBe(
         `This wait can last until ${time} at the latest, counted from the first wait since something was recorded.`,
       );
-    },
-  );
+    }
+  });
 
   it.each([
     undefined,
@@ -1011,7 +1107,7 @@ describe("waitRefusal", () => {
     [0, null],
     [1_000, "Name the person and set a next check within 24 hours."],
   ] as const)("checks the next check at the 24-hour boundary (%i ms)", (offset, expected) => {
-    const nextCheckAt = new Date(Date.parse(local(27, 10)) + offset).toISOString();
+    const nextCheckAt = iso(Date.parse(local(27, 10)) + offset);
     expect(
       waitRefusal(
         wait(local(26, 10), local(30, 10), {
