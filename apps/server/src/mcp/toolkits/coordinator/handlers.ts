@@ -1,5 +1,7 @@
 import {
   CoordinatorError,
+  type OverviewParameters,
+  type PieceWaitParameters,
   type ReportStatusParameters,
   type ReportStatusResult,
 } from "@t3tools/contracts";
@@ -11,7 +13,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { ChiefCards, ChiefDirectory } from "../../../chief/services.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
-import { WakeRules } from "../../../coordinator/WakeRules.ts";
+import { endWait, setWait } from "../../../promises/pieceWaits.ts";
 import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
 import { McpInvocationContext, isChief, isFullAccessLink } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -23,7 +25,7 @@ import {
 } from "./callerRole.ts";
 import { CoordinatorHandover, type CoordinatorHandoverInput } from "./handover.ts";
 import { sendCoordinatorMessage, type CoordinatorMessageInput } from "./messages.ts";
-import { overviewOf } from "./overview.ts";
+import { makeOverview, makeOverviewDetail, overviewResult } from "./overview.ts";
 import { CoordinatorToolkit } from "./tools.ts";
 
 type Service = CoordinatorService.CoordinatorService["Service"];
@@ -168,12 +170,8 @@ const handlers = {
     { linkedCallers: "allowed" },
   ),
   coordinator_report_status: McpToolAccess.writesWithCapability(reportStatus),
-  coordinator_overview: handler("coordinator", (service, caller) =>
-    Effect.gen(function* () {
-      const snapshot = yield* service.snapshot(caller);
-      const rules = yield* Effect.serviceOption(WakeRules);
-      return overviewOf(snapshot, Option.isNone(rules) ? [] : yield* rules.value.unstartedParts);
-    }),
+  coordinator_piece_wait: handler("coordinator", (_service, caller, input: PieceWaitParameters) =>
+    input.action === "set" ? setWait(caller.threadId, input) : endWait(input),
   ),
   coordinator_handover_context: handler("coordinator", (service, caller) =>
     service.handoverContext(caller),
@@ -254,7 +252,7 @@ const handlers = {
   ),
 } satisfies Omit<
   McpToolAccess.Handlers<typeof CoordinatorToolkit.tools>,
-  "coordinator_message" | "coordinator_handover"
+  "coordinator_message" | "coordinator_handover" | "coordinator_overview"
 >;
 
 export const layer = McpToolAccess.toLayer(
@@ -263,8 +261,15 @@ export const layer = McpToolAccess.toLayer(
     const handover = yield* CoordinatorHandover;
     // The message tool declares no SecureRandom dependency, so the server's is taken here.
     const random = yield* SecureRandom.SecureRandom;
+    const shortOverview = makeOverview();
+    const detailOverview = makeOverviewDetail();
     return {
       ...handlers,
+      coordinator_overview: handler("coordinator", (service, caller, input: OverviewParameters) =>
+        Effect.flatMap(service.snapshot(caller), (snapshot) =>
+          overviewResult(snapshot, input, shortOverview, detailOverview),
+        ),
+      ),
       coordinator_message: McpToolAccess.writesWithCapability((input: CoordinatorMessageInput) =>
         sendCoordinatorMessage(input).pipe(
           Effect.provideService(SecureRandom.SecureRandom, random),

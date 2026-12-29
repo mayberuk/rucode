@@ -45,6 +45,7 @@ describe("Chief tools", () => {
     ["chief_remind", "Set a reminder"],
     ["chief_remember", "Save a preference"],
     ["chief_answer_coordinator", "Answer a coordinator"],
+    ["coordinator_piece_wait", "Record why work waits"],
     ["chief_change_setting", "Request a settings change"],
     ["chief_receive_question", "Receive a linked question"],
     ["chief_receive_answer", "Receive a linked answer"],

@@ -193,6 +193,19 @@ const advertisedShape = (tool: Parameters<typeof advertisedJsonSchema>[0]) => {
 };
 
 it("advertises each coordinator union tool as one object listing every branch's properties", () => {
+  expect(advertisedShape(CoordinatorToolkit.tools.coordinator_piece_wait)).toEqual({
+    properties: [
+      "action",
+      "initiative",
+      "need",
+      "nextCheckAt",
+      "part",
+      "person",
+      "reason",
+      "until",
+    ],
+    required: ["action", "initiative", "part"],
+  });
   expect(advertisedShape(CoordinatorToolkit.tools.coordinator_set_hold)).toEqual({
     properties: ["clear", "reason", "threadId", "until"],
     required: ["threadId"],

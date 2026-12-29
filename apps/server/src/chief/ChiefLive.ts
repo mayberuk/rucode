@@ -5,6 +5,7 @@ import * as StopSwitch from "../coordinator/StopSwitch.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as PlanCheck from "../planCheck/PlanCheck.ts";
 import * as PromiseEntries from "../promises/PromiseEntries.ts";
+import * as PromiseList from "../promises/PromiseList.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefDirectory from "./ChiefDirectory.ts";
 import * as ChiefHold from "./ChiefHold.ts";
@@ -27,6 +28,7 @@ export const layerChief = Layer.mergeAll(
   ChiefSettings.layer,
   ChiefTurn.layer,
   PromiseEntries.layer,
+  PromiseList.layer,
 ).pipe(
   Layer.provideMerge(ChiefService.layer),
   Layer.provideMerge(ChiefCards.layer),

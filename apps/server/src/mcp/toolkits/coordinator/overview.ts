@@ -1,54 +1,461 @@
-import type {
-  CoordinatorSnapshot,
-  CoordinatorThreadRecord,
-  OverviewResult,
-  OverviewThread,
-  UnstartedPart,
+import {
+  CoordinatorError,
+  OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS,
+  OVERVIEW_MAX_CHARACTERS,
+  OverviewPart,
+  type CoordinatorSnapshot,
+  type CoordinatorThreadRecord,
+  type LoginReading,
+  type OverviewDetail,
+  type OverviewParameters,
+  type OverviewSummary,
+  type ThreadId,
+  type UnstartedPart,
 } from "@t3tools/contracts";
 
-const isEmptyFact = (field: unknown) =>
-  typeof field === "object" &&
-  field !== null &&
-  "value" in field &&
-  (field.value === null || (Array.isArray(field.value) && field.value.length === 0));
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
-const withoutEmptyFacts = (thread: CoordinatorThreadRecord) =>
-  Object.fromEntries(
-    Object.entries(thread).filter(([, field]) => !isEmptyFact(field)),
-  ) as OverviewThread;
+import { WakeRules } from "../../../coordinator/WakeRules.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import { pieceWaitId, waitEndsAt } from "../../../promises/pieceWaits.ts";
+import { clip } from "../../../promises/readers.ts";
+import * as WorkReading from "../../../promises/WorkReading.ts";
 
-/**
- * A long-running desk's snapshot is far past the tool result limit, mostly finished threads, the
- * details of cards already acted on and each rule's fires.
- */
-export const overviewOf = (
-  { threadTotal, ...snapshot }: CoordinatorSnapshot,
+type Work = Pick<LoginReading, "failed" | "initiatives" | "waits"> &
+  Partial<Pick<LoginReading, "readAt">>;
+type Section<Line> = { lines: Line[]; leftOut: number };
+
+const HOUR = 3_600_000;
+const NEAR_LIMIT = 0.8;
+
+const short = (text: string, limit: number) =>
+  clip(text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " "), limit);
+const line = (items: ReadonlyArray<string>, limit: number) =>
+  short(items.filter(Boolean).join(" | "), limit);
+
+function age(at: string, now: number) {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`;
+}
+
+function time(at: string, asOf: string) {
+  const timestamp = Date.parse(at);
+  if (!Number.isFinite(timestamp)) return at;
+  const iso = DateTime.formatIso(DateTime.makeUnsafe(timestamp));
+  return iso.slice(0, 10) === asOf.slice(0, 10)
+    ? `${iso.slice(11, 16)}Z`
+    : `${iso.slice(5, 10)} ${iso.slice(11, 16)}Z`;
+}
+
+function spendLimit(label: string, usd: number, limit: number | null) {
+  if (limit === null || limit <= 0 || usd < limit * NEAR_LIMIT) return [];
+  const state = usd >= limit ? "has reached" : "is near";
+  return [
+    short(
+      `${label} ${state} its spending limit ($${usd.toFixed(2)} of $${limit.toFixed(2)}).`,
+      200,
+    ),
+  ];
+}
+
+function problems(
+  snapshot: CoordinatorSnapshot,
   notStarted: ReadonlyArray<UnstartedPart>,
-): OverviewResult => {
-  const threads = snapshot.threads.filter(
-    ({ settledAt, health }) => settledAt == null || health === "failed" || health === "attention",
+  work: Work,
+) {
+  const daily = snapshot.spend.value;
+  const spent = snapshot.spentTodayUsd ?? daily?.usd;
+  const dailyLimit = daily?.dailyBudgetUsd ?? snapshot.profile?.dailyBudgetUsd ?? null;
+  return [
+    ...snapshot.sources.flatMap(({ state, source, detail }) =>
+      state === "failed" ? [short(`Can't read ${source}${detail ? `: ${detail}` : ""}`, 200)] : [],
+    ),
+    ...work.failed.map(({ source, why }) => short(`Can't read ${source}: ${why}`, 200)),
+    ...snapshot.threads.flatMap(({ health, threadId, title }) =>
+      health === "failed" ? [short(`Failed chat ${threadId}: ${title}`, 200)] : [],
+    ),
+    ...notStarted.map(({ initiative, part, since, driverThreadId }) =>
+      short(
+        `Not started: ${initiative}/${part} since ${time(since, snapshot.generatedAt)} (chat ${driverThreadId})`,
+        200,
+      ),
+    ),
+    ...(spent === undefined ? [] : spendLimit("The coordinator", spent, dailyLimit)),
+    ...snapshot.threads.flatMap(({ title, spend: { value }, budget }) => {
+      const usd = budget?.spentUsd ?? value?.usd;
+      return usd === undefined
+        ? []
+        : spendLimit(short(title, 100), usd, budget?.highUsd ?? value?.ceilingUsd ?? null);
+    }),
+  ];
+}
+
+function pieceLines(work: Work, asOf: string) {
+  const waits = new Map(work.waits.map((wait) => [pieceWaitId(wait), wait.waits.at(-1)]));
+  return work.initiatives.flatMap(({ slug: initiative, closed, pieces }) =>
+    closed
+      ? []
+      : pieces.flatMap(({ part, stage, status, recorded, finished, request }) => {
+          if (finished !== null) return [];
+          const wait = waits.get(pieceWaitId({ initiative, part }));
+          const end = wait === undefined ? null : waitEndsAt(wait);
+          const detail = wait?.need ?? wait?.person;
+          return [
+            line(
+              [
+                `${short(initiative, 22)}/${short(part, 25)} stage ${stage} ${short(status, 16)}`,
+                recorded === null
+                  ? ""
+                  : `last ${time(recorded.at, asOf)} ${short(recorded.what, 21)}`,
+                wait === undefined || end === null
+                  ? ""
+                  : `${wait.reason}${detail ? ` (${short(detail, 20)})` : ""} ${Date.parse(end) <= Date.parse(asOf) ? "ended" : "until"} ${time(end, asOf)}`,
+                request === null
+                  ? ""
+                  : `PR ${short(request.state, 10)} ${short(request.checks, 10)} ${short(request.url, 35)}`,
+              ],
+              160,
+            ),
+          ];
+        }),
   );
-  let reviewCardDetails = 0;
-  // Nothing else lists calls, so one the person still acts on or asked about stays whole.
-  const open = snapshot.calls.open.map((call) => {
-    if (call.status !== "to-review" || call.askWhy.some(({ answer }) => answer === null)) {
-      return call;
+}
+
+function chatFields(
+  chat: CoordinatorThreadRecord,
+  asOf: string,
+  mode: "full" | "compact" | "compare",
+) {
+  const now = Date.parse(asOf);
+  const compact = mode === "compact";
+  const ageOf = (at: string) => (mode === "compare" ? at : age(at, now));
+  const {
+    stage,
+    stageClaim,
+    status,
+    waitingOn,
+    hold,
+    run,
+    pullRequests,
+    spend,
+    budget,
+    lastHeardAt,
+  } = chat;
+  const fresh = (at: string) => now - Date.parse(at) < 24 * HOUR;
+  const current = stage.value;
+  const stageText =
+    current === null || (current.stageSource !== "dispatch" && !fresh(stage.observedAt))
+      ? ""
+      : `${current.stage} (${ageOf(stage.observedAt)})${current.step ? ` ${short(current.step, compact ? 9 : 23)}` : ""}`;
+  const claim =
+    stageClaim !== null && fresh(stageClaim.at)
+      ? `${stageClaim.stage} unproven (${ageOf(stageClaim.at)})`
+      : "";
+  const typedStatus = status.source === "status-tool" || status.source === "coordinator";
+  const currentStatus =
+    status.value !== null && (!typedStatus || fresh(status.observedAt))
+      ? `${short((compact ? status.value.threadStatus : status.value.update) ?? status.value.threadStatus, compact ? 10 : 23)}${typedStatus ? ` (${ageOf(status.observedAt)})` : ""}`
+      : "";
+  const wait =
+    waitingOn.value ??
+    (hold !== null && Date.parse(hold.until) > now ? { label: hold.reason } : null);
+  const requestCount = pullRequests.value?.length ?? 0;
+  const shownRequests = compact ? 1 : 2;
+  const requests = pullRequests.value
+    ?.slice(0, shownRequests)
+    .map(({ number, state, checks }) => `#${number} ${state} ${checks}`)
+    .join(", ");
+  const actual = budget?.spentUsd ?? spend.value?.usd;
+  const planned = budget?.highUsd ?? spend.value?.ceilingUsd;
+  const money =
+    actual === undefined
+      ? ""
+      : `$${actual.toFixed(2)}${compact ? "" : " spent"}${planned == null ? "" : compact ? `/$${planned.toFixed(2)} planned` : ` / $${planned.toFixed(2)} planned`}`;
+  return [
+    `${short(chat.threadId, 64)} ${short(chat.title, compact ? 12 : 36)}`,
+    chat.health,
+    stageText,
+    claim,
+    currentStatus,
+    wait === null ? "" : `waits on ${short(wait.label, compact ? 12 : 26)}`,
+    run.value === null
+      ? ""
+      : `dispatch ${run.value.state}${run.value.outcome ? ` ${short(run.value.outcome, 12)}` : ""}`,
+    requests
+      ? `PR ${requests}${requestCount > shownRequests ? ` +${requestCount - shownRequests}` : ""}`
+      : "",
+    money,
+    lastHeardAt === null
+      ? ""
+      : `heard ${mode === "compare" ? lastHeardAt : time(lastHeardAt, asOf)}`,
+  ];
+}
+
+function addLines<Line>(
+  section: Section<Line>,
+  candidates: ReadonlyArray<Line>,
+  limit: number,
+  answer: OverviewSummary,
+) {
+  for (const candidate of candidates.slice(0, limit)) {
+    section.lines.push(candidate);
+    section.leftOut--;
+    if (JSON.stringify(answer).length > OVERVIEW_MAX_CHARACTERS) {
+      section.lines.pop();
+      section.leftOut++;
+      break;
     }
-    reviewCardDetails++;
-    const { id, threadId, question, status, chosen } = call;
-    return { id, threadId, question, status, chosen };
-  });
-  return {
-    snapshot: {
-      ...snapshot,
-      threads: threads.map(withoutEmptyFacts),
-      calls: { ...snapshot.calls, open },
-      rules: snapshot.rules.map((rule) => ({ ...rule, firesToday: rule.firesToday.length })),
-    },
-    leftOut: {
-      settledThreads: (threadTotal ?? snapshot.threads.length) - threads.length,
-      reviewCardDetails,
-    },
-    notStarted,
+  }
+}
+
+export function makeOverview() {
+  let previous:
+    | { readonly coordinator: ThreadId | null; readonly lines: ReadonlyMap<ThreadId, string> }
+    | undefined;
+  return (
+    snapshot: CoordinatorSnapshot,
+    notStarted: ReadonlyArray<UnstartedPart>,
+    work: Work,
+  ): OverviewSummary => {
+    const asOf = snapshot.generatedAt;
+    const seen =
+      previous?.coordinator === snapshot.coordinatorThreadId ? previous.lines : undefined;
+    const issues = problems(snapshot, notStarted, work);
+    const calls = snapshot.calls.open
+      .filter(({ status }) => status === "waits-for-you")
+      .map(({ id, threadId, question, status, createdAt }) => ({
+        id,
+        threadId,
+        question: clip(question, 120),
+        status,
+        since: createdAt,
+      }));
+    const pieces = pieceLines(work, asOf);
+    const chats = snapshot.threads
+      .map((chat) => {
+        const signature = JSON.stringify(chatFields(chat, asOf, "compare"));
+        const last = seen?.get(chat.threadId);
+        return { chat, signature, changed: last !== undefined && signature !== last };
+      })
+      .toSorted(
+        (a, b) =>
+          Number(b.changed) - Number(a.changed) ||
+          Number(b.chat.health === "failed") - Number(a.chat.health === "failed"),
+      );
+
+    const problemSection: Section<string> = { lines: [], leftOut: issues.length };
+    const callSection: Section<(typeof calls)[number]> = {
+      lines: [],
+      leftOut: Math.max(calls.length, snapshot.calls.counts.waitsForYou),
+    };
+    const pieceSection: Section<string> = { lines: [], leftOut: pieces.length };
+    const chatSection = {
+      lines: [] as string[],
+      leftOut: Math.max(chats.length, snapshot.threadTotal ?? 0),
+      comparison:
+        seen === undefined ? "No previous overview in memory." : "Changes since the last overview.",
+    };
+    const answer = {
+      asOf,
+      problems: problemSection,
+      calls: callSection,
+      pieces: pieceSection,
+      chats: chatSection,
+      more: OverviewPart.literals,
+    };
+    addLines(problemSection, issues, 15, answer);
+    addLines(callSection, calls, 10, answer);
+    addLines(pieceSection, pieces, 15, answer);
+    addLines(
+      chatSection,
+      chats.slice(0, 30).map(({ chat, changed }) => {
+        const prefix = changed ? "changed " : "";
+        const full = prefix + line(chatFields(chat, asOf, "full"), Infinity);
+        return full.length <= 200
+          ? full
+          : prefix + line(chatFields(chat, asOf, "compact"), 200 - prefix.length);
+      }),
+      30,
+      answer,
+    );
+    previous = {
+      coordinator: snapshot.coordinatorThreadId,
+      lines: new Map(
+        chats
+          .slice(0, chatSection.lines.length)
+          .map(({ chat, signature }) => [chat.threadId, signature]),
+      ),
+    };
+    return answer;
   };
-};
+}
+
+function detailPage(asOf: string, serialized: string, requested: number): OverviewDetail | string {
+  let offset = 0;
+  for (let page = 1; offset < serialized.length; page++) {
+    const remaining = serialized.length - offset;
+    const answer = { asOf, page, hasMore: false, text: "" };
+    const pageLimit = Math.min(remaining, OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS);
+    if (remaining <= pageLimit) {
+      answer.text = serialized.slice(offset);
+      if (JSON.stringify(answer).length <= OVERVIEW_MAX_CHARACTERS) {
+        if (page === requested) return answer;
+        break;
+      }
+    }
+
+    answer.hasMore = true;
+    let low = 1;
+    let high = pageLimit;
+    while (low < high) {
+      const size = Math.ceil((low + high) / 2);
+      answer.text = serialized.slice(offset, offset + size);
+      if (JSON.stringify(answer).length <= OVERVIEW_MAX_CHARACTERS) low = size;
+      else high = size - 1;
+    }
+    answer.text = serialized.slice(offset, offset + low).replace(/[\uD800-\uDBFF]$/u, "");
+    if (page === requested) return answer;
+    offset += answer.text.length;
+  }
+  return `There is no overview detail on page ${requested}.`;
+}
+
+function detailValue(
+  snapshot: CoordinatorSnapshot,
+  notStarted: ReadonlyArray<UnstartedPart>,
+  work: Work,
+  { threadId, part }: OverviewParameters,
+) {
+  if (threadId !== undefined)
+    return snapshot.threads.find((thread) => thread.threadId === threadId);
+  const parts = {
+    calls: snapshot.calls,
+    orders: snapshot.standingOrders,
+    permissions: snapshot.grant,
+    rules: {
+      rules: snapshot.rules,
+      sources: snapshot.sources,
+      cacheWindow: snapshot.cacheWindow,
+      nextBatchAt: snapshot.nextBatchAt,
+      pendingBatch: snapshot.pendingBatch,
+    },
+    watches: snapshot.watches,
+    machine: snapshot.host,
+    spend: {
+      spend: snapshot.spend,
+      modelMix: snapshot.modelMix,
+      spentTodayUsd: snapshot.spentTodayUsd,
+    },
+    peers: {
+      peers: snapshot.peers,
+      remoteThreads: snapshot.remoteThreads,
+      delegate: snapshot.delegate,
+    },
+    flags: snapshot.flags,
+    "last-wake": snapshot.lastWake,
+    chats: {
+      threads: snapshot.threads,
+      threadTotal: snapshot.threadTotal,
+      workspaceNames: snapshot.workspaceNames,
+    },
+    pieces: { ...work, notStarted, budgetWatch: snapshot.budgetWatch },
+    whole: { snapshot, notStarted, work },
+  };
+  return parts[part ?? "whole"];
+}
+
+export function makeOverviewDetail() {
+  let last: { readonly key: string; readonly asOf: string; readonly text: string } | undefined;
+  return (
+    snapshot: CoordinatorSnapshot,
+    notStarted: ReadonlyArray<UnstartedPart>,
+    work: Work,
+    input: OverviewParameters,
+  ): OverviewDetail | string => {
+    const { threadId, part, page = 1 } = input;
+    if (threadId !== undefined && part !== undefined)
+      return "Ask for either a chat or an overview part.";
+
+    const key = JSON.stringify([snapshot.coordinatorThreadId, threadId, part]);
+    if (page > 1 && last?.key === key) return detailPage(last.asOf, last.text, page);
+    const value = detailValue(snapshot, notStarted, work, input);
+    if (value === undefined)
+      return `No chat ${short(threadId ?? "", 256)} in this coordinator's overview.`;
+    const asOf = snapshot.generatedAt;
+    const text = JSON.stringify(value);
+    const answer = detailPage(asOf, text, page);
+    // Paging across fresh snapshots can skip or repeat text when the underlying records change.
+    last = typeof answer !== "string" && answer.hasMore ? { key, asOf, text } : undefined;
+    return answer;
+  };
+}
+
+const emptyWork: Work = { failed: [], initiatives: [], waits: [] };
+
+const readWork = Effect.gen(function* () {
+  const reader = yield* Effect.serviceOption(WorkReading.WorkReading);
+  const unavailable = {
+    ...emptyWork,
+    failed: [{ source: "work", why: "the work reading is unavailable" }],
+  };
+  if (Option.isNone(reader)) return unavailable;
+  const reading = yield* reader.value.read.pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logError("Could not read work for the coordinator overview", { defect }).pipe(
+        Effect.as(null),
+      ),
+    ),
+  );
+  if (reading === null) return unavailable;
+  const { failed, initiatives, readAt, waits } = reading;
+  const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
+  if (Option.isNone(store)) return { failed, initiatives, readAt, waits };
+  return yield* store.value.listRecords({ kind: "piece-wait", limit: -1 }).pipe(
+    Effect.match({
+      onFailure: () => ({
+        failed: [
+          ...failed.filter(({ source }) => source !== "waits"),
+          { source: "waits", why: "the wait store could not be read" },
+        ],
+        initiatives,
+        readAt,
+        waits: [],
+      }),
+      onSuccess: (records) => ({
+        failed: failed.filter(({ source }) => source !== "waits"),
+        initiatives,
+        readAt,
+        waits: records.map(({ body }) => body),
+      }),
+    }),
+  );
+});
+
+export const overviewResult = Effect.fn("CoordinatorOverview.read")(function* (
+  snapshot: CoordinatorSnapshot,
+  input: OverviewParameters,
+  shortOverview: ReturnType<typeof makeOverview>,
+  detailOf: ReturnType<typeof makeOverviewDetail>,
+) {
+  const summary =
+    input.threadId === undefined && input.part === undefined && input.page === undefined;
+  const readsWork =
+    summary ||
+    (input.threadId === undefined && (input.part === "whole" || input.part === "pieces"));
+  const rules = yield* Effect.serviceOption(WakeRules);
+  const notStarted = readsWork && Option.isSome(rules) ? yield* rules.value.unstartedParts : [];
+  const work = readsWork ? yield* readWork : emptyWork;
+
+  if (summary) return shortOverview(snapshot, notStarted, work);
+  if (input.threadId === undefined && input.part === undefined)
+    return yield* new CoordinatorError({
+      reason: "not_found",
+      detail: "Name a chat or overview part to use page.",
+    });
+  const detail = detailOf(snapshot, notStarted, work, input);
+  return typeof detail === "string"
+    ? yield* new CoordinatorError({ reason: "not_found", detail })
+    : detail;
+});

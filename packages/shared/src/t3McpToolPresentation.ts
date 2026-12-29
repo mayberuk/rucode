@@ -140,6 +140,10 @@ const PULL_REQUEST_SEARCH = tool(
 );
 
 const T3_MCP_TOOL_DEFINITIONS = {
+  coordinator_piece_wait: tool(
+    ["Record", "Recording", "Recorded", "why work waits"],
+    "capabilities",
+  ),
   chief_overview: tool(["Read", "Reading", "Read", "Chief’s overview"], "capabilities"),
   chief_ask: tool(["Ask", "Asking", "Asked", "a question"], "capabilities"),
   chief_confirm_card: tool(["Confirm", "Confirming", "Confirmed", "a question"], "capabilities"),

@@ -9,12 +9,13 @@ import {
   RunId,
   ThreadId,
   type CoordinatorErrorReason,
-  type OverviewResult,
+  OverviewResult,
   type OrchestratorMcpThreadSendInput,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -22,7 +23,10 @@ import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts"
 import { ChiefDirectory } from "../../../chief/services.ts";
 import { requireRole } from "./callerRole.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { WorkReading } from "../../../promises/WorkReading.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -87,6 +91,7 @@ const client = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
+const decodeOverview = Schema.decodeUnknownEffect(OverviewResult);
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
   return result.isError === true && text?.type === "text" ? JSON.parse(text.text) : undefined;
@@ -274,7 +279,8 @@ type NewToolName =
   | "coordinator_peer_report"
   | "coordinator_directory"
   | "coordinator_message"
-  | "coordinator_handover";
+  | "coordinator_handover"
+  | "coordinator_piece_wait";
 
 const minimalArgs = {
   coordinator_report_status: { update: "Tests green.", needs: "nothing" },
@@ -319,13 +325,14 @@ const refusalDetail = (name: string) =>
       ? "only the coordinator thread or a thread the coordinator oversees may call this"
       : "only the coordinator thread may call this";
 
-it("registers exactly the 23 coordinator tools", () => {
+it("registers exactly the 24 coordinator tools", () => {
   expect(Object.keys(CoordinatorToolkit.tools).sort()).toEqual(
     [
       "coordinator_directory",
       "coordinator_peer_report",
       "coordinator_report_status",
       "coordinator_overview",
+      "coordinator_piece_wait",
       "coordinator_handover_context",
       "coordinator_oversee",
       "coordinator_release",
@@ -1153,25 +1160,150 @@ it.effect("cuts the overview down and says what it left out", () => {
     Effect.gen(function* () {
       const result = yield* call("coordinator_overview", {}, callers.coordinator);
       expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
-      const answer = result.structuredContent as unknown as OverviewResult;
-      expect(answer.snapshot.threads.map(({ threadId }) => threadId)).toEqual([
-        "open",
+
+      const resultBlock = result.content[0];
+      if (resultBlock?.type !== "text") throw new Error("Expected the model's overview text");
+      expect(resultBlock.text.length).toBeLessThanOrEqual(12_000);
+      const answer = yield* decodeOverview(JSON.parse(resultBlock.text));
+      if (!("chats" in answer)) throw new Error("Expected a short overview");
+      expect(answer.chats.lines.map((line) => line.split(" ")[0])).toEqual([
         "broken",
+        "open",
+        "finished",
         "warned",
       ]);
-      expect(answer.snapshot.threads[0]).not.toHaveProperty("status");
-      expect(answer.snapshot.calls.open.slice(0, 2)).toEqual(snapshot.calls.open.slice(0, 2));
-      expect(answer.snapshot.calls.open[2]).toStrictEqual({
-        id: "call_review",
-        threadId: otherThread,
-        question: draft.question,
-        status: "to-review",
-        chosen: "ship",
+      expect(answer.chats.leftOut).toBe(128);
+      expect(answer.calls).toEqual({
+        lines: [
+          {
+            id: "call_waiting",
+            threadId: otherThread,
+            question: draft.question,
+            status: "waits-for-you",
+            since: dueAt,
+          },
+        ],
+        leftOut: 0,
       });
-      expect(answer.snapshot.rules[0]?.firesToday).toBe(2);
-      expect(answer.leftOut).toEqual({ settledThreads: 129, reviewCardDetails: 1 });
-      expect(answer.notStarted).toEqual([]);
+      expect(answer.problems.lines).toEqual([
+        "Can't read work: the work reading is unavailable",
+        "Failed chat broken: broken",
+      ]);
+      expect(answer.pieces).toEqual({ lines: [], leftOut: 0 });
+
+      const cases = [
+        [{ part: "calls" }, snapshot.calls],
+        [
+          { part: "rules" },
+          {
+            rules: snapshot.rules,
+            sources: snapshot.sources,
+            cacheWindow: snapshot.cacheWindow,
+            nextBatchAt: snapshot.nextBatchAt,
+            pendingBatch: snapshot.pendingBatch,
+          },
+        ],
+        [{ threadId: "open" }, snapshot.threads[0]],
+      ] as const;
+      for (const [input, expected] of cases) {
+        const result = yield* call("coordinator_overview", input, callers.coordinator);
+        const detail = yield* decodeOverview(result.structuredContent);
+        if (!("text" in detail)) throw new Error("Expected detail");
+        expect(detail).toEqual({ asOf: dueAt, page: 1, hasMore: false, text: expect.any(String) });
+        expect(JSON.parse(detail.text)).toEqual(JSON.parse(JSON.stringify(expected)));
+      }
     }),
+  );
+});
+
+it.effect(
+  "an overseen chat cannot record a wait even with a stale coordinator role in its session",
+  () => {
+    const harness = makeHarness();
+    const storeLayer = CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+    return Effect.gen(function* () {
+      const result = yield* call(
+        "coordinator_piece_wait",
+        {
+          action: "set",
+          initiative: "invoices",
+          part: "export",
+          reason: "our-piece",
+          need: "Invoice import rows",
+          until: dueAt,
+        },
+        threadScope(overseenThread, "coordinator"),
+      );
+      expect(declaredFailure(result)).toMatchObject({
+        reason: "grant_refused",
+        detail: "only the coordinator thread may call this",
+      });
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect(yield* store.listRecords({ kind: "piece-wait", limit: -1 })).toEqual([]);
+    }).pipe(Effect.provide(harness.layer.pipe(Layer.provideMerge(storeLayer))));
+  },
+);
+
+it.effect("records a wait through the coordinator tool while its initiative cannot be read", () => {
+  const harness = makeHarness();
+  const storeLayer = CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+  const reading = Layer.succeed(WorkReading, {
+    read: Effect.succeed({
+      environmentId: EnvironmentId.make("coordinator-environment"),
+      label: "Home",
+      readAt: dueAt,
+      version: "1",
+      failed: [{ source: "initiative:invoices", why: "ledger unreadable" }],
+      initiatives: [],
+      closedEarlier: [],
+      waits: [],
+      chats: [],
+      calls: [],
+      ready: [],
+      readyLostBefore: null,
+      leftOut: { chats: 0, calls: 0, ready: 0 },
+    }),
+  });
+  return Effect.gen(function* () {
+    const now = "2026-01-01T10:00:00.000Z";
+    yield* TestClock.setTime(Date.parse(now));
+    const result = yield* call(
+      "coordinator_piece_wait",
+      {
+        action: "set",
+        initiative: "invoices",
+        part: "export",
+        reason: "our-piece",
+        need: "Invoice import rows",
+        until: dueAt,
+      },
+      callers.coordinator,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.structuredContent).toEqual({
+      say: `Recorded a wait for invoices/export (our-piece, needs Invoice import rows) until ${dueAt}. Could not read the work completely. The wait limit was not reset.`,
+    });
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    expect(
+      (yield* store.listRecords({ kind: "piece-wait", limit: -1 })).map(({ body }) => body),
+    ).toEqual([
+      {
+        initiative: "invoices",
+        part: "export",
+        firstSetAt: now,
+        waits: [
+          {
+            setAt: now,
+            setBy: coordinatorThread,
+            reason: "our-piece",
+            need: "Invoice import rows",
+            until: dueAt,
+          },
+        ],
+      },
+    ]);
+  }).pipe(
+    Effect.provide(harness.layer.pipe(Layer.provideMerge(storeLayer), Layer.provide(reading))),
   );
 });
 

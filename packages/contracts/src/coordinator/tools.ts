@@ -16,10 +16,8 @@ import {
   CoordinatorCall,
   CoordinatorCallId,
   CoordinatorProfile,
-  CoordinatorRuleState,
   CoordinatorSnapshot,
   CoordinatorStage,
-  CoordinatorThreadRecord,
   CoordinatorWatch,
   CreationId,
   CreationTarget,
@@ -123,14 +121,36 @@ export type ReportStatusResult = typeof ReportStatusResult.Type;
 export const PeerReportResult = Schema.Struct({ woke: Schema.Boolean });
 export type PeerReportResult = typeof PeerReportResult.Type;
 
-export const OverviewParameters = NoResult;
-/** A to-review card nobody is asking about, cut to what identifies it. */
+export const OverviewPart = Schema.Literals([
+  "calls",
+  "orders",
+  "permissions",
+  "rules",
+  "watches",
+  "machine",
+  "spend",
+  "peers",
+  "flags",
+  "last-wake",
+  "chats",
+  "pieces",
+  "whole",
+]);
+export type OverviewPart = typeof OverviewPart.Type;
+
+export const OverviewParameters = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
+  part: Schema.optionalKey(OverviewPart),
+  page: Schema.optionalKey(PositiveInt),
+});
+export type OverviewParameters = typeof OverviewParameters.Type;
+
 const OverviewCall = Schema.Struct({
   id: CoordinatorCallId,
   threadId: CoordinatorCall.fields.threadId,
-  question: CoordinatorCall.fields.question,
+  question: Text(120),
   status: CoordinatorCall.fields.status,
-  chosen: CoordinatorCall.fields.chosen,
+  since: IsoDateTime,
 });
 
 export const UnstartedPart = Schema.Struct({
@@ -142,57 +162,36 @@ export const UnstartedPart = Schema.Struct({
 });
 export type UnstartedPart = typeof UnstartedPart.Type;
 
-const { calls } = CoordinatorSnapshot.fields;
-const {
-  provider,
-  helpers,
-  status,
-  stage,
-  waitingOn,
-  nextExpected,
-  spend,
-  run,
-  progress,
-  pullRequests,
-  ...recordFields
-} = CoordinatorThreadRecord.fields;
-/** A fact with nothing in it is left out. */
-const OverviewThread = Schema.Struct({
-  ...recordFields,
-  provider: Schema.optionalKey(provider),
-  helpers: Schema.optionalKey(helpers),
-  status: Schema.optionalKey(status),
-  stage: Schema.optionalKey(stage),
-  waitingOn: Schema.optionalKey(waitingOn),
-  nextExpected: Schema.optionalKey(nextExpected),
-  spend: Schema.optionalKey(spend),
-  run: Schema.optionalKey(run),
-  progress: Schema.optionalKey(progress),
-  pullRequests: Schema.optionalKey(pullRequests),
-});
-export type OverviewThread = typeof OverviewThread.Type;
-const { firesToday: _fires, ...ruleFields } = CoordinatorRuleState.fields;
-const { threadTotal: _total, ...snapshotFields } = CoordinatorSnapshot.fields;
+export const OVERVIEW_MAX_CHARACTERS = 12_000;
+export const OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS = 20_000;
 
-/** The snapshot cut to fit a tool result. */
-export const OverviewResult = Schema.Struct({
-  snapshot: Schema.Struct({
-    ...snapshotFields,
-    threads: Schema.Array(OverviewThread).check(Schema.isMaxLength(100)),
-    calls: Schema.Struct({
-      ...calls.fields,
-      open: Schema.Array(Schema.Union([CoordinatorCall, OverviewCall])).check(
-        Schema.isMaxLength(50),
-      ),
-    }),
-    rules: Schema.Array(Schema.Struct({ ...ruleFields, firesToday: NonNegativeInt })),
-  }),
-  leftOut: Schema.Struct({
-    settledThreads: NonNegativeInt,
-    reviewCardDetails: NonNegativeInt,
-  }),
-  notStarted: Schema.Array(UnstartedPart),
+const overviewSection = <Line extends Schema.Top>(line: Line, limit: number) => ({
+  lines: Schema.Array(line).check(Schema.isMaxLength(limit)),
+  leftOut: NonNegativeInt,
 });
+
+export const OverviewSummary = Schema.Struct({
+  asOf: IsoDateTime,
+  problems: Schema.Struct(overviewSection(Text(200), 15)),
+  calls: Schema.Struct(overviewSection(OverviewCall, 10)),
+  pieces: Schema.Struct(overviewSection(Text(160), 15)),
+  chats: Schema.Struct({
+    ...overviewSection(Text(200), 30),
+    comparison: Schema.String,
+  }),
+  more: Schema.Array(OverviewPart),
+});
+export type OverviewSummary = typeof OverviewSummary.Type;
+
+export const OverviewDetail = Schema.Struct({
+  asOf: IsoDateTime,
+  page: PositiveInt,
+  hasMore: Schema.Boolean,
+  text: Text(OVERVIEW_DETAIL_PAGE_MAX_CHARACTERS),
+});
+export type OverviewDetail = typeof OverviewDetail.Type;
+
+export const OverviewResult = Schema.Union([OverviewSummary, OverviewDetail]);
 export type OverviewResult = typeof OverviewResult.Type;
 
 const HANDOVER_CONTEXT_MAX_BYTES = 8000;

@@ -24,6 +24,8 @@ Choose the coordinator in the sidebar, or search for it in the command palette. 
 
 Questions the coordinator passes up appear in [Chief](./chief.md#how-a-question-reaches-you). Answer calls that stay with the coordinator in the **Needs you** section of its desk. That's also where they go when Chief is off. Questions are shown inline there. Standing orders are under **What it remembers**, and permissions appear under **Without asking you, it may** and **Always asks first**. Both are in **Settings → Coordinators and machines**.
 
+The coordinator records why approved work waits and when the wait ends. When another piece of your own work holds it up, the coordinator names what is missing or builds ahead on its own branch.
+
 ## Choose a model for a new chat
 
 When Chief or a coordinator launches a Claude chat, it uses Sonnet to carry out a plan you've agreed to and Opus for analysis or decisions. Tell Chief or the coordinator if you want a particular model. Your choice wins. A saved delegate profile also supplies your choice of model when the agent uses it to start chats in a batch.

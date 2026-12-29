@@ -18,7 +18,10 @@ import {
   OrchestratorMcpFailure,
   OverseeParameters,
   OverseeResult,
+  OverviewParameters,
   OverviewResult,
+  PieceWaitParameters,
+  PieceWaitResult,
   RaiseCallParameters,
   RaiseCallResult,
   RecordCreationParameters,
@@ -112,12 +115,26 @@ const OverviewTool = visibleTo(
   Tool.make("coordinator_overview", {
     ...shared,
     description:
-      "Read the whole picture: overseen threads' stage and health, open calls, standing orders, spend, the machine, the cache window and, in notStarted, approved parts nobody has started. To fit, settled threads are left out unless failed or needing attention, a to-review call is cut to its question and choice, empty facts are omitted, and each rule's firesToday is a count; leftOut says how many were cut. Use it when you wake and before you decide anything.",
+      "Read the coordinator overview when you wake and before deciding. Problems come first, then calls waiting for an answer, unfinished pieces and chats. Each section counts what's left out. Use threadId for a full chat record or part for details (see more); page starts at 1. Join the text of successive pages while hasMore is true.",
+    parameters: OverviewParameters,
     success: OverviewResult,
   }),
   McpInvocationContext.coordinatorOnly,
   "Read the coordinator overview",
   true,
+);
+
+const PieceWaitTool = visibleTo(
+  Tool.make("coordinator_piece_wait", {
+    ...shared,
+    description:
+      "Record why an approved piece on this login waits, or end its wait early. Give the initiative and part. For set, give reason and until; for our-piece, name the exact missing thing in need. For other-person, give person and nextCheckAt within 24 hours. A replacement keeps the original time limit unless new work was recorded.",
+    parameters: PieceWaitParameters,
+    success: PieceWaitResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Record why work waits",
+  false,
 );
 
 const HandoverContextTool = visibleTo(
@@ -348,6 +365,7 @@ export const CoordinatorToolkit = Toolkit.make(
   DirectoryTool,
   PeerReportTool,
   OverviewTool,
+  PieceWaitTool,
   HandoverContextTool,
   OverseeTool,
   ReleaseTool,
