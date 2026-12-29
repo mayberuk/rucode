@@ -1840,7 +1840,9 @@ describe("dispatch runs", () => {
 
       yield* ticks(1);
       assert.deepStrictEqual(
-        (yield* firesOf(rules, "idle-nothing-to-wait-on")).firesToday.map(({ threadId }) => threadId),
+        (yield* firesOf(rules, "idle-nothing-to-wait-on")).firesToday.map(
+          ({ threadId }) => threadId,
+        ),
         [worker],
       );
       assert.deepStrictEqual(

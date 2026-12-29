@@ -110,7 +110,11 @@ describe("driver budget changes", () => {
     expect(changes(idle).map((change) => change.what)).toEqual(["nobody"]);
     const expectedAt = (seconds: number) => ({
       ...idle,
-      nextExpected: fact({ label: "Check results", dueAt: at(seconds), basis: "reported" as const }),
+      nextExpected: fact({
+        label: "Check results",
+        dueAt: at(seconds),
+        basis: "reported" as const,
+      }),
     });
     expect(changes(expectedAt(1200))).toEqual([]);
     expect(changes(expectedAt(-599))).toEqual([]);
