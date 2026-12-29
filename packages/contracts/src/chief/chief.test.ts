@@ -6,6 +6,7 @@ import {
   CHIEF_RPC_SCOPES,
   CHIEF_WS_METHODS,
   ChiefCard,
+  type ChiefProfile,
   ChiefReadyToTryParameters,
   ChiefRpcs,
   ChiefSnapshot,
@@ -18,6 +19,7 @@ import {
 
 const at = "2026-12-27T16:00:00.000Z";
 const decodeChiefUpdate = Schema.decodeSync(ChiefUpdateInput);
+const decodeUnknownChiefUpdate = Schema.decodeUnknownSync(ChiefUpdateInput);
 const keep = { key: "keep", label: "Keep the limit", means: ["The limit stays at $40."] };
 const raise = { key: "raise", label: "Raise the limit", means: ["The limit rises to $50."] };
 const otherwise = { optionKey: "keep", at };
@@ -218,7 +220,12 @@ it.each([
 it("round-trips the Chief snapshot through its JSON codec", () => {
   const snapshot = {
     chiefThreadId: "chief-1",
-    profile: { on: true, createdAt: at, maySettings: false, notify: "questions" },
+    profile: {
+      on: true,
+      createdAt: at,
+      maySettings: false,
+      notify: "questions",
+    } satisfies ChiefProfile,
     cards: [question],
     comingUp: [
       {
@@ -270,9 +277,7 @@ it("round-trips the Chief snapshot through its JSON codec", () => {
     expect(promiseModeOf(value.profile)).toBe(mode);
     expect(promiseModeOf({ ...configured.profile, on: false })).toBe("off");
   }
-  expect(() => Schema.decodeUnknownSync(ChiefUpdateInput)({ promises: "paused" })).toThrow(
-    /promises/,
-  );
+  expect(() => decodeUnknownChiefUpdate({ promises: "paused" })).toThrow(/promises/);
   const wakes = Array.from({ length: 400 }, (_, i) => ({
     runId: `run-${i}`,
     class: i === 0 ? null : "muted",

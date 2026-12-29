@@ -28,6 +28,8 @@ const decodeDecision = Schema.decodeUnknownSync(Decision);
 const decodeList = Schema.decodeUnknownSync(ChiefListParameters);
 const decodeTrack = Schema.decodeUnknownSync(ChiefTrackParameters);
 const decodeWait = Schema.decodeUnknownSync(PieceWaitParameters);
+const decodeWaitResult = Schema.decodeSync(PieceWaitResult);
+const decodeWorkReading = Schema.decodeUnknownSync(ChiefWorkReadingResult);
 
 it("reads the known work facts from a newer server", () => {
   const recorded = { at, what: "Gate passed" };
@@ -98,7 +100,7 @@ it("reads the known work facts from a newer server", () => {
     leftOut: { chats: 1, calls: 0, ready: 0 },
   };
   expect(
-    Schema.decodeUnknownSync(ChiefWorkReadingResult)({
+    decodeWorkReading({
       ...reading,
       newerLoginField: true,
       initiatives: [
@@ -258,7 +260,7 @@ it("accepts the five wait reasons and refuses others for both input and storage"
     expect(decodeStored(row)).toStrictEqual(row);
   }
   expect(decodeWait({ ...target, action: "end" })).toStrictEqual({ ...target, action: "end" });
-  expect(Schema.decodeUnknownSync(PieceWaitResult)({ say: "Ended the wait" })).toStrictEqual({
+  expect(decodeWaitResult({ say: "Ended the wait" })).toStrictEqual({
     say: "Ended the wait",
   });
   expect(() => decodeWait({ ...set, reason: "parked" })).toThrow(/reason/);
