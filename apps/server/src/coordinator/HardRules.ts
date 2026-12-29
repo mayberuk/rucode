@@ -1,4 +1,5 @@
 import { ProjectId, type RepositoryIdentity } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -148,6 +149,8 @@ const OPTIONS_WITH_VALUES = new Set([
   "--maxWorkers",
   "--minWorkers",
   "--maxConcurrency",
+  "--concurrency",
+  "--retry",
   "--environment",
   "--shard",
   "--timeout",
@@ -189,6 +192,16 @@ function isWholeTestRun({ name, args }: ShellCommand): boolean {
       positional.push(arg);
       continue;
     }
+    if (
+      arg === "--help" ||
+      arg === "-h" ||
+      arg === "--version" ||
+      (name === "pytest" &&
+        (arg === "--collect-only" || arg === "--co" || arg === "--collectonly")) ||
+      (name === "jest" && arg === "--listTests") ||
+      (name === "cargo" && arg === "--no-run")
+    )
+      return false;
     const option = (arg.split("=", 1)[0] ?? arg).replace(/^(?:--no-|--no(?=[A-Z]))/, "--");
     const unfiltered =
       (name === "cargo" && (option === "--workspace" || option === "-w")) ||
@@ -236,6 +249,7 @@ export const layerInstall = Layer.effectDiscard(
     const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
 
     const entryAt = (at: string) =>
       fs.lstat(at).pipe(
@@ -283,7 +297,7 @@ export const layerInstall = Layer.effectDiscard(
       if (readRole === null) return null;
       const projectToDelete = forcedProjectDeletion(input);
       const line = projectToDelete === null ? shellLine(input) : null;
-      const commands = line === null ? [] : (shellCommands(path, line, input.cwd) ?? []);
+      const commands = line === null ? [] : (shellCommands(path, line, input.cwd, home) ?? []);
       const gitRemoval = commands.some(
         ({ name, args }) => name === "git" && args[0] === "worktree" && args[1] === "remove",
       );

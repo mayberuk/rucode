@@ -1,5 +1,6 @@
 import { CommandId, ThreadId, type RepositoryIdentity } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -72,6 +73,7 @@ const fixture = Effect.gen(function* () {
       Layer.provideMerge(ProjectService.layer),
       Layer.provide(enrichment),
       Layer.provide(roles),
+      Layer.provide(Layer.succeed(HostProcess.HomeDirectory, cwd)),
       Layer.provide(Layer.succeed(HardRulesSlot, slot)),
       Layer.fresh,
     ),
@@ -124,6 +126,13 @@ it.effect("refuses worktree deletion and allows ordinary shell commands", () =>
     const refused = [
       "git worktree remove x",
       "cd /x && git worktree remove x",
+      "(cd /x && git worktree remove --force y)",
+      "for w in a b; do git worktree remove --force $w; done",
+      "if test -d x; then git worktree remove x; fi",
+      "{ git worktree remove x; }",
+      "! git worktree remove x",
+      "git commit -m \"$(cat <<'E'\nmessage (draft)\nE\n)\" && git worktree remove x",
+      "echo $POSTFIX_FORMAT$(git worktree remove x)",
       'bash -c "git worktree remove x"',
       'zsh -lc "git worktree remove x"',
       'sh -c "echo waiting; git worktree remove x"',
@@ -141,6 +150,12 @@ it.effect("refuses worktree deletion and allows ordinary shell commands", () =>
       "rm -fr group",
       `rm --recursive -- "${worktree}"`,
       "rm -r temp holding",
+      'cd temp && rm -r ~/holding/"used by nobody"',
+      'cd temp && cd ~/holding && rm -r "used by nobody"',
+      'cd temp && rm -r "$HOME/holding/used by nobody"',
+      'cd "${HOME}/holding" && rm -r "used by nobody"',
+      `rm -r "${cwd}/holding"/*`,
+      "(cd temp && echo ok); rm -r holding",
     ];
     const allowed = [
       'git commit -m "git worktree remove x"',
@@ -155,6 +170,12 @@ it.effect("refuses worktree deletion and allows ordinary shell commands", () =>
       "cat <<'EOF'\ngit worktree remove x\nrm -r holding\nEOF",
       "rm -r repo",
       "rm -r submodule",
+      "git commit -m \"$(cat <<'E'\ngit worktree remove x\nE\n)\"",
+      "rm -r '~/holding'",
+      "rm -r '$HOME/holding'",
+      'rm -r "holding/*"',
+      "rm -r holding/\\*",
+      "(cd holding && echo ok); rm -r 'used by nobody'",
       "rm -r temp",
       "rm -r deep",
       "rm -- holding",
@@ -185,6 +206,17 @@ it.effect("requires a test slot only for unfiltered suites in the listed reposit
       "vp test run",
       "vp run -r test",
       "vp run test",
+      "(vp test run)",
+      "if vp test run; then echo passed; fi",
+      "echo $(git status) && vp test run",
+      "pnpm vitest run",
+      "yarn vitest",
+      "vp exec vitest run",
+      "npx vitest@latest run",
+      "python -m pytest",
+      "mise -C . exec -- vp test run",
+      "vp test run --retry 2",
+      "vp run --concurrency 2 -r test",
       "mise exec -- vp test run",
       "mise exec -- vp run -r test",
       "mise x node@22 -- vp run test",
@@ -211,6 +243,20 @@ it.effect("requires a test slot only for unfiltered suites in the listed reposit
       'vp test -t "right branch"',
       "vp run -r test --filter=server",
       "vp run check:changed",
+      "vp test --help",
+      "vitest --version",
+      "pytest --collect-only",
+      "jest --listTests",
+      "cargo test --no-run",
+      "pnpm vitest run src/service.test.ts",
+      "yarn vitest -t example",
+      "vp exec vitest run --project client",
+      "npx vitest@latest run src/service.test.ts",
+      "python -m pytest -k example",
+      "mise -C . exec -- vp test run --retry 2 src/service.test.ts",
+      "vp run --concurrency 2 -r test --filter=client",
+      "(dp gate-lock -- vp test run)",
+      "echo '$(vp test run)'",
       "vp run contestants",
       "npm run test:unit",
       "npm test -- --testNamePattern example",
@@ -236,6 +282,8 @@ it.effect("requires a test slot only for unfiltered suites in the listed reposit
     ];
     for (const command of refused) expect(yield* ask(command), command).toBe(testSlotRule);
     for (const command of allowed) expect(yield* ask(command), command).toBeNull();
+    expect(yield* ask("mise -C other exec -- vp test run", agent)).toBe(testSlotRule);
+    expect(yield* ask("mise -C agent exec -- vp test run", other)).toBeNull();
     expect(yield* ask("npm test", fork)).toBe(testSlotRule);
     expect(yield* ask("npm test", other)).toBeNull();
     expect(yield* ask("npm test", unknownRepository)).toBeNull();

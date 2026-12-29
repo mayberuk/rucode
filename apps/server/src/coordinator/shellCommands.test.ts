@@ -62,7 +62,8 @@ it.effect("leaves unrecognized shell input for the caller to allow", () =>
     const path = yield* Path.Path;
     for (const line of [
       "git worktree remove 'unclosed",
-      "echo $POSTFIX_FORMAT$(git worktree remove x)",
+      "echo $(git worktree remove x",
+      "(git worktree remove x",
       "cat <<EOF\ngit worktree remove x",
       "bash -c",
     ]) {

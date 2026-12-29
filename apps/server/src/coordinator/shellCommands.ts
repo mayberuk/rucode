@@ -10,11 +10,29 @@ type ShellPath = Pick<Path.Path, "basename" | "isAbsolute" | "resolve">;
 
 const assignment = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
 const whitespace = /[ \t\r]/;
+const wordBoundary = /[\s;&|()<>]|^$/;
+const homeVariable = /^\$(?:HOME\b|\{HOME\})/;
+const maxDepth = 8;
 
-function simpleCommands(line: string): string[][] | null {
-  const commands: string[][] = [];
+const leadingKeywords = new Set(["if", "then", "elif", "else", "while", "until", "do", "{", "!"]);
+
+interface CommandGroup {
+  commands: Array<{ words: string[]; globs: number[] } | CommandGroup>;
+  end: number;
+}
+
+function simpleCommands(
+  line: string,
+  home: string | undefined,
+  start = 0,
+  depth = 0,
+): CommandGroup | null {
+  if (depth > maxDepth) return null;
+  const commands: CommandGroup["commands"] = [];
   const heredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
   let words: string[] = [];
+  let globs: number[] = [];
+  let quoted = false;
   let word: string | undefined;
   let quote: "'" | '"' | undefined;
   let redirect: "file" | "heredoc" | "heredoc-strip-tabs" | undefined;
@@ -23,30 +41,48 @@ function simpleCommands(line: string): string[][] | null {
     if (word === undefined) return;
     if (redirect === "heredoc" || redirect === "heredoc-strip-tabs") {
       heredocs.push({ delimiter: word, stripTabs: redirect === "heredoc-strip-tabs" });
-    } else if (redirect === undefined) {
+    } else if (
+      redirect === undefined &&
+      (words.length > 0 || quoted || !leadingKeywords.has(word))
+    ) {
       words.push(word);
     }
+    quoted = false;
     word = undefined;
     redirect = undefined;
   }
 
-  for (let index = 0; index < line.length; index++) {
+  for (let index = start; index < line.length; index++) {
     const character = line.charAt(index);
     const next = line.charAt(index + 1);
+    const homePrefix =
+      character === "$" && quote !== "'" && !word
+        ? homeVariable.exec(line.slice(index))?.[0]
+        : undefined;
     if (character === "\\" && quote !== "'") {
       if (next === "") return null;
+      if (next !== "\n") quoted = true;
       if (quote === '"' && !'"\\$`\n'.includes(next)) {
         word = (word ?? "") + character;
       } else {
         if (next !== "\n") word = (word ?? "") + next;
         index++;
       }
+    } else if (quote !== "'" && character === "$" && next === "(") {
+      const nested = simpleCommands(line, home, index + 2, depth + 1);
+      if (nested === null) return null;
+      commands.push(nested);
+      index = nested.end;
+      word = (word ?? "") + "$()";
+    } else if (home !== undefined && homePrefix !== undefined && redirect === undefined) {
+      word = home;
+      index += homePrefix.length - 1;
     } else if (quote !== undefined) {
       if (character === quote) quote = undefined;
-      else if (quote === '"' && (character === "`" || (character === "$" && next === "("))) {
-        return null;
-      } else word = (word ?? "") + character;
+      else if (quote === '"' && character === "`") return null;
+      else word = (word ?? "") + character;
     } else if (character === "'" || character === '"') {
+      quoted = true;
       word ??= "";
       quote = character;
     } else if (character === "#" && word === undefined) {
@@ -55,12 +91,20 @@ function simpleCommands(line: string): string[][] | null {
       index = end - 1;
     } else if (whitespace.test(character)) {
       finishWord();
-    } else if (";&|\n".includes(character) && !(character === "&" && next === ">")) {
+    } else if (";&|()\n".includes(character) && !(character === "&" && next === ">")) {
       finishWord();
       if (redirect !== undefined) return null;
-      if (words.length > 0) commands.push(words);
+      if (words.length > 0) commands.push({ words, globs });
       words = [];
-      if (character === "\n") {
+      globs = [];
+      if (character === ")") {
+        return depth > 0 && heredocs.length === 0 ? { commands, end: index } : null;
+      } else if (character === "(") {
+        const nested = simpleCommands(line, home, index + 1, depth + 1);
+        if (nested === null) return null;
+        commands.push(nested);
+        index = nested.end;
+      } else if (character === "\n") {
         for (const { delimiter, stripTabs } of heredocs) {
           let bodyLine: string;
           do {
@@ -93,17 +137,34 @@ function simpleCommands(line: string): string[][] | null {
         index++;
         if (character === "&" && line.charAt(index + 1) === ">") index++;
       }
-    } else if ("()`".includes(character) || (character === "$" && next === "(")) {
+    } else if (character === "`") {
       return null;
+    } else if (
+      home !== undefined &&
+      character === "~" &&
+      word === undefined &&
+      redirect === undefined &&
+      (next === "/" || wordBoundary.test(next))
+    ) {
+      word = home;
     } else {
+      if (
+        character === "*" &&
+        word?.endsWith("/") &&
+        redirect === undefined &&
+        wordBoundary.test(next)
+      ) {
+        globs.push(words.length);
+      }
       word = (word ?? "") + character;
     }
   }
 
   finishWord();
-  if (quote !== undefined || redirect !== undefined || heredocs.length > 0) return null;
-  if (words.length > 0) commands.push(words);
-  return commands;
+  if (depth > 0 || quote !== undefined || redirect !== undefined || heredocs.length > 0)
+    return null;
+  if (words.length > 0) commands.push({ words, globs });
+  return { commands, end: line.length };
 }
 
 function skipOptions(
@@ -138,6 +199,18 @@ function resolveFrom(path: ShellPath, cwd: string | undefined, target: string) {
   return cwd === undefined ? undefined : path.resolve(cwd, target);
 }
 
+function chdirOption(path: ShellPath, cwd: string | undefined, options: ReadonlyArray<string>) {
+  for (let index = 0; index < options.length; index++) {
+    const arg = options[index];
+    const directory =
+      arg === "-C" || arg === "--chdir" || arg === "--cd"
+        ? options[++index]
+        : arg?.match(/^--(?:chdir|cd)=(.*)$/)?.[1];
+    if (directory !== undefined) cwd = resolveFrom(path, cwd, directory);
+  }
+  return cwd;
+}
+
 function unwrap(path: ShellPath, initial: ReadonlyArray<string>, initialCwd: string | undefined) {
   let tokens = initial;
   let cwd = initialCwd;
@@ -152,27 +225,30 @@ function unwrap(path: ShellPath, initial: ReadonlyArray<string>, initialCwd: str
     ) {
       return { name, args, cwd };
     }
-    if (name === "mise" && (args[0] === "exec" || args[0] === "x")) {
+    if (name === "mise") {
+      const subcommand = args[skipOptions(args, 0, ["-C", "--cd", "-E", "--env"])];
       const separator = args.indexOf("--");
-      if (separator < 0) return { name, args, cwd };
+      if ((subcommand !== "exec" && subcommand !== "x") || separator < 0)
+        return { name, args, cwd };
+      cwd = chdirOption(path, cwd, args.slice(0, separator));
       tokens = args.slice(separator + 1);
-    } else if ((name === "pnpm" || name === "yarn" || name === "bun") && args[0] === "exec") {
+    } else if (["pnpm", "yarn", "bun", "vp"].includes(name) && args[0] === "exec") {
       tokens = args.slice(args[1] === "--" ? 2 : 1);
+    } else if (
+      (name === "pnpm" || name === "yarn") &&
+      (args[0] === "vitest" || args[0] === "jest")
+    ) {
+      tokens = args;
+    } else if (/^python(?:3(?:\.\d+)?)?$/.test(name) && args[0] === "-m" && args[1] === "pytest") {
+      tokens = args.slice(1);
     } else if (Object.hasOwn(wrapperOptions, name)) {
       const start = skipOptions(args, 0, wrapperOptions[name] ?? []);
-      if (name === "env") {
-        for (let index = 0; index < start; index++) {
-          const arg = args[index];
-          const directory =
-            arg === "-C" || arg === "--chdir"
-              ? args[++index]
-              : arg?.startsWith("--chdir=")
-                ? arg.slice("--chdir=".length)
-                : undefined;
-          if (directory !== undefined) cwd = resolveFrom(path, cwd, directory);
-        }
-      }
+      if (name === "env") cwd = chdirOption(path, cwd, args.slice(0, start));
       tokens = args.slice(name === "timeout" ? start + 1 : start);
+      if ((name === "npx" || name === "bunx") && tokens[0]) {
+        const runner = /^(vitest|jest)@.+$/.exec(tokens[0])?.[1];
+        if (runner) tokens = [runner, ...tokens.slice(1)];
+      }
     } else {
       return { name, args, cwd };
     }
@@ -205,33 +281,49 @@ export function shellCommands(
   path: ShellPath,
   line: string,
   initialCwd: string | undefined,
+  home?: string,
   depth = 0,
 ): ReadonlyArray<ShellCommand> | null {
-  const commands = depth <= 8 ? simpleCommands(line) : null;
-  if (commands === null) return null;
+  const group = depth <= maxDepth ? simpleCommands(line, home) : null;
+  if (group === null) return null;
   const result: ShellCommand[] = [];
-  let cwd = initialCwd;
-  for (const words of commands) {
-    const command = unwrap(path, words, cwd);
-    if (command === null) continue;
-    const { name, args } = command;
-    if (name === "cd") {
-      const target = args[skipOptions(args, 0, [])];
-      cwd =
-        target === undefined || target === "-" || /[$~]/.test(target)
-          ? undefined
-          : resolveFrom(path, command.cwd, target);
-    } else if (name === "bash" || name === "sh" || name === "zsh") {
-      const flag = args.findIndex((arg) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(arg));
-      if (flag < 0 || args.slice(0, flag).some((arg) => !arg.startsWith("-"))) continue;
-      const script = args[flag + 1];
-      if (script === undefined) return null;
-      const nested = shellCommands(path, script, command.cwd, depth + 1);
-      if (nested === null) return null;
-      result.push(...nested);
-    } else {
-      result.push(name === "git" ? gitCommand(path, command) : command);
+
+  function read(group: CommandGroup, cwd: string | undefined): boolean {
+    for (const part of group.commands) {
+      if ("commands" in part) {
+        if (!read(part, cwd)) return false;
+        continue;
+      }
+      const { words, globs } = part;
+      const command = unwrap(path, words, cwd);
+      if (command === null) continue;
+      const { name, args } = command;
+      if (name === "cd") {
+        const target = args[skipOptions(args, 0, [])];
+        cwd =
+          target === undefined || target === "-" || /[$~]/.test(target)
+            ? undefined
+            : resolveFrom(path, command.cwd, target);
+      } else if (name === "bash" || name === "sh" || name === "zsh") {
+        const flag = args.findIndex((arg) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(arg));
+        if (flag < 0 || args.slice(0, flag).some((arg) => !arg.startsWith("-"))) continue;
+        const script = args[flag + 1];
+        if (script === undefined) return false;
+        const nested = shellCommands(path, script, command.cwd, home, depth + 1);
+        if (nested === null) return false;
+        result.push(...nested);
+      } else {
+        if (name === "rm") {
+          for (const glob of globs) {
+            const index = glob - (words.length - args.length);
+            const target = args[index];
+            if (target !== undefined) args[index] = target.slice(0, -1);
+          }
+        }
+        result.push(name === "git" ? gitCommand(path, command) : command);
+      }
     }
+    return true;
   }
-  return result;
+  return read(group, initialCwd) ? result : null;
 }
