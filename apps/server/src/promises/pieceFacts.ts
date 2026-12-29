@@ -17,6 +17,9 @@ interface PieceFeed {
   readonly startedAt: string | null;
   /** Its last run or gate. */
   readonly ranAt: string | null;
+  readonly lastPassedGate?: NonNullable<FeedRow["passedGate"]> & {
+    readonly previousRunAt: string | null;
+  };
   readonly last: { readonly at: string; readonly what: string } | null;
 }
 
@@ -104,9 +107,24 @@ export function feedByPiece(
     if (pieces === undefined) found.set(piece.slug, (pieces = new Map()));
     const before = pieces.get(piece.part);
     const ran = RUN_EVENTS.has(row.event) ? row.at : null;
+    const previous = before?.ranAt ?? null;
+    const newerRun = ran !== null && (previous === null || time > Date.parse(previous));
+    const passed = newerRun ? row.passedGate : before?.lastPassedGate;
+    const lastPassedGate =
+      passed == null
+        ? {}
+        : {
+            lastPassedGate: {
+              ...passed,
+              previousRunAt: newerRun
+                ? previous
+                : latest([before?.lastPassedGate?.previousRunAt ?? null, ran]),
+            },
+          };
     pieces.set(piece.part, {
       startedAt: earliest([before?.startedAt ?? null, ran]),
-      ranAt: latest([before?.ranAt ?? null, ran]),
+      ranAt: latest([previous, ran]),
+      ...lastPassedGate,
       last:
         before?.last != null && Date.parse(before.last.at) > time
           ? before.last
@@ -197,7 +215,8 @@ export function pieceFacts(input: PieceFactsInput): ReadonlyArray<PieceFacts> {
     const approval = ledger.approvals.findLast(
       ({ at, covers }) => covers.has(id) && (at === null || byNow(at)),
     );
-    const ranAt = latest([feed?.ranAt ?? null, ...gates.map(({ at }) => at)]);
+    const ledgerRanAt = latest(gates.map(({ at }) => at));
+    const ranAt = latest([feed?.ranAt ?? null, ledgerRanAt]);
 
     const beganAt = ledger.firstAt;
     const branch = branches === null ? null : pieceBranch(branches, id, beganAt, input.now);
@@ -264,12 +283,22 @@ export function pieceFacts(input: PieceFactsInput): ReadonlyArray<PieceFacts> {
           : first,
       null,
     );
-    // A fast-forward leaves no merge commit. Use the gate's time if no timed merge is known.
+    // A fast-forward has no merge commit. The feed can update the gate's time only for the same pass.
     const passedAt = gate?.at ?? null;
+    const settled = feed?.lastPassedGate;
+    const samePass =
+      passedAt !== null &&
+      passedAt === ledgerRanAt &&
+      gate?.record != null &&
+      settled?.record === gate.record &&
+      settled.commit === gate.commit &&
+      settled.wave === gate.wave &&
+      (settled.previousRunAt === null || Date.parse(settled.previousRunAt) <= Date.parse(passedAt));
+    const gateTime = samePass ? latest([passedAt, feed?.ranAt ?? null]) : passedAt;
     const merge =
       timedMerge ??
-      (heldGate?.direct && byNow(gateHeldAt) && stillFinished(passedAt)
-        ? { at: passedAt, by: "final-gate" as const }
+      (heldGate?.direct && byNow(gateHeldAt) && stillFinished(gateTime)
+        ? { at: gateTime, by: "final-gate" as const }
         : null);
     const finished: PieceFacts["finished"] =
       merge !== null

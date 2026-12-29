@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import type { ProjectionRecords } from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 
 export const isPersonsAct = (message: OrchestrationV2ConversationMessage): boolean => {
@@ -45,11 +46,11 @@ export const personMessages = Effect.fn("personMessages")(
     let previousOrdinal = Infinity;
     let id: RunId | undefined = runId;
     while (id !== undefined) {
-      const { runs, messages } = yield* threads.value.getThreadRecords(
-        threadId,
-        ["runs", "messages"],
-        { runIds: [id], messageRunIds: [id] },
-      );
+      const { runs, messages }: ProjectionRecords<"runs" | "messages"> =
+        yield* threads.value.getThreadRecords(threadId, ["runs", "messages"], {
+          runIds: [id],
+          messageRunIds: [id],
+        });
       const run = runs.find((candidate) => candidate.id === id);
       if (run === undefined || run.ordinal >= previousOrdinal) return [];
       if (!messages.some((message) => message.id === run.userMessageId)) return [];
@@ -63,7 +64,10 @@ export const personMessages = Effect.fn("personMessages")(
         })),
       );
       previousOrdinal = run.ordinal;
-      id = run.restartContinuationOfRunId ?? run.usageLimitContinuationOfRunId;
+      id =
+        run.restartContinuationOfRunId ??
+        run.usageLimitContinuationOfRunId ??
+        run.manualContinuationOfRunId;
     }
     return groups.reverse().flat();
   },

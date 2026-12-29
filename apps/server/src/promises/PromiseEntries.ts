@@ -102,14 +102,18 @@ const addUnique = <A>(
 const activeDecisions = (entry: PromiseEntry) => entry.decisions.filter(({ undone }) => !undone);
 const statusOf = (entry: PromiseEntry) => {
   const settled = activeDecisions(entry).filter(({ what }) => what === "drop" || what === "works");
-  // The first link identifies an entry created for a piece, even after a replacement.
-  const firstLink = entry.links[0];
-  const closed = entry.asks.length
-    ? entry.asks.every(({ n }) =>
-        settled.some(({ piece, ask }) => piece === undefined && (ask === undefined || ask === n)),
-      )
-    : firstLink !== undefined &&
-      settled.some(({ piece }) => piece !== undefined && onPiece(firstLink, piece));
+  if (settled.some(({ piece, ask }) => piece === undefined && ask === undefined)) return "closed";
+  if (entry.asks.length > 0) {
+    return entry.asks.every(({ n }) =>
+      settled.some(({ piece, ask }) => piece === undefined && ask === n),
+    )
+      ? "closed"
+      : "open";
+  }
+  const first = entry.links[0];
+  if (first === undefined) return "open";
+  const live = liveLink(first, entry.links);
+  const closed = settled.some(({ piece }) => piece !== undefined && onPiece(live, piece));
   return closed ? "closed" : "open";
 };
 
@@ -148,9 +152,10 @@ const make = Effect.gen(function* () {
     else decisions.delete(row.id);
   };
   if (initial._tag === "Success") {
-    for (const row of initial.success) remember(row);
+    for (const row of initial.success) remember({ ...row, status: statusOf(row.body) });
   }
-  const available = initial._tag === "Success" ? Effect.void : Effect.fail(initial.failure);
+  const available: Effect.Effect<void, ChiefError> =
+    initial._tag === "Success" ? Effect.void : Effect.fail(initial.failure);
   const find = Effect.fn("PromiseEntries.find")(function* (id: string) {
     yield* available;
     const row = rows.get(id);
@@ -249,11 +254,15 @@ const make = Effect.gen(function* () {
       )
         return yield* invalid("A replacement must stay on the same login and ask.");
       const successor = old.ask === undefined ? replacement : { ...replacement, ask: old.ask };
-      next = addUnique(entry.links, [successor], sameLink).map((candidate) =>
-        candidate === old
+      next = addUnique(entry.links, [successor], sameLink).map((candidate) => {
+        if (sameLink(candidate, successor)) {
+          const { replacedBy, ...live } = candidate;
+          return replacedBy === undefined ? candidate : live;
+        }
+        return candidate === old
           ? { ...old, replacedBy: { kind: successor.kind, id: successor.id, at } }
-          : candidate,
-      );
+          : candidate;
+      });
     }
     if (next !== entry.links) yield* persist({ ...entry, links: next }, at);
     return result("Linked", entry.name, entry.id, []);

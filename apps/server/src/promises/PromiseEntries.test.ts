@@ -216,8 +216,9 @@ it.effect("a link follows two replacements to the live one", () =>
     const replaced = (yield* entries.get(entryId))?.links;
     assert.isDefined(replaced);
     expect(Entries.liveLink(replaced[0]!, replaced)).toEqual(pr(1));
-    expect(Entries.liveLink(replaced[2]!, replaced)).toEqual(pr(2));
-    expect((yield* entries.standing).map(({ links }) => links)).toEqual([[pr(3)]]);
+    expect(Entries.liveLink(replaced[2]!, replaced)).toEqual(pr(1));
+    yield* entries.decide([person], { entryId }, "works", 1);
+    expect((yield* entries.standing).map(({ links }) => links)).toEqual([[pr(3)], [pr(1)]]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -378,6 +379,50 @@ it.effect("a decision holds after its entry closed", () =>
     yield* entries.undo([followedUp], drop.id);
     expect(yield* status(recorded.entryId)).toBe("open");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a decision on the replacement piece closes its askless entry", () =>
+  Effect.gen(function* () {
+    const entries = yield* Entries.PromiseEntries;
+    const { entryId } = yield* entries.decide([button], { piece: layoutPiece }, "park");
+    const original = { environmentId, kind: "piece", id: layout.id } as const;
+    const replacement = { ...original, id: page.id };
+    yield* entries.link(entryId, [replacement], original);
+    const result = yield* entries.decide(
+      [person],
+      { piece: { ...layoutPiece, part: "page" } },
+      "drop",
+    );
+    expect(result).toEqual({ say: "Dropped: page", entryId, heard: [person] });
+    expect(yield* status(entryId)).toBe("closed");
+    expect(yield* entries.open).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["drop", "works"] as const)(
+  "a whole-entry %s closes an entry without asks",
+  (what) =>
+    Effect.gen(function* () {
+      const entries = yield* Entries.PromiseEntries;
+      const { entryId } = yield* entries.decide([button], { piece: layoutPiece }, "park");
+      yield* entries.decide([person], { entryId }, what);
+      expect(yield* status(entryId)).toBe("closed");
+      expect(yield* entries.open).toEqual([]);
+
+      const records = yield* Store.CoordinatorStore;
+      const saved = Option.getOrThrow(yield* records.getRecord("promise", entryId));
+      yield* records.putRecord({ ...saved, status: "open" });
+      const reopened = yield* Effect.gen(function* () {
+        const loaded = yield* Entries.PromiseEntries;
+        return yield* loaded.open;
+      }).pipe(Effect.provide(Entries.layer));
+      expect(reopened).toEqual([]);
+
+      const settled = (yield* entries.get(entryId))?.decisions.at(-1);
+      assert.isDefined(settled);
+      yield* entries.undo([followedUp], settled.id);
+      expect(yield* status(entryId)).toBe("open");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("an undone decision leaves the entry as it was", () =>

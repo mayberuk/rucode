@@ -15,6 +15,7 @@ const gate = (overrides: Partial<LedgerGate> = {}): LedgerGate => ({
   commit: HEAD,
   wave: 2,
   of: 2,
+  record: null,
   ...overrides,
 });
 const merged = { at: MERGED_AT, reason: "merged", by: "ledger" } as const;
@@ -158,19 +159,17 @@ describe("merged", () => {
 });
 
 describe("released", () => {
-  const tags = (fetchedAt: string | null): ReleaseTags => ({
+  const tags: ReleaseTags = {
     tags: [
       { name: "v1.9.0", at: "2026-12-19T00:00:00Z" },
       { name: "v1.10.0", at: "2026-12-22T00:00:00Z" },
       { name: "v1.11.0", at: "2026-12-23T00:00:00Z" },
     ],
     version: "three",
-    fetchedAt,
-  });
+  };
   const neverAsked = (commit: string) => Effect.die(`asked for ${commit}`);
   const holding = (names: Readonly<Record<string, ReadonlyArray<string>>>) => (commit: string) =>
     commit in names ? Effect.succeed(new Set(names[commit])) : neverAsked(commit);
-  const AFTER = "2026-12-21T10:00:01Z";
 
   it.effect.each([
     { name: "one commit is in two", held: { [HEAD]: ["v1.11.0", "v1.10.0"] }, first: "v1.10.0" },
@@ -185,7 +184,7 @@ describe("released", () => {
         repository: "mayberuk/rucode",
         mergedAt: MERGED_AT,
         commits: Object.keys(held),
-        tags: tags(null),
+        tags,
         tagsWith: holding(held),
       });
       assert.deepStrictEqual(mark, { state: "yes", at: "2026-12-22T00:00:00Z", detail: first });
@@ -198,28 +197,26 @@ describe("released", () => {
         repository: "rucode",
         mergedAt: MERGED_AT,
         commits: [HEAD],
-        tags: tags(AFTER),
+        tags,
         tagsWith: holding({ [HEAD]: [] }),
       });
-      assert.deepStrictEqual(mark, { state: "no" });
+      assert.strictEqual(mark.state, "cannot-tell");
     }),
   );
 
   it.effect("old tags never say not released", () =>
     Effect.gen(function* () {
-      for (const fetchedAt of ["2026-12-21T09:59:59Z", MERGED_AT, null]) {
-        const mark = yield* releasedMark({
-          repository: "rucode",
-          mergedAt: MERGED_AT,
-          commits: [HEAD],
-          tags: tags(fetchedAt),
-          tagsWith: holding({ [HEAD]: [] }),
-        });
-        assert.deepStrictEqual(mark, {
-          state: "cannot-tell",
-          detail: "the release tags were last fetched before the merge",
-        });
-      }
+      const mark = yield* releasedMark({
+        repository: "rucode",
+        mergedAt: MERGED_AT,
+        commits: [HEAD],
+        tags: { tags: tags.tags.slice(0, 1), version: "one" },
+        tagsWith: holding({ [HEAD]: [] }),
+      });
+      assert.deepStrictEqual(mark, {
+        state: "cannot-tell",
+        detail: "no local release tag contains the commit",
+      });
     }),
   );
 
@@ -248,7 +245,7 @@ describe("released", () => {
         repository: "rucode",
         mergedAt: MERGED_AT,
         commits: [HEAD],
-        tags: tags(AFTER),
+        tags,
         tagsWith: neverAsked,
         ...change,
       });
@@ -262,7 +259,7 @@ describe("released", () => {
         repository: "rucode",
         mergedAt: MERGED_AT,
         commits: [HEAD],
-        tags: tags(AFTER),
+        tags,
         tagsWith: () =>
           Effect.fail(new UnreadableSource({ what: "rucode", problem: "git failed" })),
       });

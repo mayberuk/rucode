@@ -9,6 +9,7 @@ import type {
   PromiseLink,
   WorkInitiative,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 export const READING_COUNTS_MS = 180_000;
 export const QUIET_MS = 7_200_000;
@@ -86,8 +87,8 @@ const dateAndTime = (at: number) => `${calendarDay.format(at)} at ${clock.format
 
 function deadlineText(at: number): string {
   if (at % 60_000 === 0) return dateAndTime(at);
-  const milliseconds = new Date(at).getMilliseconds();
-  const fraction = milliseconds ? `.${String(milliseconds).padStart(3, "0")}` : "";
+  const { millisecond } = DateTime.toPartsUtc(DateTime.makeUnsafe(at));
+  const fraction = millisecond ? `.${String(millisecond).padStart(3, "0")}` : "";
   return `${calendarDay.format(at)} at ${secondsClock.format(at)}${fraction}`;
 }
 const oneLine = (value: string) => value.replace(/\s+/gu, " ").trim();
@@ -272,7 +273,7 @@ function failuresFor(login: JudgeLogin, now: number): ReadonlyArray<Failure> {
       kept.reading === null
         ? kept.linkedSince
         : login.readable
-          ? new Date(Math.min(now, freshUntil)).toISOString()
+          ? DateTime.formatIso(DateTime.makeUnsafe(Math.min(now, freshUntil)))
           : (kept.receivedAt ?? kept.linkedSince);
     failures.set("login", { source: "login", since, showAt: freshUntil, why: "no recent reading" });
   }
@@ -318,16 +319,13 @@ function finishedText(facts: PieceFacts): string {
     "cannot-tell": "build can't be confirmed",
   }[facts.marks.built.state];
   const releaseUntracked =
-    facts.repo !== null && facts.repo.split("/").at(-1)?.toLowerCase() !== "rucode";
-  const released =
-    facts.marks.released.detail ??
-    (releaseUntracked
-      ? "release not tracked"
-      : {
-          yes: "released",
-          no: "release not recorded",
-          "cannot-tell": "release can't be confirmed",
-        }[facts.marks.released.state]);
+    facts.marks.released.detail === "not tracked" ||
+    (facts.repo !== null && facts.repo.split("/").at(-1)?.toLowerCase() !== "rucode");
+  const released = releaseUntracked
+    ? "release not tracked"
+    : facts.marks.released.state === "yes" && facts.marks.released.detail !== undefined
+      ? `released in ${facts.marks.released.detail}`
+      : "can't tell if released";
   const text = `${facts.marks.built.detail ?? built}, merged, ${released}`;
   return facts.request === null ? `${text}, no pull request found` : text;
 }
@@ -656,14 +654,17 @@ export function judge(
         ...judgeInitiative(initiative, login, failures, waits, entries, input.told, now, upcoming),
       );
     }
-    if (
-      reading !== null &&
-      !reading.initiatives.some(({ pieces }) =>
+    const hasAgreedWork =
+      reading === null ||
+      reading.initiatives.some(({ pieces }) =>
         pieces.some(({ agreed, finished }) => agreed !== null && finished === null),
-      )
-    )
-      continue;
+      );
     for (const { source, since, why } of failures) {
+      const missingInitiatives = source === "initiatives" && reading?.initiatives.length === 0;
+      const missingInitiative =
+        source.startsWith("initiative:") &&
+        !reading?.initiatives.some(({ slug }) => source === `initiative:${slug}`);
+      if (!hasAgreedWork && !missingInitiatives && !missingInitiative) continue;
       const key = JSON.stringify([login.environmentId, source, since]);
       if (input.told.get(key)?.length) continue;
       const quietSince = Date.parse(since);

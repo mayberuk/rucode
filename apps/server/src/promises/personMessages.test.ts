@@ -52,6 +52,7 @@ const database = Layer.merge(Projection.layer, Store.layer).pipe(
 const fixture = Effect.gen(function* () {
   const projection = yield* Projection.ProjectionStoreV2;
   yield* projection.apply(threadCreatedEvent("created", makeThread(chief, now)));
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The fixture reads the real SQLite projection without starting provider services.
   const threads = Layer.mock(ThreadManagementService)({
     getThreadRecords: (threadId, fields, filter) => {
       expect(threadId).toBe(chief);
@@ -208,6 +209,7 @@ it.effect("reads steered messages by run id and keeps their whole text", () =>
 it.effect.each([
   ["a restart", "restartContinuationOfRunId"],
   ["a usage limit", "usageLimitContinuationOfRunId"],
+  ["pressing Resume", "manualContinuationOfRunId"],
 ] as const)("uses the original messages when a run continues after %s", ([, field]) =>
   Effect.gen(function* () {
     const { start, read, message } = yield* fixture;
@@ -218,7 +220,7 @@ it.effect.each([
       { text: "Also drop the old page." },
       DateTime.add(now, { minutes: 1 }),
     );
-    const resumed = yield* start({ ...card, notification }, { [field]: original });
+    const resumed = yield* start({ ...card, text: "", notification }, { [field]: original });
     expect(yield* read(resumed)).toEqual([
       heard("prompt-1"),
       heard("steer", "Also drop the old page.", "2026-12-29T10:01:00.000Z"),

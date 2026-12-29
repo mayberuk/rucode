@@ -86,7 +86,10 @@ const branchesOf = (
 ): BranchFacts => ({
   tips: new Map([["desk", tips.map(({ commit, time }) => ({ commit, at: at(time) }))]]),
   held: new Map(
-    Object.entries(held).map(([commit, { direct, time }]) => [commit, { direct, at: at(time) }]),
+    Object.entries(held).map(([commit, { direct, time }]) => [
+      commit,
+      { commit, direct, at: at(time) },
+    ]),
   ),
 });
 
@@ -112,6 +115,7 @@ const feedRow = (time: string, event: string, fields: Partial<FeedRow> = {}): Fe
   run: null,
   initiative: null,
   part: null,
+  passedGate: null,
   folder: null,
   ...fields,
 });

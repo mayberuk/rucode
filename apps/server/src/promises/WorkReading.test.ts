@@ -758,13 +758,20 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     of: 1,
   });
 
-  it.effect("sees a fast-forward merge after the final gate passed", () =>
+  it.effect.each([
+    ["sees a fast-forward merge after the final gate passed", false],
+    ["sees the final gate's shortened commit on the default branch's own line", true],
+  ] as const)("%s", ([, shorten]) =>
     Effect.gen(function* () {
       const { refresh, ledger, read, later } = yield* makeLogin();
       const app = yield* refresh(["desk"]);
       yield* app.run(0, "checkout", "-q", "-b", "desk");
       const head = yield* app.commit(-5 * HOUR);
-      yield* ledger("refresh", [...planned(["desk"]), gated(head)], -MINUTE);
+      yield* ledger(
+        "refresh",
+        [...planned(["desk"]), gated(shorten ? head.slice(0, 12) : head)],
+        -MINUTE,
+      );
       assert.isNull(pieceOf(yield* read, "desk").finished);
 
       yield* app.run(0, "checkout", "-q", "main");
@@ -775,19 +782,59 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     }),
   );
 
+  it.effect("sees a fast-forward when the same final gate is recorded later in the feed", () =>
+    Effect.gen(function* () {
+      const { refresh, ledger, feed, read, later } = yield* makeLogin();
+      const app = yield* refresh(["desk"]);
+      yield* app.run(0, "checkout", "-q", "-b", "desk");
+      const head = yield* app.commit(-5 * HOUR);
+      const record = "/work/desk/gates/final.json";
+      yield* ledger("refresh", [...planned(["desk"]), { ...gated(head), record }]);
+      yield* app.run(0, "checkout", "-q", "main");
+      yield* app.run(-3 * HOUR, "merge", "-q", "--ff-only", "desk");
+      const settledAt = -4 * HOUR + MINUTE;
+      const settled = ran(settledAt, "gate-settled", {
+        initiative: "refresh",
+        part: "desk",
+        outcome: "passed",
+        revision: head,
+        wave: 1,
+        record,
+        ledger: true,
+      });
+      yield* feed([{ ...settled, record: "/work/desk/gates/another.json" }]);
+      assert.isNull(pieceOf(yield* read, "desk").finished);
+
+      yield* feed([settled]);
+      const { finished, ranAt } = pieceOf(yield* later, "desk");
+      assert.strictEqual(ranAt, at(settledAt));
+      assert.deepStrictEqual(finished, { at: at(settledAt), reason: "merged", by: "final-gate" });
+
+      const nextRun = ran(-2 * HOUR, "run-opened", { initiative: "refresh", part: "desk" });
+      yield* feed([settled, nextRun]);
+      assert.isNull(pieceOf(yield* later, "desk").finished);
+
+      yield* feed([settled, nextRun, { ...settled, ts: at(-HOUR) }]);
+      assert.isNull(pieceOf(yield* later, "desk").finished);
+    }),
+  );
+
   it.effect("proves a merge by the final gate's commit once the branch is gone", () =>
     Effect.gen(function* () {
       const { refresh, ledger, read } = yield* makeLogin();
-      const app = yield* refresh(["desk", "rail"]);
+      const parts = ["desk", "rail", "alias"];
+      const app = yield* refresh(parts);
       yield* app.run(0, "checkout", "-q", "-b", "desk");
       const head = yield* app.commit(-5 * HOUR);
       yield* app.run(0, "checkout", "-q", "main");
       yield* app.run(-3 * HOUR, "merge", "-q", "--no-ff", "-m", "merge", "desk");
       yield* app.run(0, "branch", "-q", "-D", "desk");
+      const hexTag = "f".repeat(12);
+      yield* app.run(0, "tag", hexTag, head);
       yield* ledger(
         "refresh",
         // A commit git no longer has is no failure.
-        [...planned(["desk", "rail"]), gated(head), gated("f".repeat(40), "rail")],
+        [...planned(parts), gated(head), gated("f".repeat(40), "rail"), gated(hexTag, "alias")],
         -MINUTE,
       );
       const reading = yield* read;
@@ -799,6 +846,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
         detail: `checks passed on ${head}`,
       });
       assert.isNull(pieceOf(reading, "rail").finished);
+      assert.isNull(pieceOf(reading, "alias").finished);
     }),
   );
 
@@ -971,7 +1019,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
     }),
   );
 
-  it.effect("names the release that holds a merge, and can't tell from tags older than it", () =>
+  it.effect("requires a local release tag that holds the commit regardless of the last fetch", () =>
     Effect.gen(function* () {
       const { repository, ledger, showing, live, read, later, write, path } = yield* makeLogin();
       const rucode = yield* repository("rucode");
@@ -983,24 +1031,19 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
       yield* rucode.commit(-5 * HOUR);
       yield* rucode.run(0, "checkout", "-q", "main");
       yield* rucode.run(-3 * HOUR, "merge", "-q", "--no-ff", "-m", "merge", "desk");
-      const fetched = (ms: number, branch = "main") =>
+      const fetched = (ms: number, repository: string) =>
         write(
           path.join(rucode.folder, ".git", "FETCH_HEAD"),
-          `${"a".repeat(40)}\t\tbranch '${branch}' of example.com:mayberuk/rucode\n`,
+          `${"a".repeat(40)}\t\tbranch 'main' of https://github.com/${repository}\n`,
           ms,
         );
       const released = (reading: LoginReading) => pieceOf(reading, "desk").marks.released;
-      const stale = {
-        state: "cannot-tell",
-        detail: "the release tags were last fetched before the merge",
-      } as const;
-      yield* fetched(-4 * HOUR);
-      assert.deepStrictEqual(released(yield* read), stale);
-      yield* fetched(-HOUR, "other");
-      assert.deepStrictEqual(released(yield* later), stale);
-      yield* fetched(-HOUR);
-      assert.deepStrictEqual(released(yield* later), { state: "no" });
+      yield* fetched(-HOUR, "pingdotgg/t3code");
+      assert.strictEqual(released(yield* read).state, "cannot-tell");
+      yield* fetched(-HOUR, "mayberuk/rucode");
+      assert.strictEqual(released(yield* later).state, "cannot-tell");
 
+      yield* fetched(-4 * HOUR, "mayberuk/rucode");
       yield* rucode.run(-HOUR, "tag", "-a", "v1.1.0", "-m", "two");
       yield* rucode.run(-MINUTE, "tag", "-a", "v1.2.0", "-m", "three");
       assert.deepStrictEqual(released(yield* later), {
@@ -1013,7 +1056,7 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
 
   it.effect("a failed read of the release tags is not an empty one", () =>
     Effect.gen(function* () {
-      const { repository, ledger, showing, live, read, fs, path } = yield* makeLogin();
+      const { repository, ledger, showing, live, read, write, path } = yield* makeLogin();
       const rucode = yield* repository("rucode");
       yield* ledger("refresh", [
         ...planned(["desk"]),
@@ -1021,7 +1064,10 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
       ]);
       yield* showing("refresh", show("refresh", [{ id: "desk", repo: "rucode" }]));
       yield* live("refresh", [rucode.folder]);
-      yield* fs.makeDirectory(path.join(rucode.folder, ".git", "FETCH_HEAD"));
+      yield* write(
+        path.join(rucode.folder, ".git", "refs", "tags", "v1.0.0"),
+        `${"1".repeat(40)}\n`,
+      );
       const reading = yield* read;
       assert.deepStrictEqual(
         reading.failed.map(({ source }) => source),

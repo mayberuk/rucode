@@ -112,9 +112,7 @@ export const releasedMark: (input: ReleaseInput) => Effect.Effect<Mark> = Effect
     const holding = yield* Effect.forEach(commits, tagsWith);
     const first = tags.tags.find(({ name }) => holding.some((names) => names.has(name)));
     if (first !== undefined) return { state: "yes", at: first.at, detail: first.name };
-    return tags.fetchedAt !== null && Date.parse(tags.fetchedAt) > Date.parse(mergedAt)
-      ? { state: "no" }
-      : cannotTell("the release tags were last fetched before the merge");
+    return cannotTell("no local release tag contains the commit");
   },
   Effect.catchTags({ UnreadableSource: () => Effect.succeed(cannotTell(TAGS_UNREADABLE)) }),
 );

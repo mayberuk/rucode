@@ -276,7 +276,10 @@ const make = Effect.gen(function* () {
           : [
               finalGate(ledger.pieces.get(piece.part)?.gates ?? [])?.commit,
               pieceBranch(facts, piece.part, ledger.firstAt, readAt)?.commit,
-            ].flatMap((commit) => (commit != null && facts.held.has(commit) ? [commit] : []));
+            ].flatMap((commit) => {
+              const held = commit == null ? undefined : facts.held.get(commit);
+              return held === undefined ? [] : [held.commit];
+            });
       return yield* releasedMark({
         repository: named,
         mergedAt: merged,

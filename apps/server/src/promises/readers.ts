@@ -128,6 +128,7 @@ export interface LedgerGate {
   readonly commit: string | null;
   readonly wave: number | null;
   readonly of: number | null;
+  readonly record: string | null;
 }
 
 interface LedgerPiece {
@@ -302,6 +303,7 @@ export function ledgerRows(text: string): LedgerRows | null {
           commit: textOf(row.revision),
           wave: numberOf(row.wave),
           of: numberOf(row.of),
+          record: textOf(row.record),
         });
       }
     }
@@ -341,6 +343,11 @@ export interface FeedRow extends TimedFact {
   readonly run: string | null;
   readonly initiative: string | null;
   readonly part: string | null;
+  readonly passedGate: {
+    readonly record: string;
+    readonly commit: string;
+    readonly wave: number;
+  } | null;
   /** The name of the folder it ran in. */
   readonly folder: string | null;
 }
@@ -358,9 +365,23 @@ function feedRow(row: Row): FeedRow | null {
   const at = timeOf(row.ts);
   const event = textOf(row.event);
   if (at === null || event === null) return null;
+  const record = textOf(row.record);
+  const commit = textOf(row.revision);
+  const wave = numberOf(row.wave);
+  const passedGate =
+    event === "gate-settled" &&
+    row.outcome === "passed" &&
+    row.reused !== true &&
+    row.ledger !== false &&
+    record !== null &&
+    commit !== null &&
+    wave !== null
+      ? { record, commit, wave }
+      : null;
   return {
     at,
     event,
+    passedGate,
     what:
       event === "gate-settled"
         ? row.outcome === "passed"
@@ -439,6 +460,7 @@ export interface BranchTip {
 }
 
 interface HeldCommit {
+  readonly commit: string;
   /** It stands on the default branch's own line, as a new branch without commits does. */
   readonly direct: boolean;
   /** When the default branch first held it. */
@@ -458,8 +480,6 @@ export interface ReleaseTags {
   readonly tags: ReadonlyArray<{ readonly name: string; readonly at: string }>;
   /** Changes when a tag is added, moved or removed. */
   readonly version: string;
-  /** When a fetch that brings tags last ran; null when that is not recorded. */
-  readonly fetchedAt: string | null;
 }
 
 const VERSION_TAG = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
@@ -880,7 +900,7 @@ export const makeReaders = Effect.gen(function* () {
     const position = branch.index.get(commit);
     let answer: HeldCommit | null = null;
     if (position !== undefined) {
-      answer = { direct: true, at: branch.line[position]!.at };
+      answer = { commit, direct: true, at: branch.line[position]!.at };
     } else if (yield* holds(repoRoot, commit, branch.commit)) {
       let holding = 0;
       let without = branch.line.length;
@@ -889,7 +909,7 @@ export const makeReaders = Effect.gen(function* () {
         if (yield* holds(repoRoot, commit, branch.line[middle]!.commit)) holding = middle;
         else without = middle;
       }
-      answer = { direct: false, at: branch.line[holding]!.at };
+      answer = { commit, direct: false, at: branch.line[holding]!.at };
     }
     branch.answers.set(commit, answer);
     return answer;
@@ -933,11 +953,22 @@ export const makeReaders = Effect.gen(function* () {
     if (main === undefined) return { tips, held } satisfies BranchFacts;
 
     const branch = yield* defaultBranch(repoRoot, refs.get(main)!.commit);
-    const asked = new Set([
-      ...[...tips.values()].flat().map(({ commit }) => commit),
-      ...[...commits].filter((commit) => COMMIT.test(commit)),
-    ]);
-    const unknown = [...asked].filter((commit) => !branch.answers.has(commit));
+    const asked = new Map([...tips.values()].flat().map(({ commit }) => [commit, commit]));
+    yield* Effect.forEach(
+      commits,
+      Effect.fnUntraced(function* (commit) {
+        if (!COMMIT.test(commit)) return;
+        if (commit.length === branch.commit.length) {
+          asked.set(commit, commit);
+        } else if (commit.length < branch.commit.length) {
+          const { stdout } = yield* git(repoRoot, ["rev-parse", `--disambiguate=${commit}`]);
+          const [id, another] = stdout.trim().split("\n");
+          if (id?.length === branch.commit.length && another === undefined) asked.set(commit, id);
+        }
+      }),
+      { concurrency: 4, discard: true },
+    );
+    const unknown = [...new Set(asked.values())].filter((commit) => !branch.answers.has(commit));
     if (unknown.length > 0) {
       // A gate's commit can be gone, and git treats a commit it does not have as an error.
       const { stdout: found } = yield* git(repoRoot, ["cat-file", "--batch-check=%(objecttype)"], {
@@ -950,11 +981,11 @@ export const makeReaders = Effect.gen(function* () {
     }
     yield* Effect.forEach(
       asked,
-      (commit) =>
+      ([recorded, commit]) =>
         heldBy(repoRoot, branch, commit).pipe(
           Effect.tap((answer) =>
             Effect.sync(() => {
-              if (answer !== null) held.set(commit, answer);
+              if (answer !== null) held.set(recorded, answer);
             }),
           ),
         ),
@@ -988,32 +1019,9 @@ export const makeReaders = Effect.gen(function* () {
       .map((entry) => entry.split(" "))
       .filter(([name = ""]) => VERSION_TAG.test(name));
 
-    const { stdout: common } = yield* git(repoRoot, ["rev-parse", "--git-common-dir"]);
-    const gitFolder = path.resolve(repoRoot, common.trim());
-    // Each worktree keeps its own record of its last fetch, while the tags are shared.
-    const worktrees = yield* fs.readDirectory(path.join(gitFolder, "worktrees")).pipe(
-      Effect.catchIf(isNotFound, () => Effect.succeed<ReadonlyArray<string>>([])),
-      Effect.mapError(unreadable("the worktrees of the release repository")),
-    );
-    let fetchedMs = 0;
-    for (const folder of [
-      gitFolder,
-      ...worktrees.map((name) => path.join(gitFolder, "worktrees", name)),
-    ]) {
-      const file = path.join(folder, "FETCH_HEAD");
-      const fetch = yield* Effect.all({ info: fs.stat(file), text: fs.readFileString(file) }).pipe(
-        Effect.catchIf(isNotFound, () => Effect.succeed(null)),
-        Effect.mapError(unreadable("the record of the last fetch")),
-      );
-      // A fetch of another branch alone brings no release tags.
-      if (fetch !== null && /\t(?:branch '(?:main|master)'|tag ')/u.test(fetch.text)) {
-        fetchedMs = Math.max(fetchedMs, versionOf(fetch.info).modifiedMs);
-      }
-    }
     return {
       tags: lines.map(([name = "", seconds = "0"]) => ({ name, at: isoOfSeconds(seconds) })),
       version: lines.map((entry) => entry.join(" ")).join("\n"),
-      fetchedAt: fetchedMs === 0 ? null : DateTime.formatIso(DateTime.makeUnsafe(fetchedMs)),
     } satisfies ReleaseTags;
   });
 
