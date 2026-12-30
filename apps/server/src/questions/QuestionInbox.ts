@@ -54,6 +54,7 @@ import { type DpQuestion, listQuestions, terminalOnlyAnswer } from "./dpQuestion
 import { plainQuestion, workName } from "./plainQuestion.ts";
 import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
 import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
+import * as StillNeeded from "./stillNeeded.ts";
 
 export class QuestionInbox extends Context.Service<
   QuestionInbox,
@@ -321,6 +322,7 @@ const make = Effect.gen(function* () {
     ),
   );
   const initiativesRoot = yield* dispatchInitiativesRoot;
+  const askStillNeeded = yield* StillNeeded.make;
   const openFolder = path.join(initiativesRoot, ".questions", "open");
   const watcher = yield* makeDirectoryWatcher({ debounce: FOLDER_DEBOUNCE });
   const pendingEnd = yield* FiberHandle.make<void>();
@@ -675,6 +677,13 @@ const make = Effect.gen(function* () {
     );
     yield* update;
     yield* dismissClosed(before, openInDp);
+    yield* askStillNeeded(result.value).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not ask whether a question is still needed", {
+          reason: error._tag,
+        }),
+      ),
+    );
   });
 
   yield* forkParked(

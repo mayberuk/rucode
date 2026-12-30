@@ -38,6 +38,7 @@ import * as Chief from "../chief/ChiefService.ts";
 import * as Services from "../chief/services.ts";
 import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
+import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import { callQuestion, detectAsks, recordAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -260,6 +261,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   const registryChanges = yield* PubSub.unbounded<RegistryChange>();
   const answerChanges = yield* PubSub.unbounded<void>();
   const dispatched: Array<OrchestrationV2Command> = [];
+  const asks: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
   const runs = { active: 0, mostAtOnce: 0 };
   const runStarted = yield* Queue.unbounded<void>();
 
@@ -300,6 +302,9 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             )
           : Layer.empty,
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+        Layer.succeed(WakeScheduler.WakeDelivery, {
+          deliver: ({ threadId, text }) => Effect.sync(() => void asks.push({ threadId, text })),
+        }),
         Layer.succeed(ThreadManagementService.ThreadManagementService, {
           dispatch: (command: OrchestrationV2Command) =>
             Effect.suspend(() => {
@@ -388,6 +393,8 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     list,
     putThread,
     dispatched,
+    asks,
+    root,
     runs,
     runStarted,
     openFolder,
@@ -1540,3 +1547,58 @@ it("is wired into the composed server", () => {
     >
   >().not.toBeNever();
 });
+
+const askedIds = (h: Harness) => h.asks.map(({ threadId }) => threadId);
+const parked = { parkedAt: after(-MINUTE) };
+
+it.effect("asks the chat once whether a question whose time ran out is still needed", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1, parked), question(Q2)] });
+    expect(idsOf(yield* h.inbox.state)).toEqual([Q2, Q1]);
+    yield* h.reread;
+
+    // Only the one that ran out, once, and both stay listed until the work closes one.
+    expect(askedIds(h)).toEqual([KITE]);
+    expect(h.asks[0]?.text).toContain(`dp question not-needed ${Q1}`);
+    expect(idsOf(yield* h.inbox.state)).toEqual([Q2, Q1]);
+  }),
+);
+
+it.effect("asks about a question whose part merged after it was asked, not before", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const h = yield* harness();
+    const folder = path.join(h.root, "initiatives", "kites");
+    yield* fs.makeDirectory(folder, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(folder, "ledger.jsonl"),
+      [
+        { type: "merged", at: "2026-03-09T10:00:00Z", part: "frame" },
+        { type: "merged", at: "2026-03-09T11:30:00Z", part: "tail" },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
+    );
+    yield* h.list(
+      question(Q1, { initiative: "kites", part: "frame" }),
+      question(Q2, { initiative: "kites", part: "tail" }),
+    );
+    yield* h.reread;
+
+    expect(h.asks.map(({ text }) => text.includes(Q2))).toEqual([true]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("does not wake a chat that waits for the person in its own words", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, parked)],
+      threads: [appThread(KITE, { openQuestions: askedInThread("Which tail?") })],
+    });
+    yield* h.inbox.state;
+    yield* h.reread;
+
+    expect(h.asks).toEqual([]);
+  }),
+);
