@@ -101,12 +101,21 @@ const history = (
   messages: SlackToolResponse<"slack_get_channel_history">["messages"],
 ): SlackToolResponse<"slack_get_channel_history"> => ({ messages });
 
+const buildLocalCopy = Layer.build(
+  SlackStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+).pipe(Effect.map((context) => Context.get(context, SlackStore.SlackStore)));
+
 const start = Effect.fnUntraced(function* (options: {
   readonly cursor?: SlackStreamCursor | undefined;
   readonly handlers?: Handlers;
   readonly ticketErrors?: Readonly<Record<number, SlackError>>;
   readonly budget?: SlackSearchBudget.SlackSearchBudget["Service"];
   readonly dismissed?: ReadonlyArray<string>;
+  /** The database and local state of an earlier start, to model a server restart. */
+  readonly kept?: {
+    readonly store: SlackLocalState.SlackLocalState["Service"];
+    readonly localCopy: SlackStore.SlackStore["Service"];
+  };
   // Runs before the service starts, so its writes reach no client.
   readonly seed?: (
     store: SlackStore.SlackStore["Service"],
@@ -153,14 +162,13 @@ const start = Effect.fnUntraced(function* (options: {
       ),
   });
 
-  const store = yield* SlackLocalState.make.pipe(Effect.provide(KeyValueStore.layerMemory));
+  const store =
+    options.kept?.store ??
+    (yield* SlackLocalState.make.pipe(Effect.provide(KeyValueStore.layerMemory)));
   const cursor = "cursor" in options ? options.cursor : recent;
   if (cursor !== undefined) yield* store.saveStreamCursor(cursor);
   for (const key of options.dismissed ?? []) yield* store.dismiss(key);
-  const localCopy = Context.get(
-    yield* Layer.build(SlackStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
-    SlackStore.SlackStore,
-  );
+  const localCopy = options.kept?.localCopy ?? (yield* buildLocalCopy);
   yield* localCopy.claimOwner({ userId: ME, teamId: TEAM });
   yield* localCopy.setDirectoryLoadedAt(NOW);
   if (options.seed !== undefined) yield* options.seed(localCopy);
@@ -1186,7 +1194,7 @@ describe("SlackActivity catch-up", () => {
     }),
   );
 
-  it.effect("runs one search from the stored cursor time and adds mentions and DMs", () =>
+  it.effect("searches the full 72 hours for an empty list and adds mentions and DMs", () =>
     Effect.gen(function* () {
       const gapStart = NOW - 2 * HOUR + 999;
       const dismissedKey = "C0000000003@1799999200.000300";
@@ -1227,7 +1235,7 @@ describe("SlackActivity catch-up", () => {
         {
           query: "<@U0000000001>",
           channel_types: ["public_channel", "private_channel", "mpim", "im"],
-          after: 1_799_992_800,
+          after: 1_799_740_800,
           sort: "timestamp",
           limit: 20,
         },
@@ -1650,6 +1658,177 @@ describe("SlackActivity catch-up", () => {
       yield* Deferred.await(decided);
 
       expect(slack.callsTo("slack_search")).toHaveLength(1);
+    }),
+  );
+
+  const keptState = Effect.gen(function* () {
+    return {
+      store: yield* SlackLocalState.make.pipe(Effect.provide(KeyValueStore.layerMemory)),
+      localCopy: yield* buildLocalCopy,
+    };
+  });
+  const oneHit = {
+    slack_search: () => Effect.succeed({ results: { messages: [searchMessage(DEPLOYS, TS_A)] } }),
+  };
+  const hitKey = `${DEPLOYS}@${TS_A}`;
+
+  it.effect("keeps the list across a server restart and does not search again", () =>
+    Effect.gen(function* () {
+      const kept = yield* keptState;
+      yield* Effect.gen(function* () {
+        const slack = yield* start({ kept, handlers: oneHit });
+        const subscription = yield* slack.subscribe();
+        yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+        yield* subscription.until((current) => current.rows.length === 1);
+      }).pipe(Effect.scoped);
+
+      const slack = yield* start({ kept, handlers: oneHit });
+      const subscription = yield* slack.subscribe();
+      yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+      const state = yield* subscription.until((current) => current.rows.length === 1);
+      yield* subscription.quiet;
+
+      expect(keysOf(state)).toEqual([hitKey]);
+      expect(slack.callsTo("slack_search")).toEqual([]);
+    }),
+  );
+
+  const firstRun = Effect.fnUntraced(function* (kept: Effect.Success<typeof keptState>) {
+    const slack = yield* start({ kept, handlers: oneHit });
+    const subscription = yield* slack.subscribe();
+    yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+    yield* subscription.until((current) => current.rows.length === 1);
+  }, Effect.scoped);
+
+  it.effect("shows another account none of the saved rows and searches for its own", () =>
+    Effect.gen(function* () {
+      const kept = yield* keptState;
+      yield* firstRun(kept);
+
+      const slack = yield* start({
+        kept,
+        handlers: {
+          slack_search: () =>
+            Effect.succeed({ results: { messages: [searchMessage(INCIDENTS, TS_B)] } }),
+        },
+      });
+      const subscription = yield* slack.subscribe();
+      yield* slack.play(yield* slack.nextConnection, [
+        { ...snapshotFrame, data: JSON.stringify({ user_id: BEN, team_id: TEAM }) },
+      ]);
+      const state = yield* subscription.until((current) => current.rows.length === 1);
+
+      expect(keysOf(state)).toEqual([`${INCIDENTS}@${TS_B}`]);
+      expect(slack.callsTo("slack_search")).toEqual([
+        expect.objectContaining({ query: `<@${BEN}>` }),
+      ]);
+    }),
+  );
+
+  it.effect("does not bring back the preview of a conversation that lost access", () =>
+    Effect.gen(function* () {
+      const kept = yield* keptState;
+      yield* firstRun(kept);
+
+      const searched = yield* Deferred.make<void>();
+      const slack = yield* start({
+        kept,
+        seed: (localCopy) =>
+          localCopy.upsertConversations([
+            {
+              id: DEPLOYS,
+              kind: "channel",
+              name: "deploys",
+              topic: null,
+              teamId: TEAM,
+              dmUserId: null,
+              lastReadTs: null,
+              unreadCount: null,
+              latestTs: null,
+              readable: false,
+              updatedAt: NOW,
+            },
+          ]),
+        handlers: {
+          slack_search: () =>
+            Deferred.succeed(searched, undefined).pipe(Effect.as({ results: { messages: [] } })),
+        },
+      });
+      yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+      yield* Deferred.await(searched);
+      const subscription = yield* slack.subscribe();
+      const snapshot = yield* subscription.next;
+
+      expect(snapshot).toMatchObject({ _tag: "snapshot", activity: [] });
+    }),
+  );
+
+  it.effect("retries a failed catch-up until it works, then stops searching", () =>
+    Effect.gen(function* () {
+      let searches = 0;
+      const slack = yield* start({
+        handlers: {
+          slack_search: () =>
+            ++searches === 1
+              ? Effect.fail(new SlackError({ reason: "unavailable", message: "down" }))
+              : oneHit.slack_search(),
+        },
+      });
+      const subscription = yield* slack.subscribe();
+      yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+      yield* subscription.until((current) => current.status._tag === "connected");
+      for (let minute = 0; minute < 5 && searches < 2; minute++) {
+        yield* TestClock.adjust("1 minute");
+      }
+      yield* subscription.until((current) => current.rows.length === 1);
+      yield* TestClock.adjust("1 hour");
+
+      expect(searches).toBe(2);
+    }),
+  );
+
+  it.effect("repeats a catch-up that had not worked before a restart, from the same time", () =>
+    Effect.gen(function* () {
+      const kept = yield* keptState;
+      const gapStart = NOW - 2 * HOUR;
+      yield* Effect.gen(function* () {
+        const slack = yield* start({ kept, handlers: oneHit });
+        const subscription = yield* slack.subscribe();
+        yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+        yield* subscription.until((current) => current.rows.length === 1);
+      }).pipe(Effect.scoped);
+      yield* Effect.gen(function* () {
+        const failed = yield* Deferred.make<void>();
+        const slack = yield* start({
+          kept,
+          cursor: { lastEventId: "e1", lastFrameAt: gapStart },
+          handlers: {
+            slack_search: () =>
+              Deferred.succeed(failed, undefined).pipe(
+                Effect.andThen(
+                  Effect.fail(new SlackError({ reason: "unavailable", message: "down" })),
+                ),
+              ),
+          },
+        });
+        yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+        yield* Deferred.await(failed);
+      }).pipe(Effect.scoped);
+
+      const searched = yield* Deferred.make<void>();
+      const slack = yield* start({
+        kept,
+        handlers: {
+          slack_search: () =>
+            Deferred.succeed(searched, undefined).pipe(Effect.andThen(oneHit.slack_search())),
+        },
+      });
+      yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+      yield* Deferred.await(searched);
+
+      expect(slack.callsTo("slack_search")).toEqual([
+        expect.objectContaining({ after: gapStart / 1_000 }),
+      ]);
     }),
   );
 
