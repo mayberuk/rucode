@@ -102,6 +102,18 @@ export function contextCompactionLabel(
     : resolve(msg("Context compacted"));
 }
 
+export function systemNoticeText(
+  item: Pick<
+    Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }>,
+    "message" | "promptBlockedReason"
+  >,
+  resolve: M = mSource,
+): string {
+  return item.promptBlockedReason === undefined
+    ? item.message
+    : resolve(msg`Message not sent: ${{ reason: item.promptBlockedReason }}`);
+}
+
 export function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
   resolve: M = mSource,
