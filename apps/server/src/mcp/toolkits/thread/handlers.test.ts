@@ -413,8 +413,9 @@ const takeOvers = [
   { name: "is refused to another thread", question: "seeds", dismissed: null, role: "overseen" },
   { name: "is refused to another coordinator", question: "seeds", dismissed: null, mine: false },
   { name: "is refused to an ordinary thread", question: "seeds", dismissed: null, ordinary: true },
-  { name: "is refused to a linked agent", question: "seeds", dismissed: null, linked: true },
+  { name: "is refused to a linked agent", question: "seeds", dismissed: null, linked: "agent" },
   { name: "is Chief's too", question: "seeds", dismissed: "seeds", ordinary: true, chief: true },
+  { name: "is a linked Chief's too", question: "seeds", dismissed: "seeds", linked: "Chief" },
 ] as const;
 
 it.effect.each(takeOvers)("a coordinator takes a written question over: it $name", (entry) =>
@@ -470,7 +471,16 @@ it.effect.each(takeOvers)("a coordinator takes a written question over: it $name
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         environmentId,
         requestNamespace: "test-session",
-        client: "linked" in entry ? ({ linked: true } as never) : undefined,
+        client:
+          "linked" in entry
+            ? ({
+                sessionId: "session-1",
+                label: "linked",
+                access: "full-access",
+                linked: true,
+                senderChief: entry.linked === "Chief",
+              } as const)
+            : undefined,
         ...("chief" in entry ? { chiefThreadId: threadId } : {}),
         // A linked caller has no thread here; an ordinary one has no coordinator role.
         thread:
