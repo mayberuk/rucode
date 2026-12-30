@@ -118,6 +118,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   snoozedUntil: "null",
   snoozedAt: "null",
   overseenByThreadId: "null",
+  followedByThreadId: "null",
   openQuestions: "empty-array",
   openQuestionCount: { default: 0 },
   possibleQuestionAt: "null",
@@ -207,6 +208,7 @@ const THREAD_SHELL_EXPANSION_DEFAULTS = compilePolicyDefaults(
     "openQuestionCount",
     "possibleQuestionAt",
     "overseenByThreadId",
+    "followedByThreadId",
   ]),
 );
 const PROJECT_SHELL_DEFAULTS = compilePolicyDefaults(PROJECT_SHELL_WIRE_POLICY);

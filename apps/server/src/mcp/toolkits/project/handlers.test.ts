@@ -46,6 +46,7 @@ import { CoordinatorThread } from "../../../orchestration-v2/IdleCompaction.ts";
 import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import * as HardRules from "../../../coordinator/HardRules.ts";
+import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { ThreadRoleSlot, type ThreadRole } from "../../../coordinator/ThreadRole.ts";
 import {
   OrchestratorDispatchError,
@@ -962,8 +963,13 @@ const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
   harness: Omit<Parameters<typeof clientLaunchHarness>[0], "launched" | "runtimeModeCeiling"> & {
     readonly runtimeModeCeiling?: RuntimeMode;
   },
-  params: Record<string, unknown>,
+  given: Record<string, unknown>,
 ) {
+  // Chief and a coordinator must say whose chat every launch is.
+  const params =
+    harness.callerRole === "chief" || harness.callerRole === "coordinator"
+      ? { forPerson: false, ...given }
+      : given;
   const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   const { projectId, built, call } = yield* clientLaunchHarness({
@@ -1106,7 +1112,7 @@ it("advertises the expected time and what setting it does", () => {
     "driverDoneBy",
     {
       type: "string",
-      description: "Approved plan ETA (ISO datetime with zone). Launcher sleeps until then.",
+      description: "Approved ETA (ISO with zone). Agent-only launcher sleeps till then.",
     },
   );
 });
@@ -2027,6 +2033,7 @@ it.effect(
         title: "Update the report",
         message: "Apply the agreed edit.",
         clientRequestId: "agreed-edit",
+        forPerson: false,
       };
       const result = yield* call("t3_thread_launch", {
         ...request,
@@ -2219,6 +2226,7 @@ it.effect.each([
         projectId,
         environmentId: remote,
         ...(selection === undefined ? {} : { modelSelection: selection }),
+        ...(role === "own-chat" ? {} : { forPerson: false }),
         ...("limit" in entry ? {} : { driverBudgetUsd: 5 }),
       })).at(-1)?.result;
       if (refusal === undefined) {
@@ -3058,5 +3066,53 @@ it.effect("promises no sleep to a remote launcher when the time given has passed
     expect(launch.result?.launchRecord).toMatchObject({
       notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
     });
+  }),
+);
+
+it.effect.each(["chief", "coordinator"] as const)(
+  "a %s's spending limit does not say whose chat a launch is",
+  (callerRole) =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+      const { call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        callerThread: launcherThread,
+        callerRole,
+        providers: launchWorkProviders,
+        launched,
+        peerCalls,
+      });
+      for (const environmentId of [undefined, EnvironmentId.make("environment:linked")]) {
+        const refused = yield* call("t3_thread_launch", {
+          title: "Design the page",
+          modelSelection: workModel,
+          work: "analysis-or-decision",
+          driverBudgetUsd: 5,
+          ...(environmentId && { environmentId }),
+        });
+        expect(refused.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("forPerson"),
+        });
+      }
+      expect([...launched, ...peerCalls]).toEqual([]);
+    }),
+);
+
+it.effect("marks a chat launched for the person before it exists", () =>
+  Effect.gen(function* () {
+    const marked: Array<ThreadId> = [];
+    const launch = yield* launchForInitiative(
+      { callerThread: launcherThread, callerRole: "coordinator" },
+      { forPerson: true, work: "analysis-or-decision" },
+    ).pipe(
+      Effect.provideService(CoordinatorService.CoordinatorService, {
+        markPersonChat: (threadId: ThreadId) => Effect.sync(() => void marked.push(threadId)),
+      } as unknown as CoordinatorService.CoordinatorService["Service"]),
+    );
+
+    expect(launch.threadId).toBeDefined();
+    expect(marked).toEqual([launch.threadId]);
   }),
 );

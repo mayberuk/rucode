@@ -239,6 +239,7 @@ const settlingQuestions = Effect.fn("CoordinatorMessage.settlingQuestions")(func
       threadId: projection.thread.id,
       commandId: yield* newCommandId(),
       overseenByThreadId: projection.thread.overseenByThreadId ?? null,
+      followedByThreadId: projection.thread.followedByThreadId ?? null,
       waitingCalls: [],
       settledQuestions,
     })

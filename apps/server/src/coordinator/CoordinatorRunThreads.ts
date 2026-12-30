@@ -6,12 +6,18 @@ import type {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 
-/** The oversight reasons that mean an agent runs the thread, not a person. */
+/** The link reasons that mean an agent is doing a run: the stop switch and daily budget count these. */
 export const RUN_BY_COORDINATOR: ReadonlySet<OverseenReason> = new Set([
   "launched-by-coordinator",
   "dispatch-driver",
   "dispatch-planner",
 ]);
+
+// Only who made the link proves a hand-over: a coordinator can record "marked-by-person" too.
+export const runsFollowedChat = (
+  link: Pick<OverseenLink, "createdBy">,
+  isPersonsChat: boolean,
+): boolean => link.createdBy === "person" || !isPersonsChat;
 
 type ThreadOrigin = Pick<OrchestrationV2AppThread, "id" | "createdBy" | "launchedFrom">;
 
@@ -20,9 +26,10 @@ export function isCoordinatorRunThread(
   thread: ThreadOrigin,
   coordinatorThreadId: ThreadId | null,
   link: Pick<OverseenLink, "reason" | "releasedAt"> | undefined,
+  isPersonsChat: boolean,
 ): boolean {
   if (coordinatorThreadId !== null && thread.id === coordinatorThreadId) return true;
-  if (thread.createdBy !== "agent") return false;
+  if (thread.createdBy !== "agent" || isPersonsChat) return false;
   if (link !== undefined) {
     return (
       coordinatorThreadId !== null &&
