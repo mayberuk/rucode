@@ -31,6 +31,9 @@ const Forecast = Schema.Struct({
   unpricedJobs: Schema.Int,
   /** Counted jobs without a worktree of their own, so without their shell helpers. */
   sharedJobs: Schema.Int,
+  /** Similar jobs not finished yet, and how many of them already spent over their first limit. */
+  openJobs: Schema.Int,
+  openOverLimitJobs: Schema.Int,
 });
 type Forecast = typeof Forecast.Type;
 
@@ -55,15 +58,15 @@ function jobOfFolder(
 }
 
 /**
- * What each finished job with a limit cost by the usage ledger: its chats, and for a job with a
+ * What each job with a limit cost so far by the usage ledger: its chats, and for a job with a
  * worktree of its own also the records with no chat from that worktree and its copies.
  */
-export const finishedJobCosts = Effect.gen(function* () {
+export const jobCosts = Effect.gen(function* () {
   const store = yield* CoordinatorStore;
   const ledger = yield* UsageLedgerStore;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const jobs = yield* store.listFinishedLimitedJobs();
+  const jobs = yield* store.listLimitedJobs();
   const totals = jobs.map(() => ({ usd: 0, unpriced: 0 }));
   const add = (job: number, cost: { readonly usd: number; readonly unpriced: number }) => {
     totals[job]!.usd += cost.usd;
@@ -95,10 +98,13 @@ export const finishedJobCosts = Effect.gen(function* () {
     for (const cost of yield* ledger.looseCosts(wanted)) add(Number(cost.key), cost);
   }
 
-  return jobs.map(({ limitUsd, worktreePath }, index) => {
+  return jobs.map(({ jobThreadId, finished, limitUsd, worktreePath }, index) => {
     const { usd, unpriced } = totals[index]!;
     return {
+      jobThreadId,
+      finished,
       limitUsd,
+      overLimit: usd > limitUsd,
       spentUsd: unpriced === 0 && usd > 0 ? usd : null,
       ownWorktree: worktreePath !== null,
     };
@@ -113,13 +119,20 @@ const percentile = (sorted: ReadonlyArray<number>, share: number) => {
   return low + (at - below) * ((sorted[below + 1] ?? low) - low);
 };
 
-function usualCost(history: Effect.Success<typeof finishedJobCosts>, limitUsd: number): Forecast {
+function usualCost(
+  history: Effect.Success<typeof jobCosts>,
+  threadId: ThreadId,
+  limitUsd: number,
+): Forecast {
   const similar = history.filter(
     (job) =>
+      job.jobThreadId !== threadId &&
       job.limitUsd * SIMILAR_LIMIT_FACTOR >= limitUsd &&
       job.limitUsd <= limitUsd * SIMILAR_LIMIT_FACTOR,
   );
-  const priced = similar.flatMap(({ spentUsd, ownWorktree }) =>
+  const finished = similar.filter((job) => job.finished);
+  const open = similar.filter((job) => !job.finished);
+  const priced = finished.flatMap(({ spentUsd, ownWorktree }) =>
     spentUsd === null ? [] : [{ spentUsd, ownWorktree }],
   );
   const spends = priced.map((job) => job.spentUsd).sort((a, b) => a - b);
@@ -134,26 +147,39 @@ function usualCost(history: Effect.Success<typeof finishedJobCosts>, limitUsd: n
             lowUsd: percentile(spends, 0.1),
             highUsd: percentile(spends, 0.9),
           },
-    unpricedJobs: similar.length - priced.length,
+    unpricedJobs: finished.length - priced.length,
     sharedJobs: priced.filter((job) => !job.ownWorktree).length,
+    openJobs: open.length,
+    openOverLimitJobs: open.filter((job) => job.overLimit).length,
   };
 }
 
 const spent = (usd: number) => `$${usd >= 1 ? Math.round(usd) : Number(usd.toFixed(2))}`;
 const limit = (usd: number) => `$${Number(usd.toFixed(2))}`;
 
-function usualCostLine({ limitUsd, jobs, usual, unpricedJobs, sharedJobs }: Forecast): string {
+function usualCostLine(forecast: Forecast): string {
+  const { limitUsd, jobs, usual, unpricedJobs, sharedJobs, openJobs, openOverLimitJobs } = forecast;
+  const over =
+    openOverLimitJobs === 0
+      ? ""
+      : openJobs === 1
+        ? ", already over the limit it started with"
+        : `, ${openOverLimitJobs} of them already over the limit they started with`;
+  const stillOpen =
+    openJobs === 0
+      ? ""
+      : ` ${openJobs} more ${openJobs === 1 ? "is" : "are"} still open and not counted${over}.`;
   const leftOut =
     unpricedJobs === 0
       ? ""
       : ` ${unpricedJobs} more ${unpricedJobs === 1 ? "is" : "are"} left out: no full price on record.`;
   if (usual === null)
-    return `Too few finished jobs with a similar limit to say what they usually cost (${jobs} of the ${USUAL_COST_MIN_JOBS} needed).${leftOut}`;
+    return `Too few finished jobs with a similar limit to say what they usually cost (${jobs} of the ${USUAL_COST_MIN_JOBS} needed).${leftOut}${stillOpen}`;
   const shared =
     sharedJobs === 0
       ? ""
       : ` ${sharedJobs} had no worktree of their own, so their shell helpers are not counted.`;
-  return `Finished jobs with a similar limit (${limit(limitUsd / SIMILAR_LIMIT_FACTOR)} to ${limit(limitUsd * SIMILAR_LIMIT_FACTOR)}) usually cost ${spent(usual.medianUsd)}; 8 in 10 cost ${spent(usual.lowUsd)} to ${spent(usual.highUsd)}, helpers included (${jobs} jobs).${leftOut}${shared}`;
+  return `Finished jobs with a similar limit (${limit(limitUsd / SIMILAR_LIMIT_FACTOR)} to ${limit(limitUsd * SIMILAR_LIMIT_FACTOR)}) usually cost ${spent(usual.medianUsd)}; 8 in 10 cost ${spent(usual.lowUsd)} to ${spent(usual.highUsd)}, helpers included (${jobs} jobs).${shared}${leftOut}${stillOpen}`;
 }
 
 /** Undefined when nothing was saved and the job has already spent: that is no forecast at start. */
@@ -171,7 +197,7 @@ const forecastAndSave = Effect.fnUntraced(function* (threadId: ThreadId, asked: 
     onNone: () => asked,
     onSome: (launch) => launch.budgetUsd ?? asked,
   });
-  const forecast = usualCost(yield* finishedJobCosts, limitUsd);
+  const forecast = usualCost(yield* jobCosts, threadId, limitUsd);
   yield* store.putFact({
     threadId,
     factKey: USUAL_COST_FACT_KEY,

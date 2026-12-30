@@ -14,7 +14,7 @@ import * as ServerConfig from "../config.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
-import { finishedJobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
+import { jobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
 
 const AT = "2026-11-01T09:00:00.000Z";
 const LATER = "2026-11-01T10:00:00.000Z";
@@ -163,7 +163,7 @@ const savedFor = (threadId: string) =>
     Effect.map((facts) => facts.find((entry) => entry.factKey === USUAL_COST_FACT_KEY)?.value),
   );
 
-it.effect("states what finished jobs with a similar first limit cost, helpers included", () =>
+it.effect("states what finished jobs cost, helpers included, and how many are still open", () =>
   Effect.gen(function* () {
     yield* nineJobs;
     // $2 of the job's own, $3 by a helper and $5 by that helper's helper.
@@ -176,13 +176,17 @@ it.effect("states what finished jobs with a similar first limit cost, helpers in
     yield* job("j11", 30, 11);
     yield* fact("j11", "plannedBudget", { highMinutes: null, highUsd: 300, finishBy: null });
     yield* job("unfinished", 30, 900, { state: "open" });
+    yield* job("open-under", 30, 1, { state: "open" });
+    // The job being started is in the history too, and is not one of the others.
+    yield* thread("new", { state: "open" });
+    yield* fact("new", "launch", { budgetUsd: 30 });
     yield* job("limit-too-small", 14, 900);
     yield* job("limit-too-large", 61, 900);
 
     // $1 to $11: the median is $6, the 10th and 90th percentiles $2 and $10. None of the jobs
     // has a worktree.
     const line =
-      "Finished jobs with a similar limit ($15 to $60) usually cost $6; 8 in 10 cost $2 to $10, helpers included (11 jobs). 11 had no worktree of their own, so their shell helpers are not counted.";
+      "Finished jobs with a similar limit ($15 to $60) usually cost $6; 8 in 10 cost $2 to $10, helpers included (11 jobs). 11 had no worktree of their own, so their shell helpers are not counted. 2 more are still open and not counted, 1 of them already over the limit they started with.";
     expect(yield* ask("new", 30)).toBe(line);
     expect(yield* savedFor("new")).toMatchObject({ limitUsd: 30, jobs: 11 });
     // A repeated launch call shows what the first showed, though history has moved on.
@@ -196,8 +200,9 @@ it.effect("gives no number with fewer than ten priced jobs, and says what it lef
     yield* nineJobs;
     yield* job("part-priced", 30, 4);
     yield* record(0, { threadId: "part-priced", unpriced: true });
+    yield* job("running", 30, 40, { state: "open" });
     expect(yield* ask("new", 30)).toBe(
-      "Too few finished jobs with a similar limit to say what they usually cost (9 of the 10 needed). 1 more is left out: no full price on record.",
+      "Too few finished jobs with a similar limit to say what they usually cost (9 of the 10 needed). 1 more is left out: no full price on record. 1 more is still open and not counted, already over the limit it started with.",
     );
   }).pipe(Effect.provide(testLayer)),
 );
@@ -227,7 +232,7 @@ it.effect("adds the records with no chat from the job's own worktree and copies 
     yield* record(900, { folder: childTree("/home/u/other/job") });
     yield* record(900, { folder: "~/w/job", at: "2026-11-01T08:00:00.000Z" });
 
-    expect(yield* finishedJobCosts).toEqual([{ limitUsd: 30, spentUsd: 63, ownWorktree: true }]);
+    expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 63, ownWorktree: true }]);
   }).pipe(Effect.provide(testLayer)),
 );
 
@@ -237,7 +242,7 @@ it.effect("counts only the chats of a job that shared its checkout", () =>
     yield* thread("someone-else", { state: "open", worktreePath: "/home/u/w/shared" });
     yield* record(900, { folder: "~/w/shared" });
 
-    expect(yield* finishedJobCosts).toEqual([{ limitUsd: 30, spentUsd: 1, ownWorktree: false }]);
+    expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 1, ownWorktree: false }]);
   }).pipe(Effect.provide(testLayer)),
 );
 
