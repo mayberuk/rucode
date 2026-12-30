@@ -116,7 +116,7 @@ import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { StandingOrders, layer as realOrders } from "./StandingOrders.ts";
 import { STANDING_ORDER_SEED } from "./grantSeed.ts";
-import { WakeRules, layer as realRules } from "./WakeRules.ts";
+import { WakeInputs, WakeRules, layer as realRules } from "./WakeRules.ts";
 import {
   WakeScheduler,
   CacheWindowSource,
@@ -212,6 +212,8 @@ const legacyProfile = {
 interface Lifecycle {
   created: ThreadId[];
   sent: string[];
+  /** What a fresh start sends, when RuCode has something on record. */
+  freshText?: string;
   operations: string[];
   settles: CommandId[];
   active: boolean;
@@ -448,7 +450,7 @@ const threadLayers = (state: Lifecycle) => {
           assert.deepStrictEqual(send, {
             projectId: scratch,
             threadId: current(),
-            text: COORDINATOR_ROLE_INSTRUCTIONS,
+            text: state.freshText ?? COORDINATOR_ROLE_INSTRUCTIONS,
             freshContext: true,
             mode: "queue",
             attachments: [],
@@ -1279,6 +1281,106 @@ describe("who may change what", () => {
       const service = yield* CoordinatorService;
       assert.strictEqual(yield* refusalOf(service.flags(person, {})), "source_unreadable");
     }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("what RuCode recorded", () => {
+  const gone = ThreadId.make("thread:gone");
+  const answer = (threadId: ThreadId, text: string) => ({
+    threadId,
+    kind: "answer" as const,
+    at: at(0),
+    text,
+  });
+  const recordedInputs = Layer.effect(
+    CoordinatorInputs,
+    Effect.map(CoordinatorInputs, (base) => ({
+      ...base,
+      records: {
+        ...CoordinatorRecords.none,
+        // Newest first, as the real reading is.
+        sent: () =>
+          Effect.succeed([
+            answer(worker, "Assume no."),
+            answer(worker, "An older answer."),
+            answer(gone, "For a closed chat."),
+          ]),
+        allowed: () => Effect.succeed([{ at: at(0), what: "merge o/r #7" }]),
+        leftRunning: () =>
+          Effect.succeed([
+            {
+              kind: "shell",
+              label: "Run checks (id b1)",
+              command: {
+                text: "cd /srv/app && API_TOKEN=abc123 timeout 600 ./check --password hunter2",
+                outputFile: "/tmp/b1.output",
+              },
+            },
+          ]),
+        latestCommit: () => Effect.succeed("3f2a91c Larger tap targets"),
+        failingCheck: () => Effect.succeed("lint (#7)"),
+      },
+    })),
+  );
+  const stacked = serviceLayer.pipe(
+    Layer.provideMerge(wakeInputsLayer),
+    Layer.provide(Layer.merge(NodeServices.layer, Layer.mock(ProcessRunner)({}))),
+    Layer.provideMerge(readsLayer),
+    Layer.provideMerge(recordedInputs),
+    Layer.provideMerge(Layer.mergeAll(doubles, inputs, CoordinatorStore.layer)),
+    Layer.provideMerge(rigLayer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  );
+  const recordedStack = Layer.unwrap(TestClock.setTime(START).pipe(Effect.as(stacked)));
+
+  it.effect("is one log of what was answered, allowed, promised and left running", () =>
+    Effect.gen(function* () {
+      const service = yield* CoordinatorService;
+      yield* Ref.set((yield* Rig).records, [
+        record(worker, {
+          nextExpected: fact(
+            { dueAt: at(3600), label: "PR ready", basis: "coordinator" },
+            "coordinator",
+          ),
+          hold: { until: at(7200), reason: "waiting on review", setBy: "coordinator" },
+        }),
+      ]);
+      assert.deepStrictEqual((yield* service.coordinatorLog(person)).text.split("\n"), [
+        "## RuCode's record of the last 24 hours",
+        "Left running:",
+        "- shell: Run checks (id b1)",
+        "\tCommand: cd /srv/app && API_TOKEN=… timeout 600 ./check --password …",
+        "\tFolder: /srv/app",
+        "\tTime limit: 600 s",
+        "\tOutput: /tmp/b1.output",
+        "Promised, still open:",
+        "- expected 12-13 11:30Z Title of thread:worker: PR ready",
+        "- hold until 12-13 12:30Z Title of thread:worker: waiting on review",
+        "Allowed by the grant:",
+        "- 10:30Z merge o/r #7",
+        "Your last message to each open chat:",
+        "- 10:30Z Title of thread:worker (thread:worker): Assume no.",
+      ]);
+    }).pipe(Effect.provide(recordedStack)),
+  );
+
+  it.effect("goes under a driver's question, without commits or checks for a linked server", () =>
+    Effect.gen(function* () {
+      const wakeInputs = yield* WakeInputs;
+      const lastMessage = { kind: "answer", at: at(0), text: "Assume no." };
+      assert.deepStrictEqual(yield* wakeInputs.questionFacts(coordinator, { threadId: worker }), {
+        lastMessage,
+        latestCommit: "3f2a91c Larger tap targets",
+        failingCheck: "lint (#7)",
+      });
+      assert.deepStrictEqual(
+        yield* wakeInputs.questionFacts(coordinator, {
+          threadId: worker,
+          environmentId: EnvironmentId.make("laptop"),
+        }),
+        { lastMessage },
+      );
+    }).pipe(Effect.provide(recordedStack)),
   );
 });
 
@@ -2415,6 +2517,46 @@ describe("coordinator profiles", () => {
       assert.strictEqual(new Set(state.sent).size, 2);
       assert.deepStrictEqual(state.created, [threadId]);
       assert.deepStrictEqual(yield* service.profile, createdProfile);
+    }).pipe(Effect.provide(profileLayer)),
+  );
+
+  it.effect("sends RuCode's record with a fresh start", () =>
+    Effect.gen(function* () {
+      const service = yield* startService;
+      const { threadId } = yield* service.create(person, createInput);
+      const rig = yield* Rig;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putRecord({
+        kind: "piece-wait",
+        id: "refresh/web",
+        status: null,
+        threadId: null,
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: {
+          initiative: "refresh",
+          part: "web",
+          firstSetAt: at(0),
+          waits: [
+            {
+              reason: "machine-slot",
+              need: "a slot",
+              until: at(3600),
+              setAt: at(0),
+              setBy: threadId,
+            },
+          ],
+        },
+      });
+      rig.lifecycle.freshText = [
+        COORDINATOR_ROLE_INSTRUCTIONS,
+        "",
+        "## RuCode's record of the last 24 hours",
+        "Promised, still open:",
+        "- wait until 12-13 11:30Z refresh/web: machine-slot, needs a slot",
+      ].join("\n");
+      assert.deepStrictEqual(yield* service.startFresh(person), { threadId });
+      assert.strictEqual(rig.lifecycle.sent.length, 1);
     }).pipe(Effect.provide(profileLayer)),
   );
 

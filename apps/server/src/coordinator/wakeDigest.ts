@@ -5,6 +5,8 @@ import { clock, oneLine, questionBlock, truncate } from "./questionBlock.ts";
 
 const RULE_MAX_CHARS = 1500;
 const QUESTION_MAX_CHARS = 8000;
+// What one question may take and still leave the digest inside its contract limit.
+const QUESTION_HARD_MAX_CHARS = 13_000;
 const MESSAGE_MAX_CHARS = 12000;
 const DIGEST_MAX_CHARS = 16000;
 const TITLE_MAX = 80;
@@ -103,7 +105,12 @@ function fitQuestions(questions: ReadonlyArray<WakeItem>) {
   const blocks: string[] = [];
   let length = 0;
   for (const item of questions) {
-    const block = `\n\n${questionBlock(item)}`;
+    const whole = `\n\n${questionBlock(item)}`;
+    const omitted = whole.length - QUESTION_HARD_MAX_CHARS;
+    const block =
+      omitted > 0
+        ? `${truncate(whole, QUESTION_HARD_MAX_CHARS)}\n[${omitted} more characters, read the chat with t3_thread_read]`
+        : whole;
     if (blocks.length > 0 && length + block.length > QUESTION_MAX_CHARS) break;
     blocks.push(block);
     length += block.length;
