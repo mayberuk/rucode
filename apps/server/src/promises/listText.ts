@@ -274,11 +274,10 @@ function resultLines(input: ListInput) {
       if (Object.keys(about).length) refs.set(line, about);
     };
     // A key follows what its line names, never how many lines the group has.
-    const addPiece = (item: JudgedPiece) => {
-      const { environmentId, initiative, part } = item.piece;
-      const own = key(id, environmentId, initiative, part);
-      add(own, pieceText(item, name, input.now), rank(item), evidence, item);
-    };
+    const pieceLineKey = ({ piece: { environmentId, initiative, part } }: JudgedPiece) =>
+      key(id, environmentId, initiative, part);
+    const addPiece = (item: JudgedPiece) =>
+      add(pieceLineKey(item), pieceText(item, name, input.now), rank(item), evidence, item);
     const urgent = sorted.filter((p) => rank(p) === 0);
     urgent.forEach(addPiece);
     for (const t of questions) {
@@ -299,8 +298,9 @@ function resultLines(input: ListInput) {
       return;
     }
     const prefix = clip(clean(name), 48) + ": ";
+    const shownKey = p ? pieceLineKey(p) : id;
     if (chat?.chat?.working) {
-      add(id, prefix + "working.", 3);
+      add(shownKey, prefix + "working.", 3);
       return;
     }
     const release = p?.facts.marks.released;
@@ -351,7 +351,7 @@ function resultLines(input: ListInput) {
             ? "You have tried it."
             : "You have not tried it.";
       add(
-        id,
+        shownKey,
         prefix + installed + ". " + outcome,
         4,
         factsOf([evidence, places.map((p) => p.ok), tried]),

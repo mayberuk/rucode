@@ -526,6 +526,43 @@ it("keeps a piece's and a question's key when their count changes", () => {
   });
   const [first] = listText(asked(["a"]), { lines: 15 }).lines;
   expect(listText(asked(["a", "b"]), { lines: 15 }).lines[0]?.key).toBe(first!.key);
+
+  const busy = {
+    ...asked(["a"]),
+    logins: input({
+      initiatives: [{ ...review, pieces: [independent] }],
+      chats: [{ threadId: ThreadId.make("a"), working: true, title: "a", at }],
+    }).logins,
+    entries: [
+      {
+        open: true,
+        entry: {
+          ...entry,
+          decisions: [],
+          links: [
+            { kind: "thread" as const, environmentId: here, id: "a" },
+            { kind: "initiative" as const, environmentId: here, id: "review" },
+          ],
+        },
+      },
+    ],
+  };
+  const quiet = listText(busy, { lines: 15 }).lines[0]!;
+  const moving = { ...independent, recorded: { at: local(18, 31), what: "gate passed" } };
+  const resumed = listText(
+    {
+      ...busy,
+      logins: input({
+        initiatives: [
+          { ...review, pieces: [{ ...moving, finished: { at, reason: "merged", by: "ledger" } }] },
+        ],
+        chats: [{ threadId: ThreadId.make("a"), working: true, title: "a", at }],
+      }).logins,
+    },
+    { lines: 15 },
+  ).lines[0]!;
+  expect(resumed.text).toMatch(/: working\.$/u);
+  expect(resumed.key).toBe(quiet.key);
 });
 
 it("shows coordinator questions and keeps the chat and time when a question is long", () => {
