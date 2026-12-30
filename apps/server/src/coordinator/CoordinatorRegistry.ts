@@ -236,7 +236,10 @@ export class CoordinatorRegistry extends Context.Service<
     readonly overseenReason: (threadId: ThreadId) => Effect.Effect<OverseenReason | null>;
     readonly hygieneFor: (
       threadId: ThreadId,
-    ) => Effect.Effect<{ readonly hold: Hold | null } | null, CoordinatorError>;
+    ) => Effect.Effect<
+      { readonly hold: Hold | null; readonly keepsAwake: boolean } | null,
+      CoordinatorError
+    >;
     readonly changes: Stream.Stream<RegistryChange>;
     /** Health of the `rucode-events` source. */
     readonly sourceHealth: Effect.Effect<SourceHealth>;
@@ -570,6 +573,14 @@ const make = Effect.gen(function* () {
       .listRecords({ kind: "person-chat", status: "active", limit: -1 })
       .pipe(Effect.mapError(storeFailed))).map((row) => ThreadId.make(row.id)),
   );
+  /** A re-link stamps the link anew, so what the person wrote is measured against the first one. */
+  const firstLinkedAt = new Map<ThreadId, IsoDateTime>(
+    (yield* store
+      .listRecords({ kind: "first-link", status: "active", limit: -1 })
+      .pipe(Effect.mapError(storeFailed))).map((row) => [ThreadId.make(row.id), row.createdAt]),
+  );
+  const linkedSince = (threadId: ThreadId) =>
+    firstLinkedAt.get(threadId) ?? links.get(threadId)?.createdAt;
   /** Followed threads that are the person's; settled when the link is written, not at each read. */
   const personsChats = new Set<ThreadId>();
   /** Whether the person made, marked or wrote in the thread before `before`; null is any time. */
@@ -585,7 +596,9 @@ const make = Effect.gen(function* () {
       if (
         markedChats.has(source.id) ||
         source.createdBy === "user" ||
-        (yield* projections.hasPersonMessage(source.id, before).pipe(Effect.mapError(unreadable)))
+        (yield* projections
+          .hasPersonMessage(source.id, before === null ? null : (linkedSince(source.id) ?? before))
+          .pipe(Effect.mapError(unreadable)))
       )
         return true;
       const from: ThreadId | undefined = source.handedOffFrom?.threadId;
@@ -608,6 +621,14 @@ const make = Effect.gen(function* () {
       launchedAlone.add(link.threadId);
     if (link.releasedAt === null) yield* settleWhose(thread, link.createdAt);
   }
+  const keepsForPerson = Effect.fn("CoordinatorRegistry.keepsForPerson")(function* (
+    threadId: ThreadId,
+  ) {
+    if (links.get(threadId)?.releasedAt === null && links.get(threadId)?.createdBy === "person")
+      return false;
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    return thread !== null && (yield* claimedByPerson(thread, null));
+  });
   const writeLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<RegistryChange>();
   const health = yield* Ref.make<SourceHealth>({
@@ -804,6 +825,22 @@ const make = Effect.gen(function* () {
     if (thread === null) return yield* notFound(link.threadId);
     const stored: StoredLink = { ...link, workdir: thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
+    if (!firstLinkedAt.has(link.threadId)) {
+      // Read before `links` takes the new one: a link from before these records still says when.
+      const first = linkedSince(link.threadId) ?? link.createdAt;
+      yield* store
+        .putRecord({
+          kind: "first-link",
+          id: link.threadId,
+          threadId: link.threadId,
+          status: "active",
+          createdAt: first,
+          updatedAt: link.createdAt,
+          body: {},
+        })
+        .pipe(Effect.mapError(storeFailed));
+      firstLinkedAt.set(link.threadId, first);
+    }
     yield* settleWhose(thread, link.createdAt);
     links.set(link.threadId, stored);
     if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
@@ -1992,11 +2029,7 @@ const make = Effect.gen(function* () {
         return link !== undefined && runsFollowedChat(link, isPersonsChat(threadId));
       }),
     ),
-    keepsForPerson: Effect.fn("CoordinatorRegistry.keepsForPerson")(function* (threadId) {
-      if (activeLink(threadId)?.createdBy === "person") return false;
-      const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
-      return thread !== null && (yield* claimedByPerson(thread, null));
-    }),
+    keepsForPerson,
     markPersonChat: Effect.fn("CoordinatorRegistry.markPersonChat")(function* (threadId) {
       if (markedChats.has(threadId)) return;
       const now = yield* nowIso;
@@ -2017,8 +2050,10 @@ const make = Effect.gen(function* () {
     hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
       if (activeLink(threadId) === undefined) return null;
       const facts = yield* factsOf(threadId);
+      const hold = decodeFact("hold", facts.get("hold"))?.value ?? null;
       return {
-        hold: decodeFact("hold", facts.get("hold"))?.value ?? null,
+        hold,
+        keepsAwake: hold?.setBy === "coordinator" && (yield* keepsForPerson(threadId)),
       };
     }),
     changes: Stream.fromPubSub(changes),

@@ -238,7 +238,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a named or provider profile supplies it. Project, branch, worktree inherit. Chief/coordinator: each entry needs `forPerson`. Launching Claude, each needs `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override with `modelFromPerson` quoting the person’s model choice verbatim. RuCode cannot verify it.",
+    "Create top-level threads in this checkout. Not delegation. One thread or own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a profile supplies it. Project, branch, worktree inherit. Chief/coordinator: each entry needs `forPerson`, Claude ones also `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). `modelFromPerson` overrides, quoting the person verbatim. RuCode cannot verify it.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,
@@ -266,7 +266,7 @@ const ThreadListTool = Tool.make("t3_thread_list", {
 
 const ThreadReadTool = Tool.make("t3_thread_read", {
   description:
-    "Read any thread by id. Or a provider session id, to find its thread. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = position of the second-to-last one you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. Cite its `link` verbatim.",
+    "Read a thread by id or provider session id. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = position of the second-to-last one you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadReadInput,
   success: OrchestratorMcpThreadReadView,
   failure: OrchestratorMcpFailure,

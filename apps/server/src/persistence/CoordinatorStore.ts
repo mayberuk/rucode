@@ -134,6 +134,7 @@ const RecordKindSchema = Schema.Literals([
   "dead-letter",
   "remote-oversight",
   "person-chat",
+  "first-link",
   "remote-thread",
   "chief-card",
   "chief-delivery",
@@ -174,6 +175,7 @@ const recordBodySchemas = {
   "dead-letter": DeadLetter,
   "remote-oversight": RemoteOversight,
   "person-chat": Schema.Struct({}),
+  "first-link": Schema.Struct({}),
   "remote-thread": RemoteThread,
   "chief-card": ChiefCard.mapFields(
     (fields) => ({

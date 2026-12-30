@@ -437,8 +437,7 @@ export const orchestratorMcpLaunchWorkFields = {
   modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
   forPerson: Schema.optional(
     Schema.Boolean.annotate({
-      description:
-        "true: the person will talk in this chat, so it stays in their chat list. false: a driver doing work. Required from Chief/coordinator.",
+      description: "true: the person talks in it. false: a driver.",
     }),
   ),
 };

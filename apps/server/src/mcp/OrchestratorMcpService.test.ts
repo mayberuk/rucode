@@ -94,6 +94,7 @@ import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
+import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import { DispatchFeedIngest } from "../coordinator/DispatchFeedIngest.ts";
 import { StandingOrders } from "../coordinator/StandingOrders.ts";
 import { WakeInputs, WakeRules, layer as rulesLayer } from "../coordinator/WakeRules.ts";
@@ -6258,6 +6259,26 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             );
           }),
         ),
+    );
+
+    it.effect("create_threads marks a chat meant for the person", () =>
+      withCoordinator((service) =>
+        Effect.gen(function* () {
+          const marked: Array<ThreadId> = [];
+          const created = yield* service
+            .createThreads(scope, { threads: [{ target: { model: "gpt-5.4" }, forPerson: true }] })
+            .pipe(
+              Effect.provideService(CoordinatorService, {
+                markPersonChat: (threadId: ThreadId) =>
+                  Effect.sync(() => void marked.push(threadId)),
+              } as unknown as CoordinatorService["Service"]),
+            );
+          assert.deepEqual(
+            marked,
+            created.threads.map(({ threadId }) => threadId),
+          );
+        }),
+      ),
     );
 
     it.effect("create_threads keeps a quoted model over the agreed-plan default", () =>

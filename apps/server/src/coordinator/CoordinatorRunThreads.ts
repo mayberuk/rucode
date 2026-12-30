@@ -13,11 +13,7 @@ export const RUN_BY_COORDINATOR: ReadonlySet<OverseenReason> = new Set([
   "dispatch-planner",
 ]);
 
-/**
- * Whether the coordinator runs a chat it follows. A person's chat (one they marked or started, or
- * wrote in before the link) stays theirs unless they hand it over themselves: a coordinator can
- * record "marked-by-person" too, so only who made the link proves the hand-over.
- */
+// Only who made the link proves a hand-over: a coordinator can record "marked-by-person" too.
 export const runsFollowedChat = (
   link: Pick<OverseenLink, "createdBy">,
   isPersonsChat: boolean,

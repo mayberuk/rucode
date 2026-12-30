@@ -46,6 +46,7 @@ import { CoordinatorThread } from "../../../orchestration-v2/IdleCompaction.ts";
 import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import * as HardRules from "../../../coordinator/HardRules.ts";
+import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import { ThreadRoleSlot, type ThreadRole } from "../../../coordinator/ThreadRole.ts";
 import {
   OrchestratorDispatchError,
@@ -1105,8 +1106,7 @@ it("advertises the expected time and what setting it does", () => {
     "driverDoneBy",
     {
       type: "string",
-      description:
-        "Approved plan ETA (ISO datetime with zone). An agent-only launcher sleeps until then.",
+      description: "Plan ETA (ISO with zone). Agent-only launcher sleeps till then.",
     },
   );
 });
@@ -3074,4 +3074,21 @@ it.effect.each(["chief", "coordinator"] as const)(
         message: expect.stringContaining("forPerson"),
       });
     }),
+);
+
+it.effect("marks a chat launched for the person before it exists", () =>
+  Effect.gen(function* () {
+    const marked: Array<ThreadId> = [];
+    const launch = yield* launchForInitiative(
+      { callerThread: launcherThread, callerRole: "coordinator" },
+      { forPerson: true, work: "analysis-or-decision" },
+    ).pipe(
+      Effect.provideService(CoordinatorService.CoordinatorService, {
+        markPersonChat: (threadId: ThreadId) => Effect.sync(() => void marked.push(threadId)),
+      } as unknown as CoordinatorService.CoordinatorService["Service"]),
+    );
+
+    expect(launch.threadId).toBeDefined();
+    expect(marked).toEqual([launch.threadId]);
+  }),
 );
