@@ -1608,6 +1608,10 @@ describe("asking the person for an account", () => {
           yield* call(tool, review("Review part B."));
           const open = yield* asks.open;
           expect(open).toHaveLength(2);
+          expect(open.map((ask) => ask.words).toSorted()).toEqual([
+            "Review: Review part A.",
+            "Review: Review part B.",
+          ]);
           const elsewhere = yield* call(tool, review("Review part A.", own));
           expect(elsewhere.isError).toBe(false);
           expect((yield* asks.open).map((ask) => ask.id)).toEqual(

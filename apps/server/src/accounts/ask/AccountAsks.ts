@@ -128,8 +128,8 @@ function askFacts(args: Readonly<Record<string, unknown>>) {
   const threads = args.threads;
   if (Array.isArray(threads) && threads.length !== 1) return null;
   const one = (Array.isArray(threads) ? threads[0] : args) as Readonly<Record<string, unknown>>;
-  const words =
-    textOf(one.title) || textOf(one.task) || textOf(one.prompt) || textOf(one.file) || "New chat";
+  const parts = [one.title, one.task, one.prompt, one.message, one.file];
+  const words = parts.map(textOf).filter(Boolean).join(": ") || "New chat";
   const limit = one.driverBudgetUsd;
   return {
     words: truncate(words.replace(/\s+/g, " "), 2_000),
