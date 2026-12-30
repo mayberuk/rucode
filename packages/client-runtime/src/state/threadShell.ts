@@ -221,6 +221,7 @@ export interface ThreadOwnership {
 /**
  * Whose chat this is, as its server settled it. Both ids name threads of the chat's own server.
  * A server that sends no follower has one only for the chats a coordinator runs.
+ * @public
  */
 export function threadOwnership(thread: CoordinatedThreadFields): ThreadOwnership {
   const runByThreadId = thread.source?.overseenByThreadId ?? null;

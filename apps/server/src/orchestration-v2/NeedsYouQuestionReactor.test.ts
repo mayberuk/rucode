@@ -250,6 +250,7 @@ it.effect("keeps the person's questions through an agent's run, until the overse
       commandId: CommandId.make("oversee:needs-you-questions"),
       threadId,
       overseenByThreadId: coordinator,
+      followedByThreadId: coordinator,
       waitingCalls: [],
       settledQuestions: [],
     });
