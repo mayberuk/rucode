@@ -1629,6 +1629,7 @@
   "9993eae2878cea04": "Kompaktowanie kontekstu",
   "652d49a870f94e28": ["Kompaktowanie kontekstu: ", ["before"], " → ", ["after"], " tokenów"],
   "16c02d4e869171fd": "Kontekst skompaktowany",
+  "37fb9965765da9d2": ["Wiadomość nie została wysłana: ", ["reason"]],
   "5ef0f0c490befdec": ["Odrzucono · ", ["label"]],
   "dd7a0e610bf902ea": ["Zatrzymano · ", ["label"]],
   "9853fc48123a72bc": ["Niepowodzenie · ", ["label"]],

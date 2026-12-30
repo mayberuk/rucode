@@ -4375,6 +4375,7 @@
   "35bce3e0c031e2f9": "Échec du compactage du contexte",
   "e6f8df86f9a695b1": "Compactage du contexte arrêté",
   "652d49a870f94e28": ["Contexte compacté de ", ["before"], " → ", ["after"], " tokens"],
+  "37fb9965765da9d2": ["Message non envoyé : ", ["reason"]],
   "16c02d4e869171fd": "Contexte compacté",
   "5ef0f0c490befdec": ["Refusé · ", ["label"]],
   "dd7a0e610bf902ea": ["Arrêté · ", ["label"]],

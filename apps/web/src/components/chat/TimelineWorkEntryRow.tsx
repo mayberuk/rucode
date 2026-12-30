@@ -509,6 +509,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     isReasoning && !expanded ? sliceThoughtPreviewSource(workEntry.detail ?? previewText) : null;
   const item = workEntry.projectedItem?.item;
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
+  // The reason a message was stopped tells the user what to change, so it wraps before it is cut.
+  const clampLabel = item?.type === "system_notice" && item.promptBlockedReason !== undefined;
   // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
   const opensFileName = expanded && item?.type === "file_change";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the label fits on one line
@@ -516,10 +518,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const label = labelRef.current;
     const measures = labelOnly ? !expanded : opensFileName && !labelCutOff;
     if (!label || !measures || !previewText) return;
-    const measure = () => setLabelCutOff(label.scrollWidth > label.clientWidth);
+    const measure = () =>
+      setLabelCutOff(
+        clampLabel
+          ? label.scrollHeight > label.clientHeight
+          : label.scrollWidth > label.clientWidth,
+      );
     measure();
     return observeResize(label, measure);
-  }, [labelOnly, expanded, opensFileName, labelCutOff, previewText]);
+  }, [labelOnly, expanded, opensFileName, labelCutOff, previewText, clampLabel]);
   const labelUncut = expanded && (labelOnly || (opensFileName && labelCutOff));
   // Only a notice's summary names its threads; a question can repeat a thread's title by chance.
   const threadNames =
@@ -809,7 +816,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           : undefined
       }
       toggle={rowToggleProps}
-      wrapLabel={wrapLabel}
+      wrapLabel={wrapLabel || clampLabel}
       icon={
         runCall ? (
           runCall.showMark && runCall.markKey ? (
@@ -865,9 +872,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
                   wrapLabel
                     ? "whitespace-pre-wrap wrap-anywhere"
-                    : commandNotice
-                      ? "flex"
-                      : "truncate",
+                    : clampLabel
+                      ? "line-clamp-4 whitespace-pre-wrap wrap-anywhere"
+                      : commandNotice
+                        ? "flex"
+                        : "truncate",
                   selectableLabel && "select-text!",
                   headingClass,
                 )}
@@ -1008,8 +1017,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span
               className={cn(
                 "flex size-4 shrink-0 items-center justify-center",
-                wrapLabel && "mt-1",
+                (wrapLabel || clampLabel) && "mt-1",
                 !expanded &&
+                  !clampLabel &&
                   "opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100",
               )}
               aria-hidden

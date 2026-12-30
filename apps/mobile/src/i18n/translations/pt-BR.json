@@ -4386,6 +4386,7 @@
   "35bce3e0c031e2f9": "Falha ao compactar o contexto",
   "e6f8df86f9a695b1": "Compactação do contexto interrompida",
   "652d49a870f94e28": ["Contexto compactado de ", ["before"], " → ", ["after"], " tokens"],
+  "37fb9965765da9d2": ["Mensagem não enviada: ", ["reason"]],
   "16c02d4e869171fd": "Contexto compactado",
   "5ef0f0c490befdec": ["Recusado · ", ["label"]],
   "dd7a0e610bf902ea": ["Interrompido · ", ["label"]],
