@@ -1558,6 +1558,28 @@ describe("asking the person for an account", () => {
       ),
   );
 
+  it.live("the chat's own work goes on while a request waits", () =>
+    runAccountCase(refusedAtTool, ({ call }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const ownTurn = orchestrator
+          .getThreadProjection(parentThreadId)
+          .pipe(Effect.map((parent) => parent.runs.map((run) => run.status)));
+        yield* call("delegate_task", askArgs("delegate_task"));
+        const ask = yield* onlyAsk;
+        expect(yield* ownTurn).toEqual(["running"]);
+
+        const own = { providerInstanceId: askedInstanceId, model: claudeModel };
+        yield* call("delegate_task", { task: "Sort the spare parts.", target: own, mode: "async" });
+        const [helperThreadId] = yield* startedThreads;
+        const helper = yield* newestRun(helperThreadId!, "running");
+        expect(helper.runs.map((run) => run.providerInstanceId)).toEqual([askedInstanceId]);
+        expect(yield* ownTurn).toEqual(["running"]);
+        expect((yield* onlyAsk).id).toBe(ask.id);
+      }),
+    ),
+  );
+
   it.live("two tasks with one title stay two questions, through another start and an Allow", () =>
     runAccountCase(refusedAtTool, ({ call }) =>
       Effect.gen(function* () {
