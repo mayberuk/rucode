@@ -82,6 +82,8 @@ export interface DispatchDecisionSource extends PluginCardSource {
   readonly changes: Stream.Stream<void, never, PluginCardSourceServices>;
   /** Open decisions across known checkouts, and the chats they wait on. */
   readonly live: Effect.Effect<DispatchDecisionLive>;
+  /** Open decisions in known checkouts that wait on the person and belong to no chat. */
+  readonly unowned: Effect.Effect<ReadonlyArray<DispatchDecisionRecord>>;
   readonly progressChanges: Stream.Stream<ThreadId>;
   /** Re-reads the record behind a decision card id from disk; null when it is gone. */
   readonly findDecision: (cardId: string) => Effect.Effect<MappedDecision | null>;
@@ -553,6 +555,16 @@ export const makeDispatchDecisionSource = Effect.fn("PluginCards.makeDispatchDec
       } satisfies DispatchDecisionLive;
     }).pipe(Effect.withSpan("PluginCards.decisionLive"));
 
+    const unowned = Effect.gen(function* () {
+      const found: Array<DispatchDecisionRecord> = [];
+      for (const { record, threadId } of (yield* snapshot).open) {
+        if (threadId !== null) continue;
+        if (!decisionWaitsOnPerson(toDecisionCardData(record, null, "yes"))) continue;
+        if ((yield* raisingThreads(record)).length === 0) found.push(record);
+      }
+      return found as ReadonlyArray<DispatchDecisionRecord>;
+    }).pipe(Effect.withSpan("PluginCards.unownedDecisions"));
+
     const findDecision = Effect.fn("PluginCards.findDecision")(function* (cardId: string) {
       const canonical = canonicalDecisionCardId(cardId, path);
       const key = canonical === null ? null : parseCardId(canonical);
@@ -603,6 +615,7 @@ export const makeDispatchDecisionSource = Effect.fn("PluginCards.makeDispatchDec
       changes: Stream.fromPubSub(signals),
       progressChanges: Stream.fromPubSub(progressEvents),
       live,
+      unowned,
       findDecision,
       setProgress,
     } satisfies DispatchDecisionSource;

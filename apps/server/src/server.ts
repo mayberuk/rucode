@@ -1039,6 +1039,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerJarvisToday,
   // Starts the coordinator's ingest, wake rules and scheduler; they read threads and launch through the runtime merged in below.
   layerQuestions.pipe(
+    Layer.provide(layerPluginCards),
     Layer.provideMerge(PluginThreadIndex.layer),
     Layer.provideMerge(layerChief),
     // ReadyToTry and the session holds are references: without these, their defaults apply.

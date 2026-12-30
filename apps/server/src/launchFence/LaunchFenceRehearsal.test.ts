@@ -1963,6 +1963,7 @@ it.layer(NodeServices.layer)("scratch launch fence operator and decision paths",
           recognize: () => [],
           resolve: () => Effect.succeed(null),
           changes: Stream.empty,
+          unowned: Effect.succeed([]),
           live: Effect.succeed({
             decisions: [],
             waitingThreadIds: [],

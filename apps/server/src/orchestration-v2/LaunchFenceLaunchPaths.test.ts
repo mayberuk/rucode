@@ -599,6 +599,7 @@ it.effect(
           recognize: () => [],
           resolve: () => Effect.succeed(null),
           changes: Stream.empty,
+          unowned: Effect.succeed([]),
           live: Effect.succeed({
             decisions: [],
             waitingThreadIds: [],
