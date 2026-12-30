@@ -2603,6 +2603,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      /** Why a hook stopped the user's message; `message` is then its English sentence. */
+      promptBlockedReason: Schema.optional(Schema.String),
     }),
     Schema.Struct({
       ...base,

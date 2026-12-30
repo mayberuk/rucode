@@ -4346,6 +4346,7 @@
   "35bce3e0c031e2f9": "Context compaction failed",
   "e6f8df86f9a695b1": "Context compaction stopped",
   "652d49a870f94e28": ["Context compacted ", ["before"], " → ", ["after"], " tokens"],
+  "37fb9965765da9d2": ["Message not sent: ", ["reason"]],
   "16c02d4e869171fd": "Context compacted",
   "5ef0f0c490befdec": ["Declined · ", ["label"]],
   "dd7a0e610bf902ea": ["Stopped · ", ["label"]],
