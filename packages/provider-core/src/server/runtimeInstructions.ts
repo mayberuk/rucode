@@ -123,6 +123,7 @@ export const CHIEF_WAITING_CONTEXT_KEY = "rucode_chief_waiting";
 export const COORDINATOR_CONTEXT_MAX_BYTES = 3_500;
 
 export { coordinatorOversightInstructions, coordinatorRoleInstructions, RUCODE_FLAG_INSTRUCTION };
+export { DRIVER_START_CHECK } from "./roles/coordinatorRole.ts";
 export { chiefListInstructions, chiefRoleInstructions } from "./roles/chiefRole.ts";
 export { PLANNING_READING_RULE } from "./roles/planningRole.ts";
 

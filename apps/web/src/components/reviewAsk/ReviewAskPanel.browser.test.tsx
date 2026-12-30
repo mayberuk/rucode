@@ -217,10 +217,12 @@ function setup({
       act(() => registry.set(suggestState, AsyncResult.success(next))),
     answerSearch: (query: string, result: AsyncResult.AsyncResult<unknown, FakeFailure>) =>
       registry.set(searchAtom(query), result),
-    settleSend: (index: number, outcome: Outcome) =>
-      act(async () => {
+    settleSend: async (index: number, outcome: Outcome) => {
+      await vi.waitFor(() => expect(sends[index]).toBeDefined());
+      await act(async () => {
         sends[index]!.resolve(outcome);
-      }),
+      });
+    },
     [Symbol.dispose]: () => stack.dispose(),
   };
 }

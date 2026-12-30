@@ -64,6 +64,7 @@ import {
   COORDINATOR_APP_CONTEXT_KEY,
   COORDINATOR_MANDATE_CONTEXT_KEY,
   COORDINATOR_OVERSIGHT_INSTRUCTIONS,
+  DRIVER_START_CHECK,
   COORDINATOR_ROLE_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
@@ -1676,6 +1677,10 @@ export const t3Default = (
     };
   };
   switch (name) {
+    case "coordinator_check_grant":
+      return isRecord(input.request) && input.request.action === "start-driver"
+        ? { allowed: true, entryId: "grant_start_driver", beforeStart: DRIVER_START_CHECK }
+        : { ok: true };
     case "t3_thread_launch":
       return newThread(input, input.message);
     case "create_threads":

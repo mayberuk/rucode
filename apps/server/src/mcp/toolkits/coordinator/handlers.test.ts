@@ -1,3 +1,4 @@
+import { DRIVER_START_CHECK } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -1051,6 +1052,31 @@ it.effect("shapes the plain results the tools wrap around the service's answer",
         ]);
       }),
   ),
+);
+
+it.effect.each([
+  { allowed: true, entryId: "grant_start" },
+  { allowed: false, reason: "outside-grant", entryId: null, needsCallCard: true },
+])(
+  "sends the check of a driver's start with the grant answer $allowed, and with no other",
+  (verdict) =>
+    withHarness({ checkGrant: () => Effect.succeed(verdict) }, () =>
+      Effect.gen(function* () {
+        const ask = (request: object) =>
+          call("coordinator_check_grant", { request, record: true }, callers.coordinator);
+        const start = yield* ask({
+          action: "start-driver",
+          briefPath: "/srv/plan.md",
+          briefApproved: true,
+        });
+        expect(start.structuredContent).toStrictEqual({
+          ...verdict,
+          beforeStart: DRIVER_START_CHECK,
+        });
+        const restart = yield* ask({ action: "restart-rucode" });
+        expect(restart.structuredContent).toStrictEqual(verdict);
+      }),
+    ),
 );
 
 const none = { value: null, source: "coordinator", observedAt: dueAt, budgetSeconds: null };

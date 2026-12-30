@@ -8,6 +8,7 @@ import {
   chiefListInstructions,
   chiefRoleInstructions,
   COORDINATOR_CONTEXT_MAX_BYTES,
+  DRIVER_START_CHECK,
   coordinatorContextText,
   coordinatorOversightInstructions,
   coordinatorRoleInstructions,
@@ -47,6 +48,8 @@ const CHIEF: HelpPage = {
   "Hold coordinators to a finish time and spending limit before each driver starts and one line comparing actual time and cost against the plan at the end.":
     "Every driver gets a finish time and a spending limit before it starts",
   "Ask them for missing figures.": "Chief asks the coordinator for any missing figures",
+  "Never set their order of work without giving the reason.":
+    "Chief never sets the order of work without giving the reason",
   "Follow prior decisions.": "Chief remembers your decisions and preferences",
   "The person decides what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.":
     "You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste",
@@ -206,6 +209,18 @@ const COORDINATOR: HelpPage = {
     "one line comparing actual time and cost against the plan",
 };
 
+const DRIVER_START: HelpPage = {
+  "Before a driver starts, compare its start order, finish time and brief with the plan's own estimate and its recorded Time and cost check.":
+    "Before a driver starts, the coordinator compares its order of work, finish time and brief with the plan",
+  "If the finish is more than twice the plan's high figure, or a part waits for another without sharing files or needing its result, fix it or write down why.":
+    "It corrects a finish more than twice the plan's longest estimate, or a part that waits for another without needing it, or writes down why",
+  "That Chief or the planning chat asked for it is not a reason.":
+    "A request from Chief or the planning chat is not a reason",
+  "A plan above $50 with no recorded check waits until one small helper has checked its time and cost.":
+    "A plan above $50 that never had a time and cost check waits until one small helper has done it",
+  "No other plan gets another check.": "No other plan gets another check",
+};
+
 const COORDINATOR_WITH_CHIEF: HelpPage = {
   "Outside the grant, raise the call to Chief.":
     "If it can't decide, it sends the question to Chief",
@@ -346,6 +361,10 @@ describe("Workspace coordinator", () => {
     assert.isAtMost(byteLength(role), 2_400);
     assert.equal(coordinatorContextText(role), role);
     assert.equal(coordinatorContextText(oversight), oversight);
+  });
+
+  it("explains the check of a driver's start", () => {
+    checkDuties(DRIVER_START_CHECK, DRIVER_START);
   });
 
   it("routes both out-of-grant calls and person-only steps to Chief alone", () => {

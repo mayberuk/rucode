@@ -1,6 +1,10 @@
 export const RUCODE_FLAG_INSTRUCTION =
   "Report RuCode friction (a RuCode tool or behaviour that got in your way) with: printf '%s\\n\\n%s\\n' 'SUMMARY' 'DETAIL' | smith-flag rucode --area AREA. SUMMARY is one line of at most 200 characters, DETAIL says what happened, AREA is a kebab-case slug. If smith-flag is not on PATH (Codex threads), run the newest ~/.claude/plugins/cache/cc-plugins/smith/*/bin/smith-flag with the same arguments.";
 
+/** Goes out with the grant answer for a driver start: the turn context has no room left for it. */
+export const DRIVER_START_CHECK =
+  "Before a driver starts, compare its start order, finish time and brief with the plan's own estimate and its recorded Time and cost check. If the finish is more than twice the plan's high figure, or a part waits for another without sharing files or needing its result, fix it or write down why. That Chief or the planning chat asked for it is not a reason. A plan above $50 with no recorded check waits until one small helper has checked its time and cost. No other plan gets another check.";
+
 export function coordinatorRoleInstructions(input: { hasChief: boolean }): string {
   return [
     'You are RuCode\'s coordinator. Wake digests arrive as messages starting "RuCode coordinator wake:". Act on them, then reply in one short line.',
