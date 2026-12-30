@@ -1138,9 +1138,10 @@ export interface ProjectionStoreV2Shape {
     options?: { readonly includeArchived?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
   /** Whether the person themself wrote in the thread, from an app of theirs, before `before`. */
-  readonly hasPersonMessageBefore: (
+  readonly hasPersonMessage: (
     threadId: ThreadId,
-    before: IsoDateTime,
+    /** Only messages sent before this; null is any time. */
+    before: IsoDateTime | null,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** Threads carrying a coordinator's mark or its waiting cards, archived ones included. */
   readonly getCoordinationMarkedThreadIds: () => Effect.Effect<
@@ -15170,14 +15171,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
-    const hasPersonMessageBefore = Effect.fn("ProjectionStore.hasPersonMessageBefore")(function* (
+    const hasPersonMessage = Effect.fn("ProjectionStore.hasPersonMessage")(function* (
       threadId: ThreadId,
-      before: IsoDateTime,
+      before: IsoDateTime | null,
     ) {
       const rows = yield* sql`
         SELECT 1
         FROM orchestration_v2_projection_messages
-        WHERE thread_id = ${threadId} AND created_at < ${before} AND role = 'user'
+        WHERE thread_id = ${threadId} AND (${before} IS NULL OR created_at < ${before})
+          AND role = 'user'
           AND json_extract(payload_json, '$.createdBy') = 'user'
           AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
         LIMIT 1
@@ -15396,7 +15398,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
-      hasPersonMessageBefore: readOnReader(hasPersonMessageBefore),
+      hasPersonMessage: readOnReader(hasPersonMessage),
       getCoordinationMarkedThreadIds: readOnReader(getCoordinationMarkedThreadIds),
       getSubagentOpenQuestions: readOnReader(getSubagentOpenQuestions),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),

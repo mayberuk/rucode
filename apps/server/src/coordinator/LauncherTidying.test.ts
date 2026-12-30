@@ -44,7 +44,7 @@ const thread: OrchestrationV2AppThread = {
   id: launcher,
   projectId: ProjectId.make("project"),
   title: "Review",
-  createdBy: "user",
+  createdBy: "agent",
   creationSource: "web",
   providerInstanceId: instanceId,
   modelSelection: { instanceId, model: "gpt-5.4" },
@@ -185,6 +185,8 @@ interface LauncherSetup {
   launcherRuleSnoozedUntil?: DateTime.Utc | null;
   launcherMissing?: boolean;
   coordinator?: ThreadId;
+  /** The registry holds the launcher to be the person's. */
+  personsChat?: boolean;
   streamFailures?: number;
   recordReadFailures?: number;
   startedAt?: number;
@@ -201,6 +203,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
     let uuid = 0;
     const state = {
       coordinator: setup.coordinator ?? coordinator,
+      personsChat: setup.personsChat ?? false,
       facts: [...(setup.facts ?? [])] as Array<Fact>,
       drivers: new Map(setup.drivers ?? []),
       launcherMissing: setup.launcherMissing ?? false,
@@ -242,6 +245,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       }),
       Layer.mock(Registry.CoordinatorRegistry)({
         coordinatorThreadId: Effect.sync(() => state.coordinator),
+        keepsForPerson: () => Effect.sync(() => state.personsChat),
       }),
       Layer.mock(CoordinatorStore.CoordinatorStore)({
         listFacts: () =>
@@ -282,7 +286,6 @@ const makeHarness = (setup: LauncherSetup = {}) =>
           if (id === launcher)
             return Effect.sync(() => ({
               ...driverShell(launcher, {
-                createdBy: "user",
                 status: "completed",
                 latestRunRequestedAt: at(-HOUR),
                 latestRunStartedAt: at(-HOUR),
@@ -1737,5 +1740,34 @@ it.effect("sleeps past the expected time while a driver without one is still wor
     expect(commands).toEqual(later);
     yield* TestClock.adjust(1);
     expect(commands).toEqual([...later, launcherUnsnooze]);
+  }),
+);
+
+it.effect("keeps a person's launcher listed while its driver works and after it ends", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({ ...timedWorking, personsChat: true });
+    expect(commands).toEqual([]);
+    state.drivers.set(driverA, driverShell(driverA, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverA, "thread.settled"));
+    yield* TestClock.adjust(DAY);
+    expect(commands).toEqual([]);
+  }),
+);
+
+it.effect.each([
+  { name: "wakes its own snooze on", ruleSet: true, sent: [launcherUnsnooze] },
+  { name: "keeps a snooze set on purpose on", ruleSet: false, sent: [] },
+])("$name a person's launcher when the server starts", ({ ruleSet, sent }) =>
+  Effect.gen(function* () {
+    const first = yield* launching(timedWorking);
+    const until = first.state.launcherSnoozedUntil;
+    const restarted = yield* launching({
+      ...timedWorking,
+      facts: first.state.facts,
+      personsChat: true,
+      launcherSnoozedUntil: until,
+      launcherRuleSnoozedUntil: ruleSet ? until : null,
+    });
+    expect(restarted.commands).toEqual(sent);
   }),
 );

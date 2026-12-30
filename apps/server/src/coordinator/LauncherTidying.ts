@@ -132,7 +132,7 @@ interface Launch {
   readonly doneBy: IsoDateTime | null;
 }
 
-/** Snoozes the thread that launched an initiative's drivers while they work, and settles it after. */
+/** Snoozes a launcher of drivers no person has a claim on while they work, and settles it after. */
 export class LauncherTidying extends Context.Service<
   LauncherTidying,
   {
@@ -443,6 +443,8 @@ const make = Effect.gen(function* () {
     const drivers = yield* readDrivers(launcherId);
     const now = yield* Clock.currentTimeMillis;
     let state = yield* finishRelease(launcher, yield* stateOf(launcherId));
+    // Snoozing and settling take a chat out of the list, so a person's is only ever woken.
+    if (yield* registry.keepsForPerson(launcherId)) return yield* release(launcher, state);
     if (drivers.open > 0 && state.driversEndedAt !== null) {
       state = yield* save(launcherId, { ...state, driversEndedAt: null });
     } else if (drivers.open === 0 && state.driversEndedAt === null) {

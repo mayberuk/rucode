@@ -228,6 +228,8 @@ export class CoordinatorRegistry extends Context.Service<
     }>;
     /** Whether the coordinator follows the thread and runs it, rather than the person. */
     readonly runsChat: (threadId: ThreadId) => Effect.Effect<boolean>;
+    /** Whether the person has any claim on the thread, so tidying must leave it in their list. */
+    readonly keepsForPerson: (threadId: ThreadId) => Effect.Effect<boolean, CoordinatorError>;
     /** Remembers that the person talks in this thread, whatever links it later. */
     readonly markPersonChat: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
     /** Why the thread is overseen, or null when it is not. */
@@ -570,7 +572,11 @@ const make = Effect.gen(function* () {
   );
   /** Followed threads that are the person's; settled when the link is written, not at each read. */
   const personsChats = new Set<ThreadId>();
-  const settleWhose = Effect.fnUntraced(function* (thread: RoleThread, linkedAt: IsoDateTime) {
+  /** Whether the person made, marked or wrote in the thread before `before`; null is any time. */
+  const claimedByPerson = Effect.fnUntraced(function* (
+    thread: RoleThread,
+    before: IsoDateTime | null,
+  ) {
     const seen = new Set<ThreadId>();
     let source: RoleThread | null = thread;
     // A handed-over conversation is still the person's when its earlier thread was.
@@ -580,19 +586,21 @@ const make = Effect.gen(function* () {
         markedChats.has(source.id) ||
         source.createdBy === "user" ||
         (yield* projections
-          .hasPersonMessageBefore(source.id, linkedAt)
+          .hasPersonMessage(source.id, before)
           .pipe(Effect.mapError(unreadable)))
-      ) {
-        personsChats.add(thread.id);
-        return;
-      }
+      )
+        return true;
       const from: ThreadId | undefined = source.handedOffFrom?.threadId;
       source =
         from === undefined
           ? null
           : yield* projections.findThread(from).pipe(Effect.mapError(unreadable));
     }
-    personsChats.delete(thread.id);
+    return false;
+  });
+  const settleWhose = Effect.fnUntraced(function* (thread: RoleThread, linkedAt: IsoDateTime) {
+    if (yield* claimedByPerson(thread, linkedAt)) personsChats.add(thread.id);
+    else personsChats.delete(thread.id);
   });
   const isPersonsChat = (threadId: ThreadId) =>
     markedChats.has(threadId) || personsChats.has(threadId);
@@ -1988,6 +1996,11 @@ const make = Effect.gen(function* () {
         const link = activeLink(threadId);
         return link !== undefined && runsFollowedChat(link, isPersonsChat(threadId));
       }),
+    keepsForPerson: Effect.fn("CoordinatorRegistry.keepsForPerson")(function* (threadId) {
+      if (activeLink(threadId)?.createdBy === "person") return false;
+      const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+      return thread !== null && (yield* claimedByPerson(thread, null));
+    }),
     markPersonChat: Effect.fn("CoordinatorRegistry.markPersonChat")(function* (threadId) {
       if (markedChats.has(threadId)) return;
       const now = yield* nowIso;
