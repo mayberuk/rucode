@@ -77,7 +77,7 @@ const note = ({ body }: Held) => {
   if (body.heldWhileOff) return "Held until Chief is switched on again.";
   const by = time(iso(Math.ceil(due(body) / MINUTE) * MINUTE));
   return (
-    `Held for Chief, delivered by ${by} or with Chief's next turn.` +
+    `Held for Chief, delivered by ${by} or with Chief's next turn. If Chief is busy then, it can take ${BUSY_MINUTES} minutes longer.` +
     (body.report === undefined
       ? " Send `report` next time: Chief hears within a minute from a chat whose question says it stopped."
       : "")
@@ -578,11 +578,16 @@ const install = Effect.gen(function* () {
         return (
           fitted && {
             ...fitted,
+            inactive,
             entry: { key: `${CHIEF_MAIL_CONTEXT_KEY}_${body.seq}`, text: fitted.text },
           }
         );
       });
-      const board = Effect.fn("ChiefHold.board")(function* (rows: ReadonlyArray<Held>, at: string) {
+      const board = Effect.fn("ChiefHold.board")(function* (
+        rows: ReadonlyArray<Held>,
+        at: string,
+        again: boolean,
+      ) {
         if (rows.length === 0) return [];
         const riding: Array<{
           readonly row: Held;
@@ -595,8 +600,13 @@ const install = Effect.gen(function* () {
         }
         const updatedAt = DateTime.formatIso(yield* DateTime.now);
         const chats = new Set(riding.map(({ row }) => chatId(row.body)));
-        yield* store.inTransaction(
+        return yield* store.inTransaction(
           Effect.gen(function* () {
+            // This turn can end while its messages are looked up; they are not its own any more.
+            if (again) {
+              const ride = Option.getOrNull(yield* store.getRecord("chief-ride", runId));
+              if (ride?.status !== "riding") return [];
+            }
             for (const row of rows)
               if (row.status === "riding" && !riding.some((taken) => taken.row === row))
                 yield* store.putRecord({ ...row, status: "held", updatedAt });
@@ -605,7 +615,10 @@ const install = Effect.gen(function* () {
               for (const detail of fitted.kept)
                 yield* keepDetail(detail, row.body.messageId, updatedAt);
             }
-            if (riding.length === 0) return yield* store.removeRecord("chief-ride", runId);
+            if (riding.length === 0) {
+              yield* store.removeRecord("chief-ride", runId);
+              return [];
+            }
             const { environmentId, threadId: sender, title } = riding[0]!.row.body;
             yield* store.putRecord({
               kind: "chief-ride",
@@ -624,11 +637,14 @@ const install = Effect.gen(function* () {
                   ? { asked: true }
                   : {}),
                 messageIds: riding.map(({ row }) => row.body.messageId),
+                stoppedIds: riding.flatMap(({ row, fitted }) =>
+                  fitted.inactive ? [row.body.messageId] : [],
+                ),
               },
             });
+            return riding.map(({ fitted }) => fitted.entry);
           }),
         );
-        return riding.map(({ fitted }) => fitted.entry);
       });
       // A turn that starts again gets the messages it already has, never more.
       const earlier = Option.getOrNull(yield* store.getRecord("chief-ride", runId));
@@ -636,7 +652,7 @@ const install = Effect.gen(function* () {
         const rows = yield* Effect.forEach(earlier.body.messageIds, (id) =>
           store.getRecord("chief-held", id),
         );
-        return yield* board(rows.flatMap(Option.toArray), earlier.body.at);
+        return yield* board(rows.flatMap(Option.toArray), earlier.body.at, true);
       }
       const taken = yield* lock
         .withPermitsIfAvailable(1)(
@@ -650,7 +666,7 @@ const install = Effect.gen(function* () {
                 !pending?.messageIds.includes(body.messageId) &&
                 (forPerson || body.awaited !== "person"),
             );
-            return yield* board(rows, DateTime.formatIso(yield* DateTime.now));
+            return yield* board(rows, DateTime.formatIso(yield* DateTime.now), false);
           }),
         )
         .pipe(

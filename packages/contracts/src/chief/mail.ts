@@ -88,6 +88,8 @@ export const ChiefRideRecord = Schema.Struct({
   /** The start of the turn that took the messages along last. */
   attemptId: RunAttemptId,
   messageIds: Schema.Array(MessageId),
+  /** Those whose chat had stopped by then, as Chief was told. */
+  stoppedIds: Schema.Array(MessageId),
 });
 
 export const ChiefReadMailInput = Schema.Union([

@@ -7,6 +7,7 @@ import {
   GrantEntry,
   MessageId,
   ProjectId,
+  RunAttemptId,
   RunId,
   StandingOrder,
   ThreadId,
@@ -435,10 +436,12 @@ test("round-trips a record of every kind equal to the one written", () =>
     yield* roundTripsRecord("chief-detail", { messageId, title: "Log", text: "line" });
     yield* roundTripsRecord("chief-ride", {
       runId,
+      attemptId: RunAttemptId.make("attempt-1"),
       at: T0,
       chats: 1,
       chat: { environmentId, threadId, title: "Build" },
       messageIds: [messageId],
+      stoppedIds: [messageId],
     });
     yield* roundTripsRecord("chief-notice", {
       runId,

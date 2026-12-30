@@ -166,15 +166,18 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.mapError(storeFailure));
           return detail === null ? yield* gone : { text: detail.body.text };
         }
-        const rows = yield* Effect.gen(function* () {
-          const ride = Option.getOrNull(yield* store.getRecord("chief-ride", input.runId));
-          return yield* Effect.forEach(ride?.body.messageIds ?? [], (id) =>
-            store.getRecord("chief-held", id),
-          );
+        const { rows, stoppedIds } = yield* Effect.gen(function* () {
+          const ride = Option.getOrNull(yield* store.getRecord("chief-ride", input.runId))?.body;
+          return {
+            rows: yield* Effect.forEach(ride?.messageIds ?? [], (id) =>
+              store.getRecord("chief-held", id),
+            ),
+            stoppedIds: ride?.stoppedIds ?? [],
+          };
         }).pipe(Effect.mapError(storeFailure));
-        const mails = rows.flatMap((row) =>
-          Option.isSome(row) ? [renderMail(mailOf(row.value.body, false, null))] : [],
-        );
+        const mails = rows
+          .flatMap(Option.toArray)
+          .map(({ body }) => renderMail(mailOf(body, stoppedIds.includes(body.messageId), null)));
         return mails.length === 0 ? yield* gone : { text: renderMails(mails) };
       }),
     },

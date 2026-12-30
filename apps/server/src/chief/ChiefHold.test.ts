@@ -569,6 +569,8 @@ it.effect("waiting messages ride along with a turn and count as read only once i
     const ride = Option.getOrThrow(yield* store.getRecord("chief-ride", "person-turn"));
     expect(ride).toMatchObject({ status: "given", body: { chats: 2 } });
     expect(ride.body.chat).toBeUndefined();
+    expect(yield* f.ride("person-turn")).toEqual([]);
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["released", "released"]);
   }).pipe(Effect.provide(database)),
 );
 
