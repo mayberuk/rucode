@@ -386,18 +386,25 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
   const saving = yield* Semaphore.make(1);
 
   const readSaved = localCopy.activity.pipe(
-    Effect.map(Option.flatMap(decodeSaved)),
-    Effect.catch((error) =>
-      Effect.logWarning("Could not read the saved Slack activity.", {
-        operation: error.operation,
-      }).pipe(Effect.as(Option.none())),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.undefined,
+        onSome: (text) => {
+          const saved = Option.getOrUndefined(decodeSaved(text));
+          return saved === undefined
+            ? Effect.logWarning("Dropped the saved Slack activity: it cannot be decoded.").pipe(
+                Effect.as(undefined),
+              )
+            : Effect.succeed(saved);
+        },
+      }),
     ),
   );
+  let savedLoaded = false;
 
-  // Nothing is written before an account is confirmed: that would replace the saved rows before
-  // they are loaded.
+  // Nothing is written until the saved rows are loaded: a write would replace them.
   const save = Effect.fn("SlackActivity.save")(function* () {
-    if (confirmed === undefined) return;
+    if (!savedLoaded) return;
     const encoded = encodeSaved({
       rows: [...(yield* Ref.get(rows)).values()].map(({ row, markers }) => ({ row, markers })),
       ...(owedSince === undefined ? {} : { owedSince }),
@@ -528,14 +535,25 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
   });
 
   const loadSaved = Effect.fnUntraced(function* () {
-    const saved = Option.getOrUndefined(yield* readSaved);
-    if (saved === undefined) return;
+    // A failed read leaves the saved rows alone, to be loaded at the next identify.
+    const read = yield* Effect.gen(function* () {
+      const saved = yield* readSaved;
+      const ids = saved?.rows.map(({ row }) => row.ref.channelId) ?? [];
+      return { saved, conversations: yield* localCopy.conversations(ids) };
+    }).pipe(Effect.result);
+    if (Result.isFailure(read)) {
+      return yield* Effect.logWarning("Could not read the saved Slack activity.", {
+        operation: read.failure.operation,
+      });
+    }
+    const { saved, conversations } = read.success;
+    if (saved === undefined) {
+      savedLoaded = true;
+      return;
+    }
     if (saved.owedSince !== undefined) {
       owedSince = Math.min(owedSince ?? saved.owedSince, saved.owedSince);
     }
-    const conversations = yield* localCopy
-      .conversations(saved.rows.map(({ row }) => row.ref.channelId))
-      .pipe(Effect.orElseSucceed(() => new Map<string, SlackStoredConversation>()));
     const now = yield* Clock.currentTimeMillis;
     const loaded: Array<readonly [string, Entry]> = [];
     for (const { row, markers } of saved.rows) {
@@ -558,6 +576,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
         next,
       ];
     });
+    savedLoaded = true;
     for (const row of added) yield* publish({ _tag: "activity-upsert", row });
   });
 
@@ -1173,15 +1192,19 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
       yield* localCopy.claimOwner(who).pipe(Effect.orDie);
       const previous = confirmed;
       confirmed = who;
-      if (
+      const changed =
         previous !== undefined &&
-        (previous.userId !== who.userId || previous.teamId !== who.teamId)
-      ) {
+        (previous.userId !== who.userId || previous.teamId !== who.teamId);
+      if (changed) {
         fence.reset();
         yield* clearRows();
         yield* invalidateLists(ALL_TABS);
       }
-      if (previous === undefined) yield* loadSaved();
+      if (!savedLoaded) yield* loadSaved();
+      // Another account's saved rows are gone by now, and no gap in the stream would show it.
+      if ((previous === undefined || changed) && (yield* Ref.get(rows)).size === 0) {
+        pendingCatchUp ??= yield* Clock.currentTimeMillis;
+      }
       yield* setIdentity(who);
     });
 
@@ -1251,7 +1274,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     };
 
     const cursor = yield* store.streamCursor;
-    const saved = Option.getOrUndefined(yield* readSaved);
+    const saved = yield* readSaved.pipe(Effect.orElseSucceed(() => undefined));
     yield* SlackLiveEvents.run(cursor, {
       catchUpOnFirstConnect: (yield* Ref.get(rows)).size === 0 && (saved?.rows.length ?? 0) === 0,
     }).pipe(

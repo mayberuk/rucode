@@ -1693,6 +1693,76 @@ describe("SlackActivity catch-up", () => {
     }),
   );
 
+  const firstRun = Effect.fnUntraced(function* (kept: Effect.Success<typeof keptState>) {
+    const slack = yield* start({ kept, handlers: oneHit });
+    const subscription = yield* slack.subscribe();
+    yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+    yield* subscription.until((current) => current.rows.length === 1);
+  }, Effect.scoped);
+
+  it.effect("shows another account none of the saved rows and searches for its own", () =>
+    Effect.gen(function* () {
+      const kept = yield* keptState;
+      yield* firstRun(kept);
+
+      const slack = yield* start({
+        kept,
+        handlers: {
+          slack_search: () =>
+            Effect.succeed({ results: { messages: [searchMessage(INCIDENTS, TS_B)] } }),
+        },
+      });
+      const subscription = yield* slack.subscribe();
+      yield* slack.play(yield* slack.nextConnection, [
+        { ...snapshotFrame, data: JSON.stringify({ user_id: BEN, team_id: TEAM }) },
+      ]);
+      const state = yield* subscription.until((current) => current.rows.length === 1);
+
+      expect(keysOf(state)).toEqual([`${INCIDENTS}@${TS_B}`]);
+      expect(slack.callsTo("slack_search")).toEqual([
+        expect.objectContaining({ query: `<@${BEN}>` }),
+      ]);
+    }),
+  );
+
+  it.effect("does not bring back the preview of a conversation that lost access", () =>
+    Effect.gen(function* () {
+      const kept = yield* keptState;
+      yield* firstRun(kept);
+
+      const searched = yield* Deferred.make<void>();
+      const slack = yield* start({
+        kept,
+        seed: (localCopy) =>
+          localCopy.upsertConversations([
+            {
+              id: DEPLOYS,
+              kind: "channel",
+              name: "deploys",
+              topic: null,
+              teamId: TEAM,
+              dmUserId: null,
+              lastReadTs: null,
+              unreadCount: null,
+              latestTs: null,
+              readable: false,
+              updatedAt: NOW,
+            },
+          ]),
+        handlers: {
+          slack_search: () =>
+            Deferred.succeed(searched, undefined).pipe(Effect.as({ results: { messages: [] } })),
+        },
+      });
+      yield* slack.play(yield* slack.nextConnection, [snapshotFrame]);
+      yield* Deferred.await(searched);
+      const subscription = yield* slack.subscribe();
+      const snapshot = yield* subscription.next;
+
+      expect(snapshot).toMatchObject({ _tag: "snapshot", activity: [] });
+    }),
+  );
+
   it.effect("retries a failed catch-up until it works, then stops searching", () =>
     Effect.gen(function* () {
       let searches = 0;
