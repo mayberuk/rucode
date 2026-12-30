@@ -1,0 +1,339 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  type ChiefSnapshot,
+  EnvironmentId,
+  ORCHESTRATION_V2_WS_METHODS,
+  PluginCardId,
+  type PluginLiveState,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import { type Atom } from "effect/reactivity";
+import * as Stream from "effect/Stream";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  addSecondEnvironment,
+  answerRpc,
+  ENVIRONMENT_ID,
+  type FakeThread,
+  fakeDriver,
+  installFakeDriver,
+  installFakeEnvironment,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+
+await installFakeDriver();
+const { openApp } = await import("../../../test/openApp");
+const { appAtomRegistry } = await import("../../rpc/atomRegistry");
+const { environmentCatalog } = await import("../../connection/catalog");
+const { environmentPresentations } = await import("../../state/presentation");
+const { useUiStateStore } = await import("../../uiStateStore");
+const { pluginLiveStateAtomFamily } = await import("../../rpc/pluginCards");
+const { liveMapStateAtom, mapFooterAtom } = await import("./liveMapState");
+
+const LAPTOP = EnvironmentId.make("environment-laptop");
+const AT = "2026-03-17T19:12:28.000Z";
+
+const NO_CHIEF: ChiefSnapshot = {
+  cards: [],
+  chiefThreadId: null,
+  profile: null,
+  comingUp: [],
+  done: [],
+  finished: [],
+  handedOn: [],
+  memories: [],
+};
+
+const chat = (name: string, shell?: FakeThread["shell"]): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  ...(shell ? { shell } : {}),
+});
+
+const waiting = { pendingRuntimeRequest: { id: "request-1", kind: "command" } } as never;
+
+const keyOf = (environmentId: EnvironmentId, name: string) =>
+  scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(name)));
+
+function until<A>(atom: Atom.Atom<A>, passes: (value: A) => boolean): Promise<A> {
+  const { promise, resolve } = Promise.withResolvers<A>();
+  let stop: (() => void) | undefined;
+  let done = false;
+  stop = appAtomRegistry.subscribe(
+    atom,
+    (value) => {
+      if (done || !passes(value)) return;
+      done = true;
+      resolve(value);
+      queueMicrotask(() => stop?.());
+    },
+    { immediate: true },
+  );
+  return promise;
+}
+
+const serverIn = (environmentId: EnvironmentId) => (state: Atom.Type<typeof liveMapStateAtom>) =>
+  state.servers.find((server) => server.environmentId === environmentId);
+
+const chatIds = (state: Atom.Type<typeof liveMapStateAtom>) => state.chats.map(({ id }) => id);
+
+function install(...fixtures: FakeThread[]) {
+  const stack = new DisposableStack();
+  stack.use(installFakeEnvironment(fixtures, { capabilities: { threadFollowers: true } }));
+  stack.use(
+    answerRpc(WS_METHODS.chiefSubscribe, () =>
+      Stream.concat(Stream.succeed(NO_CHIEF), Stream.never),
+    ),
+  );
+  return stack;
+}
+
+describe("the live map's state", () => {
+  it("names Chief's server as not reached when it was out of contact at the start", async () => {
+    const connect = fakeDriver.connect;
+    using unreachable = vi
+      .spyOn(fakeDriver, "connect")
+      .mockImplementation((entry) =>
+        entry.target.environmentId === LAPTOP ? Effect.never : connect(entry),
+      );
+    using _environment = install();
+    await using _app = await openApp("/");
+    await using _laptop = await addSecondEnvironment([], {
+      environmentId: LAPTOP,
+      label: "Laptop",
+    });
+    using _mounted = mount();
+
+    const footer = await until(mapFooterAtom, ({ servers }) =>
+      servers.some(({ environmentId }) => environmentId === LAPTOP),
+    );
+
+    expect(unreachable).toHaveBeenCalled();
+    expect(appAtomRegistry.get(liveMapStateAtom).chief).toBeNull();
+    expect(footer.servers).toContainEqual(
+      expect.objectContaining({ label: "Laptop", note: "loading", since: null }),
+    );
+  });
+
+  it("marks a server's chats through loading, a drop and a reconnect", async () => {
+    const connect = fakeDriver.connect;
+    let listGate: Promise<void> | null = null;
+    using _gated = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
+      entry.target.environmentId !== LAPTOP
+        ? connect(entry)
+        : connect(entry).pipe(
+            Effect.map((lease) => ({
+              ...lease,
+              session: {
+                ...lease.session,
+                client: new Proxy(lease.session.client, {
+                  get: (target, method) => {
+                    const original = Reflect.get(target, method) as (
+                      input: unknown,
+                    ) => Stream.Stream<unknown>;
+                    const gate = listGate;
+                    return method !== ORCHESTRATION_V2_WS_METHODS.subscribeShell || gate === null
+                      ? original
+                      : (input: unknown) =>
+                          Stream.unwrap(Effect.promise(() => gate).pipe(Effect.as(original(input))));
+                  },
+                }),
+              },
+            })),
+          ),
+    );
+    using _environment = install();
+    await using _app = await openApp("/");
+    await using laptop = await addSecondEnvironment([chat("remote", waiting)], {
+      environmentId: LAPTOP,
+      label: "Laptop",
+      holdThreads: true,
+    });
+    const remote = keyOf(LAPTOP, "remote");
+
+    await until(
+      environmentPresentations.connectionPhaseAtom(LAPTOP),
+      (phase) => phase === "connected",
+    );
+
+    using _mounted = mount();
+    const loading = await until(mapFooterAtom, ({ servers }) =>
+      servers.some(({ environmentId, note }) => environmentId === LAPTOP && note === "loading"),
+    );
+    expect(loading.servers).toContainEqual(expect.objectContaining({ label: "Laptop" }));
+
+    laptop.sendThreads();
+    const live = await until(liveMapStateAtom, (state) => state.asks.has(remote));
+    expect(serverIn(LAPTOP)(live)).toMatchObject({ contact: "live", since: null });
+    expect(serverIn(LAPTOP)(live)?.sendsFollowers).toBe(false);
+    expect(serverIn(ENVIRONMENT_ID)(live)?.sendsFollowers).toBe(true);
+    expect(appAtomRegistry.get(mapFooterAtom).servers).toContainEqual(
+      expect.objectContaining({ environmentId: LAPTOP, note: "needs-update" }),
+    );
+
+    const before = Date.now();
+    laptop.drop();
+    const dropped = await until(
+      liveMapStateAtom,
+      (state) => serverIn(LAPTOP)(state)?.contact === "offline",
+    );
+    const after = Date.now();
+    expect(chatIds(dropped)).toContain("remote");
+    expect(dropped.asks.has(remote)).toBe(false);
+    const since = serverIn(LAPTOP)(dropped)?.since;
+    expect(since).toBeGreaterThanOrEqual(before);
+    expect(since).toBeLessThanOrEqual(after);
+
+    const list = Promise.withResolvers<void>();
+    listGate = list.promise;
+    laptop.allowReconnect();
+    await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, LAPTOP);
+    await until(
+      environmentPresentations.connectionPhaseAtom(LAPTOP),
+      (phase) => phase === "connected",
+    );
+    const resyncing = appAtomRegistry.get(liveMapStateAtom);
+    expect(serverIn(LAPTOP)(resyncing)?.contact).toBe("connecting");
+    expect(chatIds(resyncing)).toContain("remote");
+    expect(resyncing.asks.has(remote)).toBe(false);
+
+    list.resolve();
+    const back = await until(liveMapStateAtom, (state) => state.asks.has(remote));
+    expect(serverIn(LAPTOP)(back)).toMatchObject({ contact: "live", since: null });
+  });
+
+  it("gives the time contact ended, not the time of a later retry", async () => {
+    using _environment = install();
+    await using _app = await openApp("/");
+    await using laptop = await addSecondEnvironment([], {
+      environmentId: LAPTOP,
+      label: "Laptop",
+    });
+    const phase = environmentPresentations.connectionPhaseAtom(LAPTOP);
+    await until(phase, (value) => value === "connected");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    const ended = Date.parse("2026-12-20T09:00:00.000Z");
+    vi.setSystemTime(ended);
+    laptop.drop();
+    await until(phase, (value) => value !== "connected");
+    vi.setSystemTime(ended + 60_000);
+    const retried = Promise.withResolvers<void>();
+    const connect = fakeDriver.connect;
+    using _connects = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) => {
+      if (entry.target.environmentId === LAPTOP) retried.resolve();
+      return connect(entry);
+    });
+    await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, LAPTOP);
+    await retried.promise;
+
+    using _mounted = mount();
+    const state = await until(
+      liveMapStateAtom,
+      (value) => serverIn(LAPTOP)(value)?.contact === "offline",
+    );
+
+    expect(serverIn(LAPTOP)(state)?.since).toBe(ended);
+  });
+
+  it("follows a snooze ending and a new decision, and stops with its last reader", async () => {
+    const opened = Promise.withResolvers<Queue.Queue<PluginLiveState>>();
+    using _live = answerRpc(WS_METHODS.pluginCardsSubscribeLive, () =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const queue = yield* Queue.unbounded<PluginLiveState>();
+          opened.resolve(queue);
+          return Stream.fromQueue(queue);
+        }),
+      ),
+    );
+    using _environment = install(chat("desk"));
+    await using _app = await openApp("/");
+    // Earlier tests in this file left the shared subscription on an unanswered stream.
+    appAtomRegistry.refresh(pluginLiveStateAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }));
+    const soon = DateTime.makeUnsafe(Date.now() + 3_000);
+    await using _laptop = await addSecondEnvironment(
+      [chat("later", { snoozedAt: DateTime.makeUnsafe(AT), snoozedUntil: soon })],
+      { environmentId: LAPTOP, label: "Laptop" },
+    );
+
+    const release = Promise.withResolvers<void>();
+    const subscribe = useUiStateStore.subscribe;
+    const spy = vi.spyOn(useUiStateStore, "subscribe").mockImplementation((listener) => {
+      const stop = subscribe(listener);
+      return () => {
+        stop();
+        release.resolve();
+      };
+    });
+    const mounted = mount();
+    spy.mockRestore();
+
+    await until(mapFooterAtom, ({ snoozed }) => snoozed === 1);
+    expect(chatIds(appAtomRegistry.get(liveMapStateAtom))).not.toContain("later");
+    const woken = await until(liveMapStateAtom, (state) =>
+      chatIds(state).includes(ThreadId.make("later")),
+    );
+    expect(chatIds(woken)).toContain("desk");
+    expect(appAtomRegistry.get(mapFooterAtom).snoozed).toBe(0);
+
+    const desk = keyOf(ENVIRONMENT_ID, "desk");
+    expect(woken.asks.has(desk)).toBe(false);
+    Queue.offerUnsafe(await opened.promise, {
+      asOf: AT,
+      initiatives: [],
+      children: [],
+      decisions: [
+        {
+          cardId: PluginCardId.make("card-1"),
+          decisionId: "decision-1",
+          dir: "/tmp/initiative",
+          kind: "question",
+          question: "Ship it?",
+          initiative: null,
+          part: "one",
+          threadId: ThreadId.make("desk"),
+          needsPerson: true,
+          raisedAt: AT,
+          applyAfter: null,
+          waitsOnPerson: true,
+        },
+      ],
+      waitingThreadIds: [],
+      dispatch: {
+        checkedAt: AT,
+        dp: {
+          status: "ok",
+          path: "/usr/local/bin/dp",
+          version: "1.0.0",
+          minimumVersion: "1.0.0",
+          detail: null,
+        },
+        tmux: { available: true, version: "3.4", reason: null },
+        claude: { found: true, version: "2.0.0" },
+        messaging: { usable: true, reason: null },
+        steering: { available: true, reason: null },
+      },
+    });
+    await until(liveMapStateAtom, (state) => state.asks.has(desk));
+
+    mounted[Symbol.dispose]();
+    await release.promise;
+  });
+});
+
+function mount() {
+  const state = appAtomRegistry.mount(liveMapStateAtom);
+  const footer = appAtomRegistry.mount(mapFooterAtom);
+  return {
+    [Symbol.dispose]: () => {
+      state();
+      footer();
+    },
+  };
+}
