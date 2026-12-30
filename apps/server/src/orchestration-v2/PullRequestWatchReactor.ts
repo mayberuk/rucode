@@ -620,10 +620,19 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const finished = (
     groupKey: string,
     target: WatchTarget,
-    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy">,
+    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy"> & {
+      readonly mergedAt?: string | null | undefined;
+      readonly closedAt?: string | null | undefined;
+    },
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
-    return endedByAgent(target)
+    const endedAt = detail.state === "merged" ? detail.mergedAt : detail.closedAt;
+    // Linking finished work starts a watch before anything knows it is finished.
+    const endedBeforeFirstRead =
+      target.watch.awaitingBaseline === "all" &&
+      endedAt != null &&
+      Date.parse(endedAt) < Date.parse(target.watch.startedAt);
+    return endedByAgent(target) || endedBeforeFirstRead
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
       : hold({
           groupKey,

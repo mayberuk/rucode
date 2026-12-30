@@ -522,7 +522,10 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(yield* harness.call("link_pull_request", input)).toMatchObject({
           alreadyLinked: true,
         });
-        expect(yield* Ref.get(harness.commands)).toEqual([]);
+        // Never watched, so the orchestrator is asked to claim it; it keeps the one link.
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          { type: "thread.pull-request.link", source: "agent" },
+        ]);
         expect(yield* harness.call("unlink_pull_request", input)).toMatchObject({
           host: "vcs.example.com",
           repository: "team/project",
@@ -691,6 +694,8 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(yield* Ref.get(harness.commands)).toMatchObject([
           { type: "thread.pull-request.link", number: 2, source: "agent" },
           { type: "thread.pull-request.link", number: 3, source: "agent" },
+          // Held but never watched, so the orchestrator is asked to claim it.
+          { type: "thread.pull-request.link", number: 1, source: "agent" },
         ]);
         expect(yield* Ref.get(harness.syncRequests)).toEqual([1]);
       }),

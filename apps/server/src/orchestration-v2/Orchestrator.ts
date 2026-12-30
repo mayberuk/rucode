@@ -1245,6 +1245,7 @@ function withOwnPullRequestWatch(
 ): ThreadPullRequestLink {
   if (
     thread.lineage.relationshipToParent === "subagent" ||
+    thread.archivedAt !== null ||
     link.watch !== undefined ||
     link.endedWatch !== undefined ||
     (link.snapshot?.state ?? "open") !== "open"
