@@ -441,7 +441,7 @@ export interface PullRequestFollowNews {
  */
 export function evaluatePullRequestFollow(
   follow: ThreadPullRequestFollow,
-  detail: Parameters<typeof evaluatePullRequestWatch>[1],
+  detail: Parameters<typeof evaluatePullRequestWatch>[1] & Pick<PullRequestDetail, "state">,
   remarks: ReadonlyArray<PullRequestComment> | null,
 ): PullRequestFollowNews {
   const head = detail.headSha;
@@ -505,8 +505,10 @@ export function evaluatePullRequestFollow(
   const asked = fresh.filter(
     (remark) => !isReviewAcknowledgement(remark) && asksForSomething(remark),
   );
-  // Past the limit, comments wait for other news rather than waking the chat on their own.
+  // Past the limit, comments wait for other news rather than waking the chat on their own,
+  // until the request ends and there is no later chance to tell them.
   const silenced =
+    detail.state === "open" &&
     changes.length === 0 &&
     follow.wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT &&
     !asked.some(requestsChanges);
@@ -523,6 +525,7 @@ export function evaluatePullRequestFollow(
     next: {
       ...current,
       told: [...told, ...keys],
+      round: follow.round + 1,
       wakes: commentsOnly ? follow.wakes + 1 : changes.length > 0 ? 0 : follow.wakes,
       ...(telling.length > 0 && {
         remarksThrough: latest === through ? follow.remarksThrough : activeAt(atLatest[0]!),

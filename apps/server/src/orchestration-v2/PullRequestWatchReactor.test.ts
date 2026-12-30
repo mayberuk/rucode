@@ -606,6 +606,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         mergeability: "mergeable" as "mergeable" | "conflicting",
         comments: [] as ReadonlyArray<PullRequestComment>,
         unreadable: false,
+        activityUnreadable: false,
         reads: 0,
       };
       const makeReactor = PullRequestWatchReactor.makeFromSource.pipe(
@@ -649,15 +650,21 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                   });
                 }),
               activity: (reference) =>
-                Effect.sync(() => {
-                  const comments = reference.number === number ? host.comments : [];
-                  return {
+                Effect.suspend(() => {
+                  const mine = reference.number === number;
+                  if (mine && host.activityUnreadable) {
+                    return Effect.fail(
+                      new PullRequestOperationError({ operation: "activity", detail: "Gone." }),
+                    );
+                  }
+                  const comments = mine ? host.comments : [];
+                  return Effect.succeed({
                     comments,
                     commentCount: comments.length,
                     commentsTruncated: false,
                     reviewThreads: [],
                     commits: [],
-                  };
+                  });
                 }),
             }),
           ),
@@ -760,6 +767,35 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           });
         }),
         takeTurn,
+        /** The provider rejects the prompt of a turn it had announced. */
+        rejectPrompt: Effect.gen(function* () {
+          const run = (yield* activeRun)!;
+          const now = yield* DateTime.now;
+          const turn = (yield* orchestrator.getThreadRecords(threadId, [
+            "providerTurns",
+          ])).providerTurns.find((entry) => entry.runAttemptId === run.activeAttemptId)!;
+          const event = () => ({
+            id: EventId.make(`follow-${number}-${++commands}`),
+            threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+          });
+          yield* eventSink.write({
+            events: [
+              {
+                ...event(),
+                type: "provider-turn.updated",
+                payload: { ...turn, status: "failed", completedAt: now, promptDropped: true },
+              },
+              {
+                ...event(),
+                type: "run.updated",
+                payload: { ...run, status: "failed", completedAt: now },
+              },
+            ],
+          });
+        }),
         endTurn,
         answer: takeTurn.pipe(Effect.andThen(endTurn)),
         stop: Effect.gen(function* () {
@@ -890,10 +926,13 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       yield* chat.sweeps(15);
       assert.equal(yield* chat.wakes, 4);
       assert.deepEqual(yield* chat.told, []);
+      // A turn still running may yet have its prompt rejected.
       yield* chat.takeTurn;
       yield* chat.sweeps(1);
-      assert.equal((yield* chat.told)?.length, 1);
+      assert.deepEqual(yield* chat.told, []);
       yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.equal((yield* chat.told)?.length, 1);
       yield* chat.sweeps(40);
       assert.equal(yield* chat.wakes, 4);
     }),
@@ -909,7 +948,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       yield* chat.sweeps(3);
       assert.equal(yield* chat.queued, 0);
       yield* chat.endTurn;
-      yield* chat.sweeps(1);
+      yield* chat.sweeps(3);
       assert.deepEqual(yield* chat.summaries, ["#44: checks failed", "#44: merge conflict"]);
     }),
   );
@@ -977,6 +1016,97 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       chat.host.unreadable = false;
       yield* chat.sweeps(24);
       assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("tells a failure again when it comes back on the same commit", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(51);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      chat.host.checks = "success";
+      yield* chat.sweeps(2);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 2);
+    }),
+  );
+
+  it.effect("tells a failure again when it cleared and returned around its wake's turn", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(56);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      yield* chat.takeTurn;
+      chat.host.checks = "success";
+      yield* chat.sweeps(2);
+      yield* chat.endTurn;
+      yield* chat.sweeps(2);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 2);
+    }),
+  );
+
+  it.effect("tells the comments it held past the wake limit once the request ends", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(52);
+      yield* chat.sweeps(1);
+      for (let index = 0; index < 10; index++) {
+        yield* chat.comment(`round-${index}`);
+        yield* chat.sweeps(4);
+        yield* chat.answer;
+        yield* chat.sweeps(1);
+      }
+      yield* chat.comment("held-back");
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 10);
+      chat.host.state = "merged";
+      yield* chat.sweeps(4);
+      assert.include(yield* chat.text, "held-back");
+    }),
+  );
+
+  it.effect("reports an asked watch's merge while the follow cannot read the comments", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(53);
+      // News the follow holds keeps it in the read beside the asked watch.
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      yield* chat.watch(true);
+      yield* chat.sweeps(1);
+      chat.host.activityUnreadable = true;
+      chat.host.state = "merged";
+      yield* chat.sweeps(4);
+      assert.isUndefined((yield* chat.linkOf(53))?.watch);
+    }),
+  );
+
+  it.effect("tells again what a turn whose prompt was rejected was to say", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(54);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      yield* chat.takeTurn;
+      yield* chat.sweeps(1);
+      yield* chat.rejectPrompt;
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 2);
+    }),
+  );
+
+  it.effect("stops reading for a chat its person stopped", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(55);
+      yield* chat.busy;
+      yield* chat.stop;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      const reads = chat.host.reads;
+      yield* chat.sweeps(20);
+      assert.equal(chat.host.reads, reads);
     }),
   );
 

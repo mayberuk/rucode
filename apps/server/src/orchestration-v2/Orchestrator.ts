@@ -1248,7 +1248,14 @@ function withPullRequestFollow(
   ) {
     return link;
   }
-  const follow = { startedAt, told: [], remarksThrough: startedAt, remarkIds: [], wakes: 0 };
+  const follow = {
+    startedAt,
+    told: [],
+    remarksThrough: startedAt,
+    remarkIds: [],
+    wakes: 0,
+    round: 0,
+  };
   return { ...link, follow };
 }
 

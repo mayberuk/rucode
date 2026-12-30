@@ -148,6 +148,8 @@ export const ThreadPullRequestFollow = Schema.Struct({
   remarkIds: Schema.Array(Schema.String),
   /** Consecutive comment-only wakes; limited to prevent bot loops. */
   wakes: NonNegativeInt,
+  /** Wakes recorded, so news that returns on the same commit gets its own wake ID. */
+  round: NonNegativeInt,
   /** Merged, closed or unwatched by choice: never started again for this link. */
   off: Schema.optional(Schema.Literal(true)),
 });

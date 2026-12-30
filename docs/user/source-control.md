@@ -133,7 +133,7 @@ Without a supported hosting integration, the link is saved but its status cannot
   - A check that already fails, or a conflict already there, when the chat takes the PR on wakes it too.
   - A PR that RuCode cannot read wakes nobody. RuCode keeps trying and reports what it finds once it can.
   - **Comments posted under your own sign-in wake nobody**, because your agents post under it too.
-  - Following does not keep a thread in **Working** or stop it auto-settling. A settled chat hears the news after its next turn.
+  - Following does not keep a thread in **Working**. After a merge or close, auto-settling waits until the chat has been told, for up to an hour. A settled chat hears the news after its next turn.
   - After you press Stop, the chat is not woken until it has had another turn. **Stop watching** in the app ends following, as does asking the agent to stop.
   - After 10 comment-only wakes in a row, comments wait for a failed check, a conflict or the merge. A delegated child follows nothing.
 - With **Settings → Labs → Thread facts** on, each turn gives the agent a short card with the thread's worktree, branch, linked PRs (including which are watched), and linked issues. The agent gets the card again after its context is compacted. Claude, Codex, Grok, Kiro, fx, and ACP Registry agents receive the card.

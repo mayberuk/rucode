@@ -255,6 +255,23 @@ function pullRequestSettles(
   return pullRequestAtMs >= userAnchorMs;
 }
 
+const FOLLOW_END_HOLD_MS = 60 * 60 * 1_000;
+
+/**
+ * A settled chat is never told how the pull request it follows ended. Bounded, so a chat that
+ * cannot be told, as one its person stopped, still settles.
+ */
+function followOwesEnd(
+  link: NonNullable<ProjectionStore.ProjectionSettlementCandidate["pullRequests"]>[number],
+  nowMs: number,
+): boolean {
+  const { follow, snapshot } = link;
+  if (follow === undefined || follow.off || snapshot === null) return false;
+  if (snapshot.state === "open") return false;
+  const endedAt = snapshot.state === "merged" ? snapshot.mergedAt : snapshot.closedAt;
+  return nowMs < Date.parse(endedAt ?? "") + FOLLOW_END_HOLD_MS;
+}
+
 export function isAutoSettlementCandidate(
   thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
   nowMs: number,
@@ -276,6 +293,7 @@ export function isAutoSettlementCandidate(
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
+  if (thread.pullRequests?.some((link) => followOwesEnd(link, nowMs))) return false;
   return !threadHasQueuedTurnStart(thread, nowMs);
 }
 

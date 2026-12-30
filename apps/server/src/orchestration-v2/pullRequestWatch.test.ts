@@ -1014,10 +1014,21 @@ describe("evaluatePullRequestWatch", () => {
 });
 
 describe("evaluatePullRequestFollow", () => {
-  const follow = { startedAt: STARTED, told: [], remarksThrough: STARTED, remarkIds: [], wakes: 0 };
+  const follow = {
+    startedAt: STARTED,
+    told: [],
+    remarksThrough: STARTED,
+    remarkIds: [],
+    wakes: 0,
+    round: 0,
+  };
+  const open = (overrides: Parameters<typeof detail>[0] = {}) => ({
+    ...detail(overrides),
+    state: "open" as const,
+  });
 
   it("forgets what stopped being true, so it is told again when it returns", () => {
-    const failed = detail({ checks: [check("lint", "failure")], mergeability: "conflicting" });
+    const failed = open({ checks: [check("lint", "failure")], mergeability: "conflicting" });
     const first = evaluatePullRequestFollow(follow, failed, noRemarks);
     assert.deepEqual(
       first.changes.map((change) => change.kind),
@@ -1028,26 +1039,26 @@ describe("evaluatePullRequestFollow", () => {
     // Green, then the same run failing again.
     const fixed = evaluatePullRequestFollow(
       first.next,
-      detail({ checks: [check("lint", "success")] }),
+      open({ checks: [check("lint", "success")] }),
       noRemarks,
     );
     assert.deepEqual(fixed.current.told, []);
     assert.equal(evaluatePullRequestFollow(fixed.current, failed, noRemarks).changes.length, 2);
 
-    const pushed = detail({ ...failed, headSha: "bbbbbbbbbb" });
+    const pushed = open({ ...failed, headSha: "bbbbbbbbbb" });
     assert.equal(evaluatePullRequestFollow(first.next, pushed, noRemarks).changes.length, 2);
   });
 
   it("keeps comments past the limit for other news, but not requested changes", () => {
     const spent = { ...follow, wakes: PULL_REQUEST_WATCH_WAKE_LIMIT };
     const said = [remark("reviewer", "2026-10-02T13:00:00.000Z")];
-    const quiet = evaluatePullRequestFollow(spent, detail(), said);
+    const quiet = evaluatePullRequestFollow(spent, open(), said);
     assert.deepEqual(quiet.changes, []);
     const asked = [{ ...said[0]!, reviewState: "CHANGES_REQUESTED" }];
-    assert.equal(evaluatePullRequestFollow(spent, detail(), asked).changes.length, 1);
+    assert.equal(evaluatePullRequestFollow(spent, open(), asked).changes.length, 1);
     const other = evaluatePullRequestFollow(
       quiet.current,
-      detail({ mergeability: "conflicting" }),
+      open({ mergeability: "conflicting" }),
       said,
     );
     assert.deepEqual(

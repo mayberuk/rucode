@@ -165,6 +165,32 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
+  it("holds a merged chat until its follow has told it, for an hour at most", () => {
+    const link = persistedLink("merged", at(-DAY_MS));
+    const following = (off?: true) =>
+      shell({
+        pullRequests: [
+          {
+            ...link,
+            follow: {
+              startedAt: DateTime.formatIso(at(-DAY_MS)),
+              told: [],
+              remarksThrough: DateTime.formatIso(at(-DAY_MS)),
+              remarkIds: [],
+              wakes: 0,
+              round: 0,
+              ...(off && { off }),
+            },
+          },
+        ],
+      });
+    expect(ThreadSettlementService.isAutoSettlementCandidate(following(), NOW_MS)).toBe(false);
+    expect(ThreadSettlementService.isAutoSettlementCandidate(following(true), NOW_MS)).toBe(true);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(following(), NOW_MS + 60 * 60 * 1_000),
+    ).toBe(true);
+  });
+
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
     const snoozed = shell({
       snoozedUntil: at(60 * 60 * 1_000),

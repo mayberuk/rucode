@@ -510,9 +510,27 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     });
   });
 
+  /** A chat the person stopped is theirs until a later turn starts. */
+  const stoppedByPerson = Effect.fn("PullRequestWatchReactor.stoppedByPerson")(function* (
+    threadId: ThreadId,
+  ) {
+    const records = yield* projections.getThreadRecords(threadId, ["runs", "turnItems"], {
+      turnItemTypes: ["run_interrupt_request"],
+    });
+    const latest = records.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
+    return records.turnItems.some(
+      (item) =>
+        item.type === "run_interrupt_request" &&
+        item.runId === latest?.id &&
+        (item.message === RUN_STOPPED_BY_USER_REASON ||
+          item.message === RUN_FORCE_STOPPED_BY_USER_REASON),
+    );
+  });
+
   /**
-   * The only place a follow counts news as told: once a provider turn exists for its wake's
-   * message. A wake is sent only to an idle chat, so nothing is ever queued.
+   * The only place a follow counts news as told: once the turn its wake started has ended
+   * without the provider rejecting the prompt. A wake is sent only to an idle chat, so nothing
+   * is ever queued.
    */
   const stepFollow = Effect.fn("PullRequestWatchReactor.stepFollow")(function* (
     target: WatchTarget,
@@ -551,24 +569,28 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     }
 
     const readAt = yield* DateTime.now;
-    const records = yield* projections.getThreadRecords(
-      target.thread.id,
-      ["runs", "providerTurns", "turnItems"],
-      { turnItemTypes: ["run_interrupt_request"] },
-    );
+    const records = yield* projections.getThreadRecords(target.thread.id, [
+      "runs",
+      "providerTurns",
+    ]);
     const runsFor = (base: string) =>
       records.runs.filter((run) => run.userMessageId.startsWith(`${base}:`));
     const taken = (runs: typeof records.runs) =>
       runs.some((run) => {
+        // A provider can announce a turn and then reject its prompt.
+        if (!isTerminalRunStatus(run.status)) return false;
         const turn = latestProviderTurnForAttempt(records.providerTurns, run.activeAttemptId);
         return turn !== undefined && isDeliveredProviderTurn(turn);
       });
     // News that changed while its wake's turn ran keeps what that wake said.
-    if (pending?.sent && taken(runsFor(pending.sent.base))) {
+    const sending = pending?.sent ? runsFor(pending.sent.base) : [];
+    if (pending?.sent && taken(sending)) {
       // Read again next sweep: what arrived meanwhile is still to tell.
       followNews.set(key, { seenAt: readAt.epochMilliseconds });
       return yield* recordFollow(target, pending.sent.next);
     }
+    // Until that turn ends, neither a change nor news clearing may replace what it says.
+    if (sending.some((run) => !isTerminalRunStatus(run.status))) return;
     if (wake === null) {
       followNews.delete(key);
       return;
@@ -598,16 +620,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       readAt.epochMilliseconds - lastSent < FOLLOW_RETRY_MS
     )
       return;
-    // A chat the person stopped is theirs until a later turn starts.
-    const latest = records.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
-    const stopped = records.turnItems.some(
-      (item) =>
-        item.type === "run_interrupt_request" &&
-        item.runId === latest?.id &&
-        (item.message === RUN_STOPPED_BY_USER_REASON ||
-          item.message === RUN_FORCE_STOPPED_BY_USER_REASON),
-    );
-    if (stopped) return;
+    if (yield* stoppedByPerson(target.thread.id)) return;
 
     followNews.set(key, { seenAt, sent: { base, next } });
     const messageId = MessageId.make(`${base}:${sent.length}`);
@@ -893,9 +906,16 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     const last = lastReads.get(group.key);
     const following = group.targets.every((target) => target.follow);
     if (following && now < (retryAt.get(group.key) ?? 0)) return;
-    const plan = group.targets.some((target) => followNews.has(watchKey(target)))
-      ? { detail: true, activity: true }
-      : planRead(group, last, fingerprint, now);
+    const owed = group.targets.filter((target) => followNews.has(watchKey(target)));
+    const sendable = yield* Effect.filter(owed, (target) =>
+      Effect.map(stoppedByPerson(target.thread.id), (stopped) => !stopped),
+    );
+    // Nothing can reach a chat its person stopped, so nothing is read for it.
+    if (following && owed.length === group.targets.length && sendable.length === 0) return;
+    const plan =
+      sendable.length > 0
+        ? { detail: true, activity: true }
+        : planRead(group, last, fingerprint, now);
     if (!plan.detail) return;
     const newWatch =
       last === undefined || group.targets.some((target) => !last.watches.has(watchKey(target)));
@@ -966,26 +986,27 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     }
     if (detail.state !== "open") {
       lastReads.delete(group.key);
-      // A follow tells the comments it has not before it says the request ended.
-      const followed = group.targets.filter((target) => target.follow);
-      if (followed.length > 0) {
-        const page = yield* pullRequests.activity(reference, "conversation");
-        const remarks = yield* readRemarks(
-          group.key,
-          reference,
-          page.comments,
-          page.reviewThreads,
-          now,
-          QUIET_REREAD_MS,
-        );
-        yield* eachTarget({ ...group, targets: followed }, (target) =>
-          remarks === null ? Effect.void : stepFollow(target, target.follow!, detail, remarks),
-        );
-      }
-      return yield* eachTarget(
+      // Asked watches end first: the follow's comments read can fail.
+      yield* eachTarget(
         { ...group, targets: group.targets.filter((target) => !target.follow) },
         (target) => finished(group.key, target, detail),
       );
+      // A follow tells the comments it has not before it says the request ended.
+      const followed = group.targets.filter((target) => target.follow);
+      if (followed.length === 0) return;
+      const page = yield* pullRequests.activity(reference, "conversation");
+      const remarks = yield* readRemarks(
+        group.key,
+        reference,
+        page.comments,
+        page.reviewThreads,
+        now,
+        QUIET_REREAD_MS,
+      );
+      yield* eachTarget({ ...group, targets: followed }, (target) =>
+        remarks === null ? Effect.void : stepFollow(target, target.follow!, detail, remarks),
+      );
+      return;
     }
 
     // A failed comments read leaves remarks incomplete, so the next pass reads them again;
