@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -512,6 +513,41 @@ it.layer(NodeServices.layer)("Slack layer", (it) => {
         expect(runtime.logs.filter((line) => line.startsWith("Slack dev fixture"))).toEqual([]);
         expect(runtime.warnings).toEqual(["Ignoring T3CODE_DEV_SLACK_FIXTURE outside dev"]);
       }),
+  );
+
+  it.effect("looks on the timer when the CLI works and the live feed cannot be reached", () =>
+    Effect.gen(function* () {
+      const looked = yield* Deferred.make<void>();
+      const answer = (body: unknown) => ({
+        code: ChildProcessSpawner.ExitCode(0),
+        stdout: JSON.stringify(body),
+        stderr: "",
+        timedOut: false,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        stdoutInvalidUtf8: false,
+        stderrInvalidUtf8: false,
+      });
+      const fixture = setup({
+        run: (input) => {
+          if (input.args?.[1] === "slack_stream_ticket") {
+            return Effect.succeed(
+              answer({ ticket: "t", stream_url: "https://stream.invalid", user_id: "U0000000001" }),
+            );
+          }
+          const lists = String(input.stdin).includes('"query":"*"');
+          return (lists ? Deferred.succeed(looked, undefined) : Effect.void).pipe(
+            Effect.as(answer({})),
+          );
+        },
+        http: HttpClient.make((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 503 }))),
+        ),
+      });
+      yield* fixture.open;
+      // The local state is on disk, so the timer arms after real I/O of unknown length.
+      while (!(yield* Deferred.isDone(looked))) yield* TestClock.adjust("15 seconds");
+    }),
   );
 
   it.effect("uses the HTTP event source for a CLI ticket with the fixture unset", () =>

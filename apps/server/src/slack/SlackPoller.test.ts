@@ -3,27 +3,29 @@ import { expect, it } from "@effect/vitest";
 import {
   applySlackStreamEvent,
   type SlackActivityState,
-  slackMessageKey,
   SlackChannelId,
+  SlackError,
+  slackMessageKey,
   SlackTs,
 } from "@t3tools/contracts";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PlatformError from "effect/PlatformError";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ServerConfig from "../config.ts";
-import * as ProcessRunner from "../processRunner.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { layer } from "./SlackLayer.ts";
-import * as SlackService from "./SlackService.ts";
+import * as SlackActivity from "./SlackActivity.ts";
+import * as SlackDirectory from "./SlackDirectory.ts";
+import { SlackEventSource, SlackGateway, type SlackSseFrame } from "./SlackGateway.ts";
+import * as SlackLocalState from "./SlackLocalState.ts";
+import * as SlackPoller from "./SlackPoller.ts";
+import * as SlackReads from "./SlackReads.ts";
+import * as SlackSearchBudget from "./SlackSearchBudget.ts";
+import * as SlackStore from "./SlackStore.ts";
 
 const NOW_S = 1_800_000_000;
 const ME = "U0000000001";
@@ -34,17 +36,6 @@ const CHANNEL = "C0000000001";
 const ts = (offset: number) => `${NOW_S + offset}.000100`;
 const key = (channel: string, offset: number) =>
   slackMessageKey(SlackChannelId.make(channel), SlackTs.make(ts(offset)));
-
-const output = (body: unknown): ProcessRunner.ProcessRunOutput => ({
-  code: ChildProcessSpawner.ExitCode(0),
-  stdout: JSON.stringify(body),
-  stderr: "",
-  timedOut: false,
-  stdoutTruncated: false,
-  stderrTruncated: false,
-  stdoutInvalidUtf8: false,
-  stderrInvalidUtf8: false,
-});
 
 interface FakeSlack {
   dms: Array<number>;
@@ -81,7 +72,7 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
   const respond = (tool: string, args: Record<string, string>): unknown => {
     switch (tool) {
       case "slack_stream_ticket":
-        return { ticket: "t", stream_url: "https://stream.invalid/slack", user_id: ME };
+        return { ticket: "t", stream_url: "https://stream.invalid", user_id: ME };
       case "slack_search": {
         if (args.query === "*") {
           return {
@@ -141,76 +132,78 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
     }
   };
 
-  const run: ProcessRunner.ProcessRunner["Service"]["run"] = (input) =>
+  const call = (tool: string, args: Record<string, string>) =>
     Effect.suspend(() => {
-      const tool = input.args![1]!;
-      const args = JSON.parse(String(input.stdin || "{}")) as Record<string, string>;
+      calls.push(tool);
       if (!slack.installed) {
-        calls.push(tool);
-        return Effect.fail(
-          new ProcessRunner.ProcessSpawnError({
-            command: input.command,
-            argumentCount: 0,
-            cause: PlatformError.systemError({
-              _tag: "NotFound",
-              module: "ChildProcess",
-              method: "spawn",
-            }),
-          }),
-        );
+        return Effect.fail(new SlackError({ reason: "missing-tool", message: "No Slack CLI." }));
       }
-      if (tool !== "slack_get_users") calls.push(tool);
       if (args.query === "*" || args.query === "is:thread from:me") {
         looks.push(args.query === "*" ? "dms" : "threads");
         if (slack.rateLimited) {
-          return Effect.succeed(output({ ok: false, error: "ratelimited", retry_after: 30 }));
+          return Effect.fail(
+            new SlackError({ reason: "rate-limited", message: "Slow.", retryAfterSeconds: 30 }),
+          );
         }
         if (slack.hang) {
           return Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++)));
         }
       }
-      return Effect.succeed(output(respond(tool, args)));
+      return Effect.succeed(respond(tool, args) as never);
     });
+  const gateway = SlackGateway.of({ call: call as SlackGateway["Service"]["call"] });
 
-  const feed = yield* Queue.unbounded<string>();
-  const frame = (event: string, data: unknown) =>
-    `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  const http = HttpClient.make((request) =>
-    Effect.gen(function* () {
-      if (!slack.live) {
-        return HttpClientResponse.fromWeb(request, new Response("", { status: 503 }));
-      }
-      yield* Queue.offer(feed, frame("snapshot", { user_id: ME }));
-      const body = yield* Stream.toReadableStreamEffect(
-        Stream.fromQueue(feed).pipe(Stream.map((text) => new TextEncoder().encode(text))),
-      );
-      return HttpClientResponse.fromWeb(
-        request,
-        new Response(body, { headers: { "content-type": "text/event-stream" } }),
-      );
-    }),
-  );
-
-  const context = yield* Layer.build(
-    layer.pipe(
-      Layer.provideMerge(ServerSettingsService.layerTest()),
-      Layer.provide(
-        Layer.mergeAll(
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-slack-timer-" }),
-          SqlitePersistence.layerMemory,
-          Layer.succeed(ProcessRunner.ProcessRunner, { run }),
-          Layer.succeed(HttpClient.HttpClient, http),
-        ),
+  const feed = yield* Queue.unbounded<SlackSseFrame, SlackError>();
+  const frame = (event: string, data: unknown): SlackSseFrame => ({
+    _tag: "Event",
+    event,
+    data: JSON.stringify(data),
+    id: undefined,
+  });
+  const source = SlackEventSource.of({
+    connect: () =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          if (!slack.live) {
+            return Stream.fail(new SlackError({ reason: "unavailable", message: "Down." }));
+          }
+          yield* Queue.offer(feed, frame("snapshot", { user_id: ME }));
+          return Stream.fromQueue(feed);
+        }),
       ),
-      Layer.provide(NodeServices.layer),
-      Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-    ),
+  });
+
+  const localCopy = Context.get(
+    yield* Layer.build(SlackStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+    SlackStore.SlackStore,
   );
-  const service = Context.get(context, SlackService.SlackService);
-  const settings = Context.get(context, ServerSettingsService);
+  const localState = yield* SlackLocalState.make.pipe(Effect.provide(KeyValueStore.layerMemory));
+  const directory = yield* SlackDirectory.make.pipe(
+    Effect.provideService(SlackGateway, gateway),
+    Effect.provideService(SlackStore.SlackStore, localCopy),
+  );
+  const budget = yield* SlackSearchBudget.make;
+  const settings = yield* ServerSettingsService.pipe(
+    Effect.provide(ServerSettingsService.layerTest()),
+  );
+  const services = Context.empty().pipe(
+    Context.add(SlackGateway, gateway),
+    Context.add(SlackEventSource, source),
+    Context.add(SlackStore.SlackStore, localCopy),
+    Context.add(SlackLocalState.SlackLocalState, localState),
+    Context.add(SlackDirectory.SlackDirectory, directory),
+    Context.add(SlackSearchBudget.SlackSearchBudget, budget),
+  );
+  const reads = yield* SlackReads.make.pipe(Effect.provide(services));
+  const activity = yield* SlackActivity.make({ command: Effect.succeed("gateway") }).pipe(
+    Effect.provide(services),
+  );
+  yield* activity.identity.pipe(Stream.runForEach(reads.setIdentity), Effect.forkScoped);
+  const changes = yield* settings.subscribeChanges;
+
   let state: SlackActivityState | undefined;
   const upserts: Array<string> = [];
-  yield* service.subscribe.pipe(
+  yield* activity.events.pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => {
         state = applySlackStreamEvent(state, event);
@@ -219,8 +212,17 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
     ),
     Effect.forkScoped,
   );
+  yield* SlackPoller.run(
+    changes.pipe(
+      Stream.map((current) => current.slack.checkOnTimer),
+      Stream.prepend([true]),
+    ),
+  ).pipe(
+    Effect.provideService(SlackReads.SlackReads, reads),
+    Effect.provideService(SlackActivity.SlackActivity, activity),
+    Effect.forkScoped,
+  );
 
-  // Small steps let each retry and look run before the next timer is due.
   const pass = Effect.fnUntraced(function* (seconds: number) {
     for (let at = 0; at < seconds; at += 15) {
       yield* TestClock.adjust(`${Math.min(15, seconds - at)} seconds`);
@@ -249,7 +251,7 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
           },
         }),
       ),
-    list: service.listConversations,
+    list: reads.listConversations,
   };
 });
 
