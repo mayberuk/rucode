@@ -36,6 +36,7 @@ import {
   type ServerSettings as ServerSettingsType,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as PersistedQueue from "effect/persistence/PersistedQueue";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -4897,19 +4898,23 @@ it.effect.each([
 ] as const)("a background command that %s is not lost", (moment) =>
   Effect.gen(function* () {
     // Finding kept processes reads /proc, which only Linux has.
-    if (process.platform !== "linux") return;
+    if ((yield* HostProcess.Platform) !== "linux") return;
     const job = yield* startOverJob;
     const serverGone = yield* Ref.make(false);
     const offers =
       yield* Queue.unbounded<
         Parameters<NonNullable<typeof AdoptedBackgroundWork.WakeQueue.Service>["queue"]["offer"]>[0]
       >();
+    const memory = yield* AdoptedBackgroundWork.makeWakeQueue().pipe(
+      Effect.provide(PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreMemory))),
+    );
     const wakes = Layer.succeed(AdoptedBackgroundWork.WakeQueue, {
+      ...memory,
       queue: {
-        offer: (wake) => Queue.offer(offers, wake).pipe(Effect.as(wake.messageId)),
-        take: () => Effect.never,
+        ...memory.queue,
+        offer: (wake, options) =>
+          memory.queue.offer(wake, options).pipe(Effect.tap(() => Queue.offer(offers, wake))),
       },
-      stoppedAt: new Map(),
     });
     // The first server's watcher stops answering once that server is gone.
     const firstServer = Layer.effect(
@@ -5057,13 +5062,10 @@ it.effect.each([
           Effect.provide(
             Layer.mergeAll(
               ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
-              Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-              Layer.mock(EffectOutbox.EffectOutboxV2)({
-                get: () => Effect.succeedNone,
-                listByCommandId: () => Effect.succeed([]),
-                cancelUnsettled: () => Effect.succeed([]),
-                reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
-              }),
+              Layer.succeed(
+                EffectWorker.OrchestrationEffectWorkerV2,
+                {} as EffectWorker.OrchestrationEffectWorkerV2["Service"],
+              ),
             ),
           ),
         );
@@ -5075,7 +5077,8 @@ it.effect.each([
 
       const wake = yield* Queue.take(offers);
       const said = wake.notification.detail ?? "";
-      assert.include(said, `Background command "build" finished after the chat started over`);
+      const after = moment.includes("unmarked") ? "a RuCode restart" : "the chat started over";
+      assert.include(said, `Background command "build" finished after ${after}`);
       assert.include(said, "bg-shell.output");
       assert.isTrue(said.endsWith("job finished"));
       assert.isBelow(said.length, 9_000);
