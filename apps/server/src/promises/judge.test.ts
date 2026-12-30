@@ -998,6 +998,18 @@ describe("judge", () => {
     expect(result.upcoming).toEqual([]);
   });
 
+  it("a quiet time from an earlier day carries its date", () => {
+    const at = local(25, 23, 2);
+    const now = Date.parse(local(26, 19, 7));
+    const result = judge(
+      input(now, [agreedPiece("desk", { recorded: { at, what: "approved" } })]),
+      now,
+    );
+    expect(result.pieces[0]?.line).toBe(
+      'Review desk, "Desk": approved, nothing recorded since Dec 25 at 23:02.',
+    );
+  });
+
   it("dropped work that still moves says so", () => {
     const at = local(26, 9, 10);
     const now = Date.parse(local(26, 10));
