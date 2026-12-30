@@ -143,6 +143,8 @@ const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
 /** A continuation is created right after startup recovery; this leaves room for a slow start. */
 const CONTINUATION_WINDOW = Duration.seconds(90);
 const IDLE_AFTER = Duration.minutes(10);
+/** When a turn that left nothing to wake its thread is reported, without waiting for `IDLE_AFTER`. */
+const STOPPED_AFTER = Duration.minutes(2);
 const CURSOR_SAVE_INTERVAL = Duration.seconds(2);
 const CURSOR_SAVE_EVENTS = 100;
 const HEALTH_CHECK_INTERVAL = Duration.seconds(30);
@@ -418,6 +420,15 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       newestEnds.set(run.threadId, newestEnd);
       const since = DateTime.formatIso(newestEnd);
+      yield* later(
+        STOPPED_AFTER,
+        Effect.suspend(() =>
+          idleGeneration.get(run.threadId) === generation &&
+          idleReported.get(run.threadId) !== since
+            ? host.emit({ kind: "thread-idle", threadId: run.threadId, since, early: true })
+            : Effect.void,
+        ),
+      );
       yield* later(
         IDLE_AFTER,
         Effect.suspend(() => {

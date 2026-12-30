@@ -44,6 +44,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
@@ -484,6 +485,159 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(orchestratedLayer), (test) =>
       Effect.andThen(TestClock.setTime(Date.parse(START)), test),
     ),
+);
+
+it.effect("reads what a stopped thread still waits for", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const sql = yield* SqlClient.SqlClient;
+    const inputs = yield* CoordinatorInputs;
+    const now = DateTime.makeUnsafe(START);
+    const child = ThreadId.make("thread:helper-chat");
+    const plain = thread(driver, "agent");
+    yield* write("thread.created", plain);
+    yield* sink.write({
+      events: [
+        {
+          type: "message.updated",
+          id: EventId.make("event:last-words"),
+          threadId: driver,
+          occurredAt: now,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:last-words"),
+            threadId: driver,
+            runId: null,
+            nodeId: null,
+            role: "assistant",
+            text: "Built.\n\nI wait for your word.",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+    });
+    const stillWaits = Effect.map(inputs.stopFacts(driver), (facts) => facts?.willBeWoken);
+    assert.deepStrictEqual(yield* inputs.stopFacts(driver), {
+      resultDelivered: false,
+      willBeWoken: false,
+      lastWords: "Built. I wait for your word.",
+    });
+
+    yield* write("thread.metadata-updated", {
+      ...plain,
+      openQuestions: [
+        {
+          key: "keep",
+          text: "Keep it?",
+          summary: "Keep it?",
+          kind: "needs-your-call",
+          firstAskedAt: now,
+        },
+      ],
+    });
+    assert.isTrue(yield* stillWaits);
+    yield* write("thread.metadata-updated", {
+      ...plain,
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "mayberuk/rucode",
+          number: 1,
+          url: "https://github.com/mayberuk/rucode/pull/1",
+          source: "agent",
+          linkedAt: START,
+          snapshot: null,
+          stack: null,
+          watch: {
+            startedAt: START,
+            headSha: null,
+            failedChecks: [],
+            passed: false,
+            passedChecks: [],
+            remarksThrough: START,
+            remarkIds: [],
+            conflicting: false,
+            wakes: 0,
+          },
+        },
+      ],
+    });
+    assert.isTrue(yield* stillWaits);
+    yield* write("thread.metadata-updated", plain);
+    assert.isFalse(yield* stillWaits);
+
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, thread_id,
+        workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
+        created_by, creation_source, created_at, updated_at, next_run_at, last_run_status, run_count
+      ) VALUES (
+        'task:later', 'Later', 'Look again', 1, '{}', 'project:coordinator', ${driver},
+        '{}', '{}', 'full-access', 'default', 'agent', 'mcp', ${START}, ${START}, ${START}, 'never', 0
+      )
+    `;
+    assert.isTrue(yield* stillWaits);
+    yield* sql`UPDATE scheduled_tasks SET enabled = 0`;
+
+    const helper = (
+      status: "running" | "completed",
+      delivery: "pending" | "delivered" | undefined,
+    ) =>
+      sink.write({
+        events: [
+          {
+            type: "subagent.updated",
+            id: EventId.make(`event:helper:${status}:${delivery}`),
+            threadId: driver,
+            occurredAt: now,
+            payload: {
+              id: NodeId.make("node:helper"),
+              threadId: driver,
+              runId: null,
+              parentNodeId: NodeId.make("node:parent"),
+              origin: "app_owned",
+              createdBy: "agent",
+              driver: ProviderDriverKind.make("claudeAgent"),
+              providerInstanceId: provider,
+              providerThreadId: null,
+              childThreadId: child,
+              nativeTaskRef: null,
+              prompt: "Look into it",
+              title: "Helper",
+              model: null,
+              status,
+              ...(delivery === undefined
+                ? {}
+                : { completionDelivery: { state: delivery, observedByRunId: null } }),
+              result: null,
+              startedAt: now,
+              completedAt: null,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+    yield* write("thread.created", {
+      ...thread(child, "agent"),
+      lineage: { parentThreadId: driver, relationshipToParent: "subagent", rootThreadId: driver },
+    });
+    const ofChild = Effect.map(inputs.stopFacts(child), (facts) => [
+      facts?.resultDelivered,
+      facts?.willBeWoken,
+    ]);
+    yield* helper("running", undefined);
+    assert.isTrue(yield* stillWaits);
+    yield* helper("completed", "pending");
+    assert.isFalse(yield* stillWaits);
+    assert.deepStrictEqual(yield* ofChild, [false, true]);
+    yield* helper("completed", "delivered");
+    assert.deepStrictEqual(yield* ofChild, [true, true]);
+  }).pipe(Effect.provide(realInputsLayer)),
 );
 
 it.effect("reads what a thread asks for the coordinator that runs it, only while it waits", () =>

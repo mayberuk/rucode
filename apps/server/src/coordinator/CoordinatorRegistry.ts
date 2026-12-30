@@ -101,7 +101,13 @@ export type RegistryChange =
       readonly asked?: { readonly runId: RunId; readonly text: string; readonly full?: string };
     }
   | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
-  | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
+  | {
+      readonly kind: "thread-idle";
+      readonly threadId: ThreadId;
+      readonly since: IsoDateTime;
+      /** The first, short look, which alerts only when nothing recorded will wake the thread. */
+      readonly early?: true;
+    }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
   | {
       readonly kind: "status-reported";

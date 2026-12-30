@@ -864,6 +864,7 @@ describe("the thread delivery", () => {
   const capture = Effect.gen(function* () {
     const commands = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
     const failing = yield* Ref.make(false);
+    const activeRunId = yield* Ref.make<RunId | null>(null);
     const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
       dispatch: (command) =>
         Effect.gen(function* () {
@@ -875,10 +876,15 @@ describe("the thread delivery", () => {
               detail: "the store is closed",
             });
           }
-          return yield* Effect.die("the dispatch result is not read");
+          return {} as never;
         }),
+      getThreadShell: () =>
+        Effect.map(
+          Ref.get(activeRunId),
+          (runId) => ({ activeRunId: runId }) as unknown as OrchestrationV2ThreadShell,
+        ),
     });
-    return { commands, failing, layer: deliveryLayer.pipe(Layer.provide(threads)) };
+    return { commands, failing, activeRunId, layer: deliveryLayer.pipe(Layer.provide(threads)) };
   });
 
   it.effect("queues one server-created message after any active turn", () =>
@@ -899,6 +905,34 @@ describe("the thread delivery", () => {
         createdBy: "agent",
         creationSource: "server",
       } satisfies OrchestrationV2ServerCommand);
+    }),
+  );
+
+  it.effect("puts a stopped-chat wake into the turn that is running, and queues it otherwise", () =>
+    Effect.gen(function* () {
+      const { commands, failing, activeRunId, layer } = yield* capture;
+      const deliver = Effect.flatMap(WakeDelivery, (delivery) =>
+        delivery.deliver({
+          threadId: coordinator,
+          messageId: MessageId.make("message:coordinator-wake:wake_3"),
+          text: "digest",
+          intoTurn: true,
+        }),
+      ).pipe(Effect.provide(layer), Effect.exit);
+      const modes = Effect.map(Queue.clear(commands), (sent) =>
+        sent.map((command) => (command.type === "message.dispatch" ? command.dispatchMode : null)),
+      );
+      const steer = { type: "steer_active", targetRunId: RunId.make("run:busy") } as const;
+      const queue = { type: "queue_after_active" } as const;
+
+      yield* deliver;
+      assert.deepStrictEqual(yield* modes, [queue]);
+      yield* Ref.set(activeRunId, RunId.make("run:busy"));
+      yield* deliver;
+      assert.deepStrictEqual(yield* modes, [steer]);
+      yield* Ref.set(failing, true);
+      yield* deliver;
+      assert.deepStrictEqual(yield* modes, [steer, queue]);
     }),
   );
 

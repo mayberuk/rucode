@@ -38,6 +38,7 @@ import {
   type StandingOrder,
   type StandingOrderId,
   type StandingOrderResult,
+  isOrchestrationV2WorkActive,
   ThreadId,
   type TurnContext,
   type WakeDigest,
@@ -82,6 +83,7 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -171,6 +173,7 @@ export class CoordinatorInputs extends Context.Service<
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
     readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
     readonly threadState: WakeInputs["Service"]["threadState"];
+    readonly stopFacts: WakeInputs["Service"]["stopFacts"];
     readonly machine: Effect.Effect<Measured<HostView>>;
     /** `path` is the file tried, null when none was found; `flags` is null when it is unreadable. */
     readonly flags: (input: {
@@ -214,6 +217,7 @@ class CoordinatorReads extends Context.Service<
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
     readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
     readonly threadState: WakeInputs["Service"]["threadState"];
+    readonly stopFacts: WakeInputs["Service"]["stopFacts"];
     readonly records: CoordinatorRecords.CoordinatorRecords;
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorReads") {}
@@ -614,6 +618,8 @@ const remoteRank = ({ stage, waitingOn, question }: RemoteThread) =>
 const closedAtMs = (record: CoordinatorThreadRecord) =>
   Date.parse(record.settledAt ?? record.stage.observedAt);
 
+/** Enough of a chat's last message to show a question it only asked in text. */
+const LAST_WORDS_MAX = 400;
 const DEAD_LETTER_COUNT_LIMIT = 100;
 /** SourceHealth.detail is at most 200 characters. */
 const DETAIL_MAX = 200;
@@ -947,6 +953,7 @@ const makeReads = Effect.gen(function* () {
     openQuestions: inputs.openQuestions,
     pendingInputRequest: inputs.pendingInputRequest,
     threadState: inputs.threadState,
+    stopFacts: inputs.stopFacts,
     records: inputs.records,
   });
 });
@@ -970,6 +977,7 @@ export const wakeInputsLayer = Layer.effect(
       openQuestions: reads.openQuestions,
       pendingInputRequest: reads.pendingInputRequest,
       threadState: reads.threadState,
+      stopFacts: reads.stopFacts,
       machine: known(reads.machine),
       flags: reads.flags,
       modelMix: known(reads.modelMix),
@@ -2493,6 +2501,7 @@ export const inputsLayer = Layer.effect(
     const agentScope = yield* AgentScope.AgentScope;
     const providers = yield* ProviderRegistry;
     const records = yield* CoordinatorRecords.make;
+    const sql = yield* SqlClient.SqlClient;
 
     const provide = <A, E>(
       effect: Effect.Effect<
@@ -2525,6 +2534,52 @@ export const inputsLayer = Layer.effect(
               worktreePath: thread.worktreePath,
             };
       }),
+      stopFacts: Effect.fn("CoordinatorInputs.stopFacts")(
+        function* (threadId: ThreadId) {
+          const thread = yield* projections.findThread(threadId);
+          if (thread === null) return null;
+          const helpersOf = (id: ThreadId) =>
+            projections
+              .getThreadRecords(id, ["subagents"])
+              .pipe(Effect.map(({ subagents }) => subagents));
+          const parentId = thread.lineage.parentThreadId;
+          const own =
+            thread.lineage.relationshipToParent !== "subagent" || parentId === null
+              ? undefined
+              : (yield* helpersOf(parentId))
+                  .filter((task) => task.childThreadId === threadId)
+                  .at(-1);
+          const delivery = own?.completionDelivery?.state;
+          const [scheduled] = yield* sql`
+            SELECT 1 FROM scheduled_tasks
+            WHERE thread_id = ${threadId} AND enabled = 1 AND next_run_at IS NOT NULL
+            LIMIT 1
+          `;
+          const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+            messageRoles: ["assistant"],
+            recentMessageLimit: 1,
+          });
+          const said = messages.at(-1)?.text.replace(/\s+/g, " ").trim() ?? "";
+          return {
+            resultDelivered:
+              own?.status === "completed" &&
+              (delivery === "delivered" || delivery === "acknowledged"),
+            willBeWoken:
+              (delivery !== undefined && delivery !== "disposed") ||
+              scheduled !== undefined ||
+              (thread.openQuestions?.length ?? 0) > 0 ||
+              (thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
+              (yield* helpersOf(threadId)).some((task) => isOrchestrationV2WorkActive(task.status)),
+            lastWords:
+              said === ""
+                ? null
+                : said.length <= LAST_WORDS_MAX
+                  ? said
+                  : `…${said.slice(1 - LAST_WORDS_MAX).replace(/^[\uDC00-\uDFFF]/, "")}`,
+          };
+        },
+        Effect.orElseSucceed(() => null),
+      ),
       openQuestions: Effect.fn("CoordinatorInputs.openQuestions")(
         function* (threadId: ThreadId, coordinatorThreadId: ThreadId) {
           const thread = yield* projections.findThread(threadId);
