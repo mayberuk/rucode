@@ -7,6 +7,7 @@ import {
   type GrantLimits,
   GrantRequest,
   GrantVerdict,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -360,6 +361,7 @@ describe("evaluateGrant: draft pull requests", () => {
 describe("evaluateGrant: spend ceiling", () => {
   const raise = (currentUsd: number, newUsd: number): GrantRequest => ({
     action: "raise-spend-ceiling",
+    run: ThreadId.make("driver-1"),
     currentUsd,
     newUsd,
   });
@@ -379,7 +381,31 @@ describe("evaluateGrant: spend ceiling", () => {
       reason: "limit-exceeded",
       entryId: id("raise-spend-ceiling"),
       needsCallCard: true,
+      agreedUsd: 100,
     });
+  });
+
+  it.each([
+    { earlier: [100], from: 110, to: 125, agreed: null },
+    { earlier: [100], from: 110, to: 126, agreed: 100 },
+    { earlier: [100, 110], from: 120, to: 126, agreed: 100 },
+    // Somebody agreed 200 after the first raise, so raises are measured from there.
+    { earlier: [100], from: 200, to: 250, agreed: null },
+    { earlier: [100, 200], from: 220, to: 251, agreed: 200 },
+    // Somebody lowered it to 40, so the old limit no longer allows more.
+    { earlier: [100], from: 40, to: 51, agreed: 40 },
+  ])("counts raises from $earlier together: $from to $to", ({ earlier, from, to, agreed }) => {
+    expect(decide(raise(from, to), { raisedFromUsd: earlier })).toEqual(
+      agreed === null
+        ? allowed("raise-spend-ceiling")
+        : {
+            allowed: false,
+            reason: "limit-exceeded",
+            entryId: id("raise-spend-ceiling"),
+            needsCallCard: true,
+            agreedUsd: agreed,
+          },
+    );
   });
 
   it("allows a raise that float arithmetic would put a hair over the limit", () => {

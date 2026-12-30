@@ -972,6 +972,9 @@ const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
     dispatched,
     ...harness,
   });
+  // A null limit leaves it out, which Chief and a coordinator may not do.
+  const { driverBudgetUsd: limit, ...rest } = params;
+  const startsWithLimit = harness.callerRole === "chief" || harness.callerRole === "coordinator";
   // One provide, so the handler and the read below share the in-memory store.
   return yield* Effect.gen(function* () {
     const output = yield* call("t3_thread_launch", {
@@ -981,7 +984,10 @@ const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
       ...(harness.callerThread === undefined
         ? {}
         : { modelSelection: harness.callerThread.modelSelection }),
-      ...params,
+      ...(limit === null || (limit === undefined && !startsWithLimit)
+        ? {}
+        : { driverBudgetUsd: Number(limit ?? 5) }),
+      ...rest,
     } as Parameters<typeof call<"t3_thread_launch">>[1]).pipe(Effect.exit);
     const result =
       output._tag === "Success" ? (output.value.at(-1)?.result as Record<string, unknown>) : null;
@@ -1982,19 +1988,26 @@ const agreedPlanSuffix =
   "This chat carries out an agreed plan. If something the plan does not settle needs deciding, stop that part and send it back with coordinator_report_status as a question.";
 const missingWork =
   "Say what this chat does: work is agreed-plan when it only carries out a plan the person agreed, analysis-or-decision when it analyses or decides.";
+const missingLimit =
+  "Set driverBudgetUsd: every chat you start needs a spending limit that counts its helpers.";
 const missingModel =
   'Pass modelSelection. This thread\'s own is {"instanceId":"claudeAgent","model":"claude-opus"}. No thread was created.';
 
 it.effect.each(["chief", "coordinator"] as const)(
-  "a %s must classify a Claude launch",
+  "a %s must classify a Claude launch and give it a spending limit",
   (callerRole) =>
     Effect.gen(function* () {
-      const refused = yield* launchForInitiative(
-        { callerThread: launcherThread, callerRole, providers: launchWorkProviders },
-        { modelSelection: workModel },
-      );
-      expect(refused.result).toMatchObject({ code: "invalid_request", message: missingWork });
-      expect(refused.launched).toEqual([]);
+      for (const [params, message] of [
+        [{ modelSelection: workModel }, missingWork],
+        [{ work: "agreed-plan", driverBudgetUsd: null }, missingLimit],
+      ] as const) {
+        const refused = yield* launchForInitiative(
+          { callerThread: launcherThread, callerRole, providers: launchWorkProviders },
+          params,
+        );
+        expect(refused.result).toMatchObject({ code: "invalid_request", message });
+        expect(refused.launched).toEqual([]);
+      }
     }),
 );
 
@@ -2019,6 +2032,7 @@ it.effect(
         ...request,
         modelSelection: { ...workModel, options: [{ id: "effort", value: "max" }] },
         work: "agreed-plan",
+        driverBudgetUsd: 5,
       });
       const expectedModel = {
         instanceId: workModel.instanceId,
@@ -2174,12 +2188,13 @@ it.effect.each([
   { role: "chief", pinned: false, selection: undefined, refusal: missingModel },
   { role: "coordinator", pinned: false, selection: workModel, refusal: missingWork },
   { role: "coordinator", pinned: false, selection: undefined, refusal: missingModel },
+  { role: "coordinator", pinned: false, selection: workModel, limit: null, refusal: missingLimit },
   { role: "coordinator", pinned: true, selection: undefined, refusal: "pinned" },
   { role: "coordinator", pinned: true, selection: workModel, refusal: "pinned" },
-  { role: "own-chat", pinned: false, selection: undefined, refusal: undefined },
+  { role: "own-chat", pinned: false, selection: undefined, limit: null, refusal: undefined },
 ] as const)(
   "checks a linked launch from $role, pinned $pinned, selection $selection",
-  ({ role, pinned, selection, refusal }) =>
+  ({ role, pinned, selection, refusal, ...entry }) =>
     Effect.gen(function* () {
       const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
       const remote = EnvironmentId.make("environment:linked");
@@ -2204,6 +2219,7 @@ it.effect.each([
         projectId,
         environmentId: remote,
         ...(selection === undefined ? {} : { modelSelection: selection }),
+        ...("limit" in entry ? {} : { driverBudgetUsd: 5 }),
       })).at(-1)?.result;
       if (refusal === undefined) {
         expect(result).toMatchObject({ threadId: "thread:remote-driver" });

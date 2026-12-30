@@ -435,6 +435,11 @@ export const OrchestratorMcpModelFromPerson = Schema.String.check(
 export const orchestratorMcpLaunchWorkFields = {
   work: Schema.optional(Schema.Literals(["agreed-plan", "analysis-or-decision"])),
   modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
+  driverBudgetUsd: Schema.optional(
+    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: "Spend limit, helpers included.",
+    }),
+  ),
 };
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({

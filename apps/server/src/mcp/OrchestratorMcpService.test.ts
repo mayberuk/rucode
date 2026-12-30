@@ -90,6 +90,9 @@ import * as Gate from "../coordinator/AgentMessageGate.ts";
 import * as Directory from "../coordinator/CoordinatorDirectory.ts";
 import { SwitchSlot, unavailable } from "../coordinator/StopSwitch.ts";
 import { ThreadRoleSlot } from "../coordinator/ThreadRole.ts";
+import { DriverBudgets } from "../chief/services.ts";
+import * as Budgets from "../coordinator/DriverBudgets.ts";
+import { readLaunch } from "../coordinator/launchRecord.ts";
 import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
@@ -6190,7 +6193,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           Effect.gen(function* () {
             const claudeTarget = { providerInstanceId: reviewId, model: "opus" };
             const refused = yield* service
-              .createThreads(scope, { threads: [{ target: claudeTarget }] })
+              .createThreads(scope, { threads: [{ target: claudeTarget, driverBudgetUsd: 5 }] })
               .pipe(Effect.flip);
             assert.equal(refused.code, "invalid_request");
             assert.equal(
@@ -6200,13 +6203,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const request = {
               clientRequestId: "report-batch",
               threads: [
-                { target: claudeTarget, work: "agreed-plan", prompt: "Apply the approved edits." },
+                {
+                  target: claudeTarget,
+                  work: "agreed-plan",
+                  driverBudgetUsd: 5,
+                  prompt: "Apply the approved edits.",
+                },
                 {
                   target: { ...claudeTarget, model: "sonnet" },
                   work: "analysis-or-decision",
+                  driverBudgetUsd: 3,
                   prompt: "Compare the proposed figures.",
                 },
-                { target: { model: "gpt-5.4" }, prompt: "Count the pages." },
+                { target: { model: "gpt-5.4" }, driverBudgetUsd: 1, prompt: "Count the pages." },
               ],
             } as const satisfies OrchestratorMcpCreateThreadsInput;
             const created = yield* service.createThreads(scope, request);
@@ -6249,6 +6258,54 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         ),
     );
 
+    it.effect(
+      "create_threads refuses a coordinator's chat without a limit and saves the rest",
+      () =>
+        withCoordinator((service, orchestrator) =>
+          Effect.gen(function* () {
+            const target = { model: "gpt-5.4" };
+            const refused = yield* service
+              .createThreads(scope, { threads: [{ target, driverBudgetUsd: 5 }, { target }] })
+              .pipe(Effect.flip);
+            assert.equal(refused.code, "invalid_request");
+            assert.match(refused.message, /^Set driverBudgetUsd: /);
+            assert.equal(yield* orchestrator.countThreads(), 1);
+
+            const { threads } = yield* service.createThreads(scope, {
+              threads: [
+                { target, driverBudgetUsd: 5 },
+                { target, driverBudgetUsd: 0 },
+              ],
+            });
+            const store = yield* CoordinatorStore.CoordinatorStore;
+            const launches = yield* Effect.forEach(threads, ({ threadId }) =>
+              readLaunch(store, threadId),
+            );
+            const watched = yield* Effect.forEach(threads, ({ threadId }) =>
+              DriverBudgets.use((budgets) => budgets.planned(threadId)).pipe(
+                Effect.provide(Budgets.layer),
+                Effect.provideService(CoordinatorStore.CoordinatorStore, store),
+              ),
+            );
+            assert.deepEqual(
+              watched.map((budget) => budget?.highUsd),
+              [5, 0],
+            );
+            assert.deepEqual(
+              launches.map((launch) => [launch?.launcherThreadId, launch?.budgetUsd]),
+              [
+                [parentThreadId, 5],
+                [parentThreadId, 0],
+              ],
+            );
+          }).pipe(
+            Effect.provide(
+              CoordinatorStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+            ),
+          ),
+        ),
+    );
+
     it.effect("create_threads keeps a quoted model over the agreed-plan default", () =>
       withCoordinator((service) =>
         Effect.gen(function* () {
@@ -6259,6 +6316,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 target: { providerInstanceId: reviewId, model: "opus" },
                 work: "agreed-plan",
                 modelFromPerson: quote,
+                driverBudgetUsd: 5,
               },
             ],
           });
@@ -6279,7 +6337,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const error = yield* service
             .createThreads(scope, {
               threads: [
-                { target: { providerInstanceId: spareId, model: "opus" }, work: "agreed-plan" },
+                {
+                  target: { providerInstanceId: spareId, model: "opus" },
+                  work: "agreed-plan",
+                  driverBudgetUsd: 5,
+                },
               ],
             })
             .pipe(Effect.flip);
@@ -6303,7 +6365,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     ] as const)("create_threads keeps the saved profile $name", ({ name: _, ...entry }) =>
       withCoordinator((service, orchestrator) =>
         Effect.gen(function* () {
-          const request = { clientRequestId: "profile-choice", threads: [entry] };
+          const request = {
+            clientRequestId: "profile-choice",
+            threads: [{ ...entry, driverBudgetUsd: 5 }],
+          };
           const created = yield* service.createThreads(scope, request);
           const child = yield* orchestrator.getThreadProjection(created.threads[0]!.threadId);
           assert.deepEqual(child.thread.modelSelection, reviewerSelection);
@@ -6327,7 +6392,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 thread: { ...scope.thread!, providerInstanceId: instanceId },
               };
               const result = yield* service.createThreads(coordinator, {
-                threads: [{ target: { model: "opus" }, work: "analysis-or-decision" }],
+                threads: [
+                  { target: { model: "opus" }, work: "analysis-or-decision", driverBudgetUsd: 5 },
+                ],
               });
               const child = yield* orchestrator.getThreadProjection(result.threads[0]!.threadId);
               assert.deepEqual(child.thread.modelSelection, {
@@ -6351,11 +6418,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const quote = {
               target: { model: "opus" },
               modelFromPerson: "Use Opus for the report.",
+              driverBudgetUsd: 5,
             };
             const created = yield* service.createThreads(coordinator, {
               threads: [
                 quote,
-                { target: { profile: "reviewer" } },
+                { target: { profile: "reviewer" }, driverBudgetUsd: 5 },
                 {
                   ...quote,
                   target: { ...quote.target, options: [{ id: "effort", value: "max" }] },
@@ -6398,14 +6466,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 ...scope,
                 thread: { ...scope.thread!, providerInstanceId: reviewId },
               };
-              const work = "analysis-or-decision";
+              const shared = { work: "analysis-or-decision", driverBudgetUsd: 5 } as const;
               const created = yield* service.createThreads(coordinator, {
                 threads: [
                   {
-                    work,
+                    ...shared,
                     target: { model: "opus", options: [{ id: "unsupported", value: true }] },
                   },
-                  { work, target: { model: "opus", options: [] } },
+                  { ...shared, target: { model: "opus", options: [] } },
                 ],
               });
               const children = yield* Effect.forEach(created.threads, ({ threadId }) =>
