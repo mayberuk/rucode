@@ -1,16 +1,16 @@
 // oxlint-disable effecttsgo/node-builtin-import -- hashes inputs with node:crypto and sizes the budget with node:os.
-// Runs CI's fast checks for this branch's changes: format of the
-// changed files, knip, generated GraphQL operations, i18n catalogs, lint and type check of the
-// affected packages and their dependents, the test files beside the changed files, and
-// the cross-file checks those miss (agent context budget, React Compiler
-// coverage of the changed client files).
-// A dependency change also gets the unused-patch install check below. CI still
-// runs the full test suites and the jobs listed in the summary.
+// Checks this branch's changes before a push. By default it runs only what takes
+// seconds: format of the changed files and the tests no GitHub job runs. GitHub runs
+// lint, types, i18n catalogs and the other tests on the pull request. --full runs
+// them here too, with knip, generated GraphQL operations, the test files beside the
+// changed files, the cross-file checks those miss (agent context budget, React
+// Compiler coverage) and, after a dependency change, the unused-patch check.
 //
 //   vp run check:changed                  compare against the closest merge base with any remote main
 //   vp run check:changed <ref>            compare against the merge base with <ref>
+//   vp run check:changed --full           run everything, for a branch with no pull request
 //   vp run check:changed --compact        only print failing/timed-out step output plus summary
-//   vp run check:changed --static         lint, types and unused code only; a later full run reuses the pass
+//   vp run check:changed --static         lint, types and unused code only; a later --full run reuses the pass
 //   vp run check:changed --format         format changed files before running checks (opt-in)
 //   vp run check:changed --concurrency 1  run the steps one at a time
 //
@@ -346,6 +346,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly timeout: Option.Option<number>;
   readonly compact: boolean;
   readonly static: boolean;
+  readonly full: boolean;
   readonly format: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -455,7 +456,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // The plan covers exactly the files the key hashes, or a pass could be reused for a file no
   // step checked.
   files = snapshot.files;
-  const cachePath = inRoot("node_modules/.cache/check-changed.json");
+  const quick = !input.full && !input.static;
+  const cachePath = inRoot(`node_modules/.cache/check-changed${quick ? "-quick" : ""}.json`);
   // A missing or unreadable cache is a miss, never a failure.
   const readCache = (file: string) =>
     fs.readFileString(file).pipe(Effect.flatMap(decodeCacheEntry), Effect.option);
@@ -705,21 +707,23 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [command("astro check", ["run", "--filter", "@t3tools/marketing", "typecheck"])]
       : []),
   ];
-  const testSteps: Array<Step<never>> = [
-    // From the repo root, the root vite.config.ts hands each file to its package's config.
-    ...(vitestTests.length > 0
+  // From the repo root, the root vite.config.ts hands each file to its package's config.
+  const vitestStep = (tests: ReadonlyArray<string>): Array<Step<never>> =>
+    tests.length > 0
       ? [
           {
-            ...command(`test (${vitestTests.length} files)`, [
+            ...command(`test (${tests.length} files)`, [
               "test",
               "run",
               "--passWithNoTests",
-              ...vitestTests,
+              ...tests,
             ]),
             serial: true,
           },
         ]
-      : []),
+      : [];
+  const testSteps: Array<Step<never>> = [
+    ...vitestStep(vitestTests),
     ...(nodeTests.length > 0
       ? [
           command(`node --test (${nodeTests.length} files)`, [
@@ -749,11 +753,18 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const staticCachePath = inRoot("node_modules/.cache/check-changed-static.json");
   const staticCached = yield* readCache(staticCachePath);
   const staticPassed =
+    !quick &&
     preResults.length === 0 &&
     Option.isSome(staticCached) &&
     staticCached.value.key === snapshot.key;
   if (staticPassed) yield* Console.log("Lint already passed on these files; not run again.\n");
-  const steps = [...(staticPassed ? [] : staticSteps), ...(input.static ? [] : testSteps)];
+  // CI skips .agents and runs no tests for the root project, so only this run covers them.
+  const steps = quick
+    ? [
+        ...staticSteps.filter((step) => step.name === "format"),
+        ...vitestStep(vitestTests.filter((file) => file.startsWith(".agents/"))),
+      ]
+    : [...(staticPassed ? [] : staticSteps), ...(input.static ? [] : testSteps)];
 
   const results = [
     ...preResults,
@@ -778,8 +789,16 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     "release smoke": outputs.release_smoke,
   }).flatMap(([job, runs]) => (runs ? [job] : []));
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
-  if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
-  if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  if (quick) {
+    summary.push(
+      "  lint, types, i18n catalogs and tests run on GitHub; here: vp run check:changed --full",
+      "  GitHub also checks the feature register: " +
+        "node .agents/skills/upstream-sync/scripts/register.ts check --upstream upstream/main",
+    );
+  } else {
+    if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
+    if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  }
   if (staticPassed) summary.push("  lint, types and unused code: passed earlier on these files");
   if (input.static) summary.push("  tests not run: --static");
   yield* Console.log(`\n${summary.join("\n")}`);
@@ -840,7 +859,13 @@ export const checkChangedCommand = Command.make(
     ),
     static: Flag.Boolean("static").pipe(
       Flag.withDescription(
-        "Run only the checks that execute no tests. A later full run on the same files reuses the pass.",
+        "Run only the checks that execute no tests. A later --full run on the same files reuses the pass.",
+      ),
+      Flag.withDefault(false),
+    ),
+    full: Flag.Boolean("full").pipe(
+      Flag.withDescription(
+        "Also run what GitHub runs: lint, types, unused code, i18n catalogs and tests.",
       ),
       Flag.withDefault(false),
     ),
@@ -862,7 +887,7 @@ export const checkChangedCommand = Command.make(
         }),
       ),
     ),
-).pipe(Command.withDescription("Run CI's fast checks for this branch's changes."));
+).pipe(Command.withDescription("Check this branch's changes before a push."));
 
 if (import.meta.main) {
   Command.run(checkChangedCommand, { version: "0.0.0" }).pipe(

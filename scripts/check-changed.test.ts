@@ -299,16 +299,70 @@ it("--static runs no tests, and only the same files reuse its pass", () => {
   const lint = ["check", "format", "knip"];
   expect(stepsOf("--static").toSorted()).toEqual(lint);
   expect(stepsOf("--static")).toEqual([]);
-  expect(stepsOf()).toEqual(["test"]);
+  expect(stepsOf("--full")).toEqual(["test"]);
 
   project.write("packages/example/value.test.ts", "export const value = 2;\n");
-  expect(stepsOf().toSorted()).toEqual([...lint, "test"].toSorted());
+  expect(stepsOf("--full").toSorted()).toEqual([...lint, "test"].toSorted());
+});
+
+function shortRunFixture() {
+  const project = launcherFixture();
+  project.write(project.source, "export const value = 2;\n");
+  project.write("packages/example/value.test.ts", "export const value = 1;\n");
+  project.write("packages/web/view.ts", "export const view = 1;\n");
+  project.write(
+    "packages/example/package.json",
+    JSON.stringify({ name: "example", version: "1.0.1" }),
+  );
+  project.write(".agents/skills/example/tool.test.ts", "export const value = 1;\n");
+  return project;
+}
+
+const startedSteps = (stdout: string) =>
+  [...stdout.matchAll(/^> vp (.+?)  (?:pass|FAIL)/gm)].map(([, name]) => name).toSorted();
+
+it("runs only the short steps by default, with the tests GitHub does not run", () => {
+  using project = shortRunFixture();
+
+  const result = project.run();
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(startedSteps(result.stdout)).toEqual(["format", "test (1 files)"]);
+  expect(project.calls().find(({ args }) => args[0] === "test")?.args).toContain(
+    ".agents/skills/example/tool.test.ts",
+  );
+  expect(result.stdout).toContain("vp run check:changed --full");
+  expect(result.stdout).toContain("register.ts check --upstream upstream/main");
+});
+
+it("--full runs every step", () => {
+  using project = shortRunFixture();
+
+  const result = project.run("", ["--full"]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(startedSteps(result.stdout)).toEqual([
+    "check",
+    "format",
+    "i18n",
+    "knip",
+    "test (2 files)",
+    "unused patches",
+  ]);
+});
+
+it("never reuses a passed short run as a full run", () => {
+  using project = shortRunFixture();
+  expect(project.run().stdout).toContain("cache: updated");
+
+  const full = project.run("", ["--full"]);
+  expect(full.status, full.stdout + full.stderr).toBe(0);
+  expect(full.stdout).not.toContain("cache: hit");
+  expect(startedSteps(full.stdout)).toContain("check");
 });
 
 it("checks changed source paths through the Windows launcher", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
-  const result = project.run();
+  const result = project.run("", ["--full"]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const calls = project.calls();
   expect(calls.find(({ args }) => args[0] === "exec")).toEqual({
@@ -336,7 +390,7 @@ it.each(["exec"])("reports a failing %s step with its output", (step) => {
     "packages/example/package.json",
     JSON.stringify({ name: "example", version: "1.0.1" }),
   );
-  const result = project.run(step);
+  const result = project.run(step, ["--full"]);
   expect(result.status, result.stdout + result.stderr).toBe(1);
   const install = project.calls().find(({ args }) => args[0] === "install");
   expect(install?.args, result.stdout + result.stderr).toEqual([
@@ -397,7 +451,7 @@ it("--compact omits passing step output, shows failing diagnostics, preserves ex
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
 
-  const failed = project.run("exec", ["--compact"], { NOISY_STEP: "exec" });
+  const failed = project.run("exec", ["--full", "--compact"], { NOISY_STEP: "exec" });
   expect(failed.status, failed.stdout + failed.stderr).toBe(1);
   expect(failed.stdout).not.toContain("fixture stdout: fmt");
   expect(failed.stdout).not.toContain("> vp format");
@@ -408,13 +462,13 @@ it("--compact omits passing step output, shows failing diagnostics, preserves ex
   expect(failed.stdout).toContain("pass  format");
   expect(failed.stdout).toContain("FAIL  check");
 
-  const passed = project.run("", ["--compact"]);
+  const passed = project.run("", ["--full", "--compact"]);
   expect(passed.status, passed.stdout + passed.stderr).toBe(0);
   expect(passed.stdout).not.toContain("fixture stdout:");
   expect(passed.stdout).toContain("check:changed summary");
   expect(passed.stdout).toContain("  cache: updated");
 
-  const cached = project.run("", ["--compact"]);
+  const cached = project.run("", ["--full", "--compact"]);
   expect(cached.status, cached.stdout + cached.stderr).toBe(0);
   expect(cached.stdout).toContain("Nothing changed since the last passing run.");
   expect(cached.stdout).toContain("  cache: hit");
@@ -469,7 +523,7 @@ it("reports which input category changed when files mutate during a passing run"
   project.write(".gitignore", "node_modules/\nrecords/\ndist/\n");
   project.write(project.source, "export const value = 2;\n");
 
-  const mutated = project.run("", ["--compact"], {
+  const mutated = project.run("", ["--full", "--compact"], {
     MUTATE_STEP: "exec",
     MUTATE_FILE: "dist/generated.d.ts",
   });
