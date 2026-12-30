@@ -64,7 +64,12 @@ function jobOfFolder(
  * job's own chat spent.
  */
 export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
-  jobs: Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>,
+  jobs: ReadonlyArray<
+    Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>[number] & {
+      /** Only what was spent from here on counts. */
+      readonly since?: number;
+    }
+  >,
 ) {
   const ledger = yield* UsageLedgerStore;
   const path = yield* Path.Path;
@@ -78,7 +83,9 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
   const jobOfThread = new Map(
     jobs.flatMap((job, index) => job.threadIds.map((threadId) => [threadId, index] as const)),
   );
-  for (const cost of yield* ledger.threadCosts([...jobOfThread.keys()])) {
+  for (const cost of yield* ledger.threadCosts(
+    [...jobOfThread].map(([threadId, job]) => ({ threadId, since: jobs[job]!.since ?? 0 })),
+  )) {
     const job = jobOfThread.get(cost.threadId)!;
     add(job, cost);
     if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
@@ -98,7 +105,9 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
     );
     const wanted = (yield* ledger.looseFolders(earliest)).flatMap((folder) => {
       const key = jobOfFolder(folder, worktrees, childTrees);
-      return key === undefined ? [] : [{ key, folder, since: jobs[Number(key)]!.startedAt }];
+      if (key === undefined) return [];
+      const job = jobs[Number(key)]!;
+      return [{ key, folder, since: Math.max(job.startedAt, job.since ?? 0) }];
     });
     for (const cost of yield* ledger.looseCosts(wanted)) add(Number(cost.key), cost);
   }
@@ -211,7 +220,7 @@ const forecastAndSave = Effect.fnUntraced(function* (threadId: ThreadId, asked: 
   // A repeated launch call shows what the first one showed.
   const saved = Option.getOrUndefined(decodeForecast(valueOf(USUAL_COST_FACT_KEY)));
   if (saved !== undefined) return saved;
-  if ((yield* ledger.threadCosts([threadId])).length > 0) return undefined;
+  if ((yield* ledger.threadCosts([{ threadId, since: 0 }])).length > 0) return undefined;
   // A repeated call may ask for another limit than the job started with.
   const limitUsd = Option.match(decodeLaunch(valueOf("launch")), {
     onNone: () => asked,
