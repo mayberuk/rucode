@@ -17,6 +17,8 @@ const note: NoteChipRef = {
 
 const noSearch = {
   tab: undefined,
+  by: undefined,
+  repository: undefined,
   five: undefined,
   environmentId: undefined,
   projectId: undefined,
@@ -36,7 +38,15 @@ describe("notesSearchFromUrl", () => {
     { label: "arrays", value: ["widgets"] },
     { label: "objects", value: { key: "42" } },
   ])("replaces $label with own undefined keys", ({ value }) => {
-    const raw = { tab: value, five: value, environmentId: value, projectId: value, key: value };
+    const raw = {
+      tab: value,
+      by: value,
+      repository: value,
+      five: value,
+      environmentId: value,
+      projectId: value,
+      key: value,
+    };
 
     expect(notesSearchFromUrl(raw)).toStrictEqual(noSearch);
   });
@@ -51,8 +61,7 @@ describe("notesSearchFromUrl", () => {
         scope: "notes",
       }),
     ).toStrictEqual({
-      tab: undefined,
-      five: undefined,
+      ...noSearch,
       environmentId: "laptop",
       projectId: "widgets",
       key: "42",
