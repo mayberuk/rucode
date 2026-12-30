@@ -136,7 +136,7 @@ export function NoteRowItem(props: {
     place: cn(
       "order-3 @lg/notes:max-w-48 @lg/notes:truncate @lg/notes:text-xs",
       // A job name can run to paragraphs; the opened note has all of it.
-      tag.id === "blocks" && "max-w-full truncate",
+      tag.id === "blocks" && "max-w-fit flex-[1_1_6rem] truncate @lg/notes:flex-none",
     ),
   }));
   const endParts = [

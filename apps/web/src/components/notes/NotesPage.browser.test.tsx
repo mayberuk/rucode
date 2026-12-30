@@ -439,6 +439,10 @@ describe("the list", () => {
       expect(status.getBoundingClientRect().bottom).toBeLessThanOrEqual(clamped.bottom);
     const blocks = parts.find((part) => part.textContent === `Blocks ${job}`)!;
     expect(blocks.getBoundingClientRect().height).toBeLessThan(30);
+    if (width < 500) {
+      const date = parts.at(-1)!.getBoundingClientRect();
+      expect(blocks.getBoundingClientRect().top).toBe(date.top);
+    }
 
     await page.getByText("Picked up", { exact: true }).click();
     await expect.element(ticket().getByText(job, { exact: true })).toBeVisible();
