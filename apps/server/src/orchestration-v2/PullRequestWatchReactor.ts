@@ -1,4 +1,5 @@
 import {
+  activeFollow,
   CommandId,
   isOrchestrationV2WorkActive,
   MessageId,
@@ -52,6 +53,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
   combinePullRequestWatchWakes,
+  evaluatePullRequestFollow,
   evaluatePullRequestWatch,
   PUSH_GRACE_MS,
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
@@ -90,6 +92,8 @@ const CURSOR_FAILURE_LIMIT = 3;
 const GROUP_READS = 4;
 /** Without fingerprints, reread quiet PRs on snapshot changes or this interval to catch edits. */
 const QUIET_REREAD_MS = 10 * 60_000;
+/** Each wake costs a full turn, so news on a followed pull request waits this long for more. */
+const FOLLOW_SETTLE_MS = 3 * 60_000;
 /** Reread despite unchanged fingerprints; they miss review-thread comment edits. */
 const FINGERPRINT_REREAD_MS = 30 * 60_000;
 
@@ -115,6 +119,8 @@ interface WatchTarget {
   readonly thread: ProjectionStore.ProjectionThreadPullRequests;
   readonly link: ThreadPullRequestLink;
   readonly watch: ThreadPullRequestWatch;
+  /** `watch` is the link's follow, which the chat did not ask for. */
+  readonly follow?: true;
 }
 
 interface WatchGroup {
@@ -163,6 +169,8 @@ interface HeldWake {
   readonly target: WatchTarget;
   readonly next: ThreadPullRequestWatch | null;
   readonly endedWatch?: ThreadPullRequestWatch;
+  /** The pull request merged or closed. */
+  readonly finished?: true;
   readonly wake: Wake;
   readonly reason?: WatchEndReason;
 }
@@ -188,6 +196,7 @@ interface WatchLife {
   readonly longestQuietMs: number;
   readonly wakes: number;
   readonly reads: number;
+  readonly follow?: true;
 }
 
 const lifeKeyOf = (threadId: string, link: ThreadPullRequestLink, watch: ThreadPullRequestWatch) =>
@@ -195,6 +204,11 @@ const lifeKeyOf = (threadId: string, link: ThreadPullRequestLink, watch: ThreadP
 const lifeKey = ({ thread, link, watch }: WatchTarget) => lifeKeyOf(thread.id, link, watch);
 
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
+
+const syncFields = (target: WatchTarget) => ({
+  startedAt: target.watch.startedAt,
+  ...(target.follow && { follow: true as const }),
+});
 
 const snapshotFingerprint = ({ link }: WatchTarget) => {
   const snapshot = link.snapshot;
@@ -318,6 +332,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const random = yield* SecureRandom.SecureRandom;
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
+  /** When each follow's unsent news was first read; its cursor stays put until the wake. */
+  const followNews = new Map<string, number>();
 
   const lifeOf = (target: WatchTarget): WatchLife => {
     const existing = lives.get(lifeKey(target));
@@ -332,6 +348,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       longestQuietMs: 0,
       wakes: 0,
       reads: 0,
+      ...(target.follow && { follow: true }),
     };
     lives.set(lifeKey(target), life);
     return life;
@@ -360,6 +377,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       wakes: life.wakes,
       reads: life.reads,
       partial: life.startedAt < bootedAt,
+      follow: life.follow === true,
     });
   });
   const ended = (target: WatchTarget, reason: WatchEndReason) =>
@@ -409,6 +427,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     next: ThreadPullRequestWatch | null,
     wake?: Wake,
     endedWatch?: ThreadPullRequestWatch,
+    finished?: boolean,
   ) {
     const uuid = yield* random.uuidV4();
     yield* engine.dispatch({
@@ -416,10 +435,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       commandId: CommandId.make(`server:pr-watch:${target.thread.id}:${uuid}`),
       threadId: target.thread.id,
       ...identityOf(target.link),
-      startedAt: target.watch.startedAt,
+      ...syncFields(target),
       watch: next,
       ...checksBeforeOf(target),
       ...(endedWatch === undefined ? {} : { endedWatch }),
+      ...(finished === true && { finished: true as const }),
       ...(wake === undefined
         ? {}
         : { wake: { ...wake, messageId: MessageId.make(`message:pr-watch:${uuid}`) } }),
@@ -539,7 +559,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const hold = (wake: HeldWake) => Effect.sync(() => void held.push(wake));
 
   const sendOne = (item: HeldWake) =>
-    record(item.target, item.next, item.wake, item.endedWatch).pipe(
+    record(item.target, item.next, item.wake, item.endedWatch, item.finished).pipe(
       Effect.tap(() => woke(item.target)),
       Effect.tap(() => (item.reason === undefined ? Effect.void : ended(item.target, item.reason))),
       Effect.catchCause((cause) => {
@@ -561,16 +581,18 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       commandId: CommandId.make(`server:pr-watch:${first.target.thread.id}:${uuid}`),
       threadId: first.target.thread.id,
       ...identityOf(first.target.link),
-      startedAt: first.target.watch.startedAt,
+      ...syncFields(first.target),
       watch: first.next,
       ...checksBeforeOf(first.target),
       ...(first.endedWatch === undefined ? {} : { endedWatch: first.endedWatch }),
+      ...(first.finished && { finished: true as const }),
       others: rest.map((item) => ({
         ...identityOf(item.target.link),
-        startedAt: item.target.watch.startedAt,
+        ...syncFields(item.target),
         watch: item.next,
         ...checksBeforeOf(item.target),
         ...(item.endedWatch === undefined ? {} : { endedWatch: item.endedWatch }),
+        ...(item.finished && { finished: true as const }),
         ...(item.wake.includesRemarks === true ? { includesRemarks: true } : {}),
       })),
       wake: {
@@ -624,11 +646,14 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
     return endedByAgent(target)
-      ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
+      ? record(target, null, undefined, undefined, true).pipe(
+          Effect.tap(() => ended(target, reason)),
+        )
       : hold({
           groupKey,
           target,
           next: null,
+          finished: true,
           wake: pullRequestWatchEndMessage({
             number: target.link.number,
             url: target.link.url,
@@ -701,7 +726,10 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   ) {
     const now = yield* Clock.currentTimeMillis;
     const last = lastReads.get(group.key);
-    const plan = planRead(group, last, fingerprint, now);
+    // Held news needs its remarks read again, whatever the fingerprint says.
+    const plan = group.targets.some((target) => followNews.has(lifeKey(target)))
+      ? { detail: true, activity: true }
+      : planRead(group, last, fingerprint, now);
     if (!plan.detail) return;
     const newWatch =
       last === undefined || group.targets.some((target) => !last.watches.has(watchKey(target)));
@@ -889,7 +917,16 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       remarks: fingerprint?.remarks ?? null,
     });
     yield* eachTarget({ ...group, targets }, (target) => {
-      const report = evaluatePullRequestWatch(target.watch, detail, remarks, now);
+      const evaluate = target.follow ? evaluatePullRequestFollow : evaluatePullRequestWatch;
+      const report = evaluate(target.watch, detail, remarks, now);
+      if (target.follow && report.changes.length > 0) {
+        const seenAt = followNews.get(lifeKey(target)) ?? now;
+        if (now - seenAt < FOLLOW_SETTLE_MS) {
+          followNews.set(lifeKey(target), seenAt);
+          return Effect.void;
+        }
+      }
+      followNews.delete(lifeKey(target));
       if (report.changes.length > 0) {
         const wake = {
           ...pullRequestWatchMessage({
@@ -898,6 +935,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             baseBranch: detail.baseBranch,
             headSha: report.next.headSha,
             report,
+            ...(target.follow && { follow: true }),
           }),
           includesRemarks: report.changes.some((change) => change.kind === "remarks"),
         };
@@ -963,12 +1001,17 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     held = [];
     const threads = yield* projections.getThreadsWithPullRequests();
     const targets = threads.flatMap((thread) =>
-      visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
-        link.watch === undefined ||
-        (typeof trigger === "object" && threadPullRequestKeyOf(link) !== trigger.pullRequest)
-          ? []
-          : [{ thread, link, watch: link.watch }],
-      ),
+      visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link): Array<WatchTarget> => {
+        if (typeof trigger === "object" && threadPullRequestKeyOf(link) !== trigger.pullRequest) {
+          return [];
+        }
+        if (link.watch !== undefined) return [{ thread, link, watch: link.watch }];
+        const watch = activeFollow(link);
+        if (watch === undefined) return [];
+        const target: WatchTarget = { thread, link, watch, follow: true };
+        // Settling pauses a follow rather than ending it, so there is nothing to record.
+        return endsWithoutRead(target) === undefined ? [target] : [];
+      }),
     );
     if (trigger === "sweep") {
       const present = new Set(targets.map(lifeKey));
@@ -977,6 +1020,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         ([key, life]) => reportEnd(key, life, "stopped"),
         { discard: true },
       );
+      for (const key of followNews.keys()) if (!present.has(key)) followNews.delete(key);
     }
     const byPullRequest = new Map<string, Array<WatchTarget>>();
     const ending: Array<readonly [WatchTarget, WatchEndReason]> = [];
@@ -1098,7 +1142,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         Effect.forEach(
           threads.flatMap((thread) =>
             visibleThreadPullRequests(thread.pullRequests ?? [])
-              .filter((link) => link.watch !== undefined)
+              .filter((link) => link.watch !== undefined || activeFollow(link) !== undefined)
               .map((link) => [thread.projectId, threadPullRequestKeyOf(link)] as const),
           ),
           ([projectId, pullRequest]) =>
@@ -1210,12 +1254,15 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     yield* forkParked(
       Stream.runForEach(engine.streamReactorEvents("lifecycle"), (event) => {
         if (event.type !== "thread.pull-request-synced") return Effect.void;
-        const unread = visibleThreadPullRequests(event.payload.pullRequests ?? []).flatMap((link) =>
-          link.watch === undefined ||
-          (lives.has(lifeKeyOf(event.threadId, link, link.watch)) &&
-            link.watch.checksPending !== undefined)
-            ? []
-            : [threadPullRequestKeyOf(link)],
+        const unread = visibleThreadPullRequests(event.payload.pullRequests ?? []).flatMap(
+          (link) => {
+            const watch = link.watch ?? activeFollow(link);
+            return watch === undefined ||
+              (lives.has(lifeKeyOf(event.threadId, link, watch)) &&
+                watch.checksPending !== undefined)
+              ? []
+              : [threadPullRequestKeyOf(link)];
+          },
         );
         return Effect.forEach(new Set(unread), readOnChange, { discard: true });
       }).pipe(Effect.catchCause(logFailure("pull request watch event stream failed", {}))),

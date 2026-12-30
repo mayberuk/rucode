@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
+  activeFollow,
   type ThreadLinkedPullRequest,
   CommandId,
   CheckpointId,
@@ -1182,7 +1183,8 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
     if (runId === undefined) {
       let result = { sequence: 0 };
       for (const link of visibleThreadPullRequests(projection.thread.pullRequests ?? [])) {
-        if (link.watch === undefined) continue;
+        const followed = activeFollow(link) !== undefined;
+        if (link.watch === undefined && !followed) continue;
         result = yield* dispatch({
           type: "thread.pull-request.watch",
           commandId: yield* allocateCommandId(result.sequence === 0 ? input : {}),
@@ -1191,6 +1193,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
           repository: link.repository,
           number: link.number,
           watching: false,
+          stopFollow: "pause",
         });
       }
       return result;

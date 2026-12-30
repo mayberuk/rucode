@@ -552,6 +552,187 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
+  it.effect("follows a chat's own pull request and wakes once for news that arrives together", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-pull-request-follow");
+      const projectId = ProjectId.make("pr-follow-project");
+      yield* seedProject({
+        projectId,
+        title: "Follow",
+        workspaceRoot: "/workspace/follow",
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("pr-follow-create"),
+        threadId,
+        projectId,
+        title: "Follow",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      let commands = 0;
+      const pullRequest = (number: number) => ({
+        commandId: CommandId.make(`pr-follow-${++commands}`),
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number,
+      });
+      const link = (number: number, source: "agent" | "manual") =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.link",
+          ...pullRequest(number),
+          url: `https://github.com/pingdotgg/t3code/pull/${number}`,
+          source,
+        });
+      const linkOf = (number: number) =>
+        Effect.map(orchestrator.getThreadShell(threadId), (thread) =>
+          thread?.pullRequests?.find((entry) => entry.number === number),
+        );
+
+      yield* link(30, "manual");
+      assert.isUndefined((yield* linkOf(30))?.follow);
+      yield* link(31, "agent");
+
+      let status: "pending" | "failure" = "pending";
+      let mergeability: "mergeable" | "conflicting" = "mergeable";
+      let comments: ReadonlyArray<PullRequestComment> = [];
+      const review = (
+        id: string,
+        login: string,
+        reviewState: string,
+        body: string,
+        createdAt: string,
+      ): PullRequestComment => ({
+        id,
+        kind: "review",
+        body,
+        author: { login, name: null, avatarUrl: null },
+        createdAt,
+        url: null,
+        path: null,
+        reviewState,
+      });
+      const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              detail: ({ number }) =>
+                Effect.sync(() => ({
+                  ...watchedPullRequestDetail({
+                    projectId,
+                    number,
+                    at: "2026-10-02T00:00:00.000Z",
+                  }),
+                  mergeability,
+                  checks: [{ name: "lint", status, description: null, url: null }],
+                })),
+              activity: () =>
+                Effect.sync(() => ({
+                  comments,
+                  commentCount: comments.length,
+                  commentsTruncated: false,
+                  reviewThreads: [],
+                  commits: [],
+                })),
+            }),
+          ),
+        ),
+      );
+      const sweep = Effect.gen(function* () {
+        yield* TestClock.adjust("2 minutes");
+        yield* reactor.sweep;
+        const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+        return messages.flatMap((message) => message.notification?.summary ?? []);
+      });
+
+      assert.deepEqual(yield* sweep, []);
+      // Its own sign-in and a bot's summary ask for nothing.
+      const at = DateTime.formatIso(yield* DateTime.now);
+      comments = [
+        review("own", "agent-user", "CHANGES_REQUESTED", "Rename this.", at),
+        review("bot", "reviewer[bot]", "COMMENTED", "Summary of the change.", at),
+        review("approved", "reviewer", "APPROVED", "", at),
+      ];
+      assert.deepEqual(yield* sweep, []);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepEqual(yield* sweep, []);
+
+      status = "failure";
+      assert.deepEqual(yield* sweep, []);
+      mergeability = "conflicting";
+      // Both reach the chat in one wake once the first has waited out the window.
+      assert.deepEqual(yield* sweep, []);
+      const together = yield* sweep;
+      assert.deepEqual(together, ["#31: checks failed, merge conflict"]);
+      assert.deepEqual(yield* sweep, together);
+
+      // Stop and settling pause the follow; the next turn resumes it.
+      const stopRun = (holdQueue: boolean) =>
+        Effect.gen(function* () {
+          const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
+          yield* orchestrator.dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make(`pr-follow-${++commands}`),
+            threadId,
+            runId: runs.at(-1)!.id,
+            holdQueue,
+          });
+        });
+      const say = (id: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(id),
+          threadId,
+          messageId: MessageId.make(id),
+          text: "Carry on.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* stopRun(true);
+      assert.isDefined((yield* linkOf(31))?.follow?.pausedAt);
+      yield* say("pr-follow-resume");
+      assert.isUndefined((yield* linkOf(31))?.follow?.pausedAt);
+      yield* stopRun(false);
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("pr-follow-settle"),
+        threadId,
+      });
+      assert.isDefined((yield* linkOf(31))?.follow?.pausedAt);
+      yield* say("pr-follow-resume-settled");
+      assert.isUndefined((yield* linkOf(31))?.follow?.pausedAt);
+
+      // An agent's plain unwatch leaves the follow; a person's ends it for good.
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        ...pullRequest(31),
+        watching: false,
+      });
+      assert.isUndefined((yield* linkOf(31))?.follow?.off);
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        ...pullRequest(31),
+        watching: false,
+        stopFollow: "off",
+      });
+      yield* link(31, "agent");
+      assert.isTrue((yield* linkOf(31))?.follow?.off);
+    }),
+  );
+
   it.effect("baselines a new watch across restarts and reports later changes", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -869,8 +1050,9 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         let details = 0;
         const provider = fakePullRequestProvider(kind, {
           ...(live && { changeRequestEvents: () => Stream.never }),
-          getChangeRequest: () => {
-            details++;
+          getChangeRequest: ({ number }) => {
+            // Earlier tests leave follows behind, which this host is asked about too.
+            if (number === key.number) details++;
             return Effect.succeed({
               ...watchedPullRequestDetail({ projectId, number: key.number, at }),
               url,

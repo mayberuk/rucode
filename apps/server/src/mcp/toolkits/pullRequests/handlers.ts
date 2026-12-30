@@ -253,6 +253,10 @@ function entryOf(
   };
 }
 
+/** Whether linking it again would change nothing. */
+const isFollowed = (link: ThreadPullRequestLink) =>
+  link.source !== "stack-dismissed" && link.follow !== undefined;
+
 const PULL_REQUEST_LIST_PAGE_SIZE = 50;
 
 // A total order that survives unlinking: the cursor names a position, not an index, so removing
@@ -798,7 +802,10 @@ const make = Effect.gen(function* () {
 
   // The domain service owns the registration span.
   const setWatching = Effect.fnUntraced(function* (
-    input: PullRequestTargetInput & { readonly until?: PullRequestWatchUntil | undefined },
+    input: PullRequestTargetInput & {
+      readonly until?: PullRequestWatchUntil | undefined;
+      readonly automatic?: boolean | undefined;
+    },
     watching: boolean,
   ) {
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
@@ -810,7 +817,13 @@ const make = Effect.gen(function* () {
       });
     }
     return yield* watches
-      .setWatching({ threadId, target: input, watching, until: input.until })
+      .setWatching({
+        threadId,
+        target: input,
+        watching,
+        until: input.until,
+        endFollow: input.automatic,
+      })
       .pipe(
         Effect.map((result) =>
           result.state !== undefined
@@ -1291,7 +1304,7 @@ const make = Effect.gen(function* () {
   ) {
     if (
       threadPullRequestsOf(thread).some(
-        (link) => link.source !== "stack-dismissed" && threadPullRequestKeysEqual(link, target),
+        (link) => isFollowed(link) && threadPullRequestKeysEqual(link, target),
       )
     ) {
       return;
@@ -1323,12 +1336,11 @@ const make = Effect.gen(function* () {
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
         );
-        if (existing && existing.source !== "stack-dismissed") {
-          // The sweep skips settled threads, so a relink is how an agent refreshes a stale state.
-          yield* pullRequestSync.requestSync(target);
-          return { ...target, alreadyLinked: true, ...next };
-        }
-        const alreadyLinked = yield* engine
+        const alreadyLinked = existing !== undefined && existing.source !== "stack-dismissed";
+        // The sweep skips settled threads, so a relink is how an agent refreshes a stale state.
+        if (alreadyLinked) yield* pullRequestSync.requestSync(target);
+        if (existing && isFollowed(existing)) return { ...target, alreadyLinked, ...next };
+        yield* engine
           .dispatch({
             type: "thread.pull-request.link",
             commandId: yield* commandId("mcp-pr-link", thread.id),
@@ -1339,11 +1351,7 @@ const make = Effect.gen(function* () {
             url: target.url,
             source: "agent",
           })
-          .pipe(
-            Effect.as(false),
-
-            Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
-          );
+          .pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)));
         return { ...target, alreadyLinked, ...next };
       }),
     ),
@@ -1365,7 +1373,12 @@ const make = Effect.gen(function* () {
           );
         const fresh = targets.filter((target) => !isLinked(target));
         const alreadyLinked = targets.filter(isLinked);
-        yield* Effect.forEach(fresh, (target) =>
+        // An agent naming a listed request it does not follow yet takes it over.
+        const unfollowed = alreadyLinked.filter(
+          (target) =>
+            !links.some((link) => isFollowed(link) && threadPullRequestKeysEqual(link, target)),
+        );
+        yield* Effect.forEach([...fresh, ...unfollowed], (target) =>
           Effect.gen(function* () {
             yield* engine.dispatch({
               type: "thread.pull-request.link",

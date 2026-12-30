@@ -415,6 +415,72 @@ export function evaluatePullRequestWatch(
   };
 }
 
+const requestsChanges = (remark: PullRequestComment) =>
+  remark.reviewState?.toUpperCase() === "CHANGES_REQUESTED";
+
+/** A person's words, or anyone's requested changes. A bot's summary asks for nothing. */
+const asksForSomething = (remark: PullRequestComment) =>
+  requestsChanges(remark) ||
+  (remark.author?.isBot !== true &&
+    !remark.author?.login.endsWith("[bot]") &&
+    snippet(remark.body) !== "");
+
+/**
+ * A follow reads like a watch but wakes only for what needs action. Past the wake limit, comments
+ * stop waking it until a push or other news; a follow never ends for it.
+ */
+export function evaluatePullRequestFollow(
+  ...[follow, detail, remarks, now]: Parameters<typeof evaluatePullRequestWatch>
+): PullRequestWatchReport {
+  const report = evaluatePullRequestWatch(follow, detail, remarks, now);
+  const actionable = report.changes.flatMap((change): Array<PullRequestWatchChange> => {
+    switch (change.kind) {
+      case "checks-failed":
+      case "conflicting":
+      case "needs-rebase":
+      case "merge-queue-removed":
+        return [change];
+      case "checks-finished":
+        return change.failing.length > 0 ? [change] : [];
+      case "remarks": {
+        const asked = change.remarks.filter(asksForSomething);
+        return asked.length > 0 ? [{ kind: "remarks", remarks: asked }] : [];
+      }
+      default:
+        return [];
+    }
+  });
+  const commentsOnly =
+    actionable.length > 0 &&
+    actionable.every((c) => c.kind === "remarks" && !c.remarks.some(requestsChanges));
+  // Zero means this read saw a push or other news, which starts the count again.
+  const progress = report.next.wakes === 0;
+  const silenced = commentsOnly && !progress && follow.wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT;
+  return {
+    changes: silenced ? [] : actionable,
+    next: { ...report.next, wakes: progress ? 0 : follow.wakes + (commentsOnly ? 1 : 0) },
+    exhausted: false,
+  };
+}
+
+/** A new follow takes what is already on the pull request as seen. */
+export const newPullRequestFollow = (
+  startedAt: string,
+  checksPending: boolean,
+): ThreadPullRequestWatch => ({
+  startedAt,
+  headSha: null,
+  failedChecks: [],
+  passed: false,
+  passedChecks: [],
+  conflicting: false,
+  awaitingBaseline: "all",
+  ...(checksPending && { checksPending: true }),
+  remarksThrough: startedAt,
+  remarkIds: [],
+  wakes: 0,
+});
+
 // GitHub renders these, so in a remark's prose they are presentation, not what the reviewer said.
 // Lowercase only: `Promise<T>` is a type argument.
 const TAG_NAMES =
@@ -602,6 +668,8 @@ const WATCHING_CLOSING =
   "Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and RuCode wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.";
 const WATCHING_CLOSING_PLURAL =
   "Look into each item and act on it as your task requires. Each PR RuCode still watches stays linked and watched, so do not link, watch, or list them again. End your turn when you are done, and RuCode wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request for each first so the thread returns to their inbox.";
+const FOLLOWING_CLOSING =
+  "Look into each item and act on it as your task requires. This chat follows the PR because it is its own, so there is nothing to call. End your turn when you are done.";
 
 export interface PullRequestWatchWake {
   readonly text: string;
@@ -613,15 +681,19 @@ export function combinePullRequestWatchWakes(
   wakes: readonly [PullRequestWatchWake, ...ReadonlyArray<PullRequestWatchWake>],
 ): PullRequestWatchWake {
   if (wakes.length === 1) return wakes[0];
-  const closing = `\n\n${WATCHING_CLOSING}`;
-  const watching = wakes.some((wake) => wake.text.endsWith(closing));
+  const closings = [`\n\n${WATCHING_CLOSING}`, `\n\n${FOLLOWING_CLOSING}`];
+  const closingOf = (text: string) => closings.find((closing) => text.endsWith(closing));
+  // An asked watch's closing also covers a followed request: it says what to do on hand-back.
+  const watching = wakes.some((wake) => wake.text.endsWith(closings[0]!));
+  const following = wakes.some((wake) => wake.text.endsWith(closings[1]!));
   const outcomes = wakes.map((wake) => wake.notification.outcome);
   return {
     text: [
-      ...wakes.map((wake) =>
-        wake.text.endsWith(closing) ? wake.text.slice(0, -closing.length) : wake.text,
-      ),
-      ...(watching ? [WATCHING_CLOSING_PLURAL] : []),
+      ...wakes.map((wake) => {
+        const closing = closingOf(wake.text);
+        return closing === undefined ? wake.text : wake.text.slice(0, -closing.length);
+      }),
+      ...(watching ? [WATCHING_CLOSING_PLURAL] : following ? [FOLLOWING_CLOSING] : []),
     ].join("\n\n"),
     notification: {
       source: { kind: "monitor" },
@@ -662,14 +734,21 @@ export function pullRequestWatchEndMessage(input: {
   };
 }
 
-function watchText(number: number, url: string, lines: readonly string[], exhausted = false) {
+function watchText(
+  number: number,
+  url: string,
+  lines: readonly string[],
+  closing: "watching" | "following" | "exhausted" = "watching",
+) {
   return [
     `Update on pull request #${number} (${url}), which RuCode is watching for you:`,
     ...lines,
     "",
-    exhausted
+    closing === "exhausted"
       ? `RuCode stopped watching after ${PULL_REQUEST_WATCH_WAKE_LIMIT} comment-only updates in a row. Call watch_pull_request to watch it again.`
-      : WATCHING_CLOSING,
+      : closing === "following"
+        ? FOLLOWING_CLOSING
+        : WATCHING_CLOSING,
   ].join("\n");
 }
 
@@ -723,6 +802,7 @@ export function pullRequestWatchMessage(input: {
   readonly baseBranch: string;
   readonly headSha: string | null;
   readonly report: PullRequestWatchReport;
+  readonly follow?: boolean;
 }): { readonly text: string; readonly notification: OrchestrationV2Notification } {
   const { changes, exhausted } = input.report;
   const context = {
@@ -746,7 +826,12 @@ export function pullRequestWatchMessage(input: {
   const summary = changes.map((change) => SUMMARY[change.kind]);
   if (exhausted) summary.push("stopped watching");
   return {
-    text: watchText(input.number, input.url, lines, exhausted),
+    text: watchText(
+      input.number,
+      input.url,
+      lines,
+      exhausted ? "exhausted" : input.follow ? "following" : "watching",
+    ),
     notification: {
       source: { kind: "monitor", ...(approvals && { approvalBatch: approvals }) },
       outcome: failed

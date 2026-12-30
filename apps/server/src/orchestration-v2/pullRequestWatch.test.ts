@@ -10,6 +10,7 @@ import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptS
 
 import {
   PULL_REQUEST_WATCH_WAKE_LIMIT,
+  evaluatePullRequestFollow,
   evaluatePullRequestWatch as evaluate,
   pullRequestWatchMessage,
 } from "./pullRequestWatch.ts";
@@ -494,6 +495,24 @@ describe("evaluatePullRequestWatch", () => {
       { kind: "checks-failed", failed: [check("lint", "failure")] },
       { kind: "checks-awaiting-approval", checks: [approval] },
     ]);
+  });
+
+  it("stops waking a follow for comments past the limit, but not for a failed check", () => {
+    const spent = watch({ wakes: PULL_REQUEST_WATCH_WAKE_LIMIT });
+    const said = [remark("reviewer", "2026-10-02T13:00:00.000Z", "Still thinking.")];
+    const quiet = evaluatePullRequestFollow(spent, detail(), said, 0);
+    assert.deepEqual(quiet.changes, []);
+    assert.isFalse(quiet.exhausted);
+    const failed = evaluatePullRequestFollow(
+      quiet.next,
+      detail({ checks: [check("lint", "failure")] }),
+      [],
+      0,
+    );
+    assert.deepEqual(
+      failed.changes.map((change) => change.kind),
+      ["checks-failed"],
+    );
   });
 
   it("holds failures after the first while CI jobs run, but not for a check that may never end", () => {

@@ -37,6 +37,7 @@ import {
   CommandId,
   type GuestMessageId,
   isCompactionCommandMessage,
+  activeFollow,
   isDeliveredProviderTurn,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
@@ -51,6 +52,7 @@ import {
   type OrchestrationV2Notification,
   OrchestrationV2OpenQuestion,
   type OrchestrationV2ServerCommand,
+  type ThreadPullRequestFollow,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
   type PullRequestWatchUntil,
@@ -139,6 +141,7 @@ import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import {
   combinePullRequestWatchWakes,
   extendQueuedApproval,
+  newPullRequestFollow,
   type PullRequestWatchWake,
 } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
@@ -1231,7 +1234,64 @@ function withPullRequestWatch(
   const { watch: previous, endedWatch, ...rest } = link;
   if (watch !== undefined) return { ...rest, watch };
   const ended = previous ?? endedWatch;
-  return ended === undefined ? rest : { ...rest, endedWatch: ended };
+  if (ended === undefined) return rest;
+  return {
+    ...rest,
+    endedWatch: ended,
+    ...(previous && link.follow && { follow: followAfterWatch(link.follow, previous) }),
+  };
+}
+
+/** What the asked watch reported stays reported once the follow reads again. */
+function followAfterWatch(
+  follow: ThreadPullRequestFollow,
+  { until: _until, stoppedAt: _stoppedAt, ...cursor }: ThreadPullRequestWatch,
+): ThreadPullRequestFollow {
+  return {
+    ...cursor,
+    startedAt: follow.startedAt,
+    wakes: 0,
+    ...(follow.pausedAt && { pausedAt: follow.pausedAt }),
+    ...(follow.off && { off: follow.off }),
+  };
+}
+
+/** A top-level chat follows a pull request it opened or took over, while that is still open. */
+function withPullRequestFollow(
+  thread: OrchestrationV2AppThread,
+  link: ThreadPullRequestLink,
+  startedAt: string,
+): ThreadPullRequestLink {
+  if (
+    link.follow !== undefined ||
+    thread.lineage.relationshipToParent === "subagent" ||
+    (link.snapshot?.state ?? "open") !== "open"
+  ) {
+    return link;
+  }
+  return {
+    ...link,
+    follow: newPullRequestFollow(startedAt, link.snapshot?.checksState === "pending"),
+  };
+}
+
+function withPausedFollow(link: ThreadPullRequestLink, pausedAt: string): ThreadPullRequestLink {
+  return link.follow === undefined || link.follow.off || link.follow.pausedAt
+    ? link
+    : { ...link, follow: { ...link.follow, pausedAt } };
+}
+
+/** The links with every paused follow reading again, or undefined when none was paused. */
+function resumedPullRequestFollows(
+  thread: OrchestrationV2AppThread,
+): ReadonlyArray<ThreadPullRequestLink> | undefined {
+  const links = thread.pullRequests ?? [];
+  if (!links.some((link) => link.follow?.pausedAt)) return undefined;
+  return links.map((link) => {
+    if (!link.follow?.pausedAt) return link;
+    const { pausedAt: _pausedAt, ...follow } = link.follow;
+    return { ...link, follow };
+  });
 }
 
 function syncedPullRequestWatch(
@@ -1261,10 +1321,10 @@ function withUntil(
   return rest;
 }
 
-const withoutChecksAnswer = (
-  { checksPending: _answer, ...watch }: ThreadPullRequestWatch,
+const withoutChecksAnswer = <Watch extends ThreadPullRequestWatch>(
+  { checksPending: _answer, ...watch }: Watch,
   pushedAt?: string,
-): ThreadPullRequestWatch => (pushedAt === undefined ? watch : { ...watch, pushedAt });
+) => (pushedAt === undefined ? watch : { ...watch, pushedAt });
 
 /**
  * Links stored before a forge's key canonicalization widened (a TanStack Source companion
@@ -1315,6 +1375,7 @@ function legacyPullRequestLink(
         repositoryWebUrl: existing.repositoryWebUrl,
       }),
       ...(existing?.endedWatch && { endedWatch: existing.endedWatch }),
+      ...(existing?.follow && { follow: existing.follow }),
     },
     existing?.watch,
   );
@@ -1661,6 +1722,19 @@ function isStalePullRequestWatchStamp(
       candidate.source !== "stack-dismissed" && threadPullRequestKeysEqual(candidate, stamp),
   );
   if (link === undefined) return true;
+  if (stamp.follow) {
+    const { follow } = link;
+    if (follow?.startedAt !== stamp.watchStartedAt) return true;
+    // The notice of a merge or close outlives the follow it ended.
+    if (stamp.watchEnded === true) return false;
+    // An asked watch does not stale it: its first read takes this news as already seen.
+    return (
+      follow.off === true ||
+      follow.pausedAt !== undefined ||
+      (stamp.headSha !== null && follow.headSha !== stamp.headSha) ||
+      pullRequestSnapshotEndsWatch(link.snapshot, follow.startedAt)
+    );
+  }
   if (stamp.watchEnded === true) {
     // The final notice outlives its watch, but a replacement watch supersedes it.
     const latestWatch = link.watch ?? link.endedWatch;
@@ -1709,13 +1783,15 @@ function pullRequestWatchWakeAwaitsRead(
         // A wake with remarks has no head, since a push does not make its news stale.
         stamp.headSha !== null &&
         stamp.watchEnded !== true &&
-        threadPullRequestsOf(projection.thread).some(
-          (link) =>
+        threadPullRequestsOf(projection.thread).some((link) => {
+          const cursor = stamp.follow ? link.follow : link.watch;
+          return (
             link.source !== "stack-dismissed" &&
             threadPullRequestKeysEqual(link, stamp) &&
-            link.watch?.startedAt === stamp.watchStartedAt &&
-            link.watch.checksPending === undefined,
-        ),
+            cursor?.startedAt === stamp.watchStartedAt &&
+            cursor.checksPending === undefined
+          );
+        }),
     )
   );
 }
@@ -6007,6 +6083,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.handoff?.state === "departed" ||
         isProviderNativeSubagentThread(thread);
       // An idle thread dispatches immediately, bypassing queued-wake validation.
+      const cursorOf = ({ entry, link }: (typeof entries)[number]) =>
+        entry.follow ? link && activeFollow(link) : link?.watch;
       const outdated = entries.map(
         ({ entry, link }) =>
           wake?.notification.source.kind === "monitor" &&
@@ -6016,18 +6094,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A push or rerun during the read makes its news on checks and conflicts the replaced head's,
       // and an idle thread would start it at once. The read after the push reports it instead.
       const raced = entries.some(
-        ({ entry, link }) =>
-          entry.watch !== null &&
-          entry.includesRemarks !== true &&
-          entry.checksPendingBefore !== undefined &&
-          link?.watch?.checksPending === undefined,
+        (item) =>
+          item.entry.watch !== null &&
+          item.entry.includesRemarks !== true &&
+          item.entry.checksPendingBefore !== undefined &&
+          cursorOf(item)?.checksPending === undefined,
       );
       if (
-        entries.some(
-          ({ entry, link }) =>
-            link?.watch?.startedAt !== entry.startedAt ||
-            (entry.watch !== null && entry.pushedAtBefore !== link.watch.pushedAt),
-        ) ||
+        entries.some((item) => {
+          const cursor = cursorOf(item);
+          return (
+            cursor?.startedAt !== item.entry.startedAt ||
+            (item.entry.watch !== null && item.entry.pushedAtBefore !== cursor.pushedAt)
+          );
+        }) ||
         (wake && (inactive || raced)) ||
         // One wake cannot drop the news of just some of its pull requests; the sender splits it.
         (entries.length > 1 && outdated.some(Boolean))
@@ -6050,6 +6130,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         watchStartedAt: entry.startedAt,
         headSha: entry.includesRemarks === true ? null : (entry.watch?.headSha ?? null),
         ...(entry.watch === null ? { watchEnded: true } : {}),
+        ...(entry.follow && { follow: true as const }),
         ...(entries.length > 1 && sections?.[index] !== undefined
           ? { section: sections[index] }
           : {}),
@@ -6987,7 +7068,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
-            pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
+            pullRequests: thread.pullRequests?.map((link) =>
+              withPausedFollow(withPullRequestWatch(link, undefined), DateTime.formatIso(now)),
+            ),
             updatedAt: now,
           };
         case "thread.unarchive":
@@ -7004,7 +7087,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
               : thread.limitRecovery,
-            pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
+            pullRequests: thread.pullRequests?.map((link) =>
+              withPausedFollow(withPullRequestWatch(link, undefined), DateTime.formatIso(now)),
+            ),
             // A settled group origin keeps anchoring its group by its reopen time, unless a later
             // drag placed it instead: then the reopen time would lift the group above that drop.
             unsettledAt: thread.activeOrderKey == null ? (thread.unsettledAt ?? null) : null,
@@ -7263,7 +7348,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               existing?.source === "stack-dismissed" &&
               command.source !== "stack" &&
               command.source !== "stack-dismissed";
-            if (existing && !undismisses) return thread;
+            const claims = command.source === "agent" || command.source === "created";
+            if (existing && !undismisses) {
+              const claimed = claims
+                ? withPullRequestFollow(thread, existing, DateTime.formatIso(now))
+                : existing;
+              return claimed === existing
+                ? thread
+                : {
+                    ...thread,
+                    pullRequests: links.map((entry) => (entry === existing ? claimed : entry)),
+                    updatedAt: now,
+                  };
+            }
             // A synced link carries the host's URL, whose path can give another key for the
             // same pull request (a forge served under a subpath).
             const url = canonicalizeGitCafePullRequestUrl(command.url);
@@ -7323,7 +7420,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ]
                 : []),
               ...links.filter((entry) => !threadPullRequestKeysEqual(entry, key)),
-              link,
+              claims ? withPullRequestFollow(thread, link, DateTime.formatIso(now)) : link,
             ];
           } else if (command.type === "thread.pull-request.unlink") {
             if (!existing) return thread;
@@ -7336,6 +7433,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? link
                 : {
                     ...withPullRequestWatch(link, undefined),
+                    follow: undefined,
                     source: "stack-dismissed" as const,
                     snapshot: null,
                     stack: null,
@@ -7425,9 +7523,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               link.source !== "stack-dismissed" && (link.snapshot?.state ?? "open") === "open"
                 ? pushedAt
                 : undefined;
-            if (watch === undefined && pushed === undefined) return link;
+            const follow =
+              link.follow && (command.afterPush || link.follow.checksPending !== undefined)
+                ? withoutChecksAnswer(link.follow, pushedAt)
+                : undefined;
+            if (watch === undefined && follow === undefined && pushed === undefined) return link;
             changed = true;
-            const reopened = watch === undefined ? link : { ...link, watch };
+            const reopened = {
+              ...link,
+              ...(watch && { watch }),
+              ...(follow && { follow }),
+            };
             if (pushed === undefined) return reopened;
             if (link.snapshot === null) return { ...reopened, pushedAt: pushed };
             // The head synced before the push would still vouch for a verdict read on it.
@@ -7480,6 +7586,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : linked;
           const existing = links.find(visible);
           if (existing === undefined) return thread;
+          const relinked = (link: ThreadPullRequestLink, updatedAt = thread.updatedAt) => ({
+            ...thread,
+            pullRequests: links.map((entry) => (entry === existing ? link : entry)),
+            updatedAt,
+          });
+          if (command.type === "thread.pull-request-watch.sync" && command.follow) {
+            // A pause, an asked watch or a new follow since the read makes its answer stale.
+            const follow = existing.follow;
+            if (
+              existing.watch !== undefined ||
+              follow?.startedAt !== command.startedAt ||
+              follow.off ||
+              follow.pausedAt
+            ) {
+              return thread;
+            }
+            return relinked({
+              ...existing,
+              follow:
+                command.watch === null
+                  ? { ...follow, off: true as const }
+                  : syncedPullRequestWatch(follow, command)!,
+            });
+          }
           const watch =
             command.type === "thread.pull-request-watch.sync"
               ? existing.watch?.startedAt === command.startedAt
@@ -7533,20 +7663,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     },
                     command.until,
                   );
-          if (watch === existing.watch && links === linked) return thread;
           const final =
             command.type === "thread.pull-request-watch.sync" && watch === undefined
               ? command.endedWatch
               : undefined;
-          return {
-            ...thread,
-            pullRequests: links.map((link) =>
-              link === existing
-                ? withPullRequestWatch(final ? { ...link, watch: final } : link, watch)
-                : link,
-            ),
-            updatedAt: command.type === "thread.pull-request.watch" ? now : thread.updatedAt,
-          };
+          let next =
+            watch === existing.watch
+              ? existing
+              : withPullRequestWatch(final ? { ...existing, watch: final } : existing, watch);
+          if (command.type === "thread.pull-request.watch") {
+            if (command.watching) {
+              next = withPullRequestFollow(thread, next, startedAt);
+            } else if (command.stopFollow === "pause") {
+              next = withPausedFollow(next, startedAt);
+            } else if (command.stopFollow === "off" && next.follow && !next.follow.off) {
+              next = { ...next, follow: { ...next.follow, off: true } };
+            }
+          } else if (command.finished && next.follow) {
+            next = { ...next, follow: { ...next.follow, off: true } };
+          }
+          if (next === existing && links === linked) return thread;
+          return relinked(
+            next,
+            command.type === "thread.pull-request.watch" ? now : thread.updatedAt,
+          );
         }
         case "thread.pull-request.sync":
           return {
@@ -10337,6 +10477,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: unsettled.providerInstanceId,
         occurredAt: unsettled.updatedAt,
         payload: unsettled,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    const resumed = resumedPullRequestFollows(projection.thread);
+    if (resumed !== undefined) {
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.pull-request-synced",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, pullRequests: resumed },
       });
       projection = applyToProjection(projection, event);
     }
@@ -17698,7 +17852,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const pullRequests = thread.pullRequests ?? [];
-    if (pullRequests.some((link) => link.watch !== undefined)) {
+    if (
+      pullRequests.some((link) => link.watch !== undefined || withPausedFollow(link, "") !== link)
+    ) {
       const stoppedAt = DateTime.formatIso(input.now);
       yield* emitEvent({
         type: "thread.pull-request-synced",
@@ -17708,9 +17864,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...thread,
           pullRequests: pullRequests.map((link) =>
-            link.watch === undefined
-              ? link
-              : withPullRequestWatch({ ...link, watch: { ...link.watch, stoppedAt } }, undefined),
+            withPausedFollow(
+              link.watch === undefined
+                ? link
+                : withPullRequestWatch({ ...link, watch: { ...link.watch, stoppedAt } }, undefined),
+              stoppedAt,
+            ),
           ),
         },
       });

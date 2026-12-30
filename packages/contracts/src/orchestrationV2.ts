@@ -1830,6 +1830,8 @@ const MonitorPullRequestStamp = Schema.Struct({
   /** Null when the wake is not about one head, so a newer push does not outdate it. */
   headSha: Schema.NullOr(TrimmedNonEmptyString),
   watchEnded: Schema.optional(Schema.Boolean),
+  /** The wake came from the link's follow, not an asked watch. */
+  follow: Schema.optional(Schema.Literal(true)),
   /** Set on a wake covering several pull requests. */
   section: Schema.optional(PullRequestWakeSection),
 });
@@ -4298,6 +4300,8 @@ export const OrchestrationV2Command = Schema.Union([
      * looked. A stopped link whose last ended watch differs was stopped since, and stays stopped.
      */
     expectedEndedWatch: Schema.optional(Schema.NullOr(IsoDateTime)),
+    /** Without `watching`, also pauses or ends the follow, which otherwise goes on. */
+    stopFollow: Schema.optional(Schema.Literals(["pause", "off"])),
     link: Schema.optional(
       Schema.Struct({
         url: TrimmedNonEmptyString,
@@ -4739,6 +4743,10 @@ const OrchestrationV2InternalCommand = Schema.Union([
     ...ThreadPullRequestKey.fields,
     startedAt: IsoDateTime,
     watch: Schema.NullOr(ThreadPullRequestWatch),
+    /** `startedAt` and `watch` are the link's follow, not its asked watch. */
+    follow: Schema.optional(Schema.Literal(true)),
+    /** The pull request merged or closed, which also ends a follow. */
+    finished: Schema.optional(Schema.Literal(true)),
     /**
      * The watch's `checksPending` when this read started. A push that clears it during the read
      * makes the read's answer describe the old head, so the cleared answer stays.
@@ -4758,6 +4766,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
           checksPendingBefore: Schema.optional(Schema.Boolean),
           pushedAtBefore: Schema.optional(IsoDateTime),
           endedWatch: Schema.optional(ThreadPullRequestWatch),
+          follow: Schema.optional(Schema.Literal(true)),
+          finished: Schema.optional(Schema.Literal(true)),
           includesRemarks: Schema.optional(Schema.Boolean),
         }),
       ),

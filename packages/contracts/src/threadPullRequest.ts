@@ -139,6 +139,19 @@ export const ThreadPullRequestWatch = Schema.Struct({
 });
 export type ThreadPullRequestWatch = typeof ThreadPullRequestWatch.Type;
 
+/**
+ * A chat's own request, followed without being asked. Its cursor is apart from the asked watch's,
+ * and only one of the two is read at a time.
+ */
+export const ThreadPullRequestFollow = Schema.Struct({
+  ...ThreadPullRequestWatch.fields,
+  /** Stop, settle and archive pause it; the chat's next turn resumes it. */
+  pausedAt: Schema.optional(IsoDateTime),
+  /** Merged, closed or unwatched by choice: never started again for this link. */
+  off: Schema.optional(Schema.Literal(true)),
+});
+export type ThreadPullRequestFollow = typeof ThreadPullRequestFollow.Type;
+
 /** `merged` also ends when the PR closes or the agent unwatches it. */
 export const PullRequestWatchUntil = Schema.Literals(["checks", "merged"]);
 export type PullRequestWatchUntil = typeof PullRequestWatchUntil.Type;
@@ -158,5 +171,12 @@ export const ThreadPullRequestLink = Schema.Struct({
   watch: Schema.optional(ThreadPullRequestWatch),
   /** Resume from the ended watch to avoid duplicate notifications. */
   endedWatch: Schema.optional(ThreadPullRequestWatch),
+  follow: Schema.optional(ThreadPullRequestFollow),
 });
 export type ThreadPullRequestLink = typeof ThreadPullRequestLink.Type;
+
+/** The follow that wakes now: none while an asked watch is on, or it is paused or off. */
+export const activeFollow = ({ watch, follow }: ThreadPullRequestLink) =>
+  watch !== undefined || follow?.off === true || follow?.pausedAt !== undefined
+    ? undefined
+    : follow;
