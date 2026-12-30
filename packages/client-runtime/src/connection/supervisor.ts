@@ -163,6 +163,7 @@ function setIfChanged<A>(
 }
 
 const sameConnectionState = (current: SupervisorConnectionState, next: SupervisorConnectionState) =>
+  current.lostAt === next.lostAt &&
   (Object.keys(next) as Array<keyof SupervisorConnectionState>).every((key) =>
     Object.is(current[key], next[key]),
   );
@@ -798,12 +799,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   let confirmedResumes = 0;
   // These and `reportProgress` are untraced: they run per event inside the attempt's span, and
   // a traced call captures a stack each time.
-  const setState = (next: SupervisorConnectionState) =>
-    setIfChanged(
+  const setState = Effect.fnUntraced(function* (next: SupervisorConnectionState) {
+    const current = yield* SubscriptionRef.get(state);
+    const withResumes = confirmedResumes === 0 ? next : { ...next, confirmedResumes };
+    const lostAt =
+      next.phase === "connected"
+        ? undefined
+        : current.phase === "connected"
+          ? yield* Clock.currentTimeMillis
+          : current.lostAt;
+    yield* setIfChanged(
       state,
-      confirmedResumes === 0 ? next : { ...next, confirmedResumes },
+      lostAt === undefined ? withResumes : { ...withResumes, lostAt },
       sameConnectionState,
     );
+  });
   const confirmResume = Effect.suspend(() => {
     confirmedResumes += 1;
     return SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }));

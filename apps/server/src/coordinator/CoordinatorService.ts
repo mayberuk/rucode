@@ -594,6 +594,9 @@ const foldRemoteHelpers = (threads: ReadonlyArray<RemoteThread>): ReadonlyArray<
   }
   return [...kept.values()];
 };
+/** Lowest first, so a cut takes finished threads before open ones. */
+const remoteRank = ({ stage, waitingOn, question }: RemoteThread) =>
+  waitingOn !== null || question !== null ? 0 : stage !== "done" ? 1 : 2;
 const decodeStage = Schema.decodeUnknownOption(StageValue);
 const closedAtMs = (record: CoordinatorThreadRecord) =>
   Date.parse(record.settledAt ?? record.stage.observedAt);
@@ -1188,7 +1191,7 @@ const make = Effect.gen(function* () {
     }
 
     const remote = yield* store
-      .listRecords({ kind: "remote-thread", status: "active", limit: THREAD_CAP })
+      .listRecords({ kind: "remote-thread", status: "active", limit: -1 })
       .pipe(Effect.mapError(storeFailed));
     const remoteThreads = foldRemoteHelpers(
       remote.map(({ body }) =>
@@ -1203,7 +1206,7 @@ const make = Effect.gen(function* () {
             }
           : body,
       ),
-    );
+    ).toSorted((a, b) => remoteRank(a) - remoteRank(b));
     const records = yield* registry.budgetRecords && Option.isSome(wakeInputs)
       ? registry
           .budgetRecords(wakeInputs.value.initiativeParts)
@@ -1298,7 +1301,8 @@ const make = Effect.gen(function* () {
       coordinatorThreadId,
       profile: yield* profile,
       peers: yield* peers,
-      remoteThreads,
+      remoteThreads: remoteThreads.slice(0, THREAD_CAP),
+      ...(remoteThreads.length > THREAD_CAP ? { remoteThreadTotal: remoteThreads.length } : {}),
       session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
       threads: threads.filter((thread) => listed.has(thread)),

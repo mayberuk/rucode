@@ -221,11 +221,14 @@ export class CoordinatorRegistry extends Context.Service<
       input: { readonly label: string; readonly dueAt: IsoDateTime },
     ) => Effect.Effect<{ readonly nextExpected: Fact<NextExpectedEvent> }, CoordinatorError>;
     readonly overseenThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
-    /** Whose a thread is and who follows it, as its shell carries both. */
+    /** Whose a thread is and who follows it, as its shell carries all three. */
     readonly chatOwnership: (threadId: ThreadId) => Effect.Effect<{
       readonly overseenByThreadId: ThreadId | null;
       readonly followedByThreadId: ThreadId | null;
+      readonly followedFrom: NonNullable<OrchestrationV2AppThread["followedFrom"]> | null;
     }>;
+    /** Threads with an active oversight record of another environment's coordinator. */
+    readonly remoteFollowedThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
     /** Whether the coordinator follows the thread and runs it, rather than the person. */
     readonly runsChat: (threadId: ThreadId) => Effect.Effect<boolean>;
     /** Whether the person has any claim on the thread, so tidying must leave it in their list. */
@@ -612,6 +615,36 @@ const make = Effect.gen(function* () {
   });
   const isPersonsChat = (threadId: ThreadId) =>
     markedChats.has(threadId) || personsChats.has(threadId);
+  const recordFirstLink = Effect.fnUntraced(function* (threadId: ThreadId, linkedAt: IsoDateTime) {
+    if (firstLinkedAt.has(threadId)) return;
+    // Read before `links` takes a new one: a link from before these records still says when.
+    const first = linkedSince(threadId) ?? linkedAt;
+    yield* store
+      .putRecord({
+        kind: "first-link",
+        id: threadId,
+        threadId,
+        status: "active",
+        createdAt: first,
+        updatedAt: linkedAt,
+        body: {},
+      })
+      .pipe(Effect.mapError(storeFailed));
+    firstLinkedAt.set(threadId, first);
+  });
+  /** A linked environment's launch hands the thread over at its creation, before any record. */
+  const settleRemoteWhose = Effect.fnUntraced(function* (
+    thread: OrchestrationV2AppThread,
+    recordedAt: IsoDateTime,
+  ) {
+    const linkedAt =
+      thread.launchedFrom?.coordinates === true ? DateTime.formatIso(thread.createdAt) : recordedAt;
+    yield* recordFirstLink(thread.id, linkedAt);
+    yield* settleWhose(thread, linkedAt);
+  });
+  const activeRemoteRecords = store
+    .listRecords({ kind: "remote-oversight", status: "active", limit: -1, skipUnreadable: true })
+    .pipe(Effect.mapError(storeFailed));
   const launchedAlone = new Set<ThreadId>();
   for (const link of links.values()) {
     if (link.releasedAt !== null && link.reason !== "launched-by-coordinator") continue;
@@ -620,6 +653,12 @@ const make = Effect.gen(function* () {
     if (link.reason === "launched-by-coordinator" && isLaunchedAlone(thread))
       launchedAlone.add(link.threadId);
     if (link.releasedAt === null) yield* settleWhose(thread, link.createdAt);
+  }
+  for (const row of yield* activeRemoteRecords) {
+    const threadId = ThreadId.make(row.id);
+    if (links.get(threadId)?.releasedAt === null) continue;
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    if (thread !== null) yield* settleRemoteWhose(thread, row.createdAt);
   }
   const keepsForPerson = Effect.fn("CoordinatorRegistry.keepsForPerson")(function* (
     threadId: ThreadId,
@@ -825,22 +864,7 @@ const make = Effect.gen(function* () {
     if (thread === null) return yield* notFound(link.threadId);
     const stored: StoredLink = { ...link, workdir: thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
-    if (!firstLinkedAt.has(link.threadId)) {
-      // Read before `links` takes the new one: a link from before these records still says when.
-      const first = linkedSince(link.threadId) ?? link.createdAt;
-      yield* store
-        .putRecord({
-          kind: "first-link",
-          id: link.threadId,
-          threadId: link.threadId,
-          status: "active",
-          createdAt: first,
-          updatedAt: link.createdAt,
-          body: {},
-        })
-        .pipe(Effect.mapError(storeFailed));
-      firstLinkedAt.set(link.threadId, first);
-    }
+    yield* recordFirstLink(link.threadId, link.createdAt);
     yield* settleWhose(thread, link.createdAt);
     links.set(link.threadId, stored);
     if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
@@ -865,7 +889,70 @@ const make = Effect.gen(function* () {
         body: { ...existing.value.body, releasedAt: now },
       })
       .pipe(Effect.mapError(storeFailed));
+    yield* emit({ kind: "record-changed", threadId });
     return true;
+  });
+  /** Another environment's coordinator launch, when no record or local link says who has it. */
+  const launchedOnly = Effect.fnUntraced(function* (threadId: ThreadId) {
+    // A released local link says this environment decided who has the chat.
+    if (links.has(threadId) || Option.isSome(yield* remoteOf(threadId))) return null;
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    const launched = thread?.launchedFrom;
+    if (thread === null || launched?.coordinates !== true || launched.environmentId === undefined)
+      return null;
+    return { thread, environmentId: launched.environmentId, name: launched.title ?? "" };
+  });
+  /** The launch is permanent, so only a record can end the follow it gives. */
+  const endLaunchFollow = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const launch = yield* launchedOnly(threadId);
+    if (launch === null) return false;
+    const now = yield* nowIso;
+    yield* store
+      .putRecord({
+        kind: "remote-oversight",
+        id: threadId,
+        threadId,
+        status: "released",
+        createdAt: now,
+        updatedAt: now,
+        body: {
+          environmentId: launch.environmentId,
+          coordinatorName: truncate(launch.name, 200),
+          matchedBy: "scope",
+          createdAt: now,
+          releasedAt: now,
+        },
+      })
+      .pipe(Effect.mapError(storeFailed));
+    yield* emit({ kind: "record-changed", threadId });
+    return true;
+  });
+  /** A linked environment's coordinator following the thread, for one with no local link. */
+  const followedElsewhere = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const follower = (environmentId: EnvironmentId, name: string, persons: boolean) => ({
+      environmentId,
+      name: truncate(name, 200),
+      runs: !persons,
+    });
+    const remote = yield* remoteOf(threadId);
+    if (Option.isSome(remote)) {
+      const { environmentId, coordinatorName, matchedBy, releasedAt } = remote.value.body;
+      if (remote.value.status !== "active" || releasedAt !== null) return null;
+      // A person's own hand-over runs their chat too.
+      return follower(
+        environmentId,
+        coordinatorName,
+        matchedBy !== "person" && isPersonsChat(threadId),
+      );
+    }
+    // Automatic oversight skips another environment's launcher, so such a launch has no record.
+    const launch = yield* launchedOnly(threadId);
+    if (launch === null) return null;
+    return follower(
+      launch.environmentId,
+      launch.name,
+      yield* claimedByPerson(launch.thread, DateTime.formatIso(launch.thread.createdAt)),
+    );
   });
 
   const chiefId = Option.isNone(settings)
@@ -886,7 +973,8 @@ const make = Effect.gen(function* () {
   });
   const releaseUnlocked = Effect.fnUntraced(function* (threadId: ThreadId) {
     const link = activeLink(threadId);
-    if (link === undefined) return yield* releaseRemote(threadId);
+    if (link === undefined)
+      return (yield* releaseRemote(threadId)) || (yield* endLaunchFollow(threadId));
     const released = { ...link, releasedAt: yield* nowIso };
     yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
     links.set(threadId, released);
@@ -917,11 +1005,12 @@ const make = Effect.gen(function* () {
   });
 
   const restoreWatch = Effect.fnUntraced(function* (threadId: ThreadId, remote: boolean) {
-    if ((yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable))) === null)
-      return;
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    if (thread === null) return;
     if (remote) {
       const existing = yield* remoteOf(threadId);
       if (Option.isNone(existing) || existing.value.status !== "released") return;
+      yield* settleRemoteWhose(thread, existing.value.createdAt);
       yield* store
         .putRecord({
           ...existing.value,
@@ -1019,6 +1108,7 @@ const make = Effect.gen(function* () {
             );
             if (link === null) return;
             if ("environmentId" in link) {
+              yield* settleRemoteWhose(thread, now);
               yield* store
                 .putRecord({
                   kind: "remote-oversight",
@@ -2010,18 +2100,29 @@ const make = Effect.gen(function* () {
     ),
     chatOwnership: Effect.fn("CoordinatorRegistry.chatOwnership")(
       function* (threadId) {
-        const nobody = { overseenByThreadId: null, followedByThreadId: null };
-        const link = activeLink(threadId);
-        if (link === undefined || threadId === coordinatorThreadId) return nobody;
+        const nobody = { overseenByThreadId: null, followedByThreadId: null, followedFrom: null };
+        if (threadId === coordinatorThreadId) return nobody;
         if (threadId === (yield* chiefId) && (yield* chiefOn(threadId))) return nobody;
+        const link = activeLink(threadId);
+        if (link === undefined)
+          return { ...nobody, followedFrom: yield* followedElsewhere(threadId) };
         return {
           overseenByThreadId: runsFollowedChat(link, isPersonsChat(threadId))
             ? coordinatorThreadId
             : null,
           followedByThreadId: coordinatorThreadId,
+          followedFrom: null,
         };
       },
-      Effect.orElseSucceed(() => ({ overseenByThreadId: null, followedByThreadId: null })),
+      Effect.orElseSucceed(() => ({
+        overseenByThreadId: null,
+        followedByThreadId: null,
+        followedFrom: null,
+      })),
+    ),
+    remoteFollowedThreadIds: activeRemoteRecords.pipe(
+      Effect.map((rows) => rows.map((row) => ThreadId.make(row.id))),
+      Effect.orElseSucceed(() => []),
     ),
     runsChat: Effect.fn("CoordinatorRegistry.runsChat")((threadId) =>
       Effect.sync(() => {

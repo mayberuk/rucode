@@ -765,6 +765,17 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
 }
 
+/** Sends the app a changed thread of the first environment, as the server would. */
+export function updateThreadShell(threadId: string, shell: FakeThread["shell"]): void {
+  threads = threads.map((thread) =>
+    thread.id === threadId ? { ...thread, shell: { ...thread.shell, ...shell } } : thread,
+  );
+  const changed = threads.find((thread) => thread.id === threadId);
+  if (changed && shellSubscriber !== null) {
+    Effect.runSync(Queue.offer(shellSubscriber, threadUpdate(changed)));
+  }
+}
+
 /** Answers one RPC method with `handler` until disposed. */
 export function answerRpc(method: string, handler: (input: never) => unknown): Disposable {
   const previous = handlers[method];

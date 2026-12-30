@@ -419,6 +419,43 @@ const started = Effect.gen(function* () {
   return { registry, changes };
 });
 
+it.effect(
+  "announces a chat another environment's coordinator launched once, as it is created",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      yield* registry.start();
+      const changes = yield* watchChanges(registry, true);
+      const launched = ThreadId.make("thread:launched-far");
+      const launchedFar = (type: "thread.created" | "thread.metadata-updated") => {
+        const event = threadCreated(launched, { createdBy: "agent", type });
+        const launchedFrom = {
+          environmentId: EnvironmentId.make("environment:far"),
+          threadId: ThreadId.make("thread:far-coordinator"),
+          title: "Far coordinator",
+          coordinates: true,
+        };
+        return { ...event, payload: { ...event.payload, launchedFrom } };
+      };
+      yield* write(
+        launchedFar("thread.created"),
+        launchedFar("thread.metadata-updated"),
+        userMessage(worker, "after", START),
+      );
+
+      const seen: Array<RegistryChange> = [];
+      for (;;) {
+        const change = yield* Queue.take(changes);
+        if (change.kind === "person-message") break;
+        seen.push(change);
+      }
+      assert.deepStrictEqual(
+        seen.filter((change) => change.threadId === launched),
+        [{ kind: "record-changed", threadId: launched }],
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
 describe("thread records", () => {
   it.effect("publishes closure changes and keeps the oversight link through reopening", () =>
     Effect.gen(function* () {

@@ -2250,6 +2250,60 @@ it.effect("both shells show an account wait even behind a newer prompt and clear
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("both shells name a thread's launcher without its title, and its remote follower", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const launchedId = ThreadId.make("thread:origin-launched");
+    const followedId = ThreadId.make("thread:origin-followed");
+    const plainId = ThreadId.make("thread:origin-plain");
+    const sameEnvironmentId = ThreadId.make("thread:origin-local");
+    const launcher = {
+      threadId: ThreadId.make("thread:origin-launcher"),
+      environmentId: EnvironmentId.make("environment:launcher"),
+      coordinates: true,
+    };
+    const followedFrom = {
+      environmentId: EnvironmentId.make("environment:follower"),
+      name: "Follower",
+      runs: true,
+    };
+    const launched = makeThread(launchedId, now, {
+      launchedFrom: { ...launcher, title: "Launcher title" },
+    });
+    yield* store.apply(threadCreatedEvent("origin:launched", launched, now));
+    yield* store.apply(
+      threadCreatedEvent("origin:followed", makeThread(followedId, now, { followedFrom }), now),
+    );
+    yield* store.apply(threadCreatedEvent("origin:plain", makeThread(plainId, now), now));
+    yield* store.apply(
+      threadCreatedEvent(
+        "origin:local",
+        makeThread(sameEnvironmentId, now, { launchedFrom: { threadId: launcher.threadId } }),
+        now,
+      ),
+    );
+
+    const listed = (yield* store.getShellSnapshot()).threads;
+    for (const threadId of [launchedId, followedId, plainId]) {
+      const shells = [
+        listed.find((shell) => shell.id === threadId)!,
+        ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+      ];
+      for (const shell of shells) {
+        if (threadId === launchedId) assert.deepStrictEqual(shell.launchedFrom, launcher);
+        else assert.notProperty(shell, "launchedFrom");
+        if (threadId === followedId) assert.deepStrictEqual(shell.followedFrom, followedFrom);
+        else assert.notProperty(shell, "followedFrom");
+      }
+    }
+    assert.deepStrictEqual([...(yield* store.getCoordinationMarkedThreadIds())].sort(), [
+      followedId,
+      launchedId,
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL queue readiness skips held runs without bypassing active work", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

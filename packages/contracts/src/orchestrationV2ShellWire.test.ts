@@ -620,6 +620,46 @@ describe("compact shell wire codec", () => {
     expect(decodeHttp(wire)).toEqual(snapshot);
   });
 
+  it("carries who launched and who follows a thread, and fills in neither when absent", () => {
+    const launchedFrom = {
+      threadId: ThreadId.make("thread:launcher"),
+      environmentId: EnvironmentId.make("environment:launcher"),
+      coordinates: true,
+    };
+    const followedFrom = {
+      environmentId: EnvironmentId.make("environment:follower"),
+      name: "Follower",
+      runs: false,
+    };
+    const patched: OrchestrationV2ShellStreamItem = {
+      kind: "thread.patched",
+      sequence: 23,
+      location: "active",
+      threadId: ThreadId.make("thread:launched"),
+      patch: { launchedFrom, followedFrom },
+    };
+    expect(decodeStreamItem(JSON.parse(JSON.stringify(encodeStreamItem(patched))))).toEqual(
+      patched,
+    );
+
+    const snapshot: OrchestrationV2ShellHttpSnapshot = {
+      schemaVersion: 1,
+      snapshotSequence: 24,
+      projects: [makeProjectShell(projectA)],
+      threads: [
+        makeFullThreadShell("thread:launched", { launchedFrom, followedFrom }),
+        makeFullThreadShell("thread:plain"),
+      ],
+      archivedThreads: [],
+    };
+    const decoded = decodeHttp(
+      JSON.parse(JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true }))),
+    );
+    expect(decoded).toEqual(snapshot);
+    expect("launchedFrom" in decoded.threads[1]!).toBe(false);
+    expect("followedFrom" in decoded.threads[1]!).toBe(false);
+  });
+
   it("carries a thread's account mode through thread patches and compact snapshots", () => {
     const pinned = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
     const returnAtReset = {

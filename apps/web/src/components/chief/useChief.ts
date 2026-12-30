@@ -40,7 +40,7 @@ export function awaitsChiefSnapshot(
 }
 
 // Kept alive so an offline server's last snapshot outlives a closed sidebar.
-const chiefStateAtom = Atom.make((get): ChiefState => {
+export const chiefStateAtom = Atom.make((get): ChiefState => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   const environmentIds = get(environmentSummaries.environmentIdsAtom).filter(
     (environmentId) => catalog.entries.get(environmentId)?.enabled !== false,

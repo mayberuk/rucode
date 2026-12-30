@@ -75,6 +75,12 @@ With Chiefs on several linked servers, the list runs on the server whose Chief w
 
 Unless the list is Off, a chat called **List of promises: live view** gets a post at most every half hour: what changed since the last one and the list now. On Trial it also holds new warnings marked “NOT sent”, which means they were only written down. Archive the chat to stop the posts and unarchive it to start them again. Ask Chief any questions; the posts are only for reading.
 
+## The live map
+
+The map shows Chief, your coordinators and your chats as linked cards, so you can see how the work fits together. Open it from the button beside **Chief** in the sidebar, from the same button in Chief's chat header, or with **Open map** in the command palette.
+
+Search finds cards by name, project and machine. **Needs you** narrows the map to cards with a question waiting for you. A machine that drops out keeps its cards, which show **Reconnecting** in place of a status and, after a minute, **Offline** with how long it has been gone.
+
 ## Time and cost
 
 When a plan has an estimate and several steps or parts, a fresh helper checks the time and cost once. The chat that wrote the plan makes changes or explains why it kept the plan. Choose **Start** to hand the plan, hours and dollars to the coordinator.

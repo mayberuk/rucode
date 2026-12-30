@@ -11,6 +11,7 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { canShareWithGuestAtom } from "../chat/guestShareAvailability";
+import { OpenMapButton } from "../liveMap/OpenMapButton";
 import { useSidebar } from "../ui/sidebar";
 import { ChiefRow } from "./ChiefRow";
 import { timeOrDay } from "./usageLimits.logic";
@@ -72,17 +73,27 @@ export function ChiefSidebarRow() {
     }
   };
 
+  const closeOverlay = () => {
+    if (isMobile) setOpenMobile(false);
+  };
+
+  // The extra 2px on touch keeps the map button's 44px target off the header's above it.
   return (
-    <ChiefRow
-      line={line()}
-      active={active}
-      onMenu={(position, source) =>
-        openMenu(position, source, ["change-chief", "switch-off-chief", "copy-thread"])
-      }
-      onOpen={() => {
-        if (isMobile) setOpenMobile(false);
-        void navigate({ to: "/chief" });
-      }}
-    />
+    <div className="flex items-center gap-1 pointer-coarse:gap-2 pointer-coarse:pt-0.5 pointer-coarse:pe-1.5">
+      <div className="min-w-0 flex-1">
+        <ChiefRow
+          line={line()}
+          active={active}
+          onMenu={(position, source) =>
+            openMenu(position, source, ["change-chief", "switch-off-chief", "copy-thread"])
+          }
+          onOpen={() => {
+            closeOverlay();
+            void navigate({ to: "/chief" });
+          }}
+        />
+      </div>
+      <OpenMapButton onOpen={closeOverlay} />
+    </div>
   );
 }

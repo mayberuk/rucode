@@ -436,6 +436,13 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       const reason = lineageReason(candidateOf(thread), overseeState());
       if (reason !== null) yield* host.autoOversee(thread.id, reason);
       yield* onRecordedQuestions(thread);
+      // No link is ever written for another environment's launch, so nothing else announces it.
+      if (
+        event.type === "thread.created" &&
+        thread.launchedFrom?.coordinates === true &&
+        thread.launchedFrom.environmentId !== undefined
+      )
+        yield* host.emit({ kind: "record-changed", threadId: thread.id });
       if (!host.isOverseen(thread.id)) return;
       if (thread.worktreePath !== null)
         yield* host.recordLaunchedWorkdir(thread.id, thread.worktreePath);

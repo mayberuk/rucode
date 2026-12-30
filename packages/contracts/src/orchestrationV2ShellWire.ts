@@ -119,6 +119,8 @@ export const THREAD_SHELL_WIRE_POLICY = {
   snoozedAt: "null",
   overseenByThreadId: "null",
   followedByThreadId: "null",
+  launchedFrom: "keep",
+  followedFrom: "keep",
   openQuestions: "empty-array",
   openQuestionCount: { default: 0 },
   possibleQuestionAt: "null",

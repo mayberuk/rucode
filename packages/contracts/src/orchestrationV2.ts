@@ -219,6 +219,19 @@ export const OrchestrationV2LaunchedFrom = Schema.Struct({
   coordinates: Schema.optional(Schema.Boolean),
 });
 
+export const OrchestrationV2ShellLaunchedFrom = Schema.Struct({
+  threadId: OrchestrationV2LaunchedFrom.fields.threadId,
+  environmentId: OrchestrationV2LaunchedFrom.fields.environmentId,
+  coordinates: OrchestrationV2LaunchedFrom.fields.coordinates,
+});
+
+/** A coordinator on another environment that follows this thread; `runs` says it also runs it. */
+export const OrchestrationV2FollowedFrom = Schema.Struct({
+  environmentId: EnvironmentId,
+  name: Schema.String.check(Schema.isMaxLength(200)),
+  runs: Schema.Boolean,
+});
+
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
  * the run lives, which is another environment for a step that runs through a link.
@@ -706,7 +719,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
   handedOffTo: Schema.optional(OrchestrationV2HandoffLink),
   handoffLeftOut: Schema.optional(OrchestrationV2ThreadLeftOut),
-  /** The thread whose agent launched this one as a thread of its own. Not on shells. */
+  /** The thread whose agent launched this one as a thread of its own. Shells omit its title. */
   launchedFrom: Schema.optional(OrchestrationV2LaunchedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
@@ -742,6 +755,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   overseenByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   /** The coordinator keeping an eye on this thread. It never changes whose the thread is. */
   followedByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  followedFrom: Schema.optional(Schema.NullOr(OrchestrationV2FollowedFrom)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestion)),
   /** Request id of the question opened last. It outlives that question, so an older one stays quiet. */
@@ -3091,6 +3105,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   overseenByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   followedByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  launchedFrom: Schema.optional(OrchestrationV2ShellLaunchedFrom),
+  followedFrom: Schema.optional(Schema.NullOr(OrchestrationV2FollowedFrom)),
   openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestionSummary)),
   openQuestionCount: Schema.optional(NonNegativeInt),
   possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3200,6 +3216,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   overseenByThreadId: OrchestrationV2ThreadShell.fields.overseenByThreadId,
   followedByThreadId: OrchestrationV2ThreadShell.fields.followedByThreadId,
+  launchedFrom: OrchestrationV2ThreadShell.fields.launchedFrom,
+  followedFrom: OrchestrationV2ThreadShell.fields.followedFrom,
   openQuestions: OrchestrationV2ThreadShell.fields.openQuestions,
   openQuestionCount: OrchestrationV2ThreadShell.fields.openQuestionCount,
   possibleQuestionAt: OrchestrationV2ThreadShell.fields.possibleQuestionAt,
@@ -4688,6 +4706,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     overseenByThreadId: Schema.NullOr(ThreadId),
     followedByThreadId: Schema.NullOr(ThreadId),
+    followedFrom: Schema.optionalKey(Schema.NullOr(OrchestrationV2FollowedFrom)),
     waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
     /** Questions settled outside the thread, each with the run that asked it. */
     settledQuestions: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),

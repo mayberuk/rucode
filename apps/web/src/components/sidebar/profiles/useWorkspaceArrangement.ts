@@ -10,10 +10,6 @@ import {
   type WorkspaceArrangement,
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
 import {
-  resolveThreadAsk,
-  withoutQuestions,
-} from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import {
   sameRowFacts,
   type SettledGroup,
   settledGroupOf,
@@ -63,15 +59,8 @@ import { useOrchestrationCommand } from "../../../state/use-orchestration-comman
 import { chiefRoutingAtom } from "../../../threadNotifications";
 import { useThreadSelectionStore } from "../../../threadSelectionStore";
 import { useUiStateStore } from "../../../uiStateStore";
-import { isOpenRecord } from "../../coordinator/coordinatorView.logic";
 import { coordinatorHomesAtom } from "../../coordinator/useCoordinator";
-import {
-  resolveSidebarDecisionRowKeys,
-  resolveSidebarRowStatus,
-  resolveThreadLastVisitedAt,
-  type SidebarSection,
-  useSnoozeWakeClock,
-} from "../../Sidebar.logic";
+import { type SidebarSection, useSnoozeWakeClock } from "../../Sidebar.logic";
 import { joinMenuGroups } from "../../threadActionMenu.logic";
 import { earlierJarvisThreadKeys } from "../jarvisSidebar.logic";
 import { watcherLabel } from "../rowLabels.logic";
@@ -80,6 +69,7 @@ import { readActiveProfileState } from "./activeProfile";
 import { useOpenShelves } from "./openShelves";
 import type { ProfileSwitcherItem } from "./ProfileSwitcher";
 import { switchTheme } from "./switchTheme";
+import { resolveAsks } from "./threadAsks.logic";
 import { moveThreadToProfile, sidebarProfilesAtom, useSidebarProfiles } from "./useSidebarProfiles";
 
 type ThreadShells = ReadonlyArray<EnvironmentThreadShell>;
@@ -299,10 +289,10 @@ const writableLoginsAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
   );
 }).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-writable-logins"));
 
-export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS => {
-  if (get(sidebarProfilesAtom).length === 0) return NO_COORDINATOR_ROWS;
-  const homes = get(coordinatorHomesAtom);
-  const previous = Option.getOrNull(get.self<typeof NO_COORDINATOR_ROWS>());
+export function coordinatorRows(
+  homes: Atom.Type<typeof coordinatorHomesAtom>,
+  previous: typeof NO_COORDINATOR_ROWS | null,
+): typeof NO_COORDINATOR_ROWS {
   const records = new Map<string, CoordinatorThreadRecord>();
   const loading = new Set<EnvironmentId>();
   for (const { environmentId, feed } of homes) {
@@ -323,6 +313,14 @@ export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS =
     records,
     readableLogins: new Set(homes.map(({ environmentId }) => environmentId)),
   };
+}
+
+export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS => {
+  if (get(sidebarProfilesAtom).length === 0) return NO_COORDINATOR_ROWS;
+  return coordinatorRows(
+    get(coordinatorHomesAtom),
+    Option.getOrNull(get.self<typeof NO_COORDINATOR_ROWS>()),
+  );
 }).pipe(
   Atom.withEquality(
     (left: typeof NO_COORDINATOR_ROWS, right: typeof NO_COORDINATOR_ROWS) =>
@@ -338,7 +336,7 @@ export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS =
 );
 
 /** Apart from the routing, so that only a change to these questions arranges the rows again. */
-const questionsWithChiefAtom = Atom.make(
+export const questionsWithChiefAtom = Atom.make(
   (get): ReadonlySet<string> =>
     new Set(
       get(chiefRoutingAtom).questions.map(({ environmentId, threadId, key }) =>
@@ -574,7 +572,7 @@ const todayStartMs = () =>
 const useTodayStartMs = () =>
   useSyncExternalStore(minuteTick.subscribe, todayStartMs, todayStartMs);
 
-function settledGroup(
+export function settledGroup(
   thread: EnvironmentThreadShell,
   record: CoordinatorThreadRecord | null,
   midnightMs: number,
@@ -790,43 +788,11 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
     },
   });
 
-  const rowKeys = new Set(
-    [...partition.visibleThreads, ...split.coordinatedThreads, ...coordinators].map(keyOf),
-  );
-  const decisionRowKeys = resolveSidebarDecisionRowKeys({
-    threads: all.map((thread) => ({
-      key: keyOf(thread),
-      parentKey:
-        thread.lineage.parentThreadId === null
-          ? null
-          : scopedThreadKey(scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId)),
-    })),
-    decisionThreadKeys: input.decisionThreadKeys,
-    isListed: (key) => rowKeys.has(key),
+  const askOf = resolveAsks({
+    ...input,
+    threads: all,
+    listed: [...partition.visibleThreads, ...split.coordinatedThreads, ...coordinators],
   });
-  const askOf = (shell: EnvironmentThreadShell) => {
-    const key = keyOf(shell);
-    // A question from one of the person's own chats stays on that chat too.
-    const thread =
-      input.chiefOn && (isCoordinator(shell) || shell.source.overseenByThreadId != null)
-        ? withoutQuestions(shell, (question) =>
-            input.questionsWithChief.has(JSON.stringify([shell.environmentId, shell.id, question])),
-          )
-        : shell;
-    const record = records.get(key);
-    return resolveThreadAsk({
-      thread,
-      status: resolveSidebarRowStatus({
-        ...thread,
-        lastVisitedAt: resolveThreadLastVisitedAt(
-          thread.lastVisitedAt,
-          input.lastVisitedAtById[key],
-        ),
-        hasDispatchDecision: decisionRowKeys.has(key),
-      }),
-      record: record !== undefined && isOpenRecord(record) ? record : null,
-    });
-  };
 
   return profiles.map((profile) => {
     const own = (list: ThreadShells) =>

@@ -135,7 +135,7 @@ const unthreadedDispatchDecisionTotalAtom = Atom.family((key: string) => {
   );
 });
 
-const dispatchDecisionThreadKeysAtom = Atom.family((key: string) => {
+export const dispatchDecisionThreadKeysAtom = Atom.family((key: string) => {
   const environmentIds: ReadonlyArray<EnvironmentId> = JSON.parse(key);
   return Atom.make((get): ReadonlySet<string> => {
     const next = new Set<string>();
@@ -259,7 +259,7 @@ const boardEnvironmentsAtom = Atom.family((key: string) => {
   });
 });
 
-function environmentIdsKey(environmentIds: ReadonlyArray<EnvironmentId>): string {
+export function environmentIdsKey(environmentIds: ReadonlyArray<EnvironmentId>): string {
   return JSON.stringify(environmentIds);
 }
 
