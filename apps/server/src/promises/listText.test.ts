@@ -487,7 +487,9 @@ it("cuts finished work first and never what waits for someone", () => {
   ).toEqual([4, 4, 0, 4]);
   expect(leftOut).toBe(8);
   expect(text).toContain("**Running now (1 more not shown)**");
-  expect(text).toContain("**Finished since 09:00 (7 more not shown)**");
+  expect(text).toContain(
+    "**Finished since 09:00: 7**\nLatest: Merged 0; Merged 1; Merged 2. `all` lists them.",
+  );
 });
 
 it("says when a login's coordinator stopped answering, and keeps its last answer", () => {

@@ -172,6 +172,7 @@ const HEADINGS: Record<Group, string> = {
   plans: "Unfinished plans, newest first",
 };
 const FINISHED_MAX = 5;
+const LATEST = 3;
 
 /** Work that waits for someone keeps its place. Finished work is cut first, then running work. */
 function choose(items: ReadonlyArray<Item>, max: number): ReadonlySet<Item> {
@@ -216,6 +217,15 @@ function groupedText(
         group === "finished" && !members.some(({ older }) => older)
           ? " since " + stamp(input.since, input.now)
           : "";
+      if (group === "finished" && !all && !present.length) {
+        const latest = members.slice(0, LATEST).map(({ name }) => name);
+        return [
+          `**${HEADINGS.finished}${since}: ${members.length}**\n` +
+            (members.length > LATEST ? "Latest: " : "") +
+            latest.join("; ") +
+            ". `all` lists them.",
+        ];
+      }
       const more = hidden && !all ? ` (${hidden} more not shown)` : "";
       return [
         [
