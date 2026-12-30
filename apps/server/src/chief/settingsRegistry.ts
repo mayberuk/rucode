@@ -87,6 +87,7 @@ export const SETTING_CLASSES = {
   promptSuggestionsEnabled: "needs-you",
   accountPools: "needs-you",
   accountSwitching: "needs-you",
+  accountOwnerCheck: "needs-you",
   guestSharingEnabled: "needs-you",
   workflowsEnabled: "needs-you",
   reviewAskEnabled: "needs-you",

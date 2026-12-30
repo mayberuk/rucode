@@ -30,6 +30,8 @@ import {
 } from "./baseSchemas.ts";
 import {
   AccountSwitchingSettings,
+  AccountOwnerCheckSettings,
+  DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
 } from "./accountSwitching.ts";
 import { AccountPoolKey, AccountProvider } from "./accounts.ts";
@@ -1790,6 +1792,9 @@ export const ServerSettings = Schema.Struct({
   accountPools: Schema.optionalKey(ProjectAccountPools),
   accountSwitching: AccountSwitchingSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ACCOUNT_SWITCHING_SETTINGS)),
+  ),
+  accountOwnerCheck: AccountOwnerCheckSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS)),
   ),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),

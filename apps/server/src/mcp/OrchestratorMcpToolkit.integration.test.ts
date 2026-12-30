@@ -40,6 +40,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
@@ -867,6 +868,13 @@ describe("orchestrator MCP toolkit", () => {
         const fork = yield* orchestrator.getThreadProjection(targetThreadId);
         expect(fork.thread.modelSelection).toEqual(codexSelection);
         expect(fork.thread.forkedFrom).toMatchObject({ threadId: delegated.childThreadId });
+        // The account owner check reads this: the fork's own link names only the chat it copied.
+        const sql = yield* SqlClient.SqlClient;
+        expect(
+          yield* sql`
+            SELECT cause_thread_id FROM thread_owner_causes WHERE thread_id = ${targetThreadId}
+          `,
+        ).toEqual([{ cause_thread_id: parentThreadId }]);
       }).pipe(Effect.provide(layerTest));
     }),
   );

@@ -84,6 +84,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionKeepAlive from "./ProviderSessionKeepAlive.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
+import * as AccountOwnerCheck from "../accounts/AccountOwnerCheckService.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -758,6 +759,7 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly ownerCheckLayer?: Layer.Layer<AccountOwnerCheck.AccountOwnerCheck>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
 }) {
@@ -935,6 +937,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.ownerCheckLayer === undefined ? [] : [input.ownerCheckLayer]),
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
@@ -1134,6 +1137,49 @@ function runBrowserAccessScenario(input: {
     return (yield* Ref.get(mcpConfigs))[0];
   });
 }
+
+it.effect("a refused account opens no provider session", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const threadId = ThreadId.make("thread-refused");
+    const refused = new AccountOwnerCheck.ProviderAccountOwnerRefusedError({
+      threadId,
+      detail: "refused",
+    });
+
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const error = yield* manager
+        .open({
+          threadId,
+          providerSessionId: yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          }),
+          modelSelection,
+          runtimePolicy,
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(error, refused);
+      assert.strictEqual((yield* Ref.get(state)).openCount, 0);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          ownerCheckLayer: Layer.succeed(AccountOwnerCheck.AccountOwnerCheck, {
+            check: () => Effect.fail(refused),
+          }),
+        }),
+      ),
+    );
+  }),
+);
 
 it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", () =>
   Effect.gen(function* () {

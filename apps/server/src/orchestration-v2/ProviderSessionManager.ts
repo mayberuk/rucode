@@ -76,6 +76,7 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import { resolveLaunchInstance } from "../provider/launchSettings.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AccountOwnerCheck from "../accounts/AccountOwnerCheckService.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
@@ -268,6 +269,7 @@ export class ProviderSessionActivityError extends Schema.TaggedError<ProviderSes
 }
 
 export const ProviderSessionManagerV2Error = Schema.Union([
+  AccountOwnerCheck.ProviderAccountOwnerRefusedError,
   ProviderSessionOpenError,
   ProviderWorkspaceMissingError,
   ProviderSessionLookupError,
@@ -593,6 +595,7 @@ export const layerWithOptions = (
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const ownerCheck = yield* Effect.serviceOption(AccountOwnerCheck.AccountOwnerCheck);
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const agentScope = yield* AgentScope;
@@ -3978,6 +3981,19 @@ export const layerWithOptions = (
                       : "The session is still busy in the previous working directory. Retry when the turn finishes.",
                   });
                 }
+              }
+              if (Option.isSome(ownerCheck)) {
+                // A live session that is reused runs on the account it opened with.
+                yield* ownerCheck.value.check({
+                  threadId: input.threadId,
+                  driver: existing?.runtime.driver ?? (yield* lookupAdapter(target)).driver,
+                  instanceIds: [
+                    ...new Set([
+                      target.instanceId,
+                      ...(existing ? [existing.runtime.instanceId] : []),
+                    ]),
+                  ],
+                });
               }
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);

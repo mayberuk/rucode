@@ -28,6 +28,7 @@ import {
   accountChoiceFailure,
   resolveAccountChoice,
 } from "../../OrchestratorMcpService.ts";
+import { addOwnerCauses } from "../../../accounts/AccountOwnerCheck.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -310,6 +311,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           }
           const targetThreadId = ThreadId.make(`${commandId}:fork`);
           const title = firstLineTitle(input.title);
+          const caller = (yield* McpInvocationContext.McpInvocationContext).thread?.threadId;
+          // The fork's own link names only the chat it was copied from.
+          if (caller) yield* addOwnerCauses(targetThreadId, [caller]);
           const result = yield* threads
             .dispatch({
               type: "thread.fork",

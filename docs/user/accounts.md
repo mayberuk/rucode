@@ -93,12 +93,33 @@ A turn stopped by a limit follows the same rules. **Resume after usage limits** 
 
 ## Work and personal accounts
 
-RuCode knows whether each account and pool is personal or belongs to an organization. It warns you, and asks once, before you add an account to a pool of another owner, pick an account from outside the thread's pool that has another owner, or move a thread to another owner's pool. It does not block you.
+RuCode knows whether each account and pool is personal or belongs to an organization. It warns you, and asks once, before you add an account to a pool of another owner, pick an account from outside the thread's pool that has another owner, or move a thread to another owner's pool. It does not block you. A machine can also be set to stop personal work from reaching work accounts by itself, as below.
 
 - A **work** account in a **personal** pool: its admins may be able to read conversations that move to it, and the pool's project memory. The account may also get usage records for that work.
 - A **personal** account in a **work** pool: that work can run on your personal plan.
 
 Agents cannot answer this question for you.
+
+### Keep personal chats off work accounts
+
+RuCode checks every Claude and Codex session before it starts. A work account may run a personal chat, or a chat whose owner RuCode can't tell, only if you picked that account for the chat yourself in the app.
+
+- A chat you start is a work chat when it first ran on a work account outside a personal pool. A Codex chat counts as personal when its project uses a personal Claude pool.
+- A helper, fork, handoff or scheduled task is personal if any chat behind it is personal.
+- All work organizations count as one owner.
+
+By default RuCode only logs the sessions it would stop. To stop them, add this to the server's `settings.json`:
+
+```json
+"accountOwnerCheck": { "mode": "refuse" }
+```
+
+- `sharedAccounts`: account ids that any chat may use.
+- `personChatsAreWork`: `true` on a machine used only for work, so every chat a person starts there is a work chat.
+
+With `refuse` on, a personal chat does not move to a work account in **Backup**, and a helper that keeps your pin does not start on a pinned work account. It stops and names the chat and the account. Pick another account, or pick that one for the chat.
+
+The check does not cover titles and summaries, or a message sent to a chat that already belongs to another owner. An agent with a shell on your machine can act as you.
 
 ## What moves with a thread
 

@@ -826,6 +826,7 @@ export const layer = Layer.effect(
       keptSchedule: ScheduledTask["schedule"] | null,
       /** The thread this save unbinds; any other stored thread is kept. */
       unboundThreadId: ThreadId | null,
+      editedFrom: ScheduledTaskUpsertInput["editedFrom"],
       webhook: {
         readonly token: string | null;
         readonly secret: string | null;
@@ -850,6 +851,7 @@ export const layer = Layer.effect(
           created_by,
           creation_source,
           created_from_json,
+          last_edited_from_json,
           created_at,
           updated_at,
           next_run_at,
@@ -878,6 +880,7 @@ export const layer = Layer.effect(
           ${task.createdBy},
           ${task.creationSource},
           ${task.createdFrom === undefined ? null : JSON.stringify(task.createdFrom)},
+          ${editedFrom === undefined ? null : JSON.stringify(editedFrom)},
           ${task.createdAt},
           ${task.updatedAt},
           ${task.nextRunAt},
@@ -894,6 +897,10 @@ export const layer = Layer.effect(
         DO UPDATE SET
           title = excluded.title,
           prompt = excluded.prompt,
+          last_edited_from_json = CASE
+            WHEN excluded.prompt = scheduled_tasks.prompt THEN scheduled_tasks.last_edited_from_json
+            ELSE excluded.last_edited_from_json
+          END,
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
@@ -2497,6 +2504,7 @@ export const layer = Layer.effect(
         input.sendMode,
         scheduleUnchanged ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
+        input.editedFrom,
         webhook,
       );
       return (yield* findTask(id, origin)) ?? task;

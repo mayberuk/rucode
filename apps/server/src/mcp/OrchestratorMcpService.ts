@@ -3510,7 +3510,7 @@ const make = Effect.gen(function* () {
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
         creationSource: "mcp",
-        ...(createdFrom === undefined ? {} : { createdFrom }),
+        ...(createdFrom === undefined ? {} : { createdFrom, editedFrom: createdFrom }),
         ...(commandId === undefined ? {} : { commandId }),
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
@@ -3602,6 +3602,7 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        const editor = callerThread(scope);
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3631,6 +3632,7 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          ...(editor === undefined ? {} : { editedFrom: editor }),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

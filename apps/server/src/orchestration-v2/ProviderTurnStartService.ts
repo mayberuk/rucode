@@ -1747,7 +1747,9 @@ export const layer: Layer.Layer<
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
-        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
+        const ownerRefused = failure._tag === "ProviderAccountOwnerRefusedError";
+        if (input.willRetry === true && !requiresSignIn && !workspaceMissing && !ownerRefused)
+          return yield* failure;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
@@ -1755,6 +1757,7 @@ export const layer: Layer.Layer<
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
             : {}),
+          ...(ownerRefused ? { message: failure.message } : {}),
         });
         return;
       }
