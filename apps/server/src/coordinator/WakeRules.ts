@@ -594,6 +594,7 @@ const make = Effect.gen(function* () {
     change: Extract<RegistryChange, { kind: "thread-needs-input" }>,
   ) {
     const onceId = change.asked?.runId ?? change.requestId;
+    const coordinator = yield* registry.coordinatorThreadId;
     yield* fire({
       ruleId: "thread-asks-question",
       threadId: change.threadId,
@@ -605,7 +606,7 @@ const make = Effect.gen(function* () {
           : `asks: ${change.asked.text}`,
       source: "rucode-events",
       observedAt: yield* nowIso,
-      ...(onceId === undefined ? {} : { onceKey: `${change.threadId}:${onceId}` }),
+      ...(onceId === undefined ? {} : { onceKey: `${coordinator}:${change.threadId}:${onceId}` }),
     });
   });
 
