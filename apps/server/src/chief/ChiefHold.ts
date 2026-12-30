@@ -614,6 +614,9 @@ const install = Effect.gen(function* () {
                   at,
                   chats: chats.size,
                   ...(chats.size === 1 ? { chat: { environmentId, threadId: sender, title } } : {}),
+                  ...(riding.some(({ row }) => row.body.report?.kind === "question")
+                    ? { asked: true }
+                    : {}),
                   messageIds: riding.map(({ row }) => row.body.messageId),
                 },
               });

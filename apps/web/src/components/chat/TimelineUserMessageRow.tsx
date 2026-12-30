@@ -61,6 +61,8 @@ import {
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
+import { chiefMails } from "../chief/conversation/chiefMail.logic";
+import { MailLines } from "../chief/conversation/MailLines";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -405,8 +407,18 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const mails = chiefMails(row.message);
   const specialRow =
-    ctx.workflowOpening?.messageId === row.message.id ? (
+    mails !== null ? (
+      <MailLines
+        mails={mails}
+        reader={{
+          environmentId: ctx.activeThreadEnvironmentId,
+          timestampFormat: ctx.timestampFormat,
+          onOpenThread: ctx.onOpenThread,
+        }}
+      />
+    ) : ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock
         opening={ctx.workflowOpening}
         environmentId={ctx.activeThreadEnvironmentId}

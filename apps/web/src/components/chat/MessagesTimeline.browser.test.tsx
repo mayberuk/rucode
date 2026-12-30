@@ -304,7 +304,7 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     "The checks passed on staging.\n\n" +
     "From Release Desk (local) · thread release-thread · sent 2026-03-08T06:02Z\n" +
     "The release is ready.\n\n" +
-    'From Build Desk (remote) · thread "build-thread" on linked environment "test-box" · sent 05:59Z\n' +
+    'From Build Desk (remote) · thread "build-thread" on linked environment "test-box" · sent 2026-03-08T05:59Z\n' +
     "BuildStatusWithoutWordBreaks".repeat(1_500) +
     "\nThat is the end of the batch.";
   const reply = "Chief checked the results.";
@@ -344,7 +344,7 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
       </AfterTimelineMessageCtx>,
       { container },
     );
-    const fold = page.getByRole("button", { name: /Woke at .*nothing needed you/ });
+    const fold = page.getByRole("button", { name: /3 chats reported back/ });
     await expect.element(fold).toHaveAttribute("aria-expanded", "false");
     await expect.element(page.getByText("Handed on to Review Desk")).toBeVisible();
     expect(page.getByText(reply).query()).toBeNull();
@@ -353,22 +353,20 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     await userEvent.keyboard("{Enter}");
     await expect.element(fold).toHaveAttribute("aria-expanded", "true");
     await expect
-      .element(
-        page.getByText(
-          /From Review Desk \(local\) · Mar 7, 2026, 11:58\sPM \(this chat has since stopped\)/,
-        ),
-      )
+      .element(page.getByRole("button", { name: /The release is ready.*Release Desk.*12:02\sAM/ }))
       .toBeVisible();
-    await expect.element(page.getByText(/3 messages from other chats:/)).toBeVisible();
-    await expect.element(page.getByText(/The checks passed on staging/)).toBeVisible();
+    await page
+      .getByRole("button", { name: /The checks passed on staging.*Review Desk.*11:58\sPM/ })
+      .click();
+    await expect.element(page.getByText("This chat has since stopped")).toBeVisible();
     await expect.element(page.getByText(earlier)).toBeVisible();
     await expect.element(page.getByText(reply)).toBeVisible();
     expect(screen.container.textContent).not.toContain("review-thread");
     expect(screen.container.textContent).not.toContain("That is the end of the batch.");
+    await page.getByRole("button", { name: /Build Desk/ }).click();
+    expect(screen.container.textContent).not.toContain("That is the end of the batch.");
     const showAll = page.getByRole("button", { name: "Show all", exact: true });
     await showAll.click();
-    await expect.element(page.getByText(/From Release Desk \(local\) · 12:02\sAM/)).toBeVisible();
-    await expect.element(page.getByText(/From Build Desk \(remote\) · 11:59\sPM/)).toBeVisible();
     expect(screen.container.textContent).toContain("That is the end of the batch.");
     expect(screen.container.textContent).not.toMatch(
       /review-thread|release-thread|build-thread|test-box|05:59Z/,

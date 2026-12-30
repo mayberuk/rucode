@@ -87,6 +87,11 @@ export type ChiefNotice = typeof ChiefNotice.Type;
 
 export const isQuiet = (profile: ChiefProfile | null) => profile?.quiet ?? true;
 
+const HELD_MESSAGE_ID = /^chief-tell:.+:(?:held|reply-for-person):/;
+
+/** A message the server wrote around what other chats had sent Chief. */
+export const isChiefMailId = (messageId: string) => HELD_MESSAGE_ID.test(messageId);
+
 export function chiefTellKey(messageId: string, threadId: ThreadId): string | null {
   if (messageId.startsWith("chief-answer:")) return messageId;
   const prefix = `chief-tell:${threadId}:`;

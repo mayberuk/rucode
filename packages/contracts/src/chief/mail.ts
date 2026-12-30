@@ -72,6 +72,7 @@ export const ChiefRide = Schema.Struct({
   chat: Schema.optionalKey(
     Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId, title: Schema.String }),
   ),
+  asked: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefRide = typeof ChiefRide.Type;
 

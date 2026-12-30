@@ -1,0 +1,484 @@
+import { useAtomValue } from "@effect/atom-react";
+import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
+import {
+  type ChiefReadMailInput,
+  type ChiefRide,
+  EnvironmentId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { type Mail, type MailDetail, parseMails } from "@t3tools/shared/chief/mail";
+import { formatUsd } from "@t3tools/shared/usageFormat";
+import { part, plural, useGT, useLocale, useMessages } from "gt-react";
+import { ChevronRightIcon, MessageSquareIcon, MessagesSquareIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import ChatMarkdown from "~/components/ChatMarkdown";
+import { sidebarProfilesAtom } from "~/components/sidebar/profiles/useSidebarProfiles";
+import { Button } from "~/components/ui/button";
+import { Skeleton } from "~/components/ui/skeleton";
+import { cn } from "~/lib/utils";
+import { chiefMailAtom } from "~/rpc/chief";
+import { useEnvironmentQuery } from "~/state/query";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
+
+import { mailChats, mailHeadline, mailPreview, repeatsBody, splitMails } from "./chiefMail.logic";
+import { WorkspaceMark } from "./QuestionStrip";
+
+/** Chief's own server, and how its chat shows times and opens other chats. */
+export interface MailReader {
+  readonly environmentId: EnvironmentId;
+  readonly timestampFormat: TimestampFormat;
+  readonly onOpenThread: (threadId: ThreadId, environmentId: EnvironmentId) => void;
+}
+
+const senderEnvironment = (mail: Mail, reader: MailReader) =>
+  mail.environmentId === null ? reader.environmentId : EnvironmentId.make(mail.environmentId);
+
+function useTime(reader: MailReader) {
+  const resolve = useMessages();
+  return (at: string) =>
+    formatDayAwareTimestamp(at, reader.timestampFormat, undefined, undefined, resolve);
+}
+
+function SenderMark({ environmentId }: { environmentId: EnvironmentId }) {
+  const profiles = useAtomValue(sidebarProfilesAtom);
+  const workspace =
+    profiles.length > 1 ? profileForEnvironment(environmentId, profiles) : undefined;
+  return workspace ? (
+    <WorkspaceMark workspace={workspace} />
+  ) : (
+    <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+  );
+}
+
+function Disclosure({
+  label,
+  className,
+  children,
+}: {
+  label: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        data-scroll-anchor-ignore
+        onClick={() => setOpen(!open)}
+        className={cn(
+          "group/mail flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1 text-start text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
+          className,
+        )}
+      >
+        {label}
+      </button>
+      {open ? children : null}
+    </>
+  );
+}
+
+const Chevron = () => (
+  <ChevronRightIcon
+    aria-hidden
+    className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded/mail:rotate-90"
+  />
+);
+
+/** One line about one chat: "Search rewrite reported back". */
+function ChatLine({
+  chat,
+  environmentId,
+  asked = false,
+  at,
+  muted = false,
+  reader,
+  children,
+}: {
+  chat: string;
+  environmentId: EnvironmentId;
+  asked?: boolean;
+  at: string;
+  muted?: boolean;
+  reader: MailReader;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const time = useTime(reader);
+  return (
+    <div>
+      <Disclosure
+        {...(muted ? { className: "text-muted-foreground hover:text-foreground" } : {})}
+        label={
+          <>
+            <SenderMark environmentId={environmentId} />
+            <span className="line-clamp-2 min-w-0 wrap-anywhere">
+              {asked ? gt`${{ chat }} asked Chief` : gt`${{ chat }} reported back`}
+            </span>
+            <time className="shrink-0 text-muted-foreground text-xs tabular-nums" dateTime={at}>
+              {time(at)}
+            </time>
+            <Chevron />
+          </>
+        }
+      >
+        <div className="ps-7 pe-2 pt-1 pb-3">{children}</div>
+      </Disclosure>
+    </div>
+  );
+}
+
+const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/;
+
+function Facts({ mail, reader }: { mail: Mail; reader: MailReader }) {
+  const gt = useGT();
+  const locale = useLocale();
+  const time = useTime(reader);
+  const { report } = mail;
+  if (!report) return null;
+  const facts = [
+    [gt({ context: "feedback report field: its subject" })`About`, report.about],
+    [gt`On hold`, report.stopped],
+    [gt`Options`, report.options?.join(" · ")],
+    [gt`Suggests`, report.pick],
+    [
+      gt`Answer by`,
+      report.answerBy !== undefined && ISO_TIME.test(report.answerBy)
+        ? time(report.answerBy)
+        : report.answerBy,
+    ],
+    [gt`Without an answer`, report.withoutAnswer],
+    [gt`Spent`, report.spentUsd === undefined ? undefined : formatUsd(report.spentUsd, locale)],
+  ].flatMap(([label, value]) => (value === undefined ? [] : [{ label, value }]));
+  if (facts.length === 0) return null;
+  return (
+    <dl className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs leading-5">
+      {facts.map(({ label, value }) => (
+        <div key={label} className="contents">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="wrap-anywhere">
+            <ChatMarkdown inline text={value} cwd={undefined} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function DetailText({ text }: { text: string }) {
+  return (
+    <pre className="mb-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-border/60 p-3 font-mono text-muted-foreground text-xs leading-5 wrap-anywhere">
+      {text}
+    </pre>
+  );
+}
+
+/** Reads from Chief's server what a line does not carry, once it is opened. */
+function LoadedMail({
+  input,
+  reader,
+  children,
+}: {
+  input: ChiefReadMailInput;
+  reader: MailReader;
+  children: (text: string) => ReactNode;
+}) {
+  const gt = useGT();
+  const { data, error, isPending, refresh } = useEnvironmentQuery(
+    chiefMailAtom({ environmentId: reader.environmentId, input }),
+  );
+  if (data) return children(data.text);
+  if (error === null || isPending) {
+    return (
+      <div role="status" aria-label={gt`Loading`} className="flex flex-col gap-2 py-2">
+        <Skeleton className="h-3.5 w-3/5" />
+        <Skeleton className="h-3.5 w-2/5" />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-2 text-muted-foreground text-sm">
+      <span className="wrap-anywhere">{error}</span>
+      <Button size="xs" variant="outline" onClick={refresh}>
+        {gt`Try again`}
+      </Button>
+    </div>
+  );
+}
+
+function Details({ details, reader }: { details: ReadonlyArray<MailDetail>; reader: MailReader }) {
+  if (details.length === 0) return null;
+  return (
+    <ul className="-ms-1 flex w-full list-none flex-col">
+      {details.map(({ id, title, text }, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- a message's details are fixed and can share a title
+        <li key={index}>
+          <Disclosure
+            label={
+              <>
+                <span className="min-w-0 wrap-anywhere">{title}</span>
+                <Chevron />
+              </>
+            }
+          >
+            <div className="px-1">
+              {text !== undefined ? (
+                <DetailText text={text} />
+              ) : id !== undefined ? (
+                <LoadedMail input={{ detailId: id }} reader={reader}>
+                  {(loaded) => <DetailText text={loaded} />}
+                </LoadedMail>
+              ) : null}
+            </div>
+          </Disclosure>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MailBody({
+  mail,
+  reader,
+  showHeadline = false,
+}: {
+  mail: Mail;
+  reader: MailReader;
+  showHeadline?: boolean;
+}) {
+  const gt = useGT();
+  const [whole, setWhole] = useState(false);
+  const { headline, body } = mailHeadline(mail);
+  const preview = mailPreview(body);
+  return (
+    <div className="flex flex-col items-start gap-2 text-sm leading-relaxed">
+      {showHeadline && !repeatsBody(mail) ? <p className="wrap-anywhere">{headline}</p> : null}
+      {body === "" ? null : (
+        <ChatMarkdown
+          text={whole || preview === null ? body : preview}
+          cwd={undefined}
+          environmentId={senderEnvironment(mail, reader)}
+          headingLevelOffset={2}
+          lineBreaks
+          className="w-full text-muted-foreground"
+        />
+      )}
+      {preview === null ? null : (
+        <Button size="xs" variant="ghost-muted" onClick={() => setWhole(!whole)}>
+          {whole ? gt`Show less` : gt`Show all`}
+        </Button>
+      )}
+      <Facts mail={mail} reader={reader} />
+      <Details details={mail.details} reader={reader} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() =>
+            reader.onOpenThread(ThreadId.make(mail.threadId), senderEnvironment(mail, reader))
+          }
+        >
+          {gt`Open chat`}
+        </Button>
+        {mail.stopped ? (
+          <span className="text-muted-foreground text-xs">{gt`This chat has since stopped`}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Every message on a row of its own, as they are listed under a line that stands for several. */
+function MailRows({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailReader }) {
+  const time = useTime(reader);
+  return (
+    <ul className="-ms-1 flex list-none flex-col">
+      {mails.map((mail, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- a delivered batch never changes
+        <li key={index}>
+          <Disclosure
+            className="items-start py-2"
+            label={
+              <>
+                <span className="mt-0.5 flex">
+                  <SenderMark environmentId={senderEnvironment(mail, reader)} />
+                </span>
+                <span className="min-w-0 flex-1 leading-5">
+                  <span
+                    className={cn(
+                      "line-clamp-3 text-foreground wrap-anywhere",
+                      !repeatsBody(mail) && "group-aria-expanded/mail:line-clamp-none",
+                    )}
+                  >
+                    {mailHeadline(mail).headline}
+                  </span>
+                  <span className="block text-muted-foreground text-xs tabular-nums wrap-anywhere">
+                    {mail.chat} · {time(mail.at)}
+                  </span>
+                </span>
+                <span className="mt-0.5 flex">
+                  <Chevron />
+                </span>
+              </>
+            }
+          >
+            <div className="ps-7 pe-2 pt-1 pb-3">
+              <MailBody mail={mail} reader={reader} />
+            </div>
+          </Disclosure>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function OneMail({ mail, muted, reader }: { mail: Mail; muted?: boolean; reader: MailReader }) {
+  return (
+    <ChatLine
+      chat={mail.chat}
+      environmentId={senderEnvironment(mail, reader)}
+      asked={mail.report?.kind === "question"}
+      at={mail.at}
+      muted={muted ?? false}
+      reader={reader}
+    >
+      <MailBody mail={mail} reader={reader} showHeadline />
+    </ChatLine>
+  );
+}
+
+function ManyLine({
+  chats: count,
+  at,
+  reader,
+  children,
+}: {
+  chats: number;
+  at: string;
+  reader: MailReader;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const time = useTime(reader);
+  return (
+    <div>
+      <Disclosure
+        className="text-muted-foreground hover:text-foreground"
+        label={
+          <>
+            <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0">
+              {gt`${plural(
+                { count },
+                {
+                  one: part`${{ count }} chat reported back`,
+                  other: part`${{ count }} chats reported back`,
+                },
+              )}`}
+            </span>
+            <time className="shrink-0 text-xs tabular-nums" dateTime={at}>
+              {time(at)}
+            </time>
+            <Chevron />
+          </>
+        }
+      >
+        <div className="ps-7 pb-2">{children}</div>
+      </Disclosure>
+    </div>
+  );
+}
+
+const latest = (mails: ReadonlyArray<Mail>) =>
+  mails.reduce((last, { at }) => (at > last ? at : last), "");
+
+/** The messages that woke Chief, in place of the one message the server wrote around them. */
+export function MailLines({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailReader }) {
+  const { own, quiet } = splitMails(mails);
+  const [only] = quiet;
+  return (
+    <div className="flex flex-col">
+      {own.map((mail, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- a delivered batch never changes
+        <OneMail key={index} mail={mail} reader={reader} />
+      ))}
+      {quiet.length === 1 && only ? (
+        <OneMail mail={only} muted={own.length > 0} reader={reader} />
+      ) : quiet.length > 1 ? (
+        <ManyLine chats={mailChats(quiet)} at={latest(quiet)} reader={reader}>
+          <MailRows mails={quiet} reader={reader} />
+        </ManyLine>
+      ) : null}
+    </div>
+  );
+}
+
+/** Messages that came along with a turn something else had started, read once the line is opened. */
+export function RideLine({ ride, reader }: { ride: ChiefRide; reader: MailReader }) {
+  const opened = (
+    <LoadedMail input={{ runId: RunId.make(ride.runId) }} reader={reader}>
+      {(text) => <MailContent mails={parseMails(text) ?? []} reader={reader} />}
+    </LoadedMail>
+  );
+  return ride.chat ? (
+    <ChatLine
+      chat={ride.chat.title}
+      environmentId={ride.chat.environmentId}
+      asked={ride.asked ?? false}
+      at={ride.at}
+      reader={reader}
+    >
+      {opened}
+    </ChatLine>
+  ) : (
+    <ManyLine chats={ride.chats} at={ride.at} reader={reader}>
+      {opened}
+    </ManyLine>
+  );
+}
+
+/** What a line about messages opens to: the message itself when there is only one. */
+export function MailContent({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailReader }) {
+  const [first] = mails;
+  return mails.length === 1 && first ? (
+    <MailBody mail={first} reader={reader} showHeadline />
+  ) : (
+    <MailRows mails={mails} reader={reader} />
+  );
+}
+
+/** Messages Chief dealt with without needing the person, folded into one line. */
+export function MailFold({
+  mails,
+  at,
+  reader,
+  children,
+}: {
+  mails: ReadonlyArray<Mail>;
+  at: string;
+  reader: MailReader;
+  children: ReactNode;
+}) {
+  const [first] = mails;
+  const chats = mailChats(mails);
+  return chats === 1 && first ? (
+    <ChatLine
+      chat={first.chat}
+      environmentId={senderEnvironment(first, reader)}
+      asked={mails.some(({ report }) => report?.kind === "question")}
+      at={at}
+      muted
+      reader={reader}
+    >
+      {children}
+    </ChatLine>
+  ) : (
+    <ManyLine chats={chats} at={at} reader={reader}>
+      {children}
+    </ManyLine>
+  );
+}
