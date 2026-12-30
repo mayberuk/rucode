@@ -53,7 +53,7 @@ export function MapSince({ atMs }: { readonly atMs: number }) {
 }
 
 /** What a row says instead of a status while its server is out of contact. */
-export function useLostStatus(server: LiveMapServer | null) {
+function useLostStatus(server: LiveMapServer | null) {
   const gt = useGT();
   if (server === null || server.contact === "live") return null;
   return {
@@ -97,7 +97,7 @@ export function useMapThreadStatus(
   };
 }
 
-export function MapStatusIcon({ status }: { readonly status: ReturnType<typeof useMapThreadStatus> }) {
+function MapStatusIcon({ status }: { readonly status: ReturnType<typeof useMapThreadStatus> }) {
   return (
     <MapSlot>
       {status?.icon ? (

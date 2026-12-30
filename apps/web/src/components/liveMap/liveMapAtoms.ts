@@ -16,7 +16,7 @@ import { dispatchDecisionThreadKeysAtom, environmentIdsKey } from "../../pluginC
 import { liveMapStateAtom } from "./liveMapState";
 import { mapView } from "./mapView";
 
-export const liveMapAtom = Atom.make((get) =>
+const liveMapAtom = Atom.make((get) =>
   reuseMap(
     Option.getOrNull(get.self<LiveMap>()),
     buildMap(get(liveMapStateAtom), MAP_SOURCES),
@@ -25,7 +25,7 @@ export const liveMapAtom = Atom.make((get) =>
 
 export const mapFilterAtom = Atom.make({ needsYou: false, query: "" });
 
-export const visibleMapAtom = Atom.make((get) =>
+const visibleMapAtom = Atom.make((get) =>
   reuseMap(
     Option.getOrNull(get.self<LiveMap>()),
     visibleMap(get(liveMapAtom), get(mapFilterAtom)),
