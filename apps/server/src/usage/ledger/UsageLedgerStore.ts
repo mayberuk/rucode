@@ -1209,7 +1209,10 @@ const make = Effect.gen(function* () {
       "looseCosts",
       (sql) => sql<{ readonly key: string; readonly usd: number; readonly unpriced: number }>`
         WITH wanted AS MATERIALIZED (
-          SELECT json_extract(value, '$.key') AS key, json_extract(value, '$.folder') AS folder,
+          -- The cast gives the column text affinity, without which SQLite cannot index the join
+          -- and compares every record with every folder.
+          SELECT json_extract(value, '$.key') AS key,
+            CAST(json_extract(value, '$.folder') AS TEXT) AS folder,
             json_extract(value, '$.since') AS since
           FROM json_each(${JSON.stringify(wanted)})
         )

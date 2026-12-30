@@ -197,7 +197,7 @@ it.effect("gives no number with fewer than ten priced jobs, and says what it lef
     yield* job("part-priced", 30, 4);
     yield* record(0, { threadId: "part-priced", unpriced: true });
     expect(yield* ask("new", 30)).toBe(
-      "Too few finished jobs with a similar limit to say what they usually cost (9 of the 10 needed). 1 more is left out: no price.",
+      "Too few finished jobs with a similar limit to say what they usually cost (9 of the 10 needed). 1 more is left out: no full price on record.",
     );
   }).pipe(Effect.provide(testLayer)),
 );

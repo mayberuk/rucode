@@ -146,7 +146,7 @@ function usualCostLine({ limitUsd, jobs, usual, unpricedJobs, sharedJobs }: Fore
   const leftOut =
     unpricedJobs === 0
       ? ""
-      : ` ${unpricedJobs} more ${unpricedJobs === 1 ? "is" : "are"} left out: no price.`;
+      : ` ${unpricedJobs} more ${unpricedJobs === 1 ? "is" : "are"} left out: no full price on record.`;
   if (usual === null)
     return `Too few finished jobs with a similar limit to say what they usually cost (${jobs} of the ${USUAL_COST_MIN_JOBS} needed).${leftOut}`;
   const shared =
