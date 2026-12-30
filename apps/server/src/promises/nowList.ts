@@ -38,6 +38,8 @@ export interface Item extends ListLine {
   readonly name: string;
   /** Its hold ends within a day and does not say who it waits for. */
   readonly endsSoon?: true;
+  /** Finished before the time the list counts from. */
+  readonly older?: true;
 }
 type Said = Pick<Item, "group" | "endsSoon"> & { readonly text: string; readonly order: number };
 
@@ -128,6 +130,11 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       .flatMap(({ mergedAt }) => mergedAt ?? [])
       .sort((a, b) => Date.parse(a) - Date.parse(b))
       .at(-1);
+    if (merged && open.length)
+      return stuck(
+        "its chat is closed, but " + names(open) + " is not merged. The coordinator has to act.",
+        merged,
+      );
     if (merged) return finished("merged", merged);
     return saysDone(job) ? finished("done", job.settledAt) : null;
   }
@@ -144,9 +151,6 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       text: sentence("waits for you: " + shorten(hold.reason, DETAIL_MAX)),
       order: Date.parse(hold.until),
     };
-  const still = held || idleSince != null;
-  const merged = still ? mergedWorkAt(job) : null;
-  if (merged) return finished("merged", merged);
   if (held) {
     if (hold.waitsFor === "chief")
       return stuck(sentence("waits for Chief: " + shorten(hold.reason, DETAIL_MAX)), hold.until);
@@ -161,6 +165,8 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       order: Date.parse(hold.until),
     };
   }
+  const merged = idleSince != null ? mergedWorkAt(job) : null;
+  if (merged) return finished("merged", merged);
   const working = idleSince === null;
   if (!working && saysDone(job)) {
     const proven = isRunFinished({ stage });
@@ -180,11 +186,15 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       sentence("waits for the coordinator: " + shorten(wait.label, DETAIL_MAX)),
       wait.since,
     );
-  if (wait?.kind === "usage-limit")
+  if (!working && wait?.kind === "usage-limit")
     return stuck(
-      "waits for a usage limit" +
-        (wait.resetAt ? " that ends " + stamp(wait.resetAt, now) : "") +
-        ". Nobody has to act.",
+      wait.resetAt && Date.parse(wait.resetAt) <= now
+        ? "stopped by a usage limit that ended " +
+            stamp(wait.resetAt, now) +
+            ". The coordinator has to start it again."
+        : "waits for a usage limit" +
+            (wait.resetAt ? " that ends " + stamp(wait.resetAt, now) : "") +
+            ". Nobody has to act.",
       wait.since,
     );
   const current = stage.value?.stage;
@@ -241,9 +251,14 @@ export function matches(link: PromiseLink, p: JudgedPiece) {
   );
 }
 
+const over = ({ lastKnownState }: JudgedPiece) =>
+  lastKnownState === "finished" || lastKnownState === "dropped";
+const onHold = new Set(["parked", "until-date", "held"]);
+
 /** What the plan files say of a promise that no chat speaks for. */
-function planState(work: ReadonlyArray<JudgedPiece>, now: number): Said {
-  const done = work.filter(({ lastKnownState }) => lastKnownState === "finished").length;
+function planState(pieces: ReadonlyArray<JudgedPiece>, now: number): Said {
+  const work = pieces.filter(({ lastKnownState }) => lastKnownState !== "dropped");
+  const done = work.filter(over).length;
   const last = work
     .map(({ facts }) => facts.recorded?.at ?? "")
     .toSorted()
@@ -253,6 +268,9 @@ function planState(work: ReadonlyArray<JudgedPiece>, now: number): Said {
   if (done === work.length) return { group: "finished", text: "all parts done.", order: -order };
   if (work.some(({ lastKnownState }) => lastKnownState === "moving"))
     return { group: "running", text: parts + ".", order };
+  const next = work.filter((piece) => !over(piece) && piece.lastKnownState !== "after");
+  if (next.length && next.every(({ lastKnownState }) => onHold.has(lastKnownState)))
+    return { group: "held", text: parts + ", the rest is on hold.", order: Infinity };
   return {
     group: "stuck",
     text:
@@ -261,6 +279,22 @@ function planState(work: ReadonlyArray<JudgedPiece>, now: number): Said {
       ". Chief has to check.",
     order,
   };
+}
+
+/** What the person decided for the whole promise, when it says to wait. */
+function parkedState({ decisions }: PromiseEntry, now: number): Said | null {
+  const last = decisions.findLast(
+    ({ undone, piece, ask, what, until }) =>
+      !undone &&
+      piece === undefined &&
+      ask === undefined &&
+      (what === "park" || (what === "date" && Date.parse(until ?? "") > now)),
+  );
+  if (!last) return null;
+  const text = last.until
+    ? "on hold until " + stamp(last.until, now) + ", as you said."
+    : "parked by you " + stamp(last.at, now) + ".";
+  return { group: "held", text, order: Date.parse(last.until ?? "") || Infinity };
 }
 
 interface Chat {
@@ -302,6 +336,7 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
       name: shorten(name, NAME_MAX),
       group: said.group,
       ...(said.endsSoon ? { endsSoon: true as const } : {}),
+      ...(said.group === "finished" && -said.order < input.since ? { older: true as const } : {}),
       ref,
       order: said.order,
     });
@@ -413,7 +448,7 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
           untried: true,
         });
 
-  const named = new Map<Chat, { readonly entry: PromiseEntry; readonly name: string }>();
+  const named = new Map<Chat, Array<{ readonly entry: PromiseEntry; readonly name: string }>>();
   for (const { entry, links } of promises) {
     const work = pieces.filter((piece) => links.some((link) => matches(link, piece)));
     const chat = links.find(({ kind }) => kind === "thread");
@@ -430,30 +465,35 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
     const going = mine.filter(({ said }) => said.group !== "finished");
     // A merge ends the promise only when nothing else linked to it goes on.
     const ended =
-      !going.length && !lost && work.every(({ lastKnownState }) => lastKnownState === "finished")
+      !going.length && !lost && work.every(over)
         ? mine.toSorted((a, b) => a.said.order - b.said.order).slice(0, 1)
         : [];
     const speakers = going.length ? going : ended;
     for (const speaker of speakers)
-      if (!named.has(speaker))
-        named.set(speaker, {
+      named.set(speaker, [
+        ...(named.get(speaker) ?? []),
+        {
           entry,
           name: speakers.length > 1 ? entry.name + " (" + speaker.name + ")" : entry.name,
-        });
+        },
+      ]);
     if (speakers.length) continue;
-    const said: Said = work.length
-      ? planState(work, now)
-      : {
-          group: "stuck",
-          text: chat
-            ? "its chat is closed and shows no result. Chief has to check."
-            : "no chat is linked to it, so maybe nobody is on it. Chief has to check.",
-          order: Infinity,
-        };
+    const parked = parkedState(entry, now);
+    const said: Said =
+      parked ??
+      (work.length
+        ? planState(work, now)
+        : {
+            group: "stuck",
+            text: chat
+              ? "its chat is closed and shows no result. Chief has to check."
+              : "no chat is linked to it, so maybe nobody is on it. Chief has to check.",
+            order: Infinity,
+          });
     add(
       key("entry", entry.id),
       entry.name,
-      lost && !work.length ? { ...said, text: "its chat can't be read." } : said,
+      lost && !work.length && !parked ? { ...said, text: "its chat can't be read." } : said,
       {
         entryId: entry.id,
         ...(chat ? { environmentId: chat.environmentId, threadId: ThreadId.make(chat.id) } : {}),
@@ -463,16 +503,17 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
   }
   for (const [id, chat] of chats) {
     const { environmentId, threadId, said, missing } = chat;
-    const promise = named.get(chat);
     const news = !closed.has(id) && (chat.untried || -said.order >= input.since);
-    if (said.group === "finished" && !promise && !news) continue;
-    add(
-      id,
-      promise?.name ?? chat.name,
-      said,
-      { ...(promise ? { entryId: promise.entry.id } : {}), environmentId, threadId },
-      missing,
-    );
+    for (const { entry, name } of named.get(chat) ?? [])
+      add(
+        key(environmentId, threadId, entry.id),
+        name,
+        said,
+        { entryId: entry.id, environmentId, threadId },
+        missing,
+      );
+    if (!named.has(chat) && (said.group !== "finished" || news))
+      add(id, chat.name, said, { environmentId, threadId }, missing);
   }
   return items
     .toSorted(
@@ -504,7 +545,7 @@ const resting = (work: ReadonlyArray<JudgedPiece>) =>
 /** One line for each plan that still has work, newest change first. */
 export function planItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): Item[] {
   return [...plansOf(pieces)]
-    .filter(([, work]) => work.some(({ lastKnownState }) => lastKnownState !== "finished"))
+    .filter(([, work]) => !work.every(over))
     .toSorted(([a], [b]) => Date.parse(b.lastEventAt) - Date.parse(a.lastEventAt))
     .map(([plan, work]): Item => {
       const { environmentId } = work[0]!.piece;

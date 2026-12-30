@@ -166,7 +166,7 @@ const make = Effect.gen(function* () {
   const cache = new Map<string, ReadingRow>();
   const answered = new Map<EnvironmentId, LoginWork>();
   let work: ReadonlyArray<LoginWork> = [];
-  /** Without an answer, the last one stays and says since when. */
+  /** Without an answer from live chats, the last one stays and says since when. */
   const keepWork = (
     environmentId: EnvironmentId,
     snapshot: CoordinatorSnapshot | null | undefined,
@@ -174,7 +174,8 @@ const make = Effect.gen(function* () {
   ) => {
     const before = answered.get(environmentId);
     const kept: LoginWork =
-      snapshot === undefined
+      snapshot === undefined ||
+      snapshot?.sources.some(({ source, state }) => source === "rucode-events" && state !== "live")
         ? {
             environmentId,
             failedSince: before?.failedSince ?? at,

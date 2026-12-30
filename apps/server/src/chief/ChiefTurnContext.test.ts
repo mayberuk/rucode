@@ -229,7 +229,7 @@ it.effect("puts the list and its rules in separate entries on every Chief turn",
         "rucode_chief_list_rules",
       ]);
       expect(entries[0]?.text).toContain(
-        "On every wake, go through `rucode_chief_list`, first what is not moving.",
+        "On every wake, read `rucode_chief_list`, first what isn't moving.",
       );
       expect(entries[2]?.text).toBe(text);
       expect(entries[3]?.text).toContain("A warning can be old: find its plan");

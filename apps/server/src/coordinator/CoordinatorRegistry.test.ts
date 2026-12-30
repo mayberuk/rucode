@@ -1627,15 +1627,23 @@ describe("a reopened run", () => {
         waitingOn.value?.label ?? null,
         stage.value?.stage ?? null,
       ]);
+      yield* registry.setStage(worker, { stage: "building" });
+      for (const stage of ["blocked", "paused"] as const) {
+        yield* TestClock.adjust("1 minute");
+        yield* registry.reportStatus(worker, { ...report("testing"), stage });
+        yield* TestClock.adjust("46 minutes");
+        assert.deepStrictEqual(yield* said, [null, stage]);
+      }
       yield* registry.reportStatus(worker, {
         ...report("testing"),
+        stage: "paused",
         needs: "decision",
         needsDetail: "go or no-go",
       });
       yield* TestClock.adjust("46 minutes");
-      assert.deepStrictEqual(yield* said, ["go or no-go", null]);
+      assert.deepStrictEqual(yield* said, ["go or no-go", "paused"]);
 
-      const queuedAt = "2026-12-13T10:46:00.000Z";
+      const queuedAt = DateTime.formatIso(yield* DateTime.now);
       yield* (yield* EventSink.EventSinkV2).write({
         events: [
           message("agent", queuedAt),
@@ -1645,11 +1653,6 @@ describe("a reopened run", () => {
       });
       assert.deepStrictEqual(yield* said, [null, null]);
 
-      for (const stage of ["paused", "blocked"] as const) {
-        yield* registry.reportStatus(worker, { ...report("testing"), stage });
-        yield* TestClock.adjust("46 minutes");
-        assert.deepStrictEqual(yield* said, [null, stage]);
-      }
       yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
         pid: 41,
         openedAt: START,

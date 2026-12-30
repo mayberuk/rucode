@@ -212,7 +212,10 @@ function groupedText(
             "`all` gives the reasons.",
         ];
       }
-      const since = group === "finished" ? " since " + stamp(input.since, input.now) : "";
+      const since =
+        group === "finished" && !members.some(({ older }) => older)
+          ? " since " + stamp(input.since, input.now)
+          : "";
       const more = hidden && !all ? ` (${hidden} more not shown)` : "";
       return [
         [
@@ -221,7 +224,7 @@ function groupedText(
         ].join("\n"),
       ];
     });
-    const leftOut = items.length - lines.length;
+    const leftOut = items.filter(({ group }) => all || group !== "held").length - lines.length;
     const last = all && leftOut ? footer + " " + leftOut + " more on other pages." : footer;
     const text = [...(groups.length ? groups : ["Nothing is running or waiting."]), last].join(
       "\n\n",
@@ -232,7 +235,12 @@ function groupedText(
     return {
       text,
       leftOut,
-      lines: lines.map(({ group: _, endsSoon: __, ref: ___, name: ____, ...line }) => line),
+      lines: lines.map(({ key, text, facts, waitsForYou }) => ({
+        key,
+        text,
+        facts,
+        ...(waitsForYou ? { waitsForYou } : {}),
+      })),
       coverage: last,
       ...(refs.length ? { refs } : {}),
     };

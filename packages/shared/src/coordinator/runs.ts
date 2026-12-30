@@ -8,7 +8,7 @@ export const isRunFinished = (
   return record.settledAt != null || (stage?.stage === "done" && stage.stageSource !== "dispatch");
 };
 
-/** Stages that say nobody works on it now, so they hold until the chat reports another. */
+/** Stages that say nobody works on it now, so they do not expire while the chat is idle. */
 export const holdsStage = (
   stage: CoordinatorStage | null | undefined,
 ): stage is "done" | "blocked" | "paused" =>

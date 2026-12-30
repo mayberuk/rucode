@@ -327,6 +327,12 @@ it("answers where everything stands, word for word", () => {
 });
 
 const asks = { kind: "coordinator" as const, label: "go or no-go", since: local(18, 0) };
+const limit = {
+  kind: "usage-limit" as const,
+  label: "usage limit",
+  since: local(18, 0),
+  resetAt: local(18, 30),
+};
 const idleSince = local(18, 10);
 it.each<[string, Partial<CoordinatorThreadRecord>, string]>([
   [
@@ -349,6 +355,37 @@ it.each<[string, Partial<CoordinatorThreadRecord>, string]>([
       pullRequests: fact([merged(local(18, 5))]),
     },
     "merged 18:05.",
+  ],
+  [
+    "held after a merge",
+    {
+      idleSince,
+      pullRequests: fact([merged(local(18, 5))]),
+      hold: {
+        until: local(20, 0),
+        reason: "go or no-go on part 2",
+        waitsFor: "chief",
+        setBy: "coordinator",
+      },
+    },
+    "waits for Chief: go or no-go on part 2.",
+  ],
+  [
+    "closed with a request still open",
+    {
+      settledAt: local(18, 6),
+      pullRequests: fact([
+        merged(local(18, 5)),
+        { ...merged(at, 2), state: "open", mergedAt: null },
+      ]),
+    },
+    "its chat is closed, but app#2 is not merged. The coordinator has to act.",
+  ],
+  ["at work again after a usage limit", { waitingOn: fact(limit) }, "building."],
+  [
+    "idle past the end of its usage limit",
+    { idleSince, waitingOn: fact(limit) },
+    "stopped by a usage limit that ended 18:30. The coordinator has to start it again.",
   ],
   [
     "idle after it merged one part and began the next",
@@ -391,6 +428,28 @@ it("a merge ends a promise only when no other chat linked to it goes on", () => 
     "Idle under 5%: building.",
     "First try: merged 17:59.",
   ]);
+});
+
+it("lists every promise of one chat, and holds the one that was parked", () => {
+  const ids = ["Search", "Filters"];
+  const parked = promise("parked", "Later", []);
+  const list: ListInput = {
+    ...input({}),
+    view: "all",
+    entries: [
+      ...ids.map((name) => promise(name, name, ["Sidebar"])),
+      { ...parked, entry: { ...parked.entry, decisions: entry.decisions } },
+    ],
+    work: [answered([job("Sidebar")])],
+  };
+  const { text, lines: shown, refs } = listText(list, { lines: 40 });
+  expect(shown.map((line) => line.text)).toEqual([
+    "Search: building.",
+    "Filters: building.",
+    "Later: parked by you 18:52.",
+  ]);
+  expect(refs?.map(({ entryId }) => entryId)).toEqual([...ids, "parked"]);
+  expect(text).not.toContain("Not moving");
 });
 
 it("cuts finished work first and never what waits for someone", () => {
