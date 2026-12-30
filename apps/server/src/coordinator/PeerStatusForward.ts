@@ -105,7 +105,7 @@ const make = Effect.gen(function* () {
       const pricing = turnPricingInput(turn);
       if (pricing?.model === undefined) continue;
       const priced = yield* usage
-        .priceTokens({ model: pricing.model, totals: pricing.totals })
+        .priceTokens({ ...pricing, model: pricing.model })
         .pipe(Effect.orElseSucceed(() => null));
       if (priced !== null && priced.costSource !== "unpriced")
         spendUsd = (spendUsd ?? 0) + priced.costUsd;

@@ -1580,6 +1580,7 @@ describe("UsageLedgerIngest", () => {
         reason: null,
         lastIngestAt: DateTime.makeUnsafe(T0),
       });
+      assert.deepStrictEqual(yield* world.store.readThrough(), DateTime.makeUnsafe(T0));
       assert.deepStrictEqual(
         world.rows().map((row) => row.request_id),
         ["req-bf"],

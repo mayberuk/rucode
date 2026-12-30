@@ -506,7 +506,10 @@ export type PricedRecord = Pick<
   | "speed"
   | "modelCalls"
   | "reportedCostUsd"
->;
+> & {
+  /** The totals sum many requests, so their size must not select a long-context tier. */
+  readonly wholeTurn?: boolean;
+};
 
 function recordRate(table: RateTable, record: PricedRecord): ModelRate | null {
   const rate = record.rateModel === undefined ? null : lookupRate(table, record.rateModel);
@@ -583,7 +586,8 @@ export function priceUsageWithCacheSavings(
       : unsplit(reported, "providerReported", null);
   }
 
-  const effectiveRates = ratesAt(rate, record.speed, totals, record.modelCalls);
+  const calls = record.wholeTurn ? Number.POSITIVE_INFINITY : record.modelCalls;
+  const effectiveRates = ratesAt(rate, record.speed, totals, calls);
   const savings = recordCacheSavingsUsd(record, effectiveRates);
   const listCost = costByCategory(record, effectiveRates);
   const listCostUsd = sumCategories(listCost);
@@ -592,7 +596,7 @@ export function priceUsageWithCacheSavings(
     record.speed === "standard"
       ? 0
       : listCostUsd -
-        sumCategories(costByCategory(record, ratesAt(rate, "standard", totals, record.modelCalls)));
+        sumCategories(costByCategory(record, ratesAt(rate, "standard", totals, calls)));
   const scale = reported === null ? 1 : reported / listCostUsd;
   return {
     costUsd: reported ?? listCostUsd,

@@ -164,6 +164,9 @@ export class UsageLedgerStore extends Context.Service<
   UsageLedgerStore,
   {
     readonly status: () => Effect.Effect<UsageLedgerAvailability>;
+    /** Where the last ingest pass that succeeded began; turns ended before it are in the records. */
+    readonly readThrough: () => Effect.Effect<DateTime.Utc | null>;
+    readonly markReadThrough: (at: DateTime.Utc) => Effect.Effect<void>;
     readonly insertRecords: (
       records: ReadonlyArray<LedgerRecord>,
     ) => Effect.Effect<{ readonly inserted: number; readonly merged: number }, Failure>;
@@ -205,6 +208,7 @@ export class UsageLedgerStore extends Context.Service<
         readonly key: string;
         readonly threadId: string;
         readonly since: number;
+        readonly until?: number;
       }>,
     ) => Effect.Effect<
       ReadonlyArray<{
@@ -459,6 +463,12 @@ const make = Effect.gen(function* () {
       ? { state: "ready", reason: null }
       : { state: "unavailable", reason: ledger.reason };
   const status = () => Effect.succeed(availability);
+  let readThroughAt: DateTime.Utc | null = null;
+  const readThrough = () => Effect.sync(() => readThroughAt);
+  const markReadThrough = (at: DateTime.Utc) =>
+    Effect.sync(() => {
+      readThroughAt = at;
+    });
 
   const withSql = <A>(
     operation: string,
@@ -1182,6 +1192,7 @@ const make = Effect.gen(function* () {
       readonly key: string;
       readonly threadId: string;
       readonly since: number;
+      readonly until?: number;
     }>,
   ) {
     return yield* withSql(
@@ -1195,13 +1206,15 @@ const make = Effect.gen(function* () {
         WITH wanted AS (
           SELECT json_extract(value, '$.key') AS key,
             CAST(json_extract(value, '$.threadId') AS TEXT) AS thread_id,
-            json_extract(value, '$.since') AS since
+            json_extract(value, '$.since') AS since,
+            coalesce(json_extract(value, '$.until'), ${Number.MAX_SAFE_INTEGER}) AS until
           FROM json_each(${JSON.stringify(wanted)})
         )
         SELECT wanted.key AS "key", u.thread_id AS "threadId", sum(u.cost_usd) AS "usd",
           sum(u.cost_source = 'unpriced') AS "unpriced"
         FROM wanted
-        CROSS JOIN usage_records u ON u.thread_id = wanted.thread_id AND u.at >= wanted.since
+        CROSS JOIN usage_records u ON u.thread_id = wanted.thread_id
+          AND u.at >= wanted.since AND u.at <= wanted.until
         GROUP BY wanted.key, u.thread_id
       `,
     );
@@ -1250,6 +1263,8 @@ const make = Effect.gen(function* () {
 
   return UsageLedgerStore.of({
     status,
+    readThrough,
+    markReadThrough,
     threadCosts,
     looseFolders,
     looseCosts,
