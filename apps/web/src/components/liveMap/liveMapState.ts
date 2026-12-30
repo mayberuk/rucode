@@ -237,7 +237,7 @@ const coordinatorsAtom = Atom.make((get): ReadonlyArray<LiveMapCoordinator> => {
   });
 }).pipe(Atom.withEquality(sameCoordinators), Atom.withLabel("web-live-map-coordinators"));
 
-const recordsAtom = Atom.make((get) =>
+export const recordsAtom = Atom.make((get) =>
   coordinatorRows(
     get(coordinatorHomesAtom),
     Option.getOrNull(get.self<ReturnType<typeof coordinatorRows>>()),

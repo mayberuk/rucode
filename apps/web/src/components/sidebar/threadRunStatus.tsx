@@ -1,5 +1,11 @@
 import { useGT } from "gt-react";
-import { CircleDashedIcon, CircleDotDashedIcon, SignpostIcon, UnplugIcon } from "lucide-react";
+import {
+  CircleDashedIcon,
+  CircleDotDashedIcon,
+  SignalZeroIcon,
+  SignpostIcon,
+  UnplugIcon,
+} from "lucide-react";
 
 import { cn } from "~/lib/utils";
 
@@ -16,6 +22,7 @@ import type { SidebarThreadStatus } from "../Sidebar.logic";
 
 export const TOP_STATUS_ICONS = {
   connection: UnplugIcon,
+  silent: SignalZeroIcon,
   working: CircleDashedIcon,
   waiting: CircleDotDashedIcon,
   input: CircleHelpFilledIcon,

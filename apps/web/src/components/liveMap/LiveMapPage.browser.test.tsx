@@ -1,5 +1,16 @@
-import { type ChiefSnapshot, EnvironmentId, RunId, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  type ChiefSnapshot,
+  type CoordinatorSnapshot,
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -26,6 +37,7 @@ const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { chatCard } = await import("./ChatMapCard");
 const { liveMapView } = await import("./liveMapAtoms");
+const { recordsAtom } = await import("./liveMapState");
 
 const LAPTOP = EnvironmentId.make("environment-laptop");
 
@@ -87,7 +99,172 @@ function watchMap() {
   };
 }
 
+const COORDINATOR = ThreadId.make("coordinator");
+const NOW = Date.parse("2026-12-20T09:00:00.000Z");
+const agoMs = (ms: number) => new Date(NOW - ms).toISOString();
+const MINUTE = 60_000;
+
+/** A feed with one driver last heard at `heardAt`, and one report from a machine not connected here. */
+function driverFeed(heardAt: string): CoordinatorSnapshot {
+  const fact = <Value,>(value: Value) => ({
+    value,
+    source: "rucode-events" as const,
+    observedAt: agoMs(0),
+    budgetSeconds: null,
+  });
+  return {
+    generatedAt: agoMs(0),
+    coordinatorThreadId: COORDINATOR,
+    profile: null,
+    sources: [],
+    threads: [
+      {
+        threadId: ThreadId.make("driver"),
+        projectId: ProjectId.make("rucode"),
+        title: "driver",
+        link: {
+          threadId: ThreadId.make("driver"),
+          overseerThreadId: COORDINATOR,
+          reason: "dispatch-driver",
+          createdAt: agoMs(0),
+          createdBy: "auto",
+          releasedAt: null,
+        },
+        provider: fact({ providerKind: "codex", model: null }),
+        helpers: fact({ claude: 0, codex: 0 }),
+        status: fact(null),
+        stage: fact(null),
+        health: "ok",
+        group: "on-track",
+        waitingOn: fact(null),
+        nextExpected: fact(null),
+        spend: fact(null),
+        run: fact(null),
+        progress: fact([]),
+        pullRequests: fact([]),
+        stageClaim: null,
+        hold: null,
+        lastHeardAt: heardAt,
+      },
+    ],
+    remoteThreads: [
+      {
+        environmentId: EnvironmentId.make("environment-attic"),
+        environmentLabel: "Attic",
+        threadId: ThreadId.make("alarm"),
+        title: "Alarm setup",
+        stage: null,
+        waitingOn: null,
+        question: "Which alarm?",
+        pullRequests: [],
+        spendUsd: null,
+        reportedAt: agoMs(0),
+      },
+    ],
+    calls: {
+      open: [],
+      reviewedToday: [],
+      implementationToday: [],
+      counts: { waitsForYou: 0, toReview: 0 },
+    },
+    rules: [],
+    cacheWindow: { ...fact(null), source: "host" },
+    nextBatchAt: null,
+    pendingBatch: 0,
+    watches: [],
+    grant: [],
+    standingOrders: [],
+    host: { ...fact(null), source: "host" },
+    spend: { ...fact(null), source: "coordinator" },
+    modelMix: { ...fact(null), source: "coordinator" },
+    flags: { open: 0, latest: [] },
+    lastWake: null,
+    delegate: { ...fact(null), source: "coordinator" },
+  };
+}
+
 describe("the live map", () => {
+  it("says No signal for a working driver unheard for 35 minutes, until it is heard again", async () => {
+    // setSystemTime alone fakes only the date, so the app's own timer still fires.
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    vi.setSystemTime(NOW);
+    let current = driverFeed(agoMs(5 * MINUTE));
+    const subscribers = new Set<Queue.Queue<CoordinatorSnapshot>>();
+    const report = (heardAt: string) => {
+      current = driverFeed(heardAt);
+      for (const queue of subscribers) Queue.offerUnsafe(queue, current);
+    };
+    const driver = threadWithHistory("driver", 1);
+    using _environment = install([
+      threadWithHistory("coordinator", 1),
+      {
+        ...driver,
+        shell: {
+          ...working("driver"),
+          overseenByThreadId: COORDINATOR,
+          updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+        },
+      },
+    ]);
+    using _feed = answerRpc(WS_METHODS.coordinatorSubscribe, () =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const queue = yield* Queue.unbounded<CoordinatorSnapshot>();
+          subscribers.add(queue);
+          yield* Queue.offer(queue, current);
+          return Stream.fromQueue(queue);
+        }),
+      ),
+    );
+    using rendered = vi.spyOn(chatCard as { Card: (props: MapCardProps) => ReactNode }, "Card");
+    await using _app = await openApp("/map");
+    const text = () => card(ENVIRONMENT_ID, "driver")?.textContent ?? "";
+    const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("driver")));
+    const heard = (at: string) =>
+      vi.waitFor(() =>
+        expect(appAtomRegistry.get(recordsAtom).records.get(key)?.lastHeardAt).toBe(at),
+      );
+
+    await vi.waitFor(() => expect(text()).toContain("Working"));
+    await heard(current.threads[0]!.lastHeardAt!);
+    expect(text()).not.toContain("No signal");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-map-node^='report:']")?.textContent).toContain(
+        "Asked coordinator",
+      ),
+    );
+
+    // Two seconds short of the limit: the app's own timer turns the card, with no event.
+    const nearly = agoMs(35 * MINUTE - 2000);
+    report(nearly);
+    await heard(nearly);
+    expect(text()).toContain("Working");
+    rendered.mockClear();
+    vi.setSystemTime(NOW + 2000);
+    await vi.waitFor(() => expect(text()).toContain("No signal 35m"), { timeout: 6000 });
+    expect([...new Set(rendered.mock.calls.map(([props]) => props.id))]).toEqual([
+      `chat:${ENVIRONMENT_ID}:driver`,
+    ]);
+
+    report(agoMs(0));
+    await vi.waitFor(() => expect(text()).toContain("Working"));
+    expect(text()).not.toContain("No signal");
+
+    report(agoMs(36 * MINUTE));
+    await vi.waitFor(() => expect(text()).toContain("No signal 36m"));
+    // The chat's own last change is a sign of life too.
+    updateThreadShell("driver", { updatedAt: DateTime.makeUnsafe(agoMs(0)) });
+    await vi.waitFor(() => expect(text()).not.toContain("No signal"));
+    expect(text()).toContain("Working");
+
+    // The subscription outlives this test, so leave the next one a server with no coordinator.
+    for (const queue of subscribers) {
+      const empty = { ...current, coordinatorThreadId: null, threads: [], remoteThreads: [] };
+      Queue.offerUnsafe(queue, empty);
+    }
+    await vi.waitFor(() => expect(appAtomRegistry.get(recordsAtom).records.size).toBe(0));
+  });
+
   it("draws only the changed chat's card, and marks a dropped server's chats offline", async () => {
     using rendered = vi.spyOn(chatCard as { Card: (props: MapCardProps) => ReactNode }, "Card");
     const drawn = () => [...new Set(rendered.mock.calls.map(([props]) => props.id))];

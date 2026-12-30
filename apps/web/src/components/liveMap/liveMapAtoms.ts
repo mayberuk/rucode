@@ -1,5 +1,9 @@
-import { toServerClock } from "@t3tools/client-runtime/clock";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { deadlineStore, toServerClock } from "@t3tools/client-runtime/clock";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   buildMap,
   type LiveMap,
@@ -7,6 +11,10 @@ import {
   visibleMap,
 } from "@t3tools/client-runtime/state/live-map";
 import { MAP_SOURCES } from "@t3tools/client-runtime/state/live-map/kinds";
+import {
+  DRIVER_SILENT_AFTER_MS,
+  driverHeardAt,
+} from "@t3tools/client-runtime/state/live-map/silence";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -16,7 +24,8 @@ import {
   dispatchDecisionThreadKeysAtom,
   environmentIdsKey,
 } from "../../pluginCards/live/liveAtoms";
-import { askKindsAtom, liveMapStateAtom } from "./liveMapState";
+import { environmentThreadShells } from "../../state/threads";
+import { askKindsAtom, liveMapStateAtom, recordsAtom } from "./liveMapState";
 import { mapView } from "./mapView";
 
 const liveMapAtom = Atom.make((get) =>
@@ -76,6 +85,26 @@ export const mapCoordinatorThreadAtom = Atom.family((environmentId: EnvironmentI
       get(liveMapStateAtom).coordinators.find((entry) => entry.environmentId === environmentId)
         ?.threadId ?? null,
   ),
+);
+
+/**
+ * When a driver was last heard from, on this device's clock, once that is long enough ago to say so.
+ * A primitive, so a card redraws only when it turns silent or is heard again.
+ */
+export const mapSilentSinceAtom = Atom.family((threadKey: string) =>
+  Atom.make((get): number | null => {
+    const record = get(recordsAtom).records.get(threadKey);
+    const ref = record === undefined ? null : parseScopedThreadKey(threadKey);
+    if (record === undefined || ref === null) return null;
+    const shell = get(environmentThreadShells.threadShellAtom(ref));
+    const heardAt = driverHeardAt(record.lastHeardAt, shell?.updatedAt ?? null);
+    if (heardAt === null) return null;
+    const since = onClientClock(ref.environmentId, heardAt);
+    const overdue = deadlineStore(since + DRIVER_SILENT_AFTER_MS);
+    if (overdue.getSnapshot()) return since;
+    get.addFinalizer(overdue.subscribe(() => get.refreshSelf()));
+    return null;
+  }),
 );
 
 /** Drivers the coordinator's feed left out of its list. */

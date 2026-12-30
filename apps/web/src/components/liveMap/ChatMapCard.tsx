@@ -33,6 +33,7 @@ import {
   mapDecisionAtom,
   mapLinksToAtom,
   mapServerAtom,
+  mapSilentSinceAtom,
   onClientClock,
 } from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
@@ -114,6 +115,7 @@ export function useMapThreadStatus(
   const localVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
   const lost = useLostStatus(server);
   const askKind = useAtomValue(mapAskKindAtom(key));
+  const silentSince = useAtomValue(mapSilentSinceAtom(key));
   const wokeAt = useSyncExternalStore(minuteTick.subscribe, () =>
     shell === null ? null : threadWokeAt(shell, { now: new Date().toISOString() }),
   );
@@ -140,6 +142,16 @@ export function useMapThreadStatus(
           woke: false,
           unread: false,
         });
+  // A turn that ended or waits is not silence, so only a chat that reads Working loses its signal.
+  if (silentSince !== null && status === "working" && shown === topStatus) {
+    return {
+      label: gt`No signal`,
+      icon: "silent" as const,
+      className: "text-warning-foreground",
+      since: silentSince,
+      live: true,
+    };
+  }
   return {
     label: askKind === "possible-question" ? gt`May have a question` : (shown?.label ?? null),
     icon: shown?.icon ?? null,

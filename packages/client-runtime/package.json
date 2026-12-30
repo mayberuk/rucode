@@ -232,6 +232,7 @@
     "./state/live-map": "./src/state/liveMap/model.ts",
     "./state/live-map/fold": "./src/state/liveMap/fold.ts",
     "./state/live-map/kinds": "./src/state/liveMap/kinds.ts",
+    "./state/live-map/silence": "./src/state/liveMap/silence.ts",
     "./state/live-map/state": "./src/state/liveMap/state.ts",
     "./state/thread-recap": {
       "types": "./src/state/threadRecap.ts",

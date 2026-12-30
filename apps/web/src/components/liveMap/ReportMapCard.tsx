@@ -12,9 +12,8 @@ function ReportCard({ id, children }: MapCardProps) {
   const m = useMessages();
   const report = useAtomValue(mapReportAtom(id.slice("report:".length)));
   // Why the thread is not moving.
-  const held = report?.question
-    ? gt`Has a question`
-    : report?.stage === "blocked" || report?.stage === "paused"
+  const held =
+    report?.stage === "blocked" || report?.stage === "paused"
       ? m(STAGE_LABELS[report.stage])
       : null;
   return (
@@ -28,7 +27,12 @@ function ReportCard({ id, children }: MapCardProps) {
           <MapTitle text={report?.title} className="block text-foreground leading-5" />
           {report ? (
             <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4.5">
-              {held ? (
+              {report.question ? (
+                <>
+                  <span className="shrink-0">{gt`Asked coordinator`}</span>
+                  <span aria-hidden>·</span>
+                </>
+              ) : held ? (
                 <>
                   <span className="shrink-0 text-foreground">{held}</span>
                   <span aria-hidden>·</span>
