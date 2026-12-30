@@ -130,9 +130,11 @@ Without a supported hosting integration, the link is saved but its status cannot
   - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
 - **A chat follows its own PRs**: when an agent opens or links a PR, the chat wakes without being asked if a check fails, a review or comment with something to say arrives, changes are requested, the branch conflicts or needs a rebase, the PR leaves the merge queue, or it merges or closes.
   - Several changes within a few minutes arrive as one wake. Passed checks and bot summaries wake nobody.
+  - A check that already fails, or a conflict already there, when the chat takes the PR on wakes it too.
+  - If RuCode cannot read the PR, it tells the chat once and keeps trying.
   - **Comments posted under your own sign-in wake nobody**, because your agents post under it too.
   - Following does not keep a thread in **Working** or stop it auto-settling. If a merge settles the thread first, the chat hears of it at its next turn.
-  - Stop, settle and archive pause it until the thread's next turn. **Stop watching** in the app ends it, as does asking the agent to stop following.
+  - Stop, settle and archive pause it until the thread's next turn or until you resume its queue. **Stop watching** in the app ends it, as does asking the agent to stop following.
   - After 10 comment-only wakes in a row, comments wait for a push or other news. A delegated child follows nothing.
 - With **Settings → Labs → Thread facts** on, each turn gives the agent a short card with the thread's worktree, branch, linked PRs (including which are watched), and linked issues. The agent gets the card again after its context is compacted. Claude, Codex, Grok, Kiro, fx, and ACP Registry agents receive the card.
 
