@@ -477,11 +477,13 @@ it("the count of lines left out is right with a hundred chats", () => {
   expect(turn.text).toContain(`${turn.leftOut} more`);
 });
 
-it("keeps the group key as work turns quiet and orders separate warnings oldest first", () => {
+it("keeps a piece's key as it turns quiet and orders separate warnings oldest first", () => {
   const lines = (pieces: PieceFacts[]) =>
     listText(input({ initiatives: [{ ...review, pieces }] }), { lines: 15 }).lines;
   const moving = { ...desk, recorded: { at: local(18, 31), what: "gate passed" } };
-  expect(lines([desk, layout])[0]?.key).toEqual(lines([moving, layout])[0]?.key);
+  expect(lines([{ ...desk, dependsOn: [] }])[0]?.key).toEqual(
+    lines([{ ...moving, dependsOn: [] }])[0]?.key,
+  );
   const earlier = { ...layout, recorded: { at: local(15, 1), what: "run" } };
   const independent = { ...desk, dependsOn: [] };
   expect(lines([independent, earlier]).map((l) => l.text)).toEqual([
@@ -491,6 +493,76 @@ it("keeps the group key as work turns quiet and orders separate warnings oldest 
   expect(lines([independent, earlier]).map((l) => l.key)).toEqual(
     lines([earlier, independent]).map((l) => l.key),
   );
+});
+
+it("keeps a piece's and a question's key when their count changes", () => {
+  const keys = (patch: Partial<LoginReading>) =>
+    new Map(listText(input(patch), { lines: 15 }).lines.map((l) => [l.text, l.key]));
+  const independent = { ...desk, dependsOn: [] };
+  const earlier = { ...layout, recorded: { at: local(15, 1), what: "run" } };
+  const one = keys({ initiatives: [{ ...review, pieces: [independent] }] });
+  const two = keys({ initiatives: [{ ...review, pieces: [independent, earlier] }] });
+  for (const [text, key] of one) expect(two.get(text)).toBe(key);
+
+  const chat = (id: string) => ({
+    threadId: ThreadId.make(id),
+    working: false,
+    title: id,
+    at,
+    asks: { text: "Keep " + id + "?", askedAt: at },
+  });
+  const asked = (ids: string[]) => ({
+    ...input({ chats: ids.map(chat) }),
+    entries: [
+      {
+        open: true,
+        entry: {
+          ...entry,
+          decisions: [],
+          links: ids.map((id) => ({ kind: "thread" as const, environmentId: here, id })),
+        },
+      },
+    ],
+  });
+  const [first] = listText(asked(["a"]), { lines: 15 }).lines;
+  expect(listText(asked(["a", "b"]), { lines: 15 }).lines[0]?.key).toBe(first!.key);
+
+  const busy = {
+    ...asked(["a"]),
+    logins: input({
+      initiatives: [{ ...review, pieces: [independent] }],
+      chats: [{ threadId: ThreadId.make("a"), working: true, title: "a", at }],
+    }).logins,
+    entries: [
+      {
+        open: true,
+        entry: {
+          ...entry,
+          decisions: [],
+          links: [
+            { kind: "thread" as const, environmentId: here, id: "a" },
+            { kind: "initiative" as const, environmentId: here, id: "review" },
+          ],
+        },
+      },
+    ],
+  };
+  const quiet = listText(busy, { lines: 15 }).lines[0]!;
+  const moving = { ...independent, recorded: { at: local(18, 31), what: "gate passed" } };
+  const resumed = listText(
+    {
+      ...busy,
+      logins: input({
+        initiatives: [
+          { ...review, pieces: [{ ...moving, finished: { at, reason: "merged", by: "ledger" } }] },
+        ],
+        chats: [{ threadId: ThreadId.make("a"), working: true, title: "a", at }],
+      }).logins,
+    },
+    { lines: 15 },
+  ).lines[0]!;
+  expect(resumed.text).toMatch(/: working\.$/u);
+  expect(resumed.key).toBe(quiet.key);
 });
 
 it("shows coordinator questions and keeps the chat and time when a question is long", () => {

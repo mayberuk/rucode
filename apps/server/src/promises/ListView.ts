@@ -53,9 +53,15 @@ function changesBetween(
   labels: { added: string; changed: string; removed: (text: string) => string },
 ) {
   const previous = new Map(before.map((line) => [line.key, line]));
+  const kept = new Set(after.map((line) => line.key));
+  // A saved post can hold keys an earlier version made, so an unchanged sentence is the same line.
+  const moved = new Map(
+    before.filter((line) => !kept.has(line.key)).map((line) => [line.text, line]),
+  );
   const changes = after.flatMap((line) => {
-    const last = previous.get(line.key);
-    previous.delete(line.key);
+    const last = previous.get(line.key) ?? moved.get(line.text);
+    moved.delete(line.text);
+    previous.delete(last?.key ?? line.key);
     if (!last) return [labels.added + line.text];
     if (last.facts !== line.facts) return [labels.changed + line.text];
     return [];

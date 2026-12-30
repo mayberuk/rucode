@@ -273,38 +273,34 @@ function resultLines(input: ListInput) {
       const about = { ...(entry ? { entryId: entry.id } : home), ...piece?.piece };
       if (Object.keys(about).length) refs.set(line, about);
     };
+    // A key follows what its line names, never how many lines the group has.
+    const pieceLineKey = ({ piece: { environmentId, initiative, part } }: JudgedPiece) =>
+      key(id, environmentId, initiative, part);
+    const addPiece = (item: JudgedPiece) =>
+      add(pieceLineKey(item), pieceText(item, name, input.now), rank(item), evidence, item);
     const urgent = sorted.filter((p) => rank(p) === 0);
-    if (urgent.length) {
-      for (const item of urgent) {
-        const { environmentId, initiative, part } = item.piece;
-        add(
-          urgent.length === 1 ? id : key(id, environmentId, initiative, part),
-          pieceText(item, name, input.now),
-          rank(item),
-          evidence,
-          item,
-        );
-      }
-    }
+    urgent.forEach(addPiece);
     for (const t of questions) {
       const question = t.question!;
       const title = t.threadId ? ' (chat "' + clip(clean(t.title), 24) + '")' : "";
       const start = clip(clean(name), 36) + ': waits for you. "';
       const end = '"' + title + ", asked " + stamp(question.askedAt, input.now) + ".";
       add(
-        !urgent.length && questions.length === 1 ? id : key(id, t.key),
+        // A conversation in no promise is its own group, which already has its key.
+        t.key === id ? id : key(id, t.key),
         start + clip(clean(question.text), 155 - start.length - end.length) + end,
         2,
       );
     }
     if (urgent.length || questions.length) return;
     if (p && rank(p) === 3) {
-      add(id, pieceText(p, name, input.now), 3, evidence, p);
+      addPiece(p);
       return;
     }
     const prefix = clip(clean(name), 48) + ": ";
+    const shownKey = p ? pieceLineKey(p) : id;
     if (chat?.chat?.working) {
-      add(id, prefix + "working.", 3);
+      add(shownKey, prefix + "working.", 3);
       return;
     }
     const release = p?.facts.marks.released;
@@ -355,12 +351,12 @@ function resultLines(input: ListInput) {
             ? "You have tried it."
             : "You have not tried it.";
       add(
-        id,
+        shownKey,
         prefix + installed + ". " + outcome,
         4,
         factsOf([evidence, places.map((p) => p.ok), tried]),
       );
-    } else if (p) add(id, pieceText(p, name, input.now), 5, evidence, p);
+    } else if (p) addPiece(p);
     else if (chat?.chat) add(id, prefix + "last active " + stamp(chat.chat.at, input.now) + ".", 5);
     else add(id, prefix + (works ? "tried." : "no work recorded."), 5);
   }

@@ -1021,7 +1021,10 @@ const checkQuestion = Effect.gen(function* () {
   const list = yield* List.PromiseList;
   const { lines } = yield* list.list("now");
   expect(lines.map(({ key, text }) => [key, text])).toEqual([
-    [JSON.stringify([here, "initiative", "review"]), line],
+    [
+      JSON.stringify([JSON.stringify([here, "initiative", "review"]), here, "review", waitingDesk]),
+      line,
+    ],
     [
       JSON.stringify([here, "thread", questionThread]),
       'Sidebar: waits for you. "Keep the old view?" (chat "Sidebar"), asked 11:54.',

@@ -248,6 +248,13 @@ const linesSyncedAt = (readAt: number, syncedAt: number) =>
     ),
   );
 
+it("a line saved under an earlier key is not new", () => {
+  const last = earlier([{ ...piece, key: "saved before the update" }]);
+  expect(
+    ListView.nextPost({ source: source([piece]), warnings: [], last, trial: false, now }).changed,
+  ).toBe(false);
+});
+
 it("a later sync time is not a change", () => {
   const before = linesSyncedAt(-30 * minute, -82 * minute);
   const after = linesSyncedAt(0, -52 * minute);

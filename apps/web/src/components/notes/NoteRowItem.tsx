@@ -133,8 +133,11 @@ export function NoteRowItem(props: {
   };
   const tagParts = tags.map((tag) => ({
     ...tag,
-    place:
-      "order-3 @lg/notes:ms-2 @lg/notes:inline-block @lg/notes:max-w-48 @lg/notes:truncate @lg/notes:align-bottom @lg/notes:text-xs",
+    place: cn(
+      "order-3 @lg/notes:max-w-48 @lg/notes:truncate @lg/notes:text-xs",
+      // A job name can run to paragraphs; the opened note has all of it.
+      tag.id === "blocks" && "max-w-fit flex-[1_1_6rem] truncate @lg/notes:flex-none",
+    ),
   }));
   const endParts = [
     {
@@ -158,8 +161,8 @@ export function NoteRowItem(props: {
         key={part.id}
         data-note-part
         onPointerEnter={
-          part.id === "repository"
-            ? (event) => titleWhenCut(event.currentTarget, props.repository ?? "")
+          part.id === "repository" || part.id === "blocks"
+            ? (event) => titleWhenCut(event.currentTarget, event.currentTarget.textContent ?? "")
             : undefined
         }
         className={cn(
@@ -221,16 +224,14 @@ export function NoteRowItem(props: {
           )}
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:items-baseline @lg/notes:gap-x-0 @lg/notes:text-xs">
-          <span
-            onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
-            className="contents @lg/notes:order-1 @lg/notes:line-clamp-2 @lg/notes:min-w-0 @lg/notes:text-pretty @lg/notes:text-sm @lg/notes:wrap-anywhere"
-          >
+          {/* The title clamps by itself, so a long one cannot push the labels out of sight. */}
+          <span className="contents @lg/notes:order-1 @lg/notes:flex @lg/notes:min-w-0 @lg/notes:flex-wrap @lg/notes:items-baseline @lg/notes:gap-x-2">
             <span
               data-note-title
               onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
               dir={textDirection(row.title)}
               className={cn(
-                "line-clamp-2 min-w-0 basis-full text-pretty text-base wrap-anywhere @lg/notes:line-clamp-none @lg/notes:inline @lg/notes:text-sm",
+                "line-clamp-2 min-w-0 basis-full text-pretty text-base wrap-anywhere @lg/notes:basis-auto @lg/notes:text-sm",
                 agent ? "text-muted-foreground" : "text-foreground",
               )}
             >

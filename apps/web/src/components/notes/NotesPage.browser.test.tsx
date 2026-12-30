@@ -415,6 +415,39 @@ async function add(words: string) {
 }
 
 describe("the list", () => {
+  it.each([1280, 390])("keeps a row's labels in view and short at %ipx", async (width) => {
+    const job = "the release of the installed version on both logins ".repeat(8).trim();
+    await using _notes = await openNotes(
+      "/notes",
+      [
+        makeNote("long", {
+          title: "A very long title about the notes page ".repeat(12).trim(),
+          status: "picked-up",
+          picked: { threadId: WORK },
+          blocks: job,
+        }),
+      ],
+      { width },
+    );
+
+    await expect.element(page.getByText("Picked up", { exact: true })).toBeVisible();
+    const parts = [...row("long")!.querySelectorAll<HTMLElement>("[data-note-part]")];
+    const status = parts.find((part) => part.textContent === "Picked up")!;
+    // A clamp hides what follows it without taking it out of the page.
+    const clamped = status.parentElement!.getBoundingClientRect();
+    if (clamped.height > 0)
+      expect(status.getBoundingClientRect().bottom).toBeLessThanOrEqual(clamped.bottom);
+    const blocks = parts.find((part) => part.textContent === `Blocks ${job}`)!;
+    expect(blocks.getBoundingClientRect().height).toBeLessThan(30);
+    if (width < 500) {
+      const date = parts.at(-1)!.getBoundingClientRect();
+      expect(blocks.getBoundingClientRect().top).toBe(date.top);
+    }
+
+    await page.getByText("Picked up", { exact: true }).click();
+    await expect.element(ticket().getByText(job, { exact: true })).toBeVisible();
+  });
+
   it("lists your notes first, then agents' or everyone's, Picked up and blocking ahead", async () => {
     await using _notes = await openNotes("/notes", [
       makeNote("older", { created: daysAgo(5), source: null }),
