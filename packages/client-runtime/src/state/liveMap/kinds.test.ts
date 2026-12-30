@@ -1,0 +1,269 @@
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  type RemoteThread,
+  ThreadId,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { presentThreadShell } from "../models.ts";
+import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
+import { MAP_SOURCES } from "./kinds.ts";
+import { buildMap, type MapSource, reuseMap, visibleMap } from "./model.ts";
+import type { LiveMapCoordinator, LiveMapState } from "./state.ts";
+
+const desk = EnvironmentId.make("desk");
+const attic = EnvironmentId.make("attic");
+const away = EnvironmentId.make("away");
+
+const chat = (
+  id: string,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+  environmentId = desk,
+) =>
+  presentThreadShell(environmentId, {
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    title: id,
+    ...overrides,
+  });
+
+const coordinator = (overrides: Partial<LiveMapCoordinator> = {}): LiveMapCoordinator => ({
+  environmentId: desk,
+  threadId: ThreadId.make("mcp:launch:lead"),
+  name: "Garden",
+  remoteThreads: [],
+  remoteThreadTotal: 0,
+  feedReadable: true,
+  ...overrides,
+});
+
+const server = (environmentId: EnvironmentId): LiveMapState["servers"][number] => ({
+  environmentId,
+  label: environmentId,
+  contact: "live",
+  since: null,
+  sendsFollowers: true,
+  chiefAnswered: true,
+  coordinatorsAnswered: true,
+});
+
+const stateOf = (overrides: Partial<LiveMapState> = {}): LiveMapState => ({
+  chats: [],
+  coordinators: [],
+  chief: null,
+  servers: [server(desk), server(attic)],
+  asks: new Set(),
+  ...overrides,
+});
+
+const report = (environmentId: EnvironmentId, id: string): RemoteThread => ({
+  environmentId,
+  environmentLabel: environmentId,
+  threadId: ThreadId.make(id),
+  title: id,
+  stage: null,
+  waitingOn: null,
+  question: null,
+  pullRequests: [],
+  spendUsd: null,
+  reportedAt: "2026-06-20T00:00:00.000Z",
+});
+
+const runBy = { overseenByThreadId: ThreadId.make("mcp:launch:lead") };
+const build = (state: LiveMapState) => buildMap(state, MAP_SOURCES);
+const ends = (map: ReturnType<typeof build>) => map.links.map(({ from, to }) => [from, to]);
+const chief = { environmentId: desk, threadId: ThreadId.make("mcp:launch:chief"), on: true };
+
+describe("MAP_SOURCES", () => {
+  it("places every driver under its coordinator, past the 100 its snapshot lists", () => {
+    const ids = Array.from({ length: 130 }, (_, index) => `mcp:launch:${index}`);
+    const map = build(
+      stateOf({
+        chats: ids.map((id) => chat(id, runBy)),
+        coordinators: [
+          coordinator({
+            remoteThreads: ids.slice(0, 100).map((id) => report(desk, id)),
+            remoteThreadTotal: 130,
+          }),
+        ],
+      }),
+    );
+
+    expect(new Set(map.children.get("coordinator:desk"))).toEqual(
+      new Set(ids.map((id) => `chat:desk:${id}`)),
+    );
+    expect(map.children.get("talk")).toBeUndefined();
+  });
+
+  it("makes one node for Chief's chat and one for a coordinator's chat", () => {
+    const map = build(
+      stateOf({
+        chats: [chat("mcp:launch:chief"), chat("mcp:launch:lead")],
+        coordinators: [coordinator()],
+        chief,
+      }),
+    );
+
+    expect([...map.nodes.values()].map(({ kind }) => kind).sort()).toEqual([
+      "chief",
+      "coordinator",
+    ]);
+    expect(map.children.get("talk")).toBeUndefined();
+    expect(ends(map)).toEqual([["chief", "coordinator:desk"]]);
+  });
+
+  it("keeps a followed chat in the talk column, with a line from the coordinator", () => {
+    const followed = chat("mcp:launch:abc", {
+      followedByThreadId: ThreadId.make("mcp:launch:lead"),
+    });
+    const map = build(stateOf({ chats: [followed], coordinators: [coordinator()] }));
+
+    expect(map.children.get("talk")).toEqual(["chat:desk:mcp:launch:abc"]);
+    expect(map.links.map(({ id }) => id)).toEqual([
+      "coordinator:coordinator:desk->chat:desk:mcp:launch:abc",
+    ]);
+  });
+
+  it("draws Chief's line to a chat it launched on another server that nobody runs", () => {
+    const launchedFrom = { environmentId: desk, threadId: chief.threadId };
+    const state = stateOf({
+      chats: [
+        chat("mcp:launch:abc", { launchedFrom }, attic),
+        chat("mcp:launch:driven", { launchedFrom, ...runBy }),
+      ],
+      coordinators: [coordinator()],
+      chief,
+    });
+
+    expect(ends(build(state))).toEqual([
+      ["chief", "chat:attic:mcp:launch:abc"],
+      ["chief", "coordinator:desk"],
+    ]);
+    expect(ends(build({ ...state, chief: { ...chief, on: false } }))).toEqual([]);
+  });
+
+  it("nests a chain of launched chats one step, under the topmost one", () => {
+    const launched = (id: string, from: string) =>
+      chat(id, { launchedFrom: { threadId: ThreadId.make(from) } });
+    const map = build(
+      stateOf({
+        chats: [chat("mcp:a"), launched("mcp:b", "mcp:a"), launched("mcp:c", "mcp:b")],
+      }),
+    );
+
+    expect(map.children.get("talk")).toEqual(["chat:desk:mcp:a"]);
+    expect(new Set(map.children.get("chat:desk:mcp:a"))).toEqual(
+      new Set(["chat:desk:mcp:b", "chat:desk:mcp:c"]),
+    );
+  });
+
+  it("makes a card for a coordinator it has no feed for", () => {
+    const map = build(
+      stateOf({
+        chats: [
+          chat("mcp:launch:driver", runBy),
+          chat("mcp:launch:abc", {
+            followedFrom: { environmentId: away, name: "Orchard", runs: true },
+          }),
+        ],
+      }),
+    );
+
+    expect(map.children.get("coordinator:desk")).toEqual(["chat:desk:mcp:launch:driver"]);
+    expect(map.children.get("coordinator:away")).toEqual(["chat:desk:mcp:launch:abc"]);
+    expect(map.nodes.get("coordinator:away")?.words).toBe("Orchard");
+  });
+
+  it("makes report rows only for machines without a connection", () => {
+    const map = build(
+      stateOf({
+        coordinators: [
+          coordinator({
+            remoteThreads: [report(attic, "mcp:launch:done"), report(away, "mcp:launch:far")],
+          }),
+        ],
+      }),
+    );
+
+    expect(map.children.get("coordinator:desk")).toEqual(["report:away:mcp:launch:far"]);
+  });
+
+  it("returns the same map when only a chat's status changes", () => {
+    const at = (status: OrchestrationV2ThreadShell["status"]) =>
+      build(stateOf({ chats: [chat("mcp:launch:abc", { status })] }));
+    const first = at("running");
+
+    expect(reuseMap(first, at("completed"))).toBe(first);
+  });
+
+  it("places, links, searches and filters the nodes of one more source", () => {
+    const pullRequest = (number: number) => ({
+      host: "example.test",
+      repository: "orchard/shed",
+      number,
+      url: `https://example.test/orchard/shed/pull/${number}`,
+      source: "created" as const,
+      linkedAt: "2026-06-20T00:00:00.000Z",
+      stack: null,
+      snapshot: {
+        state: "open" as const,
+        title: `Change ${number}`,
+        headBranch: `change-${number}`,
+        baseBranch: "main",
+        isDraft: false,
+        updatedAt: null,
+        syncedAt: "2026-06-20T00:00:00.000Z",
+      },
+    });
+    const pullRequests: MapSource<LiveMapState> = (state) => {
+      const found = state.chats.flatMap((shell) =>
+        shell.pullRequests
+          .filter(({ snapshot }) => snapshot?.state === "open")
+          .map(({ number }) => {
+            const chatId = `chat:${shell.environmentId}:${shell.id}`;
+            return {
+              chatId,
+              node: {
+                id: `pull:${number}`,
+                column: "talk" as const,
+                parent: chatId,
+                needsYou: number === 7,
+                words: `pull request ${number}`,
+                order: number,
+              },
+            };
+          }),
+      );
+      return {
+        nodes: found.map(({ node }) => node),
+        links: found.map(({ chatId, node }) => ({ from: chatId, to: node.id })),
+      };
+    };
+    const map = buildMap(
+      stateOf({
+        chats: [
+          chat("mcp:launch:abc", { pullRequests: [pullRequest(3)] }),
+          chat("mcp:launch:driver", { ...runBy, pullRequests: [pullRequest(7)] }),
+        ],
+        coordinators: [coordinator()],
+      }),
+      { ...MAP_SOURCES, pull: pullRequests },
+    );
+
+    expect(map.children.get("chat:desk:mcp:launch:abc")).toEqual(["pull:3"]);
+    expect(map.children.get("chat:desk:mcp:launch:driver")).toEqual(["pull:7"]);
+    expect(map.nodes.get("chat:desk:mcp:launch:driver")?.parent).toBe("coordinator:desk");
+    expect(ends(map)).toContainEqual(["chat:desk:mcp:launch:driver", "pull:7"]);
+    for (const filter of [
+      { needsYou: false, query: "request 7" },
+      { needsYou: true, query: "" },
+    ]) {
+      expect([...visibleMap(map, filter).nodes.keys()].sort()).toEqual([
+        "chat:desk:mcp:launch:driver",
+        "coordinator:desk",
+        "pull:7",
+      ]);
+    }
+  });
+});
