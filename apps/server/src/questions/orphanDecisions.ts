@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 import { StopSwitch } from "../chief/services.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
-import { OLD_DECISION_NOTE } from "../orchestration-v2/needsYouQuestions.ts";
+import { OLD_DECISION_NOTE, REPEAT_OPEN_QUESTIONS } from "../orchestration-v2/needsYouQuestions.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import {
   type DispatchDecisionRecord,
@@ -80,6 +80,7 @@ const askText = ({ record, slug }: OrphanDecision) =>
     `"${truncate(record.question, 600)}" (decision ${record.id}, folder ${record.dir})`,
     "If they still need to decide it, ask them with `dp question ask`. If not, leave it.",
     "Do not answer the decision: only the person can.",
+    REPEAT_OPEN_QUESTIONS,
   ].join("\n");
 
 /**

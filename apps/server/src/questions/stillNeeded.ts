@@ -8,7 +8,11 @@ import * as Schema from "effect/Schema";
 
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
-import { CALL_KEY, STILL_NEEDED_NOTE } from "../orchestration-v2/needsYouQuestions.ts";
+import {
+  CALL_KEY,
+  REPEAT_OPEN_QUESTIONS,
+  STILL_NEEDED_NOTE,
+} from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { readLedgerActivity } from "../pluginCards/dispatch/ledgerActivity.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
@@ -25,6 +29,7 @@ const askText = (question: DpQuestion, reason: string, asker: boolean) =>
     reason,
     `Is it still needed? If not, close it with \`dp question not-needed ${question.id} --reason "<why>"\`.`,
     "If it is, leave it open. Do not answer it: only the person can.",
+    REPEAT_OPEN_QUESTIONS,
   ].join("\n");
 
 /**

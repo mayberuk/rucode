@@ -25,7 +25,11 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
-import { CALL_KEY, TAKEN_OVER_NOTE } from "../../../orchestration-v2/needsYouQuestions.ts";
+import {
+  CALL_KEY,
+  REPEAT_OPEN_QUESTIONS,
+  TAKEN_OVER_NOTE,
+} from "../../../orchestration-v2/needsYouQuestions.ts";
 import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
 import { AccountTurnPlannerSlot } from "../../../accounts/switching/AccountTurnPlanner.ts";
 import {
@@ -275,7 +279,7 @@ const dismissWritten = Effect.fnUntraced(function* (input: {
       text: [
         `${taker} took over your question "${truncate(match.text ?? match.summary, 300)}". Reason: ${truncate(reason, 300)}`,
         "It was not answered and nobody said yes: do not act as if the person had. Ask it again only if you still need it and nobody else is asking it.",
-        "If your reply asks anything, repeat every question you still wait on.",
+        REPEAT_OPEN_QUESTIONS,
       ].join("\n"),
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
