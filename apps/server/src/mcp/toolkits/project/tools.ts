@@ -170,7 +170,8 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
 const driverDateTimePattern =
   /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const DriverDoneBy = IsoDateTime.annotate({
-  description: "Approved plan ETA (ISO datetime with zone). An agent-only launcher sleeps until then.",
+  description:
+    "Approved plan ETA (ISO datetime with zone). An agent-only launcher sleeps until then.",
 }).check(
   Schema.makeFilter(
     (value: string) => {

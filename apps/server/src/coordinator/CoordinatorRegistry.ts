@@ -28,7 +28,7 @@ import {
   type StageValue,
   type StatusNeeds,
   type EnvironmentId,
-  type ThreadId,
+  ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { acceptStage, readFact, stageFromDispatch, threadGroup } from "@t3tools/shared/coordinator";
@@ -585,19 +585,14 @@ const make = Effect.gen(function* () {
       if (
         markedChats.has(source.id) ||
         source.createdBy === "user" ||
-        (yield* projections
-          .hasPersonMessage(source.id, before)
-          .pipe(Effect.mapError(unreadable)))
+        (yield* projections.hasPersonMessage(source.id, before).pipe(Effect.mapError(unreadable)))
       )
         return true;
       const from: ThreadId | undefined = source.handedOffFrom?.threadId;
-      source =
-        from === undefined
-          ? null
-          : yield* projections.findThread(from).pipe(Effect.mapError(unreadable));
+      source = from === undefined ? null : yield* projections.findThread(from);
     }
     return false;
-  });
+  }, Effect.mapError(unreadable));
   const settleWhose = Effect.fnUntraced(function* (thread: RoleThread, linkedAt: IsoDateTime) {
     if (yield* claimedByPerson(thread, linkedAt)) personsChats.add(thread.id);
     else personsChats.delete(thread.id);
@@ -1991,11 +1986,12 @@ const make = Effect.gen(function* () {
       },
       Effect.orElseSucceed(() => ({ overseenByThreadId: null, followedByThreadId: null })),
     ),
-    runsChat: (threadId) =>
+    runsChat: Effect.fn("CoordinatorRegistry.runsChat")((threadId) =>
       Effect.sync(() => {
         const link = activeLink(threadId);
         return link !== undefined && runsFollowedChat(link, isPersonsChat(threadId));
       }),
+    ),
     keepsForPerson: Effect.fn("CoordinatorRegistry.keepsForPerson")(function* (threadId) {
       if (activeLink(threadId)?.createdBy === "person") return false;
       const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));

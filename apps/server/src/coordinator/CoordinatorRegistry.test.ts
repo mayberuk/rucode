@@ -2213,7 +2213,11 @@ describe("whose chat a followed thread is", () => {
       ],
     });
   });
-  const driverLink = { threadId: chat, reason: "dispatch-driver", createdBy: "coordinator" } as const;
+  const driverLink = {
+    threadId: chat,
+    reason: "dispatch-driver",
+    createdBy: "coordinator",
+  } as const;
 
   it.effect("stays the person's when they wrote in it before the link", () =>
     Effect.gen(function* () {
@@ -2251,6 +2255,20 @@ describe("whose chat a followed thread is", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps a mark and a settled answer across a restart", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* writes("2026-12-13T09:59:00.000Z");
+      yield* registry.oversee(driverLink);
+      yield* registry.markPersonChat(ThreadId.make("thread:other-chat"));
+
+      yield* Effect.gen(function* () {
+        const restarted = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(yield* restarted.chatOwnership(chat), followed);
+      }).pipe(Effect.provide(registryLayer, { local: true }));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("moves only when the person hands it over, and Stop coordinating sticks", () =>
     Effect.gen(function* () {
       const registry = yield* agentChat;
@@ -2262,7 +2280,7 @@ describe("whose chat a followed thread is", () => {
 
       yield* registry.release(chat);
       yield* registry.markPersonChat(chat);
-      yield* registry.oversee({ ...driverLink, createdBy: "auto" });
+      yield* registry.oversee(driverLink);
       assert.deepStrictEqual(yield* registry.chatOwnership(chat), followed);
     }).pipe(Effect.provide(testLayer)),
   );

@@ -1105,7 +1105,8 @@ it("advertises the expected time and what setting it does", () => {
     "driverDoneBy",
     {
       type: "string",
-      description: "Approved plan ETA (ISO datetime with zone). An agent-only launcher sleeps until then.",
+      description:
+        "Approved plan ETA (ISO datetime with zone). An agent-only launcher sleeps until then.",
     },
   );
 });
@@ -2019,7 +2020,7 @@ it.effect(
         title: "Update the report",
         message: "Apply the agreed edit.",
         clientRequestId: "agreed-edit",
-      forPerson: false,
+        forPerson: false,
       };
       const result = yield* call("t3_thread_launch", {
         ...request,
