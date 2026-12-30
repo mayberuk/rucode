@@ -1338,7 +1338,7 @@ const make = Effect.gen(function* () {
       const inTurns = new Map(
         windows.length === 0
           ? []
-          : (yield* ledger.threadCosts(windows)).map((cost) => [cost.key, cost.usd]),
+          : (yield* ledger.threadCosts(windows)).map((cost) => [cost.key, cost]),
       );
       const costs = yield* ledgerCosts(jobs);
       let window = 0;
@@ -1353,13 +1353,14 @@ const make = Effect.gen(function* () {
           const unread = (held?.turns ?? []).filter((turn) => {
             const inLedger = inTurns.get(String(window++));
             if (
-              inLedger !== undefined &&
+              // An answer the ledger could not price would swap the estimate for nothing.
+              inLedger?.unpriced === 0 &&
               turn.completedAt !== null &&
               readThrough >= turn.completedAt
             ) {
               return false;
             }
-            const beyond = Math.max(0, turn.usd - (inLedger ?? 0));
+            const beyond = Math.max(0, turn.usd - (inLedger?.usd ?? 0));
             if (turn.threadId === jobThreadId) driverUsd += beyond;
             else helpersUsd += beyond;
             if (turn.unpriced && inLedger === undefined) unreadUnpriced++;

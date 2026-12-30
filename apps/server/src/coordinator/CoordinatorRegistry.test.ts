@@ -776,6 +776,8 @@ it.effect("lowers an estimate to what the ledger read, and a figure stored befor
     yield* Fiber.join(restarted);
     assert.closeTo((yield* registry.record(worker)).spend.value!.usd, PER_REQUEST_USD, 1e-9);
     yield* TestClock.adjust("1 second");
+    // Read past the turn's end with no record inside it: a chat the ledger never sees.
+    ledgerPass.at = DateTime.makeUnsafe("2026-12-13T10:20:00.000Z");
     const event = summedTurn(1);
     const later = {
       ...event,
@@ -796,11 +798,20 @@ it.effect("lowers an estimate to what the ledger read, and a figure stored befor
     const spent = Effect.map(registry.record(worker), (record) => record.spend.value!.usd);
     assert.closeTo(yield* spent, PER_REQUEST_USD + BASE_RATE_USD, 1e-9);
     yield* recordUsage(10, { at: "2026-12-13T10:12:00.000Z", threadId: worker });
-    ledgerPass.at = DateTime.makeUnsafe("2026-12-13T10:20:00.000Z");
     const read = yield* nextChange(registry);
     yield* TestClock.adjust("1 minute");
     yield* Fiber.join(read);
     assert.closeTo(yield* spent, PER_REQUEST_USD + 10, 1e-9);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("keeps the estimate while an answer inside the turn has no price", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    yield* recordUsage(0, { at: "2026-12-13T10:05:00.000Z", threadId: worker, unpriced: true });
+    yield* registry.start();
+    ledgerPass.at = DateTime.makeUnsafe("2026-12-13T10:20:00.000Z");
+    assert.closeTo(yield* pricedTurn(registry, 1), BASE_RATE_USD, 1e-9);
   }).pipe(Effect.provide(testLayer)),
 );
 
