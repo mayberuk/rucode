@@ -398,6 +398,116 @@ it.effect.each(configurationCases)("configures through MCP with $name", (entry) 
   }),
 );
 
+const asked = (key: string, summary: string) => ({
+  key,
+  summary,
+  firstAskedAt: DateTime.makeUnsafe(0),
+  lastAskedAt: DateTime.makeUnsafe(0),
+});
+
+const takeOvers = [
+  { name: "takes the one the words name", question: "  Which  SAMPLE seeds ", dismissed: "seeds" },
+  { name: "leaves both when the words name neither", question: "which shed", dismissed: null },
+  { name: "leaves both when the words name both", question: "which sample", dismissed: null },
+  { name: "leaves a coordinator's card to its own closing", question: "paint", dismissed: null },
+  { name: "is refused to another thread", question: "seeds", dismissed: null, role: "overseen" },
+  { name: "is refused to another coordinator", question: "seeds", dismissed: null, mine: false },
+  { name: "is refused to an ordinary thread", question: "seeds", dismissed: null, ordinary: true },
+  { name: "is refused to a linked agent", question: "seeds", dismissed: null, linked: "agent" },
+  { name: "is Chief's too", question: "seeds", dismissed: "seeds", ordinary: true, chief: true },
+  { name: "is a linked Chief's too", question: "seeds", dismissed: "seeds", linked: "Chief" },
+] as const;
+
+it.effect.each(takeOvers)("a coordinator takes a written question over: it $name", (entry) =>
+  Effect.gen(function* () {
+    const shell = liveThreadShell(threadId);
+    const projection = idleThreadProjection(shell);
+    const sent: Array<unknown> = [];
+    const threads = Layer.effect(
+      ThreadManagement.ThreadManagementService,
+      Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+        ThreadManagement.ThreadManagementService.of({
+          ...real,
+          getThreadShell: () => Effect.succeed(shell),
+          getProjectThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              thread: {
+                ...projection.thread,
+                overseenByThreadId: "mine" in entry ? ThreadId.make("thread-elsewhere") : threadId,
+                openQuestions: [
+                  asked("seeds", "Which sample seeds?"),
+                  asked("tin", "Which sample tin?"),
+                  asked("call-1", "Paint the sample fence?"),
+                ],
+              },
+            } as never),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              sent.push(command);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+      ),
+    ).pipe(Layer.provideMerge(makeMcpTestBaseLayer({ name: "question-take-over" })));
+    const result = yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      return yield* server.callTool({
+        name: "t3_question_take_over",
+        arguments: {
+          threadId,
+          question: entry.question,
+          reason: "I ask it on a card",
+        },
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(threads),
+        ),
+      ),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId,
+        requestNamespace: "test-session",
+        client:
+          "linked" in entry
+            ? ({
+                sessionId: "session-1",
+                label: "linked",
+                access: "full-access",
+                linked: true,
+                senderChief: entry.linked === "Chief",
+              } as const)
+            : undefined,
+        ...("chief" in entry ? { chiefThreadId: threadId } : {}),
+        // A linked caller has no thread here; an ordinary one has no coordinator role.
+        thread:
+          "linked" in entry
+            ? undefined
+            : { threadId, providerSessionId: "test-session", providerInstanceId: primaryId },
+        ...("linked" in entry || "ordinary" in entry
+          ? {}
+          : { coordinatorRole: "role" in entry ? entry.role : "coordinator" }),
+        issuedAt: 0,
+        capabilities: new Set(["orchestration"] as const),
+      }),
+      // A caller that is not offered the tool is told there is none.
+      Effect.orElseSucceed(() => ({ isError: true })),
+    );
+    expect(result.isError).toBe(entry.dismissed === null);
+    if (entry.dismissed === null) return expect(sent).toEqual([]);
+    // The note names no sender: one from the coordinator would settle every open question.
+    expect(sent).toMatchObject([
+      { type: "message.dispatch", createdBy: "agent" },
+      { type: "thread.question.dismiss", questionKey: entry.dismissed, takenOver: true },
+    ]);
+    expect(sent[0]).not.toHaveProperty("senderThreadId");
+    expect((sent[0] as { text: string }).text).toContain("It was not answered");
+  }),
+);
+
 const decodeCreatedThreads = Schema.decodeUnknownSync(OrchestratorMcpCreateThreadsResult);
 const decodeFreshHandoff = Schema.decodeUnknownSync(OrchestratorMcpThreadFreshHandoffResult);
 const decodeDelegation = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);

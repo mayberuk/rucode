@@ -75,9 +75,7 @@ function MapFooterBar() {
   const finished = footer.finishedToday.length;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 py-1">
-      <span className="tabular-nums">
-        {open === 1 ? gt`1 chat` : gt`${{ count: open }} chats`}
-      </span>
+      <span className="tabular-nums">{open === 1 ? gt`1 chat` : gt`${{ count: open }} chats`}</span>
       {finished > 0 ? (
         <Popover>
           {/* Not a Button: every size is heavier or larger than the counts beside it. */}

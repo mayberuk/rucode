@@ -43,6 +43,8 @@ export type SlackLiveSignal =
       /** Epoch milliseconds. */
       readonly retryAt: number;
       readonly error: SlackError | undefined;
+      /** The stream has not opened twice running. */
+      readonly unreachable?: true;
     }
   | {
       readonly _tag: "Stopped";
@@ -235,6 +237,7 @@ export const run = (
               _tag: "Reconnecting",
               retryAt: now + delay,
               error,
+              ...(stage === "connect" && failures > 1 ? { unreachable: true as const } : {}),
             }).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(delay))));
           }),
         );

@@ -37,6 +37,16 @@ const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const CLOSED_QUESTIONS_MAX = 20;
 export const CALL_KEY = "call-";
+/** Message ids of the server's notes about a question. A reply that asks nothing leaves it as is. */
+export const TAKEN_OVER_NOTE = "question-taken-over:";
+export const STILL_NEEDED_NOTE = "question-still-needed:";
+export const OLD_DECISION_NOTE = "decision-still-needed:";
+export const QUESTION_NOTES = [TAKEN_OVER_NOTE, STILL_NEEDED_NOTE, OLD_DECISION_NOTE];
+/** Ends every note: a reply that asks only something new drops the questions asked before it. */
+export const REPEAT_OPEN_QUESTIONS =
+  "If your reply asks anything, repeat every question you still wait on.";
+export const isQuestionNote = (id: string) =>
+  QUESTION_NOTES.some((prefix) => id.startsWith(prefix));
 const REQUEST_PREFIX = "question:";
 /** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
 export const SHELL_QUESTION_MAX_CHARS = 200;
@@ -310,14 +320,20 @@ export function pendingQuestionRequest(
   };
 }
 
-export function dismissQuestion(previous: QuestionState, key: string): QuestionState | null {
+export function dismissQuestion(
+  previous: QuestionState,
+  key: string,
+  { mayAskAgain = false } = {},
+): QuestionState | null {
   const openQuestions = previous.openQuestions.filter((question) => question.key !== key);
   if (openQuestions.length === previous.openQuestions.length) return null;
 
   return {
     ...previous,
     openQuestions,
-    dismissedQuestionKeys: [...previous.dismissedQuestionKeys, key],
+    dismissedQuestionKeys: mayAskAgain
+      ? previous.dismissedQuestionKeys
+      : [...previous.dismissedQuestionKeys, key],
   };
 }
 
