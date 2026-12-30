@@ -34,6 +34,7 @@ import {
   mapLinksToAtom,
   mapServerAtom,
   mapSilentSinceAtom,
+  mapWaitsAtom,
   onClientClock,
 } from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
@@ -119,7 +120,7 @@ export function useMapThreadStatus(
   const wokeAt = useSyncExternalStore(minuteTick.subscribe, () =>
     shell === null ? null : threadWokeAt(shell, { now: new Date().toISOString() }),
   );
-  if (lost !== null) return { ...lost, live: false };
+  if (lost !== null) return { ...lost, live: false, ended: false };
   if (shell === null) return null;
   const { status, topStatus } = resolveSidebarThreadStatus(
     shell,
@@ -150,6 +151,7 @@ export function useMapThreadStatus(
       className: "text-warning-foreground",
       since: silentSince,
       live: true,
+      ended: false,
     };
   }
   return {
@@ -158,6 +160,24 @@ export function useMapThreadStatus(
     className: shown?.className ?? "",
     since: at === null ? null : onClientClock(environmentId, at),
     live: true,
+    // The row reads Done or only an age.
+    ended: askKind === null && (shown === null || shown.icon === "done"),
+  };
+}
+
+/** A card's own status, or Waiting once its turn has ended with chats under it unfinished. */
+export function useMapHeaderStatus(
+  nodeId: string,
+  status: ReturnType<typeof useMapThreadStatus>,
+): ReturnType<typeof useMapThreadStatus> {
+  const gt = useGT();
+  const waits = useAtomValue(mapWaitsAtom(nodeId));
+  if (status === null || !status.ended || !waits) return status;
+  return {
+    ...status,
+    label: gt({ context: "thread status" })`Waiting`,
+    icon: "waiting",
+    className: "text-muted-foreground",
   };
 }
 

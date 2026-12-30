@@ -17,6 +17,7 @@ import {
   MapSlot,
   MapStatusWords,
   MapTitle,
+  useMapHeaderStatus,
   useMapThreadStatus,
 } from "./ChatMapCard";
 import { useCoordinatorLook } from "./CoordinatorMapCard";
@@ -72,7 +73,7 @@ function ChiefCard({ id, node, children }: MapCardProps) {
           <span className="block font-medium text-sm text-foreground leading-5">{gt`Chief`}</span>
           <span className="block text-muted-foreground text-xs leading-4.5">
             {chief === null ? null : chief.on ? (
-              <ChiefStatus environmentId={chief.environmentId} shell={shell} />
+              <ChiefStatus id={id} environmentId={chief.environmentId} shell={shell} />
             ) : (
               gt`Switched off`
             )}
@@ -94,13 +95,15 @@ function ChiefCard({ id, node, children }: MapCardProps) {
 }
 
 function ChiefStatus({
+  id,
   environmentId,
   shell,
 }: {
+  readonly id: string;
   readonly environmentId: EnvironmentId;
   readonly shell: EnvironmentThreadShell | null;
 }) {
-  const status = useMapThreadStatus(environmentId, shell);
+  const status = useMapHeaderStatus(id, useMapThreadStatus(environmentId, shell));
   return (
     <>
       <MapStatusWords status={status} />

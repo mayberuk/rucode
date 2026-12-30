@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   type OrchestrationV2ThreadShell,
   type RemoteThread,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -11,6 +12,7 @@ import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
 import { MAP_SOURCES } from "./kinds.ts";
 import { buildMap, type MapSource, reuseMap, visibleMap } from "./model.ts";
 import type { LiveMapCoordinator, LiveMapState } from "./state.ts";
+import { isUnfinishedChat, waitsOnChats } from "./waiting.ts";
 
 const desk = EnvironmentId.make("desk");
 const attic = EnvironmentId.make("attic");
@@ -361,5 +363,87 @@ describe("MAP_SOURCES", () => {
         "pull:7",
       ]);
     }
+  });
+});
+
+describe("waitsOnChats", () => {
+  const waits = (state: LiveMapState, nodeId: string) =>
+    waitsOnChats(build(state), state, nodeId, (environmentId, threadId) =>
+      isUnfinishedChat({
+        chat:
+          state.chats.find(
+            (shell) => shell.environmentId === environmentId && shell.id === threadId,
+          ) ?? null,
+        contact:
+          state.servers.find((entry) => entry.environmentId === environmentId)?.contact ?? "live",
+        asks: false,
+      }),
+    );
+  const working = { status: "running" as const, latestRunId: RunId.make("run") };
+  const lead = "mcp:launch:lead";
+
+  it("waits while a chat it runs works, and not once that finishes", () => {
+    const state = (driver: Partial<OrchestrationV2ThreadShell>) =>
+      stateOf({
+        chats: [chat(lead), chat("mcp:launch:driver", { ...runBy, ...driver })],
+        coordinators: [coordinator()],
+        chief,
+      });
+
+    for (const nodeId of ["coordinator:desk", "chief:node"]) {
+      expect(waits(state(working), nodeId)).toBe(true);
+      expect(waits(state({ ...working, status: "completed" }), nodeId)).toBe(false);
+    }
+  });
+
+  it("does not count a chat it only follows", () => {
+    const state = stateOf({
+      chats: [
+        chat("mcp:launch:abc", {
+          ...working,
+          followedByThreadId: ThreadId.make(lead),
+          launchedFrom: { environmentId: desk, threadId: chief.threadId },
+        }),
+      ],
+      coordinators: [coordinator()],
+      chief,
+    });
+
+    expect(waits(state, "coordinator:desk")).toBe(false);
+    expect(waits(state, "chief:node")).toBe(false);
+  });
+
+  it("counts a chat Chief runs itself, and a coordinator that works or is out of contact", () => {
+    const run = chat("mcp:launch:abc", { ...working, overseenByThreadId: chief.threadId });
+    expect(waits(stateOf({ chats: [run], chief }), "chief:node")).toBe(true);
+    expect(
+      waits(
+        stateOf({ chats: [chat(lead, working)], coordinators: [coordinator()], chief }),
+        "chief:node",
+      ),
+    ).toBe(true);
+    expect(
+      waits(
+        stateOf({
+          coordinators: [coordinator()],
+          chief,
+          servers: [{ ...server(desk), contact: "offline" }],
+        }),
+        "chief:node",
+      ),
+    ).toBe(true);
+  });
+
+  it("uses what the feed knows about drivers it left out", () => {
+    const listed = { ...report(attic, "mcp:launch:driver") };
+    const state = (remoteThread: RemoteThread, remoteThreadTotal: number) =>
+      stateOf({
+        chats: [chat("mcp:launch:driver", runBy, attic)],
+        coordinators: [coordinator({ remoteThreads: [remoteThread], remoteThreadTotal })],
+      });
+
+    expect(waits(state({ ...listed, stage: "done" }, 200), "coordinator:desk")).toBe(false);
+    expect(waits(state(listed, 200), "coordinator:desk")).toBe(true);
+    expect(waits(state(listed, 1), "coordinator:desk")).toBe(false);
   });
 });
