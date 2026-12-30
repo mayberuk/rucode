@@ -142,11 +142,11 @@ function Facts({ mail, reader }: { mail: Mail; reader: MailReader }) {
   if (!report) return null;
   const facts = [
     [gt({ context: "feedback report field: its subject" })`About`, report.about],
-    [gt`On hold`, report.stopped],
+    [gt`Held up`, report.stopped],
     [gt`Options`, report.options?.join(" · ")],
-    [gt`Suggests`, report.pick],
+    [gt`Suggested`, report.pick],
     [
-      gt`Answer by`,
+      gt`Answer wanted by`,
       report.answerBy !== undefined && ISO_TIME.test(report.answerBy)
         ? time(report.answerBy)
         : report.answerBy,
@@ -202,7 +202,7 @@ function LoadedMail({
   }
   return (
     <div className="flex flex-wrap items-center gap-2 py-2 text-muted-foreground text-sm">
-      <span className="wrap-anywhere">{error}</span>
+      <span>{gt`Could not load this`}</span>
       <Button size="xs" variant="outline" onClick={refresh}>
         {gt`Try again`}
       </Button>
@@ -244,19 +244,21 @@ function Details({ details, reader }: { details: ReadonlyArray<MailDetail>; read
 function MailBody({
   mail,
   reader,
-  showHeadline = false,
+  alone = false,
 }: {
   mail: Mail;
   reader: MailReader;
-  showHeadline?: boolean;
+  /** Not under a row that already shows its headline and when it was sent. */
+  alone?: boolean;
 }) {
   const gt = useGT();
+  const time = useTime(reader);
   const [whole, setWhole] = useState(false);
   const { headline, body } = mailHeadline(mail);
   const preview = mailPreview(body);
   return (
     <div className="flex flex-col items-start gap-2 text-sm leading-relaxed">
-      {showHeadline && !repeatsBody(mail) ? <p className="wrap-anywhere">{headline}</p> : null}
+      {alone && !repeatsBody(mail) ? <p className="wrap-anywhere">{headline}</p> : null}
       {body === "" ? null : (
         <ChatMarkdown
           text={whole || preview === null ? body : preview}
@@ -284,6 +286,11 @@ function MailBody({
         >
           {gt`Open chat`}
         </Button>
+        {alone ? (
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {gt`Sent ${{ time: time(mail.at) }}`}
+          </span>
+        ) : null}
         {mail.stopped ? (
           <span className="text-muted-foreground text-xs">{gt`This chat has since stopped`}</span>
         ) : null}
@@ -311,7 +318,9 @@ function MailRows({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailR
                   <span
                     className={cn(
                       "line-clamp-3 text-foreground wrap-anywhere",
-                      !repeatsBody(mail) && "group-aria-expanded/mail:line-clamp-none",
+                      repeatsBody(mail)
+                        ? "group-aria-expanded/mail:line-clamp-1"
+                        : "group-aria-expanded/mail:line-clamp-none",
                     )}
                   >
                     {mailHeadline(mail).headline}
@@ -336,17 +345,27 @@ function MailRows({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailR
   );
 }
 
-function OneMail({ mail, muted, reader }: { mail: Mail; muted?: boolean; reader: MailReader }) {
+function OneMail({
+  mail,
+  at,
+  muted = false,
+  reader,
+}: {
+  mail: Mail;
+  at: string;
+  muted?: boolean;
+  reader: MailReader;
+}) {
   return (
     <ChatLine
       chat={mail.chat}
       environmentId={senderEnvironment(mail, reader)}
       asked={mail.report?.kind === "question"}
-      at={mail.at}
-      muted={muted ?? false}
+      at={at}
+      muted={muted}
       reader={reader}
     >
-      <MailBody mail={mail} reader={reader} showHeadline />
+      <MailBody mail={mail} reader={reader} alone />
     </ChatLine>
   );
 }
@@ -393,26 +412,31 @@ function ManyLine({
   );
 }
 
-const latest = (mails: ReadonlyArray<Mail>) =>
-  mails.reduce((last, { at }) => (at > last ? at : last), "");
-
-/** The messages that woke Chief, in place of the one message the server wrote around them. */
-export function MailLines({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailReader }) {
+/** The messages that woke Chief at `at`, in place of the one message the server wrote around them. */
+export function MailLines({
+  mails,
+  at,
+  reader,
+}: {
+  mails: ReadonlyArray<Mail>;
+  at: string;
+  reader: MailReader;
+}) {
   const { own, quiet } = splitMails(mails);
   const [only] = quiet;
   return (
     <div className="flex flex-col">
-      {own.map((mail, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- a delivered batch never changes
-        <OneMail key={index} mail={mail} reader={reader} />
-      ))}
       {quiet.length === 1 && only ? (
-        <OneMail mail={only} muted={own.length > 0} reader={reader} />
+        <OneMail mail={only} at={at} muted={own.length > 0} reader={reader} />
       ) : quiet.length > 1 ? (
-        <ManyLine chats={mailChats(quiet)} at={latest(quiet)} reader={reader}>
+        <ManyLine chats={mailChats(quiet)} at={at} reader={reader}>
           <MailRows mails={quiet} reader={reader} />
         </ManyLine>
       ) : null}
+      {own.map((mail, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- a delivered batch never changes
+        <OneMail key={index} mail={mail} at={at} reader={reader} />
+      ))}
     </div>
   );
 }
@@ -445,7 +469,7 @@ export function RideLine({ ride, reader }: { ride: ChiefRide; reader: MailReader
 export function MailContent({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailReader }) {
   const [first] = mails;
   return mails.length === 1 && first ? (
-    <MailBody mail={first} reader={reader} showHeadline />
+    <MailBody mail={first} reader={reader} alone />
   ) : (
     <MailRows mails={mails} reader={reader} />
   );

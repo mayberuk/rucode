@@ -412,6 +412,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
     mails !== null ? (
       <MailLines
         mails={mails}
+        at={row.createdAt}
         reader={{
           environmentId: ctx.activeThreadEnvironmentId,
           timestampFormat: ctx.timestampFormat,

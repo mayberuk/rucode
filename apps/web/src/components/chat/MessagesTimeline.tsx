@@ -2715,6 +2715,9 @@ function WakeList({ wakes }: { wakes: ReadonlyArray<CoordinatorWake> }) {
                     : gt`Raised a call: ${{ question: wake.call.question }}`}
                 </p>
               ) : null}
+              {mails.length > 0 && wake.reply !== null ? (
+                <p className="-mb-1.5 text-muted-foreground text-xs">{gt`Chief`}</p>
+              ) : null}
               {wake.reply !== null ? (
                 <ChatMarkdown
                   text={wake.reply}
