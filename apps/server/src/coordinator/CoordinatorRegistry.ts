@@ -105,7 +105,13 @@ export type RegistryChange =
       readonly asked?: { readonly runId: RunId; readonly text: string; readonly full?: string };
     }
   | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
-  | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
+  | {
+      readonly kind: "thread-idle";
+      readonly threadId: ThreadId;
+      readonly since: IsoDateTime;
+      /** The first, short look, which alerts only when nothing recorded will wake the thread. */
+      readonly early?: true;
+    }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
   | {
       readonly kind: "status-reported";
@@ -146,6 +152,8 @@ export type RegistryChange =
       readonly kind: "coordinator-run-stopped" | "coordinator-run-ended" | "coordinator-run-fresh";
       readonly threadId: ThreadId;
       readonly runId: RunId;
+      /** The message a fresh run behind a handover answers. */
+      readonly handoverMessageId?: MessageId;
     }
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
@@ -231,6 +239,11 @@ export class CoordinatorRegistry extends Context.Service<
     readonly setHold: (
       threadId: ThreadId,
       hold: Hold | null,
+    ) => Effect.Effect<void, CoordinatorError>;
+    /** Ends the need a chat reported, when the report of that time has been answered. */
+    readonly endNeed: (
+      threadId: ThreadId,
+      answered: (reported: number) => boolean,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly estimate: (
       threadId: ThreadId,
@@ -2433,6 +2446,29 @@ const make = Effect.gen(function* () {
           const after = yield* syncThreadSegment(threadId);
           yield* emit({ kind: "record-changed", threadId });
           return { stage: after.stage, claimRecorded: null };
+        }),
+      );
+    }),
+    endNeed: Effect.fn("CoordinatorRegistry.endNeed")(function* (threadId, answered) {
+      yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          const facts = yield* factsOf(threadId);
+          const status = decodeFact("status", facts.get("status"));
+          if (status?.value == null || status.value.needs === "nothing") return;
+          if (!answered(Date.parse(status.observedAt))) return;
+          const { observedAt, budgetSeconds, source, value } = status;
+          yield* putFact(
+            threadId,
+            "status",
+            { ...value, needs: "nothing" },
+            source,
+            budgetSeconds,
+            observedAt,
+          );
+          if (decodeFact("waitingOn", facts.get("waitingOn"))?.value?.kind === "coordinator") {
+            yield* putFact(threadId, "waitingOn", null, source, budgetSeconds, observedAt);
+          }
+          yield* emit({ kind: "record-changed", threadId });
         }),
       );
     }),

@@ -336,6 +336,8 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             options.refuseWake !== undefined && messageId.endsWith(options.refuseWake)
               ? Effect.fail(new WakeScheduler.WakeDeliveryError({ detail: "refused" }))
               : Effect.sync(() => void asks.push({ threadId, messageId, text })),
+          queued: () => Effect.succeed(new Map()),
+          withdraw: () => Effect.void,
         }),
         Layer.succeed(ThreadManagementService.ThreadManagementService, {
           dispatch: (command: OrchestrationV2Command) =>
