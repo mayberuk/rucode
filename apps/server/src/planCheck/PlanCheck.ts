@@ -747,11 +747,7 @@ const make = Effect.fn("PlanCheck.make")(function* (
       );
       if (driver) {
         yield* remember(`plan-driver:${key}`, driver.threadId);
-        yield* budgets.attach(
-          driver.threadId,
-          budgetFor(body.estimate),
-          driver.record.recordedAt,
-        );
+        yield* budgets.attach(driver.threadId, budgetFor(body.estimate), driver.record.recordedAt);
       }
     }, lock.withPermit);
     return { changes: SubscriptionRef.changes(state), start, stop, onApproval, refresh };

@@ -11,9 +11,18 @@ On web and desktop, open the **…** menu at the bottom of the sidebar and choos
 A question that is open, meant for you and can be answered now, and a thread that waits for you in
 its own chat. A thread with a question on the list is counted once.
 
+A decision dispatch waits on you for is listed even when no thread or project is in its folder. One
+that is two weeks old, from work untouched as long, goes to your coordinator first, which asks you if
+it still matters.
+
+When Chief, or the coordinator that runs a thread, takes over a question the thread wrote, it leaves
+that thread. It doesn't count as answered, and the thread is told so and can ask again.
+
 **Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
-its questions is on the list above, and also when you snoozed or settled it. Settling a thread sets its own
-questions aside, so a settled one is listed only when something else waits, such as a guest's message.
+its questions is on the list above or you settled it. Settling a thread sets its own questions aside, so
+a settled one is listed only when something else waits, such as a guest's message. A snoozed thread is
+left off until it wakes. A thread a coordinator runs is listed only when it waits for you: an approval, a
+direct request for your input, or a coordinator record that says so.
 Each line says what the thread waits for, or that its question is in the list above. A question can be in both
 places in other words. Choose a line to
 answer in its chat. A thread under a tag you hid is left out.
@@ -23,7 +32,9 @@ that is about to be decided without you comes first and shows the time left. The
 first. A question the coordinator passed on counts from that moment.
 
 Each question says what happens if you leave it. A question whose time ran out still counts, because
-your answer still does.
+your answer still does. When the time runs out, or the piece of work it belongs to starts or merges, the chat
+that asked is asked once whether it is still needed. That work can close it as not needed, never as an answer
+for you.
 
 **Steps for later** at the end of the page holds steps that are planned but not due. They are not counted.
 A step moves up by itself when it becomes due. **Answer it early** shows its answers.

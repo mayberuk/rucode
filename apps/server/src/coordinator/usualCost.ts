@@ -80,13 +80,12 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
     totals[job]!.unpriced += cost.unpriced;
   };
 
-  const jobOfThread = new Map(
-    jobs.flatMap((job, index) => job.threadIds.map((threadId) => [threadId, index] as const)),
+  // A helper that is a job of its own still counts toward the job above it.
+  const chats = jobs.flatMap(({ threadIds, since = 0 }, job) =>
+    threadIds.map((threadId) => ({ key: String(job), threadId, since })),
   );
-  for (const cost of yield* ledger.threadCosts(
-    [...jobOfThread].map(([threadId, job]) => ({ threadId, since: jobs[job]!.since ?? 0 })),
-  )) {
-    const job = jobOfThread.get(cost.threadId)!;
+  for (const cost of yield* ledger.threadCosts(chats)) {
+    const job = Number(cost.key);
     add(job, cost);
     if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
   }
@@ -220,7 +219,7 @@ const forecastAndSave = Effect.fnUntraced(function* (threadId: ThreadId, asked: 
   // A repeated launch call shows what the first one showed.
   const saved = Option.getOrUndefined(decodeForecast(valueOf(USUAL_COST_FACT_KEY)));
   if (saved !== undefined) return saved;
-  if ((yield* ledger.threadCosts([{ threadId, since: 0 }])).length > 0) return undefined;
+  if ((yield* ledger.threadCosts([{ key: "", threadId, since: 0 }])).length > 0) return undefined;
   // A repeated call may ask for another limit than the job started with.
   const limitUsd = Option.match(decodeLaunch(valueOf("launch")), {
     onNone: () => asked,

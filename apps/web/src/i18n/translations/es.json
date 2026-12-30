@@ -13518,6 +13518,7 @@
   "c0362ecef9798e0e": "No se puede acceder a Slack en este momento.",
   "589f3fa307c2946b": "Esta conexión solo permite leer Slack.",
   "caee6f5ab3c36e74": "Conectar Slack",
+  "8e7f18b4c676c692": "No se puede acceder al canal en directo de Slack. Solo se actualizan las @menciones, aproximadamente una vez por hora.",
   "d9f5b161dc8967f2": "Se han pausado las actualizaciones en directo. Reconectando…",
   "fe065981f78ff26a": "Slack no está disponible aquí ahora mismo.",
   "6bc16c2986fda4d3": "Enlace copiado",

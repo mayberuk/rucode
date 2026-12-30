@@ -40,6 +40,16 @@ accident. The tools live in
 - The receiver cannot tell what the sender is, so the sending server says it, in
   `T3-Sender-Coordinator`.
 
+## A question is never shortened
+
+- A coordinator answers from the wake, and a cut question lost the sentence that decided it. Rule
+  lines and messages may be shortened to fit; a question waits for the next wake instead
+  ([wakeDigest.ts](../../../apps/server/src/coordinator/wakeDigest.ts)). Only one too large for the
+  digest's wire limit on its own is clipped, and it says where to read the rest.
+- The words come from where they are whole. The runtime request holds none, and some providers
+  publish it before its card, so a card question wakes once the card can be read. The thread's stored
+  copy of a written question is cut and has no answers, so those are read from the asking message.
+
 ## Turn context is an app-context entry
 
 - The overseer, the standing orders and the quiet status tool reach an overseen thread as an
@@ -117,8 +127,8 @@ and treated as no entries so it can never stop a turn from starting.
   would lose the result.
 - A coordinator that never stops must still rotate, so a held swap can go out in the middle of a turn:
   at 95% of the limit, or once it has been held for 60 minutes and either a turn end since then did
-  not send it or the running turn is itself an hour old. Only that path can cut work off, so its
-  message lists the background work that was running.
+  not send it or the running turn is itself an hour old. Only that path can cut a turn off, so its
+  message says the last turn may have said more.
 - Both limits are read only when the running turn reports its token usage. A turn that sits inside one
   long command reports nothing, so it can pass the 60 minutes by as long as that command takes. A
   timer was rejected because it would end the session, and the command with it.
@@ -137,6 +147,11 @@ and treated as no entries so it can never stop a turn from starting.
 - The automatic note is built from the coordinator's store. A handover the coordinator arms
   itself carries its own note instead, and reads live state through the overview and
   handover-context tools. The person's **Start fresh** carries no note.
+- Every fresh session also gets RuCode's record of what the coordinator answered, was allowed,
+  promised and left running
+  ([coordinatorLog.ts](../../../apps/server/src/coordinator/coordinatorLog.ts)). It holds recorded
+  facts only: a model's summary would cost a turn on the full old context and could be wrong. What
+  cannot be read is named unknown, never left looking like nothing.
 - The armed or held handover lives in memory: a server restart drops it. The next turn that reports usage
   past a threshold arms it again.
 

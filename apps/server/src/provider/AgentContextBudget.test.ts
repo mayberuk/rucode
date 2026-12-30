@@ -360,7 +360,7 @@ const codexAdditionalContext = () =>
 it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
   // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
   it.effect(
-    "only create_note, t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
+    "only these tools ask Claude Code to load them up front, the coordinator's four for coordinators alone",
     () =>
       Effect.gen(function* () {
         const mcp = yield* McpServer.McpServer;
@@ -372,6 +372,10 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["request_secret", { "anthropic/alwaysLoad": true }],
           ["create_note", { "anthropic/alwaysLoad": true }],
           ["send_to_user", { "anthropic/alwaysLoad": true }],
+          ["coordinator_overview", { "anthropic/alwaysLoad": true }],
+          ["coordinator_handover_context", { "anthropic/alwaysLoad": true }],
+          ["coordinator_check_grant", { "anthropic/alwaysLoad": true }],
+          ["coordinator_message", { "anthropic/alwaysLoad": true }],
         ]);
       }),
   );
@@ -461,7 +465,8 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
                   enabledWhen !== McpInvocationContext.hiddenFromThreads &&
                   enabledWhen !== McpInvocationContext.linkedCallersOnly &&
                   enabledWhen !== McpInvocationContext.linkedOutsideCallersOnly &&
-                  enabledWhen !== McpInvocationContext.coordinatorOnly
+                  enabledWhen !== McpInvocationContext.coordinatorOnly &&
+                  enabledWhen !== McpInvocationContext.chiefOrCoordinatorOnly
                 );
               })
               .map(({ tool }) => ({

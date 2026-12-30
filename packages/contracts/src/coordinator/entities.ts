@@ -708,11 +708,36 @@ export const CoordinatorRuleState = Schema.Struct({
 });
 export type CoordinatorRuleState = typeof CoordinatorRuleState.Type;
 
+/** A message RuCode read from the coordinator's own tool calls. */
+export const CoordinatorSentMessage = Schema.Struct({
+  kind: Schema.Literals(["answer", "directive", "heads-up", "message"]),
+  at: IsoDateTime,
+  text: Schema.String,
+});
+export type CoordinatorSentMessage = typeof CoordinatorSentMessage.Type;
+
+/** What RuCode adds under a question. An absent value could not be read or does not apply. */
+export const WakeQuestionFacts = Schema.Struct({
+  lastMessage: Schema.optionalKey(CoordinatorSentMessage),
+  latestCommit: Schema.optionalKey(Schema.String),
+  failingCheck: Schema.optionalKey(Schema.String),
+});
+export type WakeQuestionFacts = typeof WakeQuestionFacts.Type;
+
+export const WakeQuestion = Schema.Struct({
+  needs: Schema.optionalKey(Schema.Literals(["answer", "decision", "review", "unblock"])),
+  /** Never shortened: `fact.text` is the short line the panel shows. */
+  text: Schema.String,
+  added: Schema.optionalKey(WakeQuestionFacts),
+});
+export type WakeQuestion = typeof WakeQuestion.Type;
+
 export const WakeItem = Schema.Struct({
   ruleId: RuleId,
   threadId: Schema.NullOr(ThreadId),
   threadTitle: Schema.NullOr(Schema.String),
   fact: Schema.Struct({ kind: Schema.String, text: Text(160) }),
+  question: Schema.optionalKey(WakeQuestion),
   message: Schema.optionalKey(
     Schema.Struct({
       senderThreadId: Schema.NullOr(ThreadId),

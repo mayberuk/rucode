@@ -174,6 +174,23 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
+// Its own tool, so an ordinary thread carries nothing about taking questions over.
+const QuestionTakeOverTool = Tool.make("t3_question_take_over", {
+  ...commandTool,
+  description:
+    "Chief, or a thread's coordinator, takes over a question that thread wrote: it leaves the thread as not answered, and the thread is told.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: ThreadId,
+    question: Schema.String.annotate({ description: "Words from the question." }),
+    reason: Schema.String.annotate({ description: "One short line." }),
+  }),
+})
+  .annotate(Tool.Title, "Take over a question")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.chiefOrCoordinatorOnly);
+
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
   modelSelection: ModelSelection,
@@ -297,6 +314,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadOrganizeTool,
   ThreadGroupTool,
   PendingRequestTool,
+  QuestionTakeOverTool,
   QueueTool,
   SubmitOutputTool,
 );

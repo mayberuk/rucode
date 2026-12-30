@@ -46,6 +46,7 @@ interface SlackPageListColumnProps {
   readonly activityRows: ReadonlyArray<SlackRow>;
   readonly activityCount: number;
   readonly reconnecting: boolean;
+  readonly liveUnreachable: boolean;
   readonly selectedConversationKey: string | null;
   readonly onOpenRow: (row: SlackRow) => void;
   readonly onNavigate: (patch: SlackPageSearch) => void;
@@ -293,6 +294,7 @@ export function SlackPageListColumn({
   activityRows,
   activityCount,
   reconnecting,
+  liveUnreachable,
   selectedConversationKey,
   onOpenRow,
   onNavigate,
@@ -411,7 +413,7 @@ export function SlackPageListColumn({
   return (
     <>
       <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
-        {reconnecting ? <SlackReconnectingBanner /> : null}
+        {reconnecting ? <SlackReconnectingBanner unreachable={liveUnreachable} /> : null}
         <InputGroup>
           <InputGroupAddon>
             <SearchIcon aria-hidden />

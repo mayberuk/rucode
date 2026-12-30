@@ -102,12 +102,18 @@ export type RegistryChange =
       readonly threadId: ThreadId;
       readonly requestId?: RuntimeRequestId;
       /** Set when the thread asked in its final message instead of through a request. */
-      readonly asked?: { readonly runId: RunId; readonly text: string };
+      readonly asked?: { readonly runId: RunId; readonly text: string; readonly full?: string };
     }
   | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
   | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
-  | { readonly kind: "status-reported"; readonly threadId: ThreadId; readonly needs: StatusNeeds }
+  | {
+      readonly kind: "status-reported";
+      readonly threadId: ThreadId;
+      readonly needs: StatusNeeds;
+      /** What the thread wrote, whole; the stored waiting label is shortened. */
+      readonly detail?: string;
+    }
   | {
       readonly kind: "pull-request-checks";
       readonly threadId: ThreadId;
@@ -344,6 +350,8 @@ const factDecoders: {
   spendCeiling: Schema.decodeUnknownOption(factSchemas.spendCeiling),
   failure: Schema.decodeUnknownOption(factSchemas.failure),
 };
+
+const HELPER_NAMES = { claude: "a Claude helper", codex: "a Codex helper", other: "a helper" };
 
 const decodeFact = <K extends FactKey>(key: K, row: StoredFact | undefined) => {
   if (row === undefined) return undefined;
@@ -879,9 +887,9 @@ const make = Effect.gen(function* () {
       if (helper.origin !== "app_owned" || !isOrchestrationV2WorkActive(helper.status)) continue;
       const family = providerFamily(helper);
       if (family !== null) counts[family] += 1;
-      running.push(helper.title ?? `a ${family === null ? "" : `${family} `}helper`);
+      running.push(helper.title ?? HELPER_NAMES[family ?? "other"]);
     }
-    return { ...counts, running };
+    return running.length === 0 ? counts : { ...counts, running };
   });
 
   const refreshHelpers = Effect.fn("CoordinatorRegistry.refreshHelpers")(function* (
@@ -894,7 +902,7 @@ const make = Effect.gen(function* () {
     if (
       current?.claude === next.claude &&
       current.codex === next.codex &&
-      (current.running ?? []).join("\n") === next.running.join("\n")
+      (current.running ?? []).join("\n") === ("running" in next ? next.running : []).join("\n")
     ) {
       return;
     }
@@ -1264,8 +1272,9 @@ const make = Effect.gen(function* () {
    * read: the spend priced from turns then stands alone.
    */
   const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
-    function* (starts: ReadonlyMap<ThreadId, string | undefined>) {
-      const jobs = (yield* store.listJobs([...starts.keys()])).map((job) => {
+    function* (starts: ReadonlyMap<string, string | undefined>, openOnly: boolean) {
+      const listed = yield* store.listJobs([...starts.keys()]);
+      const jobs = (openOnly ? listed.filter((job) => !job.finished) : listed).map((job) => {
         const since = starts.get(job.jobThreadId);
         return since === undefined ? job : { ...job, since: Date.parse(since) };
       });
@@ -1286,7 +1295,9 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const recomputeSpend = Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (threadId) {
+  const recomputeSpend = Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (
+    threadId: ThreadId,
+  ) {
     const now = yield* nowIso;
     const since = limitSince(yield* factsOf(threadId));
     const from = since === undefined ? 0 : Date.parse(since);
@@ -1302,7 +1313,7 @@ const make = Effect.gen(function* () {
       unpricedTurns += child.unpricedTurns;
     }
     // Never below what the turns say: the ledger takes up to a minute to read the latest one.
-    const read = (yield* ledgerSpend(new Map([[threadId, since]]))).get(threadId);
+    const read = (yield* ledgerSpend(new Map([[threadId, since]]), false)).get(threadId);
     const driverUsd = Math.max(driver.usd, read?.driverUsd ?? 0);
     helpersUsd = Math.max(helpersUsd, read?.helpersUsd ?? 0);
     unpricedTurns = Math.max(unpricedTurns, read?.unpriced ?? 0);
@@ -1344,12 +1355,15 @@ const make = Effect.gen(function* () {
       releasedAt === null ? [threadId] : [],
     );
     const starts = new Map<ThreadId, string | undefined>();
+    for (const threadId of watched) starts.set(threadId, limitSince(yield* factsOf(threadId)));
+    const read = yield* ledgerSpend(starts, true);
     for (const threadId of watched) {
-      const facts = yield* factsOf(threadId);
-      const since = limitSince(facts);
-      const stored = decodeFact("spend", facts.get("spend"))?.value;
+      const cost = read.get(threadId);
+      if (cost === undefined) continue;
+      const since = starts.get(threadId);
+      const held = decodeFact("spend", (yield* factsOf(threadId)).get("spend"))?.value;
       // A limit that began since the sums were stored: start them again from its turns too.
-      if (stored != null && stored.since !== since) {
+      if (held != null && held.since !== since) {
         yield* recomputeSpend(threadId).pipe(
           Effect.andThen(emit({ kind: "record-changed", threadId })),
           // One unreadable chat must not stop the others being raised.
@@ -1357,14 +1371,8 @@ const make = Effect.gen(function* () {
             Effect.logWarning("Restarting a job's spend failed", { threadId, cause }),
           ),
         );
+        continue;
       }
-      starts.set(threadId, since);
-    }
-    const read = yield* ledgerSpend(starts);
-    for (const threadId of watched) {
-      const cost = read.get(threadId);
-      if (cost === undefined) continue;
-      const since = starts.get(threadId);
       const raised = yield* store.inTransaction(
         Effect.gen(function* () {
           const facts = yield* factsOf(threadId);
@@ -1374,7 +1382,13 @@ const make = Effect.gen(function* () {
           const driverUsd = Math.max(stored?.driverUsd ?? 0, cost.driverUsd);
           const helpersUsd = Math.max(stored?.helpersUsd ?? 0, cost.helpersUsd);
           // A whole cent, so rounding alone never wakes the clients.
-          if (driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01) return false;
+          const unpricedTurns = Math.max(stored?.unpricedTurns ?? 0, cost.unpriced);
+          if (
+            driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01 &&
+            unpricedTurns <= (stored?.unpricedTurns ?? 0)
+          ) {
+            return false;
+          }
           yield* writeFact(
             threadId,
             "spend",
@@ -1384,7 +1398,7 @@ const make = Effect.gen(function* () {
               ceilingSource: null,
               driverUsd,
               helpersUsd,
-              unpricedTurns: Math.max(stored?.unpricedTurns ?? 0, cost.unpriced),
+              unpricedTurns,
               ...(since === undefined ? {} : { since }),
             },
             "usage-pricing",
@@ -1753,19 +1767,16 @@ const make = Effect.gen(function* () {
 
     const stored = factOf("spend", "usage-pricing");
     const since = limitSince(facts);
-    // Sums counted from another start say nothing about this job until they are read again.
+    // Sums stored before this job's limit began say nothing about it until they are read again.
     const spendFact =
-      stored.value === null || stored.value.since === since
+      stored.value === null ||
+      since === undefined ||
+      stored.value.since === since ||
+      Date.parse(stored.observedAt) >= Date.parse(since)
         ? stored
         : {
             ...stored,
-            value: {
-              ...stored.value,
-              usd: 0,
-              driverUsd: 0,
-              helpersUsd: 0,
-              ...(since === undefined ? {} : { since }),
-            },
+            value: { ...stored.value, usd: 0, driverUsd: 0, helpersUsd: 0, since },
           };
     const ceiling = decodeFact("spendCeiling", facts.get("spendCeiling"))?.value ?? null;
     const spend =
@@ -2244,7 +2255,12 @@ const make = Effect.gen(function* () {
             }
           }
           yield* syncThreadSegment(threadId);
-          yield* emit({ kind: "status-reported", threadId, needs: report.needs });
+          yield* emit({
+            kind: "status-reported",
+            threadId,
+            needs: report.needs,
+            ...(report.needs === "nothing" ? {} : { detail: report.needsDetail ?? report.update }),
+          });
           yield* emit({ kind: "record-changed", threadId });
           return { stageIgnored };
         }),

@@ -690,15 +690,24 @@ it.effect("counts in spent every helper the usage ledger saw, and never less tha
     // Helpers run from a shell have no chat, only a folder.
     yield* recordUsage(5, { at, folder: WORKTREE });
     yield* recordUsage(900, { at, folder: `${WORKTREE}-2` });
+    // A helper watched in its own right still counts toward the job that started it.
+    yield* registry.oversee({
+      threadId: ThreadId.make("thread:helper"),
+      reason: "marked-by-person",
+      createdBy: "person",
+    });
     const raised = yield* registry.changes.pipe(
       Stream.filter((change) => change.kind === "record-changed"),
-      Stream.runHead,
+      Stream.take(2),
+      Stream.runDrain,
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* TestClock.adjust("1 minute");
     yield* Fiber.join(raised);
     const spend = (yield* registry.record(worker)).spend.value;
     assert.deepStrictEqual([spend?.usd, spend?.driverUsd, spend?.helpersUsd], [18, 10, 8]);
+    const own = (yield* registry.record(ThreadId.make("thread:helper"))).spend.value;
+    assert.deepStrictEqual([own?.usd, own?.driverUsd, own?.helpersUsd], [3, 3, 0]);
     // A turn the ledger has not read yet: 10M input tokens at $3 a million.
     const read = yield* registry.changes.pipe(
       Stream.filter((change) => change.kind === "person-message"),
@@ -713,6 +722,45 @@ it.effect("counts in spent every helper the usage ledger saw, and never less tha
     const after = (yield* registry.record(worker)).spend.value;
     assert.deepStrictEqual([after?.usd, after?.driverUsd, after?.helpersUsd], [38, 30, 8]);
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("counts a limit from when it was set for the job, and a raise keeps that start", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const budgets = yield* DriverBudgets;
+    yield* registry.start();
+    const spentAfterAMinute = Effect.gen(function* () {
+      const raised = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "record-changed"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(raised);
+      const record = yield* registry.record(worker);
+      return [record.spend.value?.usd, record.budget?.spentUsd];
+    });
+    // An earlier job's cost, then this job's plan is approved.
+    yield* recordUsage(90, { at: "2026-12-13T10:00:00.000Z", threadId: worker });
+    yield* TestClock.adjust("10 minutes");
+    const limit = { highMinutes: null, highUsd: 25, finishBy: null };
+    yield* budgets.attach(worker, limit);
+    yield* recordUsage(4, { at: "2026-12-13T10:10:30.000Z", threadId: worker });
+    assert.deepStrictEqual(yield* spentAfterAMinute, [4, 4]);
+    const { since } = (yield* registry.record(worker)).spend.value!;
+    yield* registry.reportStatus(worker, {
+      update: "Raised",
+      needs: "nothing",
+      spendCeilingUsd: 40,
+    });
+    yield* recordUsage(2, { at: "2026-12-13T10:11:30.000Z", threadId: worker });
+    assert.deepStrictEqual(yield* spentAfterAMinute, [6, 6]);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.since, since);
+  }).pipe(
+    Effect.provide(
+      registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),
+    ),
+  ),
 );
 
 it.effect(
@@ -786,6 +834,33 @@ it.effect(
         registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),
       ),
     ),
+);
+
+it.effect.each(["needsDetail", "update"] as const)(
+  "passes on everything a report asks, from its %s",
+  (field) =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.start();
+      // Past the 120 characters the stored waiting label keeps.
+      const asked = `May we start our own simulator? ${"context ".repeat(18)}Yes or no?`;
+      const reported = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "status-reported"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* registry.reportStatus(worker, {
+        ...report("building"),
+        needs: "decision",
+        [field]: asked,
+      });
+      assert.deepStrictEqual(Option.getOrThrow(yield* Fiber.join(reported)), {
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: asked,
+      });
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect("a reported check-in still defers idle alerts after the status expires", () =>

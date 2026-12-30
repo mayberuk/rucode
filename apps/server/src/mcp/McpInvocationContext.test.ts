@@ -136,6 +136,7 @@ it.effect("shows coordinator tools only to a non-subagent thread with the matchi
       overseenOnly: McpInvocationContext.overseenOnly(),
       coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
       visibleToThreads: McpInvocationContext.visibleToThreads(),
+      chiefOrCoordinatorOnly: McpInvocationContext.chiefOrCoordinatorOnly(),
     })).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
 
   return Effect.gen(function* () {
@@ -144,18 +145,21 @@ it.effect("shows coordinator tools only to a non-subagent thread with the matchi
       overseenOnly: false,
       coordinatorOrOverseen: true,
       visibleToThreads: true,
+      chiefOrCoordinatorOnly: true,
     });
     expect(yield* visible(caller("overseen", "thread"))).toEqual({
       coordinatorOnly: false,
       overseenOnly: true,
       coordinatorOrOverseen: true,
       visibleToThreads: true,
+      chiefOrCoordinatorOnly: false,
     });
     const hidden = {
       coordinatorOnly: false,
       overseenOnly: false,
       coordinatorOrOverseen: false,
       visibleToThreads: false,
+      chiefOrCoordinatorOnly: false,
     };
     expect(yield* visible(caller(undefined, "thread"))).toEqual({
       ...hidden,
@@ -165,6 +169,13 @@ it.effect("shows coordinator tools only to a non-subagent thread with the matchi
     expect(yield* visible(caller("overseen", "subagent"))).toEqual(hidden);
     expect(yield* visible(caller("coordinator", "outside"))).toEqual(hidden);
     expect(yield* visible(caller("overseen", "outside"))).toEqual(hidden);
+    const chief = { ...caller(undefined, "thread"), chiefThreadId: ThreadId.make("thread-1") };
+    expect((yield* visible(chief)).chiefOrCoordinatorOnly).toBe(true);
+    const linked = caller(undefined, "outside");
+    expect(
+      (yield* visible({ ...linked, client: { ...linked.client!, linked: true } }))
+        .chiefOrCoordinatorOnly,
+    ).toBe(true);
   });
 });
 
