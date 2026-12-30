@@ -925,6 +925,8 @@ export const CoordinatorSnapshot = Schema.Struct({
   spentTodayUsd: Schema.optionalKey(BudgetAmount),
   session: Schema.optionalKey(Schema.NullOr(CoordinatorSession)),
   remoteThreads: Schema.optionalKey(Schema.Array(RemoteThread)),
+  /** How many remote threads there are, sent only when `remoteThreads` was cut. */
+  remoteThreadTotal: Schema.optionalKey(NonNegativeInt),
   peers: Schema.optionalKey(Schema.Array(CoordinatorPeer)),
   sources: Schema.Array(SourceHealth),
   threads: Schema.Array(CoordinatorThreadRecord).check(Schema.isMaxLength(100)),

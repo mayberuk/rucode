@@ -2666,6 +2666,21 @@ const runlessWorkActivityStatus = (
 ): NonNullable<OrchestrationV2ThreadShell["activityRunStatus"]> | null =>
   status === "pending" ? "starting" : status === "running" || status === "waiting" ? status : null;
 
+function threadOriginForShell(
+  thread: OrchestrationV2AppThread,
+): Pick<OrchestrationV2ThreadShell, "launchedFrom" | "followedFrom"> {
+  const origin: {
+    launchedFrom?: OrchestrationV2ThreadShell["launchedFrom"];
+    followedFrom?: OrchestrationV2ThreadShell["followedFrom"];
+  } = {};
+  if (thread.launchedFrom !== undefined) {
+    const { title: _title, ...launchedFrom } = thread.launchedFrom;
+    origin.launchedFrom = launchedFrom;
+  }
+  if (thread.followedFrom != null) origin.followedFrom = thread.followedFrom;
+  return origin;
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -2808,6 +2823,7 @@ export function threadShellFromProjection(
     ...(projection.thread.followedByThreadId === undefined
       ? {}
       : { followedByThreadId: projection.thread.followedByThreadId }),
+    ...threadOriginForShell(projection.thread),
     pullRequests: threadPullRequestsOf(projection.thread),
     ...(projection.thread.linkedPullRequest === undefined
       ? {}
@@ -3181,6 +3197,7 @@ function shellFromState(input: {
     ...(input.state.thread.followedByThreadId === undefined
       ? {}
       : { followedByThreadId: input.state.thread.followedByThreadId }),
+    ...threadOriginForShell(input.state.thread),
     pullRequests: threadPullRequestsOf(input.state.thread),
     ...(input.state.thread.linkedPullRequest === undefined
       ? {}
@@ -15198,6 +15215,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE deleted_at IS NULL AND (
           instr(payload_json, '"overseenByThreadId":"') > 0
           OR instr(payload_json, '"followedByThreadId":"') > 0
+          OR instr(payload_json, '"followedFrom":{') > 0
+          OR instr(payload_json, '"coordinates":true') > 0
           OR instr(payload_json, ${`"key":"${CALL_KEY}`}) > 0
         )
       `;
