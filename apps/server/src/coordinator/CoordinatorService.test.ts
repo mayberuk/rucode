@@ -527,10 +527,11 @@ const doubles = Layer.unwrap(
         setStage: (threadId) => reach(`setStage:${threadId}`),
         setHold: (threadId) => reach(`setHold:${threadId}`),
         estimate: (threadId) => reach(`estimate:${threadId}`),
-        reportStatus: (threadId) =>
-          Ref.update(rig.reached, (reached) => [...reached, `reportStatus:${threadId}`]).pipe(
-            Effect.as({ stageIgnored: null }),
-          ),
+        reportStatus: (threadId, report) =>
+          Ref.update(rig.reached, (reached) => [
+            ...reached,
+            `reportStatus:${threadId}${report.needsDetail === undefined ? "" : `:${report.needsDetail}`}${report.report === undefined ? "" : ":form"}`,
+          ]).pipe(Effect.as({ stageIgnored: null })),
       }),
       Layer.mock(DispatchFeedIngest)({
         start: Effect.void,
@@ -1746,6 +1747,28 @@ describe("who may call which tool", () => {
       assert.deepStrictEqual(yield* Ref.get(rig.reached), [
         `reportStatus:${worker}`,
         `setHold:${worker}`,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("writes a report form into the question for a coordinator on this server", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      yield* service.reportStatus(helper, worker, {
+        update: "Stuck on the release",
+        needs: "decision",
+        report: {
+          headline: "Which tag do we publish?",
+          options: ["v2.4", "v2.5"],
+          pick: "v2.4",
+          withoutAnswer: "I publish v2.4.",
+          answerBy: "17:00Z",
+          stopped: "The release",
+        },
+      });
+      assert.deepStrictEqual(yield* Ref.get((yield* Rig).reached), [
+        `reportStatus:${worker}:Which tag do we publish?\nOption A: v2.4\nOption B: v2.5\nDriver's pick: v2.4\nIf no answer: I publish v2.4.\nDecide by: 17:00Z\nBlocked: The release`,
       ]);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -3409,6 +3432,7 @@ const contextLayer = (
   open: CoordinatorCalls["Service"]["open"] = Effect.succeed([]),
   failProfile = false,
   orders: typeof realOrders = realOrders,
+  forward?: PeerStatusForward["Service"]["report"],
 ) =>
   Layer.unwrap(
     TestClock.setTime(START).pipe(
@@ -3419,30 +3443,32 @@ const contextLayer = (
             Layer.mergeAll(
               orders,
               Layer.mock(PeerStatusForward)({
-                report: (id, input, remote) => {
-                  assert.deepStrictEqual(
-                    [id, input, remote],
-                    [
-                      other,
-                      { update: "Building", needs: "nothing" },
-                      {
-                        environmentId: "work",
-                        coordinatorName: "Work",
-                        matchedBy: "scope",
-                        createdAt: at(0),
-                        releasedAt: null,
-                      },
-                    ],
-                  );
-                  return Effect.succeed({
-                    recorded: true,
-                    overseer: null,
-                    stageIgnored: null,
-                    woke: false,
-                    message:
-                      "Recorded here; Work on Box is unreachable, so it has not seen this yet.",
-                  });
-                },
+                report:
+                  forward ??
+                  ((id, input, remote) => {
+                    assert.deepStrictEqual(
+                      [id, input, remote],
+                      [
+                        other,
+                        { update: "Building", needs: "nothing" },
+                        {
+                          environmentId: "work",
+                          coordinatorName: "Work",
+                          matchedBy: "scope",
+                          createdAt: at(0),
+                          releasedAt: null,
+                        },
+                      ],
+                    );
+                    return Effect.succeed({
+                      recorded: true,
+                      overseer: null,
+                      stageIgnored: null,
+                      woke: false,
+                      message:
+                        "Recorded here; Work on Box is unreachable, so it has not seen this yet.",
+                    });
+                  }),
               }),
               Layer.mock(CoordinatorDirectory)({ peers: Effect.succeed(peers) }),
               Layer.mock(ServerEnvironment)({
@@ -3881,4 +3907,53 @@ it.effect.each([
         carriedOverItems: expected,
       });
     }).pipe(Effect.provide(profileLayer)),
+);
+
+it.effect(
+  "sends a remote coordinator the question, and refuses a report form before sending",
+  () => {
+    const sent: unknown[] = [];
+    const answer = { recorded: true, overseer: null, stageIgnored: null, woke: true };
+    return Effect.gen(function* () {
+      const service = yield* CoordinatorService;
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+        kind: "remote-oversight",
+        id: other,
+        threadId: other,
+        status: "active",
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: {
+          environmentId: remotePeer.environmentId,
+          coordinatorName: "Work",
+          matchedBy: "scope",
+          createdAt: at(0),
+          releasedAt: null,
+        },
+      });
+      const driver = { kind: "thread", threadId: other } as const;
+      const report = { update: "Stuck", needs: "decision", needsDetail: "Which tag?" } as const;
+
+      const refused = yield* Effect.flip(
+        service.reportStatus(driver, other, { ...report, report: { headline: "Which tag?" } }),
+      );
+      assert.strictEqual(
+        refused.detail,
+        "`report` does not reach a coordinator on another server, so send the question in needsDetail.",
+      );
+      assert.deepStrictEqual(sent, []);
+
+      assert.strictEqual((yield* service.reportStatus(driver, other, report)).woke, true);
+      assert.deepStrictEqual(sent, [report]);
+    }).pipe(
+      Effect.provide(
+        contextLayer([remotePeer], undefined, false, realOrders, (_, input) =>
+          Effect.sync(() => {
+            sent.push(input);
+            return answer;
+          }),
+        ),
+      ),
+    );
+  },
 );

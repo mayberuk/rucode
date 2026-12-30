@@ -1,6 +1,6 @@
 // The one place that lays out a driver's question. Plain `Label: text` lines and a tab for a
 // continued line: aligned columns cost the reader tokens and say nothing more.
-import type { CoordinatorSentMessage, WakeItem } from "@t3tools/contracts";
+import type { CoordinatorSentMessage, ReportStatusParameters, WakeItem } from "@t3tools/contracts";
 import { parseClosingQuestions } from "@t3tools/shared/closingQuestions";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -19,6 +19,25 @@ export const dayTime = (iso: string) => `${iso.slice(5, 10)} ${iso.slice(11, 16)
 
 export const optionLine = (answer: string, index: number) =>
   `Option ${String.fromCharCode(65 + index)}: ${answer}`;
+
+/** The report form as the question's own text, so nothing downstream has to know about the form. */
+export function writtenForm(
+  report: NonNullable<ReportStatusParameters["report"]>,
+  detail: string | undefined,
+) {
+  const { headline, options = [], pick, withoutAnswer, answerBy, stopped } = report;
+  const stated = (label: string, value: string | undefined) =>
+    value === undefined ? [] : [`${label}: ${oneLine(value)}`];
+  return [
+    oneLine(headline),
+    ...(detail === undefined || detail === headline ? [] : [detail]),
+    ...options.map((option, index) => optionLine(oneLine(option), index)),
+    ...stated("Driver's pick", pick),
+    ...stated("If no answer", withoutAnswer),
+    ...stated("Decide by", answerBy),
+    ...stated("Blocked", stopped),
+  ].join("\n");
+}
 
 const unbolded = (text: string) => text.replaceAll("**", "").trim();
 const FIRST_QUESTION = /\*\*(?:Just confirm|Needs your call)/;

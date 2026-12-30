@@ -968,6 +968,28 @@ describe("thread changes", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("wakes once for a report form sent twice, each field on its own line", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const report = {
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: "Which tag?\nOption A: v2.4\nOption B: v2.5\nDriver's pick: v2.4",
+      } as const;
+      yield* publish(report);
+      yield* publish(report);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text).slice(0, 6), [
+        "",
+        "Fix the sidebar (thread:worker) needs a decision (2 times) [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Which tag?",
+        "\tOption A: v2.4",
+        "\tOption B: v2.5",
+        "\tDriver's pick: v2.4",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("puts the text of a question card in the wake", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
