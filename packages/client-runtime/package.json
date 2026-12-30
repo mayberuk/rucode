@@ -234,6 +234,7 @@
     "./state/live-map/kinds": "./src/state/liveMap/kinds.ts",
     "./state/live-map/silence": "./src/state/liveMap/silence.ts",
     "./state/live-map/state": "./src/state/liveMap/state.ts",
+    "./state/live-map/waiting": "./src/state/liveMap/waiting.ts",
     "./state/thread-recap": {
       "types": "./src/state/threadRecap.ts",
       "default": "./src/state/threadRecap.ts"

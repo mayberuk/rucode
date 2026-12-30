@@ -36,6 +36,7 @@ await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { chatCard } = await import("./ChatMapCard");
+const { coordinatorCard } = await import("./CoordinatorMapCard");
 const { liveMapView } = await import("./liveMapAtoms");
 const { recordsAtom } = await import("./liveMapState");
 
@@ -217,7 +218,14 @@ describe("the live map", () => {
       ),
     );
     using rendered = vi.spyOn(chatCard as { Card: (props: MapCardProps) => ReactNode }, "Card");
+    using headed = vi.spyOn(
+      coordinatorCard as { Card: (props: MapCardProps) => ReactNode },
+      "Card",
+    );
     await using _app = await openApp("/map");
+    const header = () =>
+      document.querySelector(`[data-map-node="coordinator:${ENVIRONMENT_ID}"] a`)?.textContent ??
+      "";
     const text = () => card(ENVIRONMENT_ID, "driver")?.textContent ?? "";
     const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("driver")));
     const heard = (at: string) =>
@@ -226,6 +234,7 @@ describe("the live map", () => {
       );
 
     await vi.waitFor(() => expect(text()).toContain("Working"));
+    await vi.waitFor(() => expect(header()).toContain("Waiting"));
     await heard(current.threads[0]!.lastHeardAt!);
     expect(text()).not.toContain("No signal");
     await vi.waitFor(() =>
@@ -240,8 +249,10 @@ describe("the live map", () => {
     await heard(nearly);
     expect(text()).toContain("Working");
     rendered.mockClear();
+    headed.mockClear();
     vi.setSystemTime(NOW + 2000);
     await vi.waitFor(() => expect(text()).toContain("No signal 35m"), { timeout: 6000 });
+    expect(headed).not.toHaveBeenCalled();
     expect([...new Set(rendered.mock.calls.map(([props]) => props.id))]).toEqual([
       `chat:${ENVIRONMENT_ID}:driver`,
     ]);
@@ -256,6 +267,26 @@ describe("the live map", () => {
     updateThreadShell("driver", { updatedAt: DateTime.makeUnsafe(agoMs(0)) });
     await vi.waitFor(() => expect(text()).not.toContain("No signal"));
     expect(text()).toContain("Working");
+
+    const done = { status: "completed" as const, activeRunId: null };
+    for (const queue of subscribers) Queue.offerUnsafe(queue, { ...current, remoteThreads: [] });
+    await vi.waitFor(() => expect(document.querySelector("[data-map-node^='report:']")).toBeNull());
+
+    // The coordinator's own Working wins, and its driver ending does not redraw it.
+    updateThreadShell("coordinator", working("coordinator"));
+    await vi.waitFor(() => expect(header()).toContain("Working"));
+    expect(header()).not.toContain("Waiting");
+    headed.mockClear();
+    updateThreadShell("driver", done);
+    await vi.waitFor(() => expect(text()).not.toContain("Working"));
+    expect(headed).not.toHaveBeenCalled();
+
+    updateThreadShell("driver", working("driver"));
+    updateThreadShell("coordinator", done);
+    await vi.waitFor(() => expect(header()).toContain("Waiting"));
+    updateThreadShell("driver", done);
+    await vi.waitFor(() => expect(header()).not.toContain("Waiting"));
+    expect(header()).toContain("Thread coordinator");
 
     // The subscription outlives this test, so leave the next one a server with no coordinator.
     for (const queue of subscribers) {

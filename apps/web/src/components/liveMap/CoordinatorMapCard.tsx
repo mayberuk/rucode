@@ -18,6 +18,7 @@ import {
   MapSlot,
   MapStatusWords,
   MapTitle,
+  useMapHeaderStatus,
   useMapThreadStatus,
 } from "./ChatMapCard";
 import {
@@ -61,7 +62,7 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
   const shell = useQuietThreadShell(
     threadId === null ? null : scopeThreadRef(environmentId, threadId),
   );
-  const status = useMapThreadStatus(environmentId, shell);
+  const status = useMapHeaderStatus(id, useMapThreadStatus(environmentId, shell));
   const follows = useAtomValue(mapLinksFromAtom(id));
   const cut = useAtomValue(mapCutAtom(environmentId));
   return (
