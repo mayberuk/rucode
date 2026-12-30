@@ -557,6 +557,9 @@ const make = Effect.gen(function* () {
 
         const kept = pending.filter((item) => !closes(item));
         if (kept.length !== pending.length) {
+          yield* Effect.logInfo("Dropped answered coordinator wake items", {
+            count: pending.length - kept.length,
+          });
           const stillUrgent = urgent && kept.length > 0;
           yield* persistPending(kept, pendingSince, stillUrgent).pipe(Effect.mapError(storeFailed));
           pending = kept;
