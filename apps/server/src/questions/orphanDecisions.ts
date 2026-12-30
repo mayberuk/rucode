@@ -10,6 +10,7 @@ import { StopSwitch } from "../chief/services.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import { OLD_DECISION_NOTE, REPEAT_OPEN_QUESTIONS } from "../orchestration-v2/needsYouQuestions.ts";
+import { PluginCards } from "../pluginCards/core/PluginCards.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import {
   type DispatchDecisionRecord,
@@ -21,8 +22,6 @@ import {
   listLiveInitiatives,
 } from "../pluginCards/dispatch/liveRegistry.ts";
 
-/** Nothing showed a decision this old when the list learned to; the person is asked about those. */
-const HELD_BEFORE_MS = Date.parse("2026-12-17T00:00:00Z");
 const TWO_WEEKS_MS = Duration.toMillis(Duration.days(14));
 
 export const DECISION_PREFIX = "decision:";
@@ -37,10 +36,14 @@ export interface OrphanDecision {
   readonly stale: boolean;
 }
 
-/** Open decisions that wait on the person in a dispatch folder that no chat or project is in. */
+/**
+ * Open decisions that wait on the person and that no chat shows: those in a dispatch folder no chat
+ * or project is in, and `unowned`, the ones in a project folder that no chat owns.
+ */
 export const listOrphanDecisions = Effect.fn("Questions.listOrphanDecisions")(function* (
   initiativesRoot: string,
   known: ReadonlyArray<string>,
+  unowned: ReadonlyArray<DispatchDecisionRecord>,
 ) {
   const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
@@ -57,18 +60,23 @@ export const listOrphanDecisions = Effect.fn("Questions.listOrphanDecisions")(fu
         .map((folder) => [path.resolve(folder), entry] as const),
     ),
   );
-  const found: Array<OrphanDecision> = [];
+  const isStale = (record: DispatchDecisionRecord, touched: string) =>
+    now - Date.parse(record.raisedAt) > TWO_WEEKS_MS && now - Date.parse(touched) > TWO_WEEKS_MS;
+  const found: Array<OrphanDecision> = unowned.map((record) => {
+    const entry = bySlug.get(record.initiative ?? "");
+    return {
+      record,
+      slug: entry?.slug ?? record.initiative ?? path.basename(record.dir),
+      // With no record of the work, nothing says it stopped.
+      stale: entry !== undefined && isStale(record, entry.touched),
+    };
+  });
   for (const [folder, listedBy] of folders) {
     for (const record of yield* listDecisionRecords(folder)) {
-      const raisedAt = Date.parse(record.raisedAt);
-      if (record.state !== "open" || raisedAt < HELD_BEFORE_MS) continue;
+      if (record.state !== "open") continue;
       if (!decisionWaitsOnPerson(toDecisionCardData(record, null, "yes"))) continue;
       const entry = bySlug.get(record.initiative ?? "") ?? listedBy;
-      found.push({
-        record,
-        slug: entry.slug,
-        stale: now - raisedAt > TWO_WEEKS_MS && now - Date.parse(entry.touched) > TWO_WEEKS_MS,
-      });
+      found.push({ record, slug: entry.slug, stale: isStale(record, entry.touched) });
     }
   }
   return found as ReadonlyArray<OrphanDecision>;
@@ -91,6 +99,7 @@ export const make = Effect.gen(function* () {
   const index = Option.getOrUndefined(yield* Effect.serviceOption(PluginThreadIndex));
   const wake = Option.getOrUndefined(yield* Effect.serviceOption(WakeScheduler.WakeDelivery));
   const control = Option.getOrUndefined(yield* Effect.serviceOption(StopSwitch));
+  const cards = Option.getOrUndefined(yield* Effect.serviceOption(PluginCards));
   const registry = yield* CoordinatorRegistry;
   const root = yield* dispatchInitiativesRoot;
   const asked = new Set<string>();
@@ -101,7 +110,8 @@ export const make = Effect.gen(function* () {
     const known = yield* index.checkouts;
     // No folders at all is also what a failed read looks like, and would make every decision one.
     if (known.length === 0) return last;
-    const found = yield* listOrphanDecisions(root, known);
+    const unowned = cards === undefined ? [] : yield* cards.unownedDecisions;
+    const found = yield* listOrphanDecisions(root, known, unowned);
     const coordinator = yield* registry.coordinatorThreadId;
     const state =
       control === undefined

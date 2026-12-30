@@ -691,6 +691,7 @@ const coordinatorOnly = enabledWhen(McpInvocationContext.coordinatorOnly);
 const overseenOnly = enabledWhen(McpInvocationContext.overseenOnly);
 const visibleToThreads = enabledWhen(McpInvocationContext.visibleToThreads);
 const coordinatorOrOverseen = enabledWhen(McpInvocationContext.coordinatorOrOverseen);
+const chiefOrCoordinatorOnly = enabledWhen(McpInvocationContext.chiefOrCoordinatorOnly);
 // Served to a linked server only, so no agent thread is ever offered them.
 const linkedOutsideCallersOnly = enabledWhen(McpInvocationContext.linkedOutsideCallersOnly);
 /**
@@ -725,6 +726,11 @@ const visibleT3Tools = (options: {
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(coordinatorOnly.has(tool.name) && options.role !== "coordinator") &&
       !(overseenOnly.has(tool.name) && options.role !== "overseen") &&
+      !(
+        chiefOrCoordinatorOnly.has(tool.name) &&
+        options.role !== "chief" &&
+        options.role !== "coordinator"
+      ) &&
       !(
         coordinatorOrOverseen.has(tool.name) &&
         (options.role === undefined || options.role === "chief")
