@@ -1514,7 +1514,7 @@ describe("asking the person for an account", () => {
         expect(yield* asks.answer(ask.id, true, null)).toBe(false);
         expect(yield* startedThreads).toEqual([]);
         expect((yield* parentTexts).join("\n")).toContain(
-          "said no to account:spare: use the personal one",
+          "said no to account:spare, writing: “use the personal one”",
         );
       }),
     ),

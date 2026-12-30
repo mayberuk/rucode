@@ -364,7 +364,7 @@ const make = Effect.gen(function* () {
       return yield* settle(
         row,
         "answered",
-        `The person said no to ${name}${row.reason ? `: ${row.reason}` : "."} Choose an allowed way, such as leaving out the account.`,
+        `The person said no to ${name}${row.reason ? `, writing: “${row.reason}”` : ""}. Choose an allowed way, such as leaving out the account.`,
       );
     }
     const asker = yield* liveThread(row.thread_id);

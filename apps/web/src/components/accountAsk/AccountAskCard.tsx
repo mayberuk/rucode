@@ -57,20 +57,19 @@ export function AccountAskAnswers({
   const [reason, setReason] = useState("");
   const refuse = () => onAnswer(false, reason.trim() || null);
   return (
-    <form
-      className="flex min-w-0 flex-wrap items-center justify-end gap-1"
-      onSubmit={(event) => {
-        // Enter in the reason field answers No, the only answer the field belongs to.
-        event.preventDefault();
-        if (!disabled) refuse();
-      }}
-    >
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Input
         size="sm"
         className="min-w-40 flex-1"
         value={reason}
         maxLength={500}
         onChange={(event) => setReason(event.target.value)}
+        // Not a form: the chat card sits inside the composer's, and Enter would send the draft.
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (!disabled) refuse();
+        }}
         placeholder={gt`Why not? (optional)`}
         aria-label={gt`Reason for saying no`}
       />
@@ -85,6 +84,6 @@ export function AccountAskAnswers({
       >
         {gt`Allow`}
       </Button>
-    </form>
+    </div>
   );
 }

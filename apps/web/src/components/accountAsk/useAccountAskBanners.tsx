@@ -14,7 +14,7 @@ import {
 function ChatAccountAsk({ question, ask }: { question: InboxQuestion; ask: AccountAskFacts }) {
   const answer = useQuestionAnswer(question);
   return (
-    <div className="space-y-2 pb-1">
+    <div className="space-y-2 pe-1 pb-1 ps-8 sm:ps-7">
       <AccountAskDetails {...ask} />
       {answer.readOnly ? null : (
         <AccountAskAnswers
