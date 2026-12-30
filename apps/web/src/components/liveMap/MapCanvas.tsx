@@ -15,10 +15,10 @@ import { MAP_COLUMNS, type MapView } from "./mapView";
 
 const PHONE_COLUMNS: ReadonlyArray<MapColumn> = ["chief", "talk", "coordinators"];
 const COLUMN_CLASS: Record<MapColumn, string> = {
-  talk: "w-90",
+  talk: "relative z-1 w-90",
   // Set down from the titles so its lines fan out to both sides.
-  chief: "w-50 pt-23",
-  coordinators: "w-110",
+  chief: "relative z-1 w-50 pt-23",
+  coordinators: "relative z-1 w-110",
 };
 // The same dotted ground as the other canvases.
 const DOTS = {

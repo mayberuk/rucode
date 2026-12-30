@@ -180,8 +180,10 @@ export function createMapController() {
     for (const entry of frames) {
       entry.element.toggleAttribute("data-lit", on !== null && litFrames.has(entry.id));
     }
-    for (const element of scene.querySelectorAll("[data-map-line-id]")) {
-      element.toggleAttribute("data-lit", litLines.has(element.getAttribute("data-map-line-id")!));
+    for (const element of scene.querySelectorAll("[data-map-line-id], [data-map-dot-id]")) {
+      const id =
+        element.getAttribute("data-map-line-id") ?? element.getAttribute("data-map-dot-id");
+      element.toggleAttribute("data-lit", litLines.has(id!));
     }
   };
   const measure = () => {
