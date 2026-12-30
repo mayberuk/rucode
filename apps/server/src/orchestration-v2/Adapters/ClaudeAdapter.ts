@@ -5550,10 +5550,13 @@ function claudeHookMessageText(content: string): string | undefined {
     .trim();
 }
 
-/** The hook's own reason. A hook that exits with code 2 has its command in brackets before it. */
+/**
+ * The hook's own reason. A hook that exits with code 2 has its command in brackets before it; only a
+ * bracket that names a script is removed, since a reason can open with a bracket of its own.
+ */
 function claudePromptBlockedReason(content: string): string | undefined {
   const reason =
-    /^UserPromptSubmit operation blocked by hook:\n(?:\[(?:[^\n]*?(?:[\s"'}~.]|\$\w+))?\/[^\n]*?\]: )?([\s\S]*?)(?:\n\nOriginal prompt: [\s\S]*)?$/.exec(
+    /^UserPromptSubmit operation blocked by hook:\n(?:\[[^\]\n]{0,500}\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb)\b[^\]\n]{0,500}\]: )?([\s\S]*?)(?:\n\nOriginal prompt: [\s\S]*)?$/.exec(
       content,
     )?.[1];
   return reason?.trim() || undefined;
