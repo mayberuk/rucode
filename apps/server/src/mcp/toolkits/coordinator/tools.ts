@@ -191,8 +191,7 @@ const SetStageTool = visibleTo(
 const SetHoldTool = visibleTo(
   Tool.make("coordinator_set_hold", {
     ...shared,
-    description:
-      "Hold a thread until a time, with a reason, so it raises no wakes meanwhile; or clear the hold. Say in waitsFor who has to act, so the wait reaches them. A thread you oversee may hold only itself.",
+    description: "Hold a thread so it wakes nobody, or clear a hold. If overseen, your own.",
     parameters: SetHoldParameters,
     success: SetHoldResult,
   }),

@@ -234,9 +234,7 @@ export const SetHoldParameters = Schema.Union([
     threadId: ThreadId,
     until: IsoDateTime,
     reason: Text(200),
-    waitsFor: Schema.optionalKey(
-      HoldWaitsFor.annotate({ description: "Who must act before it goes on; date when nobody." }),
-    ),
+    waitsFor: Schema.optionalKey(HoldWaitsFor),
   }),
   Schema.Struct({ threadId: ThreadId, clear: Schema.Literal(true) }),
 ]);
