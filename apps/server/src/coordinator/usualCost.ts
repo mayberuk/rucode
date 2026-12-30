@@ -75,13 +75,20 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
     totals[job]!.unpriced += cost.unpriced;
   };
 
-  const jobOfThread = new Map(
-    jobs.flatMap((job, index) => job.threadIds.map((threadId) => [threadId, index] as const)),
-  );
-  for (const cost of yield* ledger.threadCosts([...jobOfThread.keys()])) {
-    const job = jobOfThread.get(cost.threadId)!;
-    add(job, cost);
-    if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
+  // A helper that is a job of its own still counts toward the job above it.
+  const jobsOfThread = new Map<string, Array<number>>();
+  jobs.forEach(({ threadIds }, job) => {
+    for (const threadId of threadIds) {
+      const of = jobsOfThread.get(threadId);
+      if (of === undefined) jobsOfThread.set(threadId, [job]);
+      else of.push(job);
+    }
+  });
+  for (const cost of yield* ledger.threadCosts([...jobsOfThread.keys()])) {
+    for (const job of jobsOfThread.get(cost.threadId)!) {
+      add(job, cost);
+      if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
+    }
   }
 
   const worktrees = new Map<string, string>();

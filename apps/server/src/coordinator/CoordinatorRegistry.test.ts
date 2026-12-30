@@ -690,15 +690,24 @@ it.effect("counts in spent every helper the usage ledger saw, and never less tha
     // Helpers run from a shell have no chat, only a folder.
     yield* recordUsage(5, { at, folder: WORKTREE });
     yield* recordUsage(900, { at, folder: `${WORKTREE}-2` });
+    // A helper watched in its own right still counts toward the job that started it.
+    yield* registry.oversee({
+      threadId: ThreadId.make("thread:helper"),
+      reason: "marked-by-person",
+      createdBy: "person",
+    });
     const raised = yield* registry.changes.pipe(
       Stream.filter((change) => change.kind === "record-changed"),
-      Stream.runHead,
+      Stream.take(2),
+      Stream.runDrain,
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* TestClock.adjust("1 minute");
     yield* Fiber.join(raised);
     const spend = (yield* registry.record(worker)).spend.value;
     assert.deepStrictEqual([spend?.usd, spend?.driverUsd, spend?.helpersUsd], [18, 10, 8]);
+    const own = (yield* registry.record(ThreadId.make("thread:helper"))).spend.value;
+    assert.deepStrictEqual([own?.usd, own?.driverUsd, own?.helpersUsd], [3, 3, 0]);
     // A turn the ledger has not read yet: 10M input tokens at $3 a million.
     const read = yield* registry.changes.pipe(
       Stream.filter((change) => change.kind === "person-message"),

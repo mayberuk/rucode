@@ -1239,8 +1239,9 @@ const make = Effect.gen(function* () {
    * read: the spend priced from turns then stands alone.
    */
   const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
-    function* (threadIds: ReadonlyArray<ThreadId>) {
-      const jobs = yield* store.listJobs(threadIds);
+    function* (threadIds: ReadonlyArray<ThreadId>, openOnly: boolean) {
+      const listed = yield* store.listJobs(threadIds);
+      const jobs = openOnly ? listed.filter((job) => !job.finished) : listed;
       const costs = yield* ledgerCosts(jobs);
       return new Map(
         jobs.map((job, index) => {
@@ -1263,7 +1264,7 @@ const make = Effect.gen(function* () {
     const watched = [...links.values()].flatMap(({ threadId, releasedAt }) =>
       releasedAt === null ? [threadId] : [],
     );
-    const read = yield* ledgerSpend(watched);
+    const read = yield* ledgerSpend(watched, true);
     for (const threadId of watched) {
       const cost = read.get(threadId);
       if (cost === undefined) continue;
@@ -1273,7 +1274,13 @@ const make = Effect.gen(function* () {
           const driverUsd = Math.max(stored?.driverUsd ?? 0, cost.driverUsd);
           const helpersUsd = Math.max(stored?.helpersUsd ?? 0, cost.helpersUsd);
           // A whole cent, so rounding alone never wakes the clients.
-          if (driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01) return false;
+          const unpricedTurns = Math.max(stored?.unpricedTurns ?? 0, cost.unpriced);
+          if (
+            driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01 &&
+            unpricedTurns <= (stored?.unpricedTurns ?? 0)
+          ) {
+            return false;
+          }
           yield* writeFact(
             threadId,
             "spend",
@@ -1283,7 +1290,7 @@ const make = Effect.gen(function* () {
               ceilingSource: null,
               driverUsd,
               helpersUsd,
-              unpricedTurns: Math.max(stored?.unpricedTurns ?? 0, cost.unpriced),
+              unpricedTurns,
             },
             "usage-pricing",
             SPEND_BUDGET_SECONDS,
@@ -1598,7 +1605,7 @@ const make = Effect.gen(function* () {
         unpricedTurns += child.unpricedTurns;
       }
       // Never below what the turns say: the ledger takes up to a minute to read the latest one.
-      const read = (yield* ledgerSpend([threadId])).get(threadId);
+      const read = (yield* ledgerSpend([threadId], false)).get(threadId);
       const driverUsd = Math.max(driver.usd, read?.driverUsd ?? 0);
       helpersUsd = Math.max(helpersUsd, read?.helpersUsd ?? 0);
       unpricedTurns = Math.max(unpricedTurns, read?.unpriced ?? 0);
