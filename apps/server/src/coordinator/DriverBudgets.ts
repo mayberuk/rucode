@@ -12,6 +12,8 @@ export const PlannedBudget = Schema.Struct({
   highMinutes: CoordinatorThreadBudget.fields.highMinutes,
   highUsd: CoordinatorThreadBudget.fields.highUsd,
   finishBy: Schema.NullOr(IsoDateTime),
+  /** When the job's limit began. A fact written before this was kept has none. */
+  since: Schema.optionalKey(IsoDateTime),
 });
 const decode = Schema.decodeUnknownEffect(PlannedBudget);
 
@@ -21,15 +23,18 @@ const failure = () =>
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   return DriverBudgets.of({
-    attach: Effect.fn("DriverBudgets.attach")(function* (threadId, planned) {
-      const value = yield* decode(planned).pipe(Effect.mapError(failure));
+    attach: Effect.fn("DriverBudgets.attach")(function* (threadId, planned, since) {
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const value = yield* decode({ ...planned, since: since ?? now }).pipe(
+        Effect.mapError(failure),
+      );
       yield* store
         .putFact({
           threadId,
           factKey,
           value,
           source: "dispatch-cli",
-          observedAt: DateTime.formatIso(yield* DateTime.now),
+          observedAt: now,
           budgetSeconds: null,
         })
         .pipe(Effect.mapError(failure));
@@ -38,7 +43,8 @@ const make = Effect.gen(function* () {
       const facts = yield* store.getFacts(threadId);
       const fact = facts.find((entry) => entry.factKey === factKey);
       if (fact === undefined) return null;
-      return yield* decode(fact.value);
+      const { since: _since, ...planned } = yield* decode(fact.value);
+      return planned;
     }, Effect.mapError(failure)),
   });
 });

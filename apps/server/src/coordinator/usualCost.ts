@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import { homeRelativeFolder } from "../usage/ledger/ledgerAttribution.ts";
 import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { childTreeFolders, childTreeSlug } from "../usage/usageInitiativeAttribution.ts";
@@ -58,26 +59,36 @@ function jobOfFolder(
 }
 
 /**
- * What each job with a limit cost so far by the usage ledger: its chats, and for a job with a
- * worktree of its own also the records with no chat from that worktree and its copies.
+ * What each job cost so far by the usage ledger: its chats, and for a job with a worktree of its
+ * own also the records with no chat from that worktree and its copies. `ownUsd` is the part the
+ * job's own chat spent.
  */
-export const jobCosts = Effect.gen(function* () {
-  const store = yield* CoordinatorStore;
+export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
+  jobs: ReadonlyArray<
+    Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>[number] & {
+      /** Only what was spent from here on counts. */
+      readonly since?: number;
+    }
+  >,
+) {
   const ledger = yield* UsageLedgerStore;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const jobs = yield* store.listLimitedJobs();
-  const totals = jobs.map(() => ({ usd: 0, unpriced: 0 }));
+  const totals = jobs.map(() => ({ usd: 0, unpriced: 0, ownUsd: 0 }));
   const add = (job: number, cost: { readonly usd: number; readonly unpriced: number }) => {
     totals[job]!.usd += cost.usd;
     totals[job]!.unpriced += cost.unpriced;
   };
 
-  const jobOfThread = new Map(
-    jobs.flatMap((job, index) => job.threadIds.map((threadId) => [threadId, index] as const)),
+  // A helper that is a job of its own still counts toward the job above it.
+  const chats = jobs.flatMap(({ threadIds, since = 0 }, job) =>
+    threadIds.map((threadId) => ({ key: String(job), threadId, since })),
   );
-  for (const cost of yield* ledger.threadCosts([...jobOfThread.keys()]))
-    add(jobOfThread.get(cost.threadId)!, cost);
+  for (const cost of yield* ledger.threadCosts(chats)) {
+    const job = Number(cost.key);
+    add(job, cost);
+    if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
+  }
 
   const worktrees = new Map<string, string>();
   const childTrees = new Map<string, string>();
@@ -93,11 +104,28 @@ export const jobCosts = Effect.gen(function* () {
     );
     const wanted = (yield* ledger.looseFolders(earliest)).flatMap((folder) => {
       const key = jobOfFolder(folder, worktrees, childTrees);
-      return key === undefined ? [] : [{ key, folder, since: jobs[Number(key)]!.startedAt }];
+      if (key === undefined) return [];
+      const job = jobs[Number(key)]!;
+      return [{ key, folder, since: Math.max(job.startedAt, job.since ?? 0) }];
     });
     for (const cost of yield* ledger.looseCosts(wanted)) add(Number(cost.key), cost);
   }
 
+  return totals;
+});
+
+/** Every job with a limit whose records the ledger still holds, and what it cost. */
+export const jobCosts = Effect.gen(function* () {
+  const store = yield* CoordinatorStore;
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const days = Option.isSome(settings)
+    ? (yield* settings.value.getSettings).usageHistoryRetentionDays
+    : "unlimited";
+  // The ledger deletes older records, so an older job would read low or as having no price.
+  const oldest =
+    days === "unlimited" ? -Infinity : (yield* DateTime.now).epochMilliseconds - days * 86_400_000;
+  const jobs = (yield* store.listJobs()).filter((job) => job.startedAt >= oldest);
+  const totals = yield* ledgerCosts(jobs);
   return jobs.map(({ jobThreadId, finished, limitUsd, worktreePath }, index) => {
     const { usd, unpriced } = totals[index]!;
     return {
@@ -191,7 +219,7 @@ const forecastAndSave = Effect.fnUntraced(function* (threadId: ThreadId, asked: 
   // A repeated launch call shows what the first one showed.
   const saved = Option.getOrUndefined(decodeForecast(valueOf(USUAL_COST_FACT_KEY)));
   if (saved !== undefined) return saved;
-  if ((yield* ledger.threadCosts([threadId])).length > 0) return undefined;
+  if ((yield* ledger.threadCosts([{ key: "", threadId, since: 0 }])).length > 0) return undefined;
   // A repeated call may ask for another limit than the job started with.
   const limitUsd = Option.match(decodeLaunch(valueOf("launch")), {
     onNone: () => asked,

@@ -968,6 +968,28 @@ describe("thread changes", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("wakes once for a report form sent twice, each field on its own line", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const report = {
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: "Which tag?\nOption A: v2.4\nOption B: v2.5\nDriver's pick: v2.4",
+      } as const;
+      yield* publish(report);
+      yield* publish(report);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text).slice(0, 6), [
+        "",
+        "Fix the sidebar (thread:worker) needs a decision (2 times) [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Which tag?",
+        "\tOption A: v2.4",
+        "\tOption B: v2.5",
+        "\tDriver's pick: v2.4",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("puts the text of a question card in the wake", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
@@ -2129,7 +2151,7 @@ describe("dispatch runs", () => {
         yield* setRecord(worker, { budget });
         assert.deepStrictEqual(yield* observe, [
           "over plan by 5 min",
-          "50% of budget spent with 25% of parts finished",
+          "50% of budget spent with 25% of parts finished ($10.00 spent since the chat began)",
         ]);
         assert.deepStrictEqual(yield* observe, []);
         yield* setRecord(worker, { budget: { ...budget, highMinutes: 45 } });
@@ -2139,7 +2161,14 @@ describe("dispatch runs", () => {
         yield* setRecord(worker, { budget: { ...budget, finishedShare: 0.5 } });
         assert.deepStrictEqual(yield* observe, []);
         yield* setRecord(worker, { budget });
-        assert.deepStrictEqual(yield* observe, ["50% of budget spent with 25% of parts finished"]);
+        assert.deepStrictEqual(yield* observe, [
+          "50% of budget spent with 25% of parts finished ($10.00 spent since the chat began)",
+        ]);
+        // Told it was over on time; going over on money is told as well.
+        yield* setRecord(worker, { budget: { ...budget, spentUsd: 25 } });
+        assert.deepStrictEqual(yield* observe, [
+          "over plan by 5 min and $5.00 ($25.00 spent since the chat began)",
+        ]);
       }).pipe(Effect.provide(testLayer)),
   );
 
@@ -2872,6 +2901,7 @@ describe("clock-driven rules", () => {
         usd: number,
         ceilingUsd: number | null = null,
         overrides: Partial<CoordinatorThreadRecord> = {},
+        since?: string,
       ) =>
         Ref.set(
           rig.records,
@@ -2888,6 +2918,7 @@ describe("clock-driven rules", () => {
                     driverUsd: usd - 20,
                     helpersUsd: 20,
                     unpricedTurns: 0,
+                    ...(since === undefined ? {} : { since }),
                   },
                   "usage-pricing",
                 ),
@@ -2918,11 +2949,26 @@ describe("clock-driven rules", () => {
       ]);
       yield* spend(253, 300);
       assert.deepStrictEqual(yield* wake, [
-        "- Fix the sidebar: $253 spent, $20 of it by helpers, on claude-opus-5-5; close to its $300 ceiling",
+        "- Fix the sidebar: $253 spent since the chat began, $20 of it by helpers, on claude-opus-5-5; close to its $300 ceiling",
       ]);
       yield* spend(300, 300);
       assert.deepStrictEqual(yield* wake, [
-        "- Fix the sidebar: $300 spent, $20 of it by helpers, on claude-opus-5-5; over its $300 ceiling",
+        "- Fix the sidebar: $300 spent since the chat began, $20 of it by helpers, on claude-opus-5-5; over its $300 ceiling",
+      ]);
+      // A limit with a start: the alert is about this job, and names what is still spending.
+      yield* spend(
+        40,
+        25,
+        { helpers: fact({ claude: 0, codex: 1, running: ["Build the export"] }) },
+        "2026-12-13T09:00:00.000Z",
+      );
+      assert.deepStrictEqual(yield* wake, [
+        "- Fix the sidebar: $40 spent on this job, $20 of it by helpers, on claude-opus-5-5; over its $25 ceiling; still running: Build the export",
+      ]);
+      // The same ceiling on the next job is news again.
+      yield* spend(40, 25, {}, "2026-12-13T11:00:00.000Z");
+      assert.deepStrictEqual(yield* wake, [
+        "- Fix the sidebar: $40 spent on this job, $20 of it by helpers, on claude-opus-5-5; over its $25 ceiling",
       ]);
       yield* spend(900, null, { group: "done" });
       assert.deepStrictEqual(yield* wake, []);

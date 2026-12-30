@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, MessageId, ThreadId, isNonBlank } from "../baseSchemas.ts";
 import { PromiseChiefs, PromiseMode } from "../promises/entities.ts";
+import { CHIEF_RIDE_LIMIT, ChiefRide } from "./mail.ts";
 import { CHIEF_SNAPSHOT_WAKE_LIMIT, ChiefWake } from "./wake.ts";
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
@@ -175,6 +176,7 @@ export const ChiefSnapshot = Schema.Struct({
       Schema.Struct({ runId: ChiefWake.fields.runId, class: ChiefWake.fields.class }),
     ).check(Schema.isMaxLength(CHIEF_SNAPSHOT_WAKE_LIMIT)),
   ),
+  rides: Schema.optionalKey(Schema.Array(ChiefRide).check(Schema.isMaxLength(CHIEF_RIDE_LIMIT))),
   cards: Schema.Array(ChiefCard).check(Schema.isMaxLength(100)),
   comingUp: Schema.Array(ChiefComingUp).check(Schema.isMaxLength(100)),
   done: Schema.Array(ChiefDone).check(Schema.isMaxLength(100)),

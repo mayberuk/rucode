@@ -51,6 +51,7 @@ it.effect(
       assert.isNull(yield* gate.batch(message));
       const chief: Gate.ChiefGate = {
         mark: () => Effect.void,
+        ride: () => Effect.succeed([]),
         offer: (send) => Effect.succeed(send.threadId === sender ? { note: "Held" } : null),
       };
       yield* Effect.gen(function* () {

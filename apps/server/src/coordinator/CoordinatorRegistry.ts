@@ -44,6 +44,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -61,7 +63,9 @@ import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts
 import { ProjectService } from "../project/ProjectService.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
+import { ledgerCosts } from "./usualCost.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink, isLaunchedAlone } from "./autoOversee.ts";
@@ -291,7 +295,11 @@ const factSchemas = {
   hold: record.hold,
   lastHeardAt: record.lastHeardAt,
   spendCeiling: Schema.NullOr(
-    Schema.Struct({ usd: Schema.Number, source: Schema.Literals(["status-tool", "coordinator"]) }),
+    Schema.Struct({
+      usd: Schema.Number,
+      source: Schema.Literals(["status-tool", "coordinator"]),
+      since: Schema.optionalKey(IsoDateTime),
+    }),
   ),
   failure: Schema.NullOr(
     Schema.Struct({
@@ -342,6 +350,8 @@ const factDecoders: {
   spendCeiling: Schema.decodeUnknownOption(factSchemas.spendCeiling),
   failure: Schema.decodeUnknownOption(factSchemas.failure),
 };
+
+const HELPER_NAMES = { claude: "a Claude helper", codex: "a Codex helper", other: "a helper" };
 
 const decodeFact = <K extends FactKey>(key: K, row: StoredFact | undefined) => {
   if (row === undefined) return undefined;
@@ -574,6 +584,7 @@ const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const usage = yield* UsageService;
+  const ledger = yield* UsageLedgerStore;
   const directory = yield* Effect.serviceOption(CoordinatorDirectory);
   const projects = yield* Effect.serviceOption(ProjectService);
   const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
@@ -863,6 +874,7 @@ const make = Effect.gen(function* () {
 
   const helperCounts = Effect.fnUntraced(function* (threadId: ThreadId) {
     const counts = { claude: 0, codex: 0 };
+    const running: Array<string> = [];
     const { subagents } = yield* projections
       .getThreadRecords(threadId, ["subagents"], { omitSettledSubagents: true })
       .pipe(
@@ -875,8 +887,9 @@ const make = Effect.gen(function* () {
       if (helper.origin !== "app_owned" || !isOrchestrationV2WorkActive(helper.status)) continue;
       const family = providerFamily(helper);
       if (family !== null) counts[family] += 1;
+      running.push(helper.title ?? HELPER_NAMES[family ?? "other"]);
     }
-    return counts;
+    return running.length === 0 ? counts : { ...counts, running };
   });
 
   const refreshHelpers = Effect.fn("CoordinatorRegistry.refreshHelpers")(function* (
@@ -886,7 +899,13 @@ const make = Effect.gen(function* () {
     const next = yield* helperCounts(threadId);
     const facts = yield* factsOf(threadId);
     const current = decodeFact("helpers", facts.get("helpers"))?.value;
-    if (current?.claude === next.claude && current.codex === next.codex) return;
+    if (
+      current?.claude === next.claude &&
+      current.codex === next.codex &&
+      (current.running ?? []).join("\n") === ("running" in next ? next.running : []).join("\n")
+    ) {
+      return;
+    }
     yield* putFact(threadId, "helpers", next, "rucode-events", null, yield* nowIso);
     yield* emit({ kind: "record-changed", threadId });
   }, writeLock.withPermit);
@@ -1201,7 +1220,17 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const priceThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+  /** When the chat's limit began: its approved plan or launch, else its first ceiling. */
+  const limitSince = (facts: ReadonlyMap<string, StoredFact>): string | undefined => {
+    const planFact = facts.get(DriverBudgets.factKey);
+    const plan = decodeFact(DriverBudgets.factKey, planFact)?.value;
+    if (plan != null) return plan.since ?? planFact!.observedAt;
+    const launch = decodeFact("launch", facts.get("launch"))?.value;
+    if (launch?.budgetUsd !== undefined) return launch.recordedAt;
+    return decodeFact("spendCeiling", facts.get("spendCeiling"))?.value?.since;
+  };
+
+  const priceThread = Effect.fnUntraced(function* (threadId: ThreadId, from: number) {
     const { runs, attempts, providerTurns } = yield* projections.getThreadRecords(threadId, [
       "runs",
       "attempts",
@@ -1215,6 +1244,9 @@ const make = Effect.gen(function* () {
     let unpricedTurns = 0;
     let activeMs = 0;
     for (const turn of providerTurns) {
+      if (from > 0 && (turn.startedAt === null || turn.startedAt.epochMilliseconds < from)) {
+        continue;
+      }
       if (turn.startedAt !== null && turn.completedAt !== null) {
         activeMs += Math.max(
           0,
@@ -1233,6 +1265,156 @@ const make = Effect.gen(function* () {
       else usd += priced.costUsd;
     }
     return { usd, unpricedTurns, activeMinutes: activeMs / 60_000 };
+  });
+
+  /**
+   * By the usage ledger, which also sees helpers that have no turn here. Empty when it cannot be
+   * read: the spend priced from turns then stands alone.
+   */
+  const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
+    function* (threadIds: ReadonlyArray<ThreadId>, openOnly: boolean) {
+      const listed = yield* store.listJobs(threadIds);
+      const jobs = yield* Effect.forEach(
+        openOnly ? listed.filter((job) => !job.finished) : listed,
+        (job) =>
+          Effect.map(factsOf(ThreadId.make(job.jobThreadId)), (facts) => {
+            const start = limitSince(facts);
+            return { ...job, start, ...(start === undefined ? {} : { since: Date.parse(start) }) };
+          }),
+      );
+      const costs = yield* ledgerCosts(jobs);
+      return new Map(
+        jobs.map((job, index) => {
+          const { usd, ownUsd, unpriced } = costs[index]!;
+          return [
+            job.jobThreadId,
+            { driverUsd: ownUsd, helpersUsd: usd - ownUsd, unpriced, since: job.start },
+          ];
+        }),
+      );
+    },
+    Effect.provideService(UsageLedgerStore, ledger),
+    Effect.provide(Path.layer),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Reading spend from the usage ledger failed", { cause }).pipe(
+        Effect.as(new Map<string, never>()),
+      ),
+    ),
+  );
+
+  const recomputeSpend = Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (
+    threadId: ThreadId,
+  ) {
+    const now = yield* nowIso;
+    const since = limitSince(yield* factsOf(threadId));
+    const from = since === undefined ? 0 : Date.parse(since);
+    const driver = yield* priceThread(threadId, from).pipe(Effect.mapError(unreadable));
+    let helpersUsd = 0;
+    let unpricedTurns = driver.unpricedTurns;
+    const children = yield* projections
+      .listAppOwnedChildThreadIds(threadId)
+      .pipe(Effect.mapError(unreadable));
+    for (const childId of children) {
+      const child = yield* priceThread(childId, from).pipe(Effect.mapError(unreadable));
+      helpersUsd += child.usd;
+      unpricedTurns += child.unpricedTurns;
+    }
+    // Never below what the turns say: the ledger takes up to a minute to read the latest one.
+    const read = (yield* ledgerSpend([threadId], false)).get(threadId);
+    const driverUsd = Math.max(driver.usd, read?.driverUsd ?? 0);
+    helpersUsd = Math.max(helpersUsd, read?.helpersUsd ?? 0);
+    unpricedTurns = Math.max(unpricedTurns, read?.unpriced ?? 0);
+    yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          yield* writeFact(
+            threadId,
+            "activeMinutes",
+            driver.activeMinutes,
+            "rucode-events",
+            null,
+            now,
+          );
+          yield* writeFact(
+            threadId,
+            "spend",
+            {
+              usd: driverUsd + helpersUsd,
+              ceilingUsd: null,
+              ceilingSource: null,
+              driverUsd,
+              helpersUsd,
+              unpricedTurns,
+              ...(since === undefined ? {} : { since }),
+            },
+            "usage-pricing",
+            SPEND_BUDGET_SECONDS,
+            now,
+          );
+        }),
+      )
+      .pipe(Effect.mapError(storeFailed));
+  });
+
+  /** Shell helpers spend with no turn to recompute on, so what is shown is raised on a timer too. */
+  const raiseSpend = Effect.gen(function* () {
+    const watched = [...links.values()].flatMap(({ threadId, releasedAt }) =>
+      releasedAt === null ? [threadId] : [],
+    );
+    const read = yield* ledgerSpend(watched, true);
+    for (const threadId of watched) {
+      const cost = read.get(threadId);
+      if (cost === undefined) continue;
+      const { since } = cost;
+      const held = decodeFact("spend", (yield* factsOf(threadId)).get("spend"))?.value;
+      // A limit that began since the sums were stored: start them again from its turns too.
+      if (held != null && held.since !== since) {
+        yield* recomputeSpend(threadId).pipe(
+          Effect.andThen(emit({ kind: "record-changed", threadId })),
+          // One unreadable chat must not stop the others being raised.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Restarting a job's spend failed", { threadId, cause }),
+          ),
+        );
+        continue;
+      }
+      const raised = yield* store.inTransaction(
+        Effect.gen(function* () {
+          const facts = yield* factsOf(threadId);
+          // A newer limit landed while the ledger was read; the next minute counts from it.
+          if (limitSince(facts) !== since) return false;
+          const stored = decodeFact("spend", facts.get("spend"))?.value;
+          const driverUsd = Math.max(stored?.driverUsd ?? 0, cost.driverUsd);
+          const helpersUsd = Math.max(stored?.helpersUsd ?? 0, cost.helpersUsd);
+          // A whole cent, so rounding alone never wakes the clients.
+          const unpricedTurns = Math.max(stored?.unpricedTurns ?? 0, cost.unpriced);
+          if (
+            driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01 &&
+            unpricedTurns <= (stored?.unpricedTurns ?? 0)
+          ) {
+            return false;
+          }
+          yield* writeFact(
+            threadId,
+            "spend",
+            {
+              usd: driverUsd + helpersUsd,
+              ceilingUsd: null,
+              ceilingSource: null,
+              driverUsd,
+              helpersUsd,
+              unpricedTurns,
+              ...(since === undefined ? {} : { since }),
+            },
+            "usage-pricing",
+            SPEND_BUDGET_SECONDS,
+            yield* nowIso,
+          );
+          return true;
+        }),
+      );
+      if (raised) yield* emit({ kind: "record-changed", threadId });
+    }
   });
 
   /**
@@ -1523,49 +1705,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap(nowIso, (now) =>
         putFact(threadId, "lastHeardAt", at, "rucode-events", null, now),
       ),
-    recomputeSpend: Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (threadId) {
-      const now = yield* nowIso;
-      const driver = yield* priceThread(threadId).pipe(Effect.mapError(unreadable));
-      let helpersUsd = 0;
-      let unpricedTurns = driver.unpricedTurns;
-      const children = yield* projections
-        .listAppOwnedChildThreadIds(threadId)
-        .pipe(Effect.mapError(unreadable));
-      for (const childId of children) {
-        const child = yield* priceThread(childId).pipe(Effect.mapError(unreadable));
-        helpersUsd += child.usd;
-        unpricedTurns += child.unpricedTurns;
-      }
-      yield* store
-        .inTransaction(
-          Effect.gen(function* () {
-            yield* writeFact(
-              threadId,
-              "activeMinutes",
-              driver.activeMinutes,
-              "rucode-events",
-              null,
-              now,
-            );
-            yield* writeFact(
-              threadId,
-              "spend",
-              {
-                usd: driver.usd + helpersUsd,
-                ceilingUsd: null,
-                ceilingSource: null,
-                driverUsd: driver.usd,
-                helpersUsd,
-                unpricedTurns,
-              },
-              "usage-pricing",
-              SPEND_BUDGET_SECONDS,
-              now,
-            );
-          }),
-        )
-        .pipe(Effect.mapError(storeFailed));
-    }),
+    recomputeSpend,
     setHealth: (next) => Ref.set(health, next),
   };
 
@@ -1630,8 +1770,28 @@ const make = Effect.gen(function* () {
             ],
           };
 
-    const spendFact = factOf("spend", "usage-pricing");
-    const ceiling = decodeFact("spendCeiling", facts.get("spendCeiling"))?.value ?? null;
+    const stored = factOf("spend", "usage-pricing");
+    const since = limitSince(facts);
+    // Sums stored before this job's limit began say nothing about it until they are read again.
+    const lastJobs =
+      stored.value !== null &&
+      since !== undefined &&
+      stored.value.since !== since &&
+      Date.parse(stored.observedAt) < Date.parse(since);
+    const spendFact =
+      stored.value === null || !lastJobs
+        ? stored
+        : {
+            ...stored,
+            value: { ...stored.value, usd: 0, driverUsd: 0, helpersUsd: 0, since },
+          };
+    // A ceiling reported before this job began was the last job's.
+    const reported = decodeFact("spendCeiling", facts.get("spendCeiling"));
+    const ceiling =
+      reported === undefined ||
+      (since !== undefined && Date.parse(reported.observedAt) < Date.parse(since))
+        ? null
+        : reported.value;
     const spend =
       spendFact.value === null || ceiling === null
         ? spendFact
@@ -1660,7 +1820,9 @@ const make = Effect.gen(function* () {
           ? yield* input.readParts(initiative, link.workdir === null ? [] : [link.workdir])
           : null;
       partsKnown = parts.length > 0 || (planned?.ids.length ?? 0) > 0;
-      let activeMinutes = decodeFact("activeMinutes", facts.get("activeMinutes"))?.value ?? 0;
+      let activeMinutes = lastJobs
+        ? 0
+        : (decodeFact("activeMinutes", facts.get("activeMinutes"))?.value ?? 0);
       if (plan?.highMinutes != null) {
         const { providerTurns } = yield* projections.getThreadRecords(
           thread.id,
@@ -1668,7 +1830,10 @@ const make = Effect.gen(function* () {
           { runningProviderTurnsOnly: true },
         );
         for (const { startedAt } of providerTurns) {
-          if (startedAt !== null)
+          if (
+            startedAt !== null &&
+            (since === undefined || startedAt.epochMilliseconds >= Date.parse(since))
+          )
             activeMinutes += Math.max(0, now.getTime() - startedAt.epochMilliseconds) / 60_000;
         }
       }
@@ -1682,7 +1847,8 @@ const make = Effect.gen(function* () {
       };
     }
     const statedWait = factOf("waitingOn", "rucode-events");
-    const freshWait = fresh(statedWait);
+    const freshWait =
+      statedWait.value === null ? { ...statedWait, budgetSeconds: null } : fresh(statedWait);
     const waitingOn =
       freshWait.value === null &&
       statedWait.value !== null &&
@@ -1878,6 +2044,13 @@ const make = Effect.gen(function* () {
           ),
         );
       }
+      yield* raiseSpend.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Raising coordinator spend failed", { cause }),
+        ),
+        Effect.repeat(Schedule.spaced("1 minute")),
+        Effect.forkScoped,
+      );
       yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
     }),
     records: buildRecords(),
@@ -2051,10 +2224,20 @@ const make = Effect.gen(function* () {
             );
           }
           if (report.spendCeilingUsd !== undefined) {
+            const held = decodeFact(
+              "spendCeiling",
+              (yield* factsOf(threadId)).get("spendCeiling"),
+            )?.value;
+            // A raise keeps the start; a ceiling set before starts were kept has none to keep.
+            const since = held == null ? now : held.since;
             yield* putFact(
               threadId,
               "spendCeiling",
-              { usd: report.spendCeilingUsd, source: "status-tool" },
+              {
+                usd: report.spendCeilingUsd,
+                source: "status-tool",
+                ...(since === undefined ? {} : { since }),
+              },
               "status-tool",
               null,
               now,

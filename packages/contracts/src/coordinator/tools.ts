@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -10,6 +11,7 @@ import {
   TrimmedNonEmptyString,
 } from "../baseSchemas.ts";
 import { ChiefProfile, ChiefWorkRef } from "../chief/entities.ts";
+import { AgentReport } from "../chief/mail.ts";
 import {
   CallDraft,
   CallOption,
@@ -99,6 +101,14 @@ export const ReportStatusParameters = Schema.Struct({
   update: Text(200),
   needs: StatusNeeds,
   needsDetail: Schema.optionalKey(Text(280)),
+  report: Schema.optionalKey(
+    AgentReport.mapFields(
+      Struct.pick(["headline", "options", "pick", "withoutAnswer", "answerBy", "stopped"]),
+    ).annotate({
+      description:
+        "A question as separate fields, `headline` being the question. Only for a coordinator on this server.",
+    }),
+  ),
   nextExpected: Schema.optionalKey(Schema.Struct({ label: Text(120), dueAt: IsoDateTime })),
   nextReportBy: Schema.optionalKey(IsoDateTime),
   spendCeilingUsd: Schema.optionalKey(Schema.Number),

@@ -3,6 +3,7 @@ import {
   type ChiefForgetInput,
   type ChiefPushSubscribeInput,
   type ChiefPushUnsubscribeInput,
+  type ChiefReadMailInput,
   type ChiefRememberInput,
   type ChiefUndoInput,
   CoordinatorError,
@@ -66,6 +67,8 @@ export const makeHandlers = Effect.gen(function* () {
       records?.memories.put(input) ?? Services.notAvailable(),
     [WS_METHODS.chiefForget]: ({ memoryId }: ChiefForgetInput) =>
       (records?.memories.forget(memoryId) ?? Services.notAvailable()).pipe(Effect.as({})),
+    [WS_METHODS.chiefReadMail]: (input: ChiefReadMailInput) =>
+      records?.mail.read(input) ?? Services.notAvailable(),
     [WS_METHODS.chiefPushKey]: () => notify.publicKey,
     [WS_METHODS.chiefPushSubscribe]: (input: ChiefPushSubscribeInput) =>
       notify.subscribe(input).pipe(Effect.as({})),

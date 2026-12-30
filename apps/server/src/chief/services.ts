@@ -18,10 +18,13 @@ import type {
   ChiefHandedOn,
   ChiefLaterInput,
   ChiefMemory,
+  ChiefOpenDetailsResult,
   ChiefProfile,
   ChiefPushKeyResult,
   ChiefPushSubscribeInput,
   ChiefPushUnsubscribeInput,
+  ChiefReadMailInput,
+  ChiefReadMailResult,
   ChiefReadyToTryParameters,
   ChiefReadyToTryResult,
   ChiefReceiveAnswerParameters,
@@ -187,6 +190,10 @@ export class ChiefRecords extends Context.Service<
       readonly forget: Operation<string, void>;
       readonly list: Result<ReadonlyArray<ChiefMemory>>;
     };
+    readonly mail: {
+      readonly openDetails: Operation<ReadonlyArray<string>, ChiefOpenDetailsResult>;
+      readonly read: Operation<ChiefReadMailInput, ChiefReadMailResult>;
+    };
   }
 >()("t3/chief/services/ChiefRecords") {}
 
@@ -229,7 +236,8 @@ type Planned = Pick<CoordinatorThreadBudget, "highMinutes" | "highUsd"> & {
 export class DriverBudgets extends Context.Service<
   DriverBudgets,
   {
-    readonly attach: (threadId: ThreadId, planned: Planned) => Result<void>;
+    /** A new limit counts from `since`, or from now. */
+    readonly attach: (threadId: ThreadId, planned: Planned, since?: string) => Result<void>;
     readonly planned: Operation<ThreadId, Planned | null>;
   }
 >()("t3/chief/services/DriverBudgets") {}

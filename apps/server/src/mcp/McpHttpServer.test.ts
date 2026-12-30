@@ -2346,6 +2346,7 @@ it.effect(
           "chief_confirm_card",
           "chief_draft_message",
           "chief_list",
+          "chief_open_details",
           "chief_overview",
           "chief_ready_to_try",
           "chief_remember",

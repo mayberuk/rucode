@@ -45,6 +45,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { boardPlacementPath, makeBoardPlacementStore } from "../board/BoardPlacementStore.ts";
 import type { BoardObservation } from "../board/boardReconcile.ts";
 import { makeInitiativeReopen } from "../board/initiativeReopen.ts";
+import type { DispatchDecisionRecord } from "../dispatch/decisionRecord.ts";
 import {
   type DispatchDecisionLive,
   type DispatchDecisionSource,
@@ -122,6 +123,7 @@ const boardObservation = (now: string, dispatch: LiveFragment): BoardObservation
 export class PluginCards extends Context.Service<
   PluginCards,
   {
+    readonly unownedDecisions: Effect.Effect<ReadonlyArray<DispatchDecisionRecord>>;
     readonly subscribeThread: (
       threadId: ThreadId,
       options?: { readonly unreadableRuns?: boolean | undefined },
@@ -164,6 +166,7 @@ const closeMayHaveLanded = (error: PluginCardError) =>
 export const unavailable: PluginCards["Service"] = {
   subscribeThread: () => Stream.fail(unavailableError),
   subscribeLive: Stream.fail(unavailableError),
+  unownedDecisions: Effect.succeed([]),
   answerDecision: () => Effect.fail(unavailableError),
   runAction: () => Effect.fail(unavailableError),
   readAsset: () => Effect.fail(unavailableError),
@@ -716,6 +719,10 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
   return PluginCards.of({
     subscribeThread,
     subscribeLive,
+    unownedDecisions:
+      decisionSource === null
+        ? unavailable.unownedDecisions
+        : guard(decisionSource.unowned, [], decisionSource.id),
     answerDecision: answerFlow === null ? unavailable.answerDecision : answerFlow.answer,
     runAction,
     readAsset,

@@ -32,6 +32,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { ChiefCards, ChiefService } from "../chief/services.ts";
 import { answerCard, isChiefCard } from "./chiefQuestions.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
+import { PluginCards } from "../pluginCards/core/PluginCards.ts";
 import { DECISION_PREFIX, decisionItemId, listOrphanDecisions } from "./orphanDecisions.ts";
 import {
   answerByButton,
@@ -163,6 +164,7 @@ const callFailure = (decision: CallDecision) => (error: CoordinatorError) => {
 const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const index = yield* PluginThreadIndex;
+  const pluginCards = Option.getOrUndefined(yield* Effect.serviceOption(PluginCards));
   const holds = yield* ExternalSessionHolds;
   const coordinator = yield* CoordinatorService;
   const calls = yield* CoordinatorCalls;
@@ -507,7 +509,8 @@ const make = Effect.gen(function* () {
   /** The folder comes from the registry, never from the id the client sent. */
   const answerOrphan = Effect.fnUntraced(function* (id: string, optionKey: string) {
     const known = yield* index.checkouts;
-    const orphans = yield* listOrphanDecisions(initiativesRoot, known);
+    const unowned = pluginCards === undefined ? [] : yield* pluginCards.unownedDecisions;
+    const orphans = yield* listOrphanDecisions(initiativesRoot, known, unowned);
     const found = orphans.find(({ record }) => decisionItemId(record) === id);
     if (found === undefined) return yield* new QuestionInboxError({ reason: "closed" });
     const option = found.record.options.find((candidate) => candidate.key === optionKey);

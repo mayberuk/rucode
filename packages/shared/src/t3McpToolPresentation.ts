@@ -150,6 +150,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   chief_withdraw_card: tool(["Withdraw", "Withdrawing", "Withdrew", "a question"], "capabilities"),
   chief_draft_message: tool(["Draft", "Drafting", "Drafted", "a message"], "capabilities"),
   chief_ready_to_try: tool(["Share", "Sharing", "Shared", "work to try"], "capabilities"),
+  chief_open_details: tool(["Open", "Opening", "Opened", "details"], "capabilities"),
   chief_remind: tool(["Set", "Setting", "Set", "a reminder"], "capabilities"),
   chief_remember: tool(["Save", "Saving", "Saved", "a preference"], "capabilities"),
   chief_answer_coordinator: tool(

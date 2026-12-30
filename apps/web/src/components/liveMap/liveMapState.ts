@@ -18,7 +18,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { splitThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { threadOwnership } from "@t3tools/client-runtime/state/threads";
 import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -67,8 +66,6 @@ export interface MapFooterServer {
 export interface MapFooter {
   /** No server has sent a list yet and one still may. */
   readonly loading: boolean;
-  /** Chat cards: Chief's and coordinators' own chats are not counted. */
-  readonly open: number;
   readonly snoozed: number;
   readonly hiddenByTags: number;
   readonly finishedToday: Threads;
@@ -316,21 +313,6 @@ export const liveMapStateAtom = Atom.make((get): LiveMapState => ({
   asks: get(asksAtom),
 })).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-state"));
 
-const openCountAtom = Atom.make((get) => {
-  const chief = get(chiefAtom);
-  const chats = get(chatsAtom);
-  const notCards = new Set<string>();
-  const add = (environmentId: EnvironmentId, threadId: EnvironmentThreadShell["id"]) =>
-    notCards.add(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
-  if (chief !== null) add(chief.environmentId, chief.threadId);
-  for (const { environmentId, threadId } of get(coordinatorsAtom)) add(environmentId, threadId);
-  for (const thread of chats) {
-    const { runByThreadId } = threadOwnership(thread);
-    if (runByThreadId != null) add(thread.environmentId, runByThreadId);
-  }
-  return chats.filter((thread) => !notCards.has(keyOf(thread))).length;
-});
-
 const hiddenByTagsAtom = Atom.make((get) => {
   const hidden = get(environmentThreadShells.hiddenThreadKeysAtom);
   if (hidden.size === 0) return 0;
@@ -404,7 +386,6 @@ export const mapFooterAtom = Atom.make((get): MapFooter => {
       !get(environmentCatalog.catalogValueAtom).isReady ||
       (!servers.some((server) => server.hasList) &&
         servers.some((server) => server.contact !== "offline")),
-    open: get(openCountAtom),
     snoozed: get(snoozedKeysAtom).size,
     hiddenByTags: get(hiddenByTagsAtom),
     finishedToday: finished.threads,

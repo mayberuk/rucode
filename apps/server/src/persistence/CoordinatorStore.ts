@@ -4,6 +4,7 @@ import {
   ChiefCardAnswer,
   ChiefComingUp,
   ChiefCreateInput,
+  ChiefDetailRecord,
   ChiefDone,
   ChiefFinished,
   ChiefHandedOn,
@@ -15,6 +16,7 @@ import {
   ChiefPushSubscribeInput,
   ChiefReceiveAnswerParameters,
   ChiefReceiveQuestionParameters,
+  ChiefRideRecord,
   ChiefWake,
   ChiefWakeCause,
   PlanCheckState,
@@ -146,6 +148,8 @@ const RecordKindSchema = Schema.Literals([
   "chief-wake",
   "chief-held",
   "chief-awaited",
+  "chief-detail",
+  "chief-ride",
   "chief-notice",
   "question-reply",
   "question-source",
@@ -220,6 +224,8 @@ const recordBodySchemas = {
   "chief-wake": ChiefWake,
   "chief-held": ChiefHeldMessage,
   "chief-awaited": ChiefAwaited,
+  "chief-detail": ChiefDetailRecord,
+  "chief-ride": ChiefRideRecord,
   "chief-notice": ChiefNotice,
   "chief-delivery": Schema.Struct({
     text: Schema.String,
@@ -372,6 +378,8 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
   readonly updatedFrom?: IsoDateTime;
+  /** Exclusive upper bound on `updatedAt`. */
+  readonly updatedBefore?: IsoDateTime;
   readonly remindersDueBy?: IsoDateTime;
   readonly wakeCause?: ChiefWakeCause;
   readonly oldestFirst?: boolean;
@@ -409,10 +417,10 @@ export class CoordinatorStore extends Context.Service<
     readonly putFact: (fact: StoredFact) => Effect.Effect<void, CoordinatorStoreError>;
     readonly listFacts: () => Effect.Effect<ReadonlyArray<StoredFact>, CoordinatorStoreError>;
     /**
-     * Jobs started with a limit. A deleted job is not one: its helper links are purged, so its
-     * cost would read low.
+     * Jobs started with a limit, or the chats asked for with a `limitUsd` of 0. A deleted job is
+     * not listed by its limit: its helper links are purged, so its cost would read low.
      */
-    readonly listLimitedJobs: () => Effect.Effect<
+    readonly listJobs: (roots?: ReadonlyArray<string>) => Effect.Effect<
       ReadonlyArray<{
         readonly jobThreadId: string;
         /** Its chat is settled or archived. */
@@ -697,6 +705,7 @@ const make = Effect.gen(function* () {
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
       updatedFrom: Schema.NullOr(IsoDateTime),
+      updatedBefore: Schema.NullOr(IsoDateTime),
       remindersDueBy: Schema.NullOr(IsoDateTime),
       wakeCause: Schema.NullOr(ChiefWakeCause),
       oldestFirst: Schema.Boolean,
@@ -712,6 +721,7 @@ const make = Effect.gen(function* () {
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
         AND ${input.updatedFrom === null ? sql`1 = 1` : sql`updated_at >= ${input.updatedFrom}`}
+        AND ${input.updatedBefore === null ? sql`1 = 1` : sql`updated_at < ${input.updatedBefore}`}
       ORDER BY ${
         input.remindersDueBy === null
           ? sql``
@@ -844,8 +854,21 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(sqlOrDecodeError("listCoordinatorFacts")),
     ),
-    listLimitedJobs: Effect.fn("CoordinatorStore.listLimitedJobs")(
-      function* () {
+    listJobs: Effect.fn("CoordinatorStore.listJobs")(
+      function* (roots?: ReadonlyArray<string>) {
+        const seed =
+          roots === undefined
+            ? sql`
+                SELECT f.thread_id, json_extract(f.value_json, '$.budgetUsd'), f.thread_id
+                FROM coordinator_facts f
+                JOIN orchestration_v2_projection_threads t ON t.thread_id = f.thread_id
+                WHERE f.fact_key = 'launch' AND json_extract(f.value_json, '$.budgetUsd') > 0
+                  AND t.deleted_at IS NULL
+              `
+            : sql`
+                SELECT thread_id, 0, thread_id FROM orchestration_v2_projection_threads
+                WHERE thread_id IN ${sql.in(roots)}
+              `;
         const rows = yield* sql<{
           readonly jobThreadId: string;
           readonly limitUsd: number;
@@ -855,11 +878,7 @@ const make = Effect.gen(function* () {
           readonly worktreePath: string | null;
         }>`
           WITH RECURSIVE job(root, limit_usd, thread_id) AS (
-            SELECT f.thread_id, json_extract(f.value_json, '$.budgetUsd'), f.thread_id
-            FROM coordinator_facts f
-            JOIN orchestration_v2_projection_threads t ON t.thread_id = f.thread_id
-            WHERE f.fact_key = 'launch' AND json_extract(f.value_json, '$.budgetUsd') > 0
-              AND t.deleted_at IS NULL
+            ${seed}
             UNION
             SELECT job.root, job.limit_usd, s.child_thread_id
             FROM job
@@ -899,7 +918,7 @@ const make = Effect.gen(function* () {
           };
         });
       },
-      Effect.mapError(sqlOrDecodeError("listLimitedJobs")),
+      Effect.mapError(sqlOrDecodeError("listJobs")),
     ),
 
     appendStageSegment: Effect.fn("CoordinatorStore.appendStageSegment")(
@@ -1038,6 +1057,7 @@ const make = Effect.gen(function* () {
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
         updatedFrom: input.updatedFrom ?? null,
+        updatedBefore: input.updatedBefore ?? null,
         remindersDueBy: input.remindersDueBy ?? null,
         wakeCause: input.wakeCause ?? null,
         oldestFirst: input.oldestFirst ?? false,

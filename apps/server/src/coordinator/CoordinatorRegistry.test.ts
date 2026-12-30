@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import { DriverBudgets } from "../chief/services.ts";
 import * as Budgets from "./DriverBudgets.ts";
 import { budgetChanges } from "./budgetWatch.ts";
@@ -44,7 +45,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
 import { ThreadRoleSlot } from "./ThreadRole.ts";
-import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import { recordUsage, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 
@@ -637,7 +638,153 @@ const turnEvent = (model: string, input: number, output: number) =>
     },
   }) satisfies OrchestrationV2DomainEvent;
 
+/** Ingest handles events in order, so seeing this one means the turns before it are priced. */
+const personSays = (now: DateTime.Utc) =>
+  ({
+    type: "message.updated",
+    id: EventId.make("event:after-turn"),
+    threadId: worker,
+    occurredAt: now,
+    payload: {
+      createdBy: "user",
+      creationSource: "web",
+      id: MessageId.make("message:after-turn"),
+      threadId: worker,
+      runId: null,
+      nodeId: null,
+      role: "user",
+      text: "Continue",
+      attachments: [],
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
 const planned60 = "1970-01-01T01:00:00.000Z";
+
+it.effect("counts in spent every helper the usage ledger saw, and never less than the turns", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [threadCreated(ThreadId.make("thread:helper"), null)],
+    });
+    yield* registry.start();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+        subagent_id: "helper",
+        thread_id: worker,
+        parent_node_id: worker,
+        provider: "claude",
+        child_thread_id: "thread:helper",
+        origin: "app_owned",
+        status: "completed",
+        updated_at: START,
+        payload_json: "{}",
+      })}
+    `;
+    const at = "2026-12-13T10:05:00.000Z";
+    yield* recordUsage(10, { at, threadId: worker });
+    yield* recordUsage(3, { at, threadId: "thread:helper" });
+    // Helpers run from a shell have no chat, only a folder.
+    yield* recordUsage(5, { at, folder: WORKTREE });
+    yield* recordUsage(900, { at, folder: `${WORKTREE}-2` });
+    // A helper watched in its own right still counts toward the job that started it.
+    yield* registry.oversee({
+      threadId: ThreadId.make("thread:helper"),
+      reason: "marked-by-person",
+      createdBy: "person",
+    });
+    const raised = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "record-changed"),
+      Stream.take(2),
+      Stream.runDrain,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* TestClock.adjust("1 minute");
+    yield* Fiber.join(raised);
+    const spend = (yield* registry.record(worker)).spend.value;
+    assert.deepStrictEqual([spend?.usd, spend?.driverUsd, spend?.helpersUsd], [18, 10, 8]);
+    const own = (yield* registry.record(ThreadId.make("thread:helper"))).spend.value;
+    assert.deepStrictEqual([own?.usd, own?.driverUsd, own?.helpersUsd], [3, 3, 0]);
+    // A turn the ledger has not read yet: 10M input tokens at $3 a million.
+    const read = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "person-message"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const now = yield* DateTime.now;
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [turnEvent("model-a", 10_000_000, 0), personSays(now)],
+    });
+    yield* Fiber.join(read);
+    const after = (yield* registry.record(worker)).spend.value;
+    assert.deepStrictEqual([after?.usd, after?.driverUsd, after?.helpersUsd], [38, 30, 8]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("counts a limit from when it was set for the job, and a raise keeps that start", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const budgets = yield* DriverBudgets;
+    const spentAfterAMinute = Effect.gen(function* () {
+      const raised = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "record-changed"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(raised);
+      const record = yield* registry.record(worker);
+      return [record.spend.value?.usd, record.budget?.spentUsd];
+    });
+    // An earlier job: a ceiling and its raise, which keeps the start, then its cost.
+    const ceilingStart = Effect.map(
+      (yield* CoordinatorStore.CoordinatorStore).getFacts(worker),
+      (facts) => facts.find((fact) => fact.factKey === "spendCeiling")?.value,
+    );
+    const report = (spendCeilingUsd: number) =>
+      registry.reportStatus(worker, { update: "Working", needs: "nothing", spendCeilingUsd });
+    // The first timed update is waited for: one still running when the clock moves never runs again.
+    yield* recordUsage(90, { at: START, threadId: worker });
+    const first = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "record-changed"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* registry.start();
+    yield* Fiber.join(first);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.usd, 90);
+    yield* report(10);
+    yield* TestClock.adjust("1 second");
+    yield* report(15);
+    assert.deepStrictEqual(yield* ceilingStart, {
+      usd: 15,
+      source: "status-tool",
+      since: START,
+    });
+    yield* TestClock.adjust("10 seconds");
+    const limit = { highMinutes: null, highUsd: 25, finishBy: null };
+    yield* budgets.attach(worker, limit);
+    yield* recordUsage(4, { at: "2026-12-13T10:00:30.000Z", threadId: worker });
+    assert.deepStrictEqual(yield* spentAfterAMinute, [4, 4]);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.ceilingUsd, null);
+    const { since } = (yield* registry.record(worker)).spend.value!;
+    yield* registry.reportStatus(worker, {
+      update: "Raised",
+      needs: "nothing",
+      spendCeilingUsd: 40,
+    });
+    yield* recordUsage(2, { at: "2026-12-13T10:01:30.000Z", threadId: worker });
+    assert.deepStrictEqual(yield* spentAfterAMinute, [6, 6]);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.since, since);
+  }).pipe(
+    Effect.provide(
+      registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),
+    ),
+  ),
+);
 
 it.effect(
   "combines active turn time and priced spend with the current plan and distinct dispatch parts",
@@ -656,29 +803,7 @@ it.effect(
       yield* TestClock.adjust("30 minutes");
       const now = yield* DateTime.now;
       yield* (yield* EventSink.EventSinkV2).write({
-        events: [
-          turnEvent("model-a", 1_000_000, 200_000),
-          {
-            type: "message.updated",
-            id: EventId.make("event:after-turn"),
-            threadId: worker,
-            occurredAt: now,
-            payload: {
-              createdBy: "user",
-              creationSource: "web",
-              id: MessageId.make("message:after-turn"),
-              threadId: worker,
-              runId: null,
-              nodeId: null,
-              role: "user",
-              text: "Continue",
-              attachments: [],
-              streaming: false,
-              createdAt: now,
-              updatedAt: now,
-            },
-          },
-        ],
+        events: [turnEvent("model-a", 1_000_000, 200_000), personSays(now)],
       });
       yield* Fiber.join(marker);
       for (const view of [
@@ -705,7 +830,7 @@ it.effect(
       assert.strictEqual(planned[0]?.budget?.finishedShare, 1 / 6);
       assert.deepStrictEqual(
         budgetChanges([], planned, now.epochMilliseconds).map((change) => change.detail),
-        ["50% of budget spent with 17% of parts finished"],
+        ["50% of budget spent with 17% of parts finished ($6.00 spent on this job)"],
       );
       const next = turnEvent("next", 0, 0);
       yield* (yield* EventSink.EventSinkV2).write({
@@ -1675,6 +1800,8 @@ describe("a reopened run", () => {
         yield* registry.reportStatus(worker, { ...report("testing"), stage });
         yield* TestClock.adjust("46 minutes");
         assert.deepStrictEqual(yield* said, [null, stage]);
+        // With an age limit, "needs nothing" grows too old to tell and the chat is listed again.
+        assert.isNull((yield* registry.record(worker)).waitingOn.budgetSeconds);
       }
       yield* registry.reportStatus(worker, {
         ...report("testing"),

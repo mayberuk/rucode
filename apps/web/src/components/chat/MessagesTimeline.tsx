@@ -4,9 +4,10 @@ import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
 import { plural, part, T, useGT, useMessages, Var } from "gt-react";
-import { formatDateTimeTimestamp, formatShortTimestamp } from "../../timestampFormat";
-import { textDirection } from "~/textDirection";
-import { ExpandableText } from "../settings/ExpandableText";
+import { formatShortTimestamp } from "../../timestampFormat";
+import { chiefMails, mailReader, splitMails } from "../chief/conversation/chiefMail.logic";
+import { MailContent, MailFold, type MailReader } from "../chief/conversation/MailLines";
+import type { Mail } from "@t3tools/shared/chief/mail";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import {
@@ -40,7 +41,6 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
-  chiefTellKey,
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2OpenQuestion,
@@ -2582,95 +2582,94 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   );
 }
 
-const HELD_BATCH_HEADER = /^(\d+) messages from other chats:\n/;
-const HELD_MESSAGE_HEADER =
-  /(^|\n\n)From (.+) · thread .+ · sent ((?:\d{4}-\d{2}-\d{2}T)?(?:[01]\d|2[0-3]):[0-5]\d)Z( \(this chat has since stopped\))?(?=\n)/g;
+const wakeMails = ({ id, messages }: CoordinatorWake) =>
+  chiefMails({ id, text: messages.join("\n\n") }) ?? [];
 
-function heldMessageTimestamp(sent: string, releasedAt: string): string {
-  if (sent.includes("T")) return `${sent}Z`;
-  // Older batches only stored a UTC clock time. Use its last occurrence before delivery.
-  const date = new Date(`${releasedAt.slice(0, 10)}T${sent}:00Z`);
-  if (date.getTime() > Date.parse(releasedAt)) date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString();
+/** A wake with the messages to show under it, which can be some of those that caused it. */
+interface WakeTurn {
+  readonly wake: CoordinatorWake;
+  readonly mails: ReadonlyArray<Mail>;
 }
+type WakesRow = Extract<TimelineRow, { kind: "coordinator-wakes" }>;
 
-function WakeMessages({ wake }: { wake: CoordinatorWake }) {
-  const { threadRef, timestampFormat } = use(TimelineRowCtx);
-  const gt = useGT();
-  const delivered = wake.messages.join("\n\n");
-  const key = threadRef === null ? null : chiefTellKey(wake.id, threadRef.threadId);
-  const header =
-    key && /^(held|reply-for-person):/.test(key) ? HELD_BATCH_HEADER.exec(delivered) : null;
-  if (!header) return <p className="whitespace-pre-wrap text-muted-foreground">{delivered}</p>;
+function CoordinatorWakesTimelineRow({ row }: { row: WakesRow }) {
+  const ctx = use(TimelineRowCtx);
+  const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
+  const found = activeFindEntryId !== undefined && row.memberIds.includes(activeFindEntryId);
+  const reader = mailReader(ctx, found);
+  const turns = row.wakes.map((wake) => ({ wake, mails: wakeMails(wake) }));
+  const { wakes } = row;
+  const needsYou = wakes.some(
+    (wake) => wake.call !== null || wake.asked || wake.needsAttention || wake.stoppedEarly,
+  );
+  if (needsYou || turns.every(({ mails }) => mails.length === 0))
+    return <WakeFold row={row} turns={turns} working={row.working} reader={reader} />;
 
-  const count = Number(header[1]);
-  const heading = gt`${plural(
-    { count },
-    {
-      one: part`${{ count }} message from other chats`,
-      other: part`${{ count }} messages from other chats`,
-    },
-  )}:`;
-  const text =
-    heading +
-    "\n" +
-    delivered
-      .slice(header[0].length)
-      .replace(
-        HELD_MESSAGE_HEADER,
-        (_match, boundary: string, sender: string, sent: string, stopped?: string) => {
-          const sentAt = heldMessageTimestamp(sent, wake.createdAt);
-          const differentDay =
-            sent.includes("T") &&
-            new Date(sentAt).toDateString() !== new Date(wake.createdAt).toDateString();
-          const time = differentDay
-            ? formatDateTimeTimestamp(sentAt, timestampFormat)
-            : formatShortTimestamp(sentAt, timestampFormat);
-          return (
-            boundary +
-            (stopped
-              ? gt`From ${{ sender }} · ${{ time }} (this chat has since stopped)`
-              : gt`From ${{ sender }} · ${{ time }}`)
-          );
-        },
-      );
-  const preview = text.split("\n", 4).join("\n").slice(0, 240).trimEnd();
-  if (preview === text.trimEnd()) {
-    return (
-      <p
-        dir={textDirection(text)}
-        className="whitespace-pre-wrap text-muted-foreground wrap-anywhere"
-      >
-        {text}
-      </p>
-    );
+  const own: WakeTurn[] = [];
+  const quiet: WakeTurn[] = [];
+  for (const { wake, mails } of turns) {
+    const split = splitMails(mails);
+    for (const mail of split.own) own.push({ wake, mails: [mail] });
+    if (split.own.length === 0) quiet.push({ wake, mails });
+    // Chief's reply shows under the messages that stand alone.
+    else if (split.quiet.length > 0)
+      quiet.push({ wake: { ...wake, items: [], reply: null, replies: [] }, mails: split.quiet });
   }
-
+  const working = row.working ? wakes.at(-1)?.id : undefined;
+  const last = quiet.findLast(({ mails }) => mails.length > 0) ?? quiet.at(-1);
+  const quietWorking = row.working && own.at(-1)?.wake.id !== working;
+  const quietMails = quiet.flatMap(({ mails }) => mails);
   return (
-    <div dir={textDirection(text)}>
-      <ExpandableText
-        text={text}
-        collapsedText={`${preview}…`}
-        collapsedClassName="line-clamp-4"
-        className="text-muted-foreground wrap-anywhere"
-        expandLabel={gt`Show all`}
-      />
+    <div className="flex flex-col pb-2.5">
+      {last === undefined ? null : quietMails.length === 0 ? (
+        <WakeFold row={row} turns={quiet} working={quietWorking} reader={reader} />
+      ) : (
+        <MailFold
+          mails={quietMails}
+          at={last.wake.createdAt}
+          working={quietWorking}
+          reader={reader}
+        >
+          <WakeList turns={quiet} reader={reader} />
+        </MailFold>
+      )}
+      {own.map(({ wake, mails }, index) => (
+        <MailFold
+          // oxlint-disable-next-line react/no-array-index-key -- a wake's messages are fixed
+          key={`${wake.id}:${index}`}
+          mails={mails}
+          at={wake.createdAt}
+          working={wake.id === working}
+          reply={own[index + 1]?.wake.id === wake.id ? null : wake.reply}
+          reader={reader}
+        >
+          <WakeList turns={[{ wake, mails }]} reader={reader} />
+        </MailFold>
+      ))}
     </div>
   );
 }
 
-function CoordinatorWakesTimelineRow({
+function WakeFold({
   row,
+  turns,
+  working,
+  reader,
 }: {
-  row: Extract<TimelineRow, { kind: "coordinator-wakes" }>;
+  row: WakesRow;
+  turns: ReadonlyArray<WakeTurn>;
+  working: boolean;
+  reader: MailReader;
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const first = row.wakes[0]!;
-  const count = row.wakes.length;
+  const [chosen, setExpanded] = useState(false);
+  const expanded = chosen || reader.found === true;
+  const wakes = turns.map(({ wake }) => wake);
+  const first = wakes[0]!;
+  const count = wakes.length;
   const chief = row.afterMessageIds !== undefined;
-  const call = row.wakes.find((wake) => wake.call !== null)?.call ?? null;
+  const call = wakes.find((wake) => wake.call !== null)?.call ?? null;
   const needsYou = call !== null || first.asked || first.needsAttention || first.stoppedEarly;
   const time = formatShortTimestamp(first.createdAt, ctx.timestampFormat);
   const label = first.stoppedEarly
@@ -2683,7 +2682,7 @@ function CoordinatorWakesTimelineRow({
         ? gt`Woke at ${{ time }} · asked you a question`
         : first.needsAttention
           ? gt`Woke at ${{ time }}`
-          : row.working
+          : working
             ? gt`${plural(
                 { count },
                 {
@@ -2731,43 +2730,74 @@ function CoordinatorWakesTimelineRow({
         )}
       </div>
       {expanded ? (
-        <ol className="mt-2 flex flex-col gap-3 px-1 text-sm">
-          {row.wakes.map((wake) => (
-            <li key={wake.id} className="flex gap-3">
+        <div className="mt-2 px-1">
+          <WakeList turns={turns} reader={reader} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: MailReader }) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  return (
+    <ol className="flex flex-col gap-3 text-sm">
+      {turns.map(({ wake, mails }) => {
+        return (
+          <li key={wake.id} className="flex gap-3">
+            {mails.length > 0 ? null : (
               <span className="w-16 shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">
                 {formatShortTimestamp(wake.createdAt, ctx.timestampFormat)}
               </span>
-              <div className="flex min-w-0 flex-col gap-2 break-words">
-                {wake.items.length > 0 ? (
-                  <ul className="flex flex-col gap-1 text-muted-foreground">
-                    {wake.items.map((item, index) => (
-                      // oxlint-disable-next-line react/no-array-index-key -- a wake's lines are fixed and can repeat
-                      <li key={index}>{item}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                {wake.messages.length > 0 ? <WakeMessages wake={wake} /> : null}
-                {wake.call !== null ? (
-                  <p>
-                    {wake.call.question === null
-                      ? gt`Raised a call`
-                      : gt`Raised a call: ${{ question: wake.call.question }}`}
-                  </p>
-                ) : null}
-                {wake.reply !== null ? (
+            )}
+            <div className="flex min-w-0 flex-1 flex-col gap-2 break-words">
+              {wake.items.length > 0 ? (
+                <ul className="flex flex-col gap-1 text-muted-foreground">
+                  {wake.items.map((item, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- a wake's lines are fixed and can repeat
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {mails.length > 0 ? (
+                <div data-thread-find-text="true" data-thread-find-row={wake.openingRowId}>
+                  <MailContent mails={mails} reader={reader} />
+                </div>
+              ) : wake.messages.length > 0 ? (
+                <p
+                  data-thread-find-text="true"
+                  data-thread-find-row={wake.openingRowId}
+                  className="whitespace-pre-wrap text-muted-foreground wrap-anywhere"
+                >
+                  {wake.messages.join("\n\n")}
+                </p>
+              ) : null}
+              {wake.call !== null ? (
+                <p>
+                  {wake.call.question === null
+                    ? gt`Raised a call`
+                    : gt`Raised a call: ${{ question: wake.call.question }}`}
+                </p>
+              ) : null}
+              {mails.length > 0 && wake.replies.length > 0 ? (
+                <p className="-mb-1.5 text-muted-foreground text-xs">{gt`Chief`}</p>
+              ) : null}
+              {wake.replies.map(({ rowId, text }) => (
+                <div key={rowId} data-thread-find-text="true" data-thread-find-row={rowId}>
                   <ChatMarkdown
-                    text={wake.reply}
+                    text={text}
                     cwd={ctx.markdownCwd}
                     threadRef={ctx.threadRef ?? undefined}
                     headingLevelOffset={MESSAGE_HEADING_LEVEL}
                   />
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </div>
+                </div>
+              ))}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
