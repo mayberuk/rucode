@@ -312,11 +312,13 @@ describe("the live map's state", () => {
     await using _app = await openApp("/");
     const { ConnectionTransientError } = await import("@t3tools/client-runtime/connection");
     const connect = fakeDriver.connect;
-    using _refusing = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
-      entry.target.environmentId === LAPTOP
-        ? Effect.fail(new ConnectionTransientError({ reason: "timeout", detail: "No answer." }))
-        : connect(entry),
-    );
+    using _refusing = vi
+      .spyOn(fakeDriver, "connect")
+      .mockImplementation((entry) =>
+        entry.target.environmentId === LAPTOP
+          ? Effect.fail(new ConnectionTransientError({ reason: "timeout", detail: "No answer." }))
+          : connect(entry),
+      );
     await using _laptop = await addSecondEnvironment([], {
       environmentId: LAPTOP,
       label: "Laptop",
