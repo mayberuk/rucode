@@ -43,6 +43,8 @@ export type SlackLiveSignal =
       /** Epoch milliseconds. */
       readonly retryAt: number;
       readonly error: SlackError | undefined;
+      /** The stream has not opened twice running. */
+      readonly unreachable?: true;
     }
   | {
       readonly _tag: "Stopped";
@@ -52,7 +54,7 @@ export type SlackLiveSignal =
   | { readonly _tag: "Cursor"; readonly cursor: SlackStreamCursor };
 
 const SLACK_CATCH_UP_GAP_MS = 3_600_000;
-const SLACK_CATCH_UP_MAX_WINDOW_MS = 259_200_000;
+export const SLACK_CATCH_UP_MAX_WINDOW_MS = 259_200_000;
 
 const DEFAULT_RETRY_MS = 2_000;
 const MAX_BACKOFF_MS = 300_000;
@@ -235,6 +237,7 @@ export const run = (
               _tag: "Reconnecting",
               retryAt: now + delay,
               error,
+              ...(stage === "connect" && failures > 1 ? { unreachable: true as const } : {}),
             }).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(delay))));
           }),
         );

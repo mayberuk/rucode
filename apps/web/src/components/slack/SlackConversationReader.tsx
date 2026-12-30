@@ -592,7 +592,9 @@ function SlackConversationReaderBody({
       </div>
       {reconnecting ? (
         <div className="shrink-0 px-2 pb-1.5">
-          <SlackReconnectingBanner />
+          <SlackReconnectingBanner
+            unreachable={status?._tag === "reconnecting" && status.liveUnreachable === true}
+          />
         </div>
       ) : null}
       <div

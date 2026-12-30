@@ -66,6 +66,7 @@ import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { cleanAgentTitle } from "./agentTitle.ts";
 import { launcherFor, recordDriverLaunch } from "./initiativeLaunch.ts";
+import { usualCostAtStart } from "../../../coordinator/usualCost.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
@@ -847,6 +848,7 @@ const launchesThread = McpToolAccess.startsThreads(
             fresh,
           })
         : undefined;
+      const usualCost = yield* usualCostAtStart(thread.id, input.driverBudgetUsd);
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({
@@ -880,6 +882,7 @@ const launchesThread = McpToolAccess.startsThreads(
         runId: run?.id ?? null,
         status: run?.status ?? null,
         ...(launchRecord === undefined ? {} : { launchRecord }),
+        ...(usualCost === undefined ? {} : { usualCost }),
       };
       return launchedResult;
     }),

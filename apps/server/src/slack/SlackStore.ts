@@ -155,6 +155,9 @@ export interface SlackStoreShape {
     ref: { channelId: string; threadTs: string },
     ts: string,
   ) => Effect.Effect<void, SlackStoreError>;
+  /** The Activity list as `SlackActivity` encodes it; cleared with the rest on an account change. */
+  readonly activity: Effect.Effect<Option.Option<string>, SlackStoreError>;
+  readonly setActivity: (value: string) => Effect.Effect<void, SlackStoreError>;
   /** Newest `sortTs` first. */
   readonly listEntries: (tab: SlackListTab) => Effect.Effect<
     {
@@ -189,6 +192,7 @@ export class SlackStore extends Context.Service<SlackStore, SlackStoreShape>()(
 const DIRECTORY_LOADED_AT = "directory_loaded_at";
 const THREAD_LAST_READ_PREFIX = "thread_last_read:";
 const OWNER = "owner";
+const ACTIVITY = "activity";
 const SLACK_TABLES = [
   "slack_people",
   "slack_conversations",
@@ -443,6 +447,12 @@ const make = Effect.gen(function* () {
     Request: Schema.Void,
     Result: Schema.Struct({ value: Schema.String }),
     execute: () => sql`SELECT value AS "value" FROM slack_meta WHERE key = ${OWNER}`,
+  });
+
+  const activityRow = SqlSchema.findOneOption({
+    Request: Schema.Void,
+    Result: Schema.Struct({ value: Schema.String }),
+    execute: () => sql`SELECT value AS "value" FROM slack_meta WHERE key = ${ACTIVITY}`,
   });
 
   const threadLastReadRows = SqlSchema.findAll({
@@ -781,6 +791,21 @@ const make = Effect.gen(function* () {
         `;
       },
       Effect.mapError(sqlOrDecodeError("setSlackThreadLastRead")),
+    ),
+
+    activity: activityRow().pipe(
+      Effect.map(Option.map((row) => row.value)),
+      Effect.mapError(sqlOrDecodeError("readSlackActivity")),
+    ),
+
+    setActivity: Effect.fn("SlackStore.setActivity")(
+      function* (value) {
+        yield* sql`
+          INSERT INTO slack_meta (key, value) VALUES (${ACTIVITY}, ${value})
+          ON CONFLICT (key) DO UPDATE SET value = excluded.value
+        `;
+      },
+      Effect.mapError(sqlOrDecodeError("setSlackActivity")),
     ),
 
     listEntries: Effect.fn("SlackStore.listEntries")(
