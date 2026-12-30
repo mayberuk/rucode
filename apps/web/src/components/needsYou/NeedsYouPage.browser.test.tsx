@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationReadScope,
+  type CoordinatorSnapshot,
   EnvironmentId,
   MessageId,
   QuestionInboxError,
@@ -868,8 +869,61 @@ describe("chats waiting for you", () => {
     await vi.waitFor(() => expect(app.router.state.location.pathname).toContain(OTHER));
   });
 
+  const COORDINATOR = ThreadId.make("thread-coordinator");
+  const snoozed = (agoMs: number, forMs: number): Partial<OrchestrationV2ThreadShell> => ({
+    snoozedAt: DateTime.makeUnsafe(fromNow(-agoMs)),
+    snoozedUntil: DateTime.makeUnsafe(fromNow(forMs)),
+  });
+  /** A coordinator's records, read: `waitingOn` is what it has on `OTHER`. */
+  const records = (waitingOn: "person" | "coordinator") => async () =>
+    answerRpc(WS_METHODS.coordinatorSubscribe, () => {
+      const unknown = { value: null, source: "unknown", observedAt: null, budgetSeconds: null };
+      const snapshot = {
+        generatedAt: fromNow(0),
+        coordinatorThreadId: COORDINATOR,
+        profile: null,
+        sources: [],
+        threads: [
+          {
+            threadId: OTHER,
+            link: { releasedAt: null },
+            status: unknown,
+            stage: unknown,
+            waitingOn: {
+              ...unknown,
+              value: { kind: waitingOn, label: "question", since: fromNow(-HOUR) },
+            },
+          },
+        ],
+        remoteThreads: [],
+        host: unknown,
+        cacheWindow: unknown,
+        spend: unknown,
+        modelMix: unknown,
+        delegate: unknown,
+        rules: [],
+        watches: [],
+        grant: [],
+        standingOrders: [],
+        pendingBatch: 0,
+        nextBatchAt: null,
+        flags: { open: 0, latest: [] },
+        lastWake: null,
+        calls: {
+          open: [],
+          reviewedToday: [],
+          implementationToday: [],
+          counts: { waitsForYou: 0, toReview: 0 },
+        },
+      } as unknown as CoordinatorSnapshot;
+      return Stream.concat(Stream.succeed(snapshot), Stream.never);
+    });
+
   it.each<[string, Partial<OrchestrationV2ThreadShell>]>([
-    ["a coordinator oversees", { overseenByThreadId: WORK }],
+    // Nothing was read from the coordinator, so the chat may be waiting for the person.
+    ["a coordinator runs whose records are unread", { overseenByThreadId: COORDINATOR }],
+    ["whose snooze is over", snoozed(2 * HOUR, -MINUTE)],
+    ["that asked after the person snoozed it", snoozed(2 * HOUR, HOUR)],
     [
       "the person settled",
       // The server sends no question of a settled chat as pending, so a guest's message waits here.
@@ -880,13 +934,6 @@ describe("chats waiting for you", () => {
         pendingGuestMessageCount: 1,
       },
     ],
-    [
-      "the person snoozed",
-      {
-        snoozedAt: DateTime.makeUnsafe(fromNow(-MINUTE)),
-        snoozedUntil: DateTime.makeUnsafe(fromNow(HOUR)),
-      },
-    ],
   ])("lists and counts one %s", async (_name, state) => {
     await using _app = await openPage(inbox(), {
       shells: { [WORK]: asks("work"), [OTHER]: { ...asks("other"), ...state } },
@@ -895,6 +942,35 @@ describe("chats waiting for you", () => {
     await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
     await expect.poll(pageCount).toBe("2");
   });
+
+  it("leaves off a snoozed chat until it wakes", async () => {
+    await using _app = await openPage(inbox(), {
+      shells: { [WORK]: asks("work"), [OTHER]: { ...asks("other"), ...snoozed(MINUTE, HOUR) } },
+    });
+    await expect.element(main().getByText("What about work?")).toBeVisible();
+    await expect.poll(pageCount).toBe("1");
+    await expect
+      .element(main().getByRole("link", { name: /^Review retries/ }))
+      .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["coordinator", "1"],
+    ["person", "2"],
+  ] as const)(
+    "lists a coordinator's chat that waits for the %s: %s in all",
+    async (kind, count) => {
+      await using _app = await openPage(inbox(), {
+        shells: {
+          [WORK]: asks("work"),
+          [OTHER]: { ...asks("other"), overseenByThreadId: COORDINATOR },
+        },
+        beforeOpen: records(kind),
+      });
+      await expect.element(main().getByText("What about work?")).toBeVisible();
+      await expect.poll(pageCount).toBe(count);
+    },
+  );
 });
 
 describe("with Chief on", () => {

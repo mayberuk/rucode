@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { listedQuestionsOf } from "@t3tools/client-runtime/state/question-inbox-view";
 import {
@@ -5,12 +6,16 @@ import {
   resolveWaitingAsk,
   withoutQuestions,
 } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { isLeftToCoordinator } from "@t3tools/client-runtime/state/threads";
+import { type EnvironmentId, isListedThreadLineage, type ThreadId } from "@t3tools/contracts";
 
+import { coordinatorHomesAtom } from "~/components/coordinator/useCoordinator";
 import {
   resolveSidebarDecisionRowKeys,
   resolveSidebarRowStatus,
   resolveThreadLastVisitedAt,
+  useSnoozeWakeClock,
 } from "~/components/Sidebar.logic";
 import { useDispatchDecisionThreadKeys } from "~/pluginCards/live/liveAtoms";
 import { useQuietThreadShells } from "~/state/entities";
@@ -19,8 +24,33 @@ import { useUiStateStore } from "~/uiStateStore";
 import type { InboxView } from "./useQuestionInbox";
 
 /**
- * Every chat whose row status waits for the person, oldest first, also when it is settled or
- * snoozed. `unlistedAsk` is null when the list already shows all it asks.
+ * For each environment whose coordinator records are live, the chats that say they wait for the
+ * person. Without records an environment is absent, so its chats stay listed.
+ */
+function useChatsWaitingForPerson(): ReadonlyMap<EnvironmentId, ReadonlySet<ThreadId>> {
+  const homes = useAtomValue(coordinatorHomesAtom);
+  return new Map(
+    homes.flatMap(({ environmentId, feed }) =>
+      feed.kind === "live"
+        ? [
+            [
+              environmentId,
+              new Set(
+                feed.snapshot.threads
+                  .filter((record) => record.waitingOn.value?.kind === "person")
+                  .map((record) => record.threadId),
+              ),
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+}
+
+/**
+ * Every chat whose row status waits for the person, oldest first, also when it is settled.
+ * A snoozed chat is left off until it wakes, and one a coordinator runs unless it says it waits
+ * for the person. `unlistedAsk` is null when the list already shows all it asks.
  */
 export function useWaitingChats(view: InboxView) {
   const withChief = new Set(
@@ -37,6 +67,8 @@ export function useWaitingChats(view: InboxView) {
         ? null
         : scopedThreadKey(scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId)),
   }));
+  const waitingForPerson = useChatsWaitingForPerson();
+  const now = new Date(useSnoozeWakeClock(threads.map(({ thread }) => thread))).toISOString();
   const rows = threads.filter(
     ({ thread }) => thread.archivedAt === null && isListedThreadLineage(thread.lineage),
   );
@@ -49,6 +81,12 @@ export function useWaitingChats(view: InboxView) {
     isListed: (key) => rowKeys.has(key),
   });
   const waiting = rows.flatMap(({ thread: shell, key }) => {
+    if (effectiveSnoozed(shell, { now })) return [];
+    if (
+      isLeftToCoordinator(shell) &&
+      waitingForPerson.get(shell.environmentId)?.has(shell.id) === false
+    )
+      return [];
     const thread = withoutQuestions(shell, (question) =>
       withChief.has(JSON.stringify([shell.environmentId, shell.id, question])),
     );
