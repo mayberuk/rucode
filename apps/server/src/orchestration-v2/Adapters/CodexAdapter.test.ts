@@ -2885,14 +2885,23 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
   );
 
   // regression: #51192 a UserPromptSubmit hook's systemMessage warning never reached the chat
-  it.effect("shows a completed hook's warning as a system notice", () =>
+  it.effect.each([
+    { status: "completed", shown: [["Test hook warning", "info"]] },
+    {
+      status: "blocked",
+      shown: [
+        ["Test hook warning", undefined],
+        ["Test hook warning", undefined],
+      ],
+    },
+  ] as const)("shows the message of a $status hook that ran twice", ({ status, shown }) =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openCodexHarness({
-        scenario: "codex-hook-warning",
+        scenario: `codex-hook-warning-${status}`,
         client: {
           onTurnStart: ({ threadId, turnId, controller }) =>
             Effect.gen(function* () {
-              yield* controller.emitNotification("hook/completed", {
+              const hookRan = controller.emitNotification("hook/completed", {
                 threadId,
                 turnId,
                 run: {
@@ -2904,7 +2913,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
                   sourcePath: "/workspace/.codex/hooks.json",
                   source: "project",
                   displayOrder: 0,
-                  status: "completed",
+                  status,
                   statusMessage: null,
                   startedAt: 1_782_622_440,
                   completedAt: 1_782_622_440,
@@ -2912,17 +2921,19 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
                   entries: [{ kind: "warning", text: "Test hook warning" }],
                 },
               });
+              yield* hookRan;
+              yield* hookRan;
               yield* controller.completeTurn({ threadId, turnId, status: "completed" });
             }),
         },
       });
       yield* thread.turn("work");
-      const notices = harness
-        .turnItems()
-        .flatMap((item) =>
-          item.type === "system_notice" ? [`${item.title}\n${item.message}`] : [],
-        );
-      assert.isTrue(notices.some((notice) => notice.includes("Test hook warning")));
+      assert.deepEqual(
+        harness
+          .turnItems()
+          .flatMap((item) => (item.type === "system_notice" ? [[item.message, item.level]] : [])),
+        shown.map((notice) => [...notice]),
+      );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
