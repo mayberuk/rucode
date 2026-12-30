@@ -9,7 +9,9 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -19,6 +21,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import Rejudge from "../persistence/Migrations/181_ThreadAccountOwnerRejudge.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -49,7 +52,10 @@ const accounts = [
 
 const companyPool = "claudeAgent:org:org";
 
-const snapshot = (mismatch: ProviderInstanceId | undefined) =>
+const snapshot = (
+  mismatch: ProviderInstanceId | undefined,
+  unobserved: ReadonlySet<ProviderInstanceId> = new Set(),
+) =>
   ({
     registry: {
       environmentId,
@@ -62,9 +68,11 @@ const snapshot = (mismatch: ProviderInstanceId | undefined) =>
         label: key,
       })),
       signIns: accounts.map(([instanceId, accountKey]) =>
-        mismatch === instanceId
-          ? { instanceId, accountKey, status: "mismatch", observedAccountKey: "claudeAgent:b" }
-          : { instanceId, accountKey, status: "signedIn", observedAccountKey: accountKey },
+        unobserved.has(instanceId)
+          ? { instanceId, accountKey, status: "unknown", observedAccountKey: null }
+          : mismatch === instanceId
+            ? { instanceId, accountKey, status: "mismatch", observedAccountKey: "claudeAgent:b" }
+            : { instanceId, accountKey, status: "signedIn", observedAccountKey: accountKey },
       ),
     },
     // A book merged from another machine must not say whose anything is.
@@ -108,6 +116,16 @@ const run = (input: {
   readonly projectPool?: string | undefined;
   readonly noPlanner?: boolean;
   readonly seed?: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient> | undefined;
+  /** Instances whose sign-in is not observed yet; a login check removes one. */
+  readonly unobserved?: Set<ProviderInstanceId>;
+  /** Every login check waits for this. */
+  readonly loginCheck?: Deferred.Deferred<void>;
+  readonly checked?: Array<ProviderInstanceId>;
+  /** A login check observes nothing, as with an API key. */
+  readonly checkFindsNothing?: boolean;
+  /** Runs after the steps, before the judgments still running are waited for. */
+  readonly after?: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>;
+  readonly finally?: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>;
 }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -181,6 +199,7 @@ const run = (input: {
     const results: Array<"starts" | string> = [];
     for (const step of input.steps) {
       if (step.before) yield* step.before;
+      yield* check.confirm({ threadId: ThreadId.make(step.subject), instanceIds: [step.on] });
       results.push(
         yield* check
           .check({
@@ -195,6 +214,9 @@ const run = (input: {
           ),
       );
     }
+    if (input.after) yield* input.after;
+    yield* check.drain;
+    if (input.finally) yield* input.finally;
     return results;
   }).pipe(
     Effect.provide(
@@ -222,7 +244,16 @@ const run = (input: {
     Effect.provideService(AccountTurnPlannerSlot, {
       current: input.noPlanner
         ? undefined
-        : { waitSnapshot: Effect.succeed(snapshot(input.mismatch)) },
+        : {
+            waitSnapshot: Effect.sync(() => snapshot(input.mismatch, input.unobserved)),
+            currentSignIns: Effect.sync(() => snapshot(input.mismatch, input.unobserved).registry),
+            checkSignIn: (instanceId: ProviderInstanceId) =>
+              Effect.gen(function* () {
+                input.checked?.push(instanceId);
+                if (input.loginCheck) yield* Deferred.await(input.loginCheck);
+                if (!input.checkFindsNothing) input.unobserved?.delete(instanceId);
+              }),
+          },
     } as never),
   );
 
@@ -497,5 +528,178 @@ it.effect("keeps the last mode read while the settings file can't be read", () =
       steps: [{ subject: "mine", on: company, before: breakSettingsFile }],
     });
     assert.strictEqual(neverRead, "starts");
+  }),
+);
+
+const insertRun = (threadId: string, instanceId: ProviderInstanceId, createdAt: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const payload = JSON.stringify({
+      providerInstanceId: instanceId,
+      driver: "claudeAgent",
+      nativeThreadRef: {},
+      createdAt,
+    });
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_provider_threads
+        (provider_thread_id, thread_id, provider, driver, provider_instance_id, status, updated_at, payload_json)
+      VALUES (${threadId}, ${threadId}, 'p', 'claudeAgent', ${instanceId}, 'idle', '2026', ${payload})
+    `;
+  });
+
+const storedRoots = (into: Array<string>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ readonly facts: string }>`
+      SELECT facts_json AS facts FROM thread_owner_facts WHERE thread_id = 'h'
+    `;
+    into.push(...rows.map((row) => row.facts));
+  });
+
+it.effect("in count mode, judges once the sign-in is observed, by how the chat stood before", () =>
+  Effect.gen(function* () {
+    const loginCheck = yield* Deferred.make<void>();
+    const stored: Array<string> = [];
+    yield* run({
+      chats: { h: {} },
+      steps: [{ subject: "h", on: company }],
+      settings: { mode: "count" },
+      unobserved: new Set([company]),
+      loginCheck,
+      // The session is up and running while the login check still is.
+      after: Effect.gen(function* () {
+        yield* storedRoots(stored);
+        yield* insertRun("h", company, "2026-01-01T00:00:00.000Z");
+        yield* Deferred.succeed(loginCheck, undefined);
+      }),
+      finally: storedRoots(stored),
+    });
+    assert.deepStrictEqual(stored, ['{"roots":["company"],"unknown":false}']);
+  }),
+);
+
+it.effect("judges again what counting stored too early, keeping what was right", () =>
+  Effect.gen(function* () {
+    const late = "2999-01-01T00:00:00.000Z";
+    const early = "2000-01-01T00:00:00.000Z";
+    const stored = (name: string, root: string, unknown = false) =>
+      Effect.gen(function* () {
+        const facts = JSON.stringify({ roots: [root], unknown });
+        yield* (yield* SqlClient.SqlClient)`
+          INSERT INTO thread_owner_facts VALUES (${name}, ${facts})
+        `;
+      });
+    const seed = Effect.gen(function* () {
+      yield* insertRun("early", company, early);
+      yield* insertRun("wrong", company, late);
+      yield* insertRun("right", personal, late);
+      yield* insertRun("work", personal, late);
+      yield* stored("early", "personal");
+      yield* stored("wrong", "personal");
+      yield* stored("right", "personal");
+      yield* stored("work", "company");
+      yield* stored("helper", "personal", true);
+      yield* Rejudge;
+    });
+    const results = yield* run({
+      chats: {
+        early: {},
+        wrong: {},
+        right: { created: { on: personal } },
+        work: {},
+        helper: { ...agent, parent: "wrong" },
+      },
+      seed,
+      steps: ["helper", "wrong", "early", "right", "work"].map((subject) => ({
+        subject,
+        on: company,
+      })),
+    });
+    assert.deepStrictEqual(
+      results.map((result) => (result === "starts" ? "starts" : "refused")),
+      ["starts", "starts", "refused", "refused", "starts"],
+    );
+  }),
+);
+
+it.effect("treats a session opened on an unobserved sign-in as unknown when it is reused", () =>
+  Effect.gen(function* () {
+    const unobserved = new Set([personal]);
+    const results = yield* run({
+      chats,
+      unobserved,
+      // The first session opens on an API key; a personal account signs in afterwards.
+      checkFindsNothing: true,
+      steps: [
+        { subject: "work", on: personal },
+        {
+          subject: "mine",
+          on: personal,
+          live: true,
+          before: Effect.sync(() => void unobserved.delete(personal)),
+        },
+      ],
+    });
+    assert.include(results[1], "couldn't confirm");
+  }),
+);
+
+it.effect("checks the creation instance only of a chat with no recorded owner", () =>
+  Effect.gen(function* () {
+    const checked: Array<ProviderInstanceId> = [];
+    yield* run({
+      chats: { ...chats, h: {} },
+      unobserved: new Set([company]),
+      checked,
+      steps: [{ subject: "mine", on: personal }],
+    });
+    assert.deepStrictEqual(checked, []);
+    yield* run({
+      chats: { h: {} },
+      unobserved: new Set([company]),
+      checked,
+      steps: [{ subject: "h", on: personal }],
+    });
+    assert.deepStrictEqual(checked, [company]);
+  }),
+);
+
+/** A helper of `p`, a chat handed off from a work chat at `asker`'s request. */
+const helperOfHandedOff = (asker: string) => {
+  const parent = {
+    ...agent,
+    id: ThreadId.make("p"),
+    handedOffFrom: from("work"),
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: ThreadId.make("p") },
+  } as unknown as OrchestrationV2AppThread;
+  const { id: _id, ...helper } = makeSubagentChildThread({
+    parentThread: parent,
+    childThreadId: ThreadId.make("h"),
+    parentNodeId: "node" as never,
+    activeProviderThreadId: null,
+    providerInstanceId: company,
+    modelSelection: { instanceId: company, model: "model" },
+    title: "h",
+    now: createdAt,
+    createdBy: "agent",
+    creationSource: "provider",
+  });
+  return run({
+    chats: { ...chats, p: { ...agent, handedOffFrom: from("work") }, h: helper },
+    steps: [{ subject: "h", on: company }],
+    seed: AccountOwnerCheck.addOwnerCauses(
+      ThreadId.make("p"),
+      [asker].map((name) => ThreadId.make(name)),
+    ),
+  });
+};
+
+it.effect("gives a handed-off chat's helper that chat's owner, never a better one", () =>
+  Effect.gen(function* () {
+    assert.deepStrictEqual(yield* helperOfHandedOff("work"), ["starts"]);
+    for (const asker of ["mine", Service.UNKNOWN_CAUSE]) {
+      const [result] = yield* helperOfHandedOff(asker);
+      assert.include(result, "counts as personal");
+    }
   }),
 );

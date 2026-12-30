@@ -13,6 +13,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FiberMap from "effect/FiberMap";
+import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -106,6 +107,15 @@ function usedAccount(snapshot: AccountSwitchingSnapshot, instanceId: ProviderIns
   };
 }
 
+/** A session opened before its instance's sign-in was observed: nobody can say what it runs on. */
+const unconfirmed = (instanceId: ProviderInstanceId) => ({
+  key: null,
+  personal: false,
+  company: false,
+  codex: false,
+  name: instanceId,
+});
+
 /** A pool id a company account of this server derives; pool records themselves can be merged in. */
 const isCompanyPool = (snapshot: AccountSwitchingSnapshot, poolId: string | undefined) =>
   snapshot.registry.accounts.some(
@@ -127,6 +137,8 @@ export const layer = Layer.effect(
     const policy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
     /** The account each live session opened on. */
     const openedOn = new Map<string, ReturnType<typeof usedAccount>>();
+    /** Count mode's judgments, which run behind the session they are about. */
+    const judging = yield* FiberSet.make();
 
     /** A file the server can't read says nothing about the mode, so the last one read stands. */
     const checkSettings = Effect.gen(function* () {
@@ -167,7 +179,7 @@ export const layer = Layer.effect(
     );
 
     /** One login check per sign-in at a time, shared by everything waiting for it. */
-    const checking = yield* FiberMap.make<ProviderInstanceId>();
+    const checking = yield* FiberMap.make<ProviderInstanceId, void>();
     const checkOnce = (instanceId: ProviderInstanceId, check: Effect.Effect<void>) =>
       Effect.suspend(() => {
         const running = FiberMap.getUnsafe(checking, instanceId);
@@ -188,12 +200,27 @@ export const layer = Layer.effect(
       return rows[0] ? yield* decodeCreation(rows[0].payload) : undefined;
     });
 
-    const hasRun = (threadId: ThreadId) =>
-      sql`
-        SELECT 1 FROM orchestration_v2_projection_provider_threads
+    /** The instance and driver the chat first ran on. */
+    const firstRunOf = (threadId: ThreadId) =>
+      sql<{ readonly instanceId: ProviderInstanceId; readonly driver: string }>`
+        SELECT json_extract(payload_json, '$.providerInstanceId') AS "instanceId",
+          json_extract(payload_json, '$.driver') AS driver
+        FROM orchestration_v2_projection_provider_threads
         WHERE thread_id = ${threadId} AND json_extract(payload_json, '$.nativeThreadRef') IS NOT NULL
+        ORDER BY json_extract(payload_json, '$.createdAt')
         LIMIT 1
-      `.pipe(Effect.map((rows) => rows.length > 0));
+      `.pipe(Effect.map((rows) => rows[0]));
+
+    /** A chat listed here may have run before its owner was recorded, so its first run judges it. */
+    const isUnjudged = (threadId: ThreadId) =>
+      sql`SELECT 1 FROM thread_owner_unjudged WHERE thread_id = ${threadId}`.pipe(
+        Effect.map((rows) => rows.length > 0),
+      );
+
+    const storedFacts = (threadId: ThreadId) =>
+      sql<{ readonly facts: string }>`
+        SELECT facts_json AS facts FROM thread_owner_facts WHERE thread_id = ${threadId}
+      `.pipe(Effect.map((rows) => rows[0]?.facts));
 
     const causesOf = Effect.fnUntraced(function* (
       thread: OrchestrationV2AppThread,
@@ -272,14 +299,23 @@ export const layer = Layer.effect(
         : "personal";
     });
 
+    interface Opening {
+      readonly instanceId: ProviderInstanceId;
+      readonly driver: string;
+      /** The first run as it stood before this session started. */
+      readonly firstRun:
+        | { readonly instanceId: ProviderInstanceId; readonly driver: string }
+        | undefined;
+    }
+
     /**
-     * Stored facts, or facts derived from every cause. Only the chat whose first session is opening
-     * can show its own account; any other chat with no facts and no cause has nothing to prove one.
+     * Stored facts, or facts derived from every cause. A chat with no facts and no cause shows its
+     * account only as its first session opens, or by its first run while it is listed as unjudged.
      */
     const factsOf = (
       snapshot: AccountSwitchingSnapshot,
       threadId: ThreadId,
-      opening: { readonly instanceId: ProviderInstanceId; readonly driver: string } | undefined,
+      opening: Opening | undefined,
       seen: ReadonlySet<ThreadId>,
     ): Effect.Effect<
       Facts,
@@ -288,22 +324,22 @@ export const layer = Layer.effect(
     const deriveFacts = Effect.fn("AccountOwnerCheck.deriveFacts")(function* (
       snapshot: AccountSwitchingSnapshot,
       threadId: ThreadId,
-      opening: { readonly instanceId: ProviderInstanceId; readonly driver: string } | undefined,
+      opening: Opening | undefined,
       seen: ReadonlySet<ThreadId>,
     ) {
-      const stored = yield* sql<{ readonly facts: string }>`
-        SELECT facts_json AS facts FROM thread_owner_facts WHERE thread_id = ${threadId}
-      `;
-      if (stored[0]) return yield* decodeFacts(stored[0].facts);
+      const stored = yield* storedFacts(threadId);
+      if (stored !== undefined) return yield* decodeFacts(stored);
       const thread = yield* projections.findThread(threadId);
       if (thread === null || seen.has(threadId)) return { roots: [], unknown: true };
       const causes = yield* causesOf(thread, snapshot.registry.environmentId);
       if (causes.local.length === 0) {
         if (causes.unknown) return { roots: [], unknown: true };
-        const owner: Owner =
-          opening && !(yield* hasRun(threadId))
-            ? yield* rootOwner(snapshot, thread, opening.instanceId, opening.driver)
-            : "personal";
+        const firstRun = opening ? opening.firstRun : yield* firstRunOf(threadId);
+        const judgedBy =
+          firstRun === undefined ? opening : (yield* isUnjudged(threadId)) ? firstRun : undefined;
+        const owner: Owner = judgedBy
+          ? yield* rootOwner(snapshot, thread, judgedBy.instanceId, judgedBy.driver)
+          : "personal";
         return { roots: [owner], unknown: false };
       }
       const from = yield* Effect.forEach(causes.local, (id) =>
@@ -315,9 +351,43 @@ export const layer = Layer.effect(
       };
     });
 
+    type CheckInput = Parameters<AccountOwnerCheck["Service"]["check"]>[0];
+
+    /** Instances whose accounts would decide this chat's owner, its causes' first runs included. */
+    const judgedOn = (
+      environmentId: string,
+      threadId: ThreadId,
+      seen: Set<ThreadId>,
+    ): Effect.Effect<
+      ReadonlyArray<ProviderInstanceId>,
+      SqlError | Schema.SchemaError | ProjectionStore.ProjectionStoreV2Error
+    > => Effect.suspend(() => deriveJudgedOn(environmentId, threadId, seen));
+    const deriveJudgedOn = Effect.fn("AccountOwnerCheck.judgedOn")(function* (
+      environmentId: string,
+      threadId: ThreadId,
+      seen: Set<ThreadId>,
+    ) {
+      if (seen.has(threadId) || (yield* storedFacts(threadId)) !== undefined) return [];
+      seen.add(threadId);
+      const thread = yield* projections.findThread(threadId);
+      if (thread === null) return [];
+      const causes = yield* causesOf(thread, environmentId);
+      if (causes.local.length > 0) {
+        const from = yield* Effect.forEach(causes.local, (id) => judgedOn(environmentId, id, seen));
+        return from.flat();
+      }
+      const created = yield* creationOf(threadId);
+      const firstRun = (yield* isUnjudged(threadId)) ? yield* firstRunOf(threadId) : undefined;
+      return [
+        ...(created ? [created.modelSelection.instanceId] : []),
+        ...(firstRun ? [firstRun.instanceId] : []),
+      ];
+    });
+
     const judge = Effect.fnUntraced(function* (
-      input: Parameters<AccountOwnerCheck["Service"]["check"]>[0],
+      input: CheckInput,
       settings: AccountOwnerCheckSettings,
+      firstRun: Opening["firstRun"],
     ) {
       const cached = planner.current?.waitSnapshot && (yield* planner.current.waitSnapshot);
       const registry = planner.current?.currentSignIns && (yield* planner.current.currentSignIns);
@@ -326,7 +396,7 @@ export const layer = Layer.effect(
       if (!snapshot || thread === null) {
         return yield* Effect.die(new Error("The accounts or the chat could not be read"));
       }
-      const opening = { instanceId: input.instanceIds[0]!, driver: input.driver };
+      const opening = { instanceId: input.instanceIds[0]!, driver: input.driver, firstRun };
       const facts = yield* factsOf(snapshot, input.threadId, opening, new Set());
       const owner = companyUnlessPersonal(facts, settings.personChatsAreWork);
       const accounts = input.instanceIds.map((instanceId) => usedAccount(snapshot, instanceId));
@@ -355,35 +425,65 @@ export const layer = Layer.effect(
           accountKey: refused.key,
         });
       }
-      if (!input.session.live && accounts[0]!.key !== null) {
-        openedOn.set(input.session.id, accounts[0]!);
+      if (!input.session.live) {
+        openedOn.set(
+          input.session.id,
+          accounts[0]!.key === null ? unconfirmed(input.instanceIds[0]!) : accounts[0]!,
+        );
       }
       // Kept only once a session may start, so a refused account never becomes the chat's own.
       yield* sql`
         INSERT OR IGNORE INTO thread_owner_facts (thread_id, facts_json)
         VALUES (${input.threadId}, ${encodeFacts(facts)})
       `;
+      yield* sql`DELETE FROM thread_owner_unjudged WHERE thread_id = ${input.threadId}`;
     });
+
+    /** The instances to observe before judging: those not yet seen signed in. */
+    const unobservedFor = Effect.fnUntraced(function* (
+      threadId: ThreadId,
+      instanceIds: ReadonlyArray<ProviderInstanceId>,
+    ) {
+      const current = planner.current;
+      if (!current?.currentSignIns) return [];
+      const registry = yield* current.currentSignIns;
+      const judged = yield* judgedOn(registry.environmentId, threadId, new Set());
+      return [...new Set([...instanceIds, ...judged])].filter(
+        (instanceId) => observedKey(registry, instanceId) === null,
+      );
+    });
+
+    const awaitChecks = (checks: ReadonlyArray<Fiber.Fiber<void, unknown>>) =>
+      Effect.forEach(checks, Fiber.await, { discard: true });
 
     const confirmSignIns = Effect.fnUntraced(function* (
       input: Parameters<AccountOwnerCheck["Service"]["confirm"]>[0],
     ) {
-      const current = planner.current;
-      if (!current?.currentSignIns || !current.checkSignIn) return;
+      const checkSignIn = planner.current?.checkSignIn;
+      if (!checkSignIn) return;
       const settings = yield* readSettings;
-      const created = yield* creationOf(input.threadId);
-      const registry = yield* current.currentSignIns;
-      // The instance the chat was made on decides whose it is, so it needs observing too.
-      const unobserved = [
-        ...new Set([...input.instanceIds, ...(created ? [created.modelSelection.instanceId] : [])]),
-      ].filter((instanceId) => observedKey(registry, instanceId) === null);
+      const unobserved = yield* unobservedFor(input.threadId, input.instanceIds);
       const checks = yield* Effect.forEach(unobserved, (instanceId) =>
-        checkOnce(instanceId, current.checkSignIn!(instanceId)),
+        checkOnce(instanceId, checkSignIn(instanceId)),
       );
-      if (settings.mode === "count") return;
-      yield* Effect.forEach(checks, Fiber.await, { discard: true }).pipe(
-        Effect.timeoutOption(CHECK_WAIT),
+      if (settings.mode === "refuse") {
+        yield* awaitChecks(checks).pipe(Effect.timeoutOption(CHECK_WAIT));
+      }
+    });
+
+    /** Judges behind a session that has already been let through, once its login checks end. */
+    const judgeLater = Effect.fnUntraced(function* (
+      input: CheckInput,
+      settings: AccountOwnerCheckSettings,
+      firstRun: Opening["firstRun"],
+    ) {
+      const unobserved = yield* unobservedFor(input.threadId, input.instanceIds);
+      yield* awaitChecks(
+        unobserved.flatMap((instanceId) =>
+          Option.toArray(FiberMap.getUnsafe(checking, instanceId)),
+        ),
       );
+      yield* judge(input, settings, firstRun);
     });
 
     return AccountOwnerCheck.of({
@@ -395,26 +495,46 @@ export const layer = Layer.effect(
       }),
       check: Effect.fn("AccountOwnerCheck.check")(function* (input) {
         const settings = yield* readSettings;
-        yield* judge(input, settings).pipe(
-          Effect.catchCause((cause) => {
-            const refusal = Cause.findErrorOption(cause).pipe(
-              Option.filter(Schema.is(ProviderAccountOwnerRefusedError)),
-            );
-            if (Option.isSome(refusal)) return Effect.fail(refusal.value);
-            const log = Effect.logWarning("The account owner check failed", { cause });
-            return settings.mode === "count"
-              ? log
-              : log.pipe(
-                  Effect.andThen(
-                    new ProviderAccountOwnerRefusedError({
-                      threadId: input.threadId,
-                      detail: "RuCode couldn't check whose account this chat may use. Try again.",
-                    }),
-                  ),
-                );
+        // Both are read or recorded before the session starts, which would change the answer.
+        const prepare = Effect.gen(function* () {
+          const firstRun = yield* firstRunOf(input.threadId);
+          if (firstRun === undefined) {
+            yield* sql`INSERT OR IGNORE INTO thread_owner_unjudged (thread_id) VALUES (${input.threadId})`;
+          }
+          if (settings.mode === "count" && !input.session.live) {
+            openedOn.set(input.session.id, unconfirmed(input.instanceIds[0]!));
+          }
+          return firstRun;
+        });
+        const handled = <E, R>(self: Effect.Effect<void, E, R>) =>
+          self.pipe(
+            Effect.catchCause((cause) => {
+              const refusal = Cause.findErrorOption(cause).pipe(
+                Option.filter(Schema.is(ProviderAccountOwnerRefusedError)),
+              );
+              if (Option.isSome(refusal)) return Effect.fail(refusal.value);
+              const log = Effect.logWarning("The account owner check failed", { cause });
+              return settings.mode === "count"
+                ? log
+                : log.pipe(
+                    Effect.andThen(
+                      new ProviderAccountOwnerRefusedError({
+                        threadId: input.threadId,
+                        detail: "RuCode couldn't check whose account this chat may use. Try again.",
+                      }),
+                    ),
+                  );
+            }),
+          );
+        yield* handled(
+          Effect.gen(function* () {
+            const firstRun = yield* prepare;
+            if (settings.mode === "refuse") return yield* judge(input, settings, firstRun);
+            yield* FiberSet.run(judging, handled(judgeLater(input, settings, firstRun)));
           }),
         );
       }),
+      drain: FiberSet.awaitEmpty(judging),
     });
   }),
 );

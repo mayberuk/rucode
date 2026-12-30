@@ -1199,6 +1199,7 @@ it.effect("a refused account opens no provider session", () =>
           ownerCheckLayer: Layer.succeed(AccountOwnerCheck.AccountOwnerCheck, {
             confirm: () => Effect.void,
             check: () => Effect.fail(refused),
+            drain: Effect.void,
           }),
         }),
       ),
@@ -1215,6 +1216,8 @@ const openAfterRestart = (input: {
   readonly mode?: AccountOwnerCheckSettings["mode"];
   readonly sharedCodex?: boolean;
   readonly opens?: number;
+  /** Finish without moving the clock, so a wait would hang. */
+  readonly atOnce?: boolean;
 }) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -1287,7 +1290,7 @@ const openAfterRestart = (input: {
       const running = yield* Effect.forEach(threadIds, open, {
         concurrency: "unbounded",
       }).pipe(Effect.forkChild);
-      yield* TestClock.adjust("10 seconds");
+      if (!input.atOnce) yield* TestClock.adjust("10 seconds");
       return { results: yield* Fiber.join(running), checks };
     }).pipe(
       Effect.provide(
@@ -1332,7 +1335,11 @@ it.effect("starts waiting for one sign-in share its login check", () =>
 
 it.effect("in count mode, never waits for a login check", () =>
   Effect.gen(function* () {
-    const outcome = yield* openAfterRestart({ loginCheck: "never ends", mode: "count" });
+    const outcome = yield* openAfterRestart({
+      loginCheck: "never ends",
+      mode: "count",
+      atOnce: true,
+    });
     assert.deepStrictEqual(outcome, { results: ["starts"], checks: 1 });
   }),
 );
