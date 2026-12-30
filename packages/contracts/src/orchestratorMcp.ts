@@ -1250,6 +1250,12 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  checkScript: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString).annotate({
+      description:
+        "Shell command run before each timed run: exit 0 runs it, 1 skips it, anything else or over 60 s runs it and says the check is broken. A crash that exits 1 stays quiet, so make failures exit otherwise. Unsandboxed, so full-access chats only. null removes it.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -1275,6 +1281,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   boundThreadId: Schema.NullOr(ThreadId),
   freshSession: Schema.Boolean,
   sendMode: ScheduledTask.fields.sendMode,
+  checkScript: ScheduledTask.fields.gateScript,
   schedule: ScheduledTaskSchedule,
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
@@ -1321,6 +1328,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  checkScript: OrchestratorMcpScheduleTaskInput.fields.checkScript,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

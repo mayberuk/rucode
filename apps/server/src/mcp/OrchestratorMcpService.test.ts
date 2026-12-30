@@ -4955,6 +4955,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               freshSession: true,
               clientRequestId: "nightly",
             });
+          // Creating with a check is refused below full access, and nothing is saved.
+          const checked = yield* mcp
+            .scheduleTask(supervisedClient, {
+              projectId,
+              prompt: "Check the build",
+              schedule: { type: "webhook" },
+              checkScript: "exit 1",
+            })
+            .pipe(Effect.flip);
+          assert.include(checked.message, "only a full-access chat");
+          assert.equal(yield* Ref.get(upserted), 0);
           yield* create("Check the build");
           const error = yield* create("Something else").pipe(Effect.flip);
           assert.equal(error.code, "runtime_mode_escalation_denied");

@@ -401,6 +401,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
+    ...(task.gateScript === undefined ? {} : { checkScript: task.gateScript }),
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus:
@@ -3421,6 +3422,22 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** What a caller's `checkScript` saves. It runs as this server's user, without a sandbox. */
+  const agentCheck = Effect.fnUntraced(function* (
+    parent: object | undefined,
+    limits: { readonly runtimeMode: RuntimeMode },
+    checkScript: string | null | undefined,
+  ) {
+    if (checkScript === undefined) return {};
+    if (checkScript !== null && (parent === undefined || limits.runtimeMode !== "full-access")) {
+      return yield* failure(
+        "invalid_request",
+        "Nothing was saved: only a full-access chat can set checkScript, which runs without a sandbox.",
+      );
+    }
+    return { gateScript: checkScript, gateReportsBroken: true };
+  });
+
   const requireScheduledTaskWithinLimits = Effect.fn(
     "OrchestratorMcpService.requireScheduledTaskWithinLimits",
   )(function* (
@@ -3518,6 +3535,7 @@ const make = Effect.gen(function* () {
         ...(createdFrom === undefined ? {} : { createdFrom }),
         editedFrom: promptEditor(scope),
         ...(commandId === undefined ? {} : { commandId }),
+        ...(yield* agentCheck(parent, limits, input.checkScript)),
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
@@ -3639,6 +3657,7 @@ const make = Effect.gen(function* () {
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
           editedFrom: editor,
+          ...(yield* agentCheck(parent, limits, input.checkScript)),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
