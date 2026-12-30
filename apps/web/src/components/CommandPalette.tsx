@@ -100,6 +100,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  WaypointsIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -2255,6 +2256,14 @@ function OpenCommandPaletteDialog(props: {
     icon: <LayoutDashboardIcon className={ITEM_ICON_CLASS} />,
     shortcutCommand: "board.open",
     run: () => navigate({ to: "/board" }),
+  });
+  actionItems.push({
+    kind: "action",
+    value: "action:map",
+    searchTerms: ["map", "chats", "coordinators", "drivers"],
+    title: gt`Open map`,
+    icon: <WaypointsIcon className={ITEM_ICON_CLASS} />,
+    run: () => navigate({ to: "/map" }),
   });
   if (jarvisEnabled) {
     actionItems.push({

@@ -5,13 +5,20 @@ import {
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadShell,
   RunId,
+  ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
+import "~/index.css";
+
+import { openCommandPalette } from "../../commandPaletteBus";
+import { READY_HASH } from "../needsYou/readyHash";
+import { act } from "../../../test/render";
 import {
   addSecondEnvironment,
   answerRpc,
@@ -37,6 +44,7 @@ vi.mock("../../state/entities", async (importOriginal) => {
 
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
+const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 
 const LAPTOP = EnvironmentId.make("environment-laptop");
 
@@ -218,5 +226,76 @@ describe("the live map", () => {
 
     await expect.element(app.getByText("No open chats")).toBeVisible();
     await expect.element(app.getByText("0 chats")).toBeVisible();
+  });
+
+  it("opens from the sidebar, Chief's chat and the command palette", async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(1600, 900);
+    const chief = ThreadId.make("thread-chief");
+    const mapButton = page.getByRole("button", { name: "Open map" });
+    const openFromPalette = async () => {
+      openCommandPalette({ query: "map" });
+      await page.getByRole("option", { name: "Open map", exact: true }).click();
+    };
+
+    {
+      appAtomRegistry.reset();
+      using _environment = installFakeEnvironment([threadWithHistory(chief, 0)], {
+        settings: { chiefThreadId: chief },
+      });
+      using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
+        Stream.concat(
+          Stream.succeed({
+            ...NO_CHIEF,
+            chiefThreadId: chief,
+            profile: {
+              on: true,
+              createdAt: "2026-12-20T09:00:00.000Z",
+              maySettings: true,
+              notify: "questions",
+            },
+          } satisfies ChiefSnapshot),
+          Stream.never,
+        ),
+      );
+      using _pools = answerRpc(WS_METHODS.accountsPoolsSubscribe, () => Stream.never);
+      await using app = await openApp("/chief");
+      const onMap = () =>
+        vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/map"));
+      // Needs you without the hash sends an empty list back to Chief.
+      const leave = () => act(() => app.router.navigate({ to: "/needs-you", hash: READY_HASH }));
+
+      const header = () => document.querySelector<HTMLElement>("[data-chat-header]");
+      await expect.poll(() => header()?.textContent).toBe("Chief");
+      await page.elementLocator(header()!).getByRole("button", { name: "Open map" }).click();
+      await onMap();
+
+      await leave();
+      await mapButton.click();
+      await onMap();
+      await expect.element(mapButton).toHaveAttribute("aria-current", "page");
+
+      await leave();
+      await openFromPalette();
+      await onMap();
+
+      await page.viewport(390, 844);
+      await leave();
+      await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
+      await expect.element(mapButton).toBeVisible();
+      await mapButton.click();
+      await onMap();
+      await expect
+        .poll(() => document.querySelector('[data-mobile="true"]')?.checkVisibility() ?? false)
+        .toBe(false);
+      await page.viewport(1600, 900);
+    }
+
+    appAtomRegistry.reset();
+    using _environment = install([]);
+    await using app = await openApp("/needs-you");
+    await openFromPalette();
+    await vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/map"));
   });
 });

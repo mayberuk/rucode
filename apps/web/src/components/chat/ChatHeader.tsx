@@ -38,6 +38,7 @@ import { useProjects } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { useIsChiefThread } from "../chief/ChiefSidePanel";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
+import { OpenMapButton } from "../liveMap/OpenMapButton";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
@@ -509,6 +510,8 @@ export const ChatHeader = memo(function ChatHeader({
           </WorkspaceBreadcrumbItem>
         )}
       </WorkspaceBreadcrumb>
+      {/* Not in a pop-out: the button would move the main window, not this one. */}
+      {isChief && onNewThreadInProject !== undefined ? <OpenMapButton /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
