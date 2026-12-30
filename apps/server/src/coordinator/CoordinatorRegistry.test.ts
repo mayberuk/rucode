@@ -1627,15 +1627,18 @@ describe("a reopened run", () => {
         waitingOn.value?.label ?? null,
         stage.value?.stage ?? null,
       ]);
-      yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
-        pid: 41,
-        openedAt: START,
-        view: dispatchRun({
-          state: "settled",
-          outcome: "part-merged",
-          lastRowAt: DateTime.formatIso(yield* DateTime.now),
-        }),
+      const mergePart = Effect.gen(function* () {
+        yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
+          pid: 41,
+          openedAt: START,
+          view: dispatchRun({
+            state: "settled",
+            outcome: "part-merged",
+            lastRowAt: DateTime.formatIso(yield* DateTime.now),
+          }),
+        });
       });
+      yield* mergePart;
       yield* TestClock.adjust("46 minutes");
       assert.deepStrictEqual(yield* said, [null, "done"]);
 
@@ -1664,6 +1667,10 @@ describe("a reopened run", () => {
         ],
       });
       assert.deepStrictEqual(yield* said, [null, null]);
+
+      yield* mergePart;
+      const { stageIgnored } = yield* registry.reportStatus(worker, report("testing"));
+      assert.isNull(stageIgnored, "the chat already tells of its next part");
     }).pipe(Effect.provide(testLayer)),
   );
 

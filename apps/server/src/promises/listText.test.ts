@@ -454,7 +454,7 @@ it("lists every promise of one chat, and holds the one that was parked", () => {
       ...ids.map((name) => promise(name, name, ["Sidebar", "Sidebar"])),
       { ...parked, entry: { ...parked.entry, decisions: entry.decisions } },
     ],
-    work: [answered([job("Sidebar"), job("Asleep", { idleSince, waitingOn: fact(asks) })])],
+    work: [answered([job("Sidebar"), job("Asleep", { idleSince })])],
   };
   const { text, lines: shown, refs } = listText(list, { lines: 40 });
   expect(shown.map((line) => line.text)).toEqual([

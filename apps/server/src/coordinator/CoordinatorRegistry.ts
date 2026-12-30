@@ -492,7 +492,7 @@ function resolveStage(
     fresh !== undefined &&
     fresh.budgetSeconds === null &&
     holdsStage(newest?.value?.stage) &&
-    newest?.value?.stageSource !== "dispatch" &&
+    !(newest?.value?.stageSource === "dispatch" && newest.value.stage === "done") &&
     Date.parse(newest!.observedAt) > Date.parse(fresh.observedAt);
   const current = outranked ? undefined : fresh;
   const standing: Fact<StageValue> | undefined =
@@ -2058,7 +2058,8 @@ const make = Effect.gen(function* () {
           let stageIgnored: ReportStatusResult["stageIgnored"] = null;
           if (report.stage !== undefined) {
             const { facts, resolution } = yield* resolveFor(threadId);
-            if (resolution.owner === "dispatch") {
+            // Dispatch's "done" is one merged part, so the chat may already tell of the next.
+            if (resolution.owner === "dispatch" && resolution.stage.value?.stage !== "done") {
               stageIgnored = "dispatch-owns-stage";
             } else {
               const proposed: StageValue = {

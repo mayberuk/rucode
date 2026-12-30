@@ -45,8 +45,8 @@ export interface Item extends ListLine {
 type Said = Pick<Item, "group" | "endsSoon"> & {
   readonly text: string;
   readonly order: number;
-  /** It ended its turn without a question. */
-  readonly answered?: true;
+  /** Its turn ended without a question. */
+  readonly idle?: true;
 };
 
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -231,10 +231,7 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       hold.until,
     );
   if (!alarm && !current && idleSince != null && now - Date.parse(idleSince) >= NOBODY_MS)
-    return stuck(
-      "idle since " + stamp(idleSince, now) + ". The coordinator has to look.",
-      idleSince,
-    );
+    return stuck("idle since " + stamp(idleSince, now) + ".", idleSince);
   if (alarm)
     return stuck(
       "stopped without a word" +
@@ -249,6 +246,7 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       : DOING[current];
   return {
     group: "running",
+    ...(idleSince == null ? {} : { idle: true as const }),
     text:
       doing + (failing.length ? ", checks failed on " + names(failing) : "") + due(job, now) + ".",
     order: Date.parse(job.budget?.finishBy ?? job.nextExpected.value?.dueAt ?? "") || Infinity,
@@ -408,7 +406,7 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
           : linked.has(key(environmentId, chat.threadId))
             ? {
                 group: "you",
-                answered: true,
+                idle: true,
                 text: "answered " + stamp(chat.at, now) + ", waits for your reply.",
                 order: Date.parse(chat.at),
               }
@@ -486,11 +484,11 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
     const open = mine.filter(({ said }) => said.group !== "finished");
     // A parked promise speaks for its idle chats. One that runs or asks speaks for itself.
     const going = open.filter(
-      ({ said }) => !parked || said.group === "running" || (said.group === "you" && !said.answered),
+      ({ said }) => !parked || (!said.idle && (said.group === "running" || said.group === "you")),
     );
     // A merge ends the promise only when nothing else linked to it goes on.
     const ended =
-      !open.length && !lost && work.every(over)
+      !parked && !open.length && !lost && work.every(over)
         ? mine.toSorted((a, b) => a.said.order - b.said.order).slice(0, 1)
         : [];
     const speakers = going.length ? going : ended;
