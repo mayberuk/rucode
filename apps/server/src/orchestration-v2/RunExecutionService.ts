@@ -2707,7 +2707,12 @@ export const layer: Layer.Layer<
               const appContext = [
                 ...(yield* McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId)),
                 ...(yield* ThreadFacts.forProvider(serverSettings, input.appThread)),
-                ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId)),
+                ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId, {
+                  text: input.message.text,
+                  creationSource: input.message.creationSource,
+                  attemptId: input.attemptId,
+                  resumes: input.resume === true,
+                })),
               ];
               // Ingestion can settle the run during the context read. A failed
               // ownership read fails the start below.

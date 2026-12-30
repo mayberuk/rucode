@@ -1,4 +1,5 @@
 import type { LegendListRef } from "@legendapp/list/react";
+import { isChiefMailId } from "@t3tools/contracts";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
 import { observeResize } from "~/lib/observeResize";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
@@ -74,7 +75,10 @@ function rowTargetOffset(
 }
 
 export const lastUserMessageRowIndex = (rows: ReadonlyArray<MessagesTimelineRow>) =>
-  rows.findLastIndex((row) => row.kind === "message" && row.message.role === "user");
+  rows.findLastIndex(
+    (row) =>
+      row.kind === "message" && row.message.role === "user" && !isChiefMailId(row.message.id),
+  );
 
 /**
  * Where a thread opens: the remembered reading position, else (when enabled)

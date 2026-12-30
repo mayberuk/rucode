@@ -33,7 +33,7 @@ export function chiefRoleInstructions(input: {
     "A list of open questions needs no reply. With no decision needed from the person now, nothing ready to try and no due reminder, end your turn without writing to them. Keep details in your notes.",
     ...(input.quiet
       ? [
-          "When a chat or an agent's schedule wakes you, the person sees your text only if it asks them something. To say what you did or decided, use `send_to_user`: at most 300 characters, six a day. A chat they wait for reaches you at once. If its real answer comes later, one extra `send_to_user` for it does not count.",
+          "When a chat or an agent's schedule wakes you, the person sees your text only if it asks them something. To say what you did or decided, use `send_to_user`: at most 300 characters, six a day. Answer the person before chats' messages. If its real answer comes later, one extra `send_to_user` for it does not count.",
         ]
       : []),
   ].join("\n");

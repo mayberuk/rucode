@@ -1,6 +1,8 @@
 import {
   ChiefCoordinatorSummary,
   ChiefOverviewLeftOut,
+  ChiefOpenDetailsParameters,
+  ChiefOpenDetailsResult,
   ChiefOverviewResult,
   ChiefAskParameters,
   ChiefAskResult,
@@ -159,6 +161,17 @@ export const chiefTools = [
       success: ChiefReadyToTryResult,
     }),
     "Share work to try",
+  ),
+  named(
+    Tool.make("chief_open_details", {
+      ...shared,
+      description:
+        "Open details that a chat's message names by id. Ask for all you need in one call, up to ten.",
+      parameters: ChiefOpenDetailsParameters,
+      success: ChiefOpenDetailsResult,
+    }),
+    "Open details",
+    true,
   ),
   named(
     Tool.make("chief_remind", {

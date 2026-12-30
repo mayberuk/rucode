@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
   type ChiefCard,
@@ -26,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeMessage, makeRun } from "../../testkit/PersistenceFixtures.ts";
+import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -427,6 +429,60 @@ it.effect("lists kept notices whole, measuring the waiting entry in bytes", () =
               runs: [run],
               messages: [prompt],
             }),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect.each([
+  { sent: "a message", takes: true },
+  { sent: "a turn that goes on where it stopped", resumes: true, takes: false },
+  { sent: "Claude's own wake", creationSource: "provider", takes: false },
+  { sent: "a command, also when resumed", text: "/compact", takes: false },
+] as const)("waiting messages go along with $sent: $takes", ({ takes, ...sent }) => {
+  const prompt = {
+    text: "Go on",
+    creationSource: "web",
+    attemptId: RunAttemptId.make("first"),
+    resumes: false,
+    ...sent,
+  } as const;
+  const run = makeRun(chiefThread, RunId.make("woken"), DateTime.makeUnsafe(at), {
+    status: "running",
+  });
+  // A resumed run keeps an empty message of its own.
+  const stored = makeMessage(chiefThread, run.userMessageId, run.requestedAt, {
+    role: "user",
+    runId: run.id,
+    text: "",
+  });
+  const mail = { key: "rucode_chief_mail", text: "Question: May I merge?" };
+  return Effect.gen(function* () {
+    const entries = yield* (yield* context).entriesFor(chiefThread, prompt);
+    expect(entries?.some(({ key }) => key === mail.key)).toBe(takes);
+  }).pipe(
+    Effect.provideService(AgentMessageGate, {
+      batch: () => Effect.succeed(null),
+      coordinates: () => Effect.succeed(false),
+      chief: {
+        offer: () => Effect.die("No message is sent"),
+        mark: () => Effect.void,
+        ride: () => Effect.succeed([mail]),
+      },
+    }),
+    Effect.provide(
+      Layer.merge(
+        services({ activeRunId: run.id }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the message that started the turn is needed.
+        Layer.mock(ThreadManagementService)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...idleThreadProjection(liveThreadShell(chiefThread)),
+              runs: [run],
+              messages: [stored],
+            }),
+          getMessagesById: () => Effect.succeed(new Map([[stored.id, stored]])),
         }),
       ),
     ),

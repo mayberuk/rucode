@@ -10,6 +10,7 @@ import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { freshHandoff } from "../../threadFreshHandoff.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { composeAgentMessage } from "../../agentReport.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
@@ -244,6 +245,10 @@ const handlers = {
         const remote = yield* RemoteDelegation.RemoteDelegation;
         return yield* remote.followUp(scope, environmentId, input, sent);
       }),
+    (params) =>
+      Effect.map(composeAgentMessage(params), ({ text }) => ({
+        params: { ...params, message: text },
+      })),
   ),
   t3_thread_wait: McpToolAccess.reads((input) =>
     Effect.gen(function* () {

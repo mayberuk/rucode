@@ -4,6 +4,7 @@ import {
   ChiefCardAnswer,
   ChiefComingUp,
   ChiefCreateInput,
+  ChiefDetailRecord,
   ChiefDone,
   ChiefFinished,
   ChiefHandedOn,
@@ -15,6 +16,7 @@ import {
   ChiefPushSubscribeInput,
   ChiefReceiveAnswerParameters,
   ChiefReceiveQuestionParameters,
+  ChiefRideRecord,
   ChiefWake,
   ChiefWakeCause,
   PlanCheckState,
@@ -146,6 +148,8 @@ const RecordKindSchema = Schema.Literals([
   "chief-wake",
   "chief-held",
   "chief-awaited",
+  "chief-detail",
+  "chief-ride",
   "chief-notice",
   "question-reply",
   "question-source",
@@ -220,6 +224,8 @@ const recordBodySchemas = {
   "chief-wake": ChiefWake,
   "chief-held": ChiefHeldMessage,
   "chief-awaited": ChiefAwaited,
+  "chief-detail": ChiefDetailRecord,
+  "chief-ride": ChiefRideRecord,
   "chief-notice": ChiefNotice,
   "chief-delivery": Schema.Struct({
     text: Schema.String,
@@ -372,6 +378,8 @@ interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
   /** Exclusive upper bound on `createdAt`. */
   readonly createdBefore?: IsoDateTime;
   readonly updatedFrom?: IsoDateTime;
+  /** Exclusive upper bound on `updatedAt`. */
+  readonly updatedBefore?: IsoDateTime;
   readonly remindersDueBy?: IsoDateTime;
   readonly wakeCause?: ChiefWakeCause;
   readonly oldestFirst?: boolean;
@@ -697,6 +705,7 @@ const make = Effect.gen(function* () {
       createdFrom: Schema.NullOr(IsoDateTime),
       createdBefore: Schema.NullOr(IsoDateTime),
       updatedFrom: Schema.NullOr(IsoDateTime),
+      updatedBefore: Schema.NullOr(IsoDateTime),
       remindersDueBy: Schema.NullOr(IsoDateTime),
       wakeCause: Schema.NullOr(ChiefWakeCause),
       oldestFirst: Schema.Boolean,
@@ -712,6 +721,7 @@ const make = Effect.gen(function* () {
         AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
         AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
         AND ${input.updatedFrom === null ? sql`1 = 1` : sql`updated_at >= ${input.updatedFrom}`}
+        AND ${input.updatedBefore === null ? sql`1 = 1` : sql`updated_at < ${input.updatedBefore}`}
       ORDER BY ${
         input.remindersDueBy === null
           ? sql``
@@ -1047,6 +1057,7 @@ const make = Effect.gen(function* () {
         createdFrom: input.createdFrom ?? null,
         createdBefore: input.createdBefore ?? null,
         updatedFrom: input.updatedFrom ?? null,
+        updatedBefore: input.updatedBefore ?? null,
         remindersDueBy: input.remindersDueBy ?? null,
         wakeCause: input.wakeCause ?? null,
         oldestFirst: input.oldestFirst ?? false,

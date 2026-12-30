@@ -33,6 +33,7 @@ import {
 import { DraftMessage } from "./DraftMessage";
 import { FinishedFold } from "./FinishedFold";
 import { HandedOnLines } from "./HandedOnLines";
+import { RideLine } from "./MailLines";
 import type { ChiefConversation } from "./useChiefConversation";
 
 function timelineMessages(
@@ -93,6 +94,7 @@ export function ChiefTimelineParts({
       : placeTimelineParts({
           messages: timelineMessages(items, chief.hidesMessage),
           handedOn: chief.snapshot.handedOn,
+          rides: chief.snapshot.rides ?? [],
           cards: chief.snapshot.cards,
           finished: chief.snapshot.finished,
           since: visit?.threadKey === threadKey ? visit.since : null,
@@ -131,6 +133,14 @@ function Part({
 }) {
   if (part.kind === "handed-on") {
     return <HandedOn threads={part.threads} onOpenThread={onOpenThread} />;
+  }
+  if (part.kind === "ride") {
+    const { environmentId } = chief;
+    return (
+      <div className="-mt-2 mb-5">
+        <RideLine ride={part.ride} reader={{ environmentId, timestampFormat, onOpenThread }} />
+      </div>
+    );
   }
   if (part.kind === "finished") {
     return <FinishedFold since={part.since} days={part.days} timestampFormat={timestampFormat} />;

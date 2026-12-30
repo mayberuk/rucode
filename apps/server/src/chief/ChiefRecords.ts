@@ -1,4 +1,10 @@
-import { ChiefError, type ChiefComingUp, type ChiefMemory } from "@t3tools/contracts";
+import {
+  ChiefError,
+  type ChiefComingUp,
+  type ChiefMemory,
+  type ChiefOpenDetailsResult,
+} from "@t3tools/contracts";
+import { renderMail, renderMails } from "@t3tools/shared/chief/mail";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -6,7 +12,10 @@ import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { mailOf } from "./chiefMail.ts";
 import { ChiefRecords } from "./services.ts";
+
+const OPEN_DETAILS_CHARS = 60_000;
 
 const storeFailure = () =>
   new ChiefError({ reason: "store-failed", detail: "Could not access Chief's records." });
@@ -115,6 +124,62 @@ const make = Effect.gen(function* () {
       }),
       forget: (id) => store.removeRecord("chief-memory", id).pipe(Effect.mapError(storeFailure)),
       list: list("chief-memory", 200),
+    },
+    mail: {
+      openDetails: Effect.fn("ChiefRecords.openDetails")(function* (ids) {
+        const details: Array<ChiefOpenDetailsResult["details"][number]> = [];
+        const missing: Array<string> = [];
+        const leftOut: Array<string> = [];
+        let room = OPEN_DETAILS_CHARS;
+        for (const id of new Set(ids)) {
+          const found = Option.getOrNull(yield* store.getRecord("chief-detail", id));
+          if (found === null) {
+            missing.push(id);
+            continue;
+          }
+          const { title, text } = found.body;
+          if (details.length > 0 && text.length > room) {
+            leftOut.push(id);
+            continue;
+          }
+          room -= text.length;
+          details.push({ id, title, text });
+        }
+        return {
+          details,
+          ...(missing.length === 0 ? {} : { missing }),
+          ...(leftOut.length === 0 ? {} : { leftOut }),
+        };
+      }, Effect.mapError(storeFailure)),
+      read: Effect.fn("ChiefRecords.readMail")(function* (input) {
+        const gone = new ChiefError({
+          reason: "not-found",
+          detail: "This message is no longer kept.",
+        });
+        if ("detailId" in input) {
+          const detail = yield* Effect.gen(function* () {
+            const found = Option.getOrNull(yield* store.getRecord("chief-detail", input.detailId));
+            const message =
+              found && Option.getOrNull(yield* store.getRecord("chief-held", found.body.messageId));
+            // Until Chief has the message, only its sender's server shows it.
+            return message?.status === "held" ? null : found;
+          }).pipe(Effect.mapError(storeFailure));
+          return detail === null ? yield* gone : { text: detail.body.text };
+        }
+        const { rows, stoppedIds } = yield* Effect.gen(function* () {
+          const ride = Option.getOrNull(yield* store.getRecord("chief-ride", input.runId))?.body;
+          return {
+            rows: yield* Effect.forEach(ride?.messageIds ?? [], (id) =>
+              store.getRecord("chief-held", id),
+            ),
+            stoppedIds: ride?.stoppedIds ?? [],
+          };
+        }).pipe(Effect.mapError(storeFailure));
+        const mails = rows
+          .flatMap(Option.toArray)
+          .map(({ body }) => renderMail(mailOf(body, stoppedIds.includes(body.messageId), null)));
+        return mails.length === 0 ? yield* gone : { text: renderMails(mails) };
+      }),
     },
   });
 });

@@ -5,6 +5,7 @@ import {
   type ChiefCard,
   type ChiefFinished,
   type ChiefHandedOn,
+  type ChiefRide,
   type ChiefSnapshot,
   type ChiefWakeClass,
   type RunId,
@@ -125,6 +126,7 @@ export type TimelinePart =
       readonly key: string;
       readonly threads: ChiefHandedOn["threads"];
     }
+  | { readonly kind: "ride"; readonly key: string; readonly ride: ChiefRide }
   | { readonly kind: "answered"; readonly key: string; readonly card: ChiefCard }
   | {
       readonly kind: "finished";
@@ -137,6 +139,7 @@ export type TimelinePart =
 export function placeTimelineParts(input: {
   readonly messages: ReadonlyArray<TimelineMessage>;
   readonly handedOn: ReadonlyArray<ChiefHandedOn>;
+  readonly rides: ReadonlyArray<ChiefRide>;
   readonly cards: ReadonlyArray<ChiefCard>;
   readonly finished: ReadonlyArray<ChiefFinished>;
   /** When the person last read this chat, or null when they never have. */
@@ -185,6 +188,14 @@ export function placeTimelineParts(input: {
       key: `handed-on:${messageId}`,
       threads: [...threads.values()],
     });
+  }
+
+  for (const ride of input.rides) {
+    const reply = lastReplyOfRun.get(ride.runId);
+    const part = { kind: "ride", key: `ride:${ride.runId}`, ride } as const;
+    if (reply) put(reply, -Infinity, part);
+    // Chief can read them and say nothing.
+    else putAt(ride.at, part);
   }
 
   for (const card of input.cards) {
