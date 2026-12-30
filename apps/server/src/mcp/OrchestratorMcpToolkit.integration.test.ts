@@ -1631,6 +1631,41 @@ describe("asking the person for an account", () => {
       ),
   );
 
+  it.live("a card goes when its chat has since run another way", () =>
+    runAccountCase(refusedAtStart, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* call("create_threads", askArgs("create_threads"));
+        const [childThreadId] = yield* startedThreads;
+        yield* newestRun(childThreadId!, "failed");
+        const ask = yield* onlyAsk;
+        const person = { createdBy: "user", creationSource: "web" } as const;
+        yield* orchestrator.dispatch({
+          type: "thread.account-choice.set",
+          createdBy: "user",
+          commandId: CommandId.make("command:other-pick"),
+          threadId: childThreadId!,
+          choice: { _tag: "picked", accountKey: askedKey },
+        });
+        yield* orchestrator.dispatch({
+          ...person,
+          type: "message.dispatch",
+          commandId: CommandId.make("command:other-way"),
+          threadId: childThreadId!,
+          messageId: MessageId.make("message:other-way"),
+          text: "Use my own instead.",
+          attachments: [],
+          modelSelection: { instanceId: askedInstanceId, model: claudeModel },
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* newestRun(childThreadId!, "running");
+        expect(yield* asks.answer(ask.id, true, null)).toBe(false);
+        expect(yield* askStates).toEqual(["closed"]);
+      }),
+    ),
+  );
+
   it.live.each([false, true])(
     "a pool move onto a refused account stays a plain refusal (account named: %s)",
     (byAccount) =>

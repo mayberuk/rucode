@@ -46,6 +46,7 @@ export const ASKABLE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 const Args = Schema.Record(Schema.String, Schema.Unknown);
+const RAN: ReadonlySet<string> = new Set(["running", "waiting", "completed"]);
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 const Request = Schema.Union([
@@ -237,12 +238,19 @@ const make = Effect.gen(function* () {
     const target =
       request._tag === "turn" ? yield* liveThread(request.targetThreadId) : (asker ?? null);
     if (asker === null || target === null) return "";
-    if (
-      request._tag === "turn" &&
-      target.personAccountPick?.threadId === target.id &&
-      target.personAccountPick.accountKey === row.account_key
-    )
-      return "";
+    if (request._tag === "turn") {
+      if (
+        target.personAccountPick?.threadId === target.id &&
+        target.personAccountPick.accountKey === row.account_key
+      )
+        return "";
+      // The chat has since run some other way, so sending the old message again is not wanted.
+      const { runs } = yield* projections
+        .getThreadRecords(target.id, ["runs"])
+        .pipe(Effect.orDie);
+      const refused = runs.find((run) => run.id === request.runId)?.ordinal ?? 0;
+      if (runs.some((run) => run.ordinal > refused && RAN.has(run.status))) return "";
+    }
     if ((yield* account(row.account_key)).removed)
       return "That account was removed, so the request is closed and nothing was started.";
     return null;
@@ -384,6 +392,15 @@ const make = Effect.gen(function* () {
     note: string | null,
   ) {
     const state = allow ? "starting" : "denying";
+    const [open] = (yield* rows("open")).filter((candidate) => candidate.id === id);
+    const request = open && decodeRequest(open.request_json);
+    if (open && request && Option.isSome(request)) {
+      const why = yield* stale(open, request.value);
+      if (why !== null) {
+        yield* close(open, "open", why || null);
+        return false;
+      }
+    }
     if (!(yield* move(id, "open", state, allow ? null : note?.trim() || null))) return false;
     yield* changed;
     const [row] = (yield* rows(state)).filter((candidate) => candidate.id === id);
