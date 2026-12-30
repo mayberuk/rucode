@@ -27,6 +27,7 @@ interface TurnPrice {
 type PriceTurn = (input: {
   readonly model: string;
   readonly totals: UsageTokenTotals;
+  readonly wholeTurn?: boolean;
 }) => Effect.Effect<TurnPrice>;
 
 const unpriced: TurnPrice = { costUsd: 0, costSource: "unpriced" };
@@ -74,7 +75,7 @@ export function taskUsage(
     const model = models[0];
     // A turn that switched models has no per-model breakdown to price.
     return price !== undefined && models.length === 1 && model !== undefined
-      ? price({ model, totals })
+      ? price({ model, totals, wholeTurn: true })
       : Effect.succeed(unpriced);
   }).pipe(
     Effect.map((prices) => {

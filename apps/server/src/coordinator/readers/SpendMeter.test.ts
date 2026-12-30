@@ -23,6 +23,7 @@ describe("turnPricingInput", () => {
         outputTokens: 50,
         reasoningTokens: 0,
       },
+      wholeTurn: true,
     });
   });
 

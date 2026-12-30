@@ -8,6 +8,7 @@ export interface TurnPricingInput {
   /** Undefined when the turn names no model, so it cannot be priced and counts as unpriced. */
   readonly model: string | undefined;
   readonly totals: UsageTokenTotals;
+  readonly wholeTurn: true;
 }
 
 /** What to price for one provider turn, or null when the turn carries no token usage. */
@@ -29,5 +30,6 @@ export function turnPricingInput(
       outputTokens: usage.outputTokens ?? 0,
       reasoningTokens: usage.reasoningTokens ?? 0,
     },
+    wholeTurn: true,
   };
 }

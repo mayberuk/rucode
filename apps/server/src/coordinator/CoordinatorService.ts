@@ -2684,7 +2684,7 @@ export const inputsLayer = Layer.effect(
                 unpricedTurns++;
                 continue;
               }
-              const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
+              const priced = yield* usage.priceTokens({ ...input, model: input.model });
               if (priced.costSource === "unpriced") unpricedTurns++;
               else usd += priced.costUsd;
             }

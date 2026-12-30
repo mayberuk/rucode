@@ -273,6 +273,18 @@ const STATUS_TOOL_BUDGET_SECONDS = 45 * 60;
 /** A background task that ends just after the report starts one more short run, which changes nothing. */
 const SAME_TURN_MS = 2 * 60_000;
 const SPEND_BUDGET_SECONDS = 10 * 60;
+/** How far a usage record's time may fall outside the turn that made it. */
+const TURN_RECORD_SLACK_MS = 5_000;
+
+/** One turn priced by its totals, and the span its ledger records fall in. */
+interface TurnEstimate {
+  readonly threadId: ThreadId;
+  readonly since: number;
+  readonly until: number;
+  readonly completedAt: number | null;
+  readonly usd: number;
+  readonly unpriced: boolean;
+}
 /** A dispatch run is live for three missed heartbeats. */
 const RUN_LIVENESS_HEARTBEATS = 3;
 const LABEL_MAX = 120;
@@ -1230,6 +1242,12 @@ const make = Effect.gen(function* () {
     return decodeFact("spendCeiling", facts.get("spendCeiling"))?.value?.since;
   };
 
+  // Per job, the turns the ledger had not read. Lost on restart, and rebuilt before a figure is lowered.
+  const turnEstimates = new Map<
+    ThreadId,
+    { readonly since: string | undefined; readonly turns: ReadonlyArray<TurnEstimate> }
+  >();
+
   const priceThread = Effect.fnUntraced(function* (threadId: ThreadId, from: number) {
     const { runs, attempts, providerTurns } = yield* projections.getThreadRecords(threadId, [
       "runs",
@@ -1243,7 +1261,11 @@ const make = Effect.gen(function* () {
     let usd = 0;
     let unpricedTurns = 0;
     let activeMs = 0;
-    for (const turn of providerTurns) {
+    const turns: Array<TurnEstimate> = [];
+    const ordered = providerTurns.toSorted(
+      (a, b) => (a.startedAt?.epochMilliseconds ?? 0) - (b.startedAt?.epochMilliseconds ?? 0),
+    );
+    for (const [index, turn] of ordered.entries()) {
       if (from > 0 && (turn.startedAt === null || turn.startedAt.epochMilliseconds < from)) {
         continue;
       }
@@ -1256,23 +1278,44 @@ const make = Effect.gen(function* () {
       const run = turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId);
       const input = turnPricingInput(turn, run);
       if (input === null) continue;
-      if (input.model === undefined) {
-        unpricedTurns++;
-        continue;
-      }
-      const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
-      if (priced.costSource === "unpriced") unpricedTurns++;
-      else usd += priced.costUsd;
+      const priced =
+        input.model === undefined
+          ? undefined
+          : yield* usage.priceTokens({ ...input, model: input.model });
+      const unpriced = priced === undefined || priced.costSource === "unpriced";
+      const turnUsd = unpriced ? 0 : priced.costUsd;
+      usd += turnUsd;
+      if (unpriced) unpricedTurns++;
+      const completedAt = turn.completedAt?.epochMilliseconds ?? null;
+      const start = turn.startedAt?.epochMilliseconds ?? completedAt;
+      const end = completedAt ?? Number.MAX_SAFE_INTEGER;
+      // The slack stops at the neighbouring turns, so their records are not taken for this one's.
+      const after = (ordered[index - 1]?.completedAt?.epochMilliseconds ?? -Infinity) + 1;
+      const before = (ordered[index + 1]?.startedAt?.epochMilliseconds ?? Infinity) - 1;
+      turns.push({
+        threadId,
+        completedAt,
+        usd: turnUsd,
+        unpriced,
+        since:
+          start === null
+            ? end
+            : Math.max(from, start - TURN_RECORD_SLACK_MS, Math.min(start, after)),
+        until: start === null ? 0 : Math.min(end + TURN_RECORD_SLACK_MS, Math.max(end, before)),
+      });
     }
-    return { usd, unpricedTurns, activeMinutes: activeMs / 60_000 };
+    return { usd, unpricedTurns, turns, activeMinutes: activeMs / 60_000 };
   });
 
   /**
-   * By the usage ledger, which also sees helpers that have no turn here. Empty when it cannot be
-   * read: the spend priced from turns then stands alone.
+   * By the usage ledger, which also sees helpers that have no turn here, plus what turns it has not
+   * read say beyond what it holds of them. Empty when it cannot be read.
    */
   const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
     function* (threadIds: ReadonlyArray<ThreadId>, openOnly: boolean) {
+      // Read before the records, so a turn counted as read has all its records in the sums.
+      const lastIngestAt = yield* ledger.readThrough();
+      const readThrough = lastIngestAt?.epochMilliseconds ?? -Infinity;
       const listed = yield* store.listJobs(threadIds);
       const jobs = yield* Effect.forEach(
         openOnly ? listed.filter((job) => !job.finished) : listed,
@@ -1282,13 +1325,59 @@ const make = Effect.gen(function* () {
             return { ...job, start, ...(start === undefined ? {} : { since: Date.parse(start) }) };
           }),
       );
+      const estimates = jobs.map((job) => {
+        const held = turnEstimates.get(ThreadId.make(job.jobThreadId));
+        return held !== undefined && held.since === job.start ? held : undefined;
+      });
+      const windows = estimates
+        .flatMap((held) => held?.turns ?? [])
+        .map((turn, index) => ({ ...turn, key: String(index) }));
+      // Asked before the job sums, which therefore hold at least these records.
+      const inTurns = new Map(
+        windows.length === 0
+          ? []
+          : (yield* ledger.threadCosts(windows)).map((cost) => [cost.key, cost]),
+      );
       const costs = yield* ledgerCosts(jobs);
+      let window = 0;
       return new Map(
         jobs.map((job, index) => {
+          const jobThreadId = ThreadId.make(job.jobThreadId);
           const { usd, ownUsd, unpriced } = costs[index]!;
+          let driverUsd = ownUsd;
+          let helpersUsd = usd - ownUsd;
+          let unreadUnpriced = 0;
+          const held = estimates[index];
+          const unread = (held?.turns ?? []).filter((turn) => {
+            const inLedger = inTurns.get(String(window++));
+            if (
+              // An answer the ledger could not price would swap the estimate for nothing.
+              inLedger?.unpriced === 0 &&
+              turn.completedAt !== null &&
+              readThrough >= turn.completedAt
+            ) {
+              return false;
+            }
+            const beyond = Math.max(0, turn.usd - (inLedger?.usd ?? 0));
+            if (turn.threadId === jobThreadId) driverUsd += beyond;
+            else helpersUsd += beyond;
+            if (turn.unpriced && inLedger === undefined) unreadUnpriced++;
+            return true;
+          });
+          let kept = held;
+          if (held !== undefined && turnEstimates.get(jobThreadId) === held) {
+            kept = { since: held.since, turns: unread };
+            turnEstimates.set(jobThreadId, kept);
+          }
           return [
             job.jobThreadId,
-            { driverUsd: ownUsd, helpersUsd: usd - ownUsd, unpriced, since: job.start },
+            {
+              driverUsd,
+              helpersUsd,
+              unpriced: Math.max(unpriced, unreadUnpriced),
+              since: job.start,
+              estimates: kept,
+            },
           ];
         }),
       );
@@ -1311,6 +1400,7 @@ const make = Effect.gen(function* () {
     const driver = yield* priceThread(threadId, from).pipe(Effect.mapError(unreadable));
     let helpersUsd = 0;
     let unpricedTurns = driver.unpricedTurns;
+    const turns = [...driver.turns];
     const children = yield* projections
       .listAppOwnedChildThreadIds(threadId)
       .pipe(Effect.mapError(unreadable));
@@ -1318,15 +1408,31 @@ const make = Effect.gen(function* () {
       const child = yield* priceThread(childId, from).pipe(Effect.mapError(unreadable));
       helpersUsd += child.usd;
       unpricedTurns += child.unpricedTurns;
+      turns.push(...child.turns);
     }
-    // Never below what the turns say: the ledger takes up to a minute to read the latest one.
+    turnEstimates.set(threadId, { since, turns });
     const read = (yield* ledgerSpend([threadId], false)).get(threadId);
-    const driverUsd = Math.max(driver.usd, read?.driverUsd ?? 0);
-    helpersUsd = Math.max(helpersUsd, read?.helpersUsd ?? 0);
-    unpricedTurns = Math.max(unpricedTurns, read?.unpriced ?? 0);
+    const stored = decodeFact("spend", (yield* factsOf(threadId)).get("spend"))?.value;
     yield* store
       .inTransaction(
         Effect.gen(function* () {
+          let spent = { driverUsd: driver.usd, helpersUsd, unpricedTurns };
+          if (read !== undefined && read.since === since) {
+            spent = {
+              driverUsd: read.driverUsd,
+              helpersUsd: read.helpersUsd,
+              unpricedTurns: read.unpriced,
+            };
+          } else {
+            // With no ledger to say otherwise, this job's stored figure is not lowered.
+            if (stored != null && stored.since === since) {
+              spent = {
+                driverUsd: Math.max(stored.driverUsd ?? 0, spent.driverUsd),
+                helpersUsd: Math.max(stored.helpersUsd ?? 0, spent.helpersUsd),
+                unpricedTurns: Math.max(stored.unpricedTurns ?? 0, spent.unpricedTurns),
+              };
+            }
+          }
           yield* writeFact(
             threadId,
             "activeMinutes",
@@ -1339,12 +1445,10 @@ const make = Effect.gen(function* () {
             threadId,
             "spend",
             {
-              usd: driverUsd + helpersUsd,
+              usd: spent.driverUsd + spent.helpersUsd,
               ceilingUsd: null,
               ceilingSource: null,
-              driverUsd,
-              helpersUsd,
-              unpricedTurns,
+              ...spent,
               ...(since === undefined ? {} : { since }),
             },
             "usage-pricing",
@@ -1367,13 +1471,18 @@ const make = Effect.gen(function* () {
       if (cost === undefined) continue;
       const { since } = cost;
       const held = decodeFact("spend", (yield* factsOf(threadId)).get("spend"))?.value;
-      // A limit that began since the sums were stored: start them again from its turns too.
-      if (held != null && held.since !== since) {
+      // Start again from the turns when a limit has begun since the sums were stored, or when the
+      // ledger reads lower and which turns it has not read is unknown.
+      if (
+        held != null &&
+        (held.since !== since ||
+          (cost.estimates === undefined && cost.driverUsd + cost.helpersUsd < held.usd - 0.01))
+      ) {
         yield* recomputeSpend(threadId).pipe(
           Effect.andThen(emit({ kind: "record-changed", threadId })),
           // One unreadable chat must not stop the others being raised.
           Effect.catchCause((cause) =>
-            Effect.logWarning("Restarting a job's spend failed", { threadId, cause }),
+            Effect.logWarning("Recomputing a job's spend failed", { threadId, cause }),
           ),
         );
         continue;
@@ -1383,14 +1492,18 @@ const make = Effect.gen(function* () {
           const facts = yield* factsOf(threadId);
           // A newer limit landed while the ledger was read; the next minute counts from it.
           if (limitSince(facts) !== since) return false;
+          // A turn was priced while the ledger was read; the next minute includes it.
+          if (turnEstimates.get(threadId) !== cost.estimates) return false;
           const stored = decodeFact("spend", facts.get("spend"))?.value;
-          const driverUsd = Math.max(stored?.driverUsd ?? 0, cost.driverUsd);
-          const helpersUsd = Math.max(stored?.helpersUsd ?? 0, cost.helpersUsd);
+          const floor = cost.estimates === undefined ? stored : undefined;
+          const driverUsd = Math.max(floor?.driverUsd ?? 0, cost.driverUsd);
+          const helpersUsd = Math.max(floor?.helpersUsd ?? 0, cost.helpersUsd);
+          const unpricedTurns = Math.max(floor?.unpricedTurns ?? 0, cost.unpriced);
           // A whole cent, so rounding alone never wakes the clients.
-          const unpricedTurns = Math.max(stored?.unpricedTurns ?? 0, cost.unpriced);
           if (
-            driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01 &&
-            unpricedTurns <= (stored?.unpricedTurns ?? 0)
+            Math.abs(driverUsd - (stored?.driverUsd ?? 0)) < 0.01 &&
+            Math.abs(helpersUsd - (stored?.helpersUsd ?? 0)) < 0.01 &&
+            unpricedTurns === (stored?.unpricedTurns ?? 0)
           ) {
             return false;
           }
