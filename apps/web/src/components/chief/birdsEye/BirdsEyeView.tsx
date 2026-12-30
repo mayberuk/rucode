@@ -206,7 +206,10 @@ export function BirdsEyeView({
   };
   const ready = view.done.ready.map(readyRow);
   const doneCount = ready.length + view.done.finished.length + view.done.done.length;
-  const newestDone = view.done.done.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const newestDone = [
+    ...view.done.finished.map((item) => ({ at: item.at, chat: item })),
+    ...view.done.done.map((item) => ({ at: item.at, act: item })),
+  ].toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const doneRow = useDoneRows({
     done: status.snapshot?.done ?? null,
     stale: !status.connected,
@@ -426,27 +429,38 @@ export function BirdsEyeView({
             onSayWhatIsWrong={status.sayWhatIsWrong}
           />
         ))}
-        {view.done.finished.map((item) => (
-          <ThreadDetailsControl
-            key={item.id}
-            variant="ghost"
-            multiline
-            onClick={() =>
-              status.openThread(scopedThreadKey(scopeThreadRef(item.environmentId, item.threadId)))
-            }
-            className="gap-2 text-left pointer-coarse:min-h-11"
-          >
-            <span dir="auto" className="min-w-0 flex-1 truncate font-normal text-foreground/90">
-              {item.title}
-            </span>
-            <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
-              {clock(item.at)}
-            </span>
-          </ThreadDetailsControl>
-        ))}
         {newestDone.length > 0 ? (
           <ul className="flex list-none flex-col">
-            {newestDone.map((item) => doneRow(item, clock(item.at)))}
+            {newestDone.map((line) =>
+              "act" in line ? (
+                doneRow(line.act, clock(line.at))
+              ) : (
+                <li key={line.chat.id} className="flex flex-col">
+                  <ThreadDetailsControl
+                    variant="ghost"
+                    multiline
+                    onClick={() =>
+                      status.openThread(
+                        scopedThreadKey(
+                          scopeThreadRef(line.chat.environmentId, line.chat.threadId),
+                        ),
+                      )
+                    }
+                    className="gap-2 text-left pointer-coarse:min-h-11"
+                  >
+                    <span
+                      dir="auto"
+                      className="min-w-0 flex-1 truncate font-normal text-foreground/90"
+                    >
+                      {line.chat.title}
+                    </span>
+                    <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+                      {clock(line.at)}
+                    </span>
+                  </ThreadDetailsControl>
+                </li>
+              ),
+            )}
           </ul>
         ) : null}
       </BirdsEyeSection>

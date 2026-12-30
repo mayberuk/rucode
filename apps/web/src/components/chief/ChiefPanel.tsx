@@ -183,9 +183,12 @@ export function useDoneRows({
     const state = item.undo === "available" ? undos.get(item.id) : undefined;
     const failed = state === "failed";
     return (
-      <li key={item.id} className="flex min-w-0 items-start gap-2 py-1.5 ps-2.5 pe-1">
+      <li
+        key={item.id}
+        className="flex min-w-0 items-start gap-2 border border-transparent py-1.5 ps-2.5 pe-1"
+      >
         <span className="min-w-0 flex-1">
-          <span className="block wrap-anywhere text-sm leading-4.5 text-foreground/90">
+          <span className="block wrap-anywhere text-[13px] leading-4.5 text-foreground/90">
             {item.title}
           </span>
           <span className="block text-pretty text-xs leading-4 text-muted-foreground tabular-nums">
