@@ -409,10 +409,10 @@ export class CoordinatorStore extends Context.Service<
     readonly putFact: (fact: StoredFact) => Effect.Effect<void, CoordinatorStoreError>;
     readonly listFacts: () => Effect.Effect<ReadonlyArray<StoredFact>, CoordinatorStoreError>;
     /**
-     * Jobs started with a limit. A deleted job is not one: its helper links are purged, so its
-     * cost would read low.
+     * Jobs started with a limit, or the chats asked for with a `limitUsd` of 0. A deleted job is
+     * not listed by its limit: its helper links are purged, so its cost would read low.
      */
-    readonly listLimitedJobs: () => Effect.Effect<
+    readonly listJobs: (roots?: ReadonlyArray<string>) => Effect.Effect<
       ReadonlyArray<{
         readonly jobThreadId: string;
         /** Its chat is settled or archived. */
@@ -844,8 +844,21 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(sqlOrDecodeError("listCoordinatorFacts")),
     ),
-    listLimitedJobs: Effect.fn("CoordinatorStore.listLimitedJobs")(
-      function* () {
+    listJobs: Effect.fn("CoordinatorStore.listJobs")(
+      function* (roots?: ReadonlyArray<string>) {
+        const seed =
+          roots === undefined
+            ? sql`
+                SELECT f.thread_id, json_extract(f.value_json, '$.budgetUsd'), f.thread_id
+                FROM coordinator_facts f
+                JOIN orchestration_v2_projection_threads t ON t.thread_id = f.thread_id
+                WHERE f.fact_key = 'launch' AND json_extract(f.value_json, '$.budgetUsd') > 0
+                  AND t.deleted_at IS NULL
+              `
+            : sql`
+                SELECT thread_id, 0, thread_id FROM orchestration_v2_projection_threads
+                WHERE thread_id IN ${sql.in(roots)}
+              `;
         const rows = yield* sql<{
           readonly jobThreadId: string;
           readonly limitUsd: number;
@@ -855,11 +868,7 @@ const make = Effect.gen(function* () {
           readonly worktreePath: string | null;
         }>`
           WITH RECURSIVE job(root, limit_usd, thread_id) AS (
-            SELECT f.thread_id, json_extract(f.value_json, '$.budgetUsd'), f.thread_id
-            FROM coordinator_facts f
-            JOIN orchestration_v2_projection_threads t ON t.thread_id = f.thread_id
-            WHERE f.fact_key = 'launch' AND json_extract(f.value_json, '$.budgetUsd') > 0
-              AND t.deleted_at IS NULL
+            ${seed}
             UNION
             SELECT job.root, job.limit_usd, s.child_thread_id
             FROM job
@@ -899,7 +908,7 @@ const make = Effect.gen(function* () {
           };
         });
       },
-      Effect.mapError(sqlOrDecodeError("listLimitedJobs")),
+      Effect.mapError(sqlOrDecodeError("listJobs")),
     ),
 
     appendStageSegment: Effect.fn("CoordinatorStore.appendStageSegment")(

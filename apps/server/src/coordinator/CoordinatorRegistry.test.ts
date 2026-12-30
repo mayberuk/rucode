@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import { DriverBudgets } from "../chief/services.ts";
 import * as Budgets from "./DriverBudgets.ts";
 import { budgetChanges } from "./budgetWatch.ts";
@@ -44,7 +45,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
 import { ThreadRoleSlot } from "./ThreadRole.ts";
-import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import { recordUsage, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 
@@ -637,7 +638,91 @@ const turnEvent = (model: string, input: number, output: number) =>
     },
   }) satisfies OrchestrationV2DomainEvent;
 
+/** Ingest handles events in order, so seeing this one means the turns before it are priced. */
+const personSays = (now: DateTime.Utc) =>
+  ({
+    type: "message.updated",
+    id: EventId.make("event:after-turn"),
+    threadId: worker,
+    occurredAt: now,
+    payload: {
+      createdBy: "user",
+      creationSource: "web",
+      id: MessageId.make("message:after-turn"),
+      threadId: worker,
+      runId: null,
+      nodeId: null,
+      role: "user",
+      text: "Continue",
+      attachments: [],
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
 const planned60 = "1970-01-01T01:00:00.000Z";
+
+it.effect("counts in spent every helper the usage ledger saw, and never less than the turns", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [threadCreated(ThreadId.make("thread:helper"), null)],
+    });
+    yield* registry.start();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+        subagent_id: "helper",
+        thread_id: worker,
+        parent_node_id: worker,
+        provider: "claude",
+        child_thread_id: "thread:helper",
+        origin: "app_owned",
+        status: "completed",
+        updated_at: START,
+        payload_json: "{}",
+      })}
+    `;
+    const at = "2026-12-13T10:05:00.000Z";
+    yield* recordUsage(10, { at, threadId: worker });
+    yield* recordUsage(3, { at, threadId: "thread:helper" });
+    // Helpers run from a shell have no chat, only a folder.
+    yield* recordUsage(5, { at, folder: WORKTREE });
+    yield* recordUsage(900, { at, folder: `${WORKTREE}-2` });
+    // A helper watched in its own right still counts toward the job that started it.
+    yield* registry.oversee({
+      threadId: ThreadId.make("thread:helper"),
+      reason: "marked-by-person",
+      createdBy: "person",
+    });
+    const raised = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "record-changed"),
+      Stream.take(2),
+      Stream.runDrain,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* TestClock.adjust("1 minute");
+    yield* Fiber.join(raised);
+    const spend = (yield* registry.record(worker)).spend.value;
+    assert.deepStrictEqual([spend?.usd, spend?.driverUsd, spend?.helpersUsd], [18, 10, 8]);
+    const own = (yield* registry.record(ThreadId.make("thread:helper"))).spend.value;
+    assert.deepStrictEqual([own?.usd, own?.driverUsd, own?.helpersUsd], [3, 3, 0]);
+    // A turn the ledger has not read yet: 10M input tokens at $3 a million.
+    const read = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "person-message"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const now = yield* DateTime.now;
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [turnEvent("model-a", 10_000_000, 0), personSays(now)],
+    });
+    yield* Fiber.join(read);
+    const after = (yield* registry.record(worker)).spend.value;
+    assert.deepStrictEqual([after?.usd, after?.driverUsd, after?.helpersUsd], [38, 30, 8]);
+  }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect(
   "combines active turn time and priced spend with the current plan and distinct dispatch parts",
@@ -656,29 +741,7 @@ it.effect(
       yield* TestClock.adjust("30 minutes");
       const now = yield* DateTime.now;
       yield* (yield* EventSink.EventSinkV2).write({
-        events: [
-          turnEvent("model-a", 1_000_000, 200_000),
-          {
-            type: "message.updated",
-            id: EventId.make("event:after-turn"),
-            threadId: worker,
-            occurredAt: now,
-            payload: {
-              createdBy: "user",
-              creationSource: "web",
-              id: MessageId.make("message:after-turn"),
-              threadId: worker,
-              runId: null,
-              nodeId: null,
-              role: "user",
-              text: "Continue",
-              attachments: [],
-              streaming: false,
-              createdAt: now,
-              updatedAt: now,
-            },
-          },
-        ],
+        events: [turnEvent("model-a", 1_000_000, 200_000), personSays(now)],
       });
       yield* Fiber.join(marker);
       for (const view of [
