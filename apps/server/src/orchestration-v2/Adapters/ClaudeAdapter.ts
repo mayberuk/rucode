@@ -11,7 +11,10 @@ import {
   offerablePromptSuggestion,
 } from "@t3tools/provider-core/server/promptSuggestion";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
-import { ProviderSessionReleaseReasonRef } from "../ProviderSessionManager.ts";
+import {
+  ProviderSessionBackgroundWorkRef,
+  ProviderSessionReleaseReasonRef,
+} from "../ProviderSessionManager.ts";
 import {
   commandDescription,
   dynamicToolTitle,
@@ -7782,6 +7785,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
         const releaseReason = yield* ProviderSessionReleaseReasonRef;
+        const backgroundWork = yield* ProviderSessionBackgroundWorkRef;
         const adoptedTasks = yield* AdoptedBackgroundWork.TaskLifecycle;
         const now = yield* DateTime.now;
         const session = providerSession({
@@ -18411,7 +18415,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (turnInput.requestRuntimeRestart !== true) return;
               const threadId = turnInput.providerThread.appThreadId ?? currentTurn?.input.threadId;
               if (threadId != null && adoptedTasks !== undefined)
-                yield* adoptedTasks.cancel(threadId);
+                yield* adoptedTasks.cancel(threadId, { keepStartOver: true });
               if (nativeThreadId === null) return;
               const adopted = adoptedByNativeThread.get(nativeThreadId);
               if (adopted === undefined) return;
@@ -18779,7 +18783,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               releaseReason === undefined
                 ? Exit.isSuccess(exit) && exit.value
                 : yield* Ref.get(releaseReason);
-            if (reason !== "server_shutdown") return;
+            const startingOver =
+              backgroundWork !== undefined && (yield* Ref.get(backgroundWork)) === "keep";
+            if (reason !== "server_shutdown" && !startingOver) return;
             const existing = yield* Ref.get(queryContext);
             if (existing === null) return;
             const roster = rosterForNativeThread(
@@ -18800,6 +18806,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               Effect.provideService(KeepClaudeBackgroundTasks, true),
               Effect.ignore,
             );
+            if (startingOver) yield* Ref.set(backgroundWork, "kept");
           }),
         );
 

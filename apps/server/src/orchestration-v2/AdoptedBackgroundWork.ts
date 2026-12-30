@@ -3,7 +3,9 @@ import {
   isProviderNativeSubagentThread,
   MessageId,
   OrchestrationV2Notification,
+  type OrchestrationV2PendingBackgroundTask,
   ProviderThreadId,
+  RUN_FORCE_STOPPED_BY_USER_REASON,
   RUN_STOPPED_BY_USER_REASON,
   ThreadId,
   type OrchestrationV2DomainEvent,
@@ -36,6 +38,7 @@ import {
   canDiscoverCompletedClaudeTasks,
   isTaskProcessAlive,
   ownedAgentSlice,
+  readSliceControlGroup,
   stopKeptAgentScope,
 } from "../process/taskProcesses.ts";
 import { claudeTaskOutputRoot } from "./Adapters/ClaudeTaskOutputTail.ts";
@@ -46,6 +49,8 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 export interface TaskProcessFinderShape {
   /** Task processes left in this server's owned agent slice. */
   readonly find: Effect.Effect<ReadonlyArray<ClaudeTaskProcess>>;
+  /** False when the host cannot be asked, so an empty `find` says nothing about what runs. */
+  readonly canScan?: Effect.Effect<boolean>;
   readonly isAlive: (
     process: Pick<ClaudeTaskProcess, "pid" | "startTime">,
   ) => Effect.Effect<boolean>;
@@ -110,6 +115,9 @@ export const layerTaskProcessFinder = Layer.effect(
     const supportsOutputRecovery = yield* Effect.cached(withHost(canDiscoverCompletedClaudeTasks));
     return {
       find: withHost(findClaudeTaskProcesses({ taskRoot, slice })),
+      canScan: withHost(
+        readSliceControlGroup("systemctl", slice).pipe(Effect.map((group) => group !== undefined)),
+      ),
       isAlive: (process) => withHost(isTaskProcessAlive(process)),
       completedOutput: (sessionId, taskId, since) =>
         withHost(
@@ -157,6 +165,8 @@ export interface AdoptedTask {
   readonly outputPath: string;
   readonly processes: ReadonlyArray<ClaudeTaskProcess>;
   readonly afterRestartContinuation?: string;
+  /** Left running by a start-over, so only a person's Stop may end it early. */
+  readonly startOver?: true;
 }
 
 /** The last lines of a task's output, bounded so a wake cannot flood the agent's context. */
@@ -172,12 +182,32 @@ export function outputTail(text: string): string {
 }
 
 export function adoptedTaskWakeText(
-  task: Pick<AdoptedTask, "description" | "taskId" | "outputPath">,
+  task: Pick<AdoptedTask, "description" | "taskId" | "outputPath" | "startOver">,
   output: string,
 ): string {
   const tail = outputTail(output);
-  const header = `Background command "${task.description ?? task.taskId}" finished after a RuCode restart (exit code not recorded). Output: ${task.outputPath}`;
+  const when = task.startOver ? "the chat started over" : "a RuCode restart";
+  const header = `Background command "${task.description ?? task.taskId}" finished after ${when} (exit code not recorded). Output: ${task.outputPath}`;
   return tail.length === 0 ? header : `${header}\n${tail}`;
+}
+
+const ENDED_COMMAND_MAX_CHARS = 500;
+
+export function startOverEndedText(
+  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  confirmed: boolean,
+): string {
+  return [
+    confirmed
+      ? "The chat started over and this background work ended with the old session:"
+      : "The chat started over and RuCode could not check this background work, which may still be running:",
+    ...tasks.map((task) => {
+      const command =
+        task.command === undefined ? "" : `: ${task.command.slice(0, ENDED_COMMAND_MAX_CHARS)}`;
+      return `- ${task.kind} "${task.description ?? task.taskId}"${command}`;
+    }),
+    "Check what it already did before you start it again.",
+  ].join("\n");
 }
 
 const AdoptedWake = Schema.Struct({
@@ -277,6 +307,9 @@ export function threadAcceptsWake(
   );
 }
 
+const isUserStop = (reason: string | undefined) =>
+  reason === RUN_STOPPED_BY_USER_REASON || reason === RUN_FORCE_STOPPED_BY_USER_REASON;
+
 const wasStoppedAfter = (
   turnItems: OrchestrationV2ThreadProjection["turnItems"],
   watchedSince: DateTime.Utc,
@@ -284,7 +317,7 @@ const wasStoppedAfter = (
   turnItems.some(
     (item) =>
       item.type === "run_interrupt_request" &&
-      item.message === RUN_STOPPED_BY_USER_REASON &&
+      isUserStop(item.message) &&
       item.startedAt !== null &&
       DateTime.toEpochMillis(item.startedAt) >= DateTime.toEpochMillis(watchedSince),
   );
@@ -338,6 +371,7 @@ export const make = Effect.gen(function* () {
     const roster = providerThread.pendingBackgroundTasks ?? [];
     const adapterOwnsRoster =
       status === "completed" &&
+      !task.startOver &&
       session !== undefined &&
       session.status !== "stopped" &&
       session.status !== "error";
@@ -489,14 +523,64 @@ export const make = Effect.gen(function* () {
   }, lock.withPermit);
 
   const cancel = Effect.fn("AdoptedBackgroundWork.cancel")(
-    function* (threadId: ThreadId) {
-      const stoppedAt = yield* DateTime.now;
-      wakes?.stoppedAt.set(threadId, stoppedAt);
-      yield* cancelTasks([...watched.values()].filter((task) => task.threadId === threadId));
+    function* (threadId: ThreadId, options?: { readonly keepStartOver: true }) {
+      const tasks = [...watched.values()].filter(
+        (task) => task.threadId === threadId && !(options && task.startOver),
+      );
+      // The mark also drops waiting wakes, which a kept job must still get.
+      if (options === undefined) wakes?.stoppedAt.set(threadId, yield* DateTime.now);
+      yield* cancelTasks(tasks);
     },
     lock.withPermit,
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not cancel adopted background work", { cause }),
+    ),
+  );
+
+  /** One wake for the work a start-over could not keep. */
+  const reportEnded = Effect.fn("AdoptedBackgroundWork.reportEnded")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly providerThreadId: ProviderThreadId;
+      readonly since: DateTime.Utc;
+      readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
+      readonly confirmed: boolean;
+    }) {
+      const notification = backgroundWorkNotification(
+        input.tasks.flatMap(({ kind, description }) =>
+          kind === "command" || kind === "monitor" || kind === "subagent"
+            ? [
+                {
+                  kind,
+                  label: description,
+                  outcome: input.confirmed ? ("cancelled" as const) : ("unknown" as const),
+                },
+              ]
+            : [],
+        ),
+      );
+      if (wakes === undefined || notification === null) return;
+      const records = yield* projections.getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemTypes: ["run_interrupt_request"],
+      });
+      if (!threadAcceptsWake(records.thread, records.turnItems, input.since)) return;
+      const messageId = MessageId.make(`message:start-over-ended:${input.providerThreadId}`);
+      yield* wakes.queue.offer(
+        {
+          threadId: input.threadId,
+          providerThreadId: input.providerThreadId,
+          messageId,
+          watchedSince: input.since,
+          notification: {
+            ...notification,
+            detail: startOverEndedText(input.tasks, input.confirmed),
+          },
+        },
+        { id: messageId },
+      );
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not report background work a start-over ended", { cause }),
     ),
   );
 
@@ -520,7 +604,7 @@ export const make = Effect.gen(function* () {
           event.type === "thread.deleted" ||
           (event.type === "turn-item.updated" &&
             event.payload.type === "run_interrupt_request" &&
-            event.payload.message === RUN_STOPPED_BY_USER_REASON),
+            isUserStop(event.payload.message)),
       ),
       Stream.runForEach(({ event }) => cancel(event.threadId)),
       Effect.catch((cause) =>
@@ -532,7 +616,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return { adopt, cancel, finder, getTask, settleExited, observeStops };
+  return { adopt, cancel, finder, getTask, settleExited, observeStops, reportEnded };
 });
 
 export class Adoption extends Context.Service<Adoption, Effect.Success<typeof make>>()(

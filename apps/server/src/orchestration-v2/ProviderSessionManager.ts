@@ -11,6 +11,7 @@ import {
   OrchestrationV2ProviderSession,
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2RestartCancelledBackgroundWork as Work,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
@@ -80,6 +81,8 @@ import * as AccountOwnerCheck from "../accounts/AccountOwnerCheckService.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
+import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
+import { groupClaudeTaskProcesses } from "../process/taskProcesses.ts";
 import * as EventSink from "./EventSink.ts";
 import {
   awaitingProviderThreadId,
@@ -183,6 +186,13 @@ export type ProviderSessionReleaseReason = typeof ProviderSessionReleaseReason.T
 export class ProviderSessionReleaseReasonRef extends Context.Reference<
   Ref.Ref<ProviderSessionReleaseReason | undefined> | undefined
 >("t3/orchestration-v2/ProviderSessionManager/ProviderSessionReleaseReasonRef", {
+  defaultValue: () => undefined,
+}) {}
+
+/** A start-over asks the adapter to leave background commands running; it answers "kept". */
+export class ProviderSessionBackgroundWorkRef extends Context.Reference<
+  Ref.Ref<"keep" | "kept" | undefined> | undefined
+>("t3/orchestration-v2/ProviderSessionManager/ProviderSessionBackgroundWorkRef", {
   defaultValue: () => undefined,
 }) {}
 
@@ -323,6 +333,8 @@ export interface ProviderSessionManagerV2Shape {
     readonly detail?: string;
     readonly revokeMcpCredential?: boolean;
     readonly handoffProviderThread?: OrchestrationV2ProviderThread;
+    /** The chat gets a new session, so work the old one left running should go on. */
+    readonly startOver?: true;
   }) => Effect.Effect<void, ProviderSessionManagerV2Error>;
   /**
    * Holds the session busy for the run's turn while `effect` runs, so a start still waiting on
@@ -402,6 +414,7 @@ interface LiveSessionEntry {
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
   readonly releaseReason: Ref.Ref<ProviderSessionReleaseReason | undefined>;
+  readonly backgroundWork: Ref.Ref<"keep" | "kept" | undefined>;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
   readonly requestIdleRelease: Deferred.Deferred<void> | undefined;
@@ -1438,15 +1451,24 @@ export const layerWithOptions = (
             for (const providerThread of sessionThreads) {
               const noteLostWork =
                 input.reason === "runtime_error" && providerThread.ownerNodeId === null;
+              const roster = providerThread.pendingBackgroundTasks ?? [];
+              // Work an earlier start-over kept belongs to its watcher, not to this session.
+              const tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask> = roster.filter(
+                (task) => !task.outlivesSession,
+              );
               released.push({
                 threadId,
                 providerSessionId,
                 providerThreadId: providerThread.id,
+                nativeThreadId: providerThread.nativeThreadRef?.nativeId ?? null,
+                root: providerThread.ownerNodeId === null,
                 driver: providerThread.driver,
-                taskIds: new Set(
-                  (providerThread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
-                ),
-                lostTasks: noteLostWork ? (providerThread.pendingBackgroundTasks ?? []) : [],
+                tasks,
+                /** Tasks whose tool calls stay open because their process goes on. */
+                heldTasks: roster.filter((task) => task.outlivesSession),
+                adoptedTaskIds: new Set<string>(),
+                taskIds: new Set(tasks.map((task) => task.taskId)),
+                lostTasks: noteLostWork ? tasks : [],
                 lostItems: noteLostWork
                   ? openItems.filter(
                       (item) =>
@@ -1481,6 +1503,7 @@ export const layerWithOptions = (
         providerSessionId,
         providerThreadId,
         taskIds,
+        adoptedTaskIds,
       }: ReleasedProviderThread) {
         if (taskIds.size === 0) return;
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -1489,8 +1512,18 @@ export const layerWithOptions = (
             (candidate) => candidate.id === providerThreadId,
           );
           const tasks = providerThread?.pendingBackgroundTasks ?? [];
-          const remaining = tasks.filter((task) => !taskIds.has(task.taskId));
-          if (providerThread === undefined || remaining.length === tasks.length) return;
+          const remaining = tasks.flatMap((task) =>
+            !taskIds.has(task.taskId)
+              ? [task]
+              : adoptedTaskIds.has(task.taskId)
+                ? [{ ...task, outlivesSession: true as const }]
+                : [],
+          );
+          if (
+            providerThread === undefined ||
+            (remaining.length === tasks.length && adoptedTaskIds.size === 0)
+          )
+            return;
           const now = yield* DateTime.now;
           const { committed } = yield* eventSink.writeIfProviderThreadUnchanged({
             expected: providerThread,
@@ -1535,7 +1568,10 @@ export const layerWithOptions = (
               projection.turnItems.filter(
                 (item) =>
                   item.providerThreadId === providerThreadId &&
-                  DateTime.isLessThanOrEqualTo(item.startedAt ?? item.updatedAt, releasedAt),
+                  DateTime.isLessThanOrEqualTo(item.startedAt ?? item.updatedAt, releasedAt) &&
+                  !released.heldTasks.some((task) =>
+                    ProviderRuntimeRecoveryService.rosterTaskOwnsItem(task, item),
+                  ),
               ),
             ),
           );
@@ -1939,10 +1975,92 @@ export const layerWithOptions = (
         return closeExit;
       });
 
+      const isProcessWork = (task: OrchestrationV2PendingBackgroundTask) =>
+        task.kind === "command" || task.kind === "monitor";
+
+      /** The released work whose processes outlived the old session, ready to be watched. */
+      const findStartOverSurvivors = Effect.fnUntraced(
+        function* (
+          adopting: AdoptedBackgroundWork.Adoption["Service"],
+          released: ReadonlyArray<ReleasedProviderThread>,
+        ) {
+          const finder = adopting.finder;
+          // Without a scan, a missing process could not be told from a finished one.
+          if (!(yield* finder.canScan ?? Effect.succeed(true))) {
+            return { adopted: [], processes: [], confirmed: false };
+          }
+          const processes = yield* finder.find;
+          const survivors = groupClaudeTaskProcesses(processes, (process) =>
+            ProviderRuntimeRecoveryService.survivorKey(process.sessionId, process.taskId),
+          );
+          const adopted: Array<AdoptedBackgroundWork.AdoptedTask> = [];
+          for (const [threadId, group] of Map.groupBy(released, (thread) => thread.threadId)) {
+            const projection = yield* projectionStore.getRuntimeRecoveryProjection(threadId);
+            const providerThreads = projection.providerThreads.flatMap((providerThread) => {
+              const own = group.find((thread) => thread.providerThreadId === providerThread.id);
+              return own === undefined
+                ? []
+                : [{ ...providerThread, pendingBackgroundTasks: own.tasks }];
+            });
+            const found = yield* ProviderRuntimeRecoveryService.adoptSurvivors(
+              { ...projection, providerThreads },
+              survivors,
+              finder.completedOutput,
+              projectionStore.getRun,
+            );
+            adopted.push(...found.map((task) => ({ ...task, startOver: true as const })));
+          }
+          return { adopted, processes, confirmed: true };
+        },
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.provider-session-start-over-lookup-failed", {
+            cause,
+          }).pipe(Effect.as({ adopted: [], processes: [], confirmed: false })),
+        ),
+      );
+
+      /** Watches what was kept, stops leftovers nobody watches, and reports what ended. */
+      const finishStartOver = Effect.fnUntraced(
+        function* (
+          adopting: AdoptedBackgroundWork.Adoption["Service"],
+          released: ReadonlyArray<ReleasedProviderThread>,
+          survivors: Effect.Success<ReturnType<typeof findStartOverSurvivors>>,
+          releasedAt: DateTime.Utc,
+        ) {
+          yield* adopting.adopt(survivors.adopted);
+          const watchedUnits = new Set(
+            survivors.adopted.flatMap((task) => task.processes.map((process) => process.scopeUnit)),
+          );
+          const sessionIds = new Set(released.map((thread) => thread.nativeThreadId));
+          const unwatchedUnits = new Set(
+            survivors.processes.flatMap((process) =>
+              sessionIds.has(process.sessionId) && !watchedUnits.has(process.scopeUnit)
+                ? (process.scopeUnit ?? [])
+                : [],
+            ),
+          );
+          yield* Effect.forEach(unwatchedUnits, adopting.finder.stopScope, { discard: true });
+          for (const thread of released) {
+            if (!thread.root) continue;
+            yield* adopting.reportEnded({
+              threadId: thread.threadId,
+              providerThreadId: thread.providerThreadId,
+              since: releasedAt,
+              tasks: thread.tasks.filter((task) => !thread.adoptedTaskIds.has(task.taskId)),
+              confirmed: survivors.confirmed,
+            });
+          }
+        },
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.provider-session-start-over-failed", { cause }),
+        ),
+      );
+
       const releaseEntry = (input: {
         readonly providerSessionId: ProviderSessionId;
         readonly reason: ProviderSessionReleaseReason;
         readonly detail?: string;
+        readonly startOver?: true;
         readonly detachedThreadId?: ThreadId;
         readonly cancelIdleFiber?: boolean;
         readonly onlyIfIdleFiber?: Fiber.Fiber<unknown, unknown>;
@@ -1971,8 +2089,22 @@ export const layerWithOptions = (
                   if (input.cancelIdleFiber !== false) {
                     yield* cancelIdleFiber(entry.idleFiber);
                   }
+                  const adopting = input.startOver ? Option.getOrUndefined(adoption) : undefined;
+                  const keeping =
+                    adopting !== undefined &&
+                    releasedProviderThreads.some(
+                      (thread) =>
+                        thread.driver === "claudeAgent" && thread.tasks.some(isProcessWork),
+                    );
+                  if (keeping) yield* Ref.set(entry.backgroundWork, "keep");
                   const afterDrain = Effect.forEach(
-                    releasedProviderThreads,
+                    // What may be kept is left open until the lookup says what survived.
+                    keeping
+                      ? releasedProviderThreads.map((thread) => ({
+                          ...thread,
+                          heldTasks: [...thread.heldTasks, ...thread.tasks.filter(isProcessWork)],
+                        }))
+                      : releasedProviderThreads,
                     (thread) =>
                       writeReleasedToolCallEvents(thread, releasedAt).pipe(
                         Effect.andThen(writeReleasedSubagentEvents(thread, releasedAt)),
@@ -1996,19 +2128,37 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     reason: input.reason,
                   });
+                  // An adapter that could not keep them closed them with the session.
+                  const survivors =
+                    adopting !== undefined &&
+                    keeping &&
+                    (yield* Ref.get(entry.backgroundWork)) === "kept"
+                      ? yield* findStartOverSurvivors(adopting, releasedProviderThreads)
+                      : { adopted: [], processes: [], confirmed: true };
+                  const recordedThreads = releasedProviderThreads.map((thread) => {
+                    const adoptedTaskIds = new Set(
+                      survivors.adopted
+                        .filter((task) => task.providerThreadId === thread.providerThreadId)
+                        .map((task) => task.taskId),
+                    );
+                    const held = thread.tasks.filter((task) => adoptedTaskIds.has(task.taskId));
+                    return { ...thread, adoptedTaskIds, heldTasks: [...thread.heldTasks, ...held] };
+                  });
                   const records = {
                     entry,
                     reason: input.reason,
                     ...(input.detail === undefined ? {} : { detail: input.detail }),
-                    releasedProviderThreads,
+                    releasedProviderThreads: recordedThreads,
                     releasedAt,
                     ...detachedThread,
                   };
                   const recorded = yield* Effect.exit(writeReleaseRecords(records));
-                  if (Exit.isFailure(recorded)) {
-                    yield* retryReleaseRecords(records);
-                    return yield* recorded;
+                  if (Exit.isFailure(recorded)) yield* retryReleaseRecords(records);
+                  // After the records: the watcher clears a list entry only once the session reads stopped.
+                  if (adopting !== undefined) {
+                    yield* finishStartOver(adopting, recordedThreads, survivors, releasedAt);
                   }
+                  if (Exit.isFailure(recorded)) return yield* recorded;
                   if (Option.isSome(closeExit) && Exit.isFailure(closeExit.value)) {
                     return yield* Effect.failCause(closeExit.value.cause);
                   }
@@ -4059,6 +4209,7 @@ export const layerWithOptions = (
               const releaseReason = yield* Ref.make<ProviderSessionReleaseReason | undefined>(
                 undefined,
               );
+              const backgroundWork = yield* Ref.make<"keep" | "kept" | undefined>(undefined);
               // Keep port discovery scanning while any provider session is open, including ACP/Muse.
               if (Option.isSome(portDiscovery)) {
                 const releaseAgent = portDiscovery.value.trackAgent();
@@ -4125,6 +4276,7 @@ export const layerWithOptions = (
                 .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
                   Effect.provideService(ProviderSessionReleaseReasonRef, releaseReason),
+                  Effect.provideService(ProviderSessionBackgroundWorkRef, backgroundWork),
                   Effect.provideService(AdoptedBackgroundWork.TaskLifecycle, adoptedTasks),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>
@@ -4189,6 +4341,7 @@ export const layerWithOptions = (
                 requestEventPermit: yield* Semaphore.make(1),
                 scope: sessionScope,
                 releaseReason,
+                backgroundWork,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 requestIdleRelease,
                 superseded,
@@ -4563,6 +4716,7 @@ export const layerWithOptions = (
                 providerSessionId: input.providerSessionId,
                 reason: "manual_shutdown",
                 ...(input.detail === undefined ? {} : { detail: input.detail }),
+                ...(input.startOver === undefined ? {} : { startOver: input.startOver }),
                 detachedThreadId: input.threadId,
               });
               return;
