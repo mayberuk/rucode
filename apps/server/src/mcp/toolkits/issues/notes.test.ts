@@ -48,6 +48,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as T3ProjectFileLoader from "../../../project/T3ProjectFileLoader.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as TextGeneration from "../../../textGeneration/TextGeneration.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -363,6 +364,7 @@ const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
         serverConfigLayer,
         noteServiceDoubles,
         repositoryLayer,
+        SqlitePersistence.layerMemory,
       ),
     ),
   );

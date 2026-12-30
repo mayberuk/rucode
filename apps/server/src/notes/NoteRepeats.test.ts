@@ -54,6 +54,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import type * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as NoteActions from "./NoteActions.ts";
@@ -519,9 +520,9 @@ const firstPage: PullRequestDiffResult = {
 
 const events = (note: Note) => note.history.map(({ event }) => event);
 
-const layer = Layer.provideMerge(
-  ServerConfig.layerTest(process.cwd(), { prefix: "note-repeats-config-" }),
-  NodeServices.layer,
+const layer = SqlitePersistence.layerMemory.pipe(
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "note-repeats-config-" })),
+  Layer.provideMerge(NodeServices.layer),
 );
 
 it.layer(layer)("NoteRepeats", (it) => {

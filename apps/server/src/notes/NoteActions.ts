@@ -63,7 +63,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { addOwnerCauses } from "../accounts/AccountOwnerCheck.ts";
+import { UNKNOWN_CAUSE } from "../accounts/AccountOwnerCheckService.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
@@ -235,6 +238,22 @@ function earlierFixText({ built, thread }: EarlierFix): string {
     : `Thread ${thread.id}: ${limitSection(thread.title, 1_000)}`;
 }
 
+const sourcesOf = (note: Note) => [note.source, ...note.also.map((repeat) => repeat.source)];
+
+const sourceThreads = (note: Note) =>
+  sourcesOf(note).flatMap((source) => (source === null ? [] : [source.threadId]));
+
+/** The chats whose words the first message carries, which make them causes of its thread. */
+function causesOfStart(note: Note, earlier: EarlierFix | null, createdBy: OrchestrationV2Actor) {
+  const known = [
+    ...sourceThreads(note),
+    ...(earlier?.built === null && earlier.thread !== null ? [earlier.thread.id] : []),
+  ];
+  // Words from no chat count only as the person's own start of them, with nobody else's added.
+  const unnamed = sourcesOf(note).includes(null) && (createdBy !== "user" || known.length > 0);
+  return unnamed ? [...known, UNKNOWN_CAUSE] : known;
+}
+
 function firstMessage(note: Note, url: string, earlier: EarlierFix | null): string {
   const { writeUp } = note;
   const blocks: Array<readonly [label: string, content: string]> = [
@@ -281,6 +300,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const settings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
+  const sql = yield* SqlClient.SqlClient;
   const intake =
     yield* Effect.context<Effect.Services<ReturnType<typeof ThreadMessageIntake.launchThread>>>();
   const claiming = yield* Semaphore.make(1);
@@ -508,10 +528,7 @@ const make = Effect.gen(function* () {
         detail: "That project no longer exists. Choose another one.",
       });
     }
-    const from = [note.source, ...note.also.map((repeat) => repeat.source)].flatMap((source) =>
-      source === null ? [] : [source.threadId],
-    );
-    const shells = yield* Effect.forEach(from, (threadId) =>
+    const shells = yield* Effect.forEach(sourceThreads(note), (threadId) =>
       threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)),
     );
     const related = [
@@ -623,6 +640,10 @@ const make = Effect.gen(function* () {
           : null;
       const { url } = yield* issues.linkMetadata({ ...NOTE_TRACKER, projectId, key });
       const commandId = CommandId.make(`note:start:${threadId}`);
+      yield* addOwnerCauses(
+        threadId,
+        causesOfStart(note, input.earlier ?? null, input.createdBy),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,

@@ -27,7 +27,10 @@ export class AccountOwnerCheck extends Context.Service<
       readonly threadId: ThreadId;
       readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
     }) => Effect.Effect<void>;
-    /** Fails only when this login is set to refuse. */
+    /**
+     * Fails only when this login is set to refuse. Set to count, it returns before judging. Call
+     * before the session starts.
+     */
     readonly check: (input: {
       readonly threadId: ThreadId;
       readonly driver: string;
@@ -36,5 +39,7 @@ export class AccountOwnerCheck extends Context.Service<
       /** A live session is reused, so it still runs on the account it opened with. */
       readonly session: { readonly id: string; readonly live: boolean };
     }) => Effect.Effect<void, ProviderAccountOwnerRefusedError>;
+    /** Resolves once no judgment is still running. */
+    readonly drain: Effect.Effect<void>;
   }
 >()("t3/accounts/AccountOwnerCheckService/AccountOwnerCheck") {}

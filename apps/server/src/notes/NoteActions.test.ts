@@ -23,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -44,6 +45,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NoteActions from "./NoteActions.ts";
 
@@ -352,9 +354,9 @@ const launchFailure = (reason: string) =>
   });
 const lines = (text: string) => text.split("\n");
 
-const layer = Layer.provideMerge(
-  ServerConfig.layerTest(process.cwd(), { prefix: "note-actions-config-" }),
-  NodeServices.layer,
+const layer = SqlitePersistence.layerMemory.pipe(
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "note-actions-config-" })),
+  Layer.provideMerge(NodeServices.layer),
 );
 
 it.layer(layer)("NoteActions", (it) => {
@@ -467,6 +469,61 @@ it.layer(layer)("NoteActions", (it) => {
           type: "worktree",
           baseRef: "trunk",
         });
+      }),
+    );
+
+    it.effect("records the chat that wrote a note as a cause of the thread it starts", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const causes: string[] = [];
+        const app = yield* setup({
+          // Read at the launch: a session may start before the launch returns.
+          onLaunch: (): Effect.Effect<void> =>
+            Effect.orDie(
+              sql<{ readonly cause: string }>`
+                SELECT cause_thread_id AS cause FROM thread_owner_causes
+                WHERE thread_id = ${app.launches.at(-1)!.threadId}
+              `,
+            ).pipe(Effect.map((rows) => void causes.push(...rows.map((row) => row.cause)))),
+        });
+        const { key } = yield* app.add("Fix the widget", {
+          source: {
+            threadId: ThreadId.make("writer"),
+            messageId: null,
+            threadTitle: "Writer",
+            at: "2026-01-01T00:00:00.000Z",
+            by: "agent",
+          },
+        });
+        yield* app.actions.start({ key });
+        expect(causes).toEqual(["writer"]);
+      }),
+    );
+
+    it.effect("records an unknown cause when words from no chat restart with another's", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const app = yield* setup();
+        const older = yield* app.add("Fix the gadget").pipe(Effect.flatMap((n) => app.close(n)));
+        const again = yield* app.add("Fix the gadget, again", {
+          source: {
+            threadId: ThreadId.make("reporter"),
+            messageId: null,
+            threadTitle: "Reporter",
+            at: "2026-01-01T00:00:00.000Z",
+            by: "agent",
+          },
+        });
+        yield* app.notes.update(again.key, () => ({
+          repeatOf: { key: older.key, state: "same" },
+        }));
+        yield* app.actions.startRepeat(again.key);
+        const rows = yield* sql<{ readonly cause: string }>`
+          SELECT cause_thread_id AS cause FROM thread_owner_causes
+          WHERE thread_id = ${app.launches.at(-1)!.threadId}
+          ORDER BY cause
+        `;
+        expect(rows.map((row) => row.cause)).toEqual(["owner-unknown", "reporter"]);
       }),
     );
 

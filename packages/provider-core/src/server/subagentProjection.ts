@@ -102,11 +102,13 @@ export function makeSubagentChildThread(input: {
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
-  // The remote parent delegated the parent thread, and an agent launched it, not its subagents.
+  // The remote parent delegated the parent thread, and an agent launched or handed it off, not its
+  // subagents.
   // Nor does a subagent take part in its parent's move, or join its group.
   const {
     delegatedFrom: _delegatedFrom,
     launchedFrom: _launchedFrom,
+    handedOffFrom: _handedOffFrom,
     handoff: _handoff,
     group: _group,
     launchInstanceId,
