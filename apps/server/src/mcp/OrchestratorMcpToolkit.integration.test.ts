@@ -10,6 +10,7 @@ import {
   CommandId,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  EventId,
   isProviderNativeSubagentThread,
   MessageId,
   type ModelSelection,
@@ -21,6 +22,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -35,16 +37,20 @@ import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as AccountAsks from "../accounts/ask/AccountAsks.ts";
+import { AccountAskSlot } from "../accounts/ask/accountGrant.ts";
 import * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
 import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
@@ -58,11 +64,14 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -903,6 +912,11 @@ interface AccountCase {
   readonly byPool?: boolean;
   /** The login refuses, with a personal asked account and a company spare held as Backup. */
   readonly refuses?: boolean;
+  /** Who the pool book says owns the spare account. */
+  readonly spareOwner?: string;
+  readonly spareRemoved?: boolean;
+  /** Provider sessions start turns that never end. */
+  readonly sessions?: boolean;
   readonly used: ProviderInstanceId;
   readonly notice: string | undefined;
 }
@@ -924,10 +938,10 @@ const accountSnapshot = (
     version: 1,
     accounts: accounts.map(({ key }) => ({
       key,
-      owner: "personal",
+      owner: (key === spareKey && entry.spareOwner) || "personal",
       kind: "plan",
       provider: "claudeAgent",
-      existence,
+      existence: { ...existence, removed: key === spareKey && entry.spareRemoved === true },
       settings: { name: key, icon: "house", color: "#9a5bd8", stamp },
     })),
     pools: [
@@ -1016,9 +1030,61 @@ const accountSnapshot = (
   };
 };
 
-const runAccountCase = (
+/** A runtime that takes every turn and never ends one. */
+const openFakeSession =
+  (instanceId: ProviderInstanceId, starts: Queue.Queue<ProviderInstanceId>) =>
+  (input: Parameters<ProviderAdapter.ProviderAdapter["Service"]["openSession"]>[0]) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const driver = ProviderDriverKind.make("claudeAgent");
+      return {
+        instanceId,
+        driver,
+        providerSessionId: input.providerSessionId,
+        providerSession: {
+          id: input.providerSessionId,
+          driver,
+          providerInstanceId: instanceId,
+          status: "ready",
+          cwd: input.runtimePolicy.cwd ?? "/workspace",
+          model: input.modelSelection.model,
+          capabilities: ClaudeProviderCapabilities,
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+        events: Stream.never,
+        ensureThread: ({ threadId }: { readonly threadId: ThreadId }) =>
+          Effect.succeed({
+            id: ProviderThreadId.make(`provider:${threadId}:${instanceId}`),
+            driver,
+            providerInstanceId: instanceId,
+            providerSessionId: input.providerSessionId,
+            appThreadId: threadId,
+            ownerNodeId: null,
+            nativeThreadRef: { driver, nativeId: threadId, strength: "strong" },
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        resumeThread: ({ providerThread }: { readonly providerThread: unknown }) =>
+          Effect.succeed(providerThread),
+        startTurn: () => Effect.asVoid(Queue.offer(starts, instanceId)),
+      } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
+    });
+
+const runAccountCase = <E = never, R = never>(
   entry: AccountCase,
-  tool: "delegate_task" | "create_threads" | "fresh_handoff",
+  tool:
+    | "delegate_task"
+    | "create_threads"
+    | "fresh_handoff"
+    | ((env: AccountEnv) => Effect.Effect<void, E, R>),
 ) =>
   Effect.gen(function* () {
     const environmentId = EnvironmentId.make("environment:mcp-accounts");
@@ -1036,6 +1102,7 @@ const runAccountCase = (
     const parentInstanceId = entry.refuses ? askedInstanceId : spareInstanceId;
     let live: AccountCase = { ...entry, askedUsed: 10, spareUsed: 10 };
     const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
+    const starts = yield* Queue.unbounded<ProviderInstanceId>();
     const layerAdapterRegistry = ProviderAdapterRegistry.layerFromAdapters(
       [askedInstanceId, spareInstanceId].map(
         (instanceId) =>
@@ -1044,7 +1111,9 @@ const runAccountCase = (
             driver: ProviderDriverKind.make("claudeAgent"),
             getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
             planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-            openSession: () => Effect.die("The effect worker is off"),
+            openSession: entry.sessions
+              ? openFakeSession(instanceId, starts)
+              : () => Effect.die("The effect worker is off"),
           }) as unknown as ProviderAdapter.ProviderAdapter["Service"],
       ),
     );
@@ -1127,7 +1196,14 @@ const runAccountCase = (
             ).pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
           ),
         );
-    const layerTest = Layer.mergeAll(McpHttpServer.layerOrchestratorToolkit, layerPlanner).pipe(
+    const layerAsks = AccountAsks.layer.pipe(Layer.provide(ProjectionStore.layer));
+    const layerTest = Layer.mergeAll(
+      McpHttpServer.layerOrchestratorToolkit,
+      McpHttpServer.layerProjectRegistration,
+      ProviderRuntimeRecovery.layer,
+      layerPlanner,
+    ).pipe(
+      Layer.provideMerge(layerAsks),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provide(layerAdapterRegistry.pipe(Layer.provide(McpProviderSessions.layer))),
       Layer.provide(
@@ -1140,6 +1216,7 @@ const runAccountCase = (
           })),
         ),
       ),
+      Layer.provide(DocumentText.layer),
       Layer.provideMerge(layerSupport),
     );
 
@@ -1175,7 +1252,8 @@ const runAccountCase = (
       });
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       // The parent has to have started, as the caller of a tool has.
-      if (entry.refuses) yield* worker.drain();
+      if (entry.refuses || entry.sessions) yield* worker.drain();
+      if (entry.sessions) yield* Queue.take(starts);
       live = entry;
       const scope = {
         environmentId,
@@ -1210,6 +1288,23 @@ const runAccountCase = (
           "it is a company account and this chat counts as personal",
         );
       });
+      if (typeof tool === "function") {
+        yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
+        return yield* tool({
+          scope,
+          starts,
+          setCase: (patch) => {
+            live = { ...live, ...patch };
+          },
+          call: (name, args) =>
+            server
+              .callTool({ name, arguments: args })
+              .pipe(
+                Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+                Effect.provideService(McpSchema.McpServerClient, client),
+              ),
+        });
+      }
       if (tool === "fresh_handoff") {
         yield* (yield* ProjectService.ProjectService).create({
           commandId: CommandId.make("command:accounts:project"),
@@ -1255,9 +1350,543 @@ const runAccountCase = (
     }).pipe(Effect.provide(layerTest));
   }).pipe(
     Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+    Effect.provideService(AccountAskSlot, { current: null }),
     Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Effect.scoped,
   );
+
+interface AccountEnv {
+  readonly scope: McpInvocationContext.McpInvocationScope;
+  /** The instance of every turn a provider session took, in order. */
+  readonly starts: Queue.Queue<ProviderInstanceId>;
+  readonly setCase: (patch: Partial<AccountCase>) => void;
+  readonly call: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Effect.Effect<
+    McpSchema.CallToolResult,
+    Effect.Error<ReturnType<McpServer.McpServer["Service"]["callTool"]>>
+  >;
+}
+
+/** Waits for a thread's newest run to reach a status. */
+const newestRun = Effect.fnUntraced(function* (threadId: ThreadId, status: string) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+    Stream.mapEffect(() => orchestrator.getThreadProjection(threadId)),
+    Stream.filter((projection) => projection.runs.at(-1)?.status === status),
+    Stream.runHead,
+  );
+  return yield* orchestrator.getThreadProjection(threadId);
+});
+
+/** Every thread but the parent. */
+const startedThreads = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly threadId: string }>`
+    SELECT thread_id AS "threadId" FROM orchestration_v2_projection_threads
+    WHERE thread_id <> ${parentThreadId}
+  `;
+  return rows.map((row) => ThreadId.make(row.threadId));
+});
+
+const askStates = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly state: string }>`SELECT state FROM account_asks`;
+  return rows.map((row) => row.state);
+});
+
+/** Runs `change` and waits until the open cards change because of it. */
+const afterAsksChange = <E, R>(change: Effect.Effect<unknown, E, R>) =>
+  Effect.gen(function* () {
+    const asks = yield* AccountAsks.AccountAsks;
+    const seen = yield* asks.changes.pipe(
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* change;
+    yield* Fiber.join(seen);
+  });
+
+const textOfResult = (result: McpSchema.CallToolResult) =>
+  result.content.map((part) => (part.type === "text" ? part.text : "")).join(" ");
+
+const parentTexts = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  return (yield* orchestrator.getThreadProjection(parentThreadId)).messages.map(
+    (message) => message.text,
+  );
+});
+
+const spareTarget = {
+  providerInstanceId: spareInstanceId,
+  model: claudeModel,
+  account: spareInstanceId,
+};
+const askArgs = (tool: "delegate_task" | "create_threads", target: object = spareTarget) =>
+  tool === "delegate_task"
+    ? { task: delegatedPrompt, target, mode: "async" }
+    : { threads: [{ prompt: delegatedPrompt, target }] };
+
+/** The pool book says the spare is a company account, so naming it is refused at the tool. */
+const refusedAtTool: AccountCase = {
+  name: "ask",
+  refuses: true,
+  sessions: true,
+  spareOwner: "org:company",
+  used: spareInstanceId,
+  notice: undefined,
+};
+/** Only the login says so, so the refusal comes when the session starts. */
+const refusedAtStart: AccountCase = {
+  name: "ask at start",
+  refuses: true,
+  sessions: true,
+  used: spareInstanceId,
+  notice: undefined,
+};
+
+const onlyAsk = Effect.gen(function* () {
+  const listed = yield* (yield* AccountAsks.AccountAsks).open;
+  expect(listed).toHaveLength(1);
+  return listed[0]!;
+});
+
+describe("asking the person for an account", () => {
+  it.live.each(["delegate_task", "create_threads"] as const)(
+    "%s: Allow starts exactly that request once, across a double tap and a restart",
+    (tool) =>
+      runAccountCase(refusedAtTool, ({ call, starts }) =>
+        Effect.gen(function* () {
+          const asks = yield* AccountAsks.AccountAsks;
+          const sql = yield* SqlClient.SqlClient;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const refused = yield* call(tool, askArgs(tool));
+          expect(refused.isError).toBe(true);
+          expect(textOfResult(refused)).toContain("personRequired: The person has been asked");
+          const ask = yield* onlyAsk;
+          expect(ask).toMatchObject({
+            threadId: parentThreadId,
+            accountName: spareKey,
+            words: delegatedPrompt,
+            limitUsd: null,
+          });
+          expect(yield* startedThreads).toEqual([]);
+
+          const taps = yield* Effect.all(
+            [asks.answer(ask.id, true, null), asks.answer(ask.id, true, null)],
+            { concurrency: 2 },
+          );
+          expect(taps.toSorted()).toEqual([false, true]);
+          const [childThreadId, ...more] = yield* startedThreads;
+          expect(more).toEqual([]);
+          expect(yield* Queue.take(starts)).toBe(spareInstanceId);
+          const child = yield* orchestrator.getThreadProjection(childThreadId!);
+          expect(child.runs.map((run) => run.providerInstanceId)).toEqual([spareInstanceId]);
+          expect(child.thread.personAccountPick).toEqual({
+            accountKey: spareKey,
+            threadId: childThreadId,
+          });
+          expect((yield* parentTexts).join("\n")).toContain("your request has started");
+
+          // The server died after the start and before recording it.
+          expect(yield* Queue.size(starts)).toBe(0);
+          yield* sql`UPDATE account_asks SET state = 'starting'`;
+          yield* afterAsksChange(asks.start);
+          expect(yield* askStates).toEqual(["done"]);
+          expect(yield* startedThreads).toEqual([childThreadId]);
+          expect((yield* orchestrator.getThreadProjection(childThreadId!)).runs).toHaveLength(1);
+          expect(yield* Queue.size(starts)).toBe(0);
+
+          // The answer covered one start, so the next one is asked again.
+          const again = yield* call(tool, askArgs(tool));
+          expect(again.isError).toBe(true);
+          expect(yield* startedThreads).toEqual([childThreadId]);
+          expect((yield* onlyAsk).id).not.toBe(ask.id);
+        }),
+      ),
+  );
+
+  it.live("No tells the agent the reason and starts nothing", () =>
+    runAccountCase(refusedAtTool, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        yield* call("delegate_task", askArgs("delegate_task"));
+        const ask = yield* onlyAsk;
+        expect(yield* asks.answer(ask.id, false, "use the personal one")).toBe(true);
+        expect(yield* asks.answer(ask.id, true, null)).toBe(false);
+        expect(yield* startedThreads).toEqual([]);
+        expect((yield* parentTexts).join("\n")).toContain(
+          "said no to account:spare, writing: “use the personal one”",
+        );
+      }),
+    ),
+  );
+
+  it.live.each(["delegate_task", "create_threads"] as const)(
+    "%s: Allow still starts after the asking turn ended",
+    (tool) =>
+      runAccountCase(refusedAtTool, ({ call, starts }) =>
+        Effect.gen(function* () {
+          const asks = yield* AccountAsks.AccountAsks;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          yield* call(tool, askArgs(tool));
+          const ask = yield* onlyAsk;
+          const [run] = (yield* orchestrator.getThreadProjection(parentThreadId)).runs;
+          const now = yield* DateTime.now;
+          yield* (yield* EventSink.EventSinkV2).write({
+            events: [
+              {
+                id: EventId.make("event:asking-turn-completed"),
+                type: "run.updated",
+                threadId: parentThreadId,
+                runId: run!.id,
+                occurredAt: now,
+                payload: { ...run!, status: "completed", completedAt: now },
+              },
+            ],
+          });
+          expect(yield* asks.answer(ask.id, true, null)).toBe(true);
+          expect((yield* parentTexts).join("\n")).toContain("your request has started");
+          // The note wakes the asking chat, so two turns start.
+          expect((yield* Queue.takeN(starts, 2)).toSorted()).toEqual([
+            askedInstanceId,
+            spareInstanceId,
+          ]);
+          expect(yield* startedThreads).toHaveLength(1);
+        }),
+      ),
+  );
+
+  it.live("the chat's own work goes on while a request waits", () =>
+    runAccountCase(refusedAtTool, ({ call }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const ownTurn = orchestrator
+          .getThreadProjection(parentThreadId)
+          .pipe(Effect.map((parent) => parent.runs.map((run) => run.status)));
+        yield* call("delegate_task", askArgs("delegate_task"));
+        const ask = yield* onlyAsk;
+        expect(yield* ownTurn).toEqual(["running"]);
+
+        const own = { providerInstanceId: askedInstanceId, model: claudeModel };
+        yield* call("delegate_task", { task: "Sort the spare parts.", target: own, mode: "async" });
+        const [helperThreadId] = yield* startedThreads;
+        const helper = yield* newestRun(helperThreadId!, "running");
+        expect(helper.runs.map((run) => run.providerInstanceId)).toEqual([askedInstanceId]);
+        expect(yield* ownTurn).toEqual(["running"]);
+        expect((yield* onlyAsk).id).toBe(ask.id);
+      }),
+    ),
+  );
+
+  it.live("two tasks with one title stay two questions, through another start and an Allow", () =>
+    runAccountCase(refusedAtTool, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const own = { providerInstanceId: askedInstanceId, model: claudeModel };
+        const review = (task: string, target?: typeof own) => ({
+          ...askArgs("delegate_task", target),
+          task,
+          title: "Review",
+        });
+        yield* call("delegate_task", review("Review part A."));
+        yield* call("delegate_task", review("Review part B."));
+        yield* call("delegate_task", review("Review part C.", own));
+        const open = yield* asks.open;
+        expect(open).toHaveLength(2);
+        expect(yield* asks.answer(open[0]!.id, true, null)).toBe(true);
+        expect((yield* asks.open).map((ask) => ask.id)).toEqual([open[1]!.id]);
+      }),
+    ),
+  );
+
+  it.live.each(["t3_thread_launch", "delegate_task", "create_threads"] as const)(
+    "%s: one title with two tasks asks twice, and the task started elsewhere closes its card",
+    (tool) =>
+      runAccountCase(refusedAtTool, ({ call }) =>
+        Effect.gen(function* () {
+          const asks = yield* AccountAsks.AccountAsks;
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("command:accounts:project"),
+            projectId,
+            title: "Accounts",
+            workspaceRoot: yield* checkpointWorkspace("mcp-account-launch"),
+          });
+          const own = { providerInstanceId: askedInstanceId, model: claudeModel };
+          const review = (task: string, target: typeof own | typeof spareTarget = spareTarget) =>
+            tool === "delegate_task"
+              ? { task, title: "Review", target, mode: "async" }
+              : tool === "create_threads"
+                ? { threads: [{ prompt: task, title: "Review", target }] }
+                : {
+                    title: "Review",
+                    message: task,
+                    modelSelection: { instanceId: target.providerInstanceId, model: target.model },
+                    ...("account" in target && { account: target.account }),
+                  };
+          yield* call(tool, review("Review part A."));
+          const first = yield* onlyAsk;
+          yield* call(tool, review("Review part B."));
+          const open = yield* asks.open;
+          expect(open).toHaveLength(2);
+          expect(open.map((ask) => ask.words).toSorted()).toEqual([
+            "Review: Review part A.",
+            "Review: Review part B.",
+          ]);
+          const elsewhere = yield* call(tool, review("Review part A.", own));
+          expect(elsewhere.isError).toBe(false);
+          expect((yield* asks.open).map((ask) => ask.id)).toEqual(
+            open.map((ask) => ask.id).filter((id) => id !== first.id),
+          );
+        }),
+      ),
+  );
+
+  const closers = [
+    "withdrawn by the agent",
+    "replaced by the agent",
+    "started another way",
+    "stopped",
+    "archived",
+    "deleted",
+    "without its account",
+  ] as const;
+  it.live.each(closers)("a card goes when it is %s", (closer) =>
+    runAccountCase(refusedAtTool, ({ call, setCase }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* call("delegate_task", askArgs("delegate_task"));
+        const ask = yield* onlyAsk;
+        const thread = { threadId: parentThreadId, commandId: CommandId.make("command:close") };
+        if (closer === "withdrawn by the agent") {
+          const cancelled = yield* call("task_cancel", { taskId: `account-ask:${ask.id}` });
+          expect(cancelled.isError).toBe(false);
+        } else if (closer === "replaced by the agent") {
+          yield* call("delegate_task", askArgs("delegate_task"));
+          expect((yield* onlyAsk).id).not.toBe(ask.id);
+        } else if (closer === "started another way") {
+          const other = { providerInstanceId: askedInstanceId, model: claudeModel };
+          const started = yield* call("delegate_task", askArgs("delegate_task", other));
+          expect(started.isError).toBe(false);
+        } else if (closer === "stopped") {
+          yield* asks.start;
+          const [run] = (yield* orchestrator.getThreadProjection(parentThreadId)).runs;
+          yield* afterAsksChange(
+            orchestrator.dispatch({ ...thread, type: "run.interrupt", runId: run!.id }),
+          );
+        } else if (closer === "archived") {
+          yield* orchestrator.dispatch({ ...thread, type: "thread.archive" });
+        } else if (closer === "deleted") {
+          yield* orchestrator.dispatch({ ...thread, type: "thread.delete" });
+        } else {
+          setCase({ spareRemoved: true });
+        }
+        expect((yield* asks.open).map((open) => open.id)).not.toContain(ask.id);
+        expect(yield* asks.answer(ask.id, true, null)).toBe(false);
+        if (closer === "without its account")
+          expect((yield* parentTexts).join("\n")).toContain("That account was removed");
+      }),
+    ),
+  );
+
+  it.live.each(["delegate_task", "create_threads"] as const)(
+    "%s: a refused session start is asked, and Allow runs it once",
+    (tool) =>
+      runAccountCase(refusedAtStart, ({ call, starts }) =>
+        Effect.gen(function* () {
+          const asks = yield* AccountAsks.AccountAsks;
+          yield* call(tool, askArgs(tool));
+          const [childThreadId] = yield* startedThreads;
+          const failed = yield* newestRun(childThreadId!, "failed");
+          expect(JSON.stringify(failed.turnItems)).toContain("The person has been asked");
+          const ask = yield* onlyAsk;
+          expect(ask.threadId).toBe(tool === "delegate_task" ? parentThreadId : childThreadId);
+          expect(yield* Queue.size(starts)).toBe(0);
+          expect(yield* asks.answer(ask.id, true, null)).toBe(true);
+          expect(yield* Queue.take(starts)).toBe(spareInstanceId);
+          const child = yield* newestRun(childThreadId!, "running");
+          expect(child.runs.map((run) => [run.providerInstanceId, run.status])).toEqual([
+            [spareInstanceId, "failed"],
+            [spareInstanceId, "running"],
+          ]);
+          expect(yield* Queue.size(starts)).toBe(0);
+          expect(yield* askStates).toEqual(["done"]);
+          expect((yield* parentTexts).join("\n")).toContain("running again in thread");
+        }),
+      ),
+  );
+
+  it.live("No on a refused new chat tells whoever asked for it, and asks nothing again", () =>
+    runAccountCase(refusedAtStart, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* call("create_threads", askArgs("create_threads"));
+        const [childThreadId] = yield* startedThreads;
+        yield* newestRun(childThreadId!, "failed");
+        const ask = yield* onlyAsk;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:again"),
+          threadId: childThreadId!,
+          messageId: MessageId.make("message:again"),
+          text: "Any news?",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const again = yield* newestRun(childThreadId!, "failed");
+        expect(JSON.stringify(again)).toContain("send this one again");
+        expect((yield* onlyAsk).id).toBe(ask.id);
+
+        expect(yield* asks.answer(ask.id, false, null)).toBe(true);
+        expect((yield* parentTexts).join("\n")).toContain("said no to");
+        expect((yield* orchestrator.getThreadProjection(childThreadId!)).runs).toHaveLength(2);
+        expect(yield* askStates).toEqual(["done"]);
+      }),
+    ),
+  );
+
+  it.live("a card goes when its chat has since run another way", () =>
+    runAccountCase(refusedAtStart, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* call("create_threads", askArgs("create_threads"));
+        const [childThreadId] = yield* startedThreads;
+        yield* newestRun(childThreadId!, "failed");
+        const ask = yield* onlyAsk;
+        const person = { createdBy: "user", creationSource: "web" } as const;
+        yield* orchestrator.dispatch({
+          type: "thread.account-choice.set",
+          createdBy: "user",
+          commandId: CommandId.make("command:other-pick"),
+          threadId: childThreadId!,
+          choice: { _tag: "picked", accountKey: askedKey },
+        });
+        yield* orchestrator.dispatch({
+          ...person,
+          type: "message.dispatch",
+          commandId: CommandId.make("command:other-way"),
+          threadId: childThreadId!,
+          messageId: MessageId.make("message:other-way"),
+          text: "Use my own instead.",
+          attachments: [],
+          modelSelection: { instanceId: askedInstanceId, model: claudeModel },
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* newestRun(childThreadId!, "running");
+        expect(yield* asks.answer(ask.id, true, null)).toBe(false);
+        expect(yield* askStates).toEqual(["closed"]);
+      }),
+    ),
+  );
+
+  it.live.each([false, true])(
+    "a pool move onto a refused account stays a plain refusal (account named: %s)",
+    (byAccount) =>
+      runAccountCase({ ...refusedAtStart, askedUsed: 100 }, ({ call }) =>
+        Effect.gen(function* () {
+          const target = {
+            providerInstanceId: askedInstanceId,
+            model: claudeModel,
+            ...(byAccount && { account: askedInstanceId }),
+          };
+          yield* call("create_threads", askArgs("create_threads", target));
+          const [childThreadId] = yield* startedThreads;
+          yield* newestRun(childThreadId!, "failed");
+          expect(yield* askStates).toEqual([]);
+        }),
+      ),
+  );
+});
+
+describe("a full account in a pool hands over with no card and no wait", () => {
+  const pooled: AccountCase = {
+    name: "pooled",
+    sessions: true,
+    used: askedInstanceId,
+    notice: undefined,
+  };
+
+  it.live("for a chat's own turn", () =>
+    runAccountCase(pooled, ({ setCase }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        setCase({ spareUsed: 100 });
+        const threadId = ThreadId.make("thread:accounts:own");
+        const modelSelection = { instanceId: spareInstanceId, model: claudeModel };
+        const person = { createdBy: "user", creationSource: "web" } as const;
+        const parent = (yield* orchestrator.getThreadProjection(parentThreadId)).thread;
+        yield* orchestrator.dispatch({
+          ...person,
+          type: "thread.create",
+          commandId: CommandId.make("command:own:create"),
+          threadId,
+          projectId,
+          title: "Own",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: parent.worktreePath,
+        });
+        yield* orchestrator.dispatch({
+          ...person,
+          type: "message.dispatch",
+          commandId: CommandId.make("command:own:send"),
+          threadId,
+          messageId: MessageId.make("message:own"),
+          text: "Go on.",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        const own = yield* newestRun(threadId, "running");
+        expect(own.runs.map((run) => run.providerInstanceId)).toEqual([askedInstanceId]);
+        expect(yield* askStates).toEqual([]);
+      }),
+    ),
+  );
+
+  it.live("for a helper", () =>
+    runAccountCase(pooled, ({ call, setCase }) =>
+      Effect.gen(function* () {
+        setCase({ spareUsed: 100 });
+        const target = { providerInstanceId: spareInstanceId, model: claudeModel };
+        yield* call("delegate_task", askArgs("delegate_task", target));
+        const [childThreadId] = yield* startedThreads;
+        const child = yield* newestRun(childThreadId!, "running");
+        expect(child.runs.map((run) => run.providerInstanceId)).toEqual([askedInstanceId]);
+        expect(yield* askStates).toEqual([]);
+      }),
+    ),
+  );
+
+  it.live("for a chat resumed after a restart", () =>
+    runAccountCase(pooled, ({ setCase, starts }) =>
+      Effect.gen(function* () {
+        const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        setCase({ spareUsed: 100 });
+        // The restart holds the turn the provider may not have taken until it is resumed.
+        yield* recovery.reconcile("startup");
+        yield* orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("command:accounts:resume"),
+          threadId: parentThreadId,
+        });
+        expect(yield* Queue.take(starts)).toBe(askedInstanceId);
+        const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+        expect(parent.runs.map((run) => run.providerInstanceId)).toEqual([askedInstanceId]);
+        expect(yield* askStates).toEqual([]);
+      }),
+    ),
+  );
+});
 
 const askedAndMoved = (reason: string) =>
   `Asked for ${askedInstanceId}, but the account pool picked ${spareInstanceId}: ${askedInstanceId} ${reason}.`;

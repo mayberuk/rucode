@@ -133,6 +133,7 @@ const wakes = Rules.layer.pipe(
       Layer.succeed(Rules.WakeInputs, {
         thread: () => Effect.succeed(null),
         threadState: () => Effect.succeed(null),
+        stopFacts: () => Effect.succeed(null),
         pendingInputRequest: () => Effect.succeed(null),
         openQuestions: () => Effect.succeed([]),
         requestQuestion: () => Effect.succeed(null),

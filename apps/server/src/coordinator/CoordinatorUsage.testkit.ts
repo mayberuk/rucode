@@ -8,7 +8,7 @@ import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
-import { createOverrideRateTable, priceUsage } from "../usage/usagePricing.ts";
+import { createOverrideRateTable, parseRateTable, priceUsage } from "../usage/usagePricing.ts";
 
 /** Per-million-token rates a spend test can compute its expected cost from. */
 export const TEST_RATES = {
@@ -21,6 +21,17 @@ export const TEST_RATES = {
 } as const;
 
 const rates = createOverrideRateTable(TEST_RATES);
+/** A model billed at a higher rate for a request above 272,000 prompt tokens. */
+const tieredRates = parseRateTable({
+  "gpt-6.2-sol": {
+    input_cost_per_token: 2e-6,
+    cache_read_input_token_cost: 0.1e-6,
+    output_cost_per_token: 10e-6,
+    input_cost_per_token_above_272k_tokens: 4e-6,
+    cache_read_input_token_cost_above_272k_tokens: 0.2e-6,
+    output_cost_per_token_above_272k_tokens: 15e-6,
+  },
+});
 
 const ledgerTestLayer = UsageLedgerStore.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),
@@ -31,6 +42,17 @@ const ledgerTestLayer = UsageLedgerStore.layer.pipe(
   ),
 );
 
+/** Where the ledger's last pass began, which a test moves; null until it has made one. */
+export const ledgerPass: { at: DateTime.Utc | null } = { at: null };
+
+const ledgerPassTestLayer = Layer.effect(
+  UsageLedgerStore.UsageLedgerStore,
+  Effect.map(UsageLedgerStore.UsageLedgerStore, (store) => {
+    ledgerPass.at = null;
+    return { ...store, readThrough: () => Effect.sync(() => ledgerPass.at) };
+  }),
+).pipe(Layer.provide(ledgerTestLayer));
+
 /**
  * A pricing service that prices from `TEST_RATES`, so a model it does not list is unpriced, and an
  * empty usage ledger.
@@ -39,10 +61,14 @@ export const usageTestLayer = Layer.mergeAll(
   Layer.mock(UsageService)({
     priceTokens: (input) =>
       Effect.succeed(
-        priceUsage(rates, { ...input, speed: input.speed ?? "standard", reportedCostUsd: null }),
+        priceUsage(
+          tieredRates,
+          { ...input, speed: input.speed ?? "standard", reportedCostUsd: null },
+          rates,
+        ),
       ),
   }),
-  ledgerTestLayer,
+  ledgerPassTestLayer,
 );
 
 let requests = 0;

@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { type AccountAsk, AccountAsks } from "../accounts/ask/AccountAsks.ts";
 import { ChiefCards, ChiefService } from "../chief/services.ts";
 import * as ChiefQuestions from "./chiefQuestions.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
@@ -53,7 +54,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import { type DpQuestion, listQuestions, terminalOnlyAnswer } from "./dpQuestions.ts";
 import * as OrphanDecisions from "./orphanDecisions.ts";
 import { plainQuestion, workName } from "./plainQuestion.ts";
-import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
+import {
+  ACCOUNT_ID_PREFIX,
+  type QuestionAnswerProgress,
+  QuestionAnswers,
+} from "./questionAnswers.ts";
 import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
 import * as StillNeeded from "./stillNeeded.ts";
 
@@ -277,6 +282,35 @@ const callItem = (
   };
 };
 
+const accountItem = (ask: AccountAsk, titles: Titles, progress: Progress): QuestionInboxItem => {
+  const id = `${ACCOUNT_ID_PREFIX}${ask.id}`;
+  const accountName = truncate(ask.accountName, 100);
+  return {
+    id,
+    source: "question",
+    question: `Let “${truncate(ask.chatTitle, 80)}” use ${accountName}?`,
+    initiative: null,
+    options: [
+      { key: "allow", label: "Allow" },
+      { key: "no", label: "No" },
+    ],
+    final: true,
+    cannotClose: true,
+    accountAsk: { accountName, words: ask.words, limitUsd: ask.limitUsd },
+    protected: false,
+    estimateUsd: null,
+    raisedAt: ask.createdAt,
+    endsAt: null,
+    parkedAt: null,
+    ...whereAsked([ask.threadId], titles),
+    earlier: null,
+    changed: null,
+    wouldPick: null,
+    pending: null,
+    progress: progressOf(id, progress),
+  };
+};
+
 const orphanItem = (
   { record, slug }: OrphanDecisions.OrphanDecision,
   progress: Progress,
@@ -340,6 +374,7 @@ const make = Effect.gen(function* () {
   const registry = yield* CoordinatorRegistry;
   const answers = yield* QuestionAnswers;
   const readyToTry = yield* ReadyToTry;
+  const accountAsks = Option.getOrUndefined(yield* Effect.serviceOption(AccountAsks));
   const settings = yield* ServerSettings.ServerSettingsService;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -500,6 +535,15 @@ const make = Effect.gen(function* () {
     const progress = laidProgress;
     const { shown, older } = yield* splitReady;
     const ready = yield* readyItems(shown);
+    const asks = accountAsks
+      ? yield* accountAsks.open.pipe(
+          Effect.catchDefect((defect) =>
+            Effect.logWarning("Could not read the account questions", { defect }).pipe(
+              Effect.as([]),
+            ),
+          ),
+        )
+      : [];
 
     // Time running out does not close a question, but a typed "yes" passes over it, so it is last.
     const open = [
@@ -509,6 +553,7 @@ const make = Effect.gen(function* () {
           ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
           ...openCards.map((card) => ({ card, raisedAt: card.askedAt })),
           ...unlisted.map((orphan) => ({ orphan, raisedAt: orphan.record.raisedAt })),
+          ...asks.map((ask) => ({ ask, raisedAt: ask.createdAt })),
         ],
         questionReachedAt,
       ),
@@ -523,14 +568,16 @@ const make = Effect.gen(function* () {
       [...shownOpen, ...shownLater].flatMap((row) =>
         "card" in row || "orphan" in row
           ? []
-          : "call" in row
-            ? (row.call.threadId ?? [])
-            : placesOf(row),
+          : "ask" in row
+            ? row.ask.threadId
+            : "call" in row
+              ? (row.call.threadId ?? [])
+              : placesOf(row),
       ),
     );
     yield* readWorkNames([
       ...shownOpen.flatMap<Pick<DpQuestion, "initiative">>((row) =>
-        "call" in row || "card" in row
+        "call" in row || "card" in row || "ask" in row
           ? []
           : "orphan" in row
             ? [{ initiative: row.orphan.slug }]
@@ -552,7 +599,9 @@ const make = Effect.gen(function* () {
             ? callItem(row.call, coordinator, titles, progress, locate)
             : "orphan" in row
               ? orphanItem(row.orphan, progress, workNames)
-              : questionItem(row, titles, progress, workNames, locate),
+              : "ask" in row
+                ? accountItem(row.ask, titles, progress)
+                : questionItem(row, titles, progress, workNames, locate),
       ),
       questionTotal: open.length,
       ...(known?.unreadable ? { unreadable: known.unreadable } : {}),
@@ -801,6 +850,7 @@ const make = Effect.gen(function* () {
         signal(calls.changes),
         ...(chiefCards ? [signal(chiefCards.changes)] : []),
         signal(readyToTry.changes),
+        ...(accountAsks ? [signal(accountAsks.changes)] : []),
         settings.streamChanges.pipe(
           Stream.map((current) => current.chiefThreadId),
           Stream.changes,

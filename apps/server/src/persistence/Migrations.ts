@@ -530,6 +530,7 @@ const migrationEntries = [
     "ScheduledTaskCheckReportsBroken",
     () => import("./Migrations/182_ScheduledTaskCheckReportsBroken.ts"),
   ],
+  [183, "AccountAsks", () => import("./Migrations/183_AccountAsks.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

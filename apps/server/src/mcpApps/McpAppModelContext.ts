@@ -112,7 +112,8 @@ export const layer = Layer.effect(
             -- Mirrors isScheduledFreshRun: the run's first prompt, else its userMessageId's row. Older SQLite
             -- (Node 22 ships 3.51) rejects an outer column in a subquery's ORDER BY, so the lookups are separate.
             AND (
-              CASE
+              json_extract(b.payload_json, '$.handover') IS 1
+              OR (CASE
                 WHEN EXISTS (
                   SELECT 1
                   FROM orchestration_v2_projection_turn_items AS own
@@ -142,8 +143,8 @@ export const layer = Layer.effect(
                   ORDER BY ti.ordinal
                   LIMIT 1
                 )
-              END
-            ) IS NULL
+              END) IS NULL
+            )
         )
         SELECT context.item_id AS "itemId", context.server, context.tool, context.text,
           context.updated_at AS "updatedAt"

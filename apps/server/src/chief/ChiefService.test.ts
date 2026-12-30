@@ -296,6 +296,8 @@ it.effect("keeps a pending answer until there is an active local Chief after res
                 Effect.sync(() => {
                   delivered.push(threadId);
                 }),
+              queued: () => Effect.succeed(new Map()),
+              withdraw: () => Effect.void,
             }),
           ),
         ),

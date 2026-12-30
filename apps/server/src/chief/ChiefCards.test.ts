@@ -125,6 +125,8 @@ const fixture = Effect.gen(function* () {
                 : Effect.sync(() => {
                     sent.push(text);
                   }),
+            queued: () => Effect.succeed(new Map()),
+            withdraw: () => Effect.void,
           }),
         ),
       ),

@@ -200,9 +200,11 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [180, "ThreadAccountOwner"],
   [181, "ThreadAccountOwnerRejudge"],
   [182, "ScheduledTaskCheckReportsBroken"],
+  [183, "AccountAsks"],
 ];
 
 const FORK_TABLES = [
+  "account_asks",
   "coordinator_dispatch_runs",
   "coordinator_facts",
   "coordinator_kv",
@@ -499,7 +501,7 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
   };
 });
 
-it.layer(NodeServices.layer)("migrations 121-182 under a held fence", (it) => {
+it.layer(NodeServices.layer)("migrations 121-183 under a held fence", (it) => {
   it.effect(
     "migrates an old thread, reads it back, then restores the old runtime and verified backup",
     () =>
@@ -507,7 +509,7 @@ it.layer(NodeServices.layer)("migrations 121-182 under a held fence", (it) => {
         const rehearsal = yield* migrateUnderHeldFence();
 
         assert.deepStrictEqual(rehearsal.applied, migrationsAfter120);
-        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(182));
+        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(183));
         assert.deepStrictEqual(rehearsal.forkTables, FORK_TABLES);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.thread, expectedThread);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.runs, [expectedRun]);
@@ -567,7 +569,7 @@ it.layer(NodeServices.layer)("migrations 121-182 under a held fence", (it) => {
       assert.strictEqual(yield* Queue.size(children), 0);
       assert.strictEqual(yield* fileSha256(dbPath), databaseBeforeExit);
       assert.strictEqual(yield* walSha256, walBeforeExit);
-      assert.deepStrictEqual(headOf(dbPath), idsThrough(182));
+      assert.deepStrictEqual(headOf(dbPath), idsThrough(183));
       assert.strictEqual(integrityOf(dbPath), "ok");
       assert.strictEqual(yield* fileSha256(backupPath), truncatedBackup);
       assert.isFalse(yield* fs.exists(path.join(backupDir, ".restore-pending")));

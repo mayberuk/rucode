@@ -502,6 +502,7 @@ interface TokenPricingInput {
   readonly totals: UsageTokenTotals;
   readonly speed?: UsageSpeed;
   readonly reportedCostUsd?: number | null;
+  readonly wholeTurn?: boolean;
 }
 
 export class UsageService extends Context.Service<

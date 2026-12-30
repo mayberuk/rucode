@@ -110,7 +110,11 @@ const fixture = Effect.gen(function* () {
           read: () =>
             Effect.succeed({ value: null, observedAt: at, source: "assumed", budgetSeconds: null }),
         }),
-        Layer.succeed(WakeDelivery, { deliver: () => Effect.die("unexpected wake") }),
+        Layer.succeed(WakeDelivery, {
+          deliver: () => Effect.die("unexpected wake"),
+          queued: () => Effect.succeed(new Map()),
+          withdraw: () => Effect.void,
+        }),
         Layer.succeed(DispatchInstructions, {
           lists: () => Stream.empty,
           list: () => Effect.succeed(entries),

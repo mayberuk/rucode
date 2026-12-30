@@ -202,6 +202,8 @@ const fixture = Effect.gen(function* () {
               replies.push(text);
             })
           : Effect.fail(new WakeScheduler.WakeDeliveryError({ detail: "offline" })),
+      queued: () => Effect.succeed(new Map()),
+      withdraw: () => Effect.void,
     }),
     Effect.provideService(PeerMcpClient.PeerMcpClient, {
       diagnose: () => Effect.die("unused"),

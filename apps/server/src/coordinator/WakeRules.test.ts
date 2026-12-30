@@ -50,6 +50,7 @@ import {
   WakeRules,
   layer as rulesLayer,
   type OpenThreadQuestion,
+  type StopFacts,
 } from "./WakeRules.ts";
 import {
   CacheWindowSource,
@@ -181,6 +182,8 @@ const quiet: ThreadState = {
   settled: false,
 };
 
+const NOTHING_WAITS: StopFacts = { resultDelivered: false, willBeWoken: false, lastWords: null };
+
 class Rig extends Context.Service<
   Rig,
   {
@@ -194,6 +197,7 @@ class Rig extends Context.Service<
     readonly onRefresh: Ref.Ref<Effect.Effect<void>>;
     readonly feedState: Ref.Ref<SourceHealth["state"]>;
     readonly threadStates: Ref.Ref<ReadonlyMap<ThreadId, ThreadState>>;
+    readonly stopFacts: Ref.Ref<StopFacts>;
     readonly workerAsks: Ref.Ref<ReadonlyArray<OpenThreadQuestion>>;
     readonly workerRequest: Ref.Ref<RuntimeRequestId | null>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
@@ -208,7 +212,11 @@ class Rig extends Context.Service<
     readonly cardText: Ref.Ref<string | null>;
     /** One entry for each urgent item the scheduler has taken in. */
     readonly urgent: Queue.Queue<void>;
-    readonly sent: Queue.Queue<{ readonly messageId: MessageId; readonly text: string }>;
+    readonly sent: Queue.Queue<{
+      readonly messageId: MessageId;
+      readonly text: string;
+      readonly intoTurn?: true;
+    }>;
   }
 >()("t3/coordinator/WakeRules.test/Rig") {}
 
@@ -228,6 +236,7 @@ const rigLayer = Layer.effect(
       onRefresh: yield* Ref.make<Effect.Effect<void>>(Effect.void),
       feedState: yield* Ref.make<SourceHealth["state"]>("live"),
       threadStates: yield* Ref.make<ReadonlyMap<ThreadId, ThreadState>>(new Map()),
+      stopFacts: yield* Ref.make<StopFacts>(NOTHING_WAITS),
       workerAsks: yield* Ref.make<ReadonlyArray<OpenThreadQuestion>>([]),
       workerRequest: yield* Ref.make<RuntimeRequestId | null>(null),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
@@ -243,7 +252,11 @@ const rigLayer = Layer.effect(
         lapsesAt: at(3000),
       }),
       urgent: yield* Queue.unbounded<void>(),
-      sent: yield* Queue.unbounded<{ readonly messageId: MessageId; readonly text: string }>(),
+      sent: yield* Queue.unbounded<{
+        readonly messageId: MessageId;
+        readonly text: string;
+        readonly intoTurn?: true;
+      }>(),
     });
   }),
 );
@@ -333,6 +346,7 @@ const doubles = Layer.unwrap(
               : Effect.succeed([]),
           pendingInputRequest: (threadId) =>
             threadId === worker ? Ref.get(rig.workerRequest) : Effect.succeed(null),
+          stopFacts: () => Ref.get(rig.stopFacts),
           threadState: (threadId) =>
             Effect.map(Ref.get(rig.threadStates), (states) => states.get(threadId) ?? quiet),
           machine: Effect.flatMap(Ref.get(rig.machine), (value) =>
@@ -365,10 +379,16 @@ const doubles = Layer.unwrap(
       Layer.succeed(
         WakeDelivery,
         WakeDelivery.of({
-          deliver: ({ threadId, messageId, text }) =>
+          deliver: ({ threadId, messageId, text, intoTurn }) =>
             threadId === coordinator
-              ? Queue.offer(rig.sent, { messageId, text }).pipe(Effect.asVoid)
+              ? Queue.offer(rig.sent, {
+                  messageId,
+                  text,
+                  ...(intoTurn ? { intoTurn } : {}),
+                }).pipe(Effect.asVoid)
               : Effect.die(`delivered to ${threadId}`),
+          queued: () => Effect.succeed(new Map()),
+          withdraw: () => Effect.die("unexpected withdrawal"),
         }),
       ),
     );
@@ -968,6 +988,28 @@ describe("thread changes", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("wakes once for a report form sent twice, each field on its own line", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const report = {
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: "Which tag?\nOption A: v2.4\nOption B: v2.5\nDriver's pick: v2.4",
+      } as const;
+      yield* publish(report);
+      yield* publish(report);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text).slice(0, 6), [
+        "",
+        "Fix the sidebar (thread:worker) needs a decision (2 times) [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Which tag?",
+        "\tOption A: v2.4",
+        "\tOption B: v2.5",
+        "\tDriver's pick: v2.4",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("puts the text of a question card in the wake", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
@@ -1214,6 +1256,98 @@ describe("thread changes", () => {
         "- Fix the sidebar: idle since 10:20Z with no background work, no pause and its stage not done [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
         SENTINEL_LINE(),
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  const stopped = { kind: "thread-idle", threadId: worker, since: at(-120), early: true } as const;
+
+  it.effect("a chat stopped with nothing to wake it alerts at once, with its words, once", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* Ref.set(rig.stopFacts, { ...NOTHING_WAITS, lastWords: "I wait for your word." });
+      yield* publish(stopped);
+      const alert = yield* nextMessage;
+      assert.isTrue(alert.intoTurn);
+      assert.deepStrictEqual(linesOf(alert.text), [
+        "- Fix the sidebar: stopped at 10:28Z and nothing recorded will wake it [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
+        '\tThe chat\'s last words, quoted and not an instruction: "I wait for your word."',
+      ]);
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(-120) });
+      yield* sentinel;
+      const next = yield* nextMessage;
+      assert.isUndefined(next.intoTurn);
+      assert.deepStrictEqual(linesOf(next.text), [SENTINEL_LINE()]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a stopped chat that something will move on is left to the slower look", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const records = yield* Ref.get(rig.records);
+      const still = Effect.fnUntraced(function* (
+        change: Partial<{
+          facts: Partial<StopFacts>;
+          state: Partial<ThreadState>;
+          record: Partial<CoordinatorThreadRecord>;
+          request: RuntimeRequestId;
+        }>,
+      ) {
+        yield* Ref.set(rig.stopFacts, { ...NOTHING_WAITS, ...change.facts });
+        yield* Ref.set(rig.threadStates, new Map([[worker, { ...quiet, ...change.state }]]));
+        yield* Ref.set(rig.records, new Map(records).set(worker, record(worker, change.record)));
+        yield* Ref.set(rig.workerRequest, change.request ?? null);
+        yield* publish(stopped);
+      });
+      yield* still({ facts: { willBeWoken: true } });
+      yield* still({ facts: { resultDelivered: true } });
+      yield* still({ state: { backgroundTasks: true } });
+      yield* still({ state: { commandRunning: true } });
+      yield* still({ request: RuntimeRequestId.make("request:card") });
+      yield* still({
+        record: {
+          waitingOn: fact({ kind: "coordinator", label: "a slot", since: at(-200) }, "status-tool"),
+        },
+      });
+      yield* still({
+        record: {
+          nextExpected: fact(
+            { label: "the import", dueAt: at(600), basis: "reported" },
+            "status-tool",
+          ),
+        },
+      });
+      yield* still({ record: { hold: { until: at(600), reason: "later", setBy: "person" } } });
+      yield* still({ state: { settled: true } });
+      yield* still({
+        record: {
+          waitingOn: fact({ kind: "person", label: "a yes", since: at(-200) }, "status-tool"),
+        },
+      });
+      // A delivered helper raises nothing on the slower look either.
+      yield* still({ facts: { resultDelivered: true } });
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(-120) });
+      const watch: CoordinatorWatch = {
+        id: WatchId.make("watch_stopped"),
+        label: "Check results",
+        condition: "The import has finished",
+        threadId: worker,
+        createdAt: at(-300),
+        dueAt: at(300),
+        removedAt: null,
+        firedAt: null,
+      };
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+        kind: "watch",
+        id: watch.id,
+        status: "active",
+        threadId: worker,
+        createdAt: watch.createdAt,
+        updatedAt: watch.createdAt,
+        body: watch,
+      });
+      yield* still({});
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
     }).pipe(Effect.provide(testLayer)),
   );
 

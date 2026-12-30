@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { AccountAsks } from "../accounts/ask/AccountAsks.ts";
 import * as Chief from "../chief/ChiefService.ts";
 import { ChiefService } from "../chief/services.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
@@ -104,6 +105,7 @@ interface Options {
   /** The run every sent message belongs to; a test changes it as the queue moves on. */
   readonly run?: { status: OrchestrationV2RunStatus };
   readonly decide?: (decision: CallDecision) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+  readonly accountAnswer?: (typeof AccountAsks)["Service"]["answer"];
 }
 
 const makeHarness = Effect.fnUntraced(function* (options: Options) {
@@ -270,7 +272,17 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       DISPATCH_INITIATIVES_ROOT: path.join(root, "initiatives"),
     }),
   );
-  const context = yield* Layer.build(QuestionAnswers.layer.pipe(Layer.provide(doubles)));
+  const accountAsks = options.accountAnswer
+    ? Layer.succeed(AccountAsks, {
+        answer: options.accountAnswer,
+      } satisfies Pick<
+        (typeof AccountAsks)["Service"],
+        "answer"
+      > as unknown as (typeof AccountAsks)["Service"])
+    : Layer.empty;
+  const context = yield* Layer.build(
+    QuestionAnswers.layer.pipe(Layer.provide(Layer.merge(doubles, accountAsks))),
+  );
   const answers = yield* QuestionAnswers.QuestionAnswers.pipe(Effect.provideContext(context));
 
   const outcomes = yield* Queue.unbounded<QuestionAnswers.QuestionAnswerProgress | null>();
@@ -329,6 +341,24 @@ const answerCall = (h: Harness, key: string, threadId: string, uuid: string) =>
 
 const reasonOf = <A, E extends { readonly reason: string }>(effect: Effect.Effect<A, E>) =>
   Effect.map(Effect.flip(effect), (error) => error.reason);
+
+it.effect("takes an account answer to the question it names, with the reason for a No", () =>
+  Effect.gen(function* () {
+    const taken: Array<[string, boolean, string | null]> = [];
+    const h = yield* harness({
+      accountAnswer: (id, allow, note) => Effect.sync(() => taken.push([id, allow, note]) === 1),
+    });
+
+    yield* h.answers.answer("account:kite", "no", "use the other one");
+    expect(yield* reasonOf(h.answers.answer("account:kite", "allow"))).toBe("closed");
+    expect(yield* reasonOf(h.answers.answer("account:kite", "maybe"))).toBe("not-found");
+
+    expect(taken).toEqual([
+      ["kite", false, "use the other one"],
+      ["kite", true, null],
+    ]);
+  }),
+);
 
 it.effect("posts the answer where it was asked and records it with that message", () =>
   Effect.gen(function* () {
