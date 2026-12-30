@@ -59,9 +59,9 @@ import {
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   isRemoteReportStale,
+  holdsStage,
   isRunFinished,
   readFact,
-  stageFromDispatch,
   threadGroup,
 } from "@t3tools/shared/coordinator";
 import * as AgentScope from "@t3tools/shared/AgentScope";
@@ -80,7 +80,6 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -543,8 +542,6 @@ const SLOW_READS_EVERY = "60 seconds";
 const ORDER_CODEX_TOLERANCE = 0.1;
 const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
-const holdsStage = (stage: CoordinatorStage | null | undefined) =>
-  stage === "done" || stage === "blocked" || stage === "paused";
 /**
  * A linked server reports each delegated helper as its own thread, so fold a calm one into the
  * reported thread above it, with its pull requests and spend. One needing attention keeps its row.
@@ -597,7 +594,6 @@ const foldRemoteHelpers = (threads: ReadonlyArray<RemoteThread>): ReadonlyArray<
 /** Lowest first, so a cut takes finished threads before open ones. */
 const remoteRank = ({ stage, waitingOn, question }: RemoteThread) =>
   waitingOn !== null || question !== null ? 0 : stage !== "done" ? 1 : 2;
-const decodeStage = Schema.decodeUnknownOption(StageValue);
 const closedAtMs = (record: CoordinatorThreadRecord) =>
   Date.parse(record.settledAt ?? record.stage.observedAt);
 
@@ -1133,44 +1129,6 @@ const make = Effect.gen(function* () {
       })),
     );
 
-  // The registry can expire a stage before the desk sees it. Only recover the same
-  // observation, never a previous stage from another report or dispatch run.
-  const expiredStages = Effect.fn("CoordinatorService.expiredStages")(function* (
-    records: readonly CoordinatorThreadRecord[],
-  ) {
-    const held = new Map<ThreadId, StageValue>();
-    const missing = records.filter(
-      (record) => record.stage.value === null && record.stage.budgetSeconds !== null,
-    );
-    if (missing.length === 0) return held;
-    for (const { threadId, stage } of missing.filter(
-      (record) => record.stage.source === "status-tool",
-    )) {
-      const row = (yield* store.getFacts(threadId)).find(
-        (fact) => fact.factKey === "stage.status-tool" && fact.observedAt === stage.observedAt,
-      );
-      const value = Option.getOrNull(decodeStage(row?.value));
-      if (value && holdsStage(value.stage)) held.set(threadId, value);
-    }
-    const dispatch = missing.filter((record) => record.stage.source === "dispatch-feed");
-    if (dispatch.length) {
-      const dirs = new Map((yield* store.listLinks()).map((link) => [link.threadId, link.workdir]));
-      const byDirectory = new Map<string, StageValue>();
-      const key = (dir: string, at: string) => `${dir.replace(/\/+$/, "")}\0${at}`;
-      for (const { view } of yield* store.listDispatchRuns()) {
-        const value = stageFromDispatch(view);
-        const id = key(view.dir, view.lastRowAt);
-        if (value && holdsStage(value.stage) && !byDirectory.has(id)) byDirectory.set(id, value);
-      }
-      for (const record of dispatch) {
-        const dir = dirs.get(record.threadId);
-        const value = dir && byDirectory.get(key(dir, record.stage.observedAt));
-        if (value) held.set(record.threadId, value);
-      }
-    }
-    return held;
-  }, Effect.mapError(storeFailed));
-
   const build = Effect.fn("CoordinatorService.build")(function* () {
     const now = yield* DateTime.nowAsDate;
     const generatedAt = isoOf(now.getTime());
@@ -1212,21 +1170,18 @@ const make = Effect.gen(function* () {
           .budgetRecords(wakeInputs.value.initiativeParts)
           .pipe(Effect.map((rows) => rows.map(({ partsKnown: _, ...row }) => row)))
       : registry.records;
-    const recovered = yield* expiredStages(records);
+    const idle = yield* rules.idleSince;
     const threads = records
       .map((record): CoordinatorThreadRecord => {
-        const value = record.stage.value ?? recovered.get(record.threadId) ?? null;
-        const stage = fresh(
-          holdsStage(value?.stage) ? { ...record.stage, value, budgetSeconds: null } : record.stage,
-          sources,
-          now,
-        );
+        const idleSince = idle.get(record.threadId);
+        const stage = fresh(record.stage, sources, now);
         const run = fresh(record.run, sources, now);
         const lostFact =
-          (value !== null && stage.value === null) ||
+          (record.stage.value !== null && stage.value === null) ||
           (record.run.value !== null && run.value === null);
         const next: CoordinatorThreadRecord = {
           ...record,
+          ...(idleSince === undefined ? {} : { idleSince }),
           provider: fresh(record.provider, sources, now),
           helpers: fresh(record.helpers, sources, now),
           status: fresh(record.status, sources, now),
@@ -2025,7 +1980,15 @@ const make = Effect.gen(function* () {
         : caller.threadId === input.threadId
           ? ("status-tool" as const)
           : ("coordinator" as const);
-    const hold = "clear" in input ? null : { until: input.until, reason: input.reason, setBy };
+    const hold =
+      "clear" in input
+        ? null
+        : {
+            until: input.until,
+            reason: input.reason,
+            ...(input.waitsFor ? { waitsFor: input.waitsFor } : {}),
+            setBy,
+          };
     return yield* mutating(registry.setHold(input.threadId, hold));
   });
 

@@ -1153,6 +1153,8 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
       yield* chat("thread:archived", { archivedAt: time(-MINUTE) });
       yield* chat("thread:overseen", { overseenByThreadId: COORDINATOR });
       yield* chat("thread:made", { createdBy: "agent" });
+      yield* chat("thread:task", { createdBy: "system" });
+      yield* chat("thread:settled", { settledOverride: "settled" });
       yield* chat("thread:side", { lineage: child({ sideChat: true }) });
       yield* chat("thread:helper", { lineage: child({ relationshipToParent: "subagent" }) });
       yield* chat("thread:delegated", {
@@ -1163,6 +1165,12 @@ it.layer(NodeServices.layer)("WorkReading", (it) => {
       assert.deepStrictEqual(
         chats.map((line) => ({ ...line, title: line.title.length })),
         [
+          {
+            threadId: ThreadId.make("thread:made"),
+            title: "Thread thread:made".length,
+            working: false,
+            at: at(-HOUR),
+          },
           {
             threadId: ThreadId.make("thread:mine"),
             title: "Thread thread:mine".length,

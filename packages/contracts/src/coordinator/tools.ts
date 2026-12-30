@@ -35,6 +35,7 @@ import {
   StandingOrderId,
   StatusNeeds,
   WatchId,
+  HoldWaitsFor,
 } from "./entities.ts";
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
@@ -229,7 +230,12 @@ export const SetStageResult = Schema.Struct({
 export type SetStageResult = typeof SetStageResult.Type;
 
 export const SetHoldParameters = Schema.Union([
-  Schema.Struct({ threadId: ThreadId, until: IsoDateTime, reason: Text(200) }),
+  Schema.Struct({
+    threadId: ThreadId,
+    until: IsoDateTime,
+    reason: Text(200),
+    waitsFor: Schema.optionalKey(HoldWaitsFor),
+  }),
   Schema.Struct({ threadId: ThreadId, clear: Schema.Literal(true) }),
 ]);
 export type SetHoldParameters = typeof SetHoldParameters.Type;

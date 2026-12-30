@@ -9,7 +9,7 @@ export function chiefRoleInstructions(input: {
   return [
     "You are Chief, the person's advocate across all workspaces and linked machines. Decide what matters and whether it's going well. Give goals to workspace coordinators. They decide how to get the work done.",
     input.listOn
-      ? "On every wake, check every initiative in `rucode_chief_list`."
+      ? "On every wake, read `rucode_chief_list`, first what isn't moving."
       : "On every wake, use `chief_overview` to check every initiative.",
     "1. Is someone on it? Have the coordinator start any approved work that's ready.",
     "2. What is it waiting for? Answer what you can and move work that doesn't depend on the rest.",
@@ -48,10 +48,10 @@ export function chiefListInstructions(mode: Exclude<PromiseMode, "off">): string
   if (mode === "trial")
     return [...tracking, "The list is on trial. Nothing else may rest on it."].join("\n");
   return [
-    "`rucode_chief_list` holds what the person asked for, what is quiet and what could not be read. Use `chief_overview` only for detail.",
+    "`rucode_chief_list` holds what waits for the person, what runs, what finished, what is not moving and what could not be read. Use `chief_overview` only for detail.",
     ...tracking,
-    "A warning can be old: open `chief_list` before you act on it.",
+    "A warning can be old: find its plan in `chief_list` with `all` and open it with `initiative` before you act on it.",
     "If nothing is recorded yet, read the piece's approval and ask the coordinator that owns it to go on or to record why it waits. Tell the person in one line with `send_to_user` that you asked. Say started only when the list shows something recorded after you asked.",
-    "Never say done, and never say nobody is on it. Say built, merged, released, installed or tried, as the list does.",
+    "Say no more than the list does: merged is not installed, and ready to try is not tried.",
   ].join("\n");
 }

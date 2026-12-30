@@ -79,6 +79,10 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   [`readFact`](../../../packages/shared/src/coordinator/freshness.ts) shows a value only while its
   budget holds and its source is `live` and inside that source's own budget. Otherwise the reading
   is `unknown since` the observed time. It never falls back to the last value.
+- A driver's own words have a 45 minute budget, except where nobody is left to renew them. Done
+  stands until the chat reports another stage. Blocked, paused and a wait stand until the chat runs
+  again. Without this, a chat that rightly waits looks abandoned and raises an alarm. "Building" of
+  an idle chat still expires: that is work that stopped without a word.
 - The server applies the same rule when it builds a snapshot and sends `null` in place of an
   expired value ([CoordinatorService.ts](../../../apps/server/src/coordinator/CoordinatorService.ts)).
   A client that forgets the helper still cannot display a stale value. Checking freshness only in

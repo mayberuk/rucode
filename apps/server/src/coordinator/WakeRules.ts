@@ -120,6 +120,8 @@ export class WakeRules extends Context.Service<
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly states: Effect.Effect<ReadonlyArray<CoordinatorRuleState>, CoordinatorError>;
     readonly budgetWatch: Effect.Effect<NonNullable<CoordinatorSnapshot["budgetWatch"]>>;
+    /** Since when each chat stood still at the last check, null for one at work. One it could not read is absent. */
+    readonly idleSince: Effect.Effect<ReadonlyMap<ThreadId, string | null>>;
     /** Approved parts with no thread, as the last clock check found them. */
     readonly unstartedParts: Effect.Effect<ReadonlyArray<UnstartedPart>>;
     readonly peerReport: (
@@ -329,6 +331,7 @@ const make = Effect.gen(function* () {
   const startedAt = yield* nowIso;
   const lastReadAt = new Map<RuleId, IsoDateTime>();
   const driverConditions = yield* Ref.make<ReadonlyArray<CoordinatorWatchCondition> | null>(null);
+  const idle = yield* Ref.make<ReadonlyMap<ThreadId, string | null>>(new Map());
   const checkConditions = yield* Ref.make<ReadonlyArray<CoordinatorWatchCondition> | null>(null);
 
   const requirePerson = (caller: GrantCaller) =>
@@ -1454,7 +1457,11 @@ const make = Effect.gen(function* () {
       !state.settled
         ? state.lastRunEndedAt
         : null;
-    return { idleSince, changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs) };
+    return {
+      known: state !== null,
+      idleSince,
+      changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs),
+    };
   });
 
   const budgetWatch = Effect.gen(function* () {
@@ -1509,6 +1516,14 @@ const make = Effect.gen(function* () {
         activeBudgets(record, nowMs, watchDueByThread.get(record.threadId)).pipe(
           Effect.map((budget) => ({ record, ...budget })),
         ),
+    );
+    yield* Ref.set(
+      idle,
+      new Map(
+        active.flatMap(({ known, record, idleSince }) =>
+          known ? [[record.threadId, idleSince]] : [],
+        ),
+      ),
     );
     yield* Ref.set(
       driverConditions,
@@ -1719,6 +1734,7 @@ const make = Effect.gen(function* () {
     }),
     states,
     budgetWatch,
+    idleSince: Ref.get(idle),
     unstartedParts: Effect.sync(() => unstarted),
     peerReport,
     agentMessage,

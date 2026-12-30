@@ -679,7 +679,7 @@ it.effect("returns an invalid call card with the lint list exactly as the servic
 
 it.effect("lets the coordinator hold any thread and an overseen thread hold only itself", () =>
   Effect.gen(function* () {
-    const until = { until: dueAt, reason: "waiting on review" };
+    const until = { until: dueAt, reason: "waiting on review", waitsFor: "person" as const };
     yield* withHarness({ setHold: () => Effect.void }, ({ calls }) =>
       Effect.gen(function* () {
         const own = yield* call(

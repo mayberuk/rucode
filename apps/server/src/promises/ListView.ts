@@ -104,7 +104,7 @@ export function nextPost(input: {
   if (source === "unreadable") {
     const since = unreadableDetails(last)?.[1] ?? last?.at ?? at;
     const lines = last?.lines ?? [];
-    const questions = lines.filter((line) => line.text.includes(': waits for you. "'));
+    const questions = lines.filter(({ waitsForYou }) => waitsForYou);
     return {
       id: `unreadable/${at}/${since}/${cursor ?? ""}`,
       at,

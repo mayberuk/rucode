@@ -570,6 +570,7 @@ const doubles = Layer.unwrap(
       }),
       Layer.mock(WakeRules)({
         budgetWatch: Effect.succeed({ drivers: [], checks: [] }),
+        idleSince: Effect.succeed(new Map()),
         start: () => Effect.void,
         states: Effect.map(Ref.get(rig.states), (states) =>
           states.map((state) => ({
@@ -910,24 +911,6 @@ describe("the snapshot a person sees", () => {
       assert.sameDeepMembers([...shown], [{ ...parent, spendUsd: 6 }, blocked]);
     }).pipe(Effect.provide(testLayer)),
   );
-  it.effect.each(["done", "blocked", "paused"] as const)(
-    "keeps %s until replaced unless the source fails",
-    (stage) =>
-      Effect.gen(function* () {
-        const rig = yield* Rig;
-        const service = yield* CoordinatorService;
-        const value = { stage, step: null, stageSource: "status-tool" } as const;
-        yield* Ref.set(rig.records, [record(worker, { stage: fact(value, "rucode-events", 60) })]);
-        yield* TestClock.adjust("61 seconds");
-        assert.deepStrictEqual(
-          (yield* service.snapshot(person)).threads[0]!.stage,
-          fact(value, "rucode-events", null),
-        );
-        yield* Ref.set(rig.eventsHealth, "silent");
-        assert.isNull((yield* service.snapshot(person)).threads[0]!.stage.value);
-      }).pipe(Effect.provide(testLayer)),
-  );
-
   it.effect("carries value null for a fact past its budget and keeps the facts inside theirs", () =>
     Effect.gen(function* () {
       yield* begin;
@@ -950,44 +933,6 @@ describe("the snapshot a person sees", () => {
       assert.deepStrictEqual(thread.stage.observedAt, at(0));
       assert.deepStrictEqual(thread.helpers.value, { claude: 2, codex: 1 });
       assert.strictEqual(thread.health, "stale");
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("keeps a merged dispatch stage after the registry loses the run heartbeat", () =>
-    Effect.gen(function* () {
-      const rig = yield* Rig;
-      const service = yield* CoordinatorService;
-      const store = yield* CoordinatorStore.CoordinatorStore;
-      yield* store.putLink({ ...record(worker).link, workdir: "/work/project" });
-      yield* store.putDispatchRun({
-        pid: 1,
-        openedAt: at(-30),
-        view: {
-          run: "run",
-          part: "part",
-          initiative: null,
-          wave: 1,
-          dir: "/work/project",
-          role: "wave-run",
-          state: "settled",
-          phases: { total: 1, passed: 1, failed: 0 },
-          lastRowAt: at(0),
-          everySeconds: 10,
-          outcome: "part-merged",
-          gate: null,
-          openDecisions: [],
-          resolvedDecisions: [],
-          silenceConfirmed: null,
-        },
-      });
-      yield* Ref.set(rig.records, [
-        record(worker, { stage: fact(null, "dispatch-feed", 30), health: "stale" }),
-      ]);
-      yield* TestClock.adjust("31 seconds");
-      assert.deepStrictEqual(
-        (yield* service.snapshot(person)).threads[0]!.stage,
-        fact({ stage: "done", step: null, stageSource: "dispatch" }, "dispatch-feed"),
-      );
     }).pipe(Effect.provide(testLayer)),
   );
 

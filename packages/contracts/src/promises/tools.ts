@@ -34,6 +34,7 @@ export const ChiefListRef = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   entryId: Schema.optionalKey(PromiseEntry.fields.id),
   environmentId: Schema.optionalKey(PieceRef.fields.environmentId),
+  threadId: Schema.optionalKey(PersonMessage.fields.threadId),
   initiative: Schema.optionalKey(PieceRef.fields.initiative),
   part: Schema.optionalKey(PieceRef.fields.part),
 });

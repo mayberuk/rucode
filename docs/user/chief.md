@@ -41,9 +41,9 @@ Chief edits files only in its own folder. It never writes code, runs a driver, i
 
 ## The list of promises
 
-Ask where things stand and Chief gives you the list as it is, including the last line showing when each login was read. The list shows your asks, work that has gone quiet and anything RuCode could not read. Chief tracks each thing you ask to build, change or remove and replies with Tracked and its name. Tell Chief when you drop or park work, set a date, say it works or take a decision back. Chief tells you what it recorded.
+Ask where things stand and Chief gives you the list as it is, including the last line showing when each login was read. The list shows what waits for you, what is running, what finished since you last looked, what is not moving and who has to act, and anything RuCode could not read. Chief tracks each thing you ask to build, change or remove and replies with Tracked and its name. Tell Chief when you drop or park work, set a date, say it works or take a decision back. Chief tells you what it recorded.
 
-With the list On, Chief checks every initiative in the list when it wakes. Chief opens its overview when it needs more detail. The list shows what was recorded on the work. Chief says built, merged, released, installed or tried when the list shows it.
+With the list On, Chief goes through it on every wake, starting with what is not moving. Chief opens its overview when it needs more detail. Chief says no more than the list does: merged work may not be installed yet.
 
 RuCode warns Chief when an agreed piece has gone two hours without anything recorded or a reason for waiting. Chief checks the current list before acting on a warning. If there is still nothing recorded, Chief reads the approval and asks the coordinator to go on or record why it is waiting. Chief tells you in one line that it asked. Chief says work started once the list shows something recorded after it asked.
 
@@ -53,9 +53,11 @@ On Trial, Chief can show the list and record your asks and decisions. Chief only
 
 Ask “where do things stand?”, ask for all of it, for one thing in full or for one initiative's pieces. On Trial, you can also ask for the trial page: the warnings it wrote down.
 
-Each line names the thing and what was last recorded on it. The list covers your tracked asks, initiatives, your own recent chats and their questions, and work ready to try. It does not cover chats agents started or chats idle for more than a week.
+The short list names chats, questions and your tracked asks. Ask for all of it to also get one line per unfinished plan and everything the short list only counts.
 
-- **Nothing recorded since** a time does not mean nobody is working. It means no commit, pull request change or other record was seen.
+- **Due** gives the planned finish time, and **was** the earlier one when it moved. **Late** means the time has passed.
+- **On hold on purpose** counts work that was paused with a reason. A hold that waits for you is listed under what waits for you, if the coordinator marked it so.
+- **No recent record** does not mean nobody is working. It means no commit, pull request change or other record was seen.
 - A line saying **can't tell since** a time means a source could not be read. The line shows what was last known.
 - **Tracked** means your ask is on the list. It does not mean work has started.
 
@@ -131,7 +133,7 @@ When Chief contacts a chat for you, its first reply within a day goes straight t
 
 Chief drafts messages for you. Nothing goes out until you press **Send**.
 
-Every promise becomes a reminder under **Coming up**. Chief gets the open questions as one list and doesn't reply to it. With no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you and keeps the details in its notes.
+Every promise becomes a reminder under **Coming up**, and Chief ends it once it is dealt with. Chief gets the open questions as one list and doesn't reply to it. With no decision needed from you now, nothing ready to try and no reminder due, Chief doesn't write to you and keeps the details in its notes.
 
 You can let Chief change settings and connections on linked machines. On its own, Chief makes only changes it can undo to keep work moving. It waits for your approval before granting access or buying anything. Turn that permission off and Chief shows you where to make the change yourself.
 

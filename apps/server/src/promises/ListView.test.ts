@@ -59,10 +59,13 @@ const piece = line(
   'Review desk, "Desk": approved, nothing recorded since 16:48. It waits on "One layout".',
   "quiet",
 );
-const question = line(
-  "e8ca69b3-d3c4-4407-9905-4d64e349096c:::1d31180d-5109-48bd-93c1-0c8eb6cfde27",
-  'Notes in the sidebar: waits for you. "Keep the old view?" (chat "Notes 4"), asked 15:02.',
-);
+const question: ListLine = {
+  ...line(
+    "e8ca69b3-d3c4-4407-9905-4d64e349096c:::1d31180d-5109-48bd-93c1-0c8eb6cfde27",
+    'Notes in the sidebar: asks "Keep the old view?" Asked 15:02.',
+  ),
+  waitsForYou: true,
+};
 const done = line("release", "Release notes: tried, installed on biruk and work.");
 const laptop = line("laptop", "laptop since 14:10", "failed at 14:10");
 const work = line("work", "work since 13:00");
@@ -118,7 +121,7 @@ it("writes the live view example word for word", () => {
     lines: [question, piece],
     gaps: [laptop],
     text: `18:52. Changed since 18:22:
-- New: Notes in the sidebar: waits for you. "Keep the old view?" (chat "Notes 4"), asked 15:02.
+- New: Notes in the sidebar: asks "Keep the old view?" Asked 15:02.
 - Changed: Review desk, "Desk": approved, nothing recorded since 16:48. It waits on "One layout".
 - No longer listed: Release notes: tried, installed on biruk and work.
 - Can't tell: laptop since 14:10.
@@ -209,44 +212,34 @@ const listLogin = (
     },
   },
 });
-const withPieces = (...pieces: PieceFacts[]): Partial<LoginReading> => ({
-  initiatives: [
-    {
-      slug: "review",
-      title: "Review desk",
-      lastEventAt: iso(-300 * minute),
-      paused: "no",
-      closed: false,
-      pieces,
-    },
-  ],
+const withPlans = (count: number, changedAt = -300 * minute): Partial<LoginReading> => ({
+  initiatives: Array.from({ length: count }, (_, index) => ({
+    slug: "review-" + index,
+    title: "Review desk",
+    lastEventAt: iso(changedAt),
+    paused: "no" as const,
+    closed: false,
+    pieces: [quietPiece("desk", "Desk")],
+  })),
 });
 const realList = (at: number, ...logins: ListInput["logins"]): PostSource => {
-  const input = { now: now + at, entries: [], told: new Map(), logins };
+  const input = {
+    now: now + at,
+    entries: [],
+    told: new Map(),
+    logins,
+    work: [],
+    cards: [],
+    since: 0,
+  };
   return {
     list: listText(input, { lines: 15 }),
     all: listText({ ...input, view: "all" }, { lines: Number.MAX_SAFE_INTEGER }).lines,
     gaps: coverageGaps(input),
   };
 };
-const linesSyncedAt = (readAt: number, syncedAt: number) =>
-  realList(
-    readAt,
-    listLogin(
-      biruk,
-      readAt,
-      withPieces({
-        ...quietPiece("desk", "Desk"),
-        request: {
-          url: "https://example.org/pull/1",
-          state: "open",
-          checks: "waiting",
-          head: null,
-          syncedAt: iso(syncedAt),
-        },
-      }),
-    ),
-  );
+const planChangedAt = (readAt: number, changedAt: number) =>
+  realList(readAt, listLogin(biruk, readAt, withPlans(1, changedAt)));
 
 it("a line saved under an earlier key is not new", () => {
   const last = earlier([{ ...piece, key: "saved before the update" }]);
@@ -255,11 +248,11 @@ it("a line saved under an earlier key is not new", () => {
   ).toBe(false);
 });
 
-it("a later sync time is not a change", () => {
-  const before = linesSyncedAt(-30 * minute, -82 * minute);
-  const after = linesSyncedAt(0, -52 * minute);
-  expect(before.all[0]?.text).toContain("as of 17:30");
-  expect(after.all[0]?.text).toContain("as of 18:00");
+it("a later time in a line is not a change", () => {
+  const before = planChangedAt(-30 * minute, -82 * minute);
+  const after = planChangedAt(0, -52 * minute);
+  expect(before.all[0]?.text).toContain("last change 17:30");
+  expect(after.all[0]?.text).toContain("last change 18:00");
   expect(
     ListView.nextPost({
       source: after,
@@ -343,24 +336,18 @@ const asking = (at: number) =>
       },
     ],
   });
-const workPieces = (count: number) =>
-  withPieces(
-    ...Array.from({ length: count }, (_, index) =>
-      quietPiece(`piece-${index + 1}`, `Piece ${index + 1}`),
-    ),
-  );
 const readWork = (at: number, count: number) =>
-  realList(at, asking(at), listLogin(remote, at, workPieces(count)));
+  realList(at, asking(at), listLogin(remote, at, withPlans(count)));
 const stoppedWork = (count: number) =>
   realList(
     0,
     asking(0),
-    listLogin(remote, -20 * minute, workPieces(count), {
+    listLogin(remote, -20 * minute, withPlans(count), {
       login: { at: iso(-20 * minute), why: "offline" },
     }),
   );
 const dueWarning = "On trial, NOT sent to Chief:\n- 18:48: " + piece.text;
-const openQuestion = 'waits for you. "Keep the old view?"';
+const openQuestion = 'asks "Keep the old view?"';
 
 describe("a failed reading is a change and says since when", () => {
   it.each([
@@ -392,7 +379,7 @@ describe("a failed reading is a change and says since when", () => {
       report: realList(
         0,
         asking(0),
-        listLogin(remote, 0, workPieces(1), {
+        listLogin(remote, 0, withPlans(1), {
           feed: { at: iso(-20 * minute), why: "unreadable" },
         }),
       ),

@@ -1431,6 +1431,31 @@ const usageLimitItem = (threadId: ThreadId, runId: RunId, nodeId: NodeId) =>
   }) satisfies OrchestrationV2DomainEvent;
 
 describe("recording a run failure", () => {
+  it.effect("a new run ends the wait for a usage limit", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const root = NodeId.make("node:limited");
+      const limited = { ...run(worker, "run:limited", 1, "failed"), rootNodeId: root };
+      yield* write(
+        runEvent("run.created", { ...limited, status: "running" }),
+        usageLimitItem(worker, limited.id, root),
+        runEvent("run.updated", limited),
+        userMessage(worker, "after-limit", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* Queue.take(changes);
+      yield* TestClock.adjust("91 seconds");
+      yield* Queue.take(changes);
+      const wait = Effect.map(registry.record(worker), (record) => record.waitingOn.value?.kind);
+      assert.strictEqual(yield* wait, "usage-limit");
+      yield* write(
+        runEvent("run.created", run(worker, "run:next", 2, "running")),
+        userMessage(worker, "sentinel", "2026-12-13T10:01:31.000Z"),
+      );
+      yield* Queue.take(changes);
+      assert.isUndefined(yield* wait);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("keeps nothing of it when the usage-limit wait cannot be written", () =>
     Effect.gen(function* () {
       const registry = yield* prepare;

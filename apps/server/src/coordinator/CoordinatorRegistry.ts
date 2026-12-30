@@ -31,7 +31,13 @@ import {
   ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
-import { acceptStage, readFact, stageFromDispatch, threadGroup } from "@t3tools/shared/coordinator";
+import {
+  acceptStage,
+  holdsStage,
+  readFact,
+  stageFromDispatch,
+  threadGroup,
+} from "@t3tools/shared/coordinator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -249,8 +255,13 @@ export class CoordinatorRegistry extends Context.Service<
   }
 >()("t3/coordinator/CoordinatorRegistry") {}
 
-/** A status-tool fact stays valid this long unless the report names its next report time. */
+/**
+ * A status-tool fact stays valid this long unless the report names its next report time. Done
+ * outlasts it, and so do blocked, paused and a wait until the chat runs again.
+ */
 const STATUS_TOOL_BUDGET_SECONDS = 45 * 60;
+/** A background task that ends just after the report starts one more short run, which changes nothing. */
+const SAME_TURN_MS = 2 * 60_000;
 const SPEND_BUDGET_SECONDS = 10 * 60;
 /** A dispatch run is live for three missed heartbeats. */
 const RUN_LIVENESS_HEARTBEATS = 3;
@@ -386,10 +397,12 @@ export function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullReq
 }
 
 interface StageResolution {
-  /** The stage shown: the first fresh source, else the newest stale one, which reads unknown. */
+  /** The first fresh source, else the newest stale one, which reads unknown unless it `holdsStage`. */
   readonly stage: Fact<StageValue>;
   readonly owner: StageValue["stageSource"] | null;
   readonly stale: boolean;
+  /** The stage stands although its report expired. */
+  readonly outlasted: boolean;
   readonly evidence: Parameters<typeof acceptStage>[1];
 }
 
@@ -474,16 +487,29 @@ function resolveStage(
         view.part === gate.part &&
         Date.parse(view.lastRowAt) >= Date.parse(gate.lastRowAt),
     );
+  // A stage the coordinator set never expires, so it would hide a later last word of the chat.
+  const outranked =
+    fresh !== undefined &&
+    fresh.budgetSeconds === null &&
+    holdsStage(newest?.value?.stage) &&
+    !(newest?.value?.stageSource === "dispatch" && newest.value.stage === "done") &&
+    Date.parse(newest!.observedAt) > Date.parse(fresh.observedAt);
+  const current = outranked ? undefined : fresh;
+  const standing: Fact<StageValue> | undefined =
+    newest === undefined || holdsStage(newest.value?.stage)
+      ? newest && { ...newest, budgetSeconds: null }
+      : { ...newest, value: null };
   return {
-    stage: fresh ??
-      (newest === undefined ? undefined : { ...newest, value: null }) ?? {
+    stage: current ??
+      standing ?? {
         value: null,
         source: "rucode-events",
         observedAt: fallbackObservedAt,
         budgetSeconds: null,
       },
     owner: fresh?.value?.stageSource ?? null,
-    stale: fresh === undefined && newest !== undefined,
+    stale: current === undefined && standing?.value === null,
+    outlasted: current === undefined && newest !== undefined && newest.budgetSeconds !== null,
     evidence: {
       partMerged: runs.some(({ view }) => view.outcome === "part-merged"),
       gatePassed: runs.some(
@@ -726,6 +752,30 @@ const make = Effect.gen(function* () {
     return workdir === null ? [] : runs.filter(({ view }) => sameDir(view.dir, workdir));
   };
 
+  // The shell is a costly read, so callers ask only about a chat whose last word has expired.
+  const isIdleSince = (threadId: ThreadId, statedAt: IsoDateTime) =>
+    Effect.map(
+      projections.getThreadShell(threadId),
+      (shell) =>
+        shell !== null &&
+        shell.activeRunId === null &&
+        (shell.pendingBackgroundTasks ?? []).length === 0 &&
+        (shell.latestRunStartedAt?.epochMilliseconds ?? 0) <= Date.parse(statedAt) + SAME_TURN_MS,
+    );
+
+  /** Blocked and paused outlast their report only until the chat runs again. */
+  const currentStage = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    ...input: Parameters<typeof resolveStage>
+  ) {
+    const resolution = resolveStage(...input);
+    const { stage, outlasted } = resolution;
+    const said = stage.value?.stage;
+    if (!outlasted || (said !== "paused" && said !== "blocked")) return resolution;
+    if (yield* isIdleSince(threadId, stage.observedAt)) return resolution;
+    return { ...resolution, stage: { ...stage, value: null }, stale: true };
+  });
+
   const resolveFor = Effect.fnUntraced(function* (threadId: ThreadId) {
     const facts = yield* factsOf(threadId);
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
@@ -737,13 +787,14 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     return {
       facts,
-      resolution: resolveStage(
+      resolution: yield* currentStage(
+        threadId,
         facts,
         runsFor(link, runs),
         link?.createdAt ?? now.toISOString(),
         now,
         reopened,
-      ),
+      ).pipe(Effect.mapError(unreadable)),
     };
   });
 
@@ -1453,8 +1504,13 @@ const make = Effect.gen(function* () {
     }),
     clearFailure: Effect.fn("CoordinatorRegistry.clearFailure")(function* (threadId) {
       const facts = yield* factsOf(threadId);
-      if (decodeFact("failure", facts.get("failure"))?.value == null) return;
-      yield* putFact(threadId, "failure", null, "rucode-events", null, yield* nowIso);
+      const failed = decodeFact("failure", facts.get("failure"))?.value != null;
+      const limited =
+        decodeFact("waitingOn", facts.get("waitingOn"))?.value?.kind === "usage-limit";
+      if (!failed && !limited) return;
+      const now = yield* nowIso;
+      if (failed) yield* putFact(threadId, "failure", null, "rucode-events", null, now);
+      if (limited) yield* putFact(threadId, "waitingOn", null, "rucode-events", null, now);
       yield* emit({ kind: "record-changed", threadId });
     }),
     setLastHeard: (threadId, at) =>
@@ -1536,7 +1592,14 @@ const make = Effect.gen(function* () {
     };
 
     const reopened = yield* reopenedAt(projections, thread, facts);
-    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now, reopened);
+    const { stage, stale } = yield* currentStage(
+      thread.id,
+      facts,
+      runs,
+      link.createdAt,
+      now,
+      reopened,
+    );
     const latestRun = runs[0];
     const runFact: Fact<NonNullable<CoordinatorThreadRecord["run"]["value"]>> =
       latestRun === undefined
@@ -1612,7 +1675,14 @@ const make = Effect.gen(function* () {
         ...(plan?.finishBy == null ? {} : { finishBy: plan.finishBy }),
       };
     }
-    const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
+    const statedWait = factOf("waitingOn", "rucode-events");
+    const freshWait = fresh(statedWait);
+    const waitingOn =
+      freshWait.value === null &&
+      statedWait.value !== null &&
+      (yield* isIdleSince(thread.id, statedWait.observedAt))
+        ? fresh({ ...statedWait, budgetSeconds: null })
+        : freshWait;
     const status = fresh(factOf("status", "status-tool"));
     const nextExpected = factOf("nextExpected", "coordinator");
     const run = fresh(runFact);
@@ -1988,7 +2058,8 @@ const make = Effect.gen(function* () {
           let stageIgnored: ReportStatusResult["stageIgnored"] = null;
           if (report.stage !== undefined) {
             const { facts, resolution } = yield* resolveFor(threadId);
-            if (resolution.owner === "dispatch") {
+            // Dispatch's "done" is one merged part, so the chat may already tell of the next.
+            if (resolution.owner === "dispatch" && resolution.stage.value?.stage !== "done") {
               stageIgnored = "dispatch-owns-stage";
             } else {
               const proposed: StageValue = {

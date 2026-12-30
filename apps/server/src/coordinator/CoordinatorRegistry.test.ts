@@ -1620,6 +1620,60 @@ describe("a reopened run", () => {
     } satisfies OrchestrationV2DomainEvent;
   };
 
+  it.effect("an idle chat's wait and pause outlast 45 minutes, until it runs again", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const said = Effect.map(registry.record(worker), ({ waitingOn, stage }) => [
+        waitingOn.value?.label ?? null,
+        stage.value?.stage ?? null,
+      ]);
+      const mergePart = Effect.gen(function* () {
+        yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
+          pid: 41,
+          openedAt: START,
+          view: dispatchRun({
+            state: "settled",
+            outcome: "part-merged",
+            lastRowAt: DateTime.formatIso(yield* DateTime.now),
+          }),
+        });
+      });
+      yield* mergePart;
+      yield* TestClock.adjust("46 minutes");
+      assert.deepStrictEqual(yield* said, [null, "done"]);
+
+      yield* registry.setStage(worker, { stage: "building" });
+      for (const stage of ["blocked", "paused"] as const) {
+        yield* TestClock.adjust("1 minute");
+        yield* registry.reportStatus(worker, { ...report("testing"), stage });
+        yield* TestClock.adjust("46 minutes");
+        assert.deepStrictEqual(yield* said, [null, stage]);
+      }
+      yield* registry.reportStatus(worker, {
+        ...report("testing"),
+        stage: "paused",
+        needs: "decision",
+        needsDetail: "go or no-go",
+      });
+      yield* TestClock.adjust("46 minutes");
+      assert.deepStrictEqual(yield* said, ["go or no-go", "paused"]);
+
+      const queuedAt = DateTime.formatIso(yield* DateTime.now);
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          message("agent", queuedAt),
+          runEvent("run.created", queuedAt, queuedAt),
+          runEvent("run.updated", queuedAt, queuedAt),
+        ],
+      });
+      assert.deepStrictEqual(yield* said, [null, null]);
+
+      yield* mergePart;
+      const { stageIgnored } = yield* registry.reportStatus(worker, report("testing"));
+      assert.isNull(stageIgnored, "the chat already tells of its next part");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect.each([
     { createdBy: "user", queuedAt: "2026-12-13T10:01:00.000Z", finished: false },
     { createdBy: "agent", queuedAt: "2026-12-13T10:00:30.000Z", finished: true },

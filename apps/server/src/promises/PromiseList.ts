@@ -2,6 +2,7 @@ import {
   ChiefError,
   ChiefWorkReadingResult,
   CoordinatorDirectoryResult,
+  type CoordinatorSnapshot,
   PromiseChiefs,
   EnvironmentId,
   listRunsOn,
@@ -32,6 +33,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { wasTold } from "../chief/ChiefService.ts";
 import { ChiefService } from "../chief/services.ts";
+import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -40,6 +42,8 @@ import { forkParked } from "../serverActivation.ts";
 import { judge, nextListMessage, type JudgeInput, type Quiet } from "./judge.ts";
 import { keepReading, type ReadingAnswer } from "./keepReading.ts";
 import { coverageGaps, listText, type ListInput, type ListText } from "./listText.ts";
+import type { LoginWork } from "./nowList.ts";
+import { isPersonsAct } from "./personMessages.ts";
 import { trialReport } from "./trialReport.ts";
 import * as WorkReading from "./WorkReading.ts";
 
@@ -49,6 +53,10 @@ type Warning = Extract<ListEvent, { type: "warning" }>;
 type WarningRow = EventRow & { readonly body: Warning };
 type View = ChiefListParameters["view"] | ChiefListParameters;
 const minute = 60_000;
+/** A message this recent belongs to the talk the list is asked in. */
+const LOOKED_AFTER_MS = 180 * minute;
+const NEVER_LOOKED_MS = 24 * 60 * minute;
+const RECENT_MESSAGES = 200;
 const sameChiefs = Schema.toEquivalence(PromiseChiefs);
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -128,10 +136,12 @@ const make = Effect.gen(function* () {
   const links = Option.getOrUndefined(yield* Effect.serviceOption(PeerLinks.PeerLinks));
   const client = Option.getOrUndefined(yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient));
   const local = Option.getOrUndefined(yield* Effect.serviceOption(WorkReading.WorkReading));
+  const coordinator = Option.getOrUndefined(yield* Effect.serviceOption(CoordinatorService));
   for (const [name, service] of Object.entries({
     PeerLinks: links,
     PeerMcpClient: client,
     WorkReading: local,
+    CoordinatorService: coordinator,
   })) {
     if (!service) yield* Effect.logWarning("The promise list cannot read a source.", { name });
   }
@@ -154,6 +164,27 @@ const make = Effect.gen(function* () {
   let nextPoll = 0;
   let active = "";
   const cache = new Map<string, ReadingRow>();
+  const answered = new Map<EnvironmentId, LoginWork>();
+  let work: ReadonlyArray<LoginWork> = [];
+  /** Without an answer from live chats, the last one stays and says since when. */
+  const keepWork = (
+    environmentId: EnvironmentId,
+    snapshot: CoordinatorSnapshot | null | undefined,
+    at: string,
+  ) => {
+    const before = answered.get(environmentId);
+    const kept: LoginWork =
+      snapshot === undefined ||
+      snapshot?.sources.some(({ source, state }) => source === "rucode-events" && state !== "live")
+        ? {
+            environmentId,
+            failedSince: before?.failedSince ?? at,
+            snapshot: before?.snapshot ?? null,
+          }
+        : { environmentId, failedSince: null, snapshot };
+    answered.set(environmentId, kept);
+    return kept;
+  };
 
   const addEvent = Effect.fn("PromiseList.addEvent")(function* (
     body: ListEvent,
@@ -205,7 +236,8 @@ const make = Effect.gen(function* () {
                   environmentId,
                   tool: "coordinator_directory",
                   arguments: {},
-                  limits: { runtimeMode: "approval-required", interactionMode: "plan" },
+                  // A directory answer carries its snapshot only for a full-access call.
+                  limits: { runtimeMode: "full-access", interactionMode: "default" },
                   success: CoordinatorDirectoryResult,
                 })
                 .pipe(
@@ -213,15 +245,26 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(() => null),
                 )
             : null;
-        if (answer?.environmentId !== environmentId)
-          return prior.chiefs.filter((c) => c.environmentId === environmentId);
-        return answer.chief
-          ? [{ environmentId, label: peer.label.slice(0, 200), createdAt: answer.chief.createdAt }]
-          : [];
+        const own = answer?.environmentId === environmentId ? answer : null;
+        const label = peer.label.slice(0, 200);
+        const chiefs = !own
+          ? prior.chiefs.filter((c) => c.environmentId === environmentId)
+          : own.chief
+            ? [{ environmentId, label, createdAt: own.chief.createdAt }]
+            : [];
+        return {
+          chiefs,
+          work: keepWork(
+            environmentId,
+            own ? (own.snapshot ?? null) : undefined,
+            iso(yield* Clock.currentTimeMillis),
+          ),
+        };
       }),
       { concurrency: "unbounded" },
     );
-    const next = { chiefs: answers.flat() };
+    work = answers.map((answer) => answer.work);
+    const next = { chiefs: answers.flatMap(({ chiefs }) => chiefs) };
     if (!sameChiefs(prior, next))
       yield* store.putSetting("promiseChiefs", next, iso(yield* Clock.currentTimeMillis));
     return listRunsOn({ environmentId, createdAt: own.createdAt }, next)?.label ?? null;
@@ -610,17 +653,57 @@ const make = Effect.gen(function* () {
   );
   yield* forkParked(Queue.take(signal).pipe(Effect.andThen(loop)));
 
+  const ownWork = Effect.fn("PromiseList.ownWork")(function* (
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    at: string,
+  ) {
+    if (!coordinator) return [];
+    const head = yield* coordinator.subscribe({ kind: "thread", threadId }).pipe(
+      Stream.runHead,
+      Effect.timeout("10 seconds"),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("The promise list could not read the coordinator.", { cause }).pipe(
+          Effect.as(Option.none()),
+        ),
+      ),
+    );
+    return [keepWork(environmentId, Option.getOrUndefined(head), at)];
+  });
+  const lastLooked = Effect.fn("PromiseList.lastLooked")(function* (
+    threadId: ThreadId,
+    now: number,
+  ) {
+    const { messages } = yield* threads
+      .getThreadRecords(threadId, ["messages"], { recentMessageLimit: RECENT_MESSAGES })
+      .pipe(Effect.orElseSucceed(() => ({ messages: [] })));
+    const earlier = messages
+      .filter(isPersonsAct)
+      .map(({ createdAt }) => DateTime.toEpochMillis(createdAt))
+      .filter((at) => at <= now - LOOKED_AFTER_MS);
+    return earlier.length ? Math.max(...earlier) : now - NEVER_LOOKED_MS;
+  });
   const snapshot = Effect.gen(function* () {
-    if (!logins || owner !== null || promiseModeOf(yield* profile) === "off") return null;
+    const current = yield* chief.current;
+    if (!logins || !current || owner !== null || promiseModeOf(yield* profile) === "off")
+      return null;
+    const now = yield* Clock.currentTimeMillis;
+    const cards = yield* store.listRecords({ kind: "chief-card", status: "open", limit: -1 });
     return {
-      now: yield* Clock.currentTimeMillis,
+      now,
       logins,
+      work: [...(yield* ownWork(current.environmentId, current.threadId, iso(now))), ...work],
+      cards: cards.map(({ body }) => body),
+      since: yield* lastLooked(current.threadId, now),
       entries: yield* entries,
       told: new Map<string, number[]>(),
     };
   });
   const render = Effect.fn("PromiseList.render")(function* (input: ListInput, turn: boolean) {
-    const result = listText(input, turn ? { lines: 29, bytes: 3000 } : { lines: 15 });
+    const result = listText(input, {
+      lines: input.view === "all" ? 40 : 12,
+      ...(turn ? { bytes: 3000 } : {}),
+    });
     if (result.leftOut) {
       const at = iso(input.now);
       yield* store.inTransaction(
@@ -684,7 +767,7 @@ const make = Effect.gen(function* () {
       const input = yield* snapshot;
       if (!input) return null;
       return {
-        list: listText(input, { lines: 15 }),
+        list: listText(input, { lines: 12 }),
         all: listText({ ...input, view: "all" }, { lines: Number.MAX_SAFE_INTEGER }).lines,
         gaps: coverageGaps(input),
       };

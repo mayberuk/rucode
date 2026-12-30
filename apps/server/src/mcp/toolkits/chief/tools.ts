@@ -81,7 +81,7 @@ export const chiefTools = [
     Tool.make("chief_list", {
       ...shared,
       description:
-        "Read the list of promises. `now` gives a short list with its coverage line, `all` can be paged, `entry` gives one entry's full asks and decisions, and `initiative` gives its pieces and approvals. `trial` reports warnings from `from` to `to` (the past week by default); each is a date like 2026-12-27, which covers that whole day, or a full time. `refs` gives the ids behind the numbered lines and pieces, for `entry`, `initiative` and `chief_track`; never guess one.",
+        "Read the list of promises. `now` gives what waits for the person, what runs, what finished and what is not moving, with a last line on what could not be read. `all` gives the same in full, then each unfinished plan, and can be paged. `entry` gives one entry's full asks and decisions, and `initiative` gives its pieces and approvals. `trial` reports warnings from `from` to `to` (the past week by default); each is a date like 2026-12-27, which covers that whole day, or a full time. `refs` gives the ids behind the numbered lines and pieces, for `entry`, `initiative` and `chief_track`; never guess one. If the person says finished work with no `entryId` works, use `chief_track` to add it with its chat as the link, then to record `works`.",
       parameters: ChiefListParameters,
       success: ChiefListResult,
     }),
@@ -163,7 +163,8 @@ export const chiefTools = [
   named(
     Tool.make("chief_remind", {
       ...shared,
-      description: "Set a reminder for the person.",
+      description:
+        'Set a reminder for the person. When one under "Reminders due" is dealt with, pass its id in `done`, alone or with the reminder that follows it; until then it comes back every turn.',
       parameters: ChiefRemindParameters,
       success: ChiefRemindResult,
     }),

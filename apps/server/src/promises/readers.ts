@@ -1058,7 +1058,8 @@ export const makeReaders = Effect.gen(function* () {
         chat.deletedAt !== null ||
         chat.overseenByThreadId != null ||
         chat.delegatedFrom != null ||
-        chat.createdBy !== "user" ||
+        chat.createdBy === "system" ||
+        chat.settledOverride === "settled" ||
         !isListedThreadLineage(chat.lineage) ||
         chat.id === chiefThreadId ||
         chat.id === coordinator

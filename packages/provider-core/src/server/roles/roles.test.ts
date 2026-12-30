@@ -273,11 +273,11 @@ const CHIEF_LIST_TRACKING: HelpPage = {
 };
 
 const CHIEF_LIST_ON: HelpPage = {
-  "`rucode_chief_list` holds what the person asked for, what is quiet and what could not be read.":
-    "The list shows your asks, work that has gone quiet and anything RuCode could not read",
+  "`rucode_chief_list` holds what waits for the person, what runs, what finished, what is not moving and what could not be read.":
+    "The list shows what waits for you, what is running, what finished since you last looked, what is not moving and who has to act, and anything RuCode could not read",
   "Use `chief_overview` only for detail.": "Chief opens its overview when it needs more detail",
   ...CHIEF_LIST_TRACKING,
-  "A warning can be old: open `chief_list` before you act on it.":
+  "A warning can be old: find its plan in `chief_list` with `all` and open it with `initiative` before you act on it.":
     "Chief checks the current list before acting on a warning",
   "If nothing is recorded yet, read the piece's approval and ask the coordinator that owns it to go on or to record why it waits.":
     "If there is still nothing recorded, Chief reads the approval and asks the coordinator to go on or record why it is waiting",
@@ -285,9 +285,8 @@ const CHIEF_LIST_ON: HelpPage = {
     "Chief tells you in one line that it asked",
   "Say started only when the list shows something recorded after you asked.":
     "Chief says work started once the list shows something recorded after it asked",
-  "Never say done, and never say nobody is on it.": "The list shows what was recorded on the work",
-  "Say built, merged, released, installed or tried, as the list does.":
-    "Chief says built, merged, released, installed or tried when the list shows it",
+  "Say no more than the list does: merged is not installed, and ready to try is not tried.":
+    "Chief says no more than the list does: merged work may not be installed yet",
 };
 
 describe("Chief", () => {
@@ -337,7 +336,7 @@ describe("Chief", () => {
         withList,
         text.replace(
           "On every wake, use `chief_overview` to check every initiative.",
-          "On every wake, check every initiative in `rucode_chief_list`.",
+          "On every wake, read `rucode_chief_list`, first what isn't moving.",
         ),
       );
       assert.isBelow(byteLength(withList), COORDINATOR_CONTEXT_MAX_BYTES);
