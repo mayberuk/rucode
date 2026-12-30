@@ -16,7 +16,7 @@ import {
   dispatchDecisionThreadKeysAtom,
   environmentIdsKey,
 } from "../../pluginCards/live/liveAtoms";
-import { liveMapStateAtom } from "./liveMapState";
+import { askKindsAtom, liveMapStateAtom } from "./liveMapState";
 import { mapView } from "./mapView";
 
 const liveMapAtom = Atom.make((get) =>
@@ -53,6 +53,10 @@ export const mapServerAtom = Atom.family((environmentId: EnvironmentId) =>
       get(liveMapStateAtom).servers.find((server) => server.environmentId === environmentId) ??
       null,
   ),
+);
+
+export const mapAskKindAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => get(askKindsAtom).get(threadKey) ?? null),
 );
 
 export const mapDecisionAtom = Atom.family((threadKey: string) =>

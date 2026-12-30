@@ -4,7 +4,7 @@ import { plural, part, useGT } from "gt-react";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "../threadRunStatus";
 
-const ASK_STATUS = {
+export const ASK_STATUS = {
   question: "input",
   "possible-question": "input",
   approval: "approval",

@@ -10,6 +10,7 @@ import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-t
 import type { LiveMapServer } from "@t3tools/client-runtime/state/live-map/state";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { sidebarStatusCountsAsWaiting } from "@t3tools/client-runtime/state/sidebar-profiles/status";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { EyeIcon, LaptopIcon } from "lucide-react";
@@ -25,8 +26,15 @@ import { useUiStateStore } from "~/uiStateStore";
 
 import { resolveThreadLastVisitedAt, resolveWorkingStartedAt } from "../Sidebar.logic";
 import { resolveSidebarThreadStatus } from "../sidebar/SidebarThreadRow";
-import { TopStatusIcon } from "../sidebar/threadRunStatus";
-import { mapDecisionAtom, mapLinksToAtom, mapServerAtom, onClientClock } from "./liveMapAtoms";
+import { ASK_STATUS } from "../sidebar/profiles/AskMark";
+import { resolveThreadStatusPresentation, TopStatusIcon } from "../sidebar/threadRunStatus";
+import {
+  mapAskKindAtom,
+  mapDecisionAtom,
+  mapLinksToAtom,
+  mapServerAtom,
+  onClientClock,
+} from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
 
 export const MapCardsContext = createContext<Readonly<Record<string, MapCard>>>({});
@@ -105,6 +113,7 @@ export function useMapThreadStatus(
   const hasDispatchDecision = useAtomValue(mapDecisionAtom(key));
   const localVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
   const lost = useLostStatus(server);
+  const askKind = useAtomValue(mapAskKindAtom(key));
   const wokeAt = useSyncExternalStore(minuteTick.subscribe, () =>
     shell === null ? null : threadWokeAt(shell, { now: new Date().toISOString() }),
   );
@@ -121,10 +130,20 @@ export function useMapThreadStatus(
     status === "preparing" || status === "working"
       ? resolveWorkingStartedAt(shell)
       : (shell.latestRun?.completedAt ?? shell.updatedAt);
+  // A row that is marked as waiting says why, where its status alone reads as finished.
+  const shown =
+    askKind === null || sidebarStatusCountsAsWaiting(status)
+      ? topStatus
+      : resolveThreadStatusPresentation(gt, {
+          status: ASK_STATUS[askKind],
+          goal: false,
+          woke: false,
+          unread: false,
+        });
   return {
-    label: topStatus?.label ?? null,
-    icon: topStatus?.icon ?? null,
-    className: topStatus?.className ?? "",
+    label: askKind === "possible-question" ? gt`May have a question` : (shown?.label ?? null),
+    icon: shown?.icon ?? null,
+    className: shown?.className ?? "",
     since: at === null ? null : onClientClock(environmentId, at),
     live: true,
   };

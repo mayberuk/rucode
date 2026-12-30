@@ -160,6 +160,16 @@ describe("the live map", () => {
     expect(document.querySelector("[data-map-count]")!.textContent).toBe("1+");
   });
 
+  it("says why a finished chat is marked as waiting", async () => {
+    using _environment = install(chats("near"));
+    await using _app = await openApp("/map");
+    const at = DateTime.makeUnsafe("2026-04-18T12:00:00.000Z");
+    updateThreadShell("near:3", { latestRunCompletedAt: at, possibleQuestionAt: at });
+    await vi.waitFor(() =>
+      expect(card(ENVIRONMENT_ID, "near:3").textContent).toContain("May have a question"),
+    );
+  });
+
   it("says in one line that nothing is open and keeps the footer", async () => {
     using _environment = install([]);
     await using app = await openApp("/map");

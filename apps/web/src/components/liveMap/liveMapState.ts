@@ -15,6 +15,7 @@ import type {
   LiveMapState,
 } from "@t3tools/client-runtime/state/live-map/state";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { splitThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { threadOwnership } from "@t3tools/client-runtime/state/threads";
@@ -234,7 +235,7 @@ const lastVisitsAtom = Atom.make((get) => {
   return useUiStateStore.getState().threadLastVisitedAtById;
 });
 
-const asksAtom = Atom.make((get): ReadonlySet<string> => {
+export const askKindsAtom = Atom.make((get): ReadonlyMap<string, ThreadAsk["kind"]> => {
   const live = get(serversAtom)
     .filter((server) => server.contact === "live")
     .map((server) => server.environmentId);
@@ -251,7 +252,16 @@ const asksAtom = Atom.make((get): ReadonlySet<string> => {
     questionsWithChief: get(questionsWithChiefAtom),
     lastVisitedAtById: get(lastVisitsAtom),
   });
-  const next = new Set(listed.filter((thread) => askOf(thread) !== null).map(keyOf));
+  return new Map(
+    listed.flatMap((thread) => {
+      const ask = askOf(thread);
+      return ask === null ? [] : [[keyOf(thread), ask.kind] as const];
+    }),
+  );
+}).pipe(Atom.withLabel("web-live-map-ask-kinds"));
+
+const asksAtom = Atom.make((get): ReadonlySet<string> => {
+  const next = new Set(get(askKindsAtom).keys());
   const previous = Option.getOrNull(get.self<ReadonlySet<string>>());
   return previous !== null && sameSet(previous, next) ? previous : next;
 }).pipe(Atom.withLabel("web-live-map-asks"));

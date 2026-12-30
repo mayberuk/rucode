@@ -8,6 +8,7 @@ const MIN_SCALE = 0.3;
 const MAX_SCALE = 2;
 const FIT_MAX_SCALE = 1.15;
 const ZOOM_STEP = 1.2;
+const CLEARANCE = 16;
 /** The scene's padding inside the scrolling box, matching its `p-6`. */
 const MARGIN = 24;
 
@@ -37,6 +38,53 @@ const DIRECTIONS: Partial<Record<string, FleetDirection>> = {
 const clamp = (value: number, max: number) => Math.max(MIN_SCALE, Math.min(max, value));
 const round = (value: number) => Math.round(value * 10) / 10;
 
+interface Box {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** The height of `canvasCurve` at `x`, for ends at least 80 apart: nearer ones double back. */
+function curveHeight(x1: number, y1: number, x2: number, y2: number, x: number): number {
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 16; step++) {
+    const t = (low + high) / 2;
+    const at = (1 - t) ** 3 * x1 + 3 * t * (1 - t) * ((x1 + x2) / 2) + t ** 3 * x2;
+    if (at < x === x1 < x2) low = t;
+    else high = t;
+  }
+  return y1 + (y2 - y1) * low * low * (3 - 2 * low);
+}
+
+function routeAcross(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  frames: Iterable<Box>,
+): string {
+  const between = Array.from(frames).filter(
+    (box) => box.left > Math.min(x1, x2) && box.right < Math.max(x1, x2),
+  );
+  const meets = between.some((box) => {
+    const a = curveHeight(x1, y1, x2, y2, box.left);
+    const b = curveHeight(x1, y1, x2, y2, box.right);
+    return Math.max(a, b) > box.top && Math.min(a, b) < box.bottom;
+  });
+  if (!meets) return canvasCurve(x1, y1, x2, y2);
+  const above = round(Math.min(...between.map((box) => box.top)) - CLEARANCE);
+  const below = round(Math.max(...between.map((box) => box.bottom)) + CLEARANCE);
+  const detour = (height: number) => Math.abs(y1 - height) + Math.abs(y2 - height);
+  const height = detour(above) <= detour(below) ? above : below;
+  const left = Math.min(...between.map((box) => box.left));
+  const right = Math.max(...between.map((box) => box.right));
+  const [near, far] = x1 < x2 ? [left, right] : [right, left];
+  const onward = canvasCurve(far, height, x2, y2);
+  return `${canvasCurve(x1, y1, near, height)}H${far}${onward.slice(onward.indexOf("C"))}`;
+}
+
 function measureLines(
   scene: HTMLElement,
   scale: number,
@@ -64,18 +112,30 @@ function measureLines(
     );
   };
   const origin = scene.getBoundingClientRect();
+  const boxOf = (element: Element): Box => {
+    const box = element.getBoundingClientRect();
+    return {
+      left: round((box.left - origin.left) / scale),
+      right: round((box.right - origin.left) / scale),
+      top: round((box.top - origin.top) / scale),
+      bottom: round((box.bottom - origin.top) / scale),
+    };
+  };
+  const frames = new Map(
+    Array.from(scene.querySelectorAll("[data-map-frame]"), (element) => [element, boxOf(element)]),
+  );
   const place = (anchor: HTMLElement | undefined, id: string) => {
     const element = anchor ?? standIn(id);
     if (!element) return null;
     const frame = element.closest<HTMLElement>("[data-map-frame]") ?? element;
-    const box = frame.getBoundingClientRect();
+    const box = frames.get(frame) ?? boxOf(frame);
     const row = element.getBoundingClientRect();
     return {
       element,
       frame: frame.getAttribute("data-map-frame") ?? "",
       tone: anchor?.getAttribute("data-map-line") ?? null,
-      left: round((box.left - origin.left) / scale),
-      right: round((box.right - origin.left) / scale),
+      left: box.left,
+      right: box.right,
       y: round((row.top + row.height / 2 - origin.top) / scale),
     };
   };
@@ -88,7 +148,7 @@ function measureLines(
     const x2 = shift > 1 ? to.left : to.right;
     const d =
       Math.abs(shift) > 1
-        ? canvasCurve(x1, from.y, x2, to.y)
+        ? routeAcross(x1, from.y, x2, to.y, frames.values())
         : // Both ends are in one column: bow out beside it rather than cross the cards.
           `M${x1} ${from.y}C${x1 + 40} ${from.y} ${x2 + 40} ${to.y} ${x2} ${to.y}`;
     return [

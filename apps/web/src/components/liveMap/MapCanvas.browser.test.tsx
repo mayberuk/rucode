@@ -181,6 +181,32 @@ describe("MapCanvas", () => {
     expect(toNested.end.y).toBeCloseTo(middle(map.target("d2")), 0);
   });
 
+  it("takes a line around a card that stands between its ends", async () => {
+    await using map = await mount();
+    await vi.waitFor(() => expect(map.lineIds()).toHaveLength(LINKS.length));
+
+    const frames = Array.from(map.container.querySelectorAll("[data-map-frame]"));
+    const crossed = LINKS.flatMap(([from, to]) => {
+      const path = map.find<SVGPathElement>(`[data-map-line-id="${from}>${to}"] path`);
+      const others = frames.filter(
+        (frame) => !frame.contains(map.card(from)) && !frame.contains(map.card(to)),
+      );
+      const length = path.getTotalLength();
+      const points = Array.from({ length: 201 }, (_, step) =>
+        path.getPointAtLength((length * step) / 200).matrixTransform(path.getScreenCTM()!),
+      );
+      return others
+        .filter((frame) => {
+          const box = frame.getBoundingClientRect();
+          return points.some(
+            ({ x, y }) => x > box.left && x < box.right && y > box.top && y < box.bottom,
+          );
+        })
+        .map((frame) => `${from}>${to} crosses ${frame.getAttribute("data-map-frame")}`);
+    });
+    expect(crossed).toEqual([]);
+  });
+
   it("redraws only the card that started to need the person", async () => {
     await using map = await mount();
     await vi.waitFor(() => expect(map.lineIds()).toHaveLength(3));
