@@ -140,9 +140,17 @@ const problem: NoteWriteUpGenerationResult = {
   done: ["Switch ten threads and nothing blinks.", "The list keeps its place."],
   ask: null,
   blocks: null,
+  repository: null,
   repeatOf: null,
 };
-const { title: _title, ask: _ask, blocks: _blocks, repeatOf: _repeatOf, ...problemLines } = problem;
+const {
+  title: _title,
+  ask: _ask,
+  blocks: _blocks,
+  repository: _repository,
+  repeatOf: _repeatOf,
+  ...problemLines
+} = problem;
 
 type Answer = (
   input: NoteWriteUpGenerationInput,
@@ -444,9 +452,91 @@ describe("NoteIntake", () => {
         threadContext:
           "USER:\nWhy is the list slow?\n\nASSISTANT (THE NOTE WAS SAVED HERE):\nIt loads every row.\n\nUSER:\nIt also flickers.",
         repository: "acme/widgets",
+        repositories: [],
         candidates: [],
         modelSelection: recapModelSelection,
       });
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect.each([
+    { name: "until the words change", byHand: false, kept: null },
+    { name: "and keeps it once he confirms it", byHand: true, kept: "acme/widgets" },
+  ])("files a note under the repository its words name, $name", ({ byHand, kept }) =>
+    Effect.gen(function* () {
+      const { startServer, stored, filled, model, calls, notes } = yield* setup;
+      yield* seedProject;
+      // Written up already, or the backlog could retitle it before the new note reads it.
+      yield* stored("Export is slow", "2026-06-20T00:00:00.000Z", {
+        repository: "acme/widgets",
+        writeUp: problemLines,
+      });
+      model.answer = () =>
+        Effect.succeed({
+          ...problem,
+          repository: { name: "acme/widgets", quote: "the widgets page" },
+        });
+      const { add, edit } = yield* startServer;
+
+      const added = yield* add({ said: "the  Widgets page jumps", flag: false, by: "user" });
+      assert.strictEqual(added.repository, null);
+      const done = yield* filled(added.key);
+      assert.deepStrictEqual(calls.at(-1)!.repositories, [
+        { name: "acme/widgets", about: ["Export is slow"] },
+      ]);
+      assert.deepInclude(done, {
+        repository: "acme/widgets",
+        filledRepository: { name: "acme/widgets", quote: "the widgets page" },
+      });
+
+      if (byHand) yield* notes.update(added.key, () => ({ repositoryChosen: true }));
+      model.answer = () => Effect.succeed(problem);
+      const reworded = yield* edit({ key: added.key, said: "the footer jumps" });
+      assert.strictEqual(reworded.repository, kept);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect.each([
+    {
+      name: "quotes words the note lacks",
+      quote: "the widgets page",
+      byHand: null,
+      expected: null,
+    },
+    {
+      name: "meets a repository set while it ran",
+      quote: "the footer",
+      byHand: { repository: "acme/other" },
+      expected: "acme/other",
+    },
+    {
+      name: "meets one he cleared",
+      quote: "the footer",
+      byHand: { repositoryChosen: true },
+      expected: null,
+    },
+    {
+      name: "meets one he deleted from the file",
+      quote: "the footer",
+      byHand: { filledRepository: { name: "acme/widgets", quote: "the footer" } },
+      expected: null,
+    },
+  ])("keeps the repository when the write-up $name", ({ quote, byHand, expected }) =>
+    Effect.gen(function* () {
+      const { startServer, filled, model, notes } = yield* setup;
+      yield* seedProject;
+      model.answer = () =>
+        Effect.gen(function* () {
+          const [only] = yield* notes.list;
+          if (byHand !== null) yield* notes.update(only!.key, () => byHand);
+          return { ...problem, repository: { name: "acme/widgets", quote } };
+        }).pipe(Effect.orDie);
+      const { add } = yield* startServer;
+
+      const added = yield* add({ said: "the footer jumps", flag: false, by: "user" });
+      const done = yield* filled(added.key);
+      assert.strictEqual(done.repository, expected);
+      assert.deepStrictEqual(done.filledRepository, byHand?.filledRepository);
     }).pipe(Effect.provide(layerServer)),
   );
 

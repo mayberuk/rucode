@@ -94,6 +94,27 @@ export type NoteAttachment = typeof NoteAttachment.Type;
 
 const NoteBuilt = Schema.Struct({ url: TrimmedNonEmptyString, label: TrimmedNonEmptyString });
 
+const NoteRepositoryName = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+
+/** A repository the write-up filled in, and the words of the note it rests on. */
+export const NoteFilledRepository = Schema.Struct({
+  name: NoteRepositoryName,
+  quote: NoteLine,
+});
+export type NoteFilledRepository = typeof NoteFilledRepository.Type;
+
+/** How a quote is matched against a note's words, when filling a repository and when dropping it. */
+export const plainNoteWords = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
+
+/** Set or cleared by someone, in the app or by deleting the line in the file. */
+export const isRepositoryByHand = (note: {
+  readonly repository: string | null;
+  readonly filledRepository?: NoteFilledRepository;
+  readonly repositoryChosen?: boolean;
+}) =>
+  note.repositoryChosen === true ||
+  (note.repository === null && note.filledRepository !== undefined);
+
 export const Note = Schema.Struct({
   key: NoteKey,
   title: TrimmedNonEmptyString,
@@ -106,6 +127,10 @@ export const Note = Schema.Struct({
   /** Saved, with its write-up still to come. */
   filling: Schema.Boolean,
   repository: Schema.NullOr(TrimmedNonEmptyString),
+  /** What a write-up filled in. A different `repository` was set by someone else since. */
+  filledRepository: Schema.optionalKey(NoteFilledRepository),
+  /** `repository` was set or cleared by hand. No write-up changes it after that. */
+  repositoryChosen: Schema.optionalKey(Schema.Boolean),
   attachments: Schema.Array(NoteAttachment),
   source: Schema.NullOr(NoteSource),
   also: Schema.Array(NoteRepeat),
@@ -210,9 +235,15 @@ export type NoteEditInput = typeof NoteEditInput.Type;
 export const NoteKeyInput = Schema.Struct({ key: NoteKey });
 export type NoteKeyInput = typeof NoteKeyInput.Type;
 
+export const NoteAuthorFilter = Schema.Literals(["yours", "agents", "all"]);
+export type NoteAuthorFilter = typeof NoteAuthorFilter.Type;
+
 export const NotesListInput = Schema.Struct({
   tab: Schema.Literals(["open", "closed", "someday"]),
   today: NoteDay,
+  /** Absent, as older clients send it, lists the user's notes first and then agents'. */
+  by: Schema.optional(NoteAuthorFilter),
+  repository: Schema.optional(NoteRepositoryName),
   cursor: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
 });
 export type NotesListInput = typeof NotesListInput.Type;
@@ -224,6 +255,8 @@ export const NotesListResult = Schema.Struct({
   pickedUp: Schema.Array(Schema.Struct({ key: NoteKey, title: Note.fields.title })),
   /** The whole tab by author, on the first page only; absent on older servers. */
   counts: Schema.optional(Schema.Struct({ yours: NonNegativeInt, agents: NonNegativeInt })),
+  /** Every repository the tab names, on the first page only; absent on older servers. */
+  repositories: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type NotesListResult = typeof NotesListResult.Type;
 

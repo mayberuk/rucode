@@ -823,6 +823,28 @@ describe("note tools", () => {
     ),
   );
 
+  it.effect("names who wrote each note it lists and reads", () =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const theirs = yield* harness.call("create_note", { said: saidWords });
+        const mine = yield* harness.call("create_note", { title: "Cut the invoice" });
+
+        const { issues } = yield* harness.call("list_notes", {});
+        expect(Object.fromEntries(issues.map((note) => [note.key, note.author]))).toEqual({
+          [theirs.key]: "user",
+          [mine.key]: "agent",
+        });
+        expect(yield* harness.call("read_issue", { key: theirs.key })).toMatchObject({
+          author: "user",
+        });
+        expect(yield* harness.call("read_issue", { key: mine.key })).toMatchObject({
+          author: "agent",
+        });
+      }),
+    ),
+  );
+
   it.effect.each([
     { caller: "an agent", scope: invocation(["issues"]), params: {} },
     { caller: "the command line", scope: commandLine, params: { threadId: THREAD_ID } },

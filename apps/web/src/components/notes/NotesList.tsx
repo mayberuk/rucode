@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { isAgentNote, type NoteTab } from "@t3tools/shared/noteList";
+import type { NoteAuthorFilter } from "@t3tools/contracts";
+import { isAgentNote, isByAuthor, type NoteTab } from "@t3tools/shared/noteList";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -27,6 +28,8 @@ import { cn } from "~/lib/utils";
 import { readHoldingNote } from "~/state/notes";
 
 import { NoteAddLine } from "./NoteAddLine";
+import { NoteListFilters } from "./NoteListFilters";
+import { repositoryLabels } from "./noteRepositoryLabels.logic";
 import { NoteRowItem, type RowArrival } from "./NoteRowItem";
 import { noteId, useAddNote, type ListedNote, type NoteRef, type NotesView } from "./useNotes";
 
@@ -37,22 +40,33 @@ export const idOf = (note: ListedNote) => noteId(refOf(note));
 
 interface WorkingNote extends NoteRef {
   readonly filling: boolean;
+  readonly agents: boolean;
+}
+
+export interface ListChange {
+  readonly tab?: NoteTab;
+  readonly by?: NoteAuthorFilter;
+  /** Present and undefined shows every repository; absent leaves the choice alone. */
+  readonly repository?: string | undefined;
 }
 
 export function NotesList(props: {
   view: NotesView;
   tab: NoteTab;
+  by: NoteAuthorFilter;
+  repository: string | undefined;
   today: string;
   selectedId: string | null;
   missing: boolean;
   selection: ReadonlySet<string> | null;
   onSelect: (id: string, range: boolean) => void;
   bar: React.ReactNode;
-  onTab: (tab: NoteTab) => void;
+  onList: (change: ListChange) => void;
   onOpen: (ref: NoteRef) => void;
 }) {
-  const { view, tab } = props;
+  const { view, tab, by, repository } = props;
   const { rows, environments } = view;
+  const labelsOfRepositories = repositoryLabels(view.repositories);
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const panelId = useId();
@@ -62,7 +76,14 @@ export function NotesList(props: {
   const addNote = useAddNote(environments, {
     onAdded: (environmentId, note) => {
       view.showAdded(environmentId, note);
-      if (tab !== "open") props.onTab("open");
+      // The new line has to be in what is shown: it is theirs, open, and in no repository yet.
+      if (tab !== "open" || by === "agents" || repository !== undefined) {
+        props.onList({
+          tab: "open",
+          by: by === "agents" ? "yours" : by,
+          repository: undefined,
+        });
+      }
       setArrived({ id: noteId({ environmentId, key: note.key }), how: "added" });
     },
     onUnknown: view.refresh,
@@ -71,7 +92,9 @@ export function NotesList(props: {
   // A row the server is still working on can leave the list because it joined an older note.
   const working = JSON.stringify(
     rows.flatMap(({ environmentId, row }): ReadonlyArray<WorkingNote> =>
-      row.filling || row.checking ? [{ environmentId, key: row.key, filling: row.filling }] : [],
+      row.filling || row.checking
+        ? [{ environmentId, key: row.key, filling: row.filling, agents: isAgentNote(row) }]
+        : [],
     ),
   );
   const watched = useRef<{ working: string; listKey: string } | null>(null);
@@ -84,8 +107,16 @@ export function NotesList(props: {
       if (listed.has(noteId(note))) continue;
       void readHoldingNote(registry, note).then((holder) => {
         if (holder === null || holder.key === note.key) return;
-        // He is still looking for the line he just wrote, so follow it out of the tab.
-        if (note.filling && holder.status === "open" && holder.someday) props.onTab("someday");
+        // He is still looking for the line he just wrote, so follow it out of what is shown.
+        if (note.filling && !note.agents) {
+          props.onList({
+            ...(holder.status === "open" && holder.someday ? { tab: "someday" } : {}),
+            ...(isByAuthor(holder, by) ? {} : { by: "all" }),
+            ...(repository === undefined || holder.repository === repository
+              ? {}
+              : { repository: undefined }),
+          });
+        }
         setArrived({
           id: noteId({ environmentId: note.environmentId, key: holder.key }),
           how: note.filling ? "joined" : "joined-later",
@@ -107,60 +138,40 @@ export function NotesList(props: {
     event.preventDefault();
     const next = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]!;
     event.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
-    props.onTab(next);
+    props.onList({ tab: next });
   };
 
   let content;
+  // A new key per page: the observer reports only a change, and a short page has none.
+  const more =
+    !view.hasMore || view.error !== null ? null : (
+      <EndOfList key={view.loaded} onReached={view.loadMore} />
+    );
   if (rows.length > 0) {
-    const firstAgent = rows.findIndex(({ row }) => isAgentNote(row));
-    const groups = [
-      {
-        label: gt`Yours`,
-        count: view.counts?.yours,
-        notes: firstAgent < 0 ? rows : rows.slice(0, firstAgent),
-      },
-      {
-        label: gt`From agents`,
-        count: view.counts?.agents,
-        notes: firstAgent < 0 ? [] : rows.slice(firstAgent),
-      },
-    ];
     content = (
-      <div className="pb-6">
-        {groups.map(({ label, count, notes }) =>
-          notes.length === 0 ? null : (
-            <section key={label} className="pt-5 sm:pt-4">
-              <h2 className="flex h-7 items-center gap-2 px-4 font-medium text-muted-foreground text-sm sm:px-3 sm:text-xs">
-                {label}
-                {count === undefined ? null : (
-                  <span className="font-normal tabular-nums">{count}</span>
-                )}
-              </h2>
-              <ul>
-                {notes.map((note) => {
-                  const id = idOf(note);
-                  return (
-                    <NoteRowItem
-                      key={id}
-                      note={note}
-                      today={props.today}
-                      selected={id === props.selectedId}
-                      checked={props.selection?.has(id) ?? null}
-                      onSelect={(range) => props.onSelect(id, range)}
-                      arrival={arrived?.id === id ? arrived.how : null}
-                      onArrivalShown={onArrivalShown}
-                      onOpen={() => props.onOpen(refOf(note))}
-                    />
-                  );
-                })}
-              </ul>
-            </section>
-          ),
-        )}
-        {!view.hasMore || view.error !== null ? null : (
-          // A new key per page: the observer reports only a change, and a short page has none.
-          <EndOfList key={rows.length} onReached={view.loadMore} />
-        )}
+      <div className="pt-2 pb-6">
+        <ul>
+          {rows.map((note) => {
+            const id = idOf(note);
+            const name = note.row.repository;
+            return (
+              <NoteRowItem
+                key={id}
+                note={note}
+                today={props.today}
+                repository={name === null ? null : (labelsOfRepositories.get(name) ?? name)}
+                showAuthor={by === "all"}
+                selected={id === props.selectedId}
+                checked={props.selection?.has(id) ?? null}
+                onSelect={(range) => props.onSelect(id, range)}
+                arrival={arrived?.id === id ? arrived.how : null}
+                onArrivalShown={onArrivalShown}
+                onOpen={() => props.onOpen(refOf(note))}
+              />
+            );
+          })}
+        </ul>
+        {more}
       </div>
     );
   } else if (environments.connection === "disconnected") {
@@ -179,6 +190,9 @@ export function NotesList(props: {
         </EmptyContent>
       </Empty>
     );
+  } else if (more !== null) {
+    // An older server's first pages can hold none of what was asked for.
+    content = more;
   } else {
     content = (
       <p className="px-4 py-6 text-base text-muted-foreground sm:px-3 sm:text-sm">
@@ -190,33 +204,46 @@ export function NotesList(props: {
   return (
     <>
       <div className="shrink-0 sm:ps-(--workspace-gutter-start) sm:pe-(--workspace-gutter-end)">
-        <div
-          role="tablist"
-          aria-label={gt({ context: "page title, list of notes" })`Notes`}
-          onKeyDown={onTabKey}
-          className="mx-auto flex w-full max-w-184 gap-6 border-border border-b px-4 sm:gap-5 sm:px-3"
-        >
-          {TABS.map((name) => (
-            <button
-              key={name}
-              type="button"
-              role="tab"
-              id={`${panelId}-${name}`}
-              data-tab={name}
-              aria-selected={name === tab}
-              aria-controls={panelId}
-              tabIndex={name === tab ? 0 : -1}
-              onClick={() => props.onTab(name)}
-              className={cn(
-                "-mb-px h-11 border-transparent border-b-2 text-base transition-colors sm:h-9 sm:text-sm",
-                name === tab
-                  ? "border-foreground font-medium text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
+        <div className="@container/note-filters mx-auto w-full max-w-184">
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-2 border-border border-b px-4 sm:gap-x-5 sm:px-3">
+            <div
+              role="tablist"
+              aria-label={gt({ context: "page title, list of notes" })`Notes`}
+              onKeyDown={onTabKey}
+              className="flex gap-6 sm:gap-5"
             >
-              {labels[name]}
-            </button>
-          ))}
+              {TABS.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="tab"
+                  id={`${panelId}-${name}`}
+                  data-tab={name}
+                  aria-selected={name === tab}
+                  aria-controls={panelId}
+                  tabIndex={name === tab ? 0 : -1}
+                  onClick={() => props.onList({ tab: name })}
+                  className={cn(
+                    "-mb-px h-11 border-transparent border-b-2 text-base transition-colors sm:h-9 sm:text-sm",
+                    name === tab
+                      ? "border-foreground font-medium text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {labels[name]}
+                </button>
+              ))}
+            </div>
+            <NoteListFilters
+              by={by}
+              repository={repository}
+              repositories={view.repositories}
+              labels={labelsOfRepositories}
+              counts={view.counts}
+              onBy={(next) => props.onList({ by: next })}
+              onRepository={(next) => props.onList({ repository: next })}
+            />
+          </div>
         </div>
       </div>
       <div
@@ -226,7 +253,7 @@ export function NotesList(props: {
         aria-labelledby={`${panelId}-${tab}`}
         className="min-h-0 flex-1 scrollbar-gutter-both overflow-y-auto overscroll-contain sm:px-3.5"
       >
-        <div className="mx-auto flex min-h-full w-full max-w-184 flex-col">
+        <div className="@container/notes mx-auto flex min-h-full w-full max-w-184 flex-col">
           {props.missing ? (
             <Notice>
               <Alert size="compact">

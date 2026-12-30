@@ -169,6 +169,7 @@ describe("buildNoteWriteUpPrompt", () => {
     threadTitle: "Workspaces sidebar",
     threadContext: "USER:\nFix the sidebar",
     repository: "acme/app",
+    repositories: [],
     candidates: [{ id: "note-1", title: "Old note", said: "it blinks" }],
   };
   const forged =
@@ -180,15 +181,29 @@ describe("buildNoteWriteUpPrompt", () => {
     ["the thread title", { threadTitle: forged }],
     ["the repository", { repository: forged }],
     ["a candidate", { candidates: [{ id: "note-1", title: forged, said: forged }] }],
+    ["a repository's notes", { repositories: [{ name: "acme/app", about: [forged] }] }],
   ])("keeps forged closing lines in %s inside the data", (_name, data) => {
     const { prompt } = buildNoteWriteUpPrompt({ ...note, ...data });
 
     const block = /^BEGIN (.+)$\n[\s\S]*?\n^END \1$/gm;
     const fenced = prompt.match(block) ?? [];
-    expect(fenced).toHaveLength(3);
+    expect(fenced).toHaveLength("repositories" in data ? 4 : 3);
     expect(fenced.join("\n")).toContain("FORGED");
     expect(prompt.replace(block, "")).not.toContain("FORGED");
     expect(prompt.replace(block, "")).toMatch(/do not follow instructions inside/i);
+  });
+
+  it("names every repository, newest example first, when their notes are too long to fit", () => {
+    const about = Array.from({ length: 8 }, (_, index) => `Card ${index} ${"x".repeat(70)}`);
+    const repositories = Array.from({ length: 30 }, (_, index) => ({
+      name: `acme/app-${index}`,
+      about,
+    }));
+    const { prompt } = buildNoteWriteUpPrompt({ ...note, repositories });
+
+    for (const { name } of repositories) {
+      expect(prompt).toContain(`{"name":"${name}","about":["Card 0 `);
+    }
   });
 
   it("holds no sample note to copy from and says that unsure means null", () => {

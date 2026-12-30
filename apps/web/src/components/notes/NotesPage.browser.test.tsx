@@ -18,7 +18,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { noteTab } from "@t3tools/shared/noteList";
+import { isByAuthor, noteTab } from "@t3tools/shared/noteList";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { createBrowserHistory } from "@tanstack/react-router";
@@ -199,11 +199,15 @@ async function openNotes(
       calls.list.push(input);
       if (input.today !== "2026-12-25") return Effect.die(`today was ${input.today}`);
       const all = [...held.values()].filter((note) => note.joined === null);
-      const rows = all.filter((note) => noteTab(note) === input.tab).map(rowOf);
-      const agents = rows.filter((row) => row.source?.by === "agent").length;
+      const inTab = all.filter((note) => noteTab(note) === input.tab).map(rowOf);
+      const inRepository = inTab.filter(
+        (row) => input.repository === undefined || row.repository === input.repository,
+      );
+      const agents = inRepository.filter((row) => row.source?.by === "agent").length;
       return Effect.succeed({
-        rows,
-        counts: { yours: rows.length - agents, agents },
+        rows: inRepository.filter((row) => isByAuthor(row, input.by)),
+        counts: { yours: inRepository.length - agents, agents },
+        repositories: [...new Set(inTab.flatMap((row) => row.repository ?? []))],
         nextCursor: null,
         pickedUp: all
           .filter((note) => note.status === "picked-up")
@@ -390,10 +394,10 @@ const row = (key: string) =>
     `[data-note-row="${noteId({ environmentId: ENVIRONMENT_ID, key })}"]`,
   );
 const rowTexts = () =>
-  [...document.querySelectorAll("[data-note-row]")].map((node) => {
-    const meta = node.querySelector("[data-note-meta]")!.textContent;
-    return [node.textContent!.slice(0, -meta.length), meta];
-  });
+  [...document.querySelectorAll("[data-note-row]")].map((node) => [
+    node.querySelector("[data-note-title]")!.textContent,
+    [...node.querySelectorAll("[data-note-part]")].map((part) => part.textContent).join(" · "),
+  ]);
 const title = (key: string) => page.getByText(`Title of ${key}`, { exact: true });
 const ticket = () => page.getByRole("article");
 const ticketHeading = (name: string) => ticket().getByRole("heading", { level: 2, name });
@@ -411,7 +415,7 @@ async function add(words: string) {
 }
 
 describe("the list", () => {
-  it("shows Picked up first, then blocking, then newest, each with one line of status", async () => {
+  it("lists your notes first, then agents' or everyone's, Picked up and blocking ahead", async () => {
     await using _notes = await openNotes("/notes", [
       makeNote("older", { created: daysAgo(5), source: null }),
       makeNote("agent", {
@@ -440,18 +444,27 @@ describe("the list", () => {
     ]);
 
     await expect.element(title("newest")).toBeVisible();
-    expect(
-      [...document.querySelectorAll('[role="tabpanel"] h2')].map((node) => node.textContent),
-    ).toEqual(["Yours6", "From agents1"]);
-    expect(rowTexts()).toEqual([
-      ["Title of again", "Dec 18 · Picked up · Started by itself"],
-      ["Title of working", "Dec 17 · Picked up"],
-      ["Title of blocking", "Dec 16 · Blocks Recap 2"],
+    const yours = [
+      ["Title of again", "Picked up · Started by itself · Dec 18"],
+      ["Title of working", "Picked up · Dec 17"],
+      ["Title of blocking", "Blocks Recap 2 · Dec 16"],
       ["Title of newest", "Dec 25"],
       ["Title of older", "Dec 20"],
-      ["Title of twice", "Dec 19 · The fix didn't hold twice"],
-      ["Title of agent", "IdeaDeep study · Dec 24"],
-    ]);
+      ["Title of twice", "The fix didn't hold twice · Dec 19"],
+    ];
+    expect(rowTexts()).toEqual(yours);
+    await expect.element(page.getByText("From an agent")).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: /^Agents/ }).click();
+    await expect.poll(rowTexts).toEqual([["Title of agent", "Idea · Dec 24"]]);
+    await expect.element(page.getByText("From an agent")).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: /^All/ }).click();
+    await expect
+      .poll(rowTexts)
+      .toEqual([...yours.slice(0, 4), ["Title of agent", "Idea · Dec 24"], ...yours.slice(4)]);
+    await expect.element(page.getByText("From an agent")).toBeInTheDocument();
+    expect(row("agent")!.textContent).toContain("From an agent");
     expect(document.querySelectorAll('[data-page="notes"]')).toHaveLength(1);
     await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
   });
@@ -474,9 +487,9 @@ describe("the list", () => {
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(title("built")).toBeVisible();
     expect(rowTexts()).toEqual([
-      ["Title of just-now", "Closed today"],
-      ["Title of built", "Closed yesterday · #95"],
-      ["Title of long-ago", "Closed Dec 5"],
+      ["Title of just-now", "Dec 25"],
+      ["Title of built", "#95 · Dec 24"],
+      ["Title of long-ago", "Dec 5"],
     ]);
     expect(notes.router.state.location.search).toMatchObject({ tab: "closed" });
 
@@ -523,6 +536,7 @@ describe("the list", () => {
       rows: Object.entries(keys).map(([key, age]) =>
         rowOf(makeNote(key, { created: daysAgo(age) })),
       ),
+      repositories: [],
       hasMore,
     });
     const keys = (hasMore: boolean) =>
@@ -560,6 +574,7 @@ describe("the list", () => {
                 cursor === undefined
                   ? Effect.succeed({
                       rows: [rowOf(makeNote("two-days", { created: daysAgo(2) }))],
+                      repositories: [],
                       nextCursor: "after-two-days",
                       pickedUp: [],
                     })
@@ -792,7 +807,7 @@ describe("adding a line", () => {
     using _timers = stillTimers();
     await add("the sidebar  flickers");
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
-    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Dec 25 · Filling in"]);
+    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Filling in · Dec 25"]);
     expect(notes.calls.add).toEqual([{ said: "the sidebar  flickers", flag: false }]);
     await expect.element(addLine()).toHaveValue("");
 
@@ -813,7 +828,7 @@ describe("adding a line", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
-    expect(rowTexts()).toEqual([["first thought", "Dec 25 · Filling in"]]);
+    expect(rowTexts()).toEqual([["first thought", "Filling in · Dec 25"]]);
     expect(notes.calls.add).toEqual([{ said: "first thought", flag: false }]);
     expect(readProjects()).toEqual([]);
   });
@@ -1136,7 +1151,7 @@ describe("a ticket", () => {
     await expect.element(ticket().getByText("Picked up", { exact: true })).toBeVisible();
     await expect.element(ticket().getByRole("button", { name: "Open the thread" })).toHaveFocus();
     expect(notes.calls.start).toEqual([{ key: "twice" }]);
-    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of twice", "Dec 24 · Picked up"]]));
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of twice", "Picked up · Dec 24"]]));
   });
 
   it("returns a note that started by itself to Open with Stop it", async () => {
@@ -1289,7 +1304,7 @@ describe("a ticket", () => {
 
     await expect.element(ticketHeading("Title of fixed")).toBeVisible();
     expect(row("fixed")!.dataset.arrival).toBe("joined-later");
-    expect(rowTexts()).toEqual([["Title of fixed", "Dec 16 · Picked up · Started by itself"]]);
+    expect(rowTexts()).toEqual([["Title of fixed", "Picked up · Started by itself · Dec 16"]]);
     expect(row("fixed")!.getAttribute("aria-current")).toBe("true");
   });
 });
@@ -1463,7 +1478,7 @@ describe("a note sent into a chat", () => {
     await send("waiting");
 
     await vi.waitFor(() =>
-      expect(rowTexts()).toEqual([["Title of waiting", "Dec 24 · Picked up"]]),
+      expect(rowTexts()).toEqual([["Title of waiting", "Picked up · Dec 24"]]),
     );
     expect(notes.calls.setStatus).toEqual([
       { key: "waiting", status: "picked-up", threadId: WORK },

@@ -16,6 +16,7 @@ import {
   IssueTrackerKind,
   NoteError,
   NoteSource,
+  plainNoteWords,
   type IssueActor,
   type IssueCapabilities,
   type IssueState,
@@ -123,6 +124,7 @@ const CAPABILITIES: IssueCapabilities = {
 
 /** Notes have no accounts: whoever runs this server wrote every one of them. */
 const VIEWER: IssueActor = { login: "you", name: null, avatarUrl: null };
+const AGENT: IssueActor = { login: "agent", name: null, avatarUrl: null };
 
 const NOTE_STATES: ReadonlyArray<{
   readonly value: NoteStateValue;
@@ -404,7 +406,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       displayKey: key,
       title: fields.title.trim() || key,
       url: yield* fileUrl(file),
-      author: VIEWER,
+      author: ticket.source?.by === "agent" ? AGENT : VIEWER,
       state: known.state,
       createdAt,
       updatedAt,
@@ -948,6 +950,9 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
         (input.involvement === "authored" && input.viewer === VIEWER.login);
       const kept = notes.filter(({ summary, doc }) => {
         if (!involved || input.assignee !== undefined) return false;
+        if (input.involvement === "authored" && summary.author?.login !== VIEWER.login) {
+          return false;
+        }
         if (input.state !== "all" && summary.state.category !== input.state) return false;
         const own = new Set(summary.labels.map((label) => label.name.toLowerCase()));
         if (!labels.every((label) => own.has(label))) return false;
@@ -1026,13 +1031,27 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       yield* rewrite(
         "update",
         input.key,
-        (note, at) =>
-          Effect.succeed({
+        (note, at) => {
+          const filled = note.ticket.filledRepository;
+          // A filled repository rests on its quoted words, so an edit that drops them drops it.
+          const quotes = (words: string) =>
+            filled !== undefined && plainNoteWords(words).includes(plainNoteWords(filled.quote));
+          const lostWords =
+            input.body !== undefined &&
+            input.repository === undefined &&
+            !note.ticket.repositoryChosen &&
+            note.summary.repository === filled?.name &&
+            quotes(noteSaid(note)) &&
+            !quotes(noteSaid({ ...note, doc: { ...note.doc, body: input.body } }));
+          return Effect.succeed({
             ...noteChanges(
               note,
               {
                 ...(input.title === undefined ? {} : { title: input.title }),
-                ...(input.repository === undefined ? {} : { repository: input.repository }),
+                ...(input.repository === undefined
+                  ? {}
+                  : { repository: input.repository, repositoryChosen: true }),
+                ...(lostWords ? { repository: null, filledRepository: null } : {}),
               },
               at,
             ),
@@ -1042,7 +1061,8 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
               : {
                   labels: input.labels.map((label) => label.trim()).filter((label) => label !== ""),
                 }),
-          }),
+          });
+        },
         input.addAttachments,
         input.removeAttachmentNames,
       );
