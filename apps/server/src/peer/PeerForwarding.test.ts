@@ -1182,7 +1182,10 @@ it.effect("a report reaches a linked thread, as text alone on an older machine",
       const fetch: typeof globalThis.fetch = (input, init) => {
         if (!older || !(init?.body instanceof Uint8Array)) return nativeFetch(input, init);
         const body = new TextDecoder().decode(init.body).replace('"report":', '"unknown-to-it":');
-        return nativeFetch(input, { ...init, body: new TextEncoder().encode(body) });
+        return nativeFetch(input, { ...init, body: new TextEncoder().encode(body) }).then(
+          async (answer) =>
+            new Response((await answer.text()).replaceAll("unknown-to-it", "report"), answer),
+        );
       };
       yield* Effect.gen(function* () {
         const a = yield* makeLaptop();

@@ -242,7 +242,8 @@ const make = Effect.gen(function* () {
     // An older RuCode refuses the argument before it does anything; the message says it all too.
     return yield* call(args).pipe(
       Effect.catchIf(
-        ({ message }) => /^Invalid parameters for tool '[^']*': Unknown arguments? /.test(message),
+        ({ message }) =>
+          /^Invalid parameters for tool '[^']*': Unknown argument "report"/.test(message),
         () => call(withoutReport),
       ),
     );

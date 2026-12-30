@@ -2616,17 +2616,18 @@ function CoordinatorWakesTimelineRow({ row }: { row: WakesRow }) {
       quiet.push({ wake: { ...wake, items: [], reply: null }, mails: split.quiet });
   }
   const working = row.working ? wakes.at(-1)?.id : undefined;
-  const last = quiet.at(-1);
+  const last = quiet.findLast(({ mails }) => mails.length > 0) ?? quiet.at(-1);
+  const quietWorking = row.working && own.at(-1)?.wake.id !== working;
   const quietMails = quiet.flatMap(({ mails }) => mails);
   return (
     <div className="flex flex-col">
       {last === undefined ? null : quietMails.length === 0 ? (
-        <WakeFold row={row} turns={quiet} working={last.wake.id === working} reader={reader} />
+        <WakeFold row={row} turns={quiet} working={quietWorking} reader={reader} />
       ) : (
         <MailFold
           mails={quietMails}
           at={last.wake.createdAt}
-          working={last.wake.id === working}
+          working={quietWorking}
           reader={reader}
         >
           <WakeList turns={quiet} reader={reader} />
@@ -2661,7 +2662,8 @@ function WakeFold({
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
+  const [chosen, setExpanded] = useState(false);
+  const expanded = chosen || reader.found === true;
   const wakes = turns.map(({ wake }) => wake);
   const first = wakes[0]!;
   const count = wakes.length;

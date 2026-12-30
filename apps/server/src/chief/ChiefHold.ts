@@ -399,8 +399,13 @@ const install = Effect.gen(function* () {
 
   const replay = Effect.fn("ChiefHold.replay")(function* (saved: Held, send: Send) {
     const changed: Offered = { changed: true };
-    const report = send.report && mailReport(send.report.fields, saved.body.seq);
-    if (saved.body.text !== ownText(send) || !sameReport(saved.body.report, report)) return changed;
+    // A version without reports kept the text that carries the report too.
+    const asText = saved.body.report === undefined && saved.body.text === send.text;
+    const report = asText
+      ? undefined
+      : send.report && mailReport(send.report.fields, saved.body.seq);
+    if (!asText && (saved.body.text !== ownText(send) || !sameReport(saved.body.report, report)))
+      return changed;
     if (saved.status === "passed") return { queue: true } satisfies Offered;
     for (const [index, { id, text }] of (report?.details ?? []).entries()) {
       if (text !== undefined) continue;

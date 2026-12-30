@@ -157,11 +157,13 @@ const make = Effect.gen(function* () {
           detail: "This message is no longer kept.",
         });
         if ("detailId" in input) {
-          const detail = Option.getOrNull(
-            yield* store
-              .getRecord("chief-detail", input.detailId)
-              .pipe(Effect.mapError(storeFailure)),
-          );
+          const detail = yield* Effect.gen(function* () {
+            const found = Option.getOrNull(yield* store.getRecord("chief-detail", input.detailId));
+            const message =
+              found && Option.getOrNull(yield* store.getRecord("chief-held", found.body.messageId));
+            // Until Chief has the message, only its sender's server shows it.
+            return message?.status === "held" ? null : found;
+          }).pipe(Effect.mapError(storeFailure));
           return detail === null ? yield* gone : { text: detail.body.text };
         }
         const rows = yield* Effect.gen(function* () {
