@@ -165,6 +165,12 @@ import {
   instanceAccountKey,
   personMustChooseAccount,
 } from "../accounts/switching/accountRequest.ts";
+import {
+  ACCOUNT_ASK_PREFIX,
+  AccountAskSlot,
+  noteRefusedAccount,
+  PersonAccountGrant,
+} from "../accounts/ask/accountGrant.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { PERSON_CLI_BROWSER } from "./personCliBrowser.ts";
@@ -1995,6 +2001,10 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
         : target.instanceId && !instance?.sharesLoginOf && pool === undefined
           ? bound
           : undefined;
+    const grant = yield* PersonAccountGrant;
+    // A name can come to mean another account between the question and the answer.
+    if (grant && account && account.key !== grant.accountKey)
+      return yield* invalidAccountChoice("The account this request named has changed.");
     if (!account && !pool) return {};
 
     const provider =
@@ -2084,7 +2094,23 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
           }),
       };
     }
+    if (grant && account && destination && accountCrossing && !poolCrossing) {
+      const fromOwner = destination.settings.owner;
+      if (fromOwner && account.owner) {
+        grant.crossings.push({
+          target: { _tag: "account", accountKey: account.key },
+          fromOwner,
+          toOwner: account.owner,
+        });
+      }
+      return {
+        poolId: destination.id,
+        choice: { _tag: "picked" as const, accountKey: account.key },
+        crossings: [...grant.crossings],
+      };
+    }
     if (poolCrossing || accountCrossing) {
+      if (account && !poolCrossing && !context.person) yield* noteRefusedAccount(account.key);
       return yield* context.person
         ? accountChoiceFailure(invalidAccountChoice("crossingNotAccepted"))
         : personMustChooseAccount();
@@ -2305,22 +2331,26 @@ const make = Effect.gen(function* () {
       "The calling provider no longer owns an active thread run.",
     );
     const activeRun = ThreadManagementService.latestActiveRun(parent);
-    if (parent.thread.archivedAt === null && activeRun === undefined) {
-      // Decide from this one fresh snapshot: a run may have started since `parent` was read.
-      return threadManagement.getThreadShell(parent.thread.id).pipe(
-        Effect.mapError(threadManagementFailure),
-        Effect.flatMap((shell) =>
-          isLiveCallerShell(shell, scope.thread?.providerInstanceId)
-            ? Effect.void
-            : Effect.fail(notActive),
-        ),
-      );
-    }
-    return parent.thread.archivedAt !== null ||
-      activeRun === undefined ||
-      activeRun.providerInstanceId !== scope.thread?.providerInstanceId
-      ? Effect.fail(notActive)
-      : Effect.void;
+    const check = () => {
+      if (parent.thread.archivedAt === null && activeRun === undefined) {
+        // Decide from this one fresh snapshot: a run may have started since `parent` was read.
+        return threadManagement.getThreadShell(parent.thread.id).pipe(
+          Effect.mapError(threadManagementFailure),
+          Effect.flatMap((shell) =>
+            isLiveCallerShell(shell, scope.thread?.providerInstanceId)
+              ? Effect.void
+              : Effect.fail(notActive),
+          ),
+        );
+      }
+      return parent.thread.archivedAt !== null ||
+        activeRun === undefined ||
+        activeRun.providerInstanceId !== scope.thread?.providerInstanceId
+        ? Effect.fail(notActive)
+        : Effect.void;
+    };
+    // A person's Allow replays a request after the asking turn may have ended.
+    return Effect.flatMap(PersonAccountGrant, (grant) => (grant ? Effect.void : check()));
   };
 
   // A background subagent keeps calling tools after the run that started it settles. Its
@@ -4118,9 +4148,15 @@ const make = Effect.gen(function* () {
           "A task on this machine runs in this thread's project. Omit target.projectId. To work in another project on this machine, call t3_thread_launch with that projectId. Pass target.environmentId only for another machine.",
         );
       }
-      const parentRun =
-        ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
+      // An allowed request joins the turn that asked, whatever the chat is doing now.
+      const grant = yield* PersonAccountGrant;
+      // The caller's snapshot holds no settled run.
+      const parentRun = grant
+        ? (yield* loadThreadRecords(parent.thread.id, ["runs"])).runs.find(
+            (run) => run.id === grant.askedRunId,
+          )
+        : (ThreadManagementService.latestActiveRun(parent) ??
+          (yield* backgroundSubagentRun(scope, parent.thread.id)));
       if (
         parentRun === undefined ||
         parentRun.rootNodeId === null ||
@@ -4364,6 +4400,17 @@ const make = Effect.gen(function* () {
       return yield* readTask(scope, taskId, false, true);
     }),
     cancelTask: Effect.fn("OrchestratorMcpService.cancelTask")(function* (callerScope, input) {
+      if (input.taskId.startsWith(ACCOUNT_ASK_PREFIX)) {
+        const asks = (yield* AccountAskSlot).current;
+        const threadId = callerScope.thread?.threadId;
+        const withdrawn =
+          asks &&
+          threadId &&
+          (yield* asks.withdraw(input.taskId.slice(ACCOUNT_ASK_PREFIX.length), threadId));
+        if (!withdrawn)
+          return yield* failure("invalid_request", "This chat has no open request with that id.");
+        return { taskId: input.taskId, status: "cancelled" as const };
+      }
       const scope = yield* requireThreadScope(callerScope, "task_cancel");
       const current = yield* readTask(scope, input.taskId);
       const childThreadId = current.childThreadId;
@@ -4589,7 +4636,12 @@ const make = Effect.gen(function* () {
       function* (callerScope, input) {
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
         const chooseByWork = yield* callerChoosesModelByWork(scope, parent.thread);
-        const parentRun = ThreadManagementService.latestActiveRun(parent);
+        const grant = yield* PersonAccountGrant;
+        const parentRun = grant
+          ? (yield* loadThreadRecords(parent.thread.id, ["runs"])).runs.find(
+              (run) => run.id === grant.askedRunId,
+            )
+          : ThreadManagementService.latestActiveRun(parent);
         if (
           parentRun === undefined ||
           parentRun.rootNodeId === null ||

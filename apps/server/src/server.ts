@@ -127,6 +127,7 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as AccountAsks from "./accounts/ask/AccountAsks.ts";
 import * as ThreadLinkAddress from "./mcp/threadLinkAddress.ts";
 import * as NoteActions from "./notes/NoteActions.ts";
 import * as NoteIntake from "./notes/NoteIntake.ts";
@@ -882,6 +883,8 @@ const startTypedYes = Effect.fnUntraced(
  *
  * @public for the test that runs the question calls end to end.
  */
+const layerAccountAsks = AccountAsks.layer.pipe(Layer.provide(ProjectionStoreV2.layer));
+
 export const layerQuestions = Layer.effectDiscard(
   Effect.gen(function* () {
     const inbox = yield* QuestionInbox.QuestionInbox;
@@ -1379,9 +1382,14 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   McpHttpServer.layer.pipe(
+    Layer.provide(layerAccountAsks),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
+  ),
+  // Finishes account answers a restart cut short, and closes cards as chats change.
+  Layer.effectDiscard(AccountAsks.AccountAsks.pipe(Effect.flatMap((asks) => asks.start))).pipe(
+    Layer.provide(layerAccountAsks),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
