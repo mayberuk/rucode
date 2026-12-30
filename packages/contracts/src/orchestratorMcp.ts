@@ -1254,7 +1254,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   checkScript: Schema.optional(
     Schema.NullOr(TrimmedNonEmptyString).annotate({
       description:
-        "Shell command run before each timed run: exit 0 runs it, 1 skips it, anything else or over 60 s runs it and says the check is broken. A crash that exits 1 stays quiet, so make failures exit otherwise. A skipped once task does not run again. Unsandboxed, so full-access chats only. null removes it.",
+        "Shell command run before each timed run: exit 0 runs the task, 1 skips it (a once task then ends); other codes or over 60 s run it and report the check broken, so crashes must not exit 1. Full-access chats only. null removes it.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
