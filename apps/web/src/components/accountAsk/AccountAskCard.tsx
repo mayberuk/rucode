@@ -1,3 +1,4 @@
+import { truncate } from "@t3tools/shared/String";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useLocale } from "gt-react";
 import { useState, type MouseEvent } from "react";
@@ -5,7 +6,7 @@ import { useState, type MouseEvent } from "react";
 import { textDirection } from "~/textDirection";
 
 import type { InboxQuestion } from "../needsYou/useQuestionInbox";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 
 export type AccountAskFacts = NonNullable<InboxQuestion["accountAsk"]>;
@@ -29,12 +30,19 @@ export function useQuestionText() {
 export function AccountAskDetails({ words, limitUsd }: AccountAskFacts) {
   const gt = useGT();
   const locale = useLocale();
+  const [all, setAll] = useState(false);
+  const short = truncate(words, 200);
   return (
-    <span className="block min-w-0 wrap-anywhere">
-      <span className="block text-foreground">
-        {gt`The agent wrote:`} <q dir={textDirection(words)}>{words}</q>
+    <span className="block min-w-0 text-foreground wrap-anywhere">
+      <span className="block">
+        {gt`The agent wrote:`} <q dir={textDirection(words)}>{all ? words : short}</q>
       </span>
-      <span className="block text-muted-foreground">
+      {short === words ? null : (
+        <InlineButton tone="muted" touchTarget="padded" onClick={() => setAll(!all)}>
+          {all ? gt`Show less` : gt`Show all`}
+        </InlineButton>
+      )}
+      <span className="block">
         {limitUsd === null
           ? gt`No spending limit was given`
           : gt`Spending limit ${{ amount: formatUsd(limitUsd, locale) }}`}
@@ -73,7 +81,7 @@ export function AccountAskAnswers({
         placeholder={gt`Why not? (optional)`}
         aria-label={gt`Reason for saying no`}
       />
-      <Button type="button" size="sm" variant="ghost-muted" disabled={disabled} onClick={refuse}>
+      <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={refuse}>
         {gt`No`}
       </Button>
       <Button

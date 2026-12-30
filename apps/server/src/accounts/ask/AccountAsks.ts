@@ -114,7 +114,7 @@ export function askFacts(args: Readonly<Record<string, unknown>>) {
     textOf(one.title) || textOf(one.task) || textOf(one.prompt) || textOf(one.file) || "New chat";
   const limit = one.driverBudgetUsd;
   return {
-    words: truncate(words.replace(/\s+/g, " "), 200),
+    words: truncate(words.replace(/\s+/g, " "), 2_000),
     limitUsd: typeof limit === "number" ? limit : null,
   };
 }

@@ -11,6 +11,8 @@ import {
 const QuestionText = Schema.String.check(Schema.isMaxLength(2000));
 const AnswerLabel = Schema.String.check(Schema.isMaxLength(120));
 const Fact = Schema.String.check(Schema.isMaxLength(500));
+/** 2,000 characters of an agent's task, each up to two UTF-16 units, and "...". */
+const AgentWords = Schema.String.check(Schema.isMaxLength(4_003));
 const CopyName = Schema.String.check(Schema.isMaxLength(60));
 const QuestionId = TrimmedNonEmptyString;
 
@@ -54,7 +56,7 @@ export const QuestionInboxItem = Schema.Struct({
   accountAsk: Schema.optionalKey(
     Schema.Struct({
       accountName: AnswerLabel,
-      words: Fact,
+      words: AgentWords,
       limitUsd: Schema.NullOr(Schema.Finite),
     }),
   ),

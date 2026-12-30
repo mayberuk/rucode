@@ -249,10 +249,13 @@ export function QuestionDetail(props: {
   const closing = [
     later ||
     mayBeDecided ||
+    question.accountAsk ||
     (fallback === undefined && SAYS_WHAT_SILENCE_DOES.test(question.question))
       ? null
       : silence,
-    question.final && answers === "shown" ? gt`An answer can't be undone.` : null,
+    question.final && !question.accountAsk && answers === "shown"
+      ? gt`An answer can't be undone.`
+      : null,
     question.source === "call" && thread && answers === "shown"
       ? gt`To say more, write in its chat.`
       : null,
