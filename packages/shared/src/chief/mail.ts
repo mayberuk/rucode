@@ -37,10 +37,11 @@ const DETAIL =
   /^Detail · (.+?)(?: · ([\d,]+) characters · open with chief_open_details: ([\w-]+))?$/;
 /**
  * A sender's own line in these shapes would read as another chat's message or a detail. A turn's
- * context turns every control character and line separator but \n into a space, so they count as one.
+ * context turns every control character and line separator but \n into a space, so they count as one,
+ * but only from the start of a \n line: a long line would be scanned again from each of them.
  */
 const RESERVED =
-  /^(?=From(?!\n)[\s\p{Cc}][^\n]+(?!\n)[\s\p{Cc}]·(?!\n)[\s\p{Cc}]thread(?!\n)[\s\p{Cc}]|Detail(?!\n)[\s\p{Cc}]·(?!\n)[\s\p{Cc}])/gmu;
+  /^(?=From .+ · thread |Detail · )|(?<![^\n])(?=From(?!\n)[\s\p{Cc}][^\n]+(?!\n)[\s\p{Cc}]·(?!\n)[\s\p{Cc}]thread(?!\n)[\s\p{Cc}]|Detail(?!\n)[\s\p{Cc}]·(?!\n)[\s\p{Cc}])/gmu;
 
 /** The text as Chief reads it: a provider gets a quoted reply written out, comment and all. */
 function writtenOut(text: string): string {
