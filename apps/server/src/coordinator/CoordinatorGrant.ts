@@ -483,6 +483,17 @@ const make = Effect.gen(function* () {
           overseenWorktrees: links.flatMap((link) => (link.workdir === null ? [] : [link.workdir])),
         };
       }
+      case "raise-spend-ceiling": {
+        const uses = yield* store
+          .listRecords({ kind: "grant-use", limit: USES_LIMIT })
+          .pipe(Effect.mapError(storeFailed));
+        return {
+          ...facts,
+          raisedFromUsd: uses
+            .flatMap(({ body: { raise } }) => (raise?.run === request.run ? [raise.fromUsd] : []))
+            .toReversed(),
+        };
+      }
       default:
         return facts;
     }
@@ -517,7 +528,7 @@ const make = Effect.gen(function* () {
     caller: GrantCaller,
     entryId: GrantEntryId,
     action: GrantAction,
-    environmentId: EnvironmentId | undefined,
+    detail: Pick<CoordinatorStore.GrantUse, "environmentId" | "raise">,
   ) {
     const now = yield* nowIso;
     const threadId = caller.kind === "thread" ? caller.threadId : null;
@@ -534,7 +545,7 @@ const make = Effect.gen(function* () {
           action,
           at: now,
           threadId,
-          ...(environmentId === undefined ? {} : { environmentId }),
+          ...detail,
         },
       })
       .pipe(Effect.mapError(storeFailed));
@@ -562,11 +573,15 @@ const make = Effect.gen(function* () {
     const verdict = evaluateGrant(request, all, facts);
     if (record && verdict.allowed) {
       const entry = all.find((candidate) => candidate.id === verdict.entryId);
-      const restarted =
-        request.action === "restart-rucode" && facts.namedEnvironment !== "self"
-          ? request.environmentId
-          : undefined;
-      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action, restarted);
+      const detail =
+        request.action === "raise-spend-ceiling"
+          ? { raise: { run: request.run, fromUsd: request.currentUsd, toUsd: request.newUsd } }
+          : request.action === "restart-rucode" &&
+              request.environmentId !== undefined &&
+              facts.namedEnvironment !== "self"
+            ? { environmentId: request.environmentId }
+            : {};
+      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action, detail);
     }
     return verdict;
   });

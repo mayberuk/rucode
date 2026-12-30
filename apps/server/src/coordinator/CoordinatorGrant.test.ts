@@ -797,17 +797,26 @@ describe("CoordinatorGrant verdicts", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("raises a spend ceiling by up to a quarter and no more", () =>
+  it.effect("raises a run's spend ceiling by up to a quarter in total and no more", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      const raise = (newUsd: number): GrantRequest => ({
+      const raise = (currentUsd: number, newUsd: number, run = "driver-1"): GrantRequest => ({
         action: "raise-spend-ceiling",
-        currentUsd: 20,
+        run,
+        currentUsd,
         newUsd,
       });
-      assert.isTrue((yield* grant.check(person, raise(25), false)).allowed);
-      const over = yield* grant.check(person, raise(25.01), false);
-      assert.strictEqual(over.allowed === false && over.reason, "limit-exceeded");
+      const allowed = (request: GrantRequest, record: boolean) =>
+        Effect.map(grant.check(person, request, record), (verdict) => verdict.allowed);
+      assert.isTrue(yield* allowed(raise(20, 25), false));
+      assert.isFalse(yield* allowed(raise(20, 25.01), false));
+      assert.isTrue(yield* allowed(raise(20, 23), true));
+      yield* TestClock.adjust("1 minute");
+      assert.isTrue(yield* allowed(raise(23, 24), true));
+      yield* TestClock.adjust("1 minute");
+      const over = yield* grant.check(person, raise(24, 26), false);
+      assert.isTrue(!over.allowed && over.reason === "limit-exceeded" && over.agreedUsd === 20);
+      assert.isTrue(yield* allowed(raise(24, 26, "driver-2"), false));
     }).pipe(Effect.provide(testLayer)),
   );
 

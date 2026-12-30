@@ -248,7 +248,7 @@ const CheckGrantTool = visibleTo(
       "In request, give action and its keys: merge (repository, pullRequest), open-pull-request (repository, draft), " +
       "publish or make-public (target), answer-dispatch-decision (dir, decisionId, personOnly), " +
       "restart-rucode (optional environmentId), start-driver (briefPath, briefApproved), stop-process (pid, kind), " +
-      "raise-spend-ceiling (currentUsd, newUsd), delete (target with kind and path), edit-files (path). " +
+      "raise-spend-ceiling (run: the driver's thread id, currentUsd, newUsd; a run's raises count together), delete (target with kind and path), edit-files (path). " +
       "Set personOnly to null unless Dispatch marks the decision person-only. Use the marked value when it does.",
     parameters: CheckGrantParameters,
     success: CheckGrantResult,

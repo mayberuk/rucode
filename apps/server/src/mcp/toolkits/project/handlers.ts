@@ -467,6 +467,9 @@ const launchesThread = McpToolAccess.startsThreads(
       // Inheriting would spend the caller's model on work nobody picked it for.
       if (!replaying && caller !== undefined && input.modelSelection === undefined)
         return yield* refuseLaunchWithoutModel(caller.modelSelection);
+      const chooseByWork = yield* OrchestrationMcp.callerChoosesModelByWork(scope, caller);
+      if (!replaying && chooseByWork && input.driverBudgetUsd === undefined)
+        return yield* OrchestrationMcp.refuseLaunchWithoutLimit();
       const project =
         replaying && input.workspaceStrategy?.type !== "existing_worktree"
           ? undefined
@@ -537,7 +540,6 @@ const launchesThread = McpToolAccess.startsThreads(
       }
       const validateLaunch = Effect.fnUntraced(function* (requestedSelection: ModelSelection) {
         const { instanceId } = requestedSelection;
-        const chooseByWork = yield* OrchestrationMcp.callerChoosesModelByWork(scope, caller);
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models.
         const cwd =
@@ -865,7 +867,7 @@ const launchesThread = McpToolAccess.startsThreads(
   // The launched thread carries the caller's link, if it has one.
   "stamped",
   // That machine can hold another account under any sign-in id, this thread's own included.
-  ({ scope, caller }, { account, pool, modelSelection }) =>
+  ({ scope, caller }, { account, pool, modelSelection, driverBudgetUsd }) =>
     Effect.gen(function* () {
       if (!caller) return;
       const launchRefusal = yield* makeLaunchCheck;
@@ -894,6 +896,8 @@ const launchesThread = McpToolAccess.startsThreads(
       }
       if (chooseByWork && modelSelection === undefined)
         return yield* refuseLaunchWithoutModel(caller.modelSelection);
+      if (chooseByWork && driverBudgetUsd === undefined)
+        return yield* OrchestrationMcp.refuseLaunchWithoutLimit();
     }),
 );
 

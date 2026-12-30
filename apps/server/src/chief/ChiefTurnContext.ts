@@ -62,7 +62,7 @@ export function chiefStateText(input: {
 }) {
   const sections = [
     {
-      title: "Open cards:",
+      title: "Open cards. Raise security ones first:",
       entries: input.cards
         .filter((card) => card.status === "open")
         .map((card) => `${card.id}: ${card.short}`),
