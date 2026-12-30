@@ -40,7 +40,7 @@ In the RuCode and cc-plugins repositories, agents using the Claude shell need a 
 
 ## Choose what it watches
 
-Work launched by a coordinator or dispatch can join automatically. Choose **Coordinate this** from a thread's menu to hand it to the coordinator for that server. Choose **Stop coordinating** to bring the thread back to your own list.
+Work launched by a coordinator or dispatch can join automatically. A chat you started, wrote in before it joined, or had an agent open for you to talk in stays in your list, and the coordinator only follows it. Choose **Coordinate this** from a thread's menu to hand it to the coordinator for that server. Choose **Stop coordinating** to bring the thread back to your own list, or to stop the coordinator following it. To hand over a chat it already follows, stop first, then choose **Coordinate this**.
 
 On web and desktop, expand the coordinator's row in the workspace to see its drivers. Approvals, secrets and sign-ins can bring a thread back into your own list. For the rest of your threads, see [Working with threads](./thread-sidebar.md).
 
