@@ -1106,7 +1106,7 @@ it("advertises the expected time and what setting it does", () => {
     "driverDoneBy",
     {
       type: "string",
-      description: "Plan ETA (ISO with zone). Agent-only launcher sleeps till then.",
+      description: "Approved ETA (ISO with zone). Agent-only launcher sleeps till then.",
     },
   );
 });

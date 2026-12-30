@@ -2296,8 +2296,10 @@ describe("whose chat a followed thread is", () => {
       yield* registry.oversee(driverLink);
       const hold = { until: "2026-12-13T12:00:00.000Z", reason: "Later" };
 
-      yield* registry.setHold(chat, { ...hold, setBy: "coordinator" });
-      assert.strictEqual((yield* registry.hygieneFor(chat))?.keepsAwake, true);
+      for (const setBy of ["coordinator", "status-tool"] as const) {
+        yield* registry.setHold(chat, { ...hold, setBy });
+        assert.strictEqual((yield* registry.hygieneFor(chat))?.keepsAwake, true);
+      }
       yield* registry.setHold(chat, { ...hold, setBy: "person" });
       assert.strictEqual((yield* registry.hygieneFor(chat))?.keepsAwake, false);
     }).pipe(Effect.provide(testLayer)),
@@ -2319,15 +2321,15 @@ describe("whose chat a followed thread is", () => {
       const registry = yield* agentChat;
       yield* writes("2026-12-13T09:59:00.000Z");
       yield* registry.oversee(driverLink);
-      yield* registry.markPersonChat(ThreadId.make("thread:other-chat"));
+      const marked = ThreadId.make("thread:marked-chat");
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events: [roleThread(marked, { createdBy: "agent" })] });
+      yield* registry.markPersonChat(marked);
 
       yield* Effect.gen(function* () {
         const restarted = yield* CoordinatorRegistry;
         assert.deepStrictEqual(yield* restarted.chatOwnership(chat), followed);
-        assert.strictEqual(
-          yield* restarted.keepsForPerson(ThreadId.make("thread:other-chat")),
-          false,
-        );
+        assert.strictEqual(yield* restarted.keepsForPerson(marked), true);
       }).pipe(Effect.provide(registryLayer, { local: true }));
     }).pipe(Effect.provide(testLayer)),
   );

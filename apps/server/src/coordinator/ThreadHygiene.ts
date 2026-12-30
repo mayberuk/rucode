@@ -103,7 +103,7 @@ const make = Effect.gen(function* () {
     const until = facts?.hold?.until;
     const active = until !== undefined && Date.parse(until) > now ? until : undefined;
     if (active !== undefined && facts?.keepsAwake) {
-      // The coordinator's hold never hides the person's chat; one that already did is woken.
+      // Only the person's own hold hides their chat; one an agent's hold already hid is woken.
       snoozes.set(threadId, active);
       yield* syncSnooze(threadId, undefined);
       restoring.delete(threadId);

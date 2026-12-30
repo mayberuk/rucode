@@ -2053,7 +2053,7 @@ const make = Effect.gen(function* () {
       const hold = decodeFact("hold", facts.get("hold"))?.value ?? null;
       return {
         hold,
-        keepsAwake: hold?.setBy === "coordinator" && (yield* keepsForPerson(threadId)),
+        keepsAwake: hold !== null && hold.setBy !== "person" && (yield* keepsForPerson(threadId)),
       };
     }),
     changes: Stream.fromPubSub(changes),

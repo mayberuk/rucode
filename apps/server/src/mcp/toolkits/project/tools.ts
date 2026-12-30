@@ -105,7 +105,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
-  description: "Update one project's settings; omitted fields stay.",
+  description: "Update a project's settings; omitted fields stay.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -130,7 +130,7 @@ const ProjectDeleteTool = Tool.make("t3_project_delete", {
 const ProjectCloneTool = Tool.make("t3_project_clone", {
   ...shared,
   description:
-    "Clone a repository into a new or empty `destinationPath`, then `t3_project_create` with the same `environmentId`.",
+    "Clone a repository into a new or empty `destinationPath`, then `t3_project_create`, same `environmentId`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...SourceControlCloneRepositoryInput.fields,
@@ -170,7 +170,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
 const driverDateTimePattern =
   /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const DriverDoneBy = IsoDateTime.annotate({
-  description: "Plan ETA (ISO with zone). Agent-only launcher sleeps till then.",
+  description: "Approved ETA (ISO with zone). Agent-only launcher sleeps till then.",
 }).check(
   Schema.makeFilter(
     (value: string) => {
@@ -187,7 +187,7 @@ const DriverDoneBy = IsoDateTime.annotate({
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Check a launch via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator: set `forPerson`; for Claude, `work` to agreed-plan (Sonnet) or analysis-or-decision (Opus). `modelFromPerson` overrides, quoting the person verbatim. RuCode cannot verify it.",
+    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Check a launch via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator: set `forPerson`; for Claude, `work` to agreed-plan (Sonnet) or analysis-or-decision (Opus). `modelFromPerson` overrides, quoting them verbatim. RuCode cannot verify it.",
   parameters: Schema.Struct({
     ...orchestratorMcpAccountFields,
     environmentId: OrchestratorMcpEnvironmentTarget,
