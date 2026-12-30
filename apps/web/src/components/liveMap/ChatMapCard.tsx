@@ -146,7 +146,7 @@ export function useMapThreadStatus(
   if (silentSince !== null && status === "working" && shown === topStatus) {
     return {
       label: gt`No signal`,
-      icon: "silent" as const,
+      icon: "connection" as const,
       className: "text-warning-foreground",
       since: silentSince,
       live: true,
