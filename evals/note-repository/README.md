@@ -15,4 +15,4 @@ Each sample is `right` (filled as expected), `empty` (rightly none), `missed` (n
 
 Add a case to `cases.ts` with an `id`, a `source` and the words. Use made-up repositories and notes.
 
-A full run is 54 short model calls.
+A full run is 60 short model calls.

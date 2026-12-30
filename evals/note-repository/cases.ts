@@ -136,6 +136,16 @@ export const noteRepositoryCases: ReadonlyArray<NoteRepositoryCase> = [
   ),
   empty("unknown-project", "is about another project", "the recipe site needs a print view"),
   empty("errand", "is not about code", "renew the domain before March"),
+  empty(
+    "borrowed-feature",
+    "names a feature of another product",
+    "the search on the recipe site returns nothing",
+  ),
+  empty(
+    "other-app-screen",
+    "names a screen in someone else's app",
+    "my bank's chat window logs me out while I type",
+  ),
   {
     id: "thread-only",
     source: "only the thread suggests a repository",

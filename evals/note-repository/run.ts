@@ -52,6 +52,8 @@ const fixtures = noteRepositoryCases.filter(
 const instanceId = ProviderInstanceId.make(model.startsWith("claude") ? "claudeAgent" : "codex");
 const known = knownRepositories.map(({ name }) => name);
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
+const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 
 await Effect.runPromise(
   Effect.gen(function* () {
@@ -59,8 +61,8 @@ await Effect.runPromise(
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-note-repository-eval-" });
     const generation = yield* model.startsWith("claude")
-      ? makeClaudeTextGeneration(yield* Schema.decodeUnknownEffect(ClaudeSettings)({}))
-      : makeCodexTextGeneration(yield* Schema.decodeUnknownEffect(CodexSettings)({}));
+      ? makeClaudeTextGeneration(yield* decodeClaudeSettings({}))
+      : makeCodexTextGeneration(yield* decodeCodexSettings({}));
     const writeUp = generation.generateNoteWriteUp;
     if (writeUp === undefined) throw new Error("This text generation writes up no notes.");
 

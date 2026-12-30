@@ -362,28 +362,34 @@ const make = Effect.gen(function* () {
   );
 
   /** The repositories of this server's projects, each with what the user has filed under it. */
-  const knownRepositories = Effect.fnUntraced(function* (others: ReadonlyArray<Note>) {
-    const rows = yield* projects.list().pipe(Effect.orElseSucceed(() => []));
-    const names = yield* Effect.forEach(
-      rows,
-      ({ workspaceRoot }) =>
-        repositories.resolve(workspaceRoot).pipe(
-          Effect.timeout(REPOSITORY_TIMEOUT),
-          Effect.map((identity) => identity?.displayName ?? null),
-          Effect.catchCause(() => Effect.succeed(null)),
-        ),
-      { concurrency: 8 },
-    );
-    const newest = others.toSorted((a, b) => Date.parse(b.created) - Date.parse(a.created));
-    return [...new Set(names.flatMap((name) => name ?? []))].toSorted().map((name) => ({
-      name,
-      // A filled note would repeat the model's own guess back to it.
-      about: newest
-        .filter((note) => note.repository === name && note.filledRepository === undefined)
-        .slice(0, REPOSITORY_EXAMPLES)
-        .map((note) => note.title),
-    }));
-  });
+  const knownRepositories = Effect.fnUntraced(
+    function* (others: ReadonlyArray<Note>) {
+      const rows = yield* projects.list();
+      const names = yield* Effect.forEach(
+        rows,
+        ({ workspaceRoot }) =>
+          repositories.resolve(workspaceRoot).pipe(
+            Effect.timeout(REPOSITORY_TIMEOUT),
+            Effect.map((identity) => identity?.displayName ?? null),
+            Effect.catchCause(() => Effect.succeed(null)),
+          ),
+        { concurrency: 8 },
+      );
+      const newest = others.toSorted((a, b) => Date.parse(b.created) - Date.parse(a.created));
+      return [...new Set(names.flatMap((name) => name ?? []))].toSorted().map((name) => ({
+        name,
+        // A filled note would repeat the model's own guess back to it.
+        about: newest
+          .filter((note) => note.repository === name && note.filledRepository === undefined)
+          .slice(0, REPOSITORY_EXAMPLES)
+          .map((note) => note.title),
+      }));
+    },
+    Effect.catchCause((cause) =>
+      // The repository is a guess; failing to list them must not lose the write-up.
+      Effect.logWarning("Writing a note up without repositories", { cause }).pipe(Effect.as([])),
+    ),
+  );
 
   const add: NoteIntake["Service"]["add"] = Effect.fn("NoteIntake.add")(function* (input) {
     const { said, flag } = input;

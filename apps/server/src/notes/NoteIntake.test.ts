@@ -463,7 +463,11 @@ describe("NoteIntake", () => {
     Effect.gen(function* () {
       const { startServer, stored, filled, model, calls } = yield* setup;
       yield* seedProject;
-      yield* stored("Export is slow", "2026-06-20T00:00:00.000Z", { repository: "acme/widgets" });
+      // Written up already, or the backlog could retitle it before the new note reads it.
+      yield* stored("Export is slow", "2026-06-20T00:00:00.000Z", {
+        repository: "acme/widgets",
+        writeUp: problemLines,
+      });
       model.answer = () =>
         Effect.succeed({
           ...problem,
