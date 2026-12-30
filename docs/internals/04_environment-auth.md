@@ -37,7 +37,9 @@ model.
   on worktree creation and on settle, so saving one needs `orchestration:operate` on top of
   `settings:write`, whether it arrives in a settings patch or a project update. A scheduled
   task's gate script is the same kind of host command and rides on the task's
-  `orchestration:operate` save; agents cannot set one because MCP `schedule_task` omits it.
+  `orchestration:operate` save. MCP `schedule_task` lets an agent set one only from a chat with
+  full access, because the script runs unsandboxed as the server's user, and each timed run
+  checks the access of the task and its bound chat, and the administrator's ceiling, again.
 - **Backward-compatible scope evolution.** Token exchange intersects requested scopes with the
   pairing grant, dropping retired/unknown names and failing before consuming a link if none remain.
   Stored grants are never expanded when scopes split. Auth responses preserve legacy `scopes`
