@@ -12,5 +12,7 @@ export default Effect.gen(function* () {
       PRIMARY KEY (thread_id, cause_thread_id)
     )
   `;
-  yield* sql`ALTER TABLE scheduled_tasks ADD COLUMN last_edited_from_json TEXT`;
+  yield* sql`CREATE TABLE IF NOT EXISTS thread_owner_mode (id INTEGER PRIMARY KEY, mode TEXT NOT NULL)`;
+  // NULL: the task predates this, so who wrote its prompt is unknown.
+  yield* sql`ALTER TABLE scheduled_tasks ADD COLUMN prompt_editors_json TEXT`;
 });

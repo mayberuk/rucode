@@ -44,15 +44,17 @@ export const AccountOwnerCheckSettings = Schema.Struct({
   mode: Schema.Literals(["count", "refuse"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("count" as const)),
   ),
-  /** Accounts every chat may use. */
-  sharedAccounts: Schema.Array(AccountKey).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** The one Codex account every chat may use. */
+  sharedCodexAccount: Schema.NullOr(AccountKey).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   /** A chat a person starts on this login is a work chat, whatever account it first runs on. */
   personChatsAreWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type AccountOwnerCheckSettings = typeof AccountOwnerCheckSettings.Type;
 export const DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS: AccountOwnerCheckSettings = {
   mode: "count",
-  sharedAccounts: [],
+  sharedCodexAccount: null,
   personChatsAreWork: false,
 };
 

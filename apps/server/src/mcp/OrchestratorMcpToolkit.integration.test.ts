@@ -56,7 +56,9 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -68,6 +70,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { freshHandoff } from "./threadFreshHandoff.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
@@ -897,6 +900,8 @@ interface AccountCase {
   readonly byAccount?: boolean;
   /** The target also names the pool. */
   readonly byPool?: boolean;
+  /** The login refuses, with a personal asked account and a company spare held as Backup. */
+  readonly refuses?: boolean;
   readonly used: ProviderInstanceId;
   readonly notice: string | undefined;
 }
@@ -938,7 +943,7 @@ const accountSnapshot = (entry: AccountCase, environmentId: EnvironmentId) => {
       accountKey: key,
       poolId: claudePool,
       existence: { ...existence, crossingAcceptedAt: null },
-      settings: { order: 0, backup: false, keep: null, stamp },
+      settings: { order: 0, backup: entry.refuses === true && key === spareKey, keep: null, stamp },
     })),
     machineDefaults: [],
     instances: accounts.map(({ key, instanceId }) => ({
@@ -956,7 +961,12 @@ const accountSnapshot = (entry: AccountCase, environmentId: EnvironmentId) => {
     registry: {
       environmentId,
       machineScope: "any" as const,
-      accounts: [],
+      accounts: entry.refuses
+        ? [
+            { key: askedKey, provider: "claudeAgent", planKind: "individual", plan: "max" },
+            { key: spareKey, provider: "claudeAgent", planKind: "organization", plan: "team" },
+          ].map((account) => ({ ...account, label: account.key, organizationId: "org" }) as never)
+        : [],
       pools: [],
       signIns: accounts.map(({ key, instanceId }) => ({
         instanceId,
@@ -1001,7 +1011,10 @@ const accountSnapshot = (entry: AccountCase, environmentId: EnvironmentId) => {
   };
 };
 
-const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_threads") =>
+const runAccountCase = (
+  entry: AccountCase,
+  tool: "delegate_task" | "create_threads" | "fresh_handoff",
+) =>
   Effect.gen(function* () {
     const environmentId = EnvironmentId.make("environment:mcp-accounts");
     const cwd = yield* checkpointWorkspace("mcp-account-notice");
@@ -1011,8 +1024,12 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
         { driver: ProviderDriverKind.make("claudeAgent"), enabled: true, config: {} },
       ]),
     );
-    const settings = { providerInstances };
-    let live: AccountCase = { name: "parent start", used: spareInstanceId, notice: undefined };
+    const settings = {
+      providerInstances,
+      ...(entry.refuses && { accountOwnerCheck: { mode: "refuse" as const } }),
+    };
+    const parentInstanceId = entry.refuses ? askedInstanceId : spareInstanceId;
+    let live: AccountCase = { ...entry, askedUsed: 10, spareUsed: 10 };
     const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
     const layerAdapterRegistry = ProviderAdapterRegistry.layerFromAdapters(
       [askedInstanceId, spareInstanceId].map(
@@ -1112,7 +1129,7 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const server = yield* McpServer.McpServer;
-      const parentSelection = { instanceId: spareInstanceId, model: claudeModel };
+      const parentSelection = { instanceId: parentInstanceId, model: claudeModel };
       yield* orchestrator.dispatch({
         type: "thread.create",
         createdBy: "user",
@@ -1139,7 +1156,57 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
         modelSelection: parentSelection,
         dispatchMode: { type: "start_immediately" },
       });
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      // The parent has to have started, as the caller of a tool has.
+      if (entry.refuses) yield* worker.drain();
       live = entry;
+      const scope = {
+        environmentId,
+        requestNamespace: "mcp-accounts",
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: "mcp-accounts",
+          providerInstanceId: parentInstanceId,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration" as const]),
+        issuedAt: 1,
+      };
+      const refusedRun = Effect.fnUntraced(function* (childThreadId: ThreadId) {
+        // A launch prepares its workspace on its own fiber, so the run's effects arrive later.
+        yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId: childThreadId, afterSequence: 0 })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "run.updated" && stored.event.payload.status === "failed",
+            ),
+            Stream.runHead,
+          );
+        const child = yield* orchestrator.getThreadProjection(childThreadId);
+        expect(child.runs.map((run) => [run.providerInstanceId, run.status])).toEqual([
+          [spareInstanceId, "failed"],
+        ]);
+        expect(child.attempts).toHaveLength(1);
+        expect(JSON.stringify(child.turnItems)).toContain(
+          "it is a company account and this chat counts as personal",
+        );
+      });
+      if (tool === "fresh_handoff") {
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("command:accounts:project"),
+          projectId,
+          title: "Accounts",
+          workspaceRoot: cwd,
+        });
+        const file = `${cwd}/handoff.md`;
+        yield* (yield* FileSystem.FileSystem).writeFileString(file, "# Next\n\nCarry on.\n");
+        const started = yield* freshHandoff(scope, { file, account: spareInstanceId }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        );
+        return yield* refusedRun(started.threadId);
+      }
       const target = {
         providerInstanceId: askedInstanceId,
         model: claudeModel,
@@ -1155,18 +1222,7 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
               : { threads: [{ prompt: delegatedPrompt, target }] },
         })
         .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            environmentId,
-            requestNamespace: "mcp-accounts",
-            thread: {
-              threadId: parentThreadId,
-              providerSessionId: "mcp-accounts",
-              providerInstanceId: spareInstanceId,
-            },
-            client: undefined,
-            capabilities: new Set(["orchestration" as const]),
-            issuedAt: 1,
-          }),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
       const reply =
@@ -1174,6 +1230,7 @@ const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_thre
           ? yield* decodeDelegateTaskResult(call.structuredContent)
           : (yield* decodeCreateThreadsResult(call.structuredContent)).threads[0]!;
       const childThreadId = "taskId" in reply ? localChild(reply.childThreadId) : reply.threadId;
+      if (entry.refuses) return yield* refusedRun(childThreadId);
       const run = (yield* orchestrator.getThreadProjection(childThreadId)).runs.at(-1)!;
       expect(run.providerInstanceId).toBe(entry.used);
       expect(reply.providerInstanceId).toBe(entry.used);
@@ -1247,5 +1304,23 @@ const accountCases: ReadonlyArray<AccountCase> = [
 describe.each(["delegate_task", "create_threads"] as const)("%s on a named account", (tool) => {
   it.live.each(accountCases)("says where the child runs for $name", (entry) =>
     runAccountCase(entry, tool),
+  );
+});
+
+describe("a personal chat and a company account", () => {
+  it.live.each(["delegate_task", "create_threads"] as const)(
+    "%s ends the run once when the pool moves it to the company Backup",
+    (tool) =>
+      runAccountCase(
+        { name: "backup", refuses: true, askedUsed: 100, used: spareInstanceId, notice: undefined },
+        tool,
+      ),
+  );
+
+  it.live("ends a fresh handoff's run once", () =>
+    runAccountCase(
+      { name: "handoff", refuses: true, used: spareInstanceId, notice: undefined },
+      "fresh_handoff",
+    ),
   );
 });

@@ -1499,16 +1499,19 @@ function accountChoiceFields(accountChoice: ThreadAccountChoice) {
 }
 
 function personAccountPick(
-  { createdBy }: { readonly createdBy?: OrchestrationV2Actor | undefined },
+  {
+    createdBy,
+    threadId,
+  }: { readonly createdBy?: OrchestrationV2Actor | undefined; readonly threadId: ThreadId },
   choice: ThreadAccountChoice | undefined,
   poolId: AccountPoolKey | undefined,
 ): Pick<OrchestrationV2AppThread, "personAccountPick"> {
   if (createdBy !== undefined && createdBy !== "user") return {};
   if (choice?._tag === "picked" || choice?._tag === "pinned") {
-    return { personAccountPick: { accountKey: choice.accountKey } };
+    return { personAccountPick: { accountKey: choice.accountKey, threadId } };
   }
-  if (poolId !== undefined) return { personAccountPick: { poolId } };
-  return choice ? { personAccountPick: undefined } : {};
+  // A pool names no account, so choosing one only clears an earlier pick.
+  return choice || poolId !== undefined ? { personAccountPick: undefined } : {};
 }
 
 function agentAccountPick(

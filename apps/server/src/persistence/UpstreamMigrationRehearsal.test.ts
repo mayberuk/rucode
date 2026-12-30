@@ -197,6 +197,7 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [177, "ProviderAutoUpdateReleases"],
   [178, "ScheduledTaskCreatedFrom"],
   [179, "ContextHandoffWindowIndex"],
+  [180, "ThreadAccountOwner"],
 ];
 
 const FORK_TABLES = [
@@ -214,6 +215,9 @@ const FORK_TABLES = [
   "slack_messages",
   "slack_meta",
   "slack_people",
+  "thread_owner_causes",
+  "thread_owner_facts",
+  "thread_owner_mode",
 ];
 
 const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => index + 1);
@@ -492,7 +496,7 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
   };
 });
 
-it.layer(NodeServices.layer)("migrations 121-179 under a held fence", (it) => {
+it.layer(NodeServices.layer)("migrations 121-180 under a held fence", (it) => {
   it.effect(
     "migrates an old thread, reads it back, then restores the old runtime and verified backup",
     () =>
@@ -500,7 +504,7 @@ it.layer(NodeServices.layer)("migrations 121-179 under a held fence", (it) => {
         const rehearsal = yield* migrateUnderHeldFence();
 
         assert.deepStrictEqual(rehearsal.applied, migrationsAfter120);
-        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(179));
+        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(180));
         assert.deepStrictEqual(rehearsal.forkTables, FORK_TABLES);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.thread, expectedThread);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.runs, [expectedRun]);
@@ -560,7 +564,7 @@ it.layer(NodeServices.layer)("migrations 121-179 under a held fence", (it) => {
       assert.strictEqual(yield* Queue.size(children), 0);
       assert.strictEqual(yield* fileSha256(dbPath), databaseBeforeExit);
       assert.strictEqual(yield* walSha256, walBeforeExit);
-      assert.deepStrictEqual(headOf(dbPath), idsThrough(179));
+      assert.deepStrictEqual(headOf(dbPath), idsThrough(180));
       assert.strictEqual(integrityOf(dbPath), "ok");
       assert.strictEqual(yield* fileSha256(backupPath), truncatedBackup);
       assert.isFalse(yield* fs.exists(path.join(backupDir, ".restore-pending")));

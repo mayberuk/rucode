@@ -16,6 +16,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 
 import { addOwnerCauses } from "../accounts/AccountOwnerCheck.ts";
+import { UNKNOWN_CAUSE } from "../accounts/AccountOwnerCheckService.ts";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -211,7 +212,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   const keepsPin = threadAccountChoice(source)._tag === "pinned" && !named.choice && !named.poolId;
   const account = keepsPin ? { accountFrom: source.id } : named;
   // The hand-off link names only the chat whose work continues, not the one that asked.
-  if (scope.thread) yield* addOwnerCauses(threadId, [scope.thread.threadId]);
+  yield* addOwnerCauses(threadId, [scope.thread?.threadId ?? UNKNOWN_CAUSE]);
   const launched = yield* launches
     .launch({
       ...account,

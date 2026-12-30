@@ -102,10 +102,12 @@ Agents cannot answer this question for you.
 
 ### Keep personal chats off work accounts
 
-RuCode checks every Claude and Codex session before it starts. A work account may run a personal chat, or a chat whose owner RuCode can't tell, only if you picked that account for the chat yourself in the app.
+RuCode checks every agent session before it starts. Only an account on a personal plan is open to every chat. Any other account, including a Cursor or API key sign-in, counts as a work account: a personal chat, or a chat whose owner RuCode can't tell, may use it only if you picked that account in that chat yourself. Picking a pool doesn't count, and a pick does not carry over to helpers, forks or handoffs.
 
-- A chat you start is a work chat when it first ran on a work account outside a personal pool. A Codex chat counts as personal when its project uses a personal Claude pool.
-- A helper, fork, handoff or scheduled task is personal if any chat behind it is personal.
+- A chat you start is a work chat when it first ran on a work account outside a personal pool. A Codex chat is a work chat when its project uses a work Claude pool.
+- A helper, fork, handoff or scheduled task is personal if any chat behind it is personal or unknown.
+- Chats and scheduled tasks from before this check count as personal.
+- Chats launched or moved here from a linked machine count as personal until you pick an account in them.
 - All work organizations count as one owner.
 
 By default RuCode only logs the sessions it would stop. To stop them, add this to the server's `settings.json`:
@@ -114,10 +116,10 @@ By default RuCode only logs the sessions it would stop. To stop them, add this t
 "accountOwnerCheck": { "mode": "refuse" }
 ```
 
-- `sharedAccounts`: account ids that any chat may use.
+- `sharedCodexAccount`: the id of one Codex account that any chat may use.
 - `personChatsAreWork`: `true` on a machine used only for work, so every chat a person starts there is a work chat.
 
-With `refuse` on, a personal chat does not move to a work account in **Backup**, and a helper that keeps your pin does not start on a pinned work account. It stops and names the chat and the account. Pick another account, or pick that one for the chat.
+With `refuse` on, a personal chat does not move to a work account in **Backup**, and a helper that keeps your pin does not start on a pinned work account. It stops and names the chat and the account. In that chat, pick the account, or choose another one. If RuCode can't read `settings.json`, the last mode it read stays.
 
 The check does not cover titles and summaries, or a message sent to a chat that already belongs to another owner. An agent with a shell on your machine can act as you.
 

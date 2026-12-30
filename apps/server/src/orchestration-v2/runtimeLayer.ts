@@ -41,6 +41,7 @@ import * as AccountOwnerCheck from "../accounts/AccountOwnerCheck.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as NeedsYouQuestionReactor from "./NeedsYouQuestionReactor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -160,7 +161,10 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       ProviderInstallationGate.layer,
       ThreadCommandExecutor.layer,
       ThreadViewers.layer,
-      AccountOwnerCheck.layer.pipe(Layer.provide(ProjectionStore.layer)),
+      AccountOwnerCheck.layer.pipe(
+        // The server has already failed to start on a policy file it can't read.
+        Layer.provide(Layer.merge(ProjectionStore.layer, Layer.orDie(ManagedPolicy.layer))),
+      ),
     ),
   ),
 );

@@ -851,7 +851,7 @@ export const layer = Layer.effect(
           created_by,
           creation_source,
           created_from_json,
-          last_edited_from_json,
+          prompt_editors_json,
           created_at,
           updated_at,
           next_run_at,
@@ -880,7 +880,7 @@ export const layer = Layer.effect(
           ${task.createdBy},
           ${task.creationSource},
           ${task.createdFrom === undefined ? null : JSON.stringify(task.createdFrom)},
-          ${editedFrom === undefined ? null : JSON.stringify(editedFrom)},
+          ${JSON.stringify([editedFrom ?? task.createdFrom].filter((ref) => ref !== undefined))},
           ${task.createdAt},
           ${task.updatedAt},
           ${task.nextRunAt},
@@ -897,9 +897,17 @@ export const layer = Layer.effect(
         DO UPDATE SET
           title = excluded.title,
           prompt = excluded.prompt,
-          last_edited_from_json = CASE
-            WHEN excluded.prompt = scheduled_tasks.prompt THEN scheduled_tasks.last_edited_from_json
-            ELSE excluded.last_edited_from_json
+          -- Every agent that wrote the prompt stays; a person's edit adds none and clears none.
+          prompt_editors_json = CASE
+            WHEN excluded.prompt = scheduled_tasks.prompt
+              OR ${editedFrom === undefined ? 1 : 0} = 1
+              OR scheduled_tasks.prompt_editors_json IS NULL
+            THEN scheduled_tasks.prompt_editors_json
+            ELSE json_insert(
+              scheduled_tasks.prompt_editors_json,
+              '$[#]',
+              json(${JSON.stringify(editedFrom ?? null)})
+            )
           END,
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,

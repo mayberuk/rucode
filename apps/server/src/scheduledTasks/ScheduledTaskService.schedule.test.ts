@@ -222,6 +222,14 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
       // A steering task sends the waiting copy now instead of skipping or adding a second one.
       const { task: edited } = yield* service.upsert({ ...input, sendMode: "auto" });
       expect(edited.createdFrom).toEqual(createdFrom);
+      // Every agent that wrote the prompt stays on record; a person's edit drops none.
+      const editor = { threadId: ThreadId.make("thread:editor") };
+      yield* service.upsert({ ...input, prompt: "Check again", editedFrom: editor });
+      yield* service.upsert({ ...input, sendMode: "auto" });
+      const [stored] = yield* sql<{ readonly editors: string }>`
+        SELECT prompt_editors_json AS editors FROM scheduled_tasks WHERE task_id = ${task.id}
+      `;
+      expect(JSON.parse(stored!.editors)).toEqual([createdFrom, editor]);
       yield* TestClock.adjust("61 seconds");
       yield* runPoll();
       expect(sentNow).toHaveLength(1);

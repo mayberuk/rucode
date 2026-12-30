@@ -3993,6 +3993,7 @@ export const layerWithOptions = (
                       ...(existing ? [existing.runtime.instanceId] : []),
                     ]),
                   ],
+                  session: { id: input.providerSessionId, live: existing !== undefined },
                 });
               }
               if (existing !== undefined) {
