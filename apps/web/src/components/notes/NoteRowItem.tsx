@@ -43,6 +43,11 @@ interface Tag {
   readonly tone?: string | undefined;
 }
 
+// A one-line row cuts long values, so hovering one names it in full.
+function titleWhenCut(element: HTMLElement, full: string) {
+  element.title = element.scrollWidth > element.clientWidth ? full : "";
+}
+
 export function NoteRowItem(props: {
   note: ListedNote;
   today: string;
@@ -188,6 +193,7 @@ export function NoteRowItem(props: {
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:gap-x-0 @lg/notes:text-xs">
           <span
             data-note-title
+            onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
             dir={textDirection(row.title)}
             className={cn(
               "line-clamp-2 min-w-0 basis-full text-pretty text-base wrap-anywhere @lg/notes:order-1 @lg/notes:block @lg/notes:basis-auto @lg/notes:truncate @lg/notes:text-sm",
@@ -216,6 +222,11 @@ export function NoteRowItem(props: {
               <span
                 key={part.id}
                 data-note-part
+                onPointerEnter={
+                  part.id === "repository"
+                    ? (event) => titleWhenCut(event.currentTarget, props.repository ?? "")
+                    : undefined
+                }
                 className={cn(
                   "min-w-0 wrap-anywhere",
                   part !== first &&
