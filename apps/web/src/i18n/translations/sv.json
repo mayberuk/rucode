@@ -4386,6 +4386,7 @@
   "3b7b285e36806d50": [["count", "plural", { "one": [["count"], " sak klar sedan ", ["time"]], "other": [["count"], " saker klara sedan ", ["time"]] }]],
   "947eb105350eab50": "Om en timme",
   "e38497f7f678a2d3": "Senare",
+  "7c78786a93c05a57": ["Chief: ", ["reply"]],
   "22ff823b62530e61": [["chat"], " frågade Chief"],
   "4b1c3e87eab9df95": [["chat"], " rapporterade"],
   "f87e7a6dfe241400": "Frågade",

@@ -4628,6 +4628,7 @@
   "3b7b285e36806d50": [["count", "plural", { "one": [["count"], " tarea completada desde ", ["time"]], "other": [["count"], " tareas completadas desde ", ["time"]] }]],
   "947eb105350eab50": "Dentro de una hora",
   "e38497f7f678a2d3": "Más tarde",
+  "7c78786a93c05a57": ["Chief: ", ["reply"]],
   "22ff823b62530e61": [["chat"], " preguntó a Chief"],
   "4b1c3e87eab9df95": [["chat"], " informó"],
   "f87e7a6dfe241400": "Preguntado",

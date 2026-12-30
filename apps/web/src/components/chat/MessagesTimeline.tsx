@@ -2620,7 +2620,7 @@ function CoordinatorWakesTimelineRow({ row }: { row: WakesRow }) {
   const quietWorking = row.working && own.at(-1)?.wake.id !== working;
   const quietMails = quiet.flatMap(({ mails }) => mails);
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col pb-2.5">
       {last === undefined ? null : quietMails.length === 0 ? (
         <WakeFold row={row} turns={quiet} working={quietWorking} reader={reader} />
       ) : (
@@ -2640,6 +2640,7 @@ function CoordinatorWakesTimelineRow({ row }: { row: WakesRow }) {
           mails={mails}
           at={wake.createdAt}
           working={wake.id === working}
+          reply={own[index + 1]?.wake.id === wake.id ? null : wake.reply}
           reader={reader}
         >
           <WakeList turns={[{ wake, mails }]} reader={reader} />

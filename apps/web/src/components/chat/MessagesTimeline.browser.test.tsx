@@ -416,6 +416,7 @@ it("gives a chat's question its own line, and Find opens the message that holds 
     .element(page.getByRole("button", { name: /Search rewrite reported back/ }))
     .toBeVisible();
   const question = page.getByRole("button", { name: /Calendar sync asked Chief/ });
+  await expect.element(page.getByText("Chief: Yes, take it out.")).toBeVisible();
   await question.click();
   await expect.element(page.getByText("Yes, take it out.")).toBeVisible();
   await question.click();

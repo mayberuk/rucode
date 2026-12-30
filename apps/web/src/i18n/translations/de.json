@@ -4798,6 +4798,7 @@
   "3b7b285e36806d50": [["count", "plural", { "one": [["count"], " Sache seit ", ["time"], " erledigt"], "other": [["count"], " Sachen seit ", ["time"], " erledigt"] }]],
   "947eb105350eab50": "In einer Stunde",
   "e38497f7f678a2d3": "Später",
+  "7c78786a93c05a57": ["Chief: ", ["reply"]],
   "22ff823b62530e61": [["chat"], " hat Chief gefragt"],
   "4b1c3e87eab9df95": [["chat"], " hat sich gemeldet"],
   "f87e7a6dfe241400": "Gefragt",

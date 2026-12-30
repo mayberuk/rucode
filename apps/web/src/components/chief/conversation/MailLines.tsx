@@ -14,6 +14,7 @@ import { part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, MessageSquareIcon, MessagesSquareIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { sidebarProfilesAtom } from "~/components/sidebar/profiles/useSidebarProfiles";
 import { Button } from "~/components/ui/button";
@@ -60,11 +61,13 @@ function Disclosure({
   label,
   className,
   found = false,
+  closed,
   children,
 }: {
   label: ReactNode;
   className?: string;
   found?: boolean | undefined;
+  closed?: ReactNode;
   children: ReactNode;
 }) {
   const [chosen, setChosen] = useState({ open: false, found: false });
@@ -83,7 +86,7 @@ function Disclosure({
       >
         {label}
       </button>
-      {open ? children : null}
+      {open ? children : closed}
     </>
   );
 }
@@ -107,6 +110,7 @@ function Line({
   at,
   muted = false,
   working = false,
+  reply = null,
   reader,
   children,
 }: {
@@ -115,6 +119,8 @@ function Line({
   at: string;
   muted?: boolean;
   working?: boolean;
+  /** What Chief said to it, shown while the line is closed. */
+  reply?: string | null;
   reader: MailReader;
   children: ReactNode;
 }) {
@@ -125,6 +131,13 @@ function Line({
     <div>
       <Disclosure
         found={reader.found}
+        closed={
+          reply === null ? null : (
+            <p className="line-clamp-2 ps-7 pe-2 pb-2 text-muted-foreground text-sm wrap-anywhere">
+              {gt`Chief: ${{ reply: markdownPlainText(reply) }}`}
+            </p>
+          )
+        }
         {...(muted || many ? { className: "text-muted-foreground hover:text-foreground" } : {})}
         label={
           <>
@@ -457,12 +470,14 @@ export function MailFold({
   mails,
   at,
   working,
+  reply = null,
   reader,
   children,
 }: {
   mails: ReadonlyArray<Mail>;
   at: string;
   working: boolean;
+  reply?: string | null;
   reader: MailReader;
   children: ReactNode;
 }) {
@@ -474,6 +489,7 @@ export function MailFold({
       at={at}
       muted
       working={working}
+      reply={reply}
       reader={reader}
     >
       {children}
