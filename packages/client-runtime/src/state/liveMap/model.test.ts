@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildMap, type MapSource, reuseMap, visibleMap } from "./model.ts";
+import { driverHeardAt } from "./silence.ts";
 
 interface Shelf {
   readonly id: string;
@@ -136,6 +137,29 @@ describe("reuseMap", () => {
     expect(next.children.has(low.id)).toBe(false);
     expect(next.children.get(top.id)).toBe(previous.children.get(top.id));
     expect(ends(next)).toEqual([[rice.id, jam.id]]);
+  });
+});
+
+describe("driverHeardAt", () => {
+  const heard = "2026-12-20T08:00:00.000Z";
+  const later = "2026-12-20T08:10:00.000Z";
+  const working = {
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    runtime: { status: "running" },
+    updatedAt: later,
+  } as unknown as NonNullable<Parameters<typeof driverHeardAt>[1]>;
+
+  it("takes the later sign of life of a working driver", () => {
+    expect(driverHeardAt(heard, working)).toBe(later);
+    expect(driverHeardAt(later, { ...working, updatedAt: heard })).toBe(later);
+  });
+
+  it("says nothing about a driver whose quiet is expected", () => {
+    expect(driverHeardAt(null, working)).toBeNull();
+    expect(driverHeardAt(heard, { ...working, hasPendingApprovals: true })).toBeNull();
+    // Its own turn ended; a helper on another machine still runs.
+    expect(driverHeardAt(heard, { ...working, runtime: null, remoteWorking: true })).toBeNull();
   });
 });
 

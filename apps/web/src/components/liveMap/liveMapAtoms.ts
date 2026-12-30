@@ -97,7 +97,7 @@ export const mapSilentSinceAtom = Atom.family((threadKey: string) =>
     const ref = record === undefined ? null : parseScopedThreadKey(threadKey);
     if (record === undefined || ref === null) return null;
     const shell = get(environmentThreadShells.threadShellAtom(ref));
-    const heardAt = driverHeardAt(record.lastHeardAt, shell?.updatedAt ?? null);
+    const heardAt = driverHeardAt(record.lastHeardAt, shell);
     if (heardAt === null) return null;
     const since = onClientClock(ref.environmentId, heardAt);
     const overdue = deadlineStore(since + DRIVER_SILENT_AFTER_MS);
