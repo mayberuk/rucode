@@ -1022,12 +1022,7 @@ const checkQuestion = Effect.gen(function* () {
   const { lines } = yield* list.list("now");
   expect(lines.map(({ key, text }) => [key, text])).toEqual([
     [
-      JSON.stringify([
-        JSON.stringify([here, "initiative", "review"]),
-        here,
-        "review",
-        waitingDesk,
-      ]),
+      JSON.stringify([JSON.stringify([here, "initiative", "review"]), here, "review", waitingDesk]),
       line,
     ],
     [

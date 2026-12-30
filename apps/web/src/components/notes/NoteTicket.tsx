@@ -210,6 +210,13 @@ export function NoteTicket(props: {
         ) : null}
       </div>
 
+      {note.blocks && note.status !== "closed" ? (
+        <section className="mt-4 text-sm">
+          <h3 className={labelClassName}>{gt({ context: "note" })`Blocks`}</h3>
+          <p className="text-pretty">{note.blocks}</p>
+        </section>
+      ) : null}
+
       <section className="mt-6">
         <h3 className={cn(labelClassName, "mb-2")}>
           {note.source?.by === "agent" ? gt`An agent said` : gt`You said`}
