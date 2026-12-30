@@ -382,6 +382,7 @@ export const make = Effect.gen(function* () {
         threadId: task.threadId,
         driver: providerThread.driver,
         providerInstanceId: providerThread.providerInstanceId,
+        cleanup: true,
         occurredAt: now,
         payload: {
           ...providerThread,

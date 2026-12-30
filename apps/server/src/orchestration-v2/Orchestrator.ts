@@ -17219,6 +17219,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: input.command.threadId,
         driver: providerThread.driver,
         providerInstanceId: providerThread.providerInstanceId,
+        cleanup: true,
         occurredAt: input.now,
         payload: {
           ...providerThread,

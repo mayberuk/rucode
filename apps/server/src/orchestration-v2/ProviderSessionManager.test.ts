@@ -5009,6 +5009,36 @@ it.effect.each([
       yield* Deferred.succeed(closed, undefined);
       yield* Fiber.join(startOver);
 
+      // The fresh run's conversation. "unmarked" is the server dying before there was one.
+      const fresh: OrchestrationV2ProviderThread = {
+        ...running,
+        ...makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: "session-after-start-over",
+        }),
+        firstRunOrdinal: 2,
+        lastRunOrdinal: 2,
+        pendingBackgroundTasks: [],
+      };
+      if (!moment.includes("unmarked")) {
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: claude,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: now,
+              payload: fresh,
+            },
+          ],
+        });
+      }
+
       if (moment === "is stopped by the person") {
         yield* eventSink.write({
           events: [
@@ -5045,7 +5075,13 @@ it.effect.each([
       }
       const stored = projectionStore
         .getThreadRecords(threadId, ["providerThreads"])
-        .pipe(Effect.map((records) => records.providerThreads[0]?.pendingBackgroundTasks ?? []));
+        .pipe(
+          Effect.map(
+            (records) =>
+              records.providerThreads.find((thread) => thread.id === bound.id)
+                ?.pendingBackgroundTasks ?? [],
+          ),
+        );
       assert.deepEqual(
         (yield* stored).map((task) => task.outlivesSession),
         [true],
@@ -5084,6 +5120,10 @@ it.effect.each([
       assert.isBelow(said.length, 9_000);
       assert.equal(yield* Queue.size(offers), 0);
       assert.deepEqual(yield* stored, []);
+      if (!moment.includes("unmarked")) {
+        const records = yield* projectionStore.getThreadRecords(threadId, ["providerThreads"]);
+        assert.equal(records.thread.activeProviderThreadId, fresh.id);
+      }
     }).pipe(
       Effect.provide(
         layerTest({
