@@ -4745,6 +4745,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     watch: Schema.NullOr(ThreadPullRequestWatch),
     /** `startedAt` and `watch` are the link's follow, not its asked watch. */
     follow: Schema.optional(Schema.Literal(true)),
+    /** The wake this record goes with, set by the orchestrator. */
+    wakeMessageId: Schema.optional(MessageId),
     /** The pull request merged or closed, which also ends a follow. */
     finished: Schema.optional(Schema.Literal(true)),
     /**

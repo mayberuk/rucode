@@ -458,7 +458,12 @@ export function evaluatePullRequestFollow(
   const silenced = commentsOnly && !progress && follow.wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT;
   return {
     changes: silenced ? [] : actionable,
-    next: { ...report.next, wakes: progress ? 0 : follow.wakes + (commentsOnly ? 1 : 0) },
+    next: {
+      ...report.next,
+      wakes: progress ? 0 : follow.wakes + (commentsOnly && !silenced ? 1 : 0),
+      // Silenced comments are still news to the chat, for the next wake a push allows.
+      ...(silenced && { remarksThrough: follow.remarksThrough, remarkIds: follow.remarkIds }),
+    },
     exhausted: false,
   };
 }

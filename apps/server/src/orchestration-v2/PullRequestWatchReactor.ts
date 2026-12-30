@@ -700,6 +700,26 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     );
   };
 
+  /** Where a watch reads from, or null while the chat has yet to take a follow's last wake. */
+  const readFrom = Effect.fn("PullRequestWatchReactor.readFrom")(function* (
+    target: WatchTarget,
+    headSha: string | undefined,
+  ) {
+    const untold = target.follow ? target.link.follow?.untold : undefined;
+    if (untold === undefined) return target.watch;
+    const { runs } = yield* projections.getThreadRecords(target.thread.id, ["runs"], {
+      runStatuses: ["queued", "cancelled"],
+    });
+    const status = runs.find((run) => run.userMessageId === untold.messageId)?.status;
+    if (status === undefined) return untold.next;
+    // A push outdates a queued wake that carries no comments, so the new head is read over it.
+    const outdated =
+      headSha !== undefined &&
+      headSha !== untold.next.headSha &&
+      untold.next.remarksThrough === target.watch.remarksThrough;
+    return status === "queued" && !outdated ? null : target.watch;
+  });
+
   const referenceOf = (group: WatchGroup) => {
     const first = group.targets[0]!;
     return { projectId: first.thread.projectId, ...identityOf(first.link) };
@@ -726,8 +746,10 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   ) {
     const now = yield* Clock.currentTimeMillis;
     const last = lastReads.get(group.key);
-    // Held news needs its remarks read again, whatever the fingerprint says.
-    const plan = group.targets.some((target) => followNews.has(lifeKey(target)))
+    // Held news needs its remarks read again, and a wake no turn has taken may have been dropped.
+    const plan = group.targets.some(
+      (target) => followNews.has(lifeKey(target)) || (target.follow && target.link.follow?.untold),
+    )
       ? { detail: true, activity: true }
       : planRead(group, last, fingerprint, now);
     if (!plan.detail) return;
@@ -916,18 +938,25 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       status: fingerprint?.status ?? null,
       remarks: fingerprint?.remarks ?? null,
     });
-    yield* eachTarget({ ...group, targets }, (target) => {
-      const evaluate = target.follow ? evaluatePullRequestFollow : evaluatePullRequestWatch;
-      const report = evaluate(target.watch, detail, remarks, now);
-      if (target.follow && report.changes.length > 0) {
-        const seenAt = followNews.get(lifeKey(target)) ?? now;
-        if (now - seenAt < FOLLOW_SETTLE_MS) {
-          followNews.set(lifeKey(target), seenAt);
-          return Effect.void;
+    yield* eachTarget({ ...group, targets }, (target) =>
+      Effect.gen(function* () {
+        const cursor = yield* readFrom(target, detail.headSha);
+        if (cursor === null) return;
+        const evaluate = target.follow ? evaluatePullRequestFollow : evaluatePullRequestWatch;
+        const report = evaluate(cursor, detail, remarks, now);
+        // Beside an asked watch the news is already late, so it does not wait.
+        if (target.follow && target.link.watch === undefined && report.changes.length > 0) {
+          const seenAt = followNews.get(lifeKey(target)) ?? now;
+          if (now - seenAt < FOLLOW_SETTLE_MS) {
+            followNews.set(lifeKey(target), seenAt);
+            return;
+          }
         }
-      }
-      followNews.delete(lifeKey(target));
-      if (report.changes.length > 0) {
+        followNews.delete(lifeKey(target));
+        if (report.changes.length === 0) {
+          if (!watchesEqual(report.next, target.watch)) yield* record(target, report.next);
+          return;
+        }
         const wake = {
           ...pullRequestWatchMessage({
             number: target.link.number,
@@ -940,7 +969,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           includesRemarks: report.changes.some((change) => change.kind === "remarks"),
         };
         // An ending watch keeps what this pass saw, so watching again starts from it.
-        return hold(
+        yield* hold(
           report.exhausted
             ? {
                 groupKey: group.key,
@@ -952,9 +981,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
               }
             : { groupKey: group.key, target, next: report.next, wake },
         );
-      }
-      return watchesEqual(report.next, target.watch) ? Effect.void : record(target, report.next);
-    });
+      }),
+    );
   });
 
   const pollChecks = Effect.fn("PullRequestWatchReactor.pollChecks")(function* (group: WatchGroup) {
@@ -1005,12 +1033,15 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         if (typeof trigger === "object" && threadPullRequestKeyOf(link) !== trigger.pullRequest) {
           return [];
         }
-        if (link.watch !== undefined) return [{ thread, link, watch: link.watch }];
-        const watch = activeFollow(link);
-        if (watch === undefined) return [];
+        const asked: Array<WatchTarget> =
+          link.watch === undefined ? [] : [{ thread, link, watch: link.watch }];
+        const watch = activeFollow({ ...link, watch: undefined });
+        if (watch === undefined) return asked;
         const target: WatchTarget = { thread, link, watch, follow: true };
+        // An asked watch takes held news as seen, so the follow reads on until it has told it.
+        if (asked.length > 0 && !followNews.has(lifeKey(target))) return asked;
         // Settling pauses a follow rather than ending it, so there is nothing to record.
-        return endsWithoutRead(target) === undefined ? [target] : [];
+        return endsWithoutRead(target) === undefined ? [...asked, target] : asked;
       }),
     );
     if (trigger === "sweep") {

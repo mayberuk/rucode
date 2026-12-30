@@ -43,6 +43,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as PullRequestWatchReactor from "./PullRequestWatchReactor.ts";
+import { PULL_REQUEST_WATCH_WAKE_LIMIT } from "./pullRequestWatch.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -730,6 +731,268 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       });
       yield* link(31, "agent");
       assert.isTrue((yield* linkOf(31))?.follow?.off);
+    }),
+  );
+
+  /** A chat following its own pull request, with a host the test changes. */
+  const followingChat = (number: number) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make(`runtime-follow-told-${number}`);
+      const projectId = ProjectId.make(`follow-told-project-${number}`);
+      yield* seedProject({
+        projectId,
+        title: "Told",
+        workspaceRoot: `/workspace/told-${number}`,
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`told-${number}-create`),
+        threadId,
+        projectId,
+        title: "Told",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      let commands = 0;
+      const next = () => CommandId.make(`told-${number}-${++commands}`);
+      const key = {
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number,
+      };
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.link",
+        commandId: next(),
+        ...key,
+        url: `https://github.com/pingdotgg/t3code/pull/${number}`,
+        source: "agent",
+      });
+      const host = {
+        checks: "success" as "success" | "failure" | "pending",
+        head: "abc1234def",
+        comments: [] as ReadonlyArray<PullRequestComment>,
+      };
+      const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              // A changed fingerprint makes the next sweep read, as a host's would.
+              watchFingerprint: () =>
+                Effect.sync(() => ({
+                  status: host.checks,
+                  remarks: String(host.comments.length),
+                })),
+              detail: (reference) =>
+                Effect.sync(() => ({
+                  ...watchedPullRequestDetail({
+                    projectId,
+                    number: reference.number,
+                    at: "2026-10-02T00:00:00.000Z",
+                  }),
+                  headSha: reference.number === number ? host.head : "abc1234def",
+                  checks: [
+                    {
+                      name: "lint",
+                      status: reference.number === number ? host.checks : "success",
+                      description: null,
+                      url: null,
+                    },
+                  ],
+                })),
+              activity: (reference) =>
+                Effect.sync(() => {
+                  const comments = reference.number === number ? host.comments : [];
+                  return {
+                    comments,
+                    commentCount: comments.length,
+                    commentsTruncated: false,
+                    reviewThreads: [],
+                    commits: [],
+                  };
+                }),
+            }),
+          ),
+        ),
+      );
+      const sweeps = (count: number) =>
+        Effect.forEach(
+          Array.from({ length: count }),
+          () =>
+            TestClock.adjust("2 minutes").pipe(
+              Effect.andThen(reactor.sweep),
+              Effect.andThen(worker.drain()),
+            ),
+          { discard: true },
+        );
+      const records = orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+      return {
+        host,
+        sweeps,
+        queued: Effect.map(
+          records,
+          ({ runs }) => runs.filter((run) => run.status === "queued").length,
+        ),
+        comment: (id: string) =>
+          Effect.map(DateTime.now, (now) => {
+            host.comments = [
+              ...host.comments,
+              {
+                id,
+                kind: "review",
+                body: `Please fix ${id}.`,
+                author: { login: "reviewer", name: null, avatarUrl: null },
+                createdAt: DateTime.formatIso(now),
+                url: null,
+                path: null,
+                reviewState: "COMMENTED",
+              },
+            ];
+          }),
+        /** The wakes a turn has taken: queued and dropped ones told the chat nothing. */
+        told: (text: string) =>
+          Effect.map(
+            records,
+            ({ runs, messages }) =>
+              messages.filter(
+                (message) =>
+                  message.text.includes(text) &&
+                  !runs.some(
+                    (run) =>
+                      run.userMessageId === message.id &&
+                      (run.status === "queued" || run.status === "cancelled"),
+                  ),
+              ).length,
+          ),
+        busy: orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: next(),
+            threadId,
+            messageId: MessageId.make(`told-${number}-busy-${commands}`),
+            text: "Work.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          })
+          .pipe(Effect.asVoid),
+        interrupt: (holdQueue: boolean) =>
+          Effect.gen(function* () {
+            const { runs } = yield* records;
+            const active = runs.find((run) => run.status !== "queued" && run.completedAt === null);
+            if (active === undefined) return;
+            yield* orchestrator.dispatch({
+              type: "run.interrupt",
+              commandId: next(),
+              threadId,
+              runId: active.id,
+              holdQueue,
+            });
+            yield* worker.drain();
+          }),
+        resumeQueue: Effect.suspend(() =>
+          orchestrator.dispatch({ type: "queue.resume", commandId: next(), threadId }),
+        ).pipe(Effect.andThen(worker.drain())),
+        watch: (watching: boolean) =>
+          Effect.suspend(() =>
+            orchestrator.dispatch({
+              type: "thread.pull-request.watch",
+              commandId: next(),
+              ...key,
+              watching,
+            }),
+          ),
+      };
+    });
+
+  it.effect("tells a follow's news again when unwatching dropped its queued wake", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(41);
+      yield* chat.sweeps(1);
+      yield* chat.busy;
+      yield* chat.watch(true);
+      yield* chat.sweeps(1);
+      yield* chat.comment("unwatched-news");
+      yield* chat.sweeps(1);
+      yield* chat.watch(false);
+      assert.equal(yield* chat.queued, 1);
+      yield* chat.interrupt(false);
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.told("unwatched-news"), 1);
+    }),
+  );
+
+  it.effect("delivers a follow's queued wake when the person resumes the queue", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(42);
+      yield* chat.sweeps(1);
+      yield* chat.busy;
+      yield* chat.comment("held-by-stop");
+      yield* chat.sweeps(3);
+      yield* chat.interrupt(true);
+      yield* chat.resumeQueue;
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.told("held-by-stop"), 1);
+    }),
+  );
+
+  it.effect("drops a follow's queued wake about a head the chat has since pushed over", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(45);
+      yield* chat.sweeps(1);
+      yield* chat.busy;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.queued, 1);
+      chat.host.head = "fed9876cba";
+      chat.host.checks = "pending";
+      yield* chat.sweeps(1);
+      yield* chat.interrupt(false);
+      assert.equal(yield* chat.told("lint"), 0);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.told("lint"), 1);
+    }),
+  );
+
+  it.effect("keeps a follow's held news when the chat starts watching", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(43);
+      yield* chat.sweeps(1);
+      yield* chat.comment("before-the-watch");
+      yield* chat.sweeps(1);
+      yield* chat.watch(true);
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.told("before-the-watch"), 1);
+    }),
+  );
+
+  it.effect("tells the comments a follow silenced once the pull request moves", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(44);
+      yield* chat.sweeps(1);
+      for (let index = 0; index <= PULL_REQUEST_WATCH_WAKE_LIMIT; index++) {
+        yield* chat.comment(`comment-${index}.`);
+        yield* chat.sweeps(3);
+        yield* chat.interrupt(false);
+      }
+      const silenced = `comment-${PULL_REQUEST_WATCH_WAKE_LIMIT}.`;
+      assert.equal(yield* chat.told(silenced), 0);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.told(silenced), 1);
     }),
   );
 

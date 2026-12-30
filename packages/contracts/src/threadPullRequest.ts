@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import {
   GitRefName,
   IsoDateTime,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -149,6 +150,8 @@ export const ThreadPullRequestFollow = Schema.Struct({
   pausedAt: Schema.optional(IsoDateTime),
   /** Merged, closed or unwatched by choice: never started again for this link. */
   off: Schema.optional(Schema.Literal(true)),
+  /** A wake no turn has taken yet; the follow moves to `next` only once one has. */
+  untold: Schema.optional(Schema.Struct({ messageId: MessageId, next: ThreadPullRequestWatch })),
 });
 export type ThreadPullRequestFollow = typeof ThreadPullRequestFollow.Type;
 

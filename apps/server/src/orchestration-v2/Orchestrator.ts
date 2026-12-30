@@ -1238,22 +1238,15 @@ function withPullRequestWatch(
   return {
     ...rest,
     endedWatch: ended,
-    ...(previous && link.follow && { follow: followAfterWatch(link.follow, previous) }),
   };
 }
 
-/** What the asked watch reported stays reported once the follow reads again. */
+/** Where a follow stands once the chat has taken an asked watch's wake. */
 function followAfterWatch(
   follow: ThreadPullRequestFollow,
   { until: _until, stoppedAt: _stoppedAt, ...cursor }: ThreadPullRequestWatch,
-): ThreadPullRequestFollow {
-  return {
-    ...cursor,
-    startedAt: follow.startedAt,
-    wakes: 0,
-    ...(follow.pausedAt && { pausedAt: follow.pausedAt }),
-    ...(follow.off && { off: follow.off }),
-  };
+): ThreadPullRequestWatch {
+  return { ...cursor, startedAt: follow.startedAt, wakes: 0 };
 }
 
 /** A top-level chat follows a pull request it opened or took over, while that is still open. */
@@ -1731,7 +1724,8 @@ function isStalePullRequestWatchStamp(
     return (
       follow.off === true ||
       follow.pausedAt !== undefined ||
-      (stamp.headSha !== null && follow.headSha !== stamp.headSha) ||
+      (stamp.headSha !== null &&
+        (follow.untold?.next.headSha ?? follow.headSha) !== stamp.headSha) ||
       pullRequestSnapshotEndsWatch(link.snapshot, follow.startedAt)
     );
   }
@@ -1784,7 +1778,7 @@ function pullRequestWatchWakeAwaitsRead(
         stamp.headSha !== null &&
         stamp.watchEnded !== true &&
         threadPullRequestsOf(projection.thread).some((link) => {
-          const cursor = stamp.follow ? link.follow : link.watch;
+          const cursor = stamp.follow ? (link.follow?.untold?.next ?? link.follow) : link.watch;
           return (
             link.source !== "stack-dismissed" &&
             threadPullRequestKeysEqual(link, stamp) &&
@@ -6083,8 +6077,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.handoff?.state === "departed" ||
         isProviderNativeSubagentThread(thread);
       // An idle thread dispatches immediately, bypassing queued-wake validation.
+      // A follow reads beside an asked watch while it holds news the watch took as seen.
       const cursorOf = ({ entry, link }: (typeof entries)[number]) =>
-        entry.follow ? link && activeFollow(link) : link?.watch;
+        entry.follow ? link && activeFollow({ ...link, watch: undefined }) : link?.watch;
       const outdated = entries.map(
         ({ entry, link }) =>
           wake?.notification.source.kind === "monitor" &&
@@ -6121,7 +6116,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       for (const { entry } of entries) {
         const { includesRemarks: _, ...mutation } = entry;
-        yield* dispatchThreadMutation(mutation, events, effects);
+        yield* dispatchThreadMutation(
+          { ...mutation, ...(wake && !outdated[0] && { wakeMessageId: wake.messageId }) },
+          events,
+          effects,
+        );
       }
       if (wake === undefined || outdated[0]) return;
       const { sections, ...wakeMessage } = wake;
@@ -7592,14 +7591,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt,
           });
           if (command.type === "thread.pull-request-watch.sync" && command.follow) {
-            // A pause, an asked watch or a new follow since the read makes its answer stale.
+            // A pause or a new follow since the read makes its answer stale.
             const follow = existing.follow;
-            if (
-              existing.watch !== undefined ||
-              follow?.startedAt !== command.startedAt ||
-              follow.off ||
-              follow.pausedAt
-            ) {
+            if (follow?.startedAt !== command.startedAt || follow.off || follow.pausedAt) {
               return thread;
             }
             return relinked({
@@ -7607,7 +7601,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               follow:
                 command.watch === null
                   ? { ...follow, off: true as const }
-                  : syncedPullRequestWatch(follow, command)!,
+                  : command.wakeMessageId
+                    ? {
+                        ...follow,
+                        untold: { messageId: command.wakeMessageId, next: command.watch },
+                      }
+                    : syncedPullRequestWatch(follow, command)!,
             });
           }
           const watch =
@@ -7681,6 +7680,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }
           } else if (command.finished && next.follow) {
             next = { ...next, follow: { ...next.follow, off: true } };
+          } else if (command.wakeMessageId && next.follow) {
+            const told = command.watch ?? command.endedWatch;
+            if (told) {
+              const untold = {
+                messageId: command.wakeMessageId,
+                next: followAfterWatch(next.follow, told),
+              };
+              next = { ...next, follow: { ...next.follow, untold } };
+            }
           }
           if (next === existing && links === linked) return thread;
           return relinked(
@@ -21143,10 +21151,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "queued-run.start":
       case "queue.resume": {
-        const { thread, runs } = yield* loadProjectionForCommand(command, ["runs"], {
+        const loaded = yield* loadProjectionForCommand(command, ["runs"], {
           runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
           includeLatestExecutedRun: true,
         });
+        const { runs } = loaded;
+        // Releasing the queue lifts the Stop that paused the follows.
+        const resumed = resumedPullRequestFollows(loaded.thread);
+        const thread =
+          resumed === undefined ? loaded.thread : { ...loaded.thread, pullRequests: resumed };
         if (thread.archivedAt !== null || thread.deletedAt !== null) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
@@ -21239,6 +21252,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         const now = yield* DateTime.now;
+        if (resumed !== undefined) {
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "thread.pull-request-synced",
+            threadId: command.threadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: now,
+            payload: thread,
+          });
+        }
         // A turn-end capture can defer the start; the selected message stays next in line.
         const messageOrder =
           selectedRun === undefined
