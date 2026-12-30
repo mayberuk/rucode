@@ -312,8 +312,10 @@ function shortRunFixture() {
   project.write("packages/web/view.ts", "export const view = 1;\n");
   project.write(
     "packages/example/package.json",
-    JSON.stringify({ name: "example", version: "1.0.1" }),
+    JSON.stringify({ name: "example", version: "1.0.1", scripts: { test: "vp test run" } }),
   );
+  project.write("packages/untested/package.json", JSON.stringify({ name: "untested" }));
+  project.write("packages/untested/value.test.ts", "export const value = 1;\n");
   project.write(".agents/skills/example/tool.test.ts", "export const value = 1;\n");
   return project;
 }
@@ -326,10 +328,13 @@ it("runs only the short steps by default, with the tests GitHub does not run", (
 
   const result = project.run();
   expect(result.status, result.stdout + result.stderr).toBe(0);
-  expect(startedSteps(result.stdout)).toEqual(["format", "test (1 files)"]);
-  expect(project.calls().find(({ args }) => args[0] === "test")?.args).toContain(
-    ".agents/skills/example/tool.test.ts",
-  );
+  expect(startedSteps(result.stdout)).toEqual(["format", "test (2 files)"]);
+  expect(
+    project
+      .calls()
+      .find(({ args }) => args[0] === "test")
+      ?.args.slice(3),
+  ).toEqual([".agents/skills/example/tool.test.ts", "packages/untested/value.test.ts"]);
   expect(result.stdout).toContain("vp run check:changed --full");
   expect(result.stdout).toContain("register.ts check --upstream upstream/main");
 });
@@ -344,7 +349,7 @@ it("--full runs every step", () => {
     "format",
     "i18n",
     "knip",
-    "test (2 files)",
+    "test (3 files)",
     "unused patches",
   ]);
 });

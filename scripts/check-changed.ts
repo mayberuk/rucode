@@ -758,11 +758,15 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     Option.isSome(staticCached) &&
     staticCached.value.key === snapshot.key;
   if (staticPassed) yield* Console.log("Lint already passed on these files; not run again.\n");
-  // CI skips .agents and runs no tests for the root project, so only this run covers them.
+  // A pull request's test jobs skip .agents and every package where ci-changes.cjs finds no
+  // test script, so only this run covers their tests.
+  const untestedDirs = [".agents", ...packages.filter((pkg) => !pkg.hasTest).map((pkg) => pkg.dir)];
   const steps = quick
     ? [
         ...staticSteps.filter((step) => step.name === "format"),
-        ...vitestStep(vitestTests.filter((file) => file.startsWith(".agents/"))),
+        ...vitestStep(
+          vitestTests.filter((file) => untestedDirs.some((dir) => file.startsWith(`${dir}/`))),
+        ),
       ]
     : [...(staticPassed ? [] : staticSteps), ...(input.static ? [] : testSteps)];
 
