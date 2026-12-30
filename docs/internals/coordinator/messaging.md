@@ -106,8 +106,9 @@ and treated as no entries so it can never stop a turn from starting.
   the cache lapse do not wait. The send time is saved, so a restart keeps it.
 - A due swap, a requested `now` included, is held until the thread has no running or waiting turn.
   A message written during a turn misses what the turn says next, and a fresh run queued behind a
-  turn ends the session's background work. A message the person sent meanwhile runs first in the old
-  session.
+  turn ends the session's subagents, though
+  [its commands go on](../07_server-updates.md#recovering-interrupted-threads). A message the person
+  sent meanwhile runs first in the old session.
 - The dispatch itself checks again, under the thread's lock, that the thread is idle and that no turn
   has ended since the message was written. It refuses instead of queueing, because a queued fresh run
   skips the background-work check when it starts. It first waits for the last turn's checkpoint
