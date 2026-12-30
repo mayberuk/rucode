@@ -10,6 +10,7 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { isChiefMailId } from "@t3tools/contracts";
 import type { Nodes } from "hast";
 
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
@@ -30,7 +31,7 @@ export function deriveTimelineMinimapItems(
   const items: TimelineMinimapItem[] = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row?.kind !== "message" || row.message.role !== "user") {
+    if (row?.kind !== "message" || row.message.role !== "user" || isChiefMailId(row.message.id)) {
       continue;
     }
 

@@ -127,11 +127,13 @@ A question Chief takes over leaves the chat that asked it. It doesn't count as a
 
 **You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. It never sets a default or offers **Always** for these decisions.
 
-Messages from other chats normally arrive together about five minutes after the first one. If Chief is busy, the batch can wait a little longer. Your own messages go through as usual. Turn off **Hold agents' messages** in **Settings → Chief and coordinators** to release the batch and see replies as they come.
+Messages from other chats wait and reach Chief together, so several cost one turn. Chief hears within a minute from a chat that has stopped for an answer, within five minutes from one whose answer you're waiting for, within ten about any other question and within an hour about the rest. When one is due, everything waiting goes with it. If Chief is busy, that can take a little longer. On Claude and Codex, whatever is waiting comes along when you write to Chief, and Chief answers you first.
+
+In Chief's chat, each message from another chat is one line. Open it to read the message and its details or to go to the chat that sent it. Your own messages go through as usual. Turn off **Hold agents' messages** in **Settings → Chief and coordinators** to release the batch and see replies as they come.
 
 When another chat or an agent's schedule wakes Chief, routine replies fold into one line. You can open it to read everything. Questions stay visible, along with due reminders, work ready to try and failures. Folding is on web and desktop only: the phone apps show routine replies in full. Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters. Questions and due reminders are outside that count. Chief saves any extra notices for the next time you write a message it can answer.
 
-When Chief contacts a chat for you, its first reply within a day goes straight to Chief. Even a quick acknowledgment uses that opening. If the answer comes later in those 24 hours, Chief can pass it on in one extra notice that doesn't count toward the six.
+When Chief contacts a chat for you, its first reply within a day counts as the answer you're waiting for. News on the way and questions back don't count, as long as the chat marks them that way. If the answer comes later in those 24 hours, Chief can pass it on in one extra notice that doesn't count toward the six.
 
 Chief drafts messages for you. Nothing goes out until you press **Send**.
 

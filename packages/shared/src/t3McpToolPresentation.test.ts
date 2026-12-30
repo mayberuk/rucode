@@ -42,6 +42,7 @@ describe("Chief tools", () => {
     ["chief_withdraw_card", "Withdraw a question"],
     ["chief_draft_message", "Draft a message"],
     ["chief_ready_to_try", "Share work to try"],
+    ["chief_open_details", "Open details"],
     ["chief_remind", "Set a reminder"],
     ["chief_remember", "Save a preference"],
     ["chief_answer_coordinator", "Answer a coordinator"],

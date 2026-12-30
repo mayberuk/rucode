@@ -44,6 +44,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -61,7 +63,9 @@ import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts
 import { ProjectService } from "../project/ProjectService.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
+import { ledgerCosts } from "./usualCost.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink, isLaunchedAlone } from "./autoOversee.ts";
@@ -574,6 +578,7 @@ const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const usage = yield* UsageService;
+  const ledger = yield* UsageLedgerStore;
   const directory = yield* Effect.serviceOption(CoordinatorDirectory);
   const projects = yield* Effect.serviceOption(ProjectService);
   const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
@@ -1236,6 +1241,75 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * By the usage ledger, which also sees helpers that have no turn here. Empty when it cannot be
+   * read: the spend priced from turns then stands alone.
+   */
+  const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
+    function* (threadIds: ReadonlyArray<ThreadId>, openOnly: boolean) {
+      const listed = yield* store.listJobs(threadIds);
+      const jobs = openOnly ? listed.filter((job) => !job.finished) : listed;
+      const costs = yield* ledgerCosts(jobs);
+      return new Map(
+        jobs.map((job, index) => {
+          const { usd, ownUsd, unpriced } = costs[index]!;
+          return [job.jobThreadId, { driverUsd: ownUsd, helpersUsd: usd - ownUsd, unpriced }];
+        }),
+      );
+    },
+    Effect.provideService(UsageLedgerStore, ledger),
+    Effect.provide(Path.layer),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Reading spend from the usage ledger failed", { cause }).pipe(
+        Effect.as(new Map<string, never>()),
+      ),
+    ),
+  );
+
+  /** Shell helpers spend with no turn to recompute on, so what is shown is raised on a timer too. */
+  const raiseSpend = Effect.gen(function* () {
+    const watched = [...links.values()].flatMap(({ threadId, releasedAt }) =>
+      releasedAt === null ? [threadId] : [],
+    );
+    const read = yield* ledgerSpend(watched, true);
+    for (const threadId of watched) {
+      const cost = read.get(threadId);
+      if (cost === undefined) continue;
+      const raised = yield* store.inTransaction(
+        Effect.gen(function* () {
+          const stored = decodeFact("spend", (yield* factsOf(threadId)).get("spend"))?.value;
+          const driverUsd = Math.max(stored?.driverUsd ?? 0, cost.driverUsd);
+          const helpersUsd = Math.max(stored?.helpersUsd ?? 0, cost.helpersUsd);
+          // A whole cent, so rounding alone never wakes the clients.
+          const unpricedTurns = Math.max(stored?.unpricedTurns ?? 0, cost.unpriced);
+          if (
+            driverUsd + helpersUsd < (stored?.usd ?? 0) + 0.01 &&
+            unpricedTurns <= (stored?.unpricedTurns ?? 0)
+          ) {
+            return false;
+          }
+          yield* writeFact(
+            threadId,
+            "spend",
+            {
+              usd: driverUsd + helpersUsd,
+              ceilingUsd: null,
+              ceilingSource: null,
+              driverUsd,
+              helpersUsd,
+              unpricedTurns,
+            },
+            "usage-pricing",
+            SPEND_BUDGET_SECONDS,
+            yield* nowIso,
+          );
+          return true;
+        }),
+      );
+      if (raised) yield* emit({ kind: "record-changed", threadId });
+    }
+  });
+
+  /**
    * Checks evidence for a ready-to-merge claim, read from the host for every open pull request
    * no active watch shows green. Null when there is nothing to read, leaving the stored facts.
    */
@@ -1536,6 +1610,11 @@ const make = Effect.gen(function* () {
         helpersUsd += child.usd;
         unpricedTurns += child.unpricedTurns;
       }
+      // Never below what the turns say: the ledger takes up to a minute to read the latest one.
+      const read = (yield* ledgerSpend([threadId], false)).get(threadId);
+      const driverUsd = Math.max(driver.usd, read?.driverUsd ?? 0);
+      helpersUsd = Math.max(helpersUsd, read?.helpersUsd ?? 0);
+      unpricedTurns = Math.max(unpricedTurns, read?.unpriced ?? 0);
       yield* store
         .inTransaction(
           Effect.gen(function* () {
@@ -1551,10 +1630,10 @@ const make = Effect.gen(function* () {
               threadId,
               "spend",
               {
-                usd: driver.usd + helpersUsd,
+                usd: driverUsd + helpersUsd,
                 ceilingUsd: null,
                 ceilingSource: null,
-                driverUsd: driver.usd,
+                driverUsd,
                 helpersUsd,
                 unpricedTurns,
               },
@@ -1879,6 +1958,13 @@ const make = Effect.gen(function* () {
           ),
         );
       }
+      yield* raiseSpend.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Raising coordinator spend failed", { cause }),
+        ),
+        Effect.repeat(Schedule.spaced("1 minute")),
+        Effect.forkScoped,
+      );
       yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
     }),
     records: buildRecords(),

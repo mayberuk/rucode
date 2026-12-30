@@ -18,7 +18,10 @@ import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts"
 type ContextEntries = ReadonlyArray<{ readonly key: string; readonly text: string }>;
 
 interface TurnContextHolder {
-  provider: (threadId: ThreadId) => Effect.Effect<ContextEntries, CoordinatorError>;
+  provider: (
+    threadId: ThreadId,
+    prompt: ChiefTurnContext.TurnPrompt,
+  ) => Effect.Effect<ContextEntries, CoordinatorError>;
 }
 
 const noEntries = (): Effect.Effect<ContextEntries> => Effect.succeed([]);
@@ -33,10 +36,11 @@ export class CoordinatorTurnContext extends Context.Reference<TurnContextHolder>
 /** Never fails: a coordinator fault must not stop a turn from starting. */
 export const forProvider = Effect.fn("CoordinatorTurnContext.forProvider")(function* (
   threadId: ThreadId,
+  prompt: ChiefTurnContext.TurnPrompt,
 ): Effect.fn.Return<ContextEntries> {
   const holder = yield* CoordinatorTurnContext;
   return yield* holder
-    .provider(threadId)
+    .provider(threadId, prompt)
     .pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Failed to read the coordinator turn context.", { cause }).pipe(
@@ -51,9 +55,9 @@ const providerFor =
     service: CoordinatorService.CoordinatorService["Service"],
     chief: Effect.Success<typeof ChiefTurnContext.make>,
   ): TurnContextHolder["provider"] =>
-  (threadId) =>
+  (threadId, prompt) =>
     Effect.gen(function* () {
-      const chiefEntries = chief === null ? null : yield* chief.entriesFor(threadId);
+      const chiefEntries = chief === null ? null : yield* chief.entriesFor(threadId, prompt);
       if (chiefEntries !== null) return chiefEntries;
       const hasChief =
         chief !== null && (yield* service.isCoordinatorThread(threadId)) && (yield* chief.hasChief);

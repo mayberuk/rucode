@@ -1221,6 +1221,8 @@ const make = Effect.gen(function* () {
         FROM usage_records u
         CROSS JOIN wanted ON wanted.folder = u.folder
         WHERE u.thread_id IS NULL AND u.at >= wanted.since
+          -- A bound the index on time can use; the one above is per row.
+          AND u.at >= (SELECT min(since) FROM wanted)
         GROUP BY wanted.key
       `,
     );
