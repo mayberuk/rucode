@@ -122,7 +122,7 @@ export function NoteRowItem(props: {
       id: "kind",
       text: kind?.text,
       tone: kind?.tone,
-      place: "@lg/notes:order-4 @lg/notes:w-16 @lg/notes:truncate",
+      place: "@lg/notes:order-4 @lg/notes:w-16 @lg/notes:shrink-0 @lg/notes:truncate",
     },
     ...tags.map((tag) => ({
       ...tag,
@@ -131,7 +131,7 @@ export function NoteRowItem(props: {
     {
       id: "repository",
       text: props.repository,
-      place: "@lg/notes:order-5 @lg/notes:w-22 @lg/notes:truncate",
+      place: "@lg/notes:order-5 @lg/notes:w-22 @lg/notes:shrink-0 @lg/notes:truncate",
     },
     {
       id: "date",
