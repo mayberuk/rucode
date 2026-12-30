@@ -193,7 +193,7 @@ export function adoptedTaskWakeText(
 
 const ENDED_COMMAND_MAX_CHARS = 500;
 
-export function startOverEndedText(
+function startOverEndedText(
   tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
   confirmed: boolean,
 ): string {
