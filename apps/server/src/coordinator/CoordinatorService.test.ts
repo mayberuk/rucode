@@ -518,6 +518,7 @@ const doubles = Layer.unwrap(
         changes: Stream.fromPubSub(rig.changes),
         oversee: (input) => reach(`oversee:${input.threadId}:${input.reason}`),
         release: (threadId) => reach(`release:${threadId}`),
+        markPersonChat: (threadId) => reach(`person-chat:${threadId}`),
         setStage: (threadId) => reach(`setStage:${threadId}`),
         setHold: (threadId) => reach(`setHold:${threadId}`),
         estimate: (threadId) => reach(`estimate:${threadId}`),

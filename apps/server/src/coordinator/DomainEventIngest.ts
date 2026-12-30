@@ -168,7 +168,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const store = yield* CoordinatorStore.CoordinatorStore;
   const scope = yield* Scope.Scope;
-  const path = yield* Path.Path;
+  // Only reads command names, so it asks nothing of the registry's layer.
+  const path = yield* Effect.provide(Path.Path, Path.layer);
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const overseeState = () => ({

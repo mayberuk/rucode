@@ -25,22 +25,22 @@ export const runsFollowedChat = (
 
 type ThreadOrigin = Pick<OrchestrationV2AppThread, "id" | "createdBy" | "launchedFrom">;
 
-/** The coordinator's own thread, or one it launched or runs. */
+/** The coordinator's own thread, or one it launched or oversees as an agent's run. */
 export function isCoordinatorRunThread(
   thread: ThreadOrigin,
   coordinatorThreadId: ThreadId | null,
-  link: Pick<OverseenLink, "createdBy" | "releasedAt"> | undefined,
+  link: Pick<OverseenLink, "reason" | "releasedAt"> | undefined,
   isPersonsChat: boolean,
 ): boolean {
   if (coordinatorThreadId !== null && thread.id === coordinatorThreadId) return true;
+  if (thread.createdBy !== "agent" || isPersonsChat) return false;
   if (link !== undefined) {
     return (
       coordinatorThreadId !== null &&
       link.releasedAt === null &&
-      runsFollowedChat(link, isPersonsChat)
+      RUN_BY_COORDINATOR.has(link.reason)
     );
   }
-  if (thread.createdBy !== "agent" || isPersonsChat) return false;
   // A linked machine's coordinator runs it, whether or not this machine has one.
   if (thread.launchedFrom?.coordinates === true) return true;
   // A thread the coordinator launched as a new top-level thread has no link at its first start.
