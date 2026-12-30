@@ -13,8 +13,9 @@ import {
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const Line = (max: number) =>
   Schema.String.check(
-    Schema.isMaxLength(max),
+    // A custom check has no JSON schema and would take the description of the field with it.
     Schema.makeFilter((text) => text.trim() !== "" || "Write at least one word."),
+    Schema.isMaxLength(max),
   );
 
 export const CHIEF_RIDE_LIMIT = 100;
