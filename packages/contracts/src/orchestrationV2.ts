@@ -738,8 +738,10 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** The wake time of the last snooze a server rule set. Another `snoozedUntil` is a person's. */
   ruleSnoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
-  /** The coordinator running this agent-made thread. Lists leave the thread out while it is set. */
+  /** The coordinator running this thread, null or absent when it is the person's own. Lists leave it out. */
   overseenByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  /** The coordinator keeping an eye on this thread. It never changes whose the thread is. */
+  followedByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestion)),
   /** Request id of the question opened last. It outlives that question, so an older one stays quiet. */
@@ -3086,6 +3088,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   overseenByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  followedByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestionSummary)),
   openQuestionCount: Schema.optional(NonNegativeInt),
   possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3194,6 +3197,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   overseenByThreadId: OrchestrationV2ThreadShell.fields.overseenByThreadId,
+  followedByThreadId: OrchestrationV2ThreadShell.fields.followedByThreadId,
   openQuestions: OrchestrationV2ThreadShell.fields.openQuestions,
   openQuestionCount: OrchestrationV2ThreadShell.fields.openQuestionCount,
   possibleQuestionAt: OrchestrationV2ThreadShell.fields.possibleQuestionAt,
@@ -4681,6 +4685,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     overseenByThreadId: Schema.NullOr(ThreadId),
+    followedByThreadId: Schema.NullOr(ThreadId),
     waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
     /** Questions settled outside the thread, each with the run that asked it. */
     settledQuestions: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),

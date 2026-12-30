@@ -202,10 +202,32 @@ export interface CoordinatedThreadFields {
     Partial<
       Pick<
         OrchestrationV2ThreadShell,
-        "overseenByThreadId" | "pendingBackgroundTasks" | "pendingGuestMessageCount"
+        | "overseenByThreadId"
+        | "followedByThreadId"
+        | "pendingBackgroundTasks"
+        | "pendingGuestMessageCount"
       >
     >;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
+}
+
+export interface ThreadOwnership {
+  /** The coordinator that runs this chat; null when it is the person's own. */
+  readonly runByThreadId: ThreadId | null;
+  /** The coordinator keeping an eye on it, whoever's it is; null when nobody does. */
+  readonly followedByThreadId: ThreadId | null;
+}
+
+/**
+ * Whose chat this is, as its server settled it. Both ids name threads of the chat's own server.
+ * A server that sends no follower has one only for the chats a coordinator runs.
+ */
+export function threadOwnership(thread: CoordinatedThreadFields): ThreadOwnership {
+  const runByThreadId = thread.source?.overseenByThreadId ?? null;
+  return {
+    runByThreadId,
+    followedByThreadId: thread.source?.followedByThreadId ?? runByThreadId,
+  };
 }
 
 /**
@@ -214,7 +236,7 @@ export interface CoordinatedThreadFields {
  */
 export function isLeftToCoordinator(thread: CoordinatedThreadFields): boolean {
   const { source } = thread;
-  if (source?.overseenByThreadId == null) return false;
+  if (source === undefined || threadOwnership(thread).runByThreadId === null) return false;
   const request = source.pendingRuntimeRequest;
   const waitsForPerson =
     request !== null && request.kind !== "auth_refresh" && !isRecordedQuestion(request.id);

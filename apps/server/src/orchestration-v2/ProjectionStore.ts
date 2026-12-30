@@ -2798,6 +2798,9 @@ export function threadShellFromProjection(
     ...(projection.thread.overseenByThreadId === undefined
       ? {}
       : { overseenByThreadId: projection.thread.overseenByThreadId }),
+    ...(projection.thread.followedByThreadId === undefined
+      ? {}
+      : { followedByThreadId: projection.thread.followedByThreadId }),
     pullRequests: threadPullRequestsOf(projection.thread),
     ...(projection.thread.linkedPullRequest === undefined
       ? {}
@@ -3168,6 +3171,9 @@ function shellFromState(input: {
     ...(input.state.thread.overseenByThreadId === undefined
       ? {}
       : { overseenByThreadId: input.state.thread.overseenByThreadId }),
+    ...(input.state.thread.followedByThreadId === undefined
+      ? {}
+      : { followedByThreadId: input.state.thread.followedByThreadId }),
     pullRequests: threadPullRequestsOf(input.state.thread),
     ...(input.state.thread.linkedPullRequest === undefined
       ? {}
@@ -14812,6 +14818,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ...(state.thread.overseenByThreadId == null
                 ? {}
                 : { overseenByThreadId: state.thread.overseenByThreadId }),
+              ...(state.thread.followedByThreadId == null
+                ? {}
+                : { followedByThreadId: state.thread.followedByThreadId }),
               ...(state.thread.handedOffFrom === undefined
                 ? {}
                 : { handedOffFrom: state.thread.handedOffFrom }),
@@ -15165,6 +15174,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_threads
         WHERE deleted_at IS NULL AND (
           instr(payload_json, '"overseenByThreadId":"') > 0
+          OR instr(payload_json, '"followedByThreadId":"') > 0
           OR instr(payload_json, ${`"key":"${CALL_KEY}`}) > 0
         )
       `;

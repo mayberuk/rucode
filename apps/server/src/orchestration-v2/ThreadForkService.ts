@@ -120,6 +120,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         group: _group,
         // The source is still the one a coordinator runs.
         overseenByThreadId: _overseenByThreadId,
+        followedByThreadId: _followedByThreadId,
         longChatNoticeClosedAt: _longChatNoticeClosedAt,
         ...inherited
       } = inheritedThreadFields(input.sourceProjection.thread);

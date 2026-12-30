@@ -78,10 +78,12 @@ const make = Effect.gen(function* () {
       RUN_BY_COORDINATOR.has(reason)
         ? coordinator
         : null;
+    const followedByThreadId = !isCoordinator && reason !== null ? coordinator : null;
     // Facts about overseen threads change all day; only a changed mark is worth a command.
     if (
       !isCoordinator &&
       overseenByThreadId === (thread.overseenByThreadId ?? null) &&
+      followedByThreadId === (thread.followedByThreadId ?? null) &&
       !thread.openQuestions?.some(({ runId }) => runId === undefined)
     )
       return;
@@ -93,6 +95,7 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(`coordinator:${yield* random.uuidV4()}`),
       threadId,
       overseenByThreadId,
+      followedByThreadId,
       waitingCalls: waiting
         .filter((call) => !call.waitsForChief)
         .map((call) => callQuestion({ ...call, createdAt: DateTime.makeUnsafe(call.createdAt) })),
