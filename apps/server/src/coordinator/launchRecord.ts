@@ -82,7 +82,11 @@ export const recordRepeatedLaunch = (
             ? null
             : (Date.parse(finishBy) - Date.parse(record.recordedAt)) / 60_000;
         yield* DriverBudgets.use((budgets) =>
-          budgets.attach(threadId, { highMinutes, highUsd: record.budgetUsd ?? null, finishBy }),
+          budgets.attach(
+            threadId,
+            { highMinutes, highUsd: record.budgetUsd ?? null, finishBy },
+            record.recordedAt,
+          ),
         ).pipe(Effect.provide(Budgets.layer), Effect.provideService(CoordinatorStore, store));
       }
       return record;

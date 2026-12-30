@@ -713,6 +713,7 @@ describe("thread records", () => {
       assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
         claude: 0,
         codex: 1,
+        running: ["a Codex helper"],
       });
 
       const changes = yield* watchChanges(registry, true);
@@ -721,7 +722,11 @@ describe("thread records", () => {
       assert.deepStrictEqual(yield* Queue.take(changes), changed);
       assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
       const first = (yield* registry.record(worker)).helpers;
-      assert.deepStrictEqual(first.value, { claude: 1, codex: 1 });
+      assert.deepStrictEqual(first.value, {
+        claude: 1,
+        codex: 1,
+        running: ["a Claude helper", "a Codex helper"],
+      });
 
       yield* TestClock.adjust("1 second");
       const later = "2026-12-13T10:00:01.000Z";
@@ -746,8 +751,14 @@ describe("thread records", () => {
         ),
         userMessage(worker, "after unchanged helpers", later),
       );
+      // Another provider's helper is not counted, but it spends, so an alert can name it.
+      assert.deepStrictEqual(yield* Queue.take(changes), changed);
       assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, later));
-      assert.deepStrictEqual((yield* registry.record(worker)).helpers, first);
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
+        claude: 1,
+        codex: 1,
+        running: ["a Claude helper", "a Codex helper", "a helper"],
+      });
 
       yield* write(
         taskEvent({ ...task, status: "completed", completedAt: at(later) }, "ended"),
@@ -758,6 +769,7 @@ describe("thread records", () => {
       assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
         claude: 0,
         codex: 1,
+        running: ["a Codex helper", "a helper"],
       });
     }).pipe(Effect.provide(testLayer)),
   );

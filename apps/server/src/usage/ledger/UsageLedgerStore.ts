@@ -201,9 +201,18 @@ export class UsageLedgerStore extends Context.Service<
     ) => Effect.Effect<UsageLedgerResult, Failure>;
     /** Spend of each thread that has any; `unpriced` counts its records with no price. */
     readonly threadCosts: (
-      threadIds: ReadonlyArray<string>,
+      wanted: ReadonlyArray<{
+        readonly key: string;
+        readonly threadId: string;
+        readonly since: number;
+      }>,
     ) => Effect.Effect<
-      ReadonlyArray<{ readonly threadId: string; readonly usd: number; readonly unpriced: number }>,
+      ReadonlyArray<{
+        readonly key: string;
+        readonly threadId: string;
+        readonly usd: number;
+        readonly unpriced: number;
+      }>,
       Failure
     >;
     /** The folders of records with no thread, from `since` on. */
@@ -1169,20 +1178,31 @@ const make = Effect.gen(function* () {
   });
 
   const threadCosts = Effect.fn("UsageLedgerStore.threadCosts")(function* (
-    threadIds: ReadonlyArray<string>,
+    wanted: ReadonlyArray<{
+      readonly key: string;
+      readonly threadId: string;
+      readonly since: number;
+    }>,
   ) {
     return yield* withSql(
       "threadCosts",
       (sql) => sql<{
+        readonly key: string;
         readonly threadId: string;
         readonly usd: number;
         readonly unpriced: number;
       }>`
-        SELECT thread_id AS "threadId", sum(cost_usd) AS "usd",
-          sum(cost_source = 'unpriced') AS "unpriced"
-        FROM usage_records
-        WHERE thread_id IN (SELECT value FROM json_each(${JSON.stringify(threadIds)}))
-        GROUP BY thread_id
+        WITH wanted AS (
+          SELECT json_extract(value, '$.key') AS key,
+            CAST(json_extract(value, '$.threadId') AS TEXT) AS thread_id,
+            json_extract(value, '$.since') AS since
+          FROM json_each(${JSON.stringify(wanted)})
+        )
+        SELECT wanted.key AS "key", u.thread_id AS "threadId", sum(u.cost_usd) AS "usd",
+          sum(u.cost_source = 'unpriced') AS "unpriced"
+        FROM wanted
+        CROSS JOIN usage_records u ON u.thread_id = wanted.thread_id AND u.at >= wanted.since
+        GROUP BY wanted.key, u.thread_id
       `,
     );
   });
