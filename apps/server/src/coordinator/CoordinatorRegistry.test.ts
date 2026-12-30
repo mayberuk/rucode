@@ -45,7 +45,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { CoordinatorRunThreadsSlot } from "./CoordinatorRunThreads.ts";
 import { ThreadRoleSlot } from "./ThreadRole.ts";
-import { recordUsage, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import { ledgerPass, recordUsage, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 
@@ -662,6 +663,176 @@ const personSays = (now: DateTime.Utc) =>
   }) satisfies OrchestrationV2DomainEvent;
 
 const planned60 = "1970-01-01T01:00:00.000Z";
+
+const LONG_REQUESTS_USD = (164 * (20_000 * 4 + 280_000 * 0.2 + 1_000 * 15)) / 1e6;
+const SHORT_REQUESTS_USD = (112 * (10_000 * 2 + 90_000 * 0.1 + 1_000 * 10)) / 1e6;
+const PER_REQUEST_USD = LONG_REQUESTS_USD + SHORT_REQUESTS_USD;
+const BASE_RATE_USD =
+  ((164 * 20_000 + 112 * 10_000) * 2 +
+    (164 * 280_000 + 112 * 90_000) * 0.1 +
+    (164 + 112) * 1_000 * 10) /
+  1e6;
+
+const summedTurn = (step: number) => {
+  const event = turnEvent("gpt-6.2-sol", 60_400_000, 276_000);
+  return {
+    ...event,
+    id: EventId.make(`event:summed-turn:${step}`),
+    payload: {
+      ...event.payload,
+      turnTokenUsage: { ...event.payload.turnTokenUsage, cachedInputTokens: 56_000_000 },
+    },
+  };
+};
+
+const pricedTurn = (registry: CoordinatorRegistry["Service"], step: number) =>
+  Effect.gen(function* () {
+    const marker = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "person-message"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const message = personSays(yield* DateTime.now);
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [
+        summedTurn(step),
+        {
+          ...message,
+          id: EventId.make(`event:after-turn:${step}`),
+          payload: { ...message.payload, id: MessageId.make(`message:after-turn:${step}`) },
+        },
+      ],
+    });
+    yield* Fiber.join(marker);
+    return (yield* registry.record(worker)).spend.value!.usd;
+  });
+
+const nextChange = (registry: CoordinatorRegistry["Service"]) =>
+  registry.changes.pipe(
+    Stream.filter((change) => change.kind === "record-changed"),
+    Stream.runHead,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+const ledgerDown = { value: false };
+const failingLedger = Layer.effect(
+  UsageLedgerStore.UsageLedgerStore,
+  Effect.map(UsageLedgerStore.UsageLedgerStore, (real) => ({
+    ...real,
+    threadCosts: (wanted: Parameters<typeof real.threadCosts>[0]) =>
+      ledgerDown.value
+        ? Effect.fail(new UsageLedgerStore.UsageLedgerUnavailableError({ reason: "openFailed" }))
+        : real.threadCosts(wanted),
+  })),
+);
+
+it.effect("keeps a turn's base-rate estimate until the ledger has read it, then the ledger's", () =>
+  Effect.gen(function* () {
+    ledgerDown.value = false;
+    const registry = yield* setup;
+    yield* recordUsage(SHORT_REQUESTS_USD, { at: "2026-12-13T10:05:00.000Z", threadId: worker });
+    const first = yield* nextChange(registry);
+    yield* registry.start();
+    yield* Fiber.join(first);
+    ledgerPass.at = DateTime.makeUnsafe("2026-12-13T10:10:00.000Z");
+    assert.closeTo(yield* pricedTurn(registry, 1), BASE_RATE_USD, 1e-9);
+    ledgerDown.value = true;
+    assert.closeTo(yield* pricedTurn(registry, 2), BASE_RATE_USD, 1e-9);
+    ledgerDown.value = false;
+    yield* recordUsage(LONG_REQUESTS_USD, { at: "2026-12-13T10:14:00.000Z", threadId: worker });
+    ledgerPass.at = DateTime.makeUnsafe("2026-12-13T10:20:00.000Z");
+    const read = yield* nextChange(registry);
+    yield* TestClock.adjust("1 minute");
+    yield* Fiber.join(read);
+    assert.closeTo((yield* registry.record(worker)).spend.value!.usd, PER_REQUEST_USD, 1e-9);
+    ledgerDown.value = true;
+    assert.closeTo(yield* pricedTurn(registry, 3), PER_REQUEST_USD, 1e-9);
+  }).pipe(
+    Effect.provide(registryLayer.pipe(Layer.provide(failingLedger), Layer.provideMerge(infra))),
+  ),
+);
+
+it.effect("lowers an estimate to what the ledger read, and a figure stored before a restart", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    yield* (yield* CoordinatorStore.CoordinatorStore).putFact({
+      threadId: worker,
+      factKey: "spend",
+      value: {
+        usd: 32.94,
+        ceilingUsd: null,
+        ceilingSource: null,
+        driverUsd: 32.94,
+        helpersUsd: 0,
+        unpricedTurns: 0,
+      },
+      source: "usage-pricing",
+      budgetSeconds: 600,
+      observedAt: START,
+    });
+    yield* recordUsage(PER_REQUEST_USD, { at: "2026-12-13T10:05:00.000Z", threadId: worker });
+    const restarted = yield* nextChange(registry);
+    yield* registry.start();
+    yield* Fiber.join(restarted);
+    assert.closeTo((yield* registry.record(worker)).spend.value!.usd, PER_REQUEST_USD, 1e-9);
+    yield* TestClock.adjust("1 second");
+    const event = summedTurn(1);
+    const later = {
+      ...event,
+      payload: {
+        ...event.payload,
+        startedAt: DateTime.makeUnsafe("2026-12-13T10:10:00.000Z"),
+      },
+    };
+    const marker = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "person-message"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [later, personSays(yield* DateTime.now)],
+    });
+    yield* Fiber.join(marker);
+    const spent = Effect.map(registry.record(worker), (record) => record.spend.value!.usd);
+    assert.closeTo(yield* spent, PER_REQUEST_USD + BASE_RATE_USD, 1e-9);
+    yield* recordUsage(10, { at: "2026-12-13T10:12:00.000Z", threadId: worker });
+    ledgerPass.at = DateTime.makeUnsafe("2026-12-13T10:20:00.000Z");
+    const read = yield* nextChange(registry);
+    yield* TestClock.adjust("1 minute");
+    yield* Fiber.join(read);
+    assert.closeTo(yield* spent, PER_REQUEST_USD + 10, 1e-9);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("starts minutes and money again for an approved plan with no dollar estimate", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const budgets = yield* DriverBudgets;
+    yield* recordUsage(90, { at: START, threadId: worker });
+    const first = yield* nextChange(registry);
+    yield* registry.start();
+    yield* Fiber.join(first);
+    const running = turnEvent("running", 0, 0);
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [
+        {
+          ...running,
+          payload: { ...running.payload, ordinal: 2, status: "running", completedAt: null },
+        },
+      ],
+    });
+    yield* TestClock.adjust("1 second");
+    yield* budgets.attach(worker, { highMinutes: 60, highUsd: null, finishBy: null });
+    yield* recordUsage(4, { at: "2026-12-13T10:00:30.000Z", threadId: worker });
+    assert.strictEqual(yield* pricedTurn(registry, 1), 4);
+    const { budget } = yield* registry.record(worker);
+    assert.deepStrictEqual([budget?.activeMinutes, budget?.spentUsd], [0, 4]);
+  }).pipe(
+    Effect.provide(
+      registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),
+    ),
+  ),
+);
 
 it.effect("counts in spent every helper the usage ledger saw, and never less than the turns", () =>
   Effect.gen(function* () {

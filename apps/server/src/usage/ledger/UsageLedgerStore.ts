@@ -205,6 +205,7 @@ export class UsageLedgerStore extends Context.Service<
         readonly key: string;
         readonly threadId: string;
         readonly since: number;
+        readonly until?: number;
       }>,
     ) => Effect.Effect<
       ReadonlyArray<{
@@ -1182,6 +1183,7 @@ const make = Effect.gen(function* () {
       readonly key: string;
       readonly threadId: string;
       readonly since: number;
+      readonly until?: number;
     }>,
   ) {
     return yield* withSql(
@@ -1195,13 +1197,15 @@ const make = Effect.gen(function* () {
         WITH wanted AS (
           SELECT json_extract(value, '$.key') AS key,
             CAST(json_extract(value, '$.threadId') AS TEXT) AS thread_id,
-            json_extract(value, '$.since') AS since
+            json_extract(value, '$.since') AS since,
+            coalesce(json_extract(value, '$.until'), ${Number.MAX_SAFE_INTEGER}) AS until
           FROM json_each(${JSON.stringify(wanted)})
         )
         SELECT wanted.key AS "key", u.thread_id AS "threadId", sum(u.cost_usd) AS "usd",
           sum(u.cost_source = 'unpriced') AS "unpriced"
         FROM wanted
-        CROSS JOIN usage_records u ON u.thread_id = wanted.thread_id AND u.at >= wanted.since
+        CROSS JOIN usage_records u ON u.thread_id = wanted.thread_id
+          AND u.at >= wanted.since AND u.at <= wanted.until
         GROUP BY wanted.key, u.thread_id
       `,
     );
