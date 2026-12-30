@@ -1,4 +1,4 @@
-import type { NoteComesBack, NoteSource, NoteStatus } from "@t3tools/contracts";
+import type { NoteAuthorFilter, NoteComesBack, NoteSource, NoteStatus } from "@t3tools/contracts";
 
 export interface NoteListFields {
   readonly key: string;
@@ -30,6 +30,11 @@ type AuthoredOrderFields = OrderFields & Pick<NoteListFields, "source">;
 export const isAgentNote = (note: Pick<NoteListFields, "source">): boolean =>
   note.source?.by === "agent";
 
+export const isByAuthor = (
+  note: Pick<NoteListFields, "source">,
+  by: NoteAuthorFilter | undefined,
+): boolean => by === undefined || by === "all" || isAgentNote(note) === (by === "agents");
+
 export function noteTab(note: Pick<NoteListFields, "status" | "someday">): NoteTab {
   if (note.status === "closed") return "closed";
   return note.status === "open" && note.someday ? "someday" : "open";
@@ -55,7 +60,7 @@ function ascending(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
-/** The list's order: the person's notes, then agents' notes, each in the tab's own order. */
+/** The order for clients that send no author filter: the person's notes, then agents' notes. */
 export function compareNotes(
   tab: NoteTab,
   today: string,

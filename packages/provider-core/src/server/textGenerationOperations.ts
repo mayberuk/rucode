@@ -322,6 +322,8 @@ export function fromRunner(
       .filter(({ label, sentence }) => label && sentence)
       .slice(0, 3);
     const repeatOf = generated.repeatOf?.trim();
+    const name = singleLine(generated.repository?.name ?? "");
+    const quote = singleLine(generated.repository?.quote ?? "");
     return {
       title,
       kind: generated.kind,
@@ -334,6 +336,7 @@ export function fromRunner(
           ? { question, line: generated.ask.line, answers }
           : null,
       blocks: singleLine(generated.blocks ?? "") || null,
+      repository: name && quote ? { name, quote } : null,
       repeatOf: input.candidates.find(({ id }) => id === repeatOf)?.id ?? null,
     };
   });

@@ -123,6 +123,8 @@ export interface NoteWriteUpGenerationInput {
   threadTitle: string | null;
   threadContext: string | null;
   repository: string | null;
+  /** What the write-up may name as the note's repository; empty when it has one already. */
+  repositories: ReadonlyArray<{ name: string; about: ReadonlyArray<string> }>;
   /** Notes this one might repeat. */
   candidates: ReadonlyArray<{ id: string; title: string; said: string }>;
   modelSelection: ModelSelection;
@@ -142,6 +144,8 @@ export interface NoteWriteUpGenerationResult {
     answers: ReadonlyArray<{ label: string; sentence: string }>;
   } | null;
   blocks: string | null;
+  /** A claim only: the caller checks the name and the quote. */
+  repository: { name: string; quote: string } | null;
   repeatOf: string | null;
 }
 

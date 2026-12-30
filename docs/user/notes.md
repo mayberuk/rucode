@@ -21,6 +21,9 @@ can't be saved, your words stay where you typed them.
 A new note reads **Filling in** while an agent writes it up. If something is unclear, the note asks
 a question under **Not sure**. Choose an answer on the note.
 
+A note saved outside a repository gets one from the write-up when its words point to exactly one of
+your projects' repositories. Otherwise it stays without one.
+
 ## Open, Picked up and Closed
 
 - **Open** is waiting for someone to take it.
@@ -30,8 +33,10 @@ a question under **Not sure**. Choose an answer on the note.
   and the thread has no other pull request open, or when you settle the thread. Automatic
   settlement doesn't close it. You can also choose **Close it** yourself, or **Reopen** later.
 
-Your notes appear first, followed by notes from agents. Open a note and choose **Edit** to
-change the title or words. Choose **Save** or press `Cmd+Enter` or `Ctrl+Enter`. When you change
+The page opens on **Yours**, the notes you wrote. **Agents** lists the notes agents saved, and
+**All** lists both, with a robot marking an agent's note. Choose a repository to see only its notes.
+
+Open a note and choose **Edit** to change the title or words. Choose **Save** or press `Cmd+Enter` or `Ctrl+Enter`. When you change
 the words, the agent writes the rest again. Choose **Problem** or **Idea** on the note to change
 its label. Reopen a closed note before editing it.
 

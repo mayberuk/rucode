@@ -10,6 +10,7 @@ import {
   type EnvironmentId,
   type Note,
   type NoteAnswerInput,
+  type NoteAuthorFilter,
   type NoteEditInput,
   type NoteUndoInput,
   type NoteRow,
@@ -17,7 +18,12 @@ import {
   type ProjectId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { compareNotes, pickFive, type NoteTab } from "@t3tools/shared/noteList";
+import {
+  compareNotesIgnoringAuthor,
+  isByAuthor,
+  pickFive,
+  type NoteTab,
+} from "@t3tools/shared/noteList";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -71,6 +77,8 @@ interface EnvironmentNotes {
   readonly environmentId: EnvironmentId;
   readonly rows: ReadonlyArray<NoteRow>;
   readonly counts: NotesListResult["counts"];
+  /** Undefined from a server too old to filter, whose pages then come the old way. */
+  readonly repositories: NotesListResult["repositories"];
   readonly pickedUp: ReadonlyArray<{ readonly key: string; readonly title: string }>;
   /** When the oldest of its pages was read; 0 before the first answer. */
   readonly readAt: number;
@@ -81,9 +89,16 @@ interface EnvironmentNotes {
   readonly isAwaiting: boolean;
 }
 
+export interface NoteFilter {
+  readonly by: NoteAuthorFilter;
+  readonly repository: string | undefined;
+}
+
 interface NotesTarget {
   readonly tab: NoteTab;
   readonly today: string;
+  readonly by: NoteAuthorFilter;
+  readonly repository?: string | undefined;
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly pages: number;
@@ -92,12 +107,18 @@ interface NotesTarget {
 
 const pageAtom = (
   environmentId: EnvironmentId,
-  { tab, today }: Pick<NotesTarget, "tab" | "today">,
+  { tab, today, by, repository }: Omit<NotesTarget, "environments">,
   cursor: string | null,
 ) =>
   noteEnvironment.list({
     environmentId,
-    input: { tab, today, ...(cursor === null ? {} : { cursor }) },
+    input: {
+      tab,
+      today,
+      by,
+      ...(repository === undefined ? {} : { repository }),
+      ...(cursor === null ? {} : { cursor }),
+    },
   });
 
 const listingAtom = Atom.family((target: string) =>
@@ -108,6 +129,7 @@ const listingAtom = Atom.family((target: string) =>
       const rows = new Map<string, NoteRow>();
       let pickedUp: EnvironmentNotes["pickedUp"] = [];
       let counts: NotesListResult["counts"];
+      let repositories: NotesListResult["repositories"];
       let readAt = 0;
       let pages = 0;
       let failure: EnvironmentNotes["failure"] = null;
@@ -132,6 +154,7 @@ const listingAtom = Atom.family((target: string) =>
         if (pages === 0) {
           pickedUp = success.value.pickedUp;
           counts = success.value.counts;
+          repositories = success.value.repositories;
         }
         readAt = pages === 0 ? success.timestamp : Math.min(readAt, success.timestamp);
         cursor = success.value.nextCursor;
@@ -147,6 +170,7 @@ const listingAtom = Atom.family((target: string) =>
         environmentId,
         rows: [...rows.values()],
         counts,
+        repositories,
         pickedUp,
         readAt,
         pages,
@@ -177,13 +201,16 @@ function refreshListing(registry: AtomRegistry.AtomRegistry, target: string) {
  * has more waits for that environment's next page, or loading it would insert rows above it.
  */
 export function mergeNotes(
-  environments: ReadonlyArray<Pick<EnvironmentNotes, "environmentId" | "rows" | "hasMore">>,
+  environments: ReadonlyArray<
+    Pick<EnvironmentNotes, "environmentId" | "rows" | "hasMore" | "repositories">
+  >,
   tab: NoteTab,
   today: string,
 ): ReadonlyArray<ListedNote> {
-  const compare = compareNotes(tab, today);
-  const ends = environments.flatMap(({ rows, hasMore }) => {
-    const last = hasMore ? rows.toSorted(compare).at(-1) : undefined;
+  const compare = compareNotesIgnoringAuthor(tab, today);
+  const ends = environments.flatMap(({ rows, hasMore, repositories }) => {
+    // An older server pages the user's notes first, so its last row bounds nothing.
+    const last = hasMore && repositories !== undefined ? rows.toSorted(compare).at(-1) : undefined;
     return last === undefined ? [] : [last];
   });
   return environments
@@ -245,12 +272,12 @@ const addedRow = (note: Note): NoteRow => ({
 });
 
 /** The notes of one tab, from every environment that answers. */
-export function useNotes(tab: NoteTab, today: string) {
+export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFilter) {
   const gt = useGT();
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const environments = useNotesEnvironments();
-  const listKey = `${tab}:${today}`;
+  const listKey = JSON.stringify([tab, today, by, repository]);
   const [requested, setRequested] = useState({
     listKey,
     pages: new Map<EnvironmentId, number>(),
@@ -260,6 +287,8 @@ export function useNotes(tab: NoteTab, today: string) {
   const target = JSON.stringify({
     tab,
     today,
+    by,
+    repository,
     environments: environments.capable.map((environmentId) => ({
       environmentId,
       pages: pages.get(environmentId) ?? 1,
@@ -282,12 +311,11 @@ export function useNotes(tab: NoteTab, today: string) {
   const refresh = () => refreshListing(registry, target);
   useLiveRefresh(() => (isReading ? false : refresh()), { key: "notes" });
 
-  const entries = listing.map((entry) => ({
-    ...entry,
-    // The next page of one that is not connected cannot load, so nothing may wait for it.
-    hasMore: entry.hasMore && environments.connected.includes(entry.environmentId),
-    rows: [
-      ...(tab === "open"
+  const shown = (row: NoteRow) =>
+    isByAuthor(row, by) && (repository === undefined || row.repository === repository);
+  const entries = listing.map((entry) => {
+    const unread =
+      tab === "open"
         ? added.flatMap(({ environmentId, row, at }) =>
             environmentId === entry.environmentId &&
             at > entry.readAt &&
@@ -295,28 +323,72 @@ export function useNotes(tab: NoteTab, today: string) {
               ? [row]
               : [],
           )
-        : []),
-      ...entry.rows,
-    ],
-  }));
+        : [];
+    return {
+      ...entry,
+      // The next page of one that is not connected cannot load, so nothing may wait for it.
+      hasMore: entry.hasMore && environments.connected.includes(entry.environmentId),
+      unread: unread.filter(shown),
+      // An older server sends every row, whatever was asked.
+      rows: [...unread, ...entry.rows].filter(shown),
+    };
+  });
+
+  // A machine that never answered and cannot now must not hold the counts and filter back.
+  const reachable = entries.filter(
+    (entry) =>
+      entry.pages > 0 ||
+      (entry.failure === null && environments.connected.includes(entry.environmentId)),
+  );
+  const counted = reachable.reduce<NotesListResult["counts"]>(
+    (total, entry) => {
+      // An older server counts every repository.
+      const filtered = repository === undefined || entry.repositories !== undefined;
+      if (!total || !entry.counts || !filtered) return undefined;
+      return {
+        yours: total.yours + entry.counts.yours + entry.unread.length,
+        agents: total.agents + entry.counts.agents,
+      };
+    },
+    { yours: 0, agents: 0 },
+  );
+  // Another author is another read; the counts stay the same, so they stay on screen.
+  const countsKey = JSON.stringify([tab, repository]);
+  const [lastCounts, setLastCounts] = useState({ key: countsKey, counts: counted });
+  const answered = reachable.length > 0 && reachable.every((entry) => entry.pages > 0);
+  if (
+    answered &&
+    (lastCounts.key !== countsKey ||
+      lastCounts.counts?.yours !== counted?.yours ||
+      lastCounts.counts?.agents !== counted?.agents)
+  ) {
+    setLastCounts({ key: countsKey, counts: counted });
+  }
+
+  const repositories = [
+    ...new Set(
+      listing.flatMap(
+        (entry) =>
+          entry.repositories ??
+          entry.rows.flatMap((row) => (row.repository === null ? [] : [row.repository])),
+      ),
+    ),
+  ];
+  const [lastRepositories, setLastRepositories] = useState(repositories);
+  if (answered && JSON.stringify(repositories) !== JSON.stringify(lastRepositories)) {
+    setLastRepositories(repositories);
+  }
 
   return {
     environments,
     listKey,
     rows: mergeNotes(entries, tab, today),
+    loaded: listing.reduce((total, entry) => total + entry.pages, 0),
+    repositories: answered ? repositories : lastRepositories,
     offline: offline.map((env) => env.label),
     failedMachine: environments.all.find((env) => env.environmentId === failed?.environmentId)
       ?.label,
-    counts: entries.reduce<NotesListResult["counts"]>(
-      (total, entry, index) => {
-        if (!total || !entry.counts) return undefined;
-        return {
-          yours: total.yours + entry.counts.yours + entry.rows.length - listing[index]!.rows.length,
-          agents: total.agents + entry.counts.agents,
-        };
-      },
-      { yours: 0, agents: 0 },
-    ),
+    counts: answered ? counted : lastCounts.key === countsKey ? lastCounts.counts : undefined,
     pickedUpIn: (environmentId: EnvironmentId) =>
       listing.find((entry) => entry.environmentId === environmentId)?.pickedUp ?? [],
     error:

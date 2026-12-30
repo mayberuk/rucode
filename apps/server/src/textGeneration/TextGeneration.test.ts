@@ -445,6 +445,7 @@ const optionalOperations = [
       done: ["Nothing blinks.", "The list keeps its place."],
       ask: null,
       blocks: null,
+      repository: null,
       repeatOf: null,
     },
     run: (
@@ -459,6 +460,7 @@ const optionalOperations = [
         threadTitle: null,
         threadContext: null,
         repository: null,
+        repositories: [],
         candidates: [],
         modelSelection,
       }),

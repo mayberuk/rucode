@@ -405,6 +405,7 @@ const setup = Effect.fn("setup")(function* (
                 title: said,
                 ask: null,
                 blocks: null,
+                repository: null,
                 repeatOf: candidates.find((candidate) => candidate.said === older)?.id ?? null,
               } satisfies NoteWriteUpGenerationResult),
             );

@@ -44,6 +44,7 @@ import {
   compareNotes,
   compareNotesIgnoringAuthor,
   isAgentNote,
+  isByAuthor,
   noteTab,
   pickFive,
   skipNote,
@@ -351,14 +352,22 @@ const make = Effect.gen(function* () {
             Effect.mapError(() => invalid("That place in the list is not valid. Load it again.")),
           );
     const all = yield* notes.list;
-    const compare = compareNotes(input.tab, input.today);
+    const compare =
+      input.by === undefined
+        ? compareNotes(input.tab, input.today)
+        : compareNotesIgnoringAuthor(input.tab, input.today);
     const inTab = all.filter((note) => noteTab(note) === input.tab);
-    const rest = inTab
+    const inRepository =
+      input.repository === undefined
+        ? inTab
+        : inTab.filter((note) => note.repository === input.repository);
+    const rest = inRepository
+      .filter((note) => isByAuthor(note, input.by))
       .filter((note) => after === null || compare(note, after) > 0)
       .toSorted(compare);
     const page = rest.slice(0, PAGE_SIZE);
     const last = page.at(-1);
-    const agents = inTab.filter(isAgentNote).length;
+    const agents = inRepository.filter(isAgentNote).length;
     return {
       rows: page.map(toRow),
       nextCursor:
@@ -378,7 +387,16 @@ const make = Effect.gen(function* () {
         .filter((note) => note.status === "picked-up")
         .toSorted(compareNotesIgnoringAuthor("open", input.today))
         .map(({ key, title }) => ({ key, title })),
-      ...(after === null ? { counts: { yours: inTab.length - agents, agents } } : {}),
+      ...(after === null
+        ? {
+            counts: { yours: inRepository.length - agents, agents },
+            repositories: [
+              ...new Set(
+                inTab.flatMap(({ repository }) => (repository === null ? [] : [repository])),
+              ),
+            ],
+          }
+        : {}),
     };
   });
 

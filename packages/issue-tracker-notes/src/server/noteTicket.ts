@@ -11,6 +11,7 @@ import { isNode, isSeq, parseDocument } from "yaml";
 import {
   Note,
   NOTE_TITLE_MAX_LENGTH,
+  NoteFilledRepository,
   NoteHistoryEntry,
   NoteRepeat,
   NoteTitle,
@@ -53,6 +54,8 @@ export const NotePatch = Schema.Struct({
   someday: optional(Note.fields.someday),
   filling: optional(Note.fields.filling),
   repository: optional(Note.fields.repository),
+  filledRepository: optional(Schema.NullOr(NoteFilledRepository)),
+  repositoryChosen: Note.fields.repositoryChosen,
   source: optional(Note.fields.source),
   also: optional(Note.fields.also),
   writeUp: optional(Note.fields.writeUp),
@@ -85,6 +88,8 @@ export interface NoteTicket extends Pick<
   Note,
   | "someday"
   | "filling"
+  | "filledRepository"
+  | "repositoryChosen"
   | "source"
   | "also"
   | "writeUp"
@@ -141,6 +146,7 @@ const readFlag = reader(Schema.Boolean);
 const readSkips = reader(Note.fields.skips);
 const readText = reader(Schema.NullOr(Schema.String));
 const readSource = reader(Note.fields.source);
+const readFilledRepository = reader(Schema.NullOr(NoteFilledRepository));
 const readWriteUp = reader(Note.fields.writeUp);
 const readAsk = reader(Note.fields.ask);
 const readComesBack = reader(Note.fields.comesBack);
@@ -159,6 +165,7 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
   const source = readSource(raw["source"], null);
   const closedAt = readText(raw["closedAt"], null);
   const brokeAgain = readBrokeAgain(raw["brokeAgain"], null);
+  const filled = readFilledRepository(raw["filledRepository"], null);
   const chosen = Array.isArray(raw["chosen"]) ? raw["chosen"].filter(isChosen) : [];
   return {
     said: readText(raw["said"], null),
@@ -181,6 +188,8 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
     joined: readJoined(raw["joined"], null),
     repeatOf: readRepeatOf(raw["repeatOf"], null),
     brokeAgain: brokeAgain !== null && isStamp(brokeAgain.at) ? brokeAgain : null,
+    ...(filled === null ? {} : { filledRepository: filled }),
+    ...(raw["repositoryChosen"] === true ? { repositoryChosen: true } : {}),
     ...(raw["trustedReport"] === true ? { trustedReport: true } : {}),
     ...(raw["trustedClose"] === true ? { trustedClose: true } : {}),
     ...(chosen.length > 0 ? { chosen } : {}),
@@ -383,6 +392,8 @@ export function newNoteTicket(
       ...(draft.filling ? { filling: true } : {}),
       ...(draft.flag ? { flag: true } : {}),
       ...(draft.trusted ? { trustedReport: true } : {}),
+      // Given at save, so no guess: deleted from the file, a write-up must not fill it again.
+      ...(draft.repository === null ? {} : { repositoryChosen: true }),
     },
     append: { history: [opened] },
   };
