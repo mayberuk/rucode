@@ -1,3 +1,4 @@
+import * as Path from "effect/Path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CheckpointId,
@@ -66,6 +67,7 @@ const stores = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   CoordinatorStore.layer,
   usageTestLayer,
+  Path.layer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
 const infraWithDirectory = directoryLayer.pipe(
