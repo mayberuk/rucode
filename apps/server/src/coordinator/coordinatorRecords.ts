@@ -83,12 +83,15 @@ function allowedOf(row: CallRow): AllowedRecord | null {
   const request = record(parsed(row.input).request);
   const action = string(request.action);
   if (action === null) return null;
+  const target = record(request.target);
   const about = [
     string(request.repository),
     typeof request.pullRequest === "number" ? `#${request.pullRequest}` : null,
     string(request.briefPath)?.split("/").at(-1) ?? null,
-    string(request.run) ?? string(request.threadId),
-    typeof request.toUsd === "number" ? `to $${request.toUsd}` : null,
+    string(request.run),
+    typeof request.newUsd === "number" ? `from $${request.currentUsd} to $${request.newUsd}` : null,
+    string(request.target) ?? string(target.kind),
+    string(target.path) ?? string(request.path),
   ].filter((part) => part !== null);
   return { at: row.at as IsoDateTime, what: [action, ...about].join(" ") };
 }

@@ -1533,9 +1533,6 @@ const make = Effect.gen(function* () {
             ]
           : [],
       ),
-      ...(yield* orders.watches)
-        .filter((watch) => watch.removedAt === null && watch.firedAt === null)
-        .map((watch) => `- reminder ${dayTime(watch.dueAt)} ${watch.label}: ${watch.condition}`),
       ...waits.flatMap(({ body }) => {
         const wait = body.waits.at(-1);
         return wait === undefined ||
@@ -1552,6 +1549,11 @@ const make = Effect.gen(function* () {
           ? [`- hold until ${dayTime(thread.hold.until)} ${thread.title}: ${thread.hold.reason}`]
           : [],
       ),
+      ...(yield* orders.watches)
+        .filter((watch) => watch.removedAt === null && watch.firedAt === null)
+        .toSorted((left, right) => left.dueAt.localeCompare(right.dueAt))
+        // The overview holds each reminder's condition; this only says it is still open.
+        .map((watch) => `- reminder ${dayTime(watch.dueAt)} ${watch.label}`),
     ];
     return { text: renderLog({ running, promised, allowed, answered }) };
   });

@@ -5,7 +5,7 @@ import type { AllowedRecord, LeftRunning } from "./coordinatorRecords.ts";
 
 /** The dropped "to review" calls freed about 6 KB of the 8.4 KB handover message of 2026-12-30. */
 const LOG_MAX_BYTES = 4500;
-const SENT_MAX = 160;
+const LINE_MAX = 160;
 const COMMAND_MAX = 900;
 
 export interface CoordinatorLog {
@@ -65,41 +65,55 @@ const HEADING = "## RuCode's record of the last 24 hours";
 
 export const UNREADABLE_LOG = `${HEADING}\nunknown: it could not be read`;
 
+const listed = (lines: ReadonlyArray<string>, maxBytes: number) => {
+  let text = "";
+  for (const [index, line] of lines.entries()) {
+    if (byteLength(`${text}\n${line}`) > maxBytes)
+      return `${text}\n- and ${lines.length - index} more`;
+    text += `\n${line}`;
+  }
+  return text;
+};
+
 /**
- * Empty when nothing is recorded. The most urgent part comes first, so the cap drops the oldest
- * answers before a running job.
+ * Empty when nothing is recorded. Running work takes what it needs; the other sections split the
+ * rest, so that no long one leaves another empty.
  */
 export function renderLog(log: CoordinatorLog) {
   const sections: ReadonlyArray<readonly [string, ReadonlyArray<string> | null]> = [
     ["Left running", log.running?.map(runningLines) ?? null],
-    ["Promised, still open", log.promised],
+    ["Promised, still open", log.promised.map((line) => truncate(oneLine(line), LINE_MAX))],
     [
       "Allowed by the grant",
-      log.allowed?.map(({ at, what }) => `- ${clock(at)} ${oneLine(what)}`) ?? null,
+      // Newest first, so each group's first entry is the last time it was allowed.
+      log.allowed &&
+        [...Map.groupBy(log.allowed, ({ what }) => what)].map(
+          ([what, [newest]]) => `- ${clock(newest!.at)} ${oneLine(what)}`,
+        ),
     ],
     [
       "Your last message to each open chat",
       log.answered?.map(
         ({ at, chat, text }) =>
-          `- ${clock(at)} ${oneLine(chat)}: ${truncate(oneLine(text), SENT_MAX)}`,
+          `- ${clock(at)} ${oneLine(chat)}: ${truncate(oneLine(text), LINE_MAX)}`,
       ) ?? null,
     ],
   ];
-  let text = HEADING;
-  for (const [title, lines] of sections) {
-    if (lines === null) {
-      text += `\n${title}: unknown`;
-      continue;
-    }
-    if (lines.length === 0) continue;
-    text += `\n${title}:`;
-    for (const [index, line] of lines.entries()) {
-      if (byteLength(`${text}\n${line}`) > LOG_MAX_BYTES) {
-        text += `\n- and ${lines.length - index} more`;
-        break;
-      }
-      text += `\n${line}`;
-    }
+  const sizes = sections.map(([, lines]) => byteLength(lines?.join("\n") ?? ""));
+  const shown: Array<string> = [];
+  let left = LOG_MAX_BYTES;
+  // Smallest first after running work, so that what a short section leaves unused goes to the long ones.
+  const order = sections
+    .map((_, index) => index)
+    .toSorted((a, b) => (a === 0 || b === 0 ? a - b : sizes[a]! - sizes[b]!));
+  for (const [position, index] of order.entries()) {
+    const [title, lines] = sections[index]!;
+    if (lines !== null && lines.length === 0) continue;
+    const share = index === 0 ? left : Math.floor(left / (order.length - position));
+    const text = lines === null ? `\n${title}: unknown` : `\n${title}:${listed(lines, share)}`;
+    shown[index] = text;
+    left = Math.max(0, left - byteLength(text));
   }
-  return text === HEADING ? "" : text;
+  const body = shown.join("");
+  return body === "" ? "" : `${HEADING}${body}`;
 }

@@ -867,6 +867,11 @@ it.effect("reads a coordinator's messages and allowed actions back from its tool
       ],
       [
         "coordinator_check_grant",
+        { request: { action: "raise-spend-ceiling", run: "run-1", currentUsd: 4, newUsd: 5 } },
+        { content: JSON.stringify({ allowed: true }) },
+      ],
+      [
+        "coordinator_check_grant",
         { request: { action: "deploy" } },
         { content: JSON.stringify({ allowed: false }) },
       ],
@@ -892,6 +897,7 @@ it.effect("reads a coordinator's messages and allowed actions back from its tool
       { threadId: driver, kind: "directive", at: START, text: "Stop at the PR." },
     ]);
     assert.deepStrictEqual(yield* records.allowed(coordinator, since), [
+      { at: START, what: "raise-spend-ceiling run-1 from $4 to $5" },
       { at: START, what: "merge o/r #7" },
     ]);
     assert.deepStrictEqual(yield* records.sent(coordinator, "2026-12-23T00:00:00.000Z"), []);

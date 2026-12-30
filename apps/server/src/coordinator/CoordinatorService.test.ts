@@ -117,6 +117,7 @@ import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { StandingOrders, layer as realOrders } from "./StandingOrders.ts";
 import { STANDING_ORDER_SEED } from "./grantSeed.ts";
 import { WakeInputs, WakeRules, layer as realRules } from "./WakeRules.ts";
+import { renderLog } from "./coordinatorLog.ts";
 import {
   WakeScheduler,
   CacheWindowSource,
@@ -1363,6 +1364,20 @@ describe("what RuCode recorded", () => {
       ]);
     }).pipe(Effect.provide(recordedStack)),
   );
+
+  it("lets no long section of the log leave another one empty", () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => index);
+    const text = renderLog({
+      running: [],
+      promised: many(40).map((index) => `- reminder ${index} ${"x".repeat(200)}`),
+      allowed: many(80).map((index) => ({ at: at(0), what: `merge o/r #${index}` })),
+      answered: [{ at: at(0), chat: "Driver (thread:worker)", text: "Assume no." }],
+    });
+    assert.include(text, "- reminder 0 ");
+    assert.include(text, "merge o/r #0\n");
+    assert.include(text, "Driver (thread:worker): Assume no.");
+    assert.isBelow(new TextEncoder().encode(text).length, 4700);
+  });
 
   it.effect("goes under a driver's question, without commits or checks for a linked server", () =>
     Effect.gen(function* () {
