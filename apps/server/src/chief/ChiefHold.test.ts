@@ -374,7 +374,7 @@ it.effect("five messages share the first deadline and keep their order", () =>
     for (let i = 0; i < 5; i++) {
       if (i) yield* TestClock.adjust("1 minute");
       expect(yield* f.send(`update ${i}`, i % 2 ? b : a, { mode: "steer" })).toEqual({
-        note: expect.stringContaining(`delivered by 00:${10 + i}Z or with Chief's next turn.`),
+        note: expect.stringContaining(`sent by 00:${10 + i}Z`),
       });
     }
     expect(yield* f.send("From me", a, { createdBy: "user" })).toBeNull();
@@ -441,7 +441,7 @@ it.effect("a mark brings one reply forward and a new question can renew it", () 
     yield* f.mark(a, "When?");
     expect(yield* f.awaited).toMatchObject({ status: "waiting", body: { by: "person" } });
     expect(yield* f.send("looking into it")).toEqual({
-      note: expect.stringContaining("delivered by 00:05Z"),
+      note: expect.stringContaining("sent by 00:05Z"),
     });
     yield* f.finish;
     yield* TestClock.adjust("5 minutes");
@@ -995,7 +995,7 @@ it.effect("concurrent retries consume only one mark and never change the first n
     const messageId = MessageId.make("same");
     const send = () => f.send("one", a, { messageId });
     const results = yield* Effect.all([send(), send()], { concurrency: 2 });
-    const note = { note: expect.stringContaining("delivered by 00:05Z") };
+    const note = { note: expect.stringContaining("sent by 00:05Z") };
     expect(results).toEqual([note, note]);
     yield* f.finish;
     yield* TestClock.adjust("5 minutes");

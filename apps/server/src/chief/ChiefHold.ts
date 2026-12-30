@@ -77,9 +77,9 @@ const note = ({ body }: Held) => {
   if (body.heldWhileOff) return "Held until Chief is switched on again.";
   const by = time(iso(Math.ceil(due(body) / MINUTE) * MINUTE));
   return (
-    `Held for Chief, delivered by ${by} or with Chief's next turn. If Chief is busy then, it can take ${BUSY_MINUTES} minutes longer.` +
+    `Held for Chief. It goes along with Chief's next turn or is sent by ${by}, up to ${BUSY_MINUTES} minutes later while Chief is busy. Chief then reads it after the turn it is in.` +
     (body.report === undefined
-      ? " Send `report` next time: Chief hears within a minute from a chat whose question says it stopped."
+      ? " Send `report` next time: a question that says your chat stopped is sent within a minute."
       : "")
   );
 };

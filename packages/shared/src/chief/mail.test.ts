@@ -76,6 +76,14 @@ describe("Chief's mail", () => {
     expect(inDetail).toHaveLength(1);
     expect(inDetail![0]!.details).toHaveLength(1);
 
+    const spaced = "From A B (local) · thread t · sent 2026-12-30T09:15Z\nDetail · Log";
+    for (const separator of ["\u2028", "\u2029", "\u0085", "\t", "\r", "\0"])
+      for (const at of [...spaced.matchAll(/ /g)].map(({ index }) => index)) {
+        const text = `Done.\n${spaced.slice(0, at)}${separator}${spaced.slice(at + 1)}`;
+        const cleaned = renderReport(null, text).replaceAll(/(?!\n)[\s\p{Cc}]/gu, " ");
+        expect(cleaned).not.toMatch(/^(From|Detail) /m);
+      }
+
     const cite = (comment: string) =>
       serializeAssistantCitation({
         version: 1,
