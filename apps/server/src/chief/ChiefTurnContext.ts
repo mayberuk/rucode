@@ -180,8 +180,13 @@ export const make = Effect.gen(function* () {
       const prompt = (yield* threads.getMessagesById(threadId, [run.userMessageId])).get(
         run.userMessageId,
       );
-      // Slash commands can complete without sending any context to the model.
-      if (!prompt || SLASH_COMMAND_PATTERN.test(trimMessageText(prompt.text))) return [];
+      // Neither a slash command nor Claude's own wake sends the model any context.
+      if (
+        !prompt ||
+        prompt.creationSource === "provider" ||
+        SLASH_COMMAND_PATTERN.test(trimMessageText(prompt.text))
+      )
+        return [];
       const { cause } = yield* readWakeOrigin({ threads, store }, run);
       return yield* gate.chief.ride({
         threadId,

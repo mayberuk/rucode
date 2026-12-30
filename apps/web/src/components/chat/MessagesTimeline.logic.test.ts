@@ -5479,7 +5479,15 @@ describe("coordinator wakes", () => {
         {
           kind: "coordinator-wakes",
           afterMessageIds: ["chief-tell:chief:held:1", "chief-reply", "last"],
-          wakes: [{ reply: "I checked the results.\n\nI told Review Desk to wait." }],
+          wakes: [
+            {
+              reply: "I checked the results.\n\nI told Review Desk to wait.",
+              replies: [
+                { rowId: "entry:chief-reply", text: "I checked the results." },
+                { rowId: "entry:last", text: "I told Review Desk to wait." },
+              ],
+            },
+          ],
         },
       ]);
     });

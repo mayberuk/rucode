@@ -19,7 +19,8 @@ export const composeAgentMessage = Effect.fn("Mcp.composeAgentMessage")(function
     });
   // A linked server sends the report inside the message as well, for a RuCode that has no reports.
   const own = textWithoutReport(report, message);
-  const text = renderReport(report, own);
+  // Trimmed as any message is, so a retry matches what a RuCode without reports kept of it.
+  const text = renderReport(report, own).trimEnd();
   if (text.length > MAX_CHARS)
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",

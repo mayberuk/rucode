@@ -2613,7 +2613,7 @@ function CoordinatorWakesTimelineRow({ row }: { row: WakesRow }) {
     if (split.own.length === 0) quiet.push({ wake, mails });
     // Chief's reply shows under the messages that stand alone.
     else if (split.quiet.length > 0)
-      quiet.push({ wake: { ...wake, items: [], reply: null }, mails: split.quiet });
+      quiet.push({ wake: { ...wake, items: [], reply: null, replies: [] }, mails: split.quiet });
   }
   const working = row.working ? wakes.at(-1)?.id : undefined;
   const last = quiet.findLast(({ mails }) => mails.length > 0) ?? quiet.at(-1);
@@ -2740,7 +2740,6 @@ function WakeFold({
 
 function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: MailReader }) {
   const ctx = use(TimelineRowCtx);
-  const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
   const gt = useGT();
   return (
     <ol className="flex flex-col gap-3 text-sm">
@@ -2781,24 +2780,19 @@ function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: M
                     : gt`Raised a call: ${{ question: wake.call.question }}`}
                 </p>
               ) : null}
-              {mails.length > 0 && wake.reply !== null ? (
+              {mails.length > 0 && wake.replies.length > 0 ? (
                 <p className="-mb-1.5 text-muted-foreground text-xs">{gt`Chief`}</p>
               ) : null}
-              {wake.reply !== null ? (
-                <div
-                  data-thread-find-text="true"
-                  data-thread-find-row={
-                    wake.replyRowIds.find((id) => id === activeFindEntryId) ?? wake.replyRowIds[0]
-                  }
-                >
+              {wake.replies.map(({ rowId, text }) => (
+                <div key={rowId} data-thread-find-text="true" data-thread-find-row={rowId}>
                   <ChatMarkdown
-                    text={wake.reply}
+                    text={text}
                     cwd={ctx.markdownCwd}
                     threadRef={ctx.threadRef ?? undefined}
                     headingLevelOffset={MESSAGE_HEADING_LEVEL}
                   />
                 </div>
-              ) : null}
+              ))}
             </div>
           </li>
         );

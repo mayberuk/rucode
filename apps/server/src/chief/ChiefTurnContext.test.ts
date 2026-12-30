@@ -26,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeMessage, makeRun } from "../../testkit/PersistenceFixtures.ts";
+import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -427,6 +428,51 @@ it.effect("lists kept notices whole, measuring the waiting entry in bytes", () =
               runs: [run],
               messages: [prompt],
             }),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect.each([
+  { turn: "a message", creationSource: "mcp", takes: true },
+  { turn: "Claude's own wake, which sends no context", creationSource: "provider", takes: false },
+] as const)("waiting messages go along with $turn: $takes", ({ creationSource, takes }) => {
+  const run = makeRun(chiefThread, RunId.make("woken"), DateTime.makeUnsafe(at), {
+    status: "running",
+  });
+  const prompt = makeMessage(chiefThread, run.userMessageId, run.requestedAt, {
+    role: "user",
+    runId: run.id,
+    createdBy: "agent",
+    creationSource,
+  });
+  const mail = { key: "rucode_chief_mail", text: "Question: May I merge?" };
+  return Effect.gen(function* () {
+    const entries = yield* (yield* context).entriesFor(chiefThread);
+    expect(entries?.some(({ key }) => key === mail.key)).toBe(takes);
+  }).pipe(
+    Effect.provideService(AgentMessageGate, {
+      batch: () => Effect.succeed(null),
+      coordinates: () => Effect.succeed(false),
+      chief: {
+        offer: () => Effect.die("No message is sent"),
+        mark: () => Effect.void,
+        ride: () => Effect.succeed([mail]),
+      },
+    }),
+    Effect.provide(
+      Layer.merge(
+        services({ activeRunId: run.id }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the prompt that started the turn is needed.
+        Layer.mock(ThreadManagementService)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...idleThreadProjection(liveThreadShell(chiefThread)),
+              runs: [run],
+              messages: [prompt],
+            }),
+          getMessagesById: () => Effect.succeed(new Map([[prompt.id, prompt]])),
         }),
       ),
     ),

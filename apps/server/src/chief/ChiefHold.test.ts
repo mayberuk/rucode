@@ -1068,7 +1068,10 @@ it.effect.each([
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("a turn of the chat that was Chief takes nothing along once Chief has moved", () =>
+it.effect.each([
+  { change: "Chief has moved", to: other, on: true },
+  { change: "Chief is off", to: chief, on: false },
+])("a turn takes nothing along once $change", ({ to, on }) =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* f.start();
@@ -1081,7 +1084,7 @@ it.effect("a turn of the chat that was Chief takes nothing along once Chief has 
     yield* Queue.take(f.lookups);
     const riding = yield* Effect.forkChild(f.ride("old-chief-turn"));
     yield* TestClock.adjust("200 millis");
-    yield* f.profile(other);
+    yield* f.profile(to, on);
     yield* TestClock.adjust("5 seconds");
     expect(yield* Fiber.join(riding)).toEqual([]);
     expect((yield* f.records).map(({ status }) => status)).toEqual(["held", "held"]);

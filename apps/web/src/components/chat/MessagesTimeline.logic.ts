@@ -614,6 +614,11 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
   return entry?.historyOrdinal;
 }
 
+interface WakeReply {
+  readonly rowId: string;
+  readonly text: string;
+}
+
 export interface CoordinatorWake {
   readonly id: string;
   readonly createdAt: string;
@@ -622,9 +627,9 @@ export interface CoordinatorWake {
   /** Delivered messages or a notification's summary and detail. */
   readonly messages: ReadonlyArray<string>;
   readonly reply: string | null;
-  /** The rows that Find knows the opening message and the replies by. */
+  /** The parts of `reply`, each with the row that Find knows it by. */
+  readonly replies: ReadonlyArray<WakeReply>;
   readonly openingRowId: string;
-  readonly replyRowIds: ReadonlyArray<string>;
   /** Set when the coordinator raised a call during this wake; the question is null when its input was not loaded. */
   readonly call: { readonly question: string | null } | null;
   /** The reply below the row asks a question that is still open. */
@@ -3380,13 +3385,12 @@ function foldCoordinatorWakes(
     readonly createdAt: string;
     readonly items: ReadonlyArray<string>;
     readonly messages: ReadonlyArray<string>;
-    reply: string | null;
+    replies: ReadonlyArray<WakeReply>;
     working: boolean;
     readonly stoppedEarly: boolean;
     historyEndOrdinal: number | undefined;
     readonly runIds: Set<RunId>;
     readonly memberIds: string[];
-    replyRowIds: string[];
     readonly kept: MessagesTimelineRow[];
     readonly chiefClass?: ChiefWakeClass | null;
     readonly afterMessageIds?: MessageId[];
@@ -3491,9 +3495,9 @@ function foldCoordinatorWakes(
         createdAt: wake.createdAt,
         items: wake.items,
         messages: wake.messages,
-        reply: wake.reply,
+        reply: wake.replies.length === 0 ? null : wake.replies.map(({ text }) => text).join("\n\n"),
+        replies: wake.replies,
         openingRowId: wake.memberIds[0]!,
-        replyRowIds: wake.replyRowIds,
         call: call ?? null,
         asked: wake.chiefClass === "question" || wake.kept.some(asksOpenQuestion),
         needsAttention: needsAttention(wake.chiefClass),
@@ -3524,11 +3528,10 @@ function foldCoordinatorWakes(
     if (start) {
       open.push({
         ...start,
-        reply: null,
+        replies: [],
         historyEndOrdinal: timelineRowHistoryEndOrdinal(row),
         runIds: new Set(rowRunIds(row)),
         memberIds: [row.id],
-        replyRowIds: [],
         kept: [],
       });
       continue;
@@ -3559,13 +3562,8 @@ function foldCoordinatorWakes(
       wake.afterMessageIds?.push(row.message.id);
       const text = row.message.text.trim();
       if (text) {
-        if (wake.chiefClass === undefined || wake.reply === null) {
-          wake.reply = text;
-          wake.replyRowIds = [row.id];
-        } else {
-          wake.reply = `${wake.reply}\n\n${text}`;
-          wake.replyRowIds.push(row.id);
-        }
+        const earlier = wake.chiefClass === undefined ? [] : wake.replies;
+        wake.replies = [...earlier, { rowId: row.id, text }];
       }
     }
     if (

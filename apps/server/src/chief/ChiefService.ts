@@ -393,12 +393,13 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
     );
 
-  const rides = store
-    .listRecords({ kind: "chief-ride", status: "given", limit: CHIEF_RIDE_LIMIT })
-    .pipe(
-      Effect.map((rows) => rows.map(({ body: { messageIds: _, ...ride } }) => ride)),
-      Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
-    );
+  const ridesOf = (threadId: ThreadId) =>
+    store
+      .listRecords({ kind: "chief-ride", status: "given", threadId, limit: CHIEF_RIDE_LIMIT })
+      .pipe(
+        Effect.map((rows) => rows.map(({ body: { messageIds: _, ...ride } }) => ride)),
+        Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+      );
 
   const answeredCards = Effect.forEach(["answered", "acted"] as const, (status) =>
     store.listRecords({ kind: "chief-card", status, limit: 100 }),
@@ -434,7 +435,7 @@ const make = Effect.gen(function* () {
       profile: chief.profile,
       ...(host === null ? {} : { listRunsOn: host.label }),
       wakes: yield* wakes,
-      rides: yield* rides,
+      rides: yield* ridesOf(chief.thread.id),
       cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,
       done: yield* records.done.list,
