@@ -5,7 +5,14 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, Note, NoteSource, ProjectId, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  Note,
+  NoteAuthorFilter,
+  NoteSource,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { NoteTab } from "@t3tools/shared/noteList";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { useBlocker, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
@@ -51,7 +58,7 @@ import {
   type NoteSelection,
 } from "./noteSelection.logic";
 import { NoteSelectionBar, SelectedCount } from "./NoteSelectionBar";
-import { idOf, NotesDisconnected, NotesList } from "./NotesList";
+import { idOf, NotesDisconnected, NotesList, type ListChange } from "./NotesList";
 import { notesSearchFromUrl, openNoteOf, type NotesSearch } from "./notesSearch.logic";
 import { NoteTicket } from "./NoteTicket";
 import { toNoteDay } from "./noteTicket.logic";
@@ -73,11 +80,16 @@ declare module "@tanstack/react-router" {
   }
 }
 
+/** What the list shows, kept while a note or Five at a time opens over it. */
+const listOf = ({ tab, by, repository }: NotesSearch) => ({ tab, by, repository });
+
 /** Below this the ticket covers the list; from here on the two stand side by side. */
 const BESIDE_MIN_PX = 960;
 
 const NO_SEARCH: NotesSearch = {
   tab: undefined,
+  by: undefined,
+  repository: undefined,
   five: undefined,
   environmentId: undefined,
   projectId: undefined,
@@ -97,7 +109,8 @@ function useOpenThread() {
 }
 
 interface Picking {
-  tab: NoteTab;
+  /** The filters the selection was made under; another set of rows starts over. */
+  filter: string;
   linkId: string | null;
   selection: NoteSelection;
   pending: symbol | null;
@@ -111,7 +124,9 @@ export function NotesPage() {
   const today = toNoteDay(new Date(`${useNowMinute()}:00Z`));
   const beside = useMediaQuery({ min: BESIDE_MIN_PX });
   const tab: NoteTab = search.tab ?? "open";
-  const view = useNotes(tab, today);
+  const by: NoteAuthorFilter = search.by ?? "yours";
+  const view = useNotes(tab, today, { by, repository: search.repository });
+  const filter = `${tab} ${by} ${search.repository ?? ""}`;
   const { environments } = view;
 
   const link = search.five ? null : openNoteOf(search);
@@ -160,7 +175,7 @@ export function NotesPage() {
   const openNote = ({ environmentId, key }: NoteRef) =>
     void navigate({
       to: "/notes",
-      search: { ...NO_SEARCH, tab: search.tab, environmentId, key },
+      search: { ...NO_SEARCH, ...listOf(search), environmentId, key },
       replace: link !== null,
       state: {
         noteOpenedFromList: link === null || history.location.state.noteOpenedFromList === true,
@@ -170,31 +185,50 @@ export function NotesPage() {
     if (leaving.current) return;
     leaving.current = true;
     if (history.location.state.noteOpenedFromList) history.back();
-    else void navigate({ to: "/notes", search: { ...NO_SEARCH, tab: search.tab }, replace: true });
+    else
+      void navigate({
+        to: "/notes",
+        search: { ...NO_SEARCH, ...listOf(search) },
+        replace: true,
+      });
   });
   // The list also calls this when a server answers, which can be after he moved on.
-  const showTab = useStableCallback((next: NoteTab) => {
+  const showList = useStableCallback((next: ListChange) => {
     const { pathname, search: raw } = router.latestLocation;
     if (main.current === null || pathname !== "/notes") return;
     const now = notesSearchFromUrl(raw);
-    if (!missing && next === (now.tab ?? "open")) return;
+    const nextTab = next.tab ?? now.tab ?? "open";
+    const nextBy = next.by ?? now.by ?? "yours";
+    const repository = "repository" in next ? next.repository : now.repository;
+    if (
+      !missing &&
+      nextTab === (now.tab ?? "open") &&
+      nextBy === (now.by ?? "yours") &&
+      repository === now.repository
+    )
+      return;
     void navigate({
       to: "/notes",
-      search: { ...(missing ? NO_SEARCH : now), tab: next === "open" ? undefined : next },
+      search: {
+        ...(missing ? NO_SEARCH : now),
+        tab: nextTab === "open" ? undefined : nextTab,
+        by: nextBy === "yours" ? undefined : nextBy,
+        repository,
+      },
       replace: true,
     });
   });
   const showFive = (five: true | undefined) =>
     void navigate({
       to: "/notes",
-      search: { ...NO_SEARCH, tab: search.tab, five },
+      search: { ...NO_SEARCH, ...listOf(search), five },
       replace: true,
     });
 
   const [picking, setPicking] = useState<Picking | null>(null);
   const ordered = view.rows.map(idOf);
   const selection =
-    picking && picking.tab === tab && picking.linkId === linkId && !search.five
+    picking && picking.filter === filter && picking.linkId === linkId && !search.five
       ? keepListed(picking.selection, ordered)
       : null;
   if (picking && selection !== picking.selection) {
@@ -206,7 +240,7 @@ export function NotesPage() {
     if (picking?.pending || (editor.draft && !(await editor.cancel()))) return;
     const before = selection ?? NO_NOTES_SELECTED;
     setPicking({
-      tab,
+      filter,
       linkId,
       pending: null,
       selection:
@@ -296,13 +330,15 @@ export function NotesPage() {
             <NotesList
               view={view}
               tab={tab}
+              by={by}
+              repository={search.repository}
               today={today}
               selectedId={selection ? null : openId}
               selection={selection?.ids ?? null}
               onSelect={select}
               bar={bar}
               missing={missing}
-              onTab={showTab}
+              onList={showList}
               onOpen={openNote}
             />
           </div>

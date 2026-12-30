@@ -6,6 +6,9 @@ import type { NoteChipRef } from "~/lib/noteContext";
 
 export interface NotesSearch {
   readonly tab: NoteTab | undefined;
+  /** Absent means the user's own notes. */
+  readonly by: "agents" | "all" | undefined;
+  readonly repository: string | undefined;
   readonly five: true | undefined;
   readonly environmentId: EnvironmentId | undefined;
   readonly projectId: ProjectId | undefined;
@@ -26,6 +29,8 @@ const bounded = (value: unknown): string | undefined => {
 export function notesSearchFromUrl(raw: Record<string, unknown>): NotesSearch {
   return {
     tab: TABS.find((tab) => tab === raw.tab),
+    by: raw.by === "agents" || raw.by === "all" ? raw.by : undefined,
+    repository: bounded(raw.repository),
     five: raw.five === true || raw.five === 1 ? true : undefined,
     environmentId: bounded(raw.environmentId) as EnvironmentId | undefined,
     projectId: bounded(raw.projectId) as ProjectId | undefined,
@@ -43,7 +48,15 @@ export function noteLinkOptions({
 } {
   return {
     to: "/notes",
-    search: { tab: undefined, five: undefined, environmentId, projectId, key },
+    search: {
+      tab: undefined,
+      by: undefined,
+      repository: undefined,
+      five: undefined,
+      environmentId,
+      projectId,
+      key,
+    },
   };
 }
 
