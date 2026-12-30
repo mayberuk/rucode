@@ -364,7 +364,7 @@ function ListHeader(props: {
       reserveNativeControls={props.reserveNativeControls}
       className="bg-background"
     >
-      <div className="mx-auto flex w-full max-w-184 items-center justify-between gap-3 sm:ps-3">
+      <div className="mx-auto flex w-full max-w-184 items-center justify-between gap-3 sm:px-3">
         <h1 className="shrink-0 font-medium text-sm">
           <span className={props.count !== null ? "hidden sm:inline" : undefined}>{gt({
             context: "page title, list of notes",

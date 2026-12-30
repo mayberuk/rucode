@@ -43,9 +43,11 @@ interface Tag {
   readonly tone?: string | undefined;
 }
 
-// A one-line row cuts long values, so hovering one names it in full.
+// A row cuts long values, so hovering one names it in full.
 function titleWhenCut(element: HTMLElement, full: string) {
-  element.title = element.scrollWidth > element.clientWidth ? full : "";
+  const cut =
+    element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight;
+  element.title = cut ? full : "";
 }
 
 export function NoteRowItem(props: {
@@ -122,30 +124,58 @@ export function NoteRowItem(props: {
   const date = rowDate(
     row.status === "closed" && row.closedAt !== null ? row.closedAt : row.created,
   );
-  const parts: ReadonlyArray<Tag & { readonly place: string }> = [
-    {
-      id: "kind",
-      text: kind?.text,
-      tone: kind?.tone,
-      place: "@lg/notes:order-4 @lg/notes:w-16 @lg/notes:shrink-0 @lg/notes:truncate",
-    },
-    ...tags.map((tag) => ({
-      ...tag,
-      place: "@lg/notes:order-2 @lg/notes:ms-2 @lg/notes:max-w-48 @lg/notes:truncate",
-    })),
+  // A narrow row reads kind, tags, repository, date; a wide one moves the tags after the title.
+  const kindPart = {
+    id: "kind",
+    text: kind?.text,
+    tone: kind?.tone,
+    place: "order-2 @lg/notes:order-4 @lg/notes:w-16 @lg/notes:shrink-0 @lg/notes:truncate",
+  };
+  const tagParts = tags.map((tag) => ({
+    ...tag,
+    place:
+      "order-3 @lg/notes:ms-2 @lg/notes:inline-block @lg/notes:max-w-48 @lg/notes:truncate @lg/notes:align-bottom @lg/notes:text-xs",
+  }));
+  const endParts = [
     {
       id: "repository",
       text: props.repository,
-      place: "@lg/notes:order-5 @lg/notes:w-22 @lg/notes:shrink-0 @lg/notes:truncate",
+      tone: undefined,
+      place: "order-4 @lg/notes:order-5 @lg/notes:w-22 @lg/notes:shrink-0 @lg/notes:truncate",
     },
     {
       id: "date",
       text: date,
+      tone: undefined,
       place:
-        "whitespace-nowrap tabular-nums @lg/notes:order-6 @lg/notes:min-w-12 @lg/notes:text-end",
+        "order-5 whitespace-nowrap tabular-nums @lg/notes:order-6 @lg/notes:min-w-12 @lg/notes:text-end",
     },
   ];
-  const first = parts.find((part) => part.text);
+  const first = [kindPart, ...tagParts, ...endParts].find((part) => part.text);
+  const renderPart = (part: Tag & { readonly place: string }) =>
+    part.text ? (
+      <span
+        key={part.id}
+        data-note-part
+        onPointerEnter={
+          part.id === "repository"
+            ? (event) => titleWhenCut(event.currentTarget, props.repository ?? "")
+            : undefined
+        }
+        className={cn(
+          "min-w-0 wrap-anywhere",
+          part.id !== first?.id &&
+            "before:me-1.5 before:text-muted-foreground before:content-['·'] @lg/notes:before:content-none",
+          part.place,
+          part.tone,
+        )}
+      >
+        {part.text}
+      </span>
+    ) : (
+      // Holds its column open on a wide row.
+      <span key={part.id} className={cn("hidden @lg/notes:block", part.place)} />
+    );
 
   return (
     <li className="group relative [contain-intrinsic-size:auto_4.5rem] [content-visibility:auto] @lg/notes:[contain-intrinsic-size:auto_2.25rem]">
@@ -172,7 +202,7 @@ export function NoteRowItem(props: {
         }}
         onClick={(event) => (selecting ? props.onSelect(event.shiftKey) : props.onOpen())}
         className={cn(
-          "grid w-full select-none grid-cols-[1rem_minmax(0,1fr)] [-webkit-touch-callout:none] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 motion-reduce:transition-none @lg/notes:h-9 @lg/notes:items-center @lg/notes:rounded-md @lg/notes:px-3 @lg/notes:py-0",
+          "grid w-full select-none grid-cols-[1rem_minmax(0,1fr)] [-webkit-touch-callout:none] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 motion-reduce:transition-none @lg/notes:min-h-9 @lg/notes:rounded-md @lg/notes:px-3 @lg/notes:py-2",
           props.checked
             ? "bg-accent/50"
             : props.selected
@@ -181,7 +211,7 @@ export function NoteRowItem(props: {
           (arrival === "joined" || arrival === "joined-later") && "bg-info/20",
         )}
       >
-        <span className="mt-0.5 flex h-5 items-center justify-center self-start @lg/notes:mt-0 @lg/notes:self-center">
+        <span className="mt-0.5 flex h-5 items-center justify-center self-start @lg/notes:mt-0">
           {selecting ? (
             <CheckboxMark checked={props.checked === true} variant="contrast" />
           ) : (
@@ -190,22 +220,28 @@ export function NoteRowItem(props: {
             </span>
           )}
         </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:gap-x-0 @lg/notes:text-xs">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:items-baseline @lg/notes:gap-x-0 @lg/notes:text-xs">
           <span
-            data-note-title
             onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
-            dir={textDirection(row.title)}
-            className={cn(
-              "line-clamp-2 min-w-0 basis-full text-pretty text-base wrap-anywhere @lg/notes:order-1 @lg/notes:block @lg/notes:basis-auto @lg/notes:truncate @lg/notes:text-sm",
-              agent ? "text-muted-foreground" : "text-foreground",
-            )}
+            className="contents @lg/notes:order-1 @lg/notes:line-clamp-2 @lg/notes:min-w-0 @lg/notes:text-pretty @lg/notes:text-sm @lg/notes:wrap-anywhere"
           >
-            <NoteTitleText title={row.title} noteKey={row.key} />
+            <span
+              data-note-title
+              onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
+              dir={textDirection(row.title)}
+              className={cn(
+                "line-clamp-2 min-w-0 basis-full text-pretty text-base wrap-anywhere @lg/notes:line-clamp-none @lg/notes:inline @lg/notes:text-sm",
+                agent ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              <NoteTitleText title={row.title} noteKey={row.key} />
+            </span>
+            {tagParts.map(renderPart)}
           </span>
           {props.showAuthor ? (
             <span
               className={cn(
-                "shrink-0 @lg/notes:order-0 @lg/notes:me-2 @lg/notes:w-4",
+                "order-1 shrink-0 @lg/notes:order-0 @lg/notes:me-2 @lg/notes:h-5 @lg/notes:w-4 @lg/notes:items-center @lg/notes:self-start",
                 agent ? "flex" : "hidden @lg/notes:flex",
               )}
             >
@@ -217,31 +253,7 @@ export function NoteRowItem(props: {
               ) : null}
             </span>
           ) : null}
-          {parts.map((part) =>
-            part.text ? (
-              <span
-                key={part.id}
-                data-note-part
-                onPointerEnter={
-                  part.id === "repository"
-                    ? (event) => titleWhenCut(event.currentTarget, props.repository ?? "")
-                    : undefined
-                }
-                className={cn(
-                  "min-w-0 wrap-anywhere",
-                  part !== first &&
-                    "before:me-1.5 before:text-muted-foreground before:content-['·'] @lg/notes:before:content-none",
-                  part.place,
-                  part.tone,
-                )}
-              >
-                {part.text}
-              </span>
-            ) : (
-              // Holds its column open on a wide row.
-              <span key={part.id} className={cn("hidden @lg/notes:block", part.place)} />
-            ),
-          )}
+          {[kindPart, ...endParts].map(renderPart)}
           <span aria-hidden className="hidden min-w-4 flex-1 @lg/notes:order-3 @lg/notes:block" />
         </span>
       </button>
