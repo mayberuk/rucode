@@ -272,6 +272,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const pendingFailures = new Map<RunId, ThreadId>();
   const cutRuns = new Set<RunId>();
   const askedRequests = new Set<RuntimeRequestId>();
+  const waitingRequests = new Set<RuntimeRequestId>();
   // These sets are filled only after an event's effects succeed, so a retried event is not
   // mistaken for one already handled.
   const seenMessages = new Set<MessageId>();
@@ -521,7 +522,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         const request = event.payload;
         if (request.kind !== "user_input" || !host.isOverseen(event.threadId)) return;
         if (request.status !== "pending") return yield* host.clearWaitingOnPerson(event.threadId);
-        if (askedRequests.has(request.id)) return;
+        // Not `askedRequests`: where the card comes first, it has already woken the coordinator.
+        if (waitingRequests.has(request.id)) return;
         yield* host.setWaitingOnPerson(event.threadId, DateTime.formatIso(request.createdAt));
         // Only the card holds the question's words, and some providers publish it after this.
         const { turnItems } = yield* projections.getThreadRecords(event.threadId, ["turnItems"], {
@@ -529,6 +531,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         });
         if (turnItems.some((item) => item.type === "user_input_request"))
           yield* askCard(event.threadId, request.id);
+        waitingRequests.add(request.id);
         return;
       }
       case "message.updated": {

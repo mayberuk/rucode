@@ -1771,6 +1771,26 @@ describe("thread facts from events", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a card published before its request still leaves the thread waiting", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* write(
+        questionCard(worker),
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+        {
+          kind: "thread-needs-input",
+          threadId: worker,
+          requestId: RuntimeRequestId.make(`request:${worker}`),
+        },
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      ]);
+      assert.strictEqual((yield* registry.record(worker)).waitingOn.value?.kind, "person");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a question in the final message of a thread it runs is reported once per run", () =>
     Effect.gen(function* () {
       const { changes } = yield* started;
