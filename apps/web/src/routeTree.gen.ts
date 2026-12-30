@@ -24,6 +24,7 @@ import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatSlackRouteImport } from './routes/_chat.slack'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
+import { Route as ChatMapRouteImport } from './routes/_chat.map'
 import { Route as ChatNotesRouteImport } from './routes/_chat.notes'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatNeedsYouRouteImport } from './routes/_chat.needs-you'
@@ -140,6 +141,11 @@ const ChatSettingsRoute = ChatSettingsRouteImport.update({
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatMapRoute = ChatMapRouteImport.update({
+  id: '/map',
+  path: '/map',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatNotesRoute = ChatNotesRouteImport.update({
@@ -384,6 +390,7 @@ export interface FileRoutesByFullPath {
   '/jarvis': typeof ChatJarvisRoute
   '/needs-you': typeof ChatNeedsYouRoute
   '/new': typeof ChatNewRoute
+  '/map': typeof ChatMapRoute
   '/notes': typeof ChatNotesRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
@@ -442,6 +449,7 @@ export interface FileRoutesByTo {
   '/jarvis': typeof ChatJarvisRoute
   '/needs-you': typeof ChatNeedsYouRoute
   '/new': typeof ChatNewRoute
+  '/map': typeof ChatMapRoute
   '/notes': typeof ChatNotesRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
@@ -503,6 +511,7 @@ export interface FileRoutesById {
   '/_chat/jarvis': typeof ChatJarvisRoute
   '/_chat/needs-you': typeof ChatNeedsYouRoute
   '/_chat/new': typeof ChatNewRoute
+  '/_chat/map': typeof ChatMapRoute
   '/_chat/notes': typeof ChatNotesRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
@@ -565,6 +574,7 @@ export interface FileRouteTypes {
     | '/jarvis'
     | '/needs-you'
     | '/new'
+    | '/map'
     | '/notes'
     | '/pull-requests'
     | '/settings'
@@ -623,6 +633,7 @@ export interface FileRouteTypes {
     | '/jarvis'
     | '/needs-you'
     | '/new'
+    | '/map'
     | '/notes'
     | '/pull-requests'
     | '/settings'
@@ -683,6 +694,7 @@ export interface FileRouteTypes {
     | '/_chat/jarvis'
     | '/_chat/needs-you'
     | '/_chat/new'
+    | '/_chat/map'
     | '/_chat/notes'
     | '/_chat/pull-requests'
     | '/_chat/settings'
@@ -847,6 +859,13 @@ declare module '@tanstack/react-router' {
       path: '/pull-requests'
       fullPath: '/pull-requests'
       preLoaderRoute: typeof ChatPullRequestsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/map': {
+      id: '/_chat/map'
+      path: '/map'
+      fullPath: '/map'
+      preLoaderRoute: typeof ChatMapRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/notes': {
@@ -1230,6 +1249,7 @@ interface ChatRouteChildren {
   ChatJarvisRoute: typeof ChatJarvisRoute
   ChatNeedsYouRoute: typeof ChatNeedsYouRoute
   ChatNewRoute: typeof ChatNewRoute
+  ChatMapRoute: typeof ChatMapRoute
   ChatNotesRoute: typeof ChatNotesRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
@@ -1251,6 +1271,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatJarvisRoute: ChatJarvisRoute,
   ChatNeedsYouRoute: ChatNeedsYouRoute,
   ChatNewRoute: ChatNewRoute,
+  ChatMapRoute: ChatMapRoute,
   ChatNotesRoute: ChatNotesRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
