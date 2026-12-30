@@ -2,6 +2,7 @@ import {
   CoordinatorCallId,
   EnvironmentId,
   CoordinatorError,
+  RunAttemptId,
   ThreadId,
   type OrchestrationV2ThreadShell,
   type TurnContext,
@@ -33,7 +34,12 @@ import * as TurnContextModule from "./turnContext.ts";
 const COORDINATOR = ThreadId.make("thread:coordinator");
 const OVERSEEN = ThreadId.make("thread:overseen");
 const UNRELATED = ThreadId.make("thread:unrelated");
-const TYPED = { text: "Go on", creationSource: "web", resumes: false } as const;
+const TYPED = {
+  text: "Go on",
+  creationSource: "web",
+  attemptId: RunAttemptId.make("first"),
+  resumes: false,
+} as const;
 
 const turnContext = (text: string): TurnContext => ({
   key: "rucode_coordinator",

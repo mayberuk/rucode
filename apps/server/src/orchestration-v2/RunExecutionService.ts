@@ -2710,6 +2710,7 @@ export const layer: Layer.Layer<
                 ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId, {
                   text: input.message.text,
                   creationSource: input.message.creationSource,
+                  attemptId: input.attemptId,
                   resumes: input.resume === true,
                 })),
               ];

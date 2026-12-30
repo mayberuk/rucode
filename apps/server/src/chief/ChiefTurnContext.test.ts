@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
   type ChiefCard,
@@ -435,10 +436,18 @@ it.effect("lists kept notices whole, measuring the waiting entry in bytes", () =
 });
 
 it.effect.each([
-  { sent: "a message", text: "Go on", creationSource: "mcp", takes: true },
-  { sent: "Claude's own wake", text: "Go on", creationSource: "provider", takes: false },
-  { sent: "a command, also when resumed", text: "/compact", creationSource: "web", takes: false },
-] as const)("waiting messages go along with $sent: $takes", ({ text, creationSource, takes }) => {
+  { sent: "a message", takes: true },
+  { sent: "a turn that goes on where it stopped", resumes: true, takes: false },
+  { sent: "Claude's own wake", creationSource: "provider", takes: false },
+  { sent: "a command, also when resumed", text: "/compact", takes: false },
+] as const)("waiting messages go along with $sent: $takes", ({ takes, ...sent }) => {
+  const prompt = {
+    text: "Go on",
+    creationSource: "web",
+    attemptId: RunAttemptId.make("first"),
+    resumes: false,
+    ...sent,
+  } as const;
   const run = makeRun(chiefThread, RunId.make("woken"), DateTime.makeUnsafe(at), {
     status: "running",
   });
@@ -450,7 +459,6 @@ it.effect.each([
   });
   const mail = { key: "rucode_chief_mail", text: "Question: May I merge?" };
   return Effect.gen(function* () {
-    const prompt = { text, creationSource, resumes: false };
     const entries = yield* (yield* context).entriesFor(chiefThread, prompt);
     expect(entries?.some(({ key }) => key === mail.key)).toBe(takes);
   }).pipe(

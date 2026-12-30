@@ -12,6 +12,7 @@ import {
   type OrchestratorMcpThreadReadResult,
   ProjectId,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -106,6 +107,7 @@ const fixture = Effect.gen(function* () {
     stalled: false,
     full: false,
     run: "running" as OrchestrationV2Run["status"],
+    attempt: RunAttemptId.make("first"),
   };
   const gate = AgentMessageGate.of({
     chief: null,
@@ -247,7 +249,13 @@ const fixture = Effect.gen(function* () {
             );
             return Effect.succeed({
               ...idleThreadProjection(liveThreadShell(id)),
-              runs: [makeRun(id, runId, now, { userMessageId: messageId, status: control.run })],
+              runs: [
+                makeRun(id, runId, now, {
+                  userMessageId: messageId,
+                  status: control.run,
+                  activeAttemptId: control.attempt,
+                }),
+              ],
               messages: [
                 makeMessage(id, messageId, now, {
                   role: "user",
@@ -330,12 +338,12 @@ const fixture = Effect.gen(function* () {
         Stream.runDrain,
       );
     }).pipe(Effect.scoped);
-  const ride = (id: string, options: { forPerson?: boolean; onlyAgain?: boolean } = {}) =>
+  const ride = (id: string, options: { forPerson?: boolean } = {}) =>
     gate.chief!.ride({
       threadId: chief,
       runId: RunId.make(id),
+      attemptId: control.attempt,
       forPerson: true,
-      onlyAgain: false,
       ...options,
     });
   const awaited = store.getRecord("chief-awaited", "desk:a").pipe(Effect.map(Option.getOrNull));
@@ -544,14 +552,13 @@ it.effect("waiting messages ride along with a turn and count as read only once i
     expect((yield* f.records).map(({ status }) => status)).toEqual(["held", "held"]);
     expect(Option.isNone(yield* store.getRecord("chief-ride", "agent-turn"))).toBe(true);
 
-    expect(yield* f.ride("resumed", { onlyAgain: true })).toEqual([]);
     f.control.run = "running";
     const both = yield* f.ride("person-turn");
     expect(both.map(({ text }) => text)).toEqual([
       expect.stringContaining("\nthe answer"),
       expect.stringContaining("\nupdate"),
     ]);
-    expect(yield* f.ride("person-turn", { onlyAgain: true })).toEqual(both);
+    expect(yield* f.ride("person-turn")).toEqual(both);
     expect(yield* f.ride("next-turn")).toEqual([]);
     yield* TestClock.adjust("15 minutes");
     expect(f.deliveries).toHaveLength(0);
@@ -562,6 +569,21 @@ it.effect("waiting messages ride along with a turn and count as read only once i
     const ride = Option.getOrThrow(yield* store.getRecord("chief-ride", "person-turn"));
     expect(ride).toMatchObject({ status: "given", body: { chats: 2 } });
     expect(ride.body.chat).toBeUndefined();
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("messages come back when their turn started again without them", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    const store = yield* Store.CoordinatorStore;
+    yield* f.send("update");
+    expect(yield* f.ride("turn")).toHaveLength(1);
+    f.control.attempt = RunAttemptId.make("second");
+    f.control.run = "completed";
+    yield* f.finish;
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["held"]);
+    expect(Option.isNone(yield* store.getRecord("chief-ride", "turn"))).toBe(true);
   }).pipe(Effect.provide(database)),
 );
 

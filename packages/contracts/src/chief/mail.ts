@@ -1,7 +1,14 @@
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import { EnvironmentId, IsoDateTime, MessageId, RunId, ThreadId } from "../baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  MessageId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+} from "../baseSchemas.ts";
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const Line = (max: number) =>
@@ -78,6 +85,8 @@ export type ChiefRide = typeof ChiefRide.Type;
 
 export const ChiefRideRecord = Schema.Struct({
   ...ChiefRide.fields,
+  /** The start of the turn that took the messages along last. */
+  attemptId: RunAttemptId,
   messageIds: Schema.Array(MessageId),
 });
 

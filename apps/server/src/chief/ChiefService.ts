@@ -397,7 +397,9 @@ const make = Effect.gen(function* () {
     store
       .listRecords({ kind: "chief-ride", status: "given", threadId, limit: CHIEF_RIDE_LIMIT })
       .pipe(
-        Effect.map((rows) => rows.map(({ body: { messageIds: _, ...ride } }) => ride)),
+        Effect.map((rows) =>
+          rows.map(({ body: { messageIds: _, attemptId: __, ...ride } }) => ride),
+        ),
         Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
       );
 

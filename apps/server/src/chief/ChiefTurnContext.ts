@@ -2,6 +2,7 @@ import {
   type ChiefCard,
   type ChiefComingUp,
   type ChiefMemory,
+  type RunAttemptId,
   type RunId,
   type ThreadId,
   isQuiet,
@@ -99,7 +100,7 @@ export function chiefStateText(input: {
 export interface TurnPrompt {
   readonly text: string;
   readonly creationSource: ProviderAdapterTurnMessage["creationSource"];
-  /** The provider goes on by itself and is sent no context. */
+  readonly attemptId: RunAttemptId;
   readonly resumes: boolean;
 }
 
@@ -186,8 +187,9 @@ export const make = Effect.gen(function* () {
       const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       const run = runs[0];
       if (!run) return [];
-      // Neither a slash command nor Claude's own wake sends the model any context.
+      // None of these sends the model any context: a resume, Claude's own wake, a slash command.
       if (
+        prompt.resumes ||
         prompt.creationSource === "provider" ||
         SLASH_COMMAND_PATTERN.test(trimMessageText(prompt.text))
       )
@@ -196,8 +198,8 @@ export const make = Effect.gen(function* () {
       return yield* gate.chief.ride({
         threadId,
         runId,
+        attemptId: prompt.attemptId,
         forPerson: cause === "person",
-        onlyAgain: prompt.resumes,
       });
     },
     Effect.catchCause((cause) =>

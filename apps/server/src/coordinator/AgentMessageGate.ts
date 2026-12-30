@@ -3,6 +3,7 @@ import type {
   CoordinatorError,
   EnvironmentId,
   MessageId,
+  RunAttemptId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -61,10 +62,9 @@ export interface ChiefGate {
   readonly ride: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
+    readonly attemptId: RunAttemptId;
     /** The person started the turn, so what they wait for may answer them in it. */
     readonly forPerson: boolean;
-    /** The turn takes nothing new: only what it had before it was interrupted. */
-    readonly onlyAgain: boolean;
   }) => Effect.Effect<ReadonlyArray<{ readonly key: string; readonly text: string }>>;
 }
 

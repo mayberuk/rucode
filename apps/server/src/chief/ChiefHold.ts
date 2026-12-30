@@ -264,7 +264,7 @@ const install = Effect.gen(function* () {
     .getSetting("chiefProfile")
     .pipe(Effect.map((profile) => isQuiet(Option.getOrNull(profile))));
 
-  /** A ride counts as read once its turn completes; any other end puts its messages back. */
+  /** A ride counts as read once the start that took it along completes; any other end puts it back. */
   const settleRides = Effect.fn("ChiefHold.settleRides")(function* (chiefId: ThreadId | undefined) {
     let open = false;
     for (const ride of yield* store.listRecords({
@@ -272,18 +272,18 @@ const install = Effect.gen(function* () {
       status: "riding",
       limit: -1,
     })) {
-      const { runId, messageIds } = ride.body;
-      const status = ride.threadId
+      const { runId, attemptId, messageIds } = ride.body;
+      const run = ride.threadId
         ? yield* threads.getThreadRecords(ride.threadId, ["runs"], { runIds: [runId] }).pipe(
-            Effect.map(({ runs }) => runs[0]?.status ?? null),
+            Effect.map(({ runs }) => runs[0] ?? null),
             Effect.orElseSucceed(() => (ride.threadId === chiefId ? undefined : null)),
           )
         : null;
-      if (status === undefined || (status !== null && !Threads.isTerminalRunStatus(status))) {
+      if (run === undefined || (run !== null && !Threads.isTerminalRunStatus(run.status))) {
         open = true;
         continue;
       }
-      const read = status === "completed";
+      const read = run?.status === "completed" && run.activeAttemptId === attemptId;
       yield* store.inTransaction(
         Effect.gen(function* () {
           const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -475,10 +475,10 @@ const install = Effect.gen(function* () {
     };
     const pass = tooLong(renderMails([entry(message, false, current.environmentId)]));
     if (pass || !holding) {
-      const next = yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
+      yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
       const remaining = yield* held;
       if (!holding && !remaining.some(fromSender)) return { queue: true } as const;
-      if (pass && (Number.isFinite(next) || remaining.length > 0)) return retrySend;
+      if (pass && remaining.length > 0) return retrySend;
     }
     const row = yield* store
       .inTransaction(
@@ -566,7 +566,7 @@ const install = Effect.gen(function* () {
   );
 
   const ride: ChiefGate["ride"] = Effect.fn("ChiefHold.ride")(
-    function* ({ threadId, runId, forPerson, onlyAgain }) {
+    function* ({ threadId, runId, attemptId, forPerson }) {
       const current = yield* chief.current;
       if (!current?.on || current.threadId !== threadId) return [];
       const textFor = Effect.fn("ChiefHold.rideText")(function* ({ body }: Held) {
@@ -582,22 +582,62 @@ const install = Effect.gen(function* () {
           }
         );
       });
-      const entries = [];
+      const board = Effect.fn("ChiefHold.board")(function* (rows: ReadonlyArray<Held>, at: string) {
+        if (rows.length === 0) return [];
+        const riding: Array<{
+          readonly row: Held;
+          readonly fitted: NonNullable<Effect.Success<ReturnType<typeof textFor>>>;
+        }> = [];
+        for (const row of rows) {
+          if (riding.length === CHIEF_RIDE_MESSAGES) break;
+          const fitted = yield* textFor(row);
+          if (fitted) riding.push({ row, fitted });
+        }
+        const updatedAt = DateTime.formatIso(yield* DateTime.now);
+        const chats = new Set(riding.map(({ row }) => chatId(row.body)));
+        yield* store.inTransaction(
+          Effect.gen(function* () {
+            for (const row of rows)
+              if (row.status === "riding" && !riding.some((taken) => taken.row === row))
+                yield* store.putRecord({ ...row, status: "held", updatedAt });
+            for (const { row, fitted } of riding) {
+              yield* store.putRecord({ ...row, status: "riding", updatedAt });
+              for (const detail of fitted.kept)
+                yield* keepDetail(detail, row.body.messageId, updatedAt);
+            }
+            if (riding.length === 0) return yield* store.removeRecord("chief-ride", runId);
+            const { environmentId, threadId: sender, title } = riding[0]!.row.body;
+            yield* store.putRecord({
+              kind: "chief-ride",
+              id: runId,
+              status: "riding",
+              threadId,
+              createdAt: at,
+              updatedAt,
+              body: {
+                runId,
+                attemptId,
+                at,
+                chats: chats.size,
+                ...(chats.size === 1 ? { chat: { environmentId, threadId: sender, title } } : {}),
+                ...(riding.some(({ row }) => row.body.report?.kind === "question")
+                  ? { asked: true }
+                  : {}),
+                messageIds: riding.map(({ row }) => row.body.messageId),
+              },
+            });
+          }),
+        );
+        return riding.map(({ fitted }) => fitted.entry);
+      });
       // A turn that starts again gets the messages it already has, never more.
       const earlier = Option.getOrNull(yield* store.getRecord("chief-ride", runId));
       if (earlier) {
-        for (const id of earlier.body.messageIds) {
-          const row = Option.getOrNull(yield* store.getRecord("chief-held", id));
-          const fitted = row && (yield* textFor(row));
-          if (!fitted) continue;
-          entries.push(fitted.entry);
-          // A sender that has stopped since can push text into a detail that was not kept before.
-          const at = DateTime.formatIso(yield* DateTime.now);
-          for (const detail of fitted.kept) yield* keepDetail(detail, row.body.messageId, at);
-        }
-        return entries;
+        const rows = yield* Effect.forEach(earlier.body.messageIds, (id) =>
+          store.getRecord("chief-held", id),
+        );
+        return yield* board(rows.flatMap(Option.toArray), earlier.body.at);
       }
-      if (onlyAgain) return [];
       const taken = yield* lock
         .withPermitsIfAvailable(1)(
           Effect.gen(function* () {
@@ -610,49 +650,7 @@ const install = Effect.gen(function* () {
                 !pending?.messageIds.includes(body.messageId) &&
                 (forPerson || body.awaited !== "person"),
             );
-            const riding: Array<{
-              readonly row: Held;
-              readonly fitted: NonNullable<Effect.Success<ReturnType<typeof textFor>>>;
-            }> = [];
-            for (const row of rows) {
-              if (riding.length === CHIEF_RIDE_MESSAGES) break;
-              const fitted = yield* textFor(row);
-              if (fitted) riding.push({ row, fitted });
-            }
-            if (riding.length === 0) return [];
-            const at = DateTime.formatIso(yield* DateTime.now);
-            const chats = new Set(riding.map(({ row }) => chatId(row.body)));
-            const { environmentId, threadId: sender, title } = riding[0]!.row.body;
-            yield* store.inTransaction(
-              Effect.gen(function* () {
-                for (const { row, fitted } of riding) {
-                  yield* store.putRecord({ ...row, status: "riding", updatedAt: at });
-                  for (const detail of fitted.kept)
-                    yield* keepDetail(detail, row.body.messageId, at);
-                }
-                yield* store.putRecord({
-                  kind: "chief-ride",
-                  id: runId,
-                  status: "riding",
-                  threadId,
-                  createdAt: at,
-                  updatedAt: at,
-                  body: {
-                    runId,
-                    at,
-                    chats: chats.size,
-                    ...(chats.size === 1
-                      ? { chat: { environmentId, threadId: sender, title } }
-                      : {}),
-                    ...(riding.some(({ row }) => row.body.report?.kind === "question")
-                      ? { asked: true }
-                      : {}),
-                    messageIds: riding.map(({ row }) => row.body.messageId),
-                  },
-                });
-              }),
-            );
-            return riding.map(({ fitted }) => fitted.entry);
+            return yield* board(rows, DateTime.formatIso(yield* DateTime.now));
           }),
         )
         .pipe(
