@@ -11,6 +11,7 @@ import {
   type NoteChanged,
   type NoteError,
   type NoteSource,
+  type NotesListInput,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -1436,6 +1437,39 @@ it.layer(layer)("NoteActions", (it) => {
         ]);
         expect(page.counts).toEqual({ yours: 1, agents: 201 });
         expect(rest.counts).toBeUndefined();
+      }),
+    );
+
+    it.effect("lists one writer's notes in one repository, counting both writers there", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const by = (writer: string) =>
+          `ticket: {source: {threadId: ${talk}, messageId: null, threadTitle: Talk, at: "${START}", by: ${writer}}}\n`;
+        const notes = [
+          { writer: "user", repository: "acme/storefront" },
+          { writer: "agent", repository: "acme/storefront" },
+          { writer: "user", repository: "acme/toolbelt" },
+          { writer: "agent", repository: "acme/toolbelt" },
+          { writer: "agent", repository: "acme/storefront" },
+        ];
+        yield* write(
+          app.folder,
+          notes.length,
+          (index) => `Widget ${index}`,
+          "open",
+          (index) => `repository: ${notes[index]!.repository}\n${by(notes[index]!.writer)}`,
+        );
+        const list = (filter: Partial<NotesListInput>) =>
+          app.actions.list({ tab: "open", today: TODAY, ...filter });
+
+        const theirs = yield* list({ by: "agents", repository: "acme/storefront" });
+        expect(theirs.rows.map(({ key }) => key).toSorted()).toEqual(["note-00001", "note-00004"]);
+        expect(theirs.counts).toEqual({ yours: 1, agents: 2 });
+        expect(theirs.repositories?.toSorted()).toEqual(["acme/storefront", "acme/toolbelt"]);
+
+        const yours = yield* list({ by: "yours" });
+        expect(yours.rows.map(({ key }) => key).toSorted()).toEqual(["note-00000", "note-00002"]);
+        expect((yield* list({ by: "all" })).rows).toHaveLength(5);
       }),
     );
 

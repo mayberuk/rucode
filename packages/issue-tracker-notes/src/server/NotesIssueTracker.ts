@@ -123,6 +123,7 @@ const CAPABILITIES: IssueCapabilities = {
 
 /** Notes have no accounts: whoever runs this server wrote every one of them. */
 const VIEWER: IssueActor = { login: "you", name: null, avatarUrl: null };
+const AGENT: IssueActor = { login: "agent", name: null, avatarUrl: null };
 
 const NOTE_STATES: ReadonlyArray<{
   readonly value: NoteStateValue;
@@ -404,7 +405,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       displayKey: key,
       title: fields.title.trim() || key,
       url: yield* fileUrl(file),
-      author: VIEWER,
+      author: ticket.source?.by === "agent" ? AGENT : VIEWER,
       state: known.state,
       createdAt,
       updatedAt,

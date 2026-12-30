@@ -59,6 +59,12 @@ const THIS_MACHINE = "this machine";
 const SURROUNDING_QUOTES = /^["'`“”‘’„«»]+|["'`“”‘’„«»]+$/gu;
 const comparableWords = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
 
+/** A note's writer as an agent reads it: "you" would name the agent itself. */
+const authorOf = (host: string, actor: { readonly login: string } | null | undefined) => {
+  if (actor === null || actor === undefined) return null;
+  return host === NOTES_HOST && actor.login === "you" ? "user" : actor.login;
+};
+
 const ANSWER_ID_PREFIX = "async-answer:";
 
 /** The text of an answer's message also holds the agent's questions; these are the user's words. */
@@ -383,7 +389,7 @@ const make = Effect.gen(function* () {
         displayKey: entry.displayKey,
         title: entry.title,
         state: entry.state,
-        author: entry.author?.login ?? null,
+        author: authorOf(entry.host, entry.author),
         assignees: entry.assignees.map((actor) => actor.login),
         labels: entry.labels.map((label) => label.name),
         updatedAt: entry.updatedAt,
@@ -689,7 +695,7 @@ const make = Effect.gen(function* () {
           writable: detail.writable,
           capabilities: detail.capabilities,
           states: detail.states,
-          author: detail.author?.login ?? null,
+          author: authorOf(target.host, detail.author),
           assignees: detail.assignees.map((actor) => actor.login),
           labels: detail.labels.map((label) => label.name),
           createdAt: detail.createdAt,
