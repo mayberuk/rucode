@@ -338,17 +338,18 @@ export function evaluatePullRequestWatch(
   }
 
   let quietChecks = headMoved ? undefined : watch.quietChecks;
-  if (checks.length > 0 && !unread) {
-    const read = checks.map((check) => `${check.status} ${check.name}`).toSorted();
-    if (!checksPending) {
+  // Partial reads count: one that keeps failing would otherwise hold the chat for good.
+  if (checks.length > 0) {
+    const pending = checks.filter((check) => check.status === "pending");
+    const names = pending.map((check) => check.name).toSorted();
+    if (pending.length === 0) {
       quietChecks = undefined;
-    } else if (quietChecks?.checks.join("\n") !== read.join("\n")) {
-      quietChecks = { checks: read, since: DateTime.formatIso(DateTime.makeUnsafe(now)) };
+    } else if (quietChecks?.checks.join("\n") !== names.join("\n")) {
+      quietChecks = { checks: names, since: DateTime.formatIso(DateTime.makeUnsafe(now)) };
     } else if (
       quietChecks.told !== true &&
       now - Date.parse(quietChecks.since) >= PULL_REQUEST_WATCH_QUIET_CHECKS_MS
     ) {
-      const pending = checks.filter((check) => check.status === "pending");
       changes.push({ kind: "checks-stuck", since: quietChecks.since, pending });
       quietChecks = { ...quietChecks, told: true };
     }
