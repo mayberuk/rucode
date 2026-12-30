@@ -31,7 +31,13 @@ import {
   ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
-import { acceptStage, readFact, stageFromDispatch, threadGroup } from "@t3tools/shared/coordinator";
+import {
+  acceptStage,
+  holdsStage,
+  readFact,
+  stageFromDispatch,
+  threadGroup,
+} from "@t3tools/shared/coordinator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -249,8 +255,13 @@ export class CoordinatorRegistry extends Context.Service<
   }
 >()("t3/coordinator/CoordinatorRegistry") {}
 
-/** A status-tool fact stays valid this long unless the report names its next report time. */
+/**
+ * A status-tool fact stays valid this long unless the report names its next report time. A wait
+ * outlasts it while the chat is idle, and so does a stage that `holdsStage`.
+ */
 const STATUS_TOOL_BUDGET_SECONDS = 45 * 60;
+/** A background task that ends just after the report starts one more short run, which changes nothing. */
+const SAME_TURN_MS = 2 * 60_000;
 const SPEND_BUDGET_SECONDS = 10 * 60;
 /** A dispatch run is live for three missed heartbeats. */
 const RUN_LIVENESS_HEARTBEATS = 3;
@@ -474,16 +485,20 @@ function resolveStage(
         view.part === gate.part &&
         Date.parse(view.lastRowAt) >= Date.parse(gate.lastRowAt),
     );
+  const standing: Fact<StageValue> | undefined =
+    newest === undefined || holdsStage(newest.value?.stage)
+      ? newest && { ...newest, budgetSeconds: null }
+      : { ...newest, value: null };
   return {
     stage: fresh ??
-      (newest === undefined ? undefined : { ...newest, value: null }) ?? {
+      standing ?? {
         value: null,
         source: "rucode-events",
         observedAt: fallbackObservedAt,
         budgetSeconds: null,
       },
     owner: fresh?.value?.stageSource ?? null,
-    stale: fresh === undefined && newest !== undefined,
+    stale: fresh === undefined && standing?.value === null,
     evidence: {
       partMerged: runs.some(({ view }) => view.outcome === "part-merged"),
       gatePassed: runs.some(
@@ -1507,6 +1522,17 @@ const make = Effect.gen(function* () {
     setHealth: (next) => Ref.set(health, next),
   };
 
+  // The shell is a costly read, so callers ask only about a chat whose wait has expired.
+  const isIdleSince = (threadId: ThreadId, statedAt: IsoDateTime) =>
+    Effect.map(
+      projections.getThreadShell(threadId),
+      (shell) =>
+        shell !== null &&
+        shell.activeRunId === null &&
+        (shell.pendingBackgroundTasks ?? []).length === 0 &&
+        (shell.latestRunStartedAt?.epochMilliseconds ?? 0) <= Date.parse(statedAt) + SAME_TURN_MS,
+    );
+
   const buildRecord = Effect.fnUntraced(function* (input: {
     readonly link: StoredLink;
     readonly thread: OrchestrationV2AppThread;
@@ -1612,7 +1638,14 @@ const make = Effect.gen(function* () {
         ...(plan?.finishBy == null ? {} : { finishBy: plan.finishBy }),
       };
     }
-    const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
+    const statedWait = factOf("waitingOn", "rucode-events");
+    const freshWait = fresh(statedWait);
+    const waitingOn =
+      freshWait.value === null &&
+      statedWait.value !== null &&
+      (yield* isIdleSince(thread.id, statedWait.observedAt))
+        ? fresh({ ...statedWait, budgetSeconds: null })
+        : freshWait;
     const status = fresh(factOf("status", "status-tool"));
     const nextExpected = factOf("nextExpected", "coordinator");
     const run = fresh(runFact);

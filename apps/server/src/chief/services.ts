@@ -27,7 +27,7 @@ import type {
   ChiefReceiveAnswerParameters,
   ChiefReceiveQuestionParameters,
   ChiefRememberInput,
-  ChiefRemindParameters,
+  ChiefRemindInput,
   ChiefSnapshot,
   ChiefUpdateInput,
   ChiefWithdrawCardParameters,
@@ -176,7 +176,9 @@ export class ChiefRecords extends Context.Service<
     };
     readonly comingUp: {
       readonly put: Operation<ChiefComingUp, ChiefComingUp>;
-      readonly remind: Operation<typeof ChiefRemindParameters.Type, ChiefComingUp>;
+      readonly remind: Operation<typeof ChiefRemindInput.Type, ChiefComingUp>;
+      /** Ends reminders that are dealt with, and gives back the ones it found. */
+      readonly finish: Operation<ReadonlyArray<string>, ReadonlyArray<ChiefComingUp>>;
       readonly remove: Operation<string, void>;
       readonly list: Result<ReadonlyArray<ChiefComingUp>>;
     };

@@ -103,7 +103,11 @@ it.effect("keeps Chief's records and their reversals across restarts in the exis
       expect(yield* service.comingUp.list).toEqual([reminder]);
       yield* service.done.undo(done.id);
       yield* service.memories.forget(memory.id);
-      yield* service.comingUp.remove(reminder.id);
+      const card = { ...reminder, id: "card", kind: "question" as const, cardId: "card" };
+      yield* service.comingUp.put(card);
+      expect(yield* service.comingUp.finish([reminder.id, "card", "gone"])).toEqual([reminder]);
+      expect(yield* service.comingUp.list).toEqual([card]);
+      yield* service.comingUp.remove("card");
     }).pipe(Effect.provide(records));
 
     yield* Effect.gen(function* () {

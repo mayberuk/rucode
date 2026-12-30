@@ -131,10 +131,20 @@ export const ChiefReadyToTryParameters = Schema.Struct({
 });
 export const ChiefReadyToTryResult = Schema.Struct({ item: ReadyToTryItem });
 
-export const ChiefRemindParameters = ChiefComingUp.mapFields(
+export const ChiefRemindInput = ChiefComingUp.mapFields(
   Struct.pick(["at", "title", "workspaceId"]),
 );
-export const ChiefRemindResult = Schema.Struct({ reminder: ChiefComingUp });
+const doneReminders = Schema.Array(ChiefComingUp.fields.id).check(Schema.isBetweenLength(1, 100));
+const absent = Schema.optionalKey(Schema.Never);
+export const ChiefRemindParameters = Schema.Union([
+  Schema.Struct({ ...ChiefRemindInput.fields, done: Schema.optionalKey(doneReminders) }),
+  Schema.Struct({ done: doneReminders, at: absent, title: absent, workspaceId: absent }),
+]);
+export const ChiefRemindResult = Schema.Struct({
+  reminder: Schema.optionalKey(ChiefComingUp),
+  /** The reminders that ended. An id that is no longer there is left out. */
+  done: Schema.optionalKey(Schema.Array(ChiefComingUp)),
+});
 
 export const ChiefRememberParameters = ChiefRememberInput;
 export const ChiefRememberResult = Schema.Struct({ memory: ChiefMemory });

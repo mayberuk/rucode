@@ -151,6 +151,43 @@ describe("driver budget changes", () => {
     expect(changes(paused)).toEqual([]);
   });
 
+  it("lets a driver that said done or merged everything rest, and not one that went on", () => {
+    const idle = record({
+      stage: {
+        ...fact({ stage: "building" as const, step: null, stageSource: "status-tool" as const }),
+        observedAt: at(-3600),
+      },
+      status: {
+        ...fact({ threadStatus: "idle", needs: "nothing" as const, update: null }),
+        observedAt: at(-3600),
+      },
+      lastHeardAt: at(-1800),
+    });
+    const said = (time: string): CoordinatorThreadRecord["stageClaim"] => ({
+      stage: "done",
+      by: "status-tool",
+      at: time,
+      missing: "done-needs-evidence",
+    });
+    const request = (state: "open" | "merged", mergedAt: string | null) => ({
+      number: 1,
+      title: "Part",
+      repository: "owner/repo",
+      state,
+      mergedAt,
+      checks: "passing" as const,
+      url: "https://example.com/1",
+    });
+    const alarms = (patch: Partial<CoordinatorThreadRecord>) =>
+      changes({ ...idle, ...patch }).map((change) => change.what);
+    expect(alarms({ stageClaim: said(at(-1800)) })).toEqual([]);
+    expect(alarms({ stageClaim: said(at(-7200)) })).toEqual(["nobody"]);
+    const merged = request("merged", at(-1800));
+    expect(alarms({ pullRequests: fact([merged]) })).toEqual([]);
+    expect(alarms({ pullRequests: fact([merged, request("open", null)]) })).toEqual(["nobody"]);
+    expect(alarms({ pullRequests: fact([request("merged", at(-7200))]) })).toEqual(["nobody"]);
+  });
+
   it("reports ready work after thirty minutes until the last open request merges", () => {
     const ready = record({
       stage: {

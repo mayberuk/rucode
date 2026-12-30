@@ -71,7 +71,7 @@ export function chiefStateText(input: {
       title: "Reminders due:",
       entries: input.comingUp
         .filter((entry) => entry.kind === "reminder" && Date.parse(entry.at) <= input.now)
-        .map((entry) => `${entry.title} (due ${entry.at})`),
+        .map((entry) => `${entry.id}: ${entry.title} (due ${entry.at})`),
     },
     {
       title: "You remember:",

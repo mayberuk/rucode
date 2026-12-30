@@ -322,20 +322,23 @@ it.live.each([
         };
         const login = { environmentId, label, kept, linked: true, readable: true, tooOld: false };
         const { lines } = listText(
-          { logins: [login], entries: [], told: new Map(), now: Date.parse(due) },
+          {
+            logins: [login],
+            entries: [],
+            told: new Map(),
+            now: Date.parse(due),
+            work: [],
+            cards: [],
+            since: 0,
+          },
           { lines: 15 },
         );
         shown.push(lines.map((l) => l.text));
-        expect(lines[1]?.key).toBe(JSON.stringify([environmentId, "thread", threadId]));
+        expect(lines[0]?.key).toBe(JSON.stringify([environmentId, threadId]));
       },
     });
     const time = clock.format(Date.parse(approval));
-    expect(shown).toEqual([
-      [
-        'Canvas kit, "Desk": approved, nothing recorded since ' + time + '. It waits on "Layout".',
-        'Export: waits for you. "Which format?" (chat "Export"), asked ' + time + ".",
-      ],
-    ]);
+    expect(shown).toEqual([['Export: asks "Which format?" Asked ' + time + "."]]);
     expect(messages.map(({ at, text }) => [at, text])).toEqual([[due, expected(due, 1).text]]);
   }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );

@@ -262,7 +262,12 @@ export const ListEvent = Schema.Union([
 ]);
 export type ListEvent = typeof ListEvent.Type;
 
-export const ListLine = Schema.Struct({ key: Detail, text: Detail, facts: Text(16_000) });
+export const ListLine = Schema.Struct({
+  key: Detail,
+  text: Detail,
+  facts: Text(16_000),
+  waitsForYou: Schema.optionalKey(Schema.Literal(true)),
+});
 export type ListLine = typeof ListLine.Type;
 
 const ViewPost = Schema.Struct({

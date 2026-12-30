@@ -229,12 +229,10 @@ it.effect("puts the list and its rules in separate entries on every Chief turn",
         "rucode_chief_list_rules",
       ]);
       expect(entries[0]?.text).toContain(
-        "On every wake, check every initiative in `rucode_chief_list`.",
+        "On every wake, go through `rucode_chief_list`, first what is not moving.",
       );
       expect(entries[2]?.text).toBe(text);
-      expect(entries[3]?.text).toContain(
-        "A warning can be old: open `chief_list` before you act on it.",
-      );
+      expect(entries[3]?.text).toContain("A warning can be old: find its plan");
       expect(byteLength(entries[3]!.text)).toBeLessThan(1_600);
     }
   }).pipe(Effect.provide(listServices("on", null, Effect.succeed(text))));
@@ -247,6 +245,9 @@ it.effect("says how many lines did not fit", () => {
       now,
       entries: [],
       told: new Map(),
+      work: [],
+      cards: [],
+      since: 0,
       logins: [
         {
           environmentId,
@@ -283,15 +284,14 @@ it.effect("says how many lines did not fit", () => {
         },
       ],
     },
-    { lines: 29, bytes: 3000 },
+    { lines: 12, bytes: 3000 },
   );
   return Effect.gen(function* () {
     const entries = (yield* (yield* context).entriesFor(chiefThread))!;
     const entry = entries.find(({ key }) => key === "rucode_chief_list")!.text;
     const shown = entry.match(/^\d+\. /gmu)?.length ?? 0;
     expect(shown).toBeGreaterThan(0);
-    expect(shown).toBeLessThan(30);
-    expect(entry).toMatch(new RegExp(`\\b${40 - shown} more\\.$`, "u"));
+    expect(entry).toContain(`(${40 - shown} more not shown)`);
     expect(byteLength(entry)).toBeLessThanOrEqual(3_000);
   }).pipe(Effect.provide(listServices("on", null, Effect.succeed(text))));
 });
@@ -351,7 +351,7 @@ it.effect.each(["trial", "on"] as const)(
         expect(rules).toContain("The list is on trial. Nothing else may rest on it.");
       } else {
         expect(entries[2]!.text).toBe("The list could not be read. Say so if asked.");
-        expect(rules).toContain("A warning can be old: open `chief_list` before you act on it.");
+        expect(rules).toContain("A warning can be old: find its plan");
       }
     }).pipe(
       Effect.provide(

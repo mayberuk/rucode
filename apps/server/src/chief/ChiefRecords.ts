@@ -84,6 +84,21 @@ const make = Effect.gen(function* () {
           cardId: null,
         });
       }),
+      finish: (ids) =>
+        store
+          .inTransaction(
+            Effect.gen(function* () {
+              const found: Array<ChiefComingUp> = [];
+              for (const id of new Set(ids)) {
+                const row = Option.getOrNull(yield* store.getRecord("chief-coming-up", id));
+                if (row?.body.kind !== "reminder") continue;
+                yield* store.removeRecord("chief-coming-up", id);
+                found.push(row.body);
+              }
+              return found;
+            }),
+          )
+          .pipe(Effect.mapError(storeFailure)),
       remove: (id) => store.removeRecord("chief-coming-up", id).pipe(Effect.mapError(storeFailure)),
       list: list("chief-coming-up", 100),
     },

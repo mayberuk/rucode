@@ -151,9 +151,7 @@ function fixture(remote?: Reading.WorkReading["Service"]) {
       readyLostBefore: null,
       failed: [],
       leftOut: { calls: 0, chats: 0, ready: 0 },
-      chats: [
-        { threadId: ThreadId.make(label), title: label + " chat", working: false, at: at(9) },
-      ],
+      chats: [{ threadId: ThreadId.make(label), title: label + " chat", working: true, at: at(9) }],
       ...patch,
     }));
   const peerServer =
@@ -217,6 +215,7 @@ function fixture(remote?: Reading.WorkReading["Service"]) {
               activeRunId: RunId.make("busy"),
             } as OrchestrationV2ThreadShell;
           }),
+        getThreadRecords: () => Effect.succeed({ messages: [] } as never),
         streamReactorEvents: (reactor) => {
           expect(reactor).toBe("lifecycle");
           return Stream.never;
@@ -265,9 +264,7 @@ function fixture(remote?: Reading.WorkReading["Service"]) {
               environmentId: there,
               tool: directory ? "coordinator_directory" : "chief_work_reading",
               arguments: {},
-              limits: directory
-                ? { runtimeMode: "approval-required", interactionMode: "plan" }
-                : { runtimeMode: "full-access", interactionMode: "default" },
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
               success: directory ? CoordinatorDirectoryResult : ChiefWorkReadingResult,
             });
             state.calls.push(input.tool);
@@ -347,7 +344,7 @@ it.effect(
           readingSince: at(12),
         });
         expect((yield* list.list("now")).text).toBe(
-          '1. Review, "Desk": last recorded 10:00: approved.\n2. biruk chat: last active 09:00.\n3. work chat: last active 09:00.\n\nRead 12:00 (biruk) and 12:00 (work).',
+          "**Running now**\n1. biruk chat: working.\n2. work chat: working.\n\nRead 12:00 (biruk) and 12:00 (work).",
         );
         yield* TestClock.adjust("1 second");
         const rows = yield* events;
@@ -416,7 +413,7 @@ it.effect("a reused local reading leaves the login readable and its warning due"
   }),
 );
 
-it.effect("keeps a healthy login's question ahead of idle chats from an unreachable login", () =>
+it.effect("keeps a healthy login's question ahead of chats from an unreachable login", () =>
   Effect.gen(function* () {
     const { state, live } = fixture();
     const question = ThreadId.make("mcp:launch:" + "a".repeat(64));
@@ -435,8 +432,8 @@ it.effect("keeps a healthy login's question ahead of idle chats from an unreacha
     state.remote = {
       chats: Array.from({ length: 20 }, (_, i) => ({
         threadId: ThreadId.make("mcp:launch:" + i.toString(16).padStart(64, "0")),
-        title: `Idle ${i}`,
-        working: false,
+        title: `Chat ${i}`,
+        working: true,
         at: at(11, 54),
       })),
     };
@@ -447,15 +444,14 @@ it.effect("keeps a healthy login's question ahead of idle chats from an unreacha
       yield* TestClock.adjust("6 minutes");
       const before = yield* list.list("now");
       expect(before.lines[0]?.key).toContain(question);
-      expect(before.lines[0]?.text).toContain('Sidebar: waits for you. "Proceed?"');
-      expect(before.lines[2]?.text).toContain("Idle 0: last active 11:54. Can't tell since 11:55.");
-      expect(before.leftOut).toBe(7);
+      expect(before.lines[0]?.text).toContain('Sidebar: asks "Proceed?"');
+      expect(before.lines[1]?.text).toContain("Chat 0: working. Can't tell since 11:55.");
+      expect(before.leftOut).toBe(9);
       expect(state.attempts).toEqual([]);
       yield* TestClock.adjust("17 seconds");
       expect([...state.accepted.values()]).toEqual([alert]);
       const after = yield* list.list("now");
-      expect(after.lines[1]?.key).toContain(question);
-      expect(after.lines[2]?.text).toContain("Idle 0");
+      expect(after.lines[0]?.key).toContain(question);
     }).pipe(Effect.provide(live()));
   }),
 );
@@ -630,7 +626,7 @@ it.effect.each(["login", "chats"] as const)(
         const list = yield* List.PromiseList;
         const first = yield* list.forPost;
         expect(first?.list.lines.find(({ text }) => text.startsWith("work chat:"))?.text).toBe(
-          "work chat: last active 09:00. Can't tell since 12:01.",
+          "work chat: working. Can't tell since 12:01.",
         );
         expect(first?.list.text).toContain("since 12:01");
         expect(first?.gaps.map((g) => g.key)).toEqual([JSON.stringify([there, source])]);
@@ -727,9 +723,9 @@ it.effect.each(["timeout", "directory", "old", "error", "read-only"] as const)(
         yield* TestClock.adjust("1 second");
         expect(yield* Fiber.join(host)).toBeNull();
         const post = yield* list.forPost;
-        expect(post?.gaps.map((g) => g.key)).toEqual(
-          fault === "directory" ? [] : [JSON.stringify([there, "login"])],
-        );
+        expect(post?.gaps.map((g) => g.key)).toEqual([
+          JSON.stringify([there, fault === "directory" ? "coordinator" : "login"]),
+        ]);
         if (fault !== "directory")
           expect(post?.list.text).toContain(
             {
@@ -763,17 +759,17 @@ it.effect("forPost twice in a row writes no row and calls no login", () =>
       const calls = [...state.calls];
       const rows = yield* saved;
       const first = yield* list.forPost;
-      expect(first?.list.lines).toHaveLength(15);
-      expect(first?.list.leftOut).toBe(25);
+      expect(first?.list.lines).toHaveLength(12);
+      expect(first?.list.leftOut).toBe(28);
       expect(first?.all).toHaveLength(40);
       expect(yield* list.forPost).toEqual(first);
       expect(yield* events).toEqual([]);
       expect(yield* saved).toEqual(rows);
       expect(state.calls).toEqual(calls);
-      expect((yield* list.turnText).split("\n")).toHaveLength(31);
+      expect((yield* list.turnText).split("\n")).toHaveLength(15);
       expect((yield* list.list("now")).text).toEqual(first?.list.text);
       expect((yield* events).map((r) => r.body)).toEqual([
-        { type: "cut", at: at(12, 0, 1), shown: 29, leftOut: 11 },
+        { type: "cut", at: at(12, 0, 1), shown: 12, leftOut: 28 },
       ]);
       yield* TestClock.adjust("9 minutes");
       expect(yield* saved).toEqual(rows);
@@ -819,16 +815,16 @@ it.effect(
         const list = yield* List.PromiseList;
         state.local = { initiatives: [{ ...review, pieces: [] }] };
         yield* TestClock.adjust("239 seconds");
-        expect((yield* list.list()).text).not.toContain("Can't tell since");
+        expect((yield* list.list("all")).text).not.toContain("Can't tell since");
         yield* TestClock.adjust("2 seconds");
-        expect((yield* list.list()).lines[0]?.text).toBe(
-          'Review, "Desk": last recorded 10:00: approved. Can\'t tell since 12:00.',
+        expect((yield* list.list("all")).lines.at(-1)?.text).toBe(
+          "Review: 0 of 1 parts done, last change 10:00. Can't tell since 12:00.",
         );
         expect(state.attempts).toEqual([]);
         state.local = { closedEarlier: [{ slug: "review", at: at(12, 3) }] };
         yield* TestClock.adjust("1 minute");
         expect((yield* list.forPost)?.gaps).toEqual([]);
-        expect((yield* list.list()).text).not.toContain("Desk");
+        expect((yield* list.list("all")).text).not.toContain("Review");
       }).pipe(Effect.provide(live()));
     }),
 );
@@ -915,10 +911,7 @@ it.effect("a failed link listing cannot erase a known login or give away its lis
       state.linksUnreadable = true;
       yield* TestClock.adjust("1 minute");
       const post = yield* list.forPost;
-      expect(post?.all.map((l) => l.text)).toEqual([
-        "biruk chat: last active 09:00.",
-        "work chat: last active 09:00.",
-      ]);
+      expect(post?.all.map((l) => l.text)).toEqual(["biruk chat: working.", "work chat: working."]);
       expect(post?.gaps.map((l) => l.key)).toEqual([
         JSON.stringify([here, "links"]),
         JSON.stringify([there, "login"]),
@@ -983,9 +976,16 @@ it.effect(
         yield* Effect.gen(function* () {
           const list = yield* List.PromiseList;
           expect((yield* list.list()).text).toBe(
-            "1. biruk chat: last active 09:00.\n2. Work project: last active 11:00.\n\nRead 12:00 (biruk) and 12:00 (work).",
+            "**Running now**\n1. biruk chat: working.\n\nRead 12:00 (biruk) and 12:00 (work).",
           );
-          expect((yield* saved).map((r) => r.id).toSorted()).toEqual([here, there]);
+          expect(
+            (yield* saved).map((r) => [r.id, r.body.reading?.chats.map(({ title }) => title)]),
+          ).toEqual(
+            expect.arrayContaining([
+              [here, ["biruk chat"]],
+              [there, ["Work project"]],
+            ]),
+          );
         }).pipe(Effect.provide(live()));
         expect(yield* saved).toEqual([]);
         expect(yield* events).toEqual([]);
@@ -1021,14 +1021,7 @@ const checkQuestion = Effect.gen(function* () {
   const list = yield* List.PromiseList;
   const { lines } = yield* list.list("now");
   expect(lines.map(({ key, text }) => [key, text])).toEqual([
-    [
-      JSON.stringify([JSON.stringify([here, "initiative", "review"]), here, "review", waitingDesk]),
-      line,
-    ],
-    [
-      JSON.stringify([here, "thread", questionThread]),
-      'Sidebar: waits for you. "Keep the old view?" (chat "Sidebar"), asked 11:54.',
-    ],
+    [JSON.stringify([here, questionThread]), 'Sidebar: asks "Keep the old view?" Asked 11:54.'],
   ]);
 });
 

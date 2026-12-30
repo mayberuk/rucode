@@ -1363,6 +1363,9 @@ it.effect("gives the ids that the detail views and chief_track take", () => {
               {
                 now: Date.parse(localTime(28, 10)),
                 told: new Map(),
+                work: [],
+                cards: [],
+                since: 0,
                 logins: [login],
                 entries: open.map((entry) => ({ entry, open: true })),
                 ...(typeof view === "object" ? view : {}),
@@ -1380,13 +1383,14 @@ it.effect("gives the ids that the detail views and chief_track take", () => {
     );
   return Effect.gen(function* () {
     const entries = yield* PromiseEntries.PromiseEntries;
-    expect((yield* read({})).refs).toEqual([{ line: 1, ...piece }]);
+    const plan = { environmentId, initiative: "review" };
+    expect((yield* read({ view: "all" })).refs).toEqual([{ line: 1, ...plan }]);
     yield* call(promiseCaller, "chief_track", {
       ...trackInput,
       links: [{ kind: "initiative", environmentId, id: "review" }],
     });
     const [entry] = yield* entries.open;
-    expect((yield* read({})).refs).toEqual([{ line: 1, entryId: entry!.id, ...piece }]);
+    expect((yield* read({})).refs).toEqual([{ line: 1, entryId: entry!.id }]);
     for (const view of [
       { view: "entry", entryId: entry!.id },
       { view: "initiative", environmentId, initiative: "review" },
@@ -1488,8 +1492,8 @@ it.effect("mocks chief_list in the eval case with what the tool really returns",
       const result = yield* call(promiseCaller, "chief_list", mock.args);
       expect(withoutTimes(result.structuredContent)).toEqual(withoutTimes(mock.result));
     }
-    expect(mocks).toHaveLength(2);
-    expect(mocked.setup.chiefList.text).toBe((mocks[1]!.result as { text: string }).text);
+    expect(mocks).toHaveLength(3);
+    expect(mocked.setup.chiefList.text).toBe((mocks[2]!.result as { text: string }).text);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -1502,6 +1506,9 @@ it.effect("mocks chief_list in the eval case with what the tool really returns",
                 {
                   now: Date.parse(localTime(28, 10, 2)),
                   told: new Map(),
+                  work: [],
+                  cards: [],
+                  since: 0,
                   entries: [],
                   logins: [home, work],
                   ...(typeof view === "object" ? view : {}),

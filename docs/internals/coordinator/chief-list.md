@@ -1,8 +1,25 @@
 # The list of promises
 
-A list of what the person asked for and what is recorded on the work, with warnings when work goes
-quiet. The code is in `apps/server/src/promises/` and `packages/contracts/src/promises/`. This page is
+Where all work stands now, what the person asked for, and warnings when agreed work goes quiet. The code is in `apps/server/src/promises/` and `packages/contracts/src/promises/`. This page is
 for whoever adds to it.
+
+## What decides a line
+
+What is true now outranks what was written down earlier. `now` speaks from chats, their merge
+requests and open questions, and plan files only add a count of the parts nothing has touched. Plan
+files used to lead, and the list then opened with parts agreed months before.
+[`nowList.ts`](../../../apps/server/src/promises/nowList.ts) makes the lines.
+
+- **Overseen chats** come from each login's coordinator: Chief's own over `CoordinatorService`, a
+  linked one from the snapshot in its `coordinator_directory` answer, which only a full-access call
+  gets. `idleSince` in it says whether a chat runs. Without an answer the last one stays, with
+  "can't tell since".
+- **A merge does not end a promise** while another chat linked to it goes on or a linked plan has
+  open parts. The merge then shows under the chat's own name.
+- **Who has to act** is only named where a field says so (`waitingOn.kind`, a hold's `waitsFor`).
+  A reason or step is free text and is never searched for a name.
+- **The line limit** cuts finished work first, then running work. What waits for someone is cut only
+  by the byte limit of Chief's turn, once nothing else is left.
 
 ## Records
 
@@ -35,7 +52,8 @@ approvals, the run feed, the pull request and the branch.
 | Pieces, approvals, gates      | dispatch ledger and run feed                 | read per reading; a reading is reused for a minute |
 | Branch commits                | local git                                    | as last fetched                                    |
 | Pull request state and checks | synced pull requests                         | `syncedAt`; the line says "as of" after 30 minutes |
-| Chats                         | RuCode's thread list                         | your own chats active in the last 7 days           |
+| Chats nobody oversees         | RuCode's thread list                         | not settled and active in the last 7 days          |
+| Overseen chats                | the login's coordinator                      | asked with each round of readings                  |
 | Questions, ready work, waits  | the coordinator store                        | per reading                                        |
 | Another login                 | `chief_work_reading` over a full-access link | asked about once a minute, 10 second limit         |
 
@@ -97,9 +115,9 @@ Entries and decisions keep the messages of the turn that made them.
 
 ## What is not covered
 
-The recorded facts name no worker, so a line says "nothing recorded since", never that nobody is on
-it. Chats an agent started, overseen chats and chats idle for over 7 days are not listed. Nothing
-here starts work: the list's only action on work is telling Chief, who asks a coordinator.
+The recorded facts of a plan name no worker, so a part has "no recent record", never nobody on it.
+Unlinked chats that neither run nor ask are not listed, nor are chats a coordinator only follows on
+another server. Nothing here starts work: the list's only action on work is telling Chief, who asks a coordinator.
 
 ## Trial, live view and Off
 

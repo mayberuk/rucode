@@ -169,9 +169,11 @@ export const Spend = Schema.Struct({
 });
 export type Spend = typeof Spend.Type;
 
+export const HoldWaitsFor = Schema.Literals(["person", "chief", "date"]);
 export const Hold = Schema.Struct({
   until: IsoDateTime,
   reason: Text(200),
+  waitsFor: Schema.optionalKey(HoldWaitsFor),
   setBy: Schema.Literals(["person", "coordinator", "status-tool"]),
 });
 export type Hold = typeof Hold.Type;
@@ -302,6 +304,8 @@ export const CoordinatorThreadRecord = Schema.Struct({
   ),
   hold: Schema.NullOr(Hold),
   lastHeardAt: Schema.NullOr(IsoDateTime),
+  /** Null while it runs. Absent when not checked yet, or from a server that predates the field. */
+  idleSince: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
 });
 export type CoordinatorThreadRecord = typeof CoordinatorThreadRecord.Type;
 

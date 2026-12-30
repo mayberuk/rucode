@@ -1,6 +1,6 @@
 import type { CoordinatorThreadRecord, DispatchRunView, ThreadId } from "@t3tools/contracts";
 import { budgetState } from "@t3tools/shared/chief/budget";
-import { isRunFinished } from "@t3tools/shared/coordinator";
+import { isRunFinished, mergedWorkAt, saysDone } from "@t3tools/shared/coordinator";
 
 type Condition = "nobody" | "unmerged" | "check-twice" | "past-plan" | "spending-faster";
 interface Change {
@@ -16,7 +16,6 @@ const stopped = new Set(["idle", "completed", "interrupted", "failed", "cancelle
 
 export type BudgetRecord = CoordinatorThreadRecord & {
   readonly reportedNextExpected?: CoordinatorThreadRecord["nextExpected"];
-  readonly idleSince?: string | null;
   readonly watchDueAt?: number | undefined;
   readonly partsKnown?: boolean;
 };
@@ -40,6 +39,8 @@ function conditions(record: BudgetRecord, now: number) {
     }
   } else if (
     stage.value?.stage !== "paused" &&
+    !saysDone(record) &&
+    mergedWorkAt(record) === null &&
     record.waitingOn.value === null &&
     record.group !== "needs-you" &&
     (status.value === null || status.value.needs === "nothing") &&

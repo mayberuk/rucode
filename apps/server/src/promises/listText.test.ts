@@ -1,15 +1,21 @@
 import {
   EnvironmentId,
   MessageId,
+  ProjectId,
   ThreadId,
+  type CoordinatorPullRequest,
+  type CoordinatorStage,
+  type CoordinatorThreadRecord,
+  type CoordinatorWatchCondition,
+  type Fact,
   type LoginReading,
   type PieceFacts,
   type PromiseEntry,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
-import { judge, nextListMessage } from "./judge.ts";
 import { coverageLine, listText, type ListInput } from "./listText.ts";
+import type { LoginWork } from "./nowList.ts";
 
 const local = (hour: number, minute: number, day = 26, second = 0) =>
   DateTime.formatIso(
@@ -96,9 +102,83 @@ const login = (
 });
 const input = (patch: Partial<LoginReading>): ListInput => ({
   now,
+  since: Date.parse(local(9, 0)),
   entries: [],
   told: new Map(),
-  logins: [login(here, "biruk", at, patch)],
+  work: [],
+  cards: [],
+  logins: [login(here, "home", at, patch)],
+});
+const fact = <A>(value: A | null, observedAt = at): Fact<A> => ({
+  value,
+  source: "rucode-events",
+  observedAt,
+  budgetSeconds: null,
+});
+const stage = (value: CoordinatorStage, observedAt: string, step: string | null = null) =>
+  fact({ stage: value, step, stageSource: "coordinator" as const }, observedAt);
+const merged = (time: string, number = 1): CoordinatorPullRequest => ({
+  number,
+  title: "Part",
+  repository: "example.org/acme/app",
+  state: "merged",
+  mergedAt: time,
+  checks: "passing",
+  url: "https://example.org/acme/app/pull/" + number,
+});
+/** An overseen chat, at work unless the patch says since when it is idle. */
+const job = (title: string, patch: Partial<CoordinatorThreadRecord> = {}) => {
+  const id = ThreadId.make(title);
+  return {
+    threadId: id,
+    projectId: ProjectId.make("project"),
+    title,
+    link: {
+      threadId: id,
+      overseerThreadId: ThreadId.make("coordinator"),
+      reason: "dispatch-driver",
+      createdAt: at,
+      createdBy: "auto",
+      releasedAt: null,
+    },
+    provider: fact(null),
+    helpers: fact(null),
+    status: fact(null),
+    stage: stage("building", local(18, 0)),
+    health: "ok",
+    group: "on-track",
+    waitingOn: fact(null),
+    nextExpected: fact(null),
+    spend: fact(null),
+    run: fact(null),
+    progress: fact([]),
+    pullRequests: fact([]),
+    stageClaim: null,
+    hold: null,
+    lastHeardAt: at,
+    idleSince: null,
+    ...patch,
+  } satisfies CoordinatorThreadRecord;
+};
+const answered = (
+  threads: ReadonlyArray<CoordinatorThreadRecord>,
+  drivers: ReadonlyArray<CoordinatorWatchCondition> = [],
+): LoginWork => ({
+  environmentId: here,
+  failedSince: null,
+  snapshot: { threads, budgetWatch: { drivers, checks: [] } },
+});
+const lines = (list: ListInput, max = 12) =>
+  listText(list, { lines: max }).lines.map(({ text }) => text);
+const promise = (id: string, name: string, chats: ReadonlyArray<string>, open = true) => ({
+  open,
+  entry: {
+    ...entry,
+    id,
+    name,
+    decisions: [],
+    links: chats.map((chat) => ({ kind: "thread" as const, environmentId: here, id: chat })),
+  },
 });
 const message = { threadId, messageId: MessageId.make("m"), text: "One\ntwo ".repeat(90), at };
 const entry: PromiseEntry = {
@@ -126,125 +206,14 @@ const entry: PromiseEntry = {
   ],
 };
 
-it("shows the list of promises word for word, including what did not fit", () => {
-  const base = input({
-    initiatives: [
-      review,
-      ...Array.from({ length: 31 }, (_, n) => ({
-        ...review,
-        slug: "old" + n,
-        lastEventAt: local(18, 52, 10),
-      })),
-    ],
-    chats: [
-      {
-        threadId,
-        title: "Notes 4",
-        working: false,
-        at,
-        asks: { text: "Keep the old view?", askedAt: local(15, 2) },
-      },
-      ...Array.from({ length: 9 }, (_, n) => ({
-        threadId: ThreadId.make("idle" + n),
-        title: "Other",
-        working: false,
-        at,
-      })),
-    ],
-    ready: [
-      {
-        threadId: ThreadId.make("ready"),
-        name: "Quiet Chief",
-        reportedAt: at,
-        doneAt: null,
-        places: [
-          { place: "biruk", item: "chief", ok: true },
-          { place: "work", item: "chief", ok: false },
-        ],
-      },
-    ],
-  });
-  const laptop = login(EnvironmentId.make("laptop"), "laptop", at);
-  const result = listText(
-    {
-      ...base,
-      entries: [{ entry, open: true }],
-      logins: [
-        ...base.logins,
-        login(work, "work", local(18, 51)),
-        {
-          ...laptop,
-          readable: false,
-          kept: {
-            ...laptop.kept,
-            reading: null,
-            receivedAt: null,
-            linkedSince: local(14, 10),
-            failedSince: { login: { at: local(14, 10), why: "" } },
-          },
-        },
-      ],
-    },
-    { lines: 3 },
-  );
-  expect(result.text).toBe(
-    [
-      '1. Review desk, "Desk": approved, nothing recorded since 16:48. It waits on "One layout".',
-      '2. Notes in the sidebar: waits for you. "Keep the old view?" (chat "Notes 4"), asked 15:02.',
-      "3. Quiet Chief: installed on biruk, not on work. You have not tried it.",
-      "",
-      "Read 18:52 (biruk) and 18:51 (work). Can't tell: laptop since 14:10. 9 more, 31 old.",
-    ].join("\n"),
-  );
-  expect(result.leftOut).toBe(9);
-});
-
 it.each([
   [local(18, 54), "18:54", ""],
   [local(18, 54, 26, 1), "18:54", " Work clock is 2m 1s ahead."],
   [local(18, 49), "18:49", " Work clock is 3m behind."],
 ] as const)("reports skew only beyond two minutes without shifting %s", (readAt, shown, extra) => {
   const base = input({ initiatives: [review] });
-  const merged = { ...base, logins: [...base.logins, login(work, "Work", readAt)] };
-  expect(coverageLine(merged)).toBe(`Read 18:52 (biruk) and ${shown} (Work).${extra}`);
-  expect(listText(merged, { lines: 15 }).text).toContain("nothing recorded since 16:48");
-});
-
-it("keeps identities and comparison facts through a new run and sync but notices changed checks", () => {
-  const line = (what: string, recordedAt: string, checks: string, title: string) =>
-    listText(
-      input({
-        initiatives: [
-          {
-            ...review,
-            title,
-            pieces: [
-              {
-                ...layout,
-                recorded: { at: recordedAt, what },
-                request: {
-                  url: "https://example.org/pull/1",
-                  state: "open",
-                  checks,
-                  head: null,
-                  syncedAt: recordedAt,
-                },
-              },
-            ],
-          },
-        ],
-      }),
-      { lines: 15 },
-    ).lines[0]!;
-  const a = line("run", local(18, 1), "waiting", "A");
-  const b = line("gate", at, "waiting", "B");
-  expect(a.key).toEqual(b.key);
-  expect(a.text).toContain("18:01");
-  expect(a.text).toContain("as of 18:01");
-  expect(b.text).toContain("18:52");
-  expect(b.facts).toEqual(a.facts);
-  expect(line("gate", at, "passed", "B").facts).not.toEqual(b.facts);
-  expect(b.facts).not.toContain(at);
+  const both = { ...base, logins: [...base.logins, login(work, "Work", readAt)] };
+  expect(coverageLine(both)).toBe(`Read 18:52 (home) and ${shown} (Work).${extra}`);
 });
 
 it("an initiative's view gives the approval's own text", () => {
@@ -261,193 +230,219 @@ it("an initiative's view gives the approval's own text", () => {
   ).toContain(desk.agreed!.text!);
 });
 
-it("installs by release version on each login and respects a works decision", () => {
-  const released = {
-    ...layout,
-    repo: "rucode",
-    finished: { reason: "merged", at, by: "ledger" },
-    marks: { ...layout.marks, released: { state: "yes", detail: "v1.10.0" } },
-  } as const;
-  const base = input({ initiatives: [{ ...review, pieces: [released] }] });
-  const links = [{ kind: "piece", environmentId: here, id: "review/layout" }] as const;
-  const output = listText(
-    {
-      ...base,
-      logins: [...base.logins, login(work, "work", at, { version: "1.9.0" })],
-      entries: [
+it("answers where everything stands, word for word", () => {
+  const list: ListInput = {
+    ...input({
+      initiatives: [review],
+      chats: [
         {
-          open: false,
-          entry: {
-            ...entry,
-            links,
-            decisions: [{ what: "works", links, id: "ok", messages: [message], at }],
-          },
+          threadId,
+          title: "Notes",
+          working: false,
+          at,
+          asks: { text: "Keep the old view?", askedAt: local(15, 2) },
         },
       ],
-      view: "all",
+    }),
+    entries: [promise("p1", "Faster checks", ["Checks"]), promise("p2", "Nobody's work", [])],
+    work: [
+      answered([
+        job("Slack fixes", {
+          hold: {
+            until: local(20, 0),
+            reason: "try the new message",
+            waitsFor: "person",
+            setBy: "coordinator",
+          },
+        }),
+        job("Checks", {
+          budget: {
+            highMinutes: null,
+            highUsd: null,
+            activeMinutes: 0,
+            spentUsd: 0,
+            finishedShare: 0,
+            finishBy: local(17, 0),
+          },
+          nextExpected: fact({ label: "Result", dueAt: local(19, 30), basis: "reported" }),
+        }),
+        job("Archive", {
+          idleSince: local(12, 0),
+          stage: stage("in-review", local(11, 0)),
+          pullRequests: fact([merged(local(11, 59))]),
+        }),
+        job("Browser sign-in", {
+          hold: {
+            until: local(21, 0),
+            reason: "one more design step or not",
+            waitsFor: "chief",
+            setBy: "coordinator",
+          },
+        }),
+        job("Unlabelled", {
+          hold: { until: local(22, 0), reason: "the count", setBy: "coordinator" },
+        }),
+        job("Dated", {
+          hold: {
+            until: local(22, 0),
+            reason: "the count",
+            waitsFor: "date",
+            setBy: "coordinator",
+          },
+        }),
+        job("Next week", {
+          hold: { until: local(9, 0, 31), reason: "the new look", setBy: "coordinator" },
+        }),
+      ]),
+    ],
+  };
+  expect(listText(list, { lines: 12 }).text).toBe(
+    [
+      "**Waits for you**",
+      '1. Notes: asks "Keep the old view?" Asked 15:02.',
+      "2. Slack fixes: waits for you: try the new message.",
+      "",
+      "**Running now**",
+      "3. Faster checks: building, due 19:30, was 17:00.",
+      "",
+      "**Finished since 09:00**",
+      "4. Archive: merged 11:59.",
+      "",
+      "**Not moving, and who has to act**",
+      "5. Browser sign-in: waits for Chief: one more design step or not.",
+      "6. Nobody's work: no chat is linked to it, so maybe nobody is on it. Chief has to check.",
+      "",
+      "**On hold on purpose: 3**",
+      "Ending within 24 hours: Unlabelled. `all` gives the reasons.",
+      "",
+      "Read 18:52 (home). 1 agreed part in 1 plan has no recent record. `all` names them.",
+    ].join("\n"),
+  );
+  expect(lines({ ...list, view: "all" }, 40).slice(6)).toEqual([
+    "Unlabelled: on hold until 22:00: the count.",
+    "Dated: on hold until 22:00: the count.",
+    "Next week: on hold until Dec 31 09:00: the new look.",
+    "Review desk: 0 of 2 parts done, last change 18:52. No recent record: Desk.",
+  ]);
+});
+
+const asks = { kind: "coordinator" as const, label: "go or no-go", since: local(18, 0) };
+const idleSince = local(18, 10);
+it.each<[string, Partial<CoordinatorThreadRecord>, string]>([
+  [
+    "idle and waiting",
+    { idleSince, waitingOn: fact(asks) },
+    "waits for the coordinator: go or no-go.",
+  ],
+  ["at work again after it asked", { waitingOn: fact(asks) }, "building."],
+  [
+    "idle and paused by a step that names someone",
+    { idleSince, stage: stage("paused", local(18, 0), "waits for an answer from Sam") },
+    "paused: waits for an answer from Sam.",
+  ],
+  ["at work after a pause", { stage: stage("paused", local(18, 0)) }, "working again, was paused."],
+  [
+    "idle with everything merged",
+    {
+      idleSince,
+      stage: stage("in-review", local(17, 0)),
+      pullRequests: fact([merged(local(18, 5))]),
     },
-    { lines: 15 },
-  );
-  expect(output.lines.map(({ text }) => text)).toEqual([
-    "Notes in the sidebar: installed on biruk, not on work. You have tried it.",
+    "merged 18:05.",
+  ],
+  [
+    "idle after it merged one part and began the next",
+    {
+      idleSince,
+      stage: stage("testing", local(18, 6)),
+      pullRequests: fact([merged(local(18, 5))]),
+    },
+    "stopped without a word at 18:10. The coordinator has to look.",
+  ],
+  [
+    "past both finish times",
+    { nextExpected: fact({ label: "Result", dueAt: local(18, 30), basis: "reported" }) },
+    "building, late, was due 18:30.",
+  ],
+])("a chat %s says so", (_, patch, said) => {
+  const drivers: CoordinatorWatchCondition[] = [
+    { kind: "nobody", subjectId: "Chat", projectId: ProjectId.make("p"), title: "", detail: "" },
+  ];
+  const list = {
+    ...input({}),
+    view: "all" as const,
+    work: [answered([job("Chat", patch)], patch.idleSince ? drivers : [])],
+  };
+  expect(lines(list)).toEqual(["Chat: " + said]);
+});
+
+it("a merge ends a promise only when no other chat linked to it goes on", () => {
+  const first = job("First try", {
+    settledAt: local(18, 0),
+    pullRequests: fact([merged(local(17, 59))]),
+  });
+  const list = (chats: string[], threads: ReadonlyArray<CoordinatorThreadRecord>) => ({
+    ...input({}),
+    entries: [promise("p", "Idle under 5%", chats)],
+    work: [answered(threads)],
+  });
+  expect(lines(list(["First try"], [first]))).toEqual(["Idle under 5%: merged 17:59."]);
+  expect(lines(list(["First try", "Second try"], [first, job("Second try")]))).toEqual([
+    "Idle under 5%: building.",
+    "First try: merged 17:59.",
   ]);
 });
 
-it("keeps the question and grouped lines when a source stops answering", () => {
-  const finished = Array.from({ length: 14 }, (_, index): PieceFacts => ({
-    ...layout,
-    part: `merged-${index}`,
-    finished: { reason: "merged", at, by: "ledger" },
-  }));
-  const base = input({
-    initiatives: [{ ...review, pieces: [layout, ...finished] }],
-    chats: [
-      { threadId, title: "Sidebar", working: false, at, asks: { text: "Proceed?", askedAt: at } },
-    ],
-  });
-  const healthy = listText(base, { lines: 15 });
-  expect(healthy.lines).toHaveLength(2);
-  expect(healthy.lines[0]?.text).toContain("waits for you");
-  const [localLogin] = base.logins;
-  const failed: ListInput = {
+it("cuts finished work first and never what waits for someone", () => {
+  const many = (name: string, count: number, patch: Partial<CoordinatorThreadRecord>) =>
+    Array.from({ length: count }, (_, n) => job(name + n, patch));
+  const threads = [
+    ...many("Waits ", 4, { waitingOn: fact({ ...asks, kind: "person" }) }),
+    ...many("Runs ", 5, {}),
+    ...many("Merged ", 7, { idleSince, pullRequests: fact([merged(local(18, 5))]) }),
+    ...many("Stuck ", 4, { idleSince, waitingOn: fact(asks) }),
+  ];
+  const {
+    text,
+    lines: shown,
+    leftOut,
+  } = listText({ ...input({}), work: [answered(threads)] }, { lines: 12 });
+  expect(
+    ["Waits", "Runs", "Merged", "Stuck"].map(
+      (name) => shown.filter((line) => line.text.startsWith(name)).length,
+    ),
+  ).toEqual([4, 4, 0, 4]);
+  expect(leftOut).toBe(8);
+  expect(text).toContain("**Running now (1 more not shown)**");
+  expect(text).toContain("**Finished since 09:00 (7 more not shown)**");
+});
+
+it("says when a login's coordinator stopped answering, and keeps its last answer", () => {
+  const list: ListInput = {
+    ...input({}),
+    work: [{ ...answered([job("Checks")]), failedSince: local(18, 30) }],
+  };
+  const { text } = listText(list, { lines: 12 });
+  expect(text).toContain("1. Checks: building. Can't tell since 18:30.");
+  expect(text).toContain("Can't tell: home coordinator since 18:30.");
+});
+
+it("leaves the finished work of a closed promise out", () => {
+  const ready = { name: "Sidebar", reportedAt: at, doneAt: null, places: [] };
+  const base = input({ ready: [{ ...ready, threadId }] });
+  expect(lines(base)).toEqual(["Sidebar: ready to try since 18:52."]);
+  expect(lines({ ...base, entries: [promise("p", "Sidebar", [threadId], false)] })).toEqual([]);
+});
+
+it("counts a plan that two logins hold once, from its newer copy", () => {
+  const stale = { ...review, lastEventAt: local(9, 0), pieces: [desk, { ...desk, part: "more" }] };
+  const base = input({ initiatives: [review] });
+  const both = {
     ...base,
-    logins: [
-      {
-        ...localLogin!,
-        readable: false,
-        kept: { ...localLogin!.kept, failedSince: { login: { at, why: "unreachable" } } },
-      },
-    ],
+    logins: [login(work, "work", at, { initiatives: [stale] }), ...base.logins],
   };
-  const grace = listText({ ...failed, now: now + 60_000 }, { lines: 15 });
-  expect(grace.lines.map(({ key, text }) => [key, text])).toEqual(
-    healthy.lines.map(({ key, text }) => [key, text]),
-  );
-  const outage = listText({ ...failed, now: now + 180_000 }, { lines: 15 });
-  expect(outage.leftOut).toBe(0);
-  expect(outage.lines.map(({ key, text }) => [key, text])).toEqual(
-    healthy.lines.map(({ key, text }) => [key, text + " Can't tell since 18:52."]),
-  );
-});
-
-const longThreadId = ThreadId.make("mcp:launch:" + "0123456789abcdef".repeat(4));
-const longDesk: PieceFacts = {
-  ...desk,
-  part: "answer-questions-and-approvals-from-the-sidebar",
-  title: "Answer questions and approvals from the sidebar",
-  repo: "rucode",
-  dependsOn: [],
-};
-const asking = {
-  threadId: longThreadId,
-  title: "Sidebar questions and approvals",
-  working: false,
-  at,
-  asks: { text: "Which colour should the badge be?", askedAt: local(18, 50) },
-};
-const longDeskLine =
-  'Review desk, "Answer questions and approv…": approved, nothing recorded since 16:48.';
-const askingLine =
-  'Sidebar questions and approvals: waits for you. "Which colour should the badge be?"' +
-  ' (chat "Sidebar questions and a…"), asked 18:50.';
-const warned = (base: ListInput) => nextListMessage(judge(base, now).upcoming, null, now);
-const deskWarning = {
-  items: [{ piece: { part: longDesk.part }, nth: 1, dueAt: Date.parse(local(18, 48)) }],
-};
-
-it("keeps a quiet warning and a question when the repository it depends on can't be read", () => {
-  const dependency: PieceFacts = {
-    ...layout,
-    part: "keep-one-layout-for-every-review-screen",
-    title: "Keep one layout for every review screen",
-    recorded: { at: local(16, 50), what: "run" },
-  };
-  const healthy = input({
-    initiatives: [
-      { ...review, pieces: [{ ...longDesk, dependsOn: [dependency.part] }, dependency] },
-    ],
-    chats: [asking],
-  });
-  const [only] = healthy.logins;
-  const failed: ListInput = {
-    ...healthy,
-    logins: [
-      {
-        ...only!,
-        kept: {
-          ...only!.kept,
-          failedSince: { "branches:reviewdesk": { at: local(18, 30), why: "timeout" } },
-        },
-      },
-    ],
-  };
-  expect(listText(failed, { lines: 15 }).lines.map(({ text }) => text)).toEqual([
-    longDeskLine + ' It waits on "Keep one layout for every review sc…".',
-    askingLine,
-  ]);
-  expect(warned(failed)).toMatchObject(deskWarning);
-});
-
-it.each([
-  ["works", [longDeskLine, askingLine]],
-  ["drop", [askingLine]],
-] as const)("after %s closes a promise, lists what still needs you", (what, expected) => {
-  const links = [
-    { kind: "thread", environmentId: here, id: longThreadId },
-    { kind: "initiative", environmentId: here, id: "review" },
-  ] as const;
-  const base: ListInput = {
-    ...input({ initiatives: [{ ...review, pieces: [longDesk] }], chats: [asking] }),
-    entries: [
-      {
-        open: false,
-        entry: {
-          ...entry,
-          links,
-          decisions: [{ what, links, id: what, messages: [message], at }],
-        },
-      },
-    ],
-  };
-  expect(listText(base, { lines: 15 }).lines.map(({ text }) => text)).toEqual(expected);
-  // A drop holds the work it names, so only "works" leaves a warning to show.
-  if (what === "works") expect(warned(base)).toMatchObject(deskWarning);
-  else expect(judge(base, now).upcoming).toEqual([]);
-});
-
-it("keeps work linked to a closed promise out of the current list", () => {
-  const base = input({
-    initiatives: [
-      {
-        ...review,
-        pieces: [{ ...layout, finished: { reason: "merged", at, by: "ledger" } }],
-      },
-      { ...review, slug: "empty", pieces: [] },
-    ],
-    ready: [{ threadId, name: "Sidebar", reportedAt: at, doneAt: null, places: [] }],
-  });
-  const links = [
-    ...entry.links,
-    { kind: "initiative", environmentId: here, id: "review" },
-    { kind: "initiative", environmentId: here, id: "empty" },
-  ] as const;
-  const closed: ListInput = {
-    ...base,
-    entries: [
-      {
-        open: false,
-        entry: {
-          ...entry,
-          links,
-          decisions: [{ what: "works", links, id: "ok", messages: [message], at }],
-        },
-      },
-    ],
-  };
-  expect(listText(closed, { lines: 15 }).lines).toEqual([]);
-  expect(listText({ ...closed, view: "all" }, { lines: 15 }).lines.map(({ text }) => text)).toEqual(
-    ["Notes in the sidebar: ready to try. You have tried it."],
-  );
+  expect(listText(both, { lines: 12 }).text).toContain("1 agreed part in 1 plan has");
+  expect(lines({ ...both, view: "all" })).toHaveLength(1);
 });
 
 it("the count of lines left out is right with a hundred chats", () => {
@@ -460,137 +455,15 @@ it("the count of lines left out is right with a hundred chats", () => {
     })),
     leftOut: { chats: 4, ready: 1, calls: 0 },
   });
-  const page = listText(base, { lines: 15 });
-  expect(page.lines).toHaveLength(15);
+  const page = listText({ ...base, view: "all" }, { lines: 15 });
   expect(page.leftOut).toBe(85);
   expect(page.text).toContain("4 chats");
   expect(page.text).toContain("1 ready");
-  for (const text of page.text.split("\n").slice(0, -1))
-    expect(text.length).toBeLessThanOrEqual(160);
   const second = listText({ ...base, view: "all", page: 2 }, { lines: 15 });
   expect(new Set([...page.lines, ...second.lines].map((l) => l.key)).size).toBe(30);
-  expect(second.leftOut).toBe(85);
-  const turn = listText(base, { lines: 29, bytes: 3000 });
+  const turn = listText(base, { lines: 12, bytes: 3000 });
   expect(Buffer.byteLength(turn.text)).toBeLessThanOrEqual(3000);
-  expect(turn.lines.length).toBeGreaterThan(4);
+  expect(turn.lines.length).toBeGreaterThan(2);
   expect(turn.leftOut + turn.lines.length).toBe(100);
   expect(turn.text).toContain(`${turn.leftOut} more`);
-});
-
-it("keeps a piece's key as it turns quiet and orders separate warnings oldest first", () => {
-  const lines = (pieces: PieceFacts[]) =>
-    listText(input({ initiatives: [{ ...review, pieces }] }), { lines: 15 }).lines;
-  const moving = { ...desk, recorded: { at: local(18, 31), what: "gate passed" } };
-  expect(lines([{ ...desk, dependsOn: [] }])[0]?.key).toEqual(
-    lines([{ ...moving, dependsOn: [] }])[0]?.key,
-  );
-  const earlier = { ...layout, recorded: { at: local(15, 1), what: "run" } };
-  const independent = { ...desk, dependsOn: [] };
-  expect(lines([independent, earlier]).map((l) => l.text)).toEqual([
-    'Review desk, "One layout": approved, nothing recorded since 15:01.',
-    'Review desk, "Desk": approved, nothing recorded since 16:48.',
-  ]);
-  expect(lines([independent, earlier]).map((l) => l.key)).toEqual(
-    lines([earlier, independent]).map((l) => l.key),
-  );
-});
-
-it("keeps a piece's and a question's key when their count changes", () => {
-  const keys = (patch: Partial<LoginReading>) =>
-    new Map(listText(input(patch), { lines: 15 }).lines.map((l) => [l.text, l.key]));
-  const independent = { ...desk, dependsOn: [] };
-  const earlier = { ...layout, recorded: { at: local(15, 1), what: "run" } };
-  const one = keys({ initiatives: [{ ...review, pieces: [independent] }] });
-  const two = keys({ initiatives: [{ ...review, pieces: [independent, earlier] }] });
-  for (const [text, key] of one) expect(two.get(text)).toBe(key);
-
-  const chat = (id: string) => ({
-    threadId: ThreadId.make(id),
-    working: false,
-    title: id,
-    at,
-    asks: { text: "Keep " + id + "?", askedAt: at },
-  });
-  const asked = (ids: string[]) => ({
-    ...input({ chats: ids.map(chat) }),
-    entries: [
-      {
-        open: true,
-        entry: {
-          ...entry,
-          decisions: [],
-          links: ids.map((id) => ({ kind: "thread" as const, environmentId: here, id })),
-        },
-      },
-    ],
-  });
-  const [first] = listText(asked(["a"]), { lines: 15 }).lines;
-  expect(listText(asked(["a", "b"]), { lines: 15 }).lines[0]?.key).toBe(first!.key);
-
-  const busy = {
-    ...asked(["a"]),
-    logins: input({
-      initiatives: [{ ...review, pieces: [independent] }],
-      chats: [{ threadId: ThreadId.make("a"), working: true, title: "a", at }],
-    }).logins,
-    entries: [
-      {
-        open: true,
-        entry: {
-          ...entry,
-          decisions: [],
-          links: [
-            { kind: "thread" as const, environmentId: here, id: "a" },
-            { kind: "initiative" as const, environmentId: here, id: "review" },
-          ],
-        },
-      },
-    ],
-  };
-  const quiet = listText(busy, { lines: 15 }).lines[0]!;
-  const moving = { ...independent, recorded: { at: local(18, 31), what: "gate passed" } };
-  const resumed = listText(
-    {
-      ...busy,
-      logins: input({
-        initiatives: [
-          { ...review, pieces: [{ ...moving, finished: { at, reason: "merged", by: "ledger" } }] },
-        ],
-        chats: [{ threadId: ThreadId.make("a"), working: true, title: "a", at }],
-      }).logins,
-    },
-    { lines: 15 },
-  ).lines[0]!;
-  expect(resumed.text).toMatch(/: working\.$/u);
-  expect(resumed.key).toBe(quiet.key);
-});
-
-it("shows coordinator questions and keeps the chat and time when a question is long", () => {
-  const result = listText(
-    input({
-      calls: [
-        {
-          id: "call",
-          threadId,
-          title: "Design",
-          question: "Which? ".repeat(200),
-          askedAt: local(12, 0),
-        },
-      ],
-    }),
-    { lines: 15 },
-  );
-  expect(result.lines[0]?.text).toMatch(
-    /^Design: waits for you\. "Which\?.*…" \(chat "Design"\), asked 12:00\.$/u,
-  );
-  expect(result.text.split("\n")[0]!.length).toBeLessThanOrEqual(160);
-});
-
-it("reports lost trial evidence until an item is marked done", () => {
-  const ready = { threadId, name: "Sidebar", reportedAt: local(16, 0), places: [] };
-  const status = (doneAt: string | null) =>
-    listText(input({ readyLostBefore: local(17, 0), ready: [{ ...ready, doneAt }] }), { lines: 15 })
-      .lines[0]?.text;
-  expect(status(null)).toBe("Sidebar: ready to try. Can't tell if you tried it.");
-  expect(status(at)).toBe("Sidebar: ready to try. You have tried it.");
 });

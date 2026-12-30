@@ -197,7 +197,21 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
   ),
   chief_ready_to_try: chiefWrite(Services.ChiefCards, (cards, input) => cards.readyToTry(input)),
   chief_remind: chiefWrite(Services.ChiefRecords, (records, input) =>
-    Effect.map(records.comingUp.remind(input), (reminder) => ({ reminder })),
+    Effect.gen(function* () {
+      const reminder =
+        input.at === undefined
+          ? {}
+          : {
+              reminder: yield* records.comingUp.remind({
+                at: input.at,
+                title: input.title,
+                workspaceId: input.workspaceId,
+              }),
+            };
+      return input.done
+        ? { ...reminder, done: yield* records.comingUp.finish(input.done) }
+        : reminder;
+    }),
   ),
   chief_remember: chiefWrite(Services.ChiefRecords, (records, input) =>
     Effect.map(records.memories.put(input), (memory) => ({ memory })),

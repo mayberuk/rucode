@@ -1620,6 +1620,50 @@ describe("a reopened run", () => {
     } satisfies OrchestrationV2DomainEvent;
   };
 
+  it.effect("an idle chat's wait and pause outlast 45 minutes, until it runs again", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const said = Effect.map(registry.record(worker), ({ waitingOn, stage }) => [
+        waitingOn.value?.label ?? null,
+        stage.value?.stage ?? null,
+      ]);
+      yield* registry.reportStatus(worker, {
+        ...report("testing"),
+        needs: "decision",
+        needsDetail: "go or no-go",
+      });
+      yield* TestClock.adjust("46 minutes");
+      assert.deepStrictEqual(yield* said, ["go or no-go", null]);
+
+      const queuedAt = "2026-12-13T10:46:00.000Z";
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          message("agent", queuedAt),
+          runEvent("run.created", queuedAt, queuedAt),
+          runEvent("run.updated", queuedAt, queuedAt),
+        ],
+      });
+      assert.deepStrictEqual(yield* said, [null, null]);
+
+      for (const stage of ["paused", "blocked"] as const) {
+        yield* registry.reportStatus(worker, { ...report("testing"), stage });
+        yield* TestClock.adjust("46 minutes");
+        assert.deepStrictEqual(yield* said, [null, stage]);
+      }
+      yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
+        pid: 41,
+        openedAt: START,
+        view: dispatchRun({
+          state: "settled",
+          outcome: "part-merged",
+          lastRowAt: DateTime.formatIso(yield* DateTime.now),
+        }),
+      });
+      yield* TestClock.adjust("46 minutes");
+      assert.deepStrictEqual(yield* said, [null, "done"]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect.each([
     { createdBy: "user", queuedAt: "2026-12-13T10:01:00.000Z", finished: false },
     { createdBy: "agent", queuedAt: "2026-12-13T10:00:30.000Z", finished: true },

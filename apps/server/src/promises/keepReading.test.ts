@@ -113,17 +113,20 @@ it("an answer whose read time stands still changes nothing for three minutes", (
     told: new Map(),
   };
   const now = Date.parse("2026-12-26T10:01:30.000Z");
-  const fresh = listText({ ...input, now }, { lines: 15 });
-  expect(fresh.lines.find((line) => line.key.includes(threadId))?.text).toContain("waits for you");
+  const noChats = { work: [], cards: [], since: 0 };
+  const fresh = listText({ ...input, now, ...noChats }, { lines: 15 });
+  expect(fresh.lines.find((line) => line.key.includes(threadId))?.text).toContain(
+    'asks "Proceed?"',
+  );
   expect(fresh.text).not.toContain("Can't tell");
   expect(nextListMessage(judge(input, now).upcoming, null, now)).toMatchObject({
     items: [{ piece: { environmentId, initiative: "review", part: "desk" }, dueAt: now }],
   });
   const staleAt = Date.parse(fourth);
   expect(keepReading(kept, answer, staleAt)).toBe(original);
-  const stale = listText({ ...input, now: staleAt }, { lines: 15 });
+  const stale = listText({ ...input, now: staleAt, ...noChats, view: "all" }, { lines: 15 });
   expect(stale.coverage).toContain("Can't tell: Work since");
-  expect(stale.lines.find(({ text }) => text.includes('"Desk"'))?.text).toContain(
+  expect(stale.lines.find(({ text }) => text.startsWith("Review"))?.text).toContain(
     "Can't tell since",
   );
 });
