@@ -892,6 +892,45 @@ const make = Effect.gen(function* () {
     yield* emit({ kind: "record-changed", threadId });
     return true;
   });
+  /** Another environment's coordinator launch, when no record or local link says who has it. */
+  const launchedOnly = Effect.fnUntraced(function* (threadId: ThreadId) {
+    // A released local link says this environment decided who has the chat.
+    if (links.has(threadId) || Option.isSome(yield* remoteOf(threadId))) return null;
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    const launched = thread?.launchedFrom;
+    if (thread === null || launched?.coordinates !== true || launched.environmentId === undefined)
+      return null;
+    return { thread, environmentId: launched.environmentId, name: launched.title ?? "" };
+  });
+  /** The launch is permanent, so only a record can end the follow it gives. */
+  const endLaunchFollow = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    status: "released" | "ended",
+    from?: EnvironmentId,
+  ) {
+    const launch = yield* launchedOnly(threadId);
+    if (launch === null || (from !== undefined && launch.environmentId !== from)) return false;
+    const now = yield* nowIso;
+    yield* store
+      .putRecord({
+        kind: "remote-oversight",
+        id: threadId,
+        threadId,
+        status,
+        createdAt: now,
+        updatedAt: now,
+        body: {
+          environmentId: launch.environmentId,
+          coordinatorName: truncate(launch.name, 200),
+          matchedBy: "scope",
+          createdAt: now,
+          releasedAt: now,
+        },
+      })
+      .pipe(Effect.mapError(storeFailed));
+    yield* emit({ kind: "record-changed", threadId });
+    return true;
+  });
   /** A linked environment's coordinator following the thread, for one with no local link. */
   const followedElsewhere = Effect.fnUntraced(function* (threadId: ThreadId) {
     const follower = (environmentId: EnvironmentId, name: string, persons: boolean) => ({
@@ -910,17 +949,13 @@ const make = Effect.gen(function* () {
         matchedBy !== "person" && isPersonsChat(threadId),
       );
     }
-    // A released local link says this environment decided who has the chat.
-    if (links.has(threadId)) return null;
     // Automatic oversight skips another environment's launcher, so such a launch has no record.
-    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
-    const launched = thread?.launchedFrom;
-    if (thread === null || launched?.coordinates !== true || launched.environmentId === undefined)
-      return null;
+    const launch = yield* launchedOnly(threadId);
+    if (launch === null) return null;
     return follower(
-      launched.environmentId,
-      launched.title ?? "",
-      yield* claimedByPerson(thread, DateTime.formatIso(thread.createdAt)),
+      launch.environmentId,
+      launch.name,
+      yield* claimedByPerson(launch.thread, DateTime.formatIso(launch.thread.createdAt)),
     );
   });
 
@@ -942,7 +977,8 @@ const make = Effect.gen(function* () {
   });
   const releaseUnlocked = Effect.fnUntraced(function* (threadId: ThreadId) {
     const link = activeLink(threadId);
-    if (link === undefined) return yield* releaseRemote(threadId);
+    if (link === undefined)
+      return (yield* releaseRemote(threadId)) || (yield* endLaunchFollow(threadId, "released"));
     const released = { ...link, releasedAt: yield* nowIso };
     yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
     links.set(threadId, released);
@@ -1851,8 +1887,11 @@ const make = Effect.gen(function* () {
         const ended = yield* writeLock.withPermit(
           Effect.gen(function* () {
             const existing = yield* remoteOf(threadId);
+            if (Option.isNone(existing)) {
+              yield* endLaunchFollow(threadId, "ended", environmentId);
+              return null;
+            }
             if (
-              Option.isNone(existing) ||
               existing.value.status !== "active" ||
               existing.value.body.environmentId !== environmentId
             )

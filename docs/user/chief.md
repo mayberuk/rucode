@@ -79,7 +79,7 @@ Unless the list is Off, a chat called **List of promises: live view** gets a pos
 
 The map shows Chief, your coordinators and your chats as linked cards, so you can see how the work fits together. Open it from the button beside **Chief** in the sidebar, from the same button in Chief's chat header, or with **Open map** in the command palette.
 
-Search finds cards by name, project and machine. **Needs you** narrows the map to cards with a question waiting for you. A machine that goes offline keeps the state it last showed, marked offline, until it comes back.
+Search finds cards by name, project and machine. **Needs you** narrows the map to cards with a question waiting for you. A machine that goes offline keeps its cards, which show **Offline** in place of a status until it comes back.
 
 ## Time and cost
 

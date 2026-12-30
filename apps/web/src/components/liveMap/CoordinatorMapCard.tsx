@@ -14,6 +14,7 @@ import {
   MAP_ASK_CLASS,
   MAP_ROW_CLASS,
   MapFollowsRow,
+  MapHelpers,
   MapSlot,
   MapStatusWords,
   MapTitle,
@@ -75,7 +76,13 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
           <MapSlot>
             <Icon className={cn("size-4", color)} />
           </MapSlot>
-          <MapTitle text={name} className="min-w-0 flex-1 font-medium text-sm text-foreground" />
+          <span className="flex min-w-0 flex-1 items-center gap-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-1">
+            <MapTitle
+              text={name}
+              className="min-w-0 max-w-full font-medium text-sm text-foreground sm:flex-1"
+            />
+            <MapHelpers status={status} shell={shell} />
+          </span>
           <span className="text-xs">
             <MapStatusWords status={status} />
           </span>

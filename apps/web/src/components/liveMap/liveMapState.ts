@@ -45,6 +45,7 @@ import {
   questionsWithChiefAtom,
   settledGroup,
 } from "../sidebar/profiles/useWorkspaceArrangement";
+import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 
 type Threads = ReadonlyArray<EnvironmentThreadShell>;
 
@@ -270,12 +271,22 @@ const projectsAtom = Atom.make((get): ReadonlyMap<string, string> => {
     : next;
 }).pipe(Atom.withLabel("web-live-map-projects"));
 
+const workspaceNamesAtom = Atom.make((get): ReadonlyMap<EnvironmentId, string> => {
+  const names = new Map<EnvironmentId, string>();
+  for (const { coordinatorEnvironmentId: id, name } of get(sidebarProfilesAtom)) {
+    // The first workspace of a coordinator names its card.
+    if (id != null && !names.has(id)) names.set(id, name);
+  }
+  return names;
+}).pipe(Atom.withLabel("web-live-map-workspace-names"));
+
 export const liveMapStateAtom = Atom.make((get): LiveMapState => ({
   chats: get(chatsAtom),
   coordinators: get(coordinatorsAtom),
   chief: get(chiefAtom),
   servers: get(serversAtom),
   projects: get(projectsAtom),
+  workspaceNames: get(workspaceNamesAtom),
   asks: get(asksAtom),
 })).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-state"));
 

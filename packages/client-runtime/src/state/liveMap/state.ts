@@ -36,6 +36,8 @@ export interface LiveMapState {
   readonly servers: ReadonlyArray<LiveMapServer>;
   /** Project titles by `scopedProjectKey`. */
   readonly projects: ReadonlyMap<string, string>;
+  /** The sidebar workspace's name for a coordinator, which its card shows before its own. */
+  readonly workspaceNames: ReadonlyMap<EnvironmentId, string>;
   /** `scopedThreadKey` of each chat that waits for the person. */
   readonly asks: ReadonlySet<string>;
 }

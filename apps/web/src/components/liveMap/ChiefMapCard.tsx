@@ -13,6 +13,7 @@ import {
   MAP_ASK_CLASS,
   MAP_ROW_CLASS,
   MapFollowsRow,
+  MapHelpers,
   MapSlot,
   MapStatusWords,
   MapTitle,
@@ -100,7 +101,12 @@ function ChiefStatus({
   readonly shell: EnvironmentThreadShell | null;
 }) {
   const status = useMapThreadStatus(environmentId, shell);
-  return <MapStatusWords status={status} />;
+  return (
+    <>
+      <MapStatusWords status={status} />
+      <MapHelpers status={status} shell={shell} />
+    </>
+  );
 }
 
 export const chiefCard: MapCard = { Card: ChiefCard, Badge: ChiefBadge };

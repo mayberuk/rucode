@@ -27,30 +27,23 @@ export function MapLines({
     controller.setLinks(links, (id) => registry.get(view.node(id)));
   }, [controller, links, registry, view]);
   const lines = useSyncExternalStore(controller.subscribe, controller.lines);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A line drawn while a card is pointed at needs its lit mark, set on the DOM once it exists.
+  useLayoutEffect(() => {
+    if (lines.length > 0) controller.relight();
+  }, [controller, lines]);
   // Lines pass behind the cards and their end dots sit on top, so no line crosses a card's words.
   return (
     <>
       <svg {...LAYER} className={LAYER_CLASS}>
         {lines.map((line) => (
-          // A line drawn while a card is pointed at needs its lit mark too.
-          <g
-            key={line.id}
-            ref={controller.relight}
-            data-map-line-id={line.id}
-            className={cn(LINE_CLASS, line.tone)}
-          >
+          <g key={line.id} data-map-line-id={line.id} className={cn(LINE_CLASS, line.tone)}>
             <path d={line.d} stroke="currentColor" strokeLinecap="round" />
           </g>
         ))}
       </svg>
       <svg {...LAYER} className={cn(LAYER_CLASS, "z-10")}>
         {lines.map((line) => (
-          <g
-            key={line.id}
-            ref={controller.relight}
-            data-map-dot-id={line.id}
-            className={cn(LINE_CLASS, line.tone)}
-          >
+          <g key={line.id} data-map-dot-id={line.id} className={cn(LINE_CLASS, line.tone)}>
             <circle cx={line.x1} cy={line.y1} r={4} fill="currentColor" />
             <circle cx={line.x2} cy={line.y2} r={4} fill="currentColor" />
           </g>

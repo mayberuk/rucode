@@ -161,8 +161,17 @@ export function MapStatusWords({
   );
 }
 
-function Helpers({ count }: { readonly count: number }) {
+/** The chat's running helpers. Nothing while its server is out of contact or there are none. */
+export function MapHelpers({
+  status,
+  shell,
+}: {
+  readonly status: ReturnType<typeof useMapThreadStatus>;
+  readonly shell: EnvironmentThreadShell | null;
+}) {
   const gt = useGT();
+  const count = status?.live ? (shell?.runningSubagentCount ?? 0) : 0;
+  if (count === 0) return null;
   return (
     <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs">
       <span aria-hidden className="flex items-center gap-1">
@@ -236,7 +245,6 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
   const status = useMapThreadStatus(ref.environmentId, shell);
   const server = useAtomValue(mapServerAtom(ref.environmentId));
   const elsewhere = ref.environmentId !== usePrimaryEnvironmentId();
-  const helpers = status?.live ? (shell?.runningSubagentCount ?? 0) : 0;
   const launched = nested && node.column === "talk";
   return (
     <>
@@ -279,7 +287,7 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
               <Followers id={id} />
             </span>
           </span>
-          {helpers > 0 ? <Helpers count={helpers} /> : null}
+          <MapHelpers status={status} shell={shell} />
         </Link>
       </div>
       <div className="ps-7">{children}</div>

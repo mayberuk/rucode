@@ -33,7 +33,26 @@ export function drawnChats(state: LiveMapState): ReadonlyArray<EnvironmentThread
       }
     }
   }
-  return state.chats.filter((chat) => !own.has(keyOf(chat)));
+  const kept = new Set(state.coordinators.map(({ environmentId }) => environmentId));
+  // Only an answer from a server in contact says a `followedFrom` naming it is left over.
+  const gone = new Set(
+    state.servers
+      .filter(
+        (server) =>
+          server.contact === "live" &&
+          server.coordinatorsAnswered &&
+          !kept.has(server.environmentId),
+      )
+      .map((server) => server.environmentId),
+  );
+  return state.chats
+    .filter((chat) => !own.has(keyOf(chat)))
+    .map((chat) => {
+      const from = chat.source.followedFrom;
+      return from != null && gone.has(from.environmentId)
+        ? { ...chat, source: { ...chat.source, followedFrom: null } }
+        : chat;
+    });
 }
 
 export const isRun = (chat: EnvironmentThreadShell) =>

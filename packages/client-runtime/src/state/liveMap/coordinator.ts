@@ -35,13 +35,14 @@ export function coordinatorNodes(state: LiveMapState) {
   }
 
   return [...found].map(([environmentId, { threadId, name }]) => {
+    const workspaceName = state.workspaceNames.get(environmentId);
     const key = threadId === null ? null : scopedThreadKey(scopeThreadRef(environmentId, threadId));
     return {
       id: coordinatorNodeId(environmentId),
       column: "coordinators" as const,
       parent: null,
       needsYou: key !== null && state.asks.has(key),
-      words: name,
+      words: [workspaceName, name].filter(Boolean).join(" "),
       // By id: the coordinator's own chat can be snoozed or settled, which would move its card.
       order: 0,
     };

@@ -54,6 +54,7 @@ const stateOf = (overrides: Partial<LiveMapState> = {}): LiveMapState => ({
   chief: null,
   servers: [server(desk), server(attic)],
   projects: new Map(),
+  workspaceNames: new Map(),
   asks: new Set(),
   ...overrides,
 });
@@ -216,6 +217,75 @@ describe("MAP_SOURCES", () => {
     );
 
     expect(map.children.get("coordinator:desk")).toEqual(["report:away:mcp:launch:far"]);
+  });
+
+  it("keeps a helper's report that waits for the person, under its parent's while drawn", () => {
+    const asking = {
+      ...report(away, "helper"),
+      parentThreadId: ThreadId.make("driver"),
+      question: "Which shed?",
+    };
+    const reported = (...remoteThreads: ReadonlyArray<RemoteThread>) =>
+      build(stateOf({ coordinators: [coordinator({ remoteThreads })] }));
+
+    const nested = reported(report(away, "driver"), asking);
+    expect(nested.children.get("report:away:driver")).toEqual(["report:away:helper"]);
+    expect([...visibleMap(nested, { needsYou: true, query: "" }).nodes.keys()].sort()).toEqual([
+      "coordinator:desk",
+      "report:away:driver",
+      "report:away:helper",
+    ]);
+    expect(reported(asking).children.get("coordinator:desk")).toEqual(["report:away:helper"]);
+  });
+
+  it("leaves out the report of a finished thread", () => {
+    const map = build(
+      stateOf({
+        coordinators: [
+          coordinator({
+            remoteThreads: [
+              { ...report(away, "over"), stage: "done" },
+              { ...report(away, "held"), stage: "paused" },
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(map.children.get("coordinator:desk")).toEqual(["report:away:held"]);
+  });
+
+  it("ignores a follower only once its server has answered that it has no coordinator", () => {
+    const followed = chat("mcp:launch:abc", {
+      followedFrom: { environmentId: attic, name: "Orchard", runs: true },
+    });
+    const withAttic = (overrides: Partial<LiveMapState["servers"][number]>) =>
+      build(
+        stateOf({ chats: [followed], servers: [server(desk), { ...server(attic), ...overrides }] }),
+      );
+
+    const answered = withAttic({});
+    expect([...answered.nodes.keys()]).toEqual(["chat:desk:mcp:launch:abc"]);
+    expect(answered.children.get("talk")).toEqual(["chat:desk:mcp:launch:abc"]);
+    for (const unknown of [
+      { contact: "offline" as const },
+      { contact: "connecting" as const },
+      { coordinatorsAnswered: false },
+    ]) {
+      expect(withAttic(unknown).children.get("coordinator:attic")).toEqual([
+        "chat:desk:mcp:launch:abc",
+      ]);
+    }
+  });
+
+  it("finds a coordinator by its workspace's name and by its own", () => {
+    const map = build(
+      stateOf({ coordinators: [coordinator()], workspaceNames: new Map([[desk, "Orchard"]]) }),
+    );
+    const found = (query: string) => [...visibleMap(map, { needsYou: false, query }).nodes.keys()];
+
+    expect(found("orchard")).toEqual(["coordinator:desk"]);
+    expect(found("garden")).toEqual(["coordinator:desk"]);
   });
 
   it("returns the same map when only a chat's status changes", () => {
