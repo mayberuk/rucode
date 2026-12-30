@@ -23,7 +23,7 @@ export interface CoordinatorLog {
 // A command is read back to run it again, so only the secret goes and the rest stays exact.
 const SECRETS: ReadonlyArray<readonly [RegExp, string]> = [
   [
-    /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASS(?![A-Za-z])|PASSWORD|PASSWD|_PWD|API_?KEY|COOKIE|CREDENTIAL|_PAT|_KEY)[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|]+)/gi,
+    /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASS(?![A-Za-z])|PASSWORD|PASSWD|_PWD|API_?KEY|COOKIE|CREDENTIAL|_PAT|_KEY|JWT)[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|]+)/gi,
     "$1=…",
   ],
   [
@@ -32,7 +32,18 @@ const SECRETS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [/((?:authorization|cookie|[A-Za-z0-9-]+-(?:token|key|secret|auth))\s*:\s*)[^"'\n]+/gi, "$1…"],
   [/(\bbearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1…"],
-  [/(\s(?:-u|--user)\s+[^\s:'"]+:)[^\s'"]+/g, "$1…"],
+  [/(\s(?:-u\s*|--user(?:=|\s+))["']?[^\s:'"=]+:)[^\s'"]+/g, "$1…"],
+  [/(\blogin\s[^\n|;&]*?-p\s+)("[^"]*"|'[^']*'|[^\s;&|]+)/g, "$1…"],
+  [/(\b(?:mysql|mariadb|mysqldump)\b[^\n|;&]*?\s-p)[^\s'"]+/g, "$1…"],
+  [/((?:-S|--password-stdin)\b[^\n|;&]*?<<<\s*)("[^"]*"|'[^']*'|\S+)/g, "$1…"],
+  [/((?:echo|printf)\s)[^|\n]*(\|[^|\n]*--password-stdin)/g, "$1… $2"],
+  [/(hooks\.slack\.com\/services\/)[^\s'"]+/g, "$1…"],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*-----|$)/g, "…"],
+  // Prose says "a token: the one in the file", so only a value shaped like a secret goes.
+  [
+    /\b((?:password|passwd|token|secret|api[_-]?key)\s*:\s*)(?=[^\s"',;]*[\d_$!@#%^&*+=/-])[^\s"',;]{6,}/gi,
+    "$1…",
+  ],
   [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@'"]+@/gi, "$1…@"],
   [/([?&](?:token|key|secret|sig|signature|password|access_token|api_key)=)[^&\s'"]+/gi, "$1…"],
   [/((?:echo|printf)\s)[^|\n]*(\|\s*sudo\s+(?:-\S+\s+)*-S)/g, "$1… $2"],

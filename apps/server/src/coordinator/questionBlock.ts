@@ -25,9 +25,12 @@ const FIRST_QUESTION = /\*\*(?:Just confirm|Needs your call)/;
 
 /** The stored copy of a question written in a reply is cut and leaves its answers out. */
 export function writtenQuestion(message: string, stored: string) {
-  const asked = parseClosingQuestions(message)?.questions.find(({ text }) =>
-    unbolded(text).startsWith(stored.trim()),
-  );
+  const questions = parseClosingQuestions(message)?.questions ?? [];
+  const key = stored.trim();
+  // A prefix only for a cut copy: "Merge it?" also begins "Merge it? Or wait?".
+  const asked =
+    questions.find(({ text }) => unbolded(text) === key) ??
+    questions.find(({ text }) => unbolded(text).startsWith(key));
   if (asked === undefined) {
     // No buttons to take apart, so everything from the first question on goes along.
     const from = message.search(FIRST_QUESTION);

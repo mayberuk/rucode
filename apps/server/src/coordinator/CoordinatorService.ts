@@ -1462,7 +1462,8 @@ const make = Effect.gen(function* () {
       ...unfinished.map((thread) => {
         // A helper of this chat that stopped is not on track, whatever its record last said.
         if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
-          return `- ${thread.title} (${thread.threadId}): your helper, not running`;
+          const asks = thread.group === "needs-you" ? "needs-you, " : "";
+          return `- ${thread.title} (${thread.threadId}): ${asks}your helper, not running`;
         }
         const stage = thread.stage.value?.stage;
         // An open run with a done stage has only merged a part, so neither word may say "done".

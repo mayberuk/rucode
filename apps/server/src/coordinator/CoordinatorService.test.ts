@@ -1388,6 +1388,15 @@ describe("what RuCode recorded", () => {
       "DB_PASS=s3cret-env ./migrate",
       "publish --with npm_s3cretnpmtoken",
       "pay sk_live_s3cretstripekey",
+      'curl -u "bob:s3cret-quoted" https://example.test',
+      "curl --user=bob:s3cret-equals https://example.test",
+      "mysql -uroot -ps3cret-mysql db",
+      "docker login -u bob -p s3cret-docker registry.test",
+      "echo s3cret-stdin | docker login -u bob --password-stdin",
+      "sudo -S true <<< s3cret-here",
+      "JWT=s3cret-jwt ./run",
+      "post https://hooks.slack.com/services/T0/B0/s3cret-hook",
+      "printf '-----BEGIN RSA PRIVATE KEY-----\\ns3cret-pem\\n-----END RSA PRIVATE KEY-----' > key",
     ];
     const text = renderLog({
       running: [
@@ -1400,7 +1409,10 @@ describe("what RuCode recorded", () => {
       ],
       promised: ["- expected 12-13 11:30Z Deploy with API_TOKEN=s3cret-promise"],
       allowed: [],
-      answered: [{ at: at(0), chat: "Driver", text: "Use PASSWORD=s3cret-answer" }],
+      answered: [
+        { at: at(0), chat: "Driver", text: "Use PASSWORD=s3cret-answer" },
+        { at: at(0), chat: "Other", text: "The password: s3cret-prose" },
+      ],
     });
     assert.notInclude(text, "s3cret");
   });

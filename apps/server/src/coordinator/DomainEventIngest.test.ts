@@ -1821,7 +1821,8 @@ describe("thread facts from events", () => {
         runEvent("run.created", run(coordinator, "run-other", 1, "running")),
       );
       const reply = userMessage(worker, "ask", START, {
-        text: "Done.\n\n**Needs your call — 1. Question of run-2?**\nBoth ship.\n- Keep it (my pick)\n- Drop it",
+        // An earlier question that begins with this one's words must not stand in for it.
+        text: "Done.\n\n**Just confirm — 1. Question of run-2? Or not?**\n**Needs your call — 2. Question of run-2?**\nBoth ship.\n- Keep it (my pick)\n- Drop it",
       });
       yield* write({
         ...reply,
