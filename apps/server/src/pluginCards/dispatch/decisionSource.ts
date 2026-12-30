@@ -593,7 +593,13 @@ export const makeDispatchDecisionSource = Effect.fn("PluginCards.makeDispatchDec
 
     // A moved workspace changes the directory each past command resolves to.
     const mappingChanges = index.decisionMappingChanges.pipe(
-      Stream.tap(() => Effect.sync(() => ownedKeys.clear())),
+      Stream.tap(() =>
+        Effect.sync(() => {
+          ownedKeys.clear();
+          // Else a deleted or archived chat keeps owning its decision, which "Needs you" then hides.
+          raisers.clear();
+        }),
+      ),
     );
     yield* Stream.merge(Stream.fromPubSub(diskEvents), mappingChanges).pipe(
       Stream.debounce(CHANGE_DEBOUNCE),
