@@ -53,6 +53,7 @@ const stateOf = (overrides: Partial<LiveMapState> = {}): LiveMapState => ({
   coordinators: [],
   chief: null,
   servers: [server(desk), server(attic)],
+  projects: new Map(),
   asks: new Set(),
   ...overrides,
 });
@@ -76,6 +77,21 @@ const ends = (map: ReturnType<typeof build>) => map.links.map(({ from, to }) => 
 const chief = { environmentId: desk, threadId: ThreadId.make("mcp:launch:chief"), on: true };
 
 describe("MAP_SOURCES", () => {
+  it("finds a chat by its project and by its machine", () => {
+    const chat = shellOf(desk, "mcp:launch:abc");
+    const map = build(
+      stateOf({
+        chats: [chat],
+        projects: new Map([[`${desk}:${chat.projectId}`, "Orchard shed"]]),
+        servers: [{ ...server(desk), label: "Greenhouse" }],
+      }),
+    );
+    const found = (query: string) => [...visibleMap(map, { needsYou: false, query }).nodes.keys()];
+
+    expect(found("orchard")).toEqual([`chat:${desk}:mcp:launch:abc`]);
+    expect(found("greenhouse")).toEqual([`chat:${desk}:mcp:launch:abc`]);
+  });
+
   it("places every driver under its coordinator, past the 100 its snapshot lists", () => {
     const ids = Array.from({ length: 130 }, (_, index) => `mcp:launch:${index}`);
     const map = build(

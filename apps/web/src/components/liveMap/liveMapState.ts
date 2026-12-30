@@ -1,6 +1,11 @@
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { presentConnectionState } from "@t3tools/client-runtime/connection";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
@@ -24,6 +29,7 @@ import { dispatchDecisionThreadKeysAtom, environmentIdsKey } from "../../pluginC
 import { chiefSnapshotAtomFamily } from "../../rpc/chief";
 import { coordinatorSnapshotAtomFamily } from "../../rpc/coordinator";
 import { environmentPresentations } from "../../state/presentation";
+import { environmentProjects } from "../../state/projects";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells, olderSettledThreads } from "../../state/threads";
 import { useUiStateStore } from "../../uiStateStore";
@@ -245,12 +251,28 @@ const asksAtom = Atom.make((get): ReadonlySet<string> => {
   return previous !== null && sameSet(previous, next) ? previous : next;
 }).pipe(Atom.withLabel("web-live-map-asks"));
 
+const projectsAtom = Atom.make((get): ReadonlyMap<string, string> => {
+  const next = new Map(
+    get(environmentProjects.projectsAtom).map((project) => [
+      scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
+      project.title,
+    ]),
+  );
+  const previous = Option.getOrNull(get.self<ReadonlyMap<string, string>>());
+  return previous !== null &&
+    previous.size === next.size &&
+    [...next].every(([key, title]) => previous.get(key) === title)
+    ? previous
+    : next;
+}).pipe(Atom.withLabel("web-live-map-projects"));
+
 export const liveMapStateAtom = Atom.make(
   (get): LiveMapState => ({
     chats: get(chatsAtom),
     coordinators: get(coordinatorsAtom),
     chief: get(chiefAtom),
     servers: get(serversAtom),
+    projects: get(projectsAtom),
     asks: get(asksAtom),
   }),
 ).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-state"));

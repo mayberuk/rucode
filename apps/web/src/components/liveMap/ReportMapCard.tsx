@@ -20,7 +20,7 @@ function ReportCard({ id, node }: MapCardProps) {
     >
       <MapSlot />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-foreground leading-5">{node.words}</span>
+        <span className="block truncate text-foreground leading-5">{report?.title}</span>
         {report ? (
           <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4.5">
             <span className="shrink-0 whitespace-nowrap">

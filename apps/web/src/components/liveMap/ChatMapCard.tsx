@@ -222,7 +222,7 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
                 nested ? "leading-5" : "font-medium text-[15px] leading-5.5",
               )}
             >
-              {shell?.title ?? node.words}
+              {shell?.title}
             </span>
             <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4.5">
               <MapStatusWords status={status} />

@@ -34,6 +34,8 @@ export interface LiveMapState {
   readonly coordinators: ReadonlyArray<LiveMapCoordinator>;
   readonly chief: LiveMapChief | null;
   readonly servers: ReadonlyArray<LiveMapServer>;
+  /** Project titles by `scopedProjectKey`. */
+  readonly projects: ReadonlyMap<string, string>;
   /** `scopedThreadKey` of each chat that waits for the person. */
   readonly asks: ReadonlySet<string>;
 }

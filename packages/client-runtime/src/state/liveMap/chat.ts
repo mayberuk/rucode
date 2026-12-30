@@ -1,4 +1,9 @@
-import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "../../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "../models.ts";
 import { threadOwnership } from "../threadShell.ts";
 import { coordinatorNodeId } from "./coordinator.ts";
@@ -67,6 +72,17 @@ export const chatSource: MapSource<LiveMapState> = (state) => {
   const drawn = drawnChats(state);
   const talk = new Map(drawn.filter((chat) => !isRun(chat)).map((chat) => [keyOf(chat), chat]));
   const launcherKey = launcherKeys(state);
+  const machines = new Map(state.servers.map((server) => [server.environmentId, server.label]));
+  const words = (chat: EnvironmentThreadShell) =>
+    [
+      chat.title,
+      state.projects.get(
+        scopedProjectKey(scopeProjectRef(chat.environmentId, chat.projectId)),
+      ),
+      machines.get(chat.environmentId),
+    ]
+      .filter(Boolean)
+      .join(" ");
 
   const topLauncher = (chat: EnvironmentThreadShell) => {
     const seen = new Set([chat]);
@@ -101,7 +117,7 @@ export const chatSource: MapSource<LiveMapState> = (state) => {
             ? coordinatorNodeId(coordinatorEnvironmentId)
             : top && chatNodeId(top),
         needsYou: state.asks.has(keyOf(chat)),
-        words: chat.title,
+        words: words(chat),
         order: -Date.parse(chat.createdAt),
       };
     }),

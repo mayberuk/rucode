@@ -19,7 +19,7 @@ export const reportSource: MapSource<LiveMapState> = (state) => {
             column: "coordinators" as const,
             parent: coordinatorNodeId(coordinator.environmentId),
             needsYou: thread.question !== null || state.asks.has(key),
-            words: thread.title,
+            words: `${thread.title} ${thread.environmentLabel}`,
             // A report has no creation time, and `reportedAt` would move the row on each report.
             order: 0,
           };
