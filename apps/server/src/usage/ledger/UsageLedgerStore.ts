@@ -164,6 +164,9 @@ export class UsageLedgerStore extends Context.Service<
   UsageLedgerStore,
   {
     readonly status: () => Effect.Effect<UsageLedgerAvailability>;
+    /** Where the last ingest pass that succeeded began; turns ended before it are in the records. */
+    readonly readThrough: () => Effect.Effect<DateTime.Utc | null>;
+    readonly markReadThrough: (at: DateTime.Utc) => Effect.Effect<void>;
     readonly insertRecords: (
       records: ReadonlyArray<LedgerRecord>,
     ) => Effect.Effect<{ readonly inserted: number; readonly merged: number }, Failure>;
@@ -460,6 +463,12 @@ const make = Effect.gen(function* () {
       ? { state: "ready", reason: null }
       : { state: "unavailable", reason: ledger.reason };
   const status = () => Effect.succeed(availability);
+  let readThroughAt: DateTime.Utc | null = null;
+  const readThrough = () => Effect.sync(() => readThroughAt);
+  const markReadThrough = (at: DateTime.Utc) =>
+    Effect.sync(() => {
+      readThroughAt = at;
+    });
 
   const withSql = <A>(
     operation: string,
@@ -1254,6 +1263,8 @@ const make = Effect.gen(function* () {
 
   return UsageLedgerStore.of({
     status,
+    readThrough,
+    markReadThrough,
     threadCosts,
     looseFolders,
     looseCosts,

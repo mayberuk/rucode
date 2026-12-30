@@ -6,7 +6,6 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { UsageLedgerIngest } from "../usage/ledger/UsageLedgerIngest.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { createOverrideRateTable, parseRateTable, priceUsage } from "../usage/usagePricing.ts";
@@ -46,14 +45,13 @@ const ledgerTestLayer = UsageLedgerStore.layer.pipe(
 /** Where the ledger's last pass began, which a test moves; null until it has made one. */
 export const ledgerPass: { at: DateTime.Utc | null } = { at: null };
 
-const ledgerIngestTestLayer = Layer.sync(UsageLedgerIngest, () => {
-  ledgerPass.at = null;
-  return UsageLedgerIngest.of({
-    ingestNow: () => Effect.void,
-    status: () =>
-      Effect.sync(() => ({ state: "ready", reason: null, lastIngestAt: ledgerPass.at })),
-  });
-});
+const ledgerPassTestLayer = Layer.effect(
+  UsageLedgerStore.UsageLedgerStore,
+  Effect.map(UsageLedgerStore.UsageLedgerStore, (store) => {
+    ledgerPass.at = null;
+    return { ...store, readThrough: () => Effect.sync(() => ledgerPass.at) };
+  }),
+).pipe(Layer.provide(ledgerTestLayer));
 
 /**
  * A pricing service that prices from `TEST_RATES`, so a model it does not list is unpriced, and an
@@ -70,8 +68,7 @@ export const usageTestLayer = Layer.mergeAll(
         ),
       ),
   }),
-  ledgerTestLayer,
-  ledgerIngestTestLayer,
+  ledgerPassTestLayer,
 );
 
 let requests = 0;

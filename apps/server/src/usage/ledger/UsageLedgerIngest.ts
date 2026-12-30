@@ -744,6 +744,8 @@ const make = Effect.gen(function* () {
     yield* pruneIfDue(retention, now);
     yield* repriceIfChanged(rates, overrides, overridesKey, now);
     lastIngestAt = now;
+    // The coordinator sits below this service, so it reads how far the pass got from the store.
+    yield* store.markReadThrough(now);
     backfilled = true;
   });
 

@@ -63,7 +63,6 @@ import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts
 import { ProjectService } from "../project/ProjectService.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { UsageLedgerIngest } from "../usage/ledger/UsageLedgerIngest.ts";
 import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { ledgerCosts } from "./usualCost.ts";
@@ -598,7 +597,6 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const usage = yield* UsageService;
   const ledger = yield* UsageLedgerStore;
-  const ledgerIngest = yield* UsageLedgerIngest;
   const directory = yield* Effect.serviceOption(CoordinatorDirectory);
   const projects = yield* Effect.serviceOption(ProjectService);
   const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
@@ -1316,7 +1314,7 @@ const make = Effect.gen(function* () {
   const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
     function* (threadIds: ReadonlyArray<ThreadId>, openOnly: boolean) {
       // Read before the records, so a turn counted as read has all its records in the sums.
-      const { lastIngestAt } = yield* ledgerIngest.status();
+      const lastIngestAt = yield* ledger.readThrough();
       const readThrough = lastIngestAt?.epochMilliseconds ?? -Infinity;
       const listed = yield* store.listJobs(threadIds);
       const jobs = yield* Effect.forEach(
