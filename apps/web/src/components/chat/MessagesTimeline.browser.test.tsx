@@ -43,6 +43,7 @@ import { observeResize } from "~/lib/observeResize";
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { ThreadTimeline } from "./ThreadTimeline";
 import { CommentBox } from "./comments/CommentBox";
 import { useHeldCommentsStore } from "./comments/heldCommentsStore";
@@ -378,6 +379,52 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     await session.send("Emulation.setTimezoneOverride", { timezoneId: "" });
     await page.viewport(innerWidth, innerHeight);
   }
+});
+
+it("gives a chat's question its own line, and Find opens the message that holds a match", async () => {
+  const runId = RunId.make("chief-question");
+  const id = "chief-tell:chief:held:2";
+  const text =
+    "2 messages from other chats, most urgent first:\n" +
+    "From Calendar sync (local) · thread sync · sent 2026-03-08T06:02Z\n" +
+    "Question: Can the retry go?\nWithout an answer: Nothing, I'll wait\n\nBoth tests are fixed.\n\n" +
+    "From Search rewrite (local) · thread search · sent 2026-03-08T06:01Z\n" +
+    "Result: The import is live.\n\nThe first page loads quickly.";
+  const entries = [
+    message(text, { runId, createdBy: "agent", creationSource: "server" }, id),
+    message("Yes, take it out.", { runId, role: "assistant" }, "chief-reply"),
+  ];
+  const timeline = (query: string) => (
+    <ThreadFindTimelineContext
+      value={{
+        findOpen: query !== "",
+        findExpanded: false,
+        findQuery: query,
+        activeFindMatch: query === "" ? null : { entryId: `entry-${id}`, runId, occurrence: 0 },
+        findNavigationId: 0,
+      }}
+    >
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={entries}
+        chiefQuietRuns={new Map([[runId, "muted"]])}
+      />
+    </ThreadFindTimelineContext>
+  );
+  await using screen = await render(timeline(""));
+  await expect
+    .element(page.getByRole("button", { name: /Search rewrite reported back/ }))
+    .toBeVisible();
+  const question = page.getByRole("button", { name: /Calendar sync asked Chief/ });
+  await question.click();
+  await expect.element(page.getByText("Yes, take it out.")).toBeVisible();
+  await question.click();
+  expect(page.getByText("The first page loads quickly.").query()).toBeNull();
+
+  await screen.rerender(timeline("loads quickly"));
+  await expect.element(page.getByText("The first page loads quickly.")).toBeVisible();
+  await screen.rerender(timeline(""));
+  expect(page.getByText("The first page loads quickly.").query()).toBeNull();
 });
 
 it("keeps a long quiet wake label readable at 390 px when closed or opened", async () => {

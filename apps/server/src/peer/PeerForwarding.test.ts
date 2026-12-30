@@ -1171,6 +1171,40 @@ it.effect("outlines a linked thread, and explains an older machine that cannot",
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("a report reaches a linked thread, as text alone on an older machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const linkSession = yield* Ref.make("");
+      const b = yield* serveBox(seen, linkSession);
+      const nativeFetch = yield* FetchHttpClient.Fetch;
+      let older = false;
+      const fetch: typeof globalThis.fetch = (input, init) => {
+        if (!older || !(init?.body instanceof Uint8Array)) return nativeFetch(input, init);
+        const body = new TextDecoder().decode(init.body).replace('"report":', '"unknown-to-it":');
+        return nativeFetch(input, { ...init, body: new TextEncoder().encode(body) });
+      };
+      yield* Effect.gen(function* () {
+        const a = yield* makeLaptop();
+        yield* linkTo(a.links, b, "auto");
+        yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
+        const report = { kind: "result", headline: "Merged", spentUsd: 9 };
+        const send = a.call("thread:laptop-full", "t3_thread_send", {
+          environmentId: box.environmentId,
+          threadId: boxThread,
+          message: "All checks pass.",
+          report,
+        });
+        const text = "Result: Merged\nSpent: $9\n\nAll checks pass.";
+        expect((yield* send).isError).toBe(false);
+        older = true;
+        expect((yield* send).isError).toBe(false);
+        expect((yield* Ref.get(seen)).sends).toMatchObject([{ text }, { text }]);
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("refuses what a linked environment cannot take before anything leaves", () =>
   Effect.scoped(
     Effect.gen(function* () {

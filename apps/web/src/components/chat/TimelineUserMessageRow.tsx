@@ -61,10 +61,11 @@ import {
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
-import { chiefMails } from "../chief/conversation/chiefMail.logic";
+import { chiefMails, mailReader } from "../chief/conversation/chiefMail.logic";
 import { MailLines } from "../chief/conversation/MailLines";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { LocalCommandChip } from "./commandViews/LocalCommandChip";
@@ -408,16 +409,13 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
   const mails = chiefMails(row.message);
+  const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
   const specialRow =
     mails !== null ? (
       <MailLines
         mails={mails}
         at={row.createdAt}
-        reader={{
-          environmentId: ctx.activeThreadEnvironmentId,
-          timestampFormat: ctx.timestampFormat,
-          onOpenThread: ctx.onOpenThread,
-        }}
+        reader={mailReader(ctx, activeFindEntryId === row.id)}
       />
     ) : ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock

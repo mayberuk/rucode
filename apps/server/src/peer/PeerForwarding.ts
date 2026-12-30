@@ -225,17 +225,27 @@ const make = Effect.gen(function* () {
             title: caller.title,
           };
     const senderCoordinates = caller !== undefined && (yield* messageGate.coordinates(caller.id));
-    return yield* peers.call({
-      environmentId,
-      senderCoordinates,
-      senderChief: McpInvocationContext.isChief(scope, scope.chiefThreadId),
-      tool: toolName,
-      questionCursor,
-      arguments: args,
-      limits,
-      ...(sender === undefined ? {} : { sender }),
-      success: success as Schema.Decoder<A>,
-    });
+    const call = (sent: Record<string, unknown>) =>
+      peers.call({
+        environmentId,
+        senderCoordinates,
+        senderChief: McpInvocationContext.isChief(scope, scope.chiefThreadId),
+        tool: toolName,
+        questionCursor,
+        arguments: sent,
+        limits,
+        ...(sender === undefined ? {} : { sender }),
+        success: success as Schema.Decoder<A>,
+      });
+    const { report, ...withoutReport } = args;
+    if (report === undefined) return yield* call(args);
+    // An older RuCode refuses the argument before it does anything; the message says it all too.
+    return yield* call(args).pipe(
+      Effect.catchIf(
+        ({ message }) => /^Invalid parameters for tool '[^']*': Unknown arguments? /.test(message),
+        () => call(withoutReport),
+      ),
+    );
   });
 
   const readThread: PeerForwarding["Service"]["readThread"] = (scope, environmentId, input) =>

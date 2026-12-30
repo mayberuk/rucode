@@ -30,7 +30,10 @@ import { WorkspaceMark } from "./QuestionStrip";
 export interface MailReader {
   readonly environmentId: EnvironmentId;
   readonly timestampFormat: TimestampFormat;
-  readonly onOpenThread: (threadId: ThreadId, environmentId: EnvironmentId) => void;
+  /** Null where Chief's chat is only read, away from its server: nothing more can be loaded there. */
+  readonly onOpenThread: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | null;
+  /** The match picked in Find is in these messages, so they show their text. */
+  readonly found?: boolean;
 }
 
 const senderEnvironment = (mail: Mail, reader: MailReader) =>
@@ -56,20 +59,23 @@ function SenderMark({ environmentId }: { environmentId: EnvironmentId }) {
 function Disclosure({
   label,
   className,
+  found = false,
   children,
 }: {
   label: ReactNode;
   className?: string;
+  found?: boolean | undefined;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState({ open: false, found: false });
+  const open = chosen.found === found ? chosen.open : found;
   return (
     <>
       <button
         type="button"
         aria-expanded={open}
         data-scroll-anchor-ignore
-        onClick={() => setOpen(!open)}
+        onClick={() => setChosen({ open: !open, found })}
         className={cn(
           "group/mail flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1 text-start text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
           className,
@@ -89,44 +95,68 @@ const Chevron = () => (
   />
 );
 
-/** One line about one chat: "Search rewrite reported back". */
-function ChatLine({
-  chat,
-  environmentId,
-  asked = false,
+interface Sender {
+  readonly chat: string;
+  readonly environmentId: EnvironmentId;
+  readonly asked: boolean;
+}
+
+/** One line about what came in: "Search rewrite reported back", or "3 chats reported back". */
+function Line({
+  from,
   at,
   muted = false,
+  working = false,
   reader,
   children,
 }: {
-  chat: string;
-  environmentId: EnvironmentId;
-  asked?: boolean;
+  /** The chat when it was only one, else how many. */
+  from: Sender | number;
   at: string;
   muted?: boolean;
+  working?: boolean;
   reader: MailReader;
   children: ReactNode;
 }) {
   const gt = useGT();
   const time = useTime(reader);
+  const many = typeof from === "number";
   return (
     <div>
       <Disclosure
-        {...(muted ? { className: "text-muted-foreground hover:text-foreground" } : {})}
+        found={reader.found}
+        {...(muted || many ? { className: "text-muted-foreground hover:text-foreground" } : {})}
         label={
           <>
-            <SenderMark environmentId={environmentId} />
+            {many ? (
+              <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0" />
+            ) : (
+              <SenderMark environmentId={from.environmentId} />
+            )}
             <span className="line-clamp-2 min-w-0 wrap-anywhere">
-              {asked ? gt`${{ chat }} asked Chief` : gt`${{ chat }} reported back`}
+              {many
+                ? gt`${plural(
+                    { count: from },
+                    {
+                      one: part`${{ count: from }} chat reported back`,
+                      other: part`${{ count: from }} chats reported back`,
+                    },
+                  )}`
+                : from.asked
+                  ? gt`${{ chat: from.chat }} asked Chief`
+                  : gt`${{ chat: from.chat }} reported back`}
             </span>
             <time className="shrink-0 text-muted-foreground text-xs tabular-nums" dateTime={at}>
               {time(at)}
             </time>
+            {working ? (
+              <span className="shrink-0 text-muted-foreground text-xs">{gt`Working…`}</span>
+            ) : null}
             <Chevron />
           </>
         }
       >
-        <div className="ps-7 pe-2 pt-1 pb-3">{children}</div>
+        <div className={cn("ps-7", many ? "pb-2" : "pe-2 pt-1 pb-3")}>{children}</div>
       </Disclosure>
     </div>
   );
@@ -218,24 +248,29 @@ function Details({ details, reader }: { details: ReadonlyArray<MailDetail>; read
       {details.map(({ id, title, text }, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- a message's details are fixed and can share a title
         <li key={index}>
-          <Disclosure
-            label={
-              <>
-                <span className="min-w-0 wrap-anywhere">{title}</span>
-                <Chevron />
-              </>
-            }
-          >
-            <div className="px-1">
-              {text !== undefined ? (
-                <DetailText text={text} />
-              ) : id !== undefined ? (
-                <LoadedMail input={{ detailId: id }} reader={reader}>
-                  {(loaded) => <DetailText text={loaded} />}
-                </LoadedMail>
-              ) : null}
-            </div>
-          </Disclosure>
+          {text === undefined && reader.onOpenThread === null ? (
+            <p className="px-1 py-2 text-muted-foreground text-sm wrap-anywhere">{title}</p>
+          ) : (
+            <Disclosure
+              found={reader.found && text !== undefined}
+              label={
+                <>
+                  <span className="min-w-0 wrap-anywhere">{title}</span>
+                  <Chevron />
+                </>
+              }
+            >
+              <div className="px-1">
+                {text !== undefined ? (
+                  <DetailText text={text} />
+                ) : id !== undefined ? (
+                  <LoadedMail input={{ detailId: id }} reader={reader}>
+                    {(loaded) => <DetailText text={loaded} />}
+                  </LoadedMail>
+                ) : null}
+              </div>
+            </Disclosure>
+          )}
         </li>
       ))}
     </ul>
@@ -254,7 +289,9 @@ function MailBody({
 }) {
   const gt = useGT();
   const time = useTime(reader);
-  const [whole, setWhole] = useState(false);
+  const [chosenWhole, setWhole] = useState(false);
+  const whole = chosenWhole || reader.found === true;
+  const { onOpenThread } = reader;
   const { headline, body } = mailHeadline(mail);
   const preview = mailPreview(body);
   return (
@@ -270,7 +307,7 @@ function MailBody({
           className="w-full text-muted-foreground"
         />
       )}
-      {preview === null ? null : (
+      {preview === null || reader.found ? null : (
         <Button size="xs" variant="ghost-muted" onClick={() => setWhole(!whole)}>
           {whole ? gt`Show less` : gt`Show all`}
         </Button>
@@ -278,15 +315,17 @@ function MailBody({
       <Facts mail={mail} reader={reader} />
       <Details details={mail.details} reader={reader} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() =>
-            reader.onOpenThread(ThreadId.make(mail.threadId), senderEnvironment(mail, reader))
-          }
-        >
-          {gt`Open chat`}
-        </Button>
+        {onOpenThread === null ? null : (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              onOpenThread(ThreadId.make(mail.threadId), senderEnvironment(mail, reader))
+            }
+          >
+            {gt`Open chat`}
+          </Button>
+        )}
         {alone && mail.report?.kind !== "question" ? (
           <span className="text-muted-foreground text-xs tabular-nums">
             {gt`Sent ${{ time: time(mail.at) }}`}
@@ -309,6 +348,7 @@ function MailRows({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailR
         // oxlint-disable-next-line react/no-array-index-key -- a delivered batch never changes
         <li key={index}>
           <Disclosure
+            found={reader.found}
             className="items-start py-2"
             label={
               <>
@@ -346,72 +386,11 @@ function MailRows({ mails, reader }: { mails: ReadonlyArray<Mail>; reader: MailR
   );
 }
 
-function OneMail({
-  mail,
-  at,
-  muted = false,
-  reader,
-}: {
-  mail: Mail;
-  at: string;
-  muted?: boolean;
-  reader: MailReader;
-}) {
-  return (
-    <ChatLine
-      chat={mail.chat}
-      environmentId={senderEnvironment(mail, reader)}
-      asked={mail.report?.kind === "question"}
-      at={at}
-      muted={muted}
-      reader={reader}
-    >
-      <MailBody mail={mail} reader={reader} alone />
-    </ChatLine>
-  );
-}
-
-function ManyLine({
-  chats: count,
-  at,
-  reader,
-  children,
-}: {
-  chats: number;
-  at: string;
-  reader: MailReader;
-  children: ReactNode;
-}) {
-  const gt = useGT();
-  const time = useTime(reader);
-  return (
-    <div>
-      <Disclosure
-        className="text-muted-foreground hover:text-foreground"
-        label={
-          <>
-            <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="min-w-0">
-              {gt`${plural(
-                { count },
-                {
-                  one: part`${{ count }} chat reported back`,
-                  other: part`${{ count }} chats reported back`,
-                },
-              )}`}
-            </span>
-            <time className="shrink-0 text-xs tabular-nums" dateTime={at}>
-              {time(at)}
-            </time>
-            <Chevron />
-          </>
-        }
-      >
-        <div className="ps-7 pb-2">{children}</div>
-      </Disclosure>
-    </div>
-  );
-}
+const senderOf = (mail: Mail, reader: MailReader): Sender => ({
+  chat: mail.chat,
+  environmentId: senderEnvironment(mail, reader),
+  asked: mail.report?.kind === "question",
+});
 
 /** The messages that woke Chief at `at`, in place of the one message the server wrote around them. */
 export function MailLines({
@@ -426,17 +405,22 @@ export function MailLines({
   const { own, quiet } = splitMails(mails);
   const [only] = quiet;
   return (
-    <div className="flex flex-col">
-      {quiet.length === 1 && only ? (
-        <OneMail mail={only} at={at} muted={own.length > 0} reader={reader} />
-      ) : quiet.length > 1 ? (
-        <ManyLine chats={mailChats(quiet)} at={at} reader={reader}>
-          <MailRows mails={quiet} reader={reader} />
-        </ManyLine>
+    <div className="flex flex-col" data-thread-find-text="true">
+      {quiet.length > 0 ? (
+        <Line
+          from={quiet.length === 1 && only ? senderOf(only, reader) : mailChats(quiet)}
+          at={at}
+          muted={own.length > 0}
+          reader={reader}
+        >
+          <MailContent mails={quiet} reader={reader} />
+        </Line>
       ) : null}
       {own.map((mail, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- a delivered batch never changes
-        <OneMail key={index} mail={mail} at={at} reader={reader} />
+        <Line key={index} from={senderOf(mail, reader)} at={at} reader={reader}>
+          <MailBody mail={mail} reader={reader} alone />
+        </Line>
       ))}
     </div>
   );
@@ -444,25 +428,17 @@ export function MailLines({
 
 /** Messages that came along with a turn something else had started, read once the line is opened. */
 export function RideLine({ ride, reader }: { ride: ChiefRide; reader: MailReader }) {
-  const opened = (
-    <LoadedMail input={{ runId: RunId.make(ride.runId) }} reader={reader}>
-      {(text) => <MailContent mails={parseMails(text) ?? []} reader={reader} />}
-    </LoadedMail>
-  );
-  return ride.chat ? (
-    <ChatLine
-      chat={ride.chat.title}
-      environmentId={ride.chat.environmentId}
-      asked={ride.asked ?? false}
+  const { chat, asked = false } = ride;
+  return (
+    <Line
+      from={chat ? { chat: chat.title, environmentId: chat.environmentId, asked } : ride.chats}
       at={ride.at}
       reader={reader}
     >
-      {opened}
-    </ChatLine>
-  ) : (
-    <ManyLine chats={ride.chats} at={ride.at} reader={reader}>
-      {opened}
-    </ManyLine>
+      <LoadedMail input={{ runId: RunId.make(ride.runId) }} reader={reader}>
+        {(text) => <MailContent mails={parseMails(text) ?? []} reader={reader} />}
+      </LoadedMail>
+    </Line>
   );
 }
 
@@ -480,30 +456,27 @@ export function MailContent({ mails, reader }: { mails: ReadonlyArray<Mail>; rea
 export function MailFold({
   mails,
   at,
+  working,
   reader,
   children,
 }: {
   mails: ReadonlyArray<Mail>;
   at: string;
+  working: boolean;
   reader: MailReader;
   children: ReactNode;
 }) {
   const [first] = mails;
   const chats = mailChats(mails);
-  return chats === 1 && first ? (
-    <ChatLine
-      chat={first.chat}
-      environmentId={senderEnvironment(first, reader)}
-      asked={mails.some(({ report }) => report?.kind === "question")}
+  return (
+    <Line
+      from={chats === 1 && first ? senderOf(first, reader) : chats}
       at={at}
       muted
+      working={working}
       reader={reader}
     >
       {children}
-    </ChatLine>
-  ) : (
-    <ManyLine chats={chats} at={at} reader={reader}>
-      {children}
-    </ManyLine>
+    </Line>
   );
 }

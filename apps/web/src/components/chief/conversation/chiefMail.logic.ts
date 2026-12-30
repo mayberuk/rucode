@@ -2,6 +2,9 @@ import { isChiefMailId } from "@t3tools/contracts";
 import { type Mail, parseMails } from "@t3tools/shared/chief/mail";
 
 import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
+import type { TimelineRowSharedState } from "~/components/chat/timelineRowContext";
+
+import type { MailReader } from "./MailLines";
 
 const HEADLINE_CHARS = 200;
 const SHOWN_CHARS = 2_000;
@@ -12,6 +15,20 @@ function startOf(text: string, chars: number): string {
   const space = head.search(/\s\S*$/);
   return `${(space > chars / 2 ? head.slice(0, space) : head).trimEnd()}…`;
 }
+
+export const mailReader = (
+  timeline: Pick<
+    TimelineRowSharedState,
+    "activeThreadEnvironmentId" | "timestampFormat" | "onOpenThread" | "turnItemSource"
+  >,
+  found: boolean,
+): MailReader => ({
+  environmentId: timeline.activeThreadEnvironmentId,
+  timestampFormat: timeline.timestampFormat,
+  // A read-only timeline has a source of its own, because it cannot reach the environment.
+  onOpenThread: timeline.turnItemSource === undefined ? timeline.onOpenThread : null,
+  found,
+});
 
 /** What other chats wrote in a message the server delivered to Chief, or null for any other text. */
 export function chiefMails(message: {

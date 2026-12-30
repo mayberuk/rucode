@@ -48,6 +48,7 @@ const CHIEF_MAIL_CONTEXT_KEY = "rucode_chief_mail";
 const AWAITED_HOURS = 24;
 const HOLD_MAX_CHARS = 48_000;
 const MINUTE = 60_000;
+const LINKED_LOOKUP = "3 seconds";
 const receiptRetry = {
   retry:
     "RuCode could not check whether this message already arrived. Send it again with the same clientRequestId.",
@@ -81,13 +82,6 @@ const note = ({ body }: Held) => {
       ? " Send `report` next time: Chief hears within a minute from a chat whose question says it stopped."
       : "")
   );
-};
-
-const replay = (saved: Held, send: Send): Offered => {
-  const report = send.report && mailReport(send.report.fields, saved.body.seq);
-  if (saved.body.text !== ownText(send) || !sameReport(saved.body.report, report))
-    return { changed: true };
-  return saved.status === "passed" ? { queue: true } : { note: note(saved) };
 };
 
 const entry = (message: ChiefHeldMessage, stopped: boolean, local: EnvironmentId) =>
@@ -181,7 +175,7 @@ const install = Effect.gen(function* () {
               thread.archived || thread.status === "interrupted" || thread.status === "cancelled",
           ),
           Effect.catch((error) => Effect.succeed(error.code === "thread_not_found")),
-          Effect.timeout("10 seconds"),
+          Effect.timeout(LINKED_LOOKUP),
         );
     },
     Effect.orElseSucceed(() => false),
@@ -220,16 +214,24 @@ const install = Effect.gen(function* () {
     rows: ReadonlyArray<Held>,
     current: { environmentId: EnvironmentId; threadId: ThreadId },
   ) {
-    const states = new Map<string, boolean>();
+    const chats = new Map(rows.map(({ body }) => [chatId(body), body]));
+    const states = new Map(
+      yield* Effect.forEach(
+        chats,
+        ([id, body]) =>
+          stopped(body, current.environmentId).pipe(
+            Effect.map((inactive) => [id, inactive] as const),
+          ),
+        { concurrency: "unbounded" },
+      ),
+    );
     let offset = 0;
     while (offset < rows.length) {
       const entries: string[] = [];
       const batch: Held[] = [];
       for (; offset < rows.length; offset++) {
         const row = rows[offset]!;
-        const id = chatId(row.body);
-        const inactive = states.get(id) ?? (yield* stopped(row.body, current.environmentId));
-        states.set(id, inactive);
+        const inactive = states.get(chatId(row.body)) === true;
         const line = entry(row.body, inactive, current.environmentId);
         if (entries.length > 0 && tooLong(renderMails([...entries, line]))) break;
         entries.push(line);
@@ -395,13 +397,26 @@ const install = Effect.gen(function* () {
       body: { messageId, title, text },
     });
 
+  const replay = Effect.fn("ChiefHold.replay")(function* (saved: Held, send: Send) {
+    const changed: Offered = { changed: true };
+    const report = send.report && mailReport(send.report.fields, saved.body.seq);
+    if (saved.body.text !== ownText(send) || !sameReport(saved.body.report, report)) return changed;
+    if (saved.status === "passed") return { queue: true } satisfies Offered;
+    for (const [index, { id, text }] of (report?.details ?? []).entries()) {
+      if (text !== undefined) continue;
+      const kept = Option.getOrNull(yield* store.getRecord("chief-detail", id));
+      if (kept && kept.body.text !== send.report?.fields.details?.[index]?.text) return changed;
+    }
+    return { note: note(saved) } satisfies Offered;
+  });
+
   const consider = Effect.fn("ChiefHold.consider")(function* (
     send: Send,
     alreadySent: Parameters<ChiefGate["offer"]>[1],
     waiting: ReadonlyArray<Held>,
   ) {
     const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
-    if (saved) return replay(saved, send);
+    if (saved) return yield* replay(saved, send);
     if (send.senderThreadId === null) return null;
     const current = yield* chief.current;
     if (!current || current.threadId !== send.threadId) return null;
@@ -529,7 +544,7 @@ const install = Effect.gen(function* () {
         const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
         if (!saved) return null;
         return saved.threadId === send.threadId
-          ? replay(saved, send)
+          ? yield* replay(saved, send)
           : ({ changed: true } as const);
       }
       const immediate = yield* lock.withPermitsIfAvailable(1)(consider(send, alreadySent, []));
@@ -574,57 +589,69 @@ const install = Effect.gen(function* () {
         return entries;
       }
       if (onlyAgain) return [];
-      const taken = yield* lock.withPermitsIfAvailable(1)(
-        Effect.gen(function* () {
-          if (!(yield* quiet)) return [];
-          const pending = Option.getOrNull(yield* store.getSetting("chiefHold"))?.pending;
-          const rows = byUrgency(yield* held).filter(
-            ({ body }) =>
-              !pending?.messageIds.includes(body.messageId) &&
-              (forPerson || body.awaited !== "person"),
-          );
-          const riding: Array<{
-            readonly row: Held;
-            readonly fitted: NonNullable<Effect.Success<ReturnType<typeof textFor>>>;
-          }> = [];
-          for (const row of rows) {
-            if (riding.length === CHIEF_RIDE_MESSAGES) break;
-            const fitted = yield* textFor(row);
-            if (fitted) riding.push({ row, fitted });
-          }
-          if (riding.length === 0) return [];
-          const at = DateTime.formatIso(yield* DateTime.now);
-          const chats = new Set(riding.map(({ row }) => chatId(row.body)));
-          const { environmentId, threadId: sender, title } = riding[0]!.row.body;
-          yield* store.inTransaction(
-            Effect.gen(function* () {
-              for (const { row, fitted } of riding) {
-                yield* store.putRecord({ ...row, status: "riding", updatedAt: at });
-                for (const detail of fitted.kept) yield* keepDetail(detail, row.body.messageId, at);
-              }
-              yield* store.putRecord({
-                kind: "chief-ride",
-                id: runId,
-                status: "riding",
-                threadId,
-                createdAt: at,
-                updatedAt: at,
-                body: {
-                  runId,
-                  at,
-                  chats: chats.size,
-                  ...(chats.size === 1 ? { chat: { environmentId, threadId: sender, title } } : {}),
-                  ...(riding.some(({ row }) => row.body.report?.kind === "question")
-                    ? { asked: true }
-                    : {}),
-                  messageIds: riding.map(({ row }) => row.body.messageId),
-                },
-              });
-            }),
-          );
-          return riding.map(({ fitted }) => fitted.entry);
-        }),
-      );
+      const taken = yield* lock
+        .withPermitsIfAvailable(1)(
+          Effect.gen(function* () {
+            if (!(yield* quiet)) return [];
+            const pending = Option.getOrNull(yield* store.getSetting("chiefHold"))?.pending;
+            const rows = byUrgency(yield* held).filter(
+              ({ body }) =>
+                !pending?.messageIds.includes(body.messageId) &&
+                (forPerson || body.awaited !== "person"),
+            );
+            const riding: Array<{
+              readonly row: Held;
+              readonly fitted: NonNullable<Effect.Success<ReturnType<typeof textFor>>>;
+            }> = [];
+            for (const row of rows) {
+              if (riding.length === CHIEF_RIDE_MESSAGES) break;
+              const fitted = yield* textFor(row);
+              if (fitted) riding.push({ row, fitted });
+            }
+            if (riding.length === 0) return [];
+            const at = DateTime.formatIso(yield* DateTime.now);
+            const chats = new Set(riding.map(({ row }) => chatId(row.body)));
+            const { environmentId, threadId: sender, title } = riding[0]!.row.body;
+            yield* store.inTransaction(
+              Effect.gen(function* () {
+                for (const { row, fitted } of riding) {
+                  yield* store.putRecord({ ...row, status: "riding", updatedAt: at });
+                  for (const detail of fitted.kept)
+                    yield* keepDetail(detail, row.body.messageId, at);
+                }
+                yield* store.putRecord({
+                  kind: "chief-ride",
+                  id: runId,
+                  status: "riding",
+                  threadId,
+                  createdAt: at,
+                  updatedAt: at,
+                  body: {
+                    runId,
+                    at,
+                    chats: chats.size,
+                    ...(chats.size === 1
+                      ? { chat: { environmentId, threadId: sender, title } }
+                      : {}),
+                    ...(riding.some(({ row }) => row.body.report?.kind === "question")
+                      ? { asked: true }
+                      : {}),
+                    messageIds: riding.map(({ row }) => row.body.messageId),
+                  },
+                });
+              }),
+            );
+            return riding.map(({ fitted }) => fitted.entry);
+          }),
+        )
+        .pipe(
+          // Waiting without end could lock up: whoever holds the lock may be starting this very turn.
+          Effect.repeat({
+            until: Option.isSome,
+            schedule: Schedule.spaced("50 millis"),
+            times: 80,
+          }),
+        );
       return Option.getOrElse(taken, () => []);
     },
     Effect.catch((error) =>
@@ -691,19 +718,20 @@ const install = Effect.gen(function* () {
   );
 
   const prune = Effect.fn("ChiefHold.prune")(function* () {
-    const createdBefore = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 30 }));
-    for (const kind of ["chief-held", "chief-awaited", "chief-ride"] as const) {
+    const updatedBefore = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 30 }));
+    for (const { kind, ...status } of [
+      { kind: "chief-held", status: "released" },
+      { kind: "chief-held", status: "passed" },
+      { kind: "chief-awaited" },
+      { kind: "chief-ride", status: "given" },
+    ] as const) {
       while (true) {
         const count = yield* store.inTransaction(
           Effect.gen(function* () {
             const rows = yield* store.listRecords({
               kind,
-              ...(kind === "chief-held"
-                ? { status: "released" }
-                : kind === "chief-ride"
-                  ? { status: "given" }
-                  : {}),
-              createdBefore,
+              ...status,
+              updatedBefore,
               limit: 100,
             });
             for (const row of rows) {

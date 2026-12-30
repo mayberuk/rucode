@@ -1,5 +1,7 @@
 import type { AgentReport, ChiefMailDetail } from "@t3tools/contracts";
 
+import { expandAssistantCitationsForProvider } from "../assistantCitations.ts";
+
 export type MailDetail = Pick<ChiefMailDetail, "title"> &
   Partial<Pick<ChiefMailDetail, "id" | "size" | "text">>;
 
@@ -25,8 +27,10 @@ export interface Mail {
 const KINDS = { question: "Question", result: "Result", note: "Note" } as const;
 const SINCE_STOPPED = " (this chat has since stopped)";
 const PERSON_WAITS = " (the person is waiting for this)";
+/** Batches from before messages had fields lack the second part, so their text is shown as it is. */
+const HEADING = /^(\d+) messages from other chats(, most urgent first)?:\n/;
 const HEADER =
-  /^From (.+) \((.*?)\) · thread ("(?:[^"\\]|\\.)*"|\S+)(?: on linked environment ("(?:[^"\\]|\\.)*"))? · sent (\d{4}-\d\d-\d\dT\d\d:\d\dZ)((?: \([a-z ]+\))*)$/;
+  /^From (.+) \(([^()]*)\) · thread ("(?:[^"\\]|\\.)*"|\S+)(?: on linked environment ("(?:[^"\\]|\\.)*"))? · sent (\d{4}-\d\d-\d\dT\d\d:\d\dZ)((?: \([a-z ]+\))*)$/;
 const HEADLINE = /^(Question|Result|Note): (.+)$/;
 const FIELD = /^(About|Stopped|Options|Own pick|Answer by|Without an answer|Spent): (.+)$/;
 const DETAIL =
@@ -34,8 +38,20 @@ const DETAIL =
 /** A sender's own line in these shapes would read as another chat's message or a detail. */
 const RESERVED = /^(?=From .+ · thread |Detail · )/gm;
 
-const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
-const quoteReserved = (text: string) => text.replace(RESERVED, "> ");
+/** The text as Chief reads it: a provider gets a quoted reply written out, comment and all. */
+function writtenOut(text: string): string {
+  const expanded = expandAssistantCitationsForProvider(text);
+  return expanded === text ? text : writtenOut(expanded);
+}
+
+const oneLine = (text: string) => writtenOut(text).trim().replace(/\s+/g, " ");
+
+function quoteReserved(text: string): string {
+  const quoted = text.replace(RESERVED, "> ");
+  const written = writtenOut(quoted);
+  return written.search(RESERVED) === -1 ? quoted : quoteReserved(written);
+}
+
 const dollars = (usd: number) => `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
 
 function renderHead(report: MailReport) {
@@ -77,16 +93,21 @@ export function renderReport(
   details: ReadonlyArray<MailDetail> = report?.details ?? [],
 ): string {
   const { before, after } = around(report, details);
-  return before + quoteReserved(text) + after;
+  // The empty line keeps a first line such as "Result: done" from reading as a report's.
+  const apart = report === null && HEADLINE.test(text.split("\n", 1)[0]!) ? "\n" : "";
+  return before + apart + quoteReserved(text) + after;
 }
 
 /** The text a report was written around, or the message itself when the report is not in it. */
 export function textWithoutReport(report: MailReport, message: string): string {
-  const { before, after } = around(report, report.details ?? []);
-  return message.length >= before.length + after.length &&
-    message.startsWith(before) &&
-    message.endsWith(after)
-    ? message.slice(before.length, message.length - after.length)
+  const { before, after: details } = around(report, report.details ?? []);
+  // A message is trimmed on its way to another server.
+  const after = details.trimEnd();
+  const sent = message.trimEnd();
+  return sent.length >= before.length + after.length &&
+    sent.startsWith(before) &&
+    sent.endsWith(after)
+    ? sent.slice(before.length, sent.length - after.length)
     : message;
 }
 
@@ -105,11 +126,11 @@ export function renderMail(mail: Mail): string {
 }
 
 export const renderMails = (entries: ReadonlyArray<string>) =>
-  `${entries.length} messages from other chats:\n${entries.join("\n\n")}`;
+  `${entries.length} messages from other chats, most urgent first:\n${entries.join("\n\n")}`;
 
 function parseBody(lines: ReadonlyArray<string>): Pick<Mail, "report" | "text" | "details"> {
   const headline = HEADLINE.exec(lines[0] ?? "");
-  let start = 0;
+  let start = lines[0] === "" ? 1 : 0;
   let report: Mail["report"] = null;
   if (headline) {
     const fields: Record<string, string> = {};
@@ -166,16 +187,20 @@ const unquote = (value: string) => {
 
 /** Null when the text is not in this format. */
 export function parseMails(source: string): ReadonlyArray<Mail> | null {
-  const lines = source.replace(/^\d+ messages from other chats:\n/, "").split("\n");
+  const heading = HEADING.exec(source);
+  if (!heading) return null;
+  const [opening, count, structured] = heading;
+  const lines = source.slice(opening.length).split("\n");
   const headers: Array<{ readonly at: number; readonly match: RegExpExecArray }> = [];
   for (const [at, line] of lines.entries()) {
     const match = at === 0 || lines[at - 1] === "" ? HEADER.exec(line) : null;
     if (match) headers.push({ at, match });
   }
-  if (headers[0]?.at !== 0) return null;
+  if (headers[0]?.at !== 0 || headers.length !== Number(count)) return null;
   return headers.map(({ at, match }, index) => {
     const [, chat, environment, threadId, environmentId, sent, flags] = match;
     const next = headers[index + 1]?.at;
+    const body = lines.slice(at + 1, next === undefined ? undefined : next - 1);
     return {
       chat: chat!,
       environment: environment!,
@@ -184,7 +209,9 @@ export function parseMails(source: string): ReadonlyArray<Mail> | null {
       at: sent!,
       stopped: flags!.includes(SINCE_STOPPED),
       personWaits: flags!.includes(PERSON_WAITS),
-      ...parseBody(lines.slice(at + 1, next === undefined ? undefined : next - 1)),
+      ...(structured === undefined
+        ? { report: null, text: body.join("\n"), details: [] }
+        : parseBody(body)),
     };
   });
 }

@@ -5,8 +5,9 @@ import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
 import { plural, part, T, useGT, useMessages, Var } from "gt-react";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { chiefMails } from "../chief/conversation/chiefMail.logic";
+import { chiefMails, mailReader, splitMails } from "../chief/conversation/chiefMail.logic";
 import { MailContent, MailFold, type MailReader } from "../chief/conversation/MailLines";
+import type { Mail } from "@t3tools/shared/chief/mail";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import {
@@ -2584,33 +2585,89 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
 const wakeMails = ({ id, messages }: CoordinatorWake) =>
   chiefMails({ id, text: messages.join("\n\n") }) ?? [];
 
-const mailReader = (ctx: TimelineRowSharedState): MailReader => ({
-  environmentId: ctx.activeThreadEnvironmentId,
-  timestampFormat: ctx.timestampFormat,
-  onOpenThread: ctx.onOpenThread,
-});
+/** A wake with the messages to show under it, which can be some of those that caused it. */
+interface WakeTurn {
+  readonly wake: CoordinatorWake;
+  readonly mails: ReadonlyArray<Mail>;
+}
+type WakesRow = Extract<TimelineRow, { kind: "coordinator-wakes" }>;
 
-function CoordinatorWakesTimelineRow({
+function CoordinatorWakesTimelineRow({ row }: { row: WakesRow }) {
+  const ctx = use(TimelineRowCtx);
+  const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
+  const found = activeFindEntryId !== undefined && row.memberIds.includes(activeFindEntryId);
+  const reader = mailReader(ctx, found);
+  const turns = row.wakes.map((wake) => ({ wake, mails: wakeMails(wake) }));
+  const { wakes } = row;
+  const needsYou = wakes.some(
+    (wake) => wake.call !== null || wake.asked || wake.needsAttention || wake.stoppedEarly,
+  );
+  if (needsYou || turns.every(({ mails }) => mails.length === 0))
+    return <WakeFold row={row} turns={turns} working={row.working} reader={reader} />;
+
+  const own: WakeTurn[] = [];
+  const quiet: WakeTurn[] = [];
+  for (const { wake, mails } of turns) {
+    const split = splitMails(mails);
+    for (const mail of split.own) own.push({ wake, mails: [mail] });
+    if (split.own.length === 0) quiet.push({ wake, mails });
+    // Chief's reply shows under the messages that stand alone.
+    else if (split.quiet.length > 0)
+      quiet.push({ wake: { ...wake, items: [], reply: null }, mails: split.quiet });
+  }
+  const working = row.working ? wakes.at(-1)?.id : undefined;
+  const last = quiet.at(-1);
+  const quietMails = quiet.flatMap(({ mails }) => mails);
+  return (
+    <div className="flex flex-col">
+      {last === undefined ? null : quietMails.length === 0 ? (
+        <WakeFold row={row} turns={quiet} working={last.wake.id === working} reader={reader} />
+      ) : (
+        <MailFold
+          mails={quietMails}
+          at={last.wake.createdAt}
+          working={last.wake.id === working}
+          reader={reader}
+        >
+          <WakeList turns={quiet} reader={reader} />
+        </MailFold>
+      )}
+      {own.map(({ wake, mails }, index) => (
+        <MailFold
+          // oxlint-disable-next-line react/no-array-index-key -- a wake's messages are fixed
+          key={`${wake.id}:${index}`}
+          mails={mails}
+          at={wake.createdAt}
+          working={wake.id === working}
+          reader={reader}
+        >
+          <WakeList turns={[{ wake, mails }]} reader={reader} />
+        </MailFold>
+      ))}
+    </div>
+  );
+}
+
+function WakeFold({
   row,
+  turns,
+  working,
+  reader,
 }: {
-  row: Extract<TimelineRow, { kind: "coordinator-wakes" }>;
+  row: WakesRow;
+  turns: ReadonlyArray<WakeTurn>;
+  working: boolean;
+  reader: MailReader;
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const first = row.wakes[0]!;
-  const count = row.wakes.length;
+  const wakes = turns.map(({ wake }) => wake);
+  const first = wakes[0]!;
+  const count = wakes.length;
   const chief = row.afterMessageIds !== undefined;
-  const call = row.wakes.find((wake) => wake.call !== null)?.call ?? null;
+  const call = wakes.find((wake) => wake.call !== null)?.call ?? null;
   const needsYou = call !== null || first.asked || first.needsAttention || first.stoppedEarly;
-  const mails = row.wakes.flatMap(wakeMails);
-  if (mails.length > 0 && !needsYou && !row.working) {
-    return (
-      <MailFold mails={mails} at={row.createdAt} reader={mailReader(ctx)}>
-        <WakeList wakes={row.wakes} />
-      </MailFold>
-    );
-  }
   const time = formatShortTimestamp(first.createdAt, ctx.timestampFormat);
   const label = first.stoppedEarly
     ? gt`Woke at ${{ time }} · stopped early`
@@ -2622,7 +2679,7 @@ function CoordinatorWakesTimelineRow({
         ? gt`Woke at ${{ time }} · asked you a question`
         : first.needsAttention
           ? gt`Woke at ${{ time }}`
-          : row.working
+          : working
             ? gt`${plural(
                 { count },
                 {
@@ -2671,20 +2728,19 @@ function CoordinatorWakesTimelineRow({
       </div>
       {expanded ? (
         <div className="mt-2 px-1">
-          <WakeList wakes={row.wakes} />
+          <WakeList turns={turns} reader={reader} />
         </div>
       ) : null}
     </div>
   );
 }
 
-function WakeList({ wakes }: { wakes: ReadonlyArray<CoordinatorWake> }) {
+function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: MailReader }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   return (
     <ol className="flex flex-col gap-3 text-sm">
-      {wakes.map((wake) => {
-        const mails = wakeMails(wake);
+      {turns.map(({ wake, mails }) => {
         return (
           <li key={wake.id} className="flex gap-3">
             {mails.length > 0 ? null : (
@@ -2702,7 +2758,7 @@ function WakeList({ wakes }: { wakes: ReadonlyArray<CoordinatorWake> }) {
                 </ul>
               ) : null}
               {mails.length > 0 ? (
-                <MailContent mails={mails} reader={mailReader(ctx)} />
+                <MailContent mails={mails} reader={reader} />
               ) : wake.messages.length > 0 ? (
                 <p className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">
                   {wake.messages.join("\n\n")}

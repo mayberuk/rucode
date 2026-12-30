@@ -379,7 +379,7 @@ it.effect("five messages share the first deadline and keep their order", () =>
         threadId: chief,
         key: expect.stringMatching(/^held:/),
         text:
-          "5 messages from other chats:\n" +
+          "5 messages from other chats, most urgent first:\n" +
           "From A (local) · thread a · sent 1970-01-01T00:00Z\nupdate 0\n\n" +
           "From B (local) · thread b · sent 1970-01-01T00:01Z\nupdate 1\n\n" +
           "From A (local) · thread a · sent 1970-01-01T00:02Z\nupdate 2\n\n" +
@@ -486,7 +486,7 @@ it.effect("a chat that stopped goes first, within a minute, and takes the rest a
     const f = yield* fixture;
     yield* f.start();
     yield* f.send("", b, reported({ kind: "result", headline: "Merged." }));
-    yield* TestClock.adjust("59 minutes");
+    yield* TestClock.adjust("30 minutes");
     expect(f.deliveries).toHaveLength(0);
     yield* f.send("", b, reported({ kind: "result", headline: "Released." }));
     const long = "log line\n".repeat(400);
@@ -507,17 +507,21 @@ it.effect("a chat that stopped goes first, within a minute, and takes the rest a
     expect(yield* ask()).toEqual(first);
     const changed = { ...question.report!.fields, headline: "May I ship?" };
     expect(yield* f.send("", a, { ...reported(changed), messageId })).toEqual({ changed: true });
+    const [checks] = question.report!.fields.details!;
+    const otherLog = [checks!, { title: "Test log", text: long.replace("log", "gol") }];
+    const relogged = reported({ ...question.report!.fields, details: otherLog });
+    expect(yield* f.send("", a, { ...relogged, messageId })).toEqual({ changed: true });
     yield* TestClock.adjust("1 minute");
     yield* f.released(3);
     expect(f.deliveries.map((d) => d.text)).toEqual([
-      "3 messages from other chats:\n" +
-        "From A (local) · thread a · sent 1970-01-01T00:59Z\n" +
+      "3 messages from other chats, most urgent first:\n" +
+        "From A (local) · thread a · sent 1970-01-01T00:30Z\n" +
         "Question: May I merge?\nStopped: The release, until you answer\n" +
         "Without an answer: Nothing, I'll wait\nSpent: $14\n\nMain text.\n\n" +
         "Detail · Checks\nall pass\n\n" +
         "Detail · Test log · 3,600 characters · open with chief_open_details: 3-2\n\n" +
         "From B (local) · thread b · sent 1970-01-01T00:00Z\nResult: Merged.\n\nMain text.\n\n" +
-        "From B (local) · thread b · sent 1970-01-01T00:59Z\nResult: Released.\n\nMain text.",
+        "From B (local) · thread b · sent 1970-01-01T00:30Z\nResult: Released.\n\nMain text.",
     ]);
     const store = yield* Store.CoordinatorStore;
     const kept = Option.getOrNull(yield* store.getRecord("chief-detail", "3-2"));
@@ -828,7 +832,7 @@ it.effect("marks a stopped linked sender but leaves an unreachable sender unmark
     yield* TestClock.adjust("10 minutes");
     yield* f.released(2);
     expect(f.deliveries.map((d) => d.text)).toEqual([
-      "2 messages from other chats:\n" +
+      "2 messages from other chats, most urgent first:\n" +
         'From A Desk (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z (this chat has since stopped)\nstopped\n\n' +
         'From B (Box) · thread "b" on linked environment "work" · sent 1970-01-01T00:00Z\nunreachable',
     ]);
@@ -860,8 +864,8 @@ it.effect(
       expect((yield* f.records).map((row) => row.status)).toEqual(["released", "held"]);
       expect(Option.isSome(yield* detail)).toBe(true);
       yield* next.stop;
-      yield* TestClock.adjust(1);
-      yield* f.start();
+      yield* TestClock.adjust("6 minutes");
+      const last = yield* f.start();
       expect(yield* f.awaited).toBeNull();
       expect(Option.isNone(yield* detail)).toBe(true);
       expect((yield* f.records).map((row) => row.body.text)).toEqual(["still held"]);
@@ -869,6 +873,9 @@ it.effect(
       yield* f.released(1);
       expect(f.deliveries).toHaveLength(2);
       expect(f.deliveries[1]?.text).toContain("still held");
+      yield* last.stop;
+      yield* f.start();
+      expect((yield* f.records).map((row) => row.body.text)).toEqual(["still held"]);
     }).pipe(Effect.provide(TestClock.layer().pipe(Layer.provideMerge(database)))),
 );
 
@@ -945,7 +952,7 @@ it.effect("splits 48,001 rendered characters into two ordered sends", () =>
     const f = yield* fixture;
     yield* f.start();
     const headers =
-      "2 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n" +
+      "2 messages from other chats, most urgent first:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n" +
       "\n\nFrom B (local) · thread b · sent 1970-01-01T00:00Z\n";
     const first = "x".repeat(48_001 - headers.length - "end".length);
     yield* f.send(first);
@@ -982,7 +989,7 @@ it.effect("an exact fit stays held and quote expansion counts when combining mes
     const f = yield* fixture;
     yield* f.start();
     const header =
-      "1 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
+      "1 messages from other chats, most urgent first:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
     const exact = "a".repeat(48_000 - header.length);
     expect(yield* f.send(exact)).toHaveProperty("note");
     yield* TestClock.adjust("10 minutes");
