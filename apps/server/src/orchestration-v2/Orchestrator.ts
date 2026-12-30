@@ -4578,6 +4578,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach" as const,
               providerSessionId: session.id,
               detail: detachReason,
+              ...(freshContext ? { startOver: true as const } : {}),
               ...(canResumeAcrossInstances && activeProviderThread.providerSessionId === session.id
                 ? { handoffProviderThread: activeProviderThread, handoffRunId: queuedRun.id }
                 : {}),
@@ -12065,6 +12066,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach",
               providerSessionId: session.id,
               detail: FRESH_CONTEXT_DETACH_REASON,
+              startOver: true,
             },
           } satisfies PendingOrchestrationEffectV2,
         ]);

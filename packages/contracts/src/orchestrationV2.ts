@@ -1508,6 +1508,8 @@ const PendingBackgroundTaskFields = {
   needsUserAction: Schema.optional(Schema.Literal(true)),
   /** When `needsUserAction` was last turned on, stamped by the projection. */
   needsUserActionAt: Schema.optional(IsoDateTime),
+  /** The chat started over and this work was left running; it stays listed on its old provider thread. */
+  outlivesSession: Schema.optional(Schema.Literal(true)),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(

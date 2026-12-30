@@ -268,6 +268,21 @@ export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTur
   );
 }
 
+/** The active provider thread's task list, plus work an earlier session left running. */
+export function pendingTaskRosters<T extends PendingBackgroundWorkProviderThread>(
+  providerThreads: ReadonlyArray<T>,
+  activeProviderThreadId: string | null | undefined,
+): ReadonlyArray<T> {
+  if (activeProviderThreadId === undefined || activeProviderThreadId === null) {
+    return providerThreads;
+  }
+  return providerThreads.flatMap((thread) => {
+    if (thread.id === activeProviderThreadId) return [thread];
+    const left = thread.pendingBackgroundTasks?.filter((task) => task.outlivesSession === true);
+    return left?.length ? [{ ...thread, pendingBackgroundTasks: left }] : [];
+  });
+}
+
 export function derivePendingBackgroundWork(input: {
   readonly latestRun: PendingBackgroundWorkRun | null | undefined;
   readonly providerThreads: ReadonlyArray<PendingBackgroundWorkProviderThread>;
@@ -297,12 +312,10 @@ export function derivePendingBackgroundWork(input: {
 
   const byTaskId = new Map<string, PendingBackgroundWorkTask>();
 
-  const providerThreads =
-    input.activeProviderThreadId === undefined || input.activeProviderThreadId === null
-      ? input.providerThreads
-      : input.providerThreads.filter((thread) => thread.id === input.activeProviderThreadId);
-
-  for (const providerThread of providerThreads) {
+  for (const providerThread of pendingTaskRosters(
+    input.providerThreads,
+    input.activeProviderThreadId,
+  )) {
     for (const task of providerThread.pendingBackgroundTasks ?? []) {
       if (task.taskId.length === 0) {
         continue;

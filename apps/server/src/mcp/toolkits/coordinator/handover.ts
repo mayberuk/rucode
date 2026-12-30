@@ -517,9 +517,11 @@ export const layer = Layer.effect(
       const { providerThreads, runs, subagents } = yield* threads.getThreadRecords(
         threadId,
         ["providerThreads", "runs", "subagents"],
-        { providerThreadIds: [activeId], omitSettledSubagents: true },
+        { omitSettledSubagents: true },
       );
-      const tasks = providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
+      const tasks = pendingTaskRosters(providerThreads, activeId).flatMap(
+        (providerThread) => providerThread.pendingBackgroundTasks ?? [],
+      );
       const listed = new Set(tasks.map(({ taskId }) => taskId));
       // Claude keeps its own background agents out of the task list.
       const agents = subagents.filter(
