@@ -325,14 +325,26 @@ it.effect.each([
     expected: "no directory (chat lost access)",
     chatMode: "approval-required" as const,
   },
+  {
+    worktreePath: null,
+    expected: "no directory (administrator ceiling)",
+    chatMode: "full-access" as const,
+    ceiling: true,
+  },
 ])(
   "checks a bound thread's gate script in $expected when its worktree is $worktreePath",
-  ({ worktreePath, expected, chatMode }) =>
+  ({ worktreePath, expected, chatMode, ceiling }) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
       const gateCwds = yield* Queue.unbounded<string | undefined>();
       const prompts = yield* Queue.unbounded<string>();
+      const limited = {
+        schemaVersion: 1 as const,
+        organization: "Example Corp",
+        limits: { maxRuntimeMode: "auto-accept-edits" as const },
+      };
       const gatedLayer = makeScheduledTaskServiceLayer({
+        ...(ceiling ? { policy: limited } : {}),
         decorateThreadManagement: (real) => ({
           ...real,
           sendToThread: (send) =>

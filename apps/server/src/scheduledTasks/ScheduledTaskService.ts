@@ -1506,9 +1506,10 @@ export const layer = Layer.effect(
       // An agent's script runs without a sandbox, so it needs the access it was saved with.
       if (
         task.gateReportsBroken &&
-        [task.runtimeMode, thread?.runtimeMode].some(
-          (mode) => mode !== undefined && mode !== "full-access",
-        )
+        (managedRuntimeModeDenial(managedPolicy.summary, "full-access") !== undefined ||
+          [task.runtimeMode, thread?.runtimeMode].some(
+            (mode) => mode !== undefined && mode !== "full-access",
+          ))
       ) {
         return "Gate script was not run: the chat no longer has full access.";
       }

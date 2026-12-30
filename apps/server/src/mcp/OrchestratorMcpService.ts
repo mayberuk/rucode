@@ -3627,6 +3627,16 @@ const make = Effect.gen(function* () {
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
         const editor = promptEditor(scope);
+        const check = yield* agentCheck(parent, limits, input.checkScript);
+        if (typeof input.checkScript === "string") {
+          const modes = yield* scheduledTaskRunModes({ ...existing, threadId });
+          if (modes.some((mode) => mode.runtimeMode !== "full-access")) {
+            return yield* failure(
+              "invalid_request",
+              "Nothing was saved: the check could never run, because this task or the chat it wakes has less than full access. Raise that chat, or delete the task and create it again from a full-access chat.",
+            );
+          }
+        }
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3657,7 +3667,7 @@ const make = Effect.gen(function* () {
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
           editedFrom: editor,
-          ...(yield* agentCheck(parent, limits, input.checkScript)),
+          ...check,
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

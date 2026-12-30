@@ -122,6 +122,9 @@ it.effect("only a full-access chat can give a scheduled task a check", () =>
     expect(yield* set(supervised, "exit 1")).toBe(false);
     expect(yield* check).toEqual({ script: undefined, reportsBroken: undefined });
     const full = yield* chatScope("full-access");
+    // The task still runs supervised, so a check saved now would be refused on every run.
+    expect(yield* set(full, "exit 1")).toBe(false);
+    yield* schedules.upsert({ ...saved!, runtimeMode: "full-access" });
     expect(yield* set(full, "exit 1")).toBe(true);
     expect(yield* check).toEqual({ script: "exit 1", reportsBroken: true });
     expect(yield* set(full, null)).toBe(true);
