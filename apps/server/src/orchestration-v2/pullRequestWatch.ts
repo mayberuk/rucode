@@ -468,7 +468,7 @@ export function evaluatePullRequestFollow(
   };
 }
 
-/** A new follow takes what is already on the pull request as seen. */
+/** A new follow takes the comments already there as seen; a failure or conflict is still news. */
 export const newPullRequestFollow = (
   startedAt: string,
   checksPending: boolean,
@@ -479,7 +479,6 @@ export const newPullRequestFollow = (
   passed: false,
   passedChecks: [],
   conflicting: false,
-  awaitingBaseline: "all",
   ...(checksPending && { checksPending: true }),
   remarksThrough: startedAt,
   remarkIds: [],

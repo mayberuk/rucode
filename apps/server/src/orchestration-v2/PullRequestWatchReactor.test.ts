@@ -781,6 +781,8 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         checks: "success" as "success" | "failure" | "pending",
         head: "abc1234def",
         comments: [] as ReadonlyArray<PullRequestComment>,
+        unreadable: false,
+        reads: 0,
       };
       const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
         Effect.provide(
@@ -795,22 +797,32 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                   remarks: String(host.comments.length),
                 })),
               detail: (reference) =>
-                Effect.sync(() => ({
-                  ...watchedPullRequestDetail({
-                    projectId,
-                    number: reference.number,
-                    at: "2026-10-02T00:00:00.000Z",
-                  }),
-                  headSha: reference.number === number ? host.head : "abc1234def",
-                  checks: [
-                    {
-                      name: "lint",
-                      status: reference.number === number ? host.checks : "success",
-                      description: null,
-                      url: null,
-                    },
-                  ],
-                })),
+                Effect.suspend(() => {
+                  if (reference.number === number) {
+                    host.reads++;
+                    if (host.unreadable) {
+                      return Effect.fail(
+                        new PullRequestOperationError({ operation: "detail", detail: "Gone." }),
+                      );
+                    }
+                  }
+                  return Effect.succeed({
+                    ...watchedPullRequestDetail({
+                      projectId,
+                      number: reference.number,
+                      at: "2026-10-02T00:00:00.000Z",
+                    }),
+                    headSha: reference.number === number ? host.head : "abc1234def",
+                    checks: [
+                      {
+                        name: "lint",
+                        status: reference.number === number ? host.checks : "success",
+                        description: null,
+                        url: null,
+                      },
+                    ],
+                  });
+                }),
               activity: (reference) =>
                 Effect.sync(() => {
                   const comments = reference.number === number ? host.comments : [];
@@ -840,6 +852,10 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       return {
         host,
         sweeps,
+        follow: Effect.map(
+          orchestrator.getThreadShell(threadId),
+          (thread) => thread?.pullRequests?.[0]?.follow,
+        ),
         queued: Effect.map(
           records,
           ({ runs }) => runs.filter((run) => run.status === "queued").length,
@@ -961,6 +977,38 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       yield* chat.sweeps(1);
       yield* chat.interrupt(false);
       assert.equal(yield* chat.told("lint"), 0);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.told("lint"), 1);
+    }),
+  );
+
+  it.effect("keeps following a pull request it cannot read, and says so once", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(46);
+      yield* chat.sweeps(1);
+      chat.host.unreadable = true;
+      chat.host.checks = "pending";
+      yield* chat.sweeps(12);
+      yield* chat.interrupt(false);
+
+      const before = chat.host.reads;
+      yield* chat.sweeps(20);
+      assert.isBelow(chat.host.reads - before, 3);
+      assert.equal(yield* chat.told("cannot read"), 1);
+      assert.equal(yield* chat.queued, 0);
+      assert.isUndefined((yield* chat.follow)?.off);
+      chat.host.unreadable = false;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(20);
+      yield* chat.interrupt(false);
+      assert.equal(yield* chat.told("lint"), 1);
+    }),
+  );
+
+  it.effect("tells a follow a failure that was there before its first read", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(47);
       chat.host.checks = "failure";
       yield* chat.sweeps(3);
       assert.equal(yield* chat.told("lint"), 1);

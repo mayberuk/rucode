@@ -116,6 +116,8 @@ export const ThreadPullRequestWatch = Schema.Struct({
   mergeQueueRemovalId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** Consecutive comment-only wakes; limited to prevent bot loops. */
   wakes: NonNegativeInt,
+  /** A follow has told the chat that the host cannot be read; the next good read drops this. */
+  unreadable: Schema.optional(Schema.Literal(true)),
   /**
    * Record pre-existing conflicts and check results on the first reliable read.
    * Checks waiting on a maintainer still need a notification.

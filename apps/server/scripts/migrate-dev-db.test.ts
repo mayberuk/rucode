@@ -80,6 +80,17 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
               conflicting: false,
               wakes: 0,
             },
+            follow: {
+              startedAt: "2026-08-01T00:00:00.000Z",
+              headSha: null,
+              failedChecks: [],
+              passed: false,
+              passedChecks: [],
+              remarksThrough: "2026-08-01T00:00:00.000Z",
+              remarkIds: [],
+              conflicting: false,
+              wakes: 0,
+            },
           },
         ],
       });
@@ -211,10 +222,15 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
             SELECT stream_id FROM orchestration_events ORDER BY stream_id`;
           const sessions = yield* sql<{ provider_session_id: string }>`
             SELECT provider_session_id FROM orchestration_v2_projection_provider_sessions`;
-          const [pullRequest] = yield* sql<{ url: string | null; watch: string | null }>`
+          const [pullRequest] = yield* sql<{
+            url: string | null;
+            watch: string | null;
+            follow: string | null;
+          }>`
             SELECT
               json_extract(payload_json, '$.pullRequests[0].url') AS url,
-              json_extract(payload_json, '$.pullRequests[0].watch') AS watch
+              json_extract(payload_json, '$.pullRequests[0].watch') AS watch,
+              json_extract(payload_json, '$.pullRequests[0].follow') AS follow
             FROM orchestration_v2_projection_threads WHERE thread_id = 'stopped-thread'`;
           const [project] = yield* sql<{ scripts_json: string }>`
             SELECT scripts_json FROM projection_projects WHERE project_id = 'project-kept'`;
@@ -249,7 +265,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
       );
       assert.deepStrictEqual(
         kept.pullRequest,
-        { url: "https://github.com/owner/repo/pull/7", watch: null },
+        { url: "https://github.com/owner/repo/pull/7", watch: null, follow: null },
         "copied pull request links keep their history but stop being watched",
       );
       assert.deepStrictEqual(

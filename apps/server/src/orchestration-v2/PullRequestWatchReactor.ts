@@ -94,6 +94,8 @@ const GROUP_READS = 4;
 const QUIET_REREAD_MS = 10 * 60_000;
 /** Each wake costs a full turn, so news on a followed pull request waits this long for more. */
 const FOLLOW_SETTLE_MS = 3 * 60_000;
+/** A follow is never given up, so past the failure limit its reads only slow down. */
+const UNREADABLE_RETRY_MS = 30 * 60_000;
 /** Reread despite unchanged fingerprints; they miss review-thread comment edits. */
 const FINGERPRINT_REREAD_MS = 30 * 60_000;
 
@@ -292,6 +294,7 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.rebaseRequired === right.rebaseRequired &&
     left.mergeQueueRemovalId === right.mergeQueueRemovalId &&
     left.wakes === right.wakes &&
+    left.unreadable === right.unreadable &&
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
     left.checksPending === right.checksPending &&
@@ -384,6 +387,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     Effect.suspend(() => reportEnd(lifeKey(target), lifeOf(target), reason));
 
   const readFailures = new Map<string, number>();
+  const retryAt = new Map<string, number>();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
   // A pass reads watches and records new ones, so passes must not overlap.
@@ -446,6 +450,27 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     });
   });
 
+  const tellUnreadable = Effect.fn("PullRequestWatchReactor.tellUnreadable")(function* (
+    target: WatchTarget,
+    unusable: string | null,
+  ) {
+    const cursor = yield* readFrom(target, undefined);
+    if (cursor === null || cursor.unreadable) return;
+    yield* record(
+      target,
+      { ...cursor, unreadable: true },
+      {
+        text: `RuCode cannot read pull request #${target.link.number} (${target.link.url})${unusable === null ? " from the host" : ` because the RuCode server cannot use the host: ${unusable}`}. This chat still follows it, and RuCode keeps trying without telling you again.`,
+        notification: {
+          source: { kind: "monitor" },
+          outcome: "failed",
+          summary: `#${target.link.number}: could not read it`,
+        },
+      },
+    );
+    yield* woke(target);
+  });
+
   const giveUp = (target: WatchTarget, cause: Cause.Cause<PullRequestService.PullRequestError>) => {
     const error = Option.getOrUndefined(Cause.findErrorOption(cause));
     // The message is the host's own setup instruction, never the subprocess output in `cause`.
@@ -453,6 +478,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       error?._tag === "PullRequestUnavailableError" && error.reason !== "provider-unsupported"
         ? error.message
         : null;
+    if (target.follow) return tellUnreadable(target, unusable);
     return record(target, null, {
       text:
         unusable === null
@@ -745,6 +771,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     fingerprint: ProviderChangeRequestWatchFingerprint | null,
   ) {
     const now = yield* Clock.currentTimeMillis;
+    if (now < (retryAt.get(group.key) ?? 0) && group.targets.every((target) => target.follow)) {
+      return;
+    }
     const last = lastReads.get(group.key);
     // Held news needs its remarks read again, and a wake no turn has taken may have been dropped.
     const plan = group.targets.some(
@@ -799,6 +828,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       ) {
         readFailures.delete(group.key);
       }
+      const told = (target: WatchTarget) =>
+        target.follow && (target.link.follow?.untold?.next ?? target.link.follow)?.unreadable;
+      if (unended.targets.every(told)) retryAt.set(group.key, now + UNREADABLE_RETRY_MS);
       return yield* Effect.failCause(detailRead.cause);
     }
     readFailures.delete(group.key);
@@ -1079,7 +1111,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     }));
     if (trigger === "sweep") {
       currentGroups = groups;
-      for (const cache of [readFailures, lastReads, threadTails]) {
+      for (const cache of [readFailures, retryAt, lastReads, threadTails]) {
         for (const key of cache.keys()) if (!byPullRequest.has(key)) cache.delete(key);
       }
     }
