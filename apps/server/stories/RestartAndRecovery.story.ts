@@ -518,3 +518,61 @@ describe("Regressions: Restart Continuation", () => {
     },
   );
 });
+
+describe("Spec: a first prompt cut off while it is handed to the provider", () => {
+  const story = Story.make({
+    name: "restart-prompt-handoff",
+    continueThreadsAfterServerUpdate: true,
+    providers: { codex: { driver: "codex", marksPromptHandoff: true } },
+  });
+  const firstSend = (threadId: ThreadId) => [
+    Story.when(Thread.create(threadId)),
+    Story.when(Thread.send(threadId, "first")),
+    Story.call(Provider.startTurn, { threadId, text: "first" }),
+  ];
+  const held = (threadId: ThreadId, mark: OrchestrationV2Run["queueHeldByRestart"]) => [
+    Story.runs(threadId, ["queued:held"]),
+    Story.projection(threadId, (p) => assert.equal(p.runs[0]?.queueHeldByRestart, mark)),
+  ];
+
+  it.effect("sends it by itself after a restart that came before the provider had it", () => {
+    const t1 = Thread.ref("handoff-before");
+    return story(
+      firstSend(t1),
+      Story.reconcile("shutdown", { abortInFlightCalls: true }),
+      Story.reconcile("startup"),
+      Story.turnStarts(t1, "first"),
+      Story.runs(t1, ["running"]),
+    );
+  });
+
+  it.effect("holds it once the provider may have it", () => {
+    const t1 = Thread.ref("handoff-after");
+    return story(
+      firstSend(t1),
+      Story.succeed(Provider.startTurn),
+      Story.reconcile("shutdown"),
+      Story.reconcile("startup"),
+      held(t1, "maybe-sent"),
+    );
+  });
+
+  it.effect("keeps that record when the turn ends", () => {
+    const t1 = Thread.ref("handoff-ended");
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["completed"]),
+      Story.projection(t1, (p) => assert.equal(p.attempts[0]?.promptHandoff, "sent")),
+    );
+  });
+
+  it.effect("holds it as unsent after a crash that came before the provider had it", () => {
+    const t1 = Thread.ref("handoff-crash");
+    return story(
+      firstSend(t1),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      held(t1, "unsent"),
+    );
+  });
+});

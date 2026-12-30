@@ -203,6 +203,8 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 After a restart, a message that was on its way says **RuCode restarted. The agent may not have got this.** RuCode does not resend it, because the agent may already have it. Check the last reply, then choose **Send now**, edit it, or remove it. A message that was still waiting its turn cannot have arrived; a line above the queue says it waits until you send it.
 
+A chat's first message that never reached the agent goes out by itself after an update or restart, with [Continue threads after restarts](./updating.md#continue-threads-after-restarts) on. After a crash it waits for you.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.

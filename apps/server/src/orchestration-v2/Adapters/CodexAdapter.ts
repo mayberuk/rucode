@@ -9372,6 +9372,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             // same step as the last read.
             let input = codexInput;
             let restartObjective: string | undefined;
+            yield* turnInput.onPromptHandoff ?? Effect.void;
             while (true) {
               if (continuation !== undefined) {
                 if (retryRemainingMs(continuation.retry, yield* DateTime.now) === 0)
@@ -10129,6 +10130,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* Ref.update(pendingRootTurns, (current) =>
                 new Map(current).set(threadId, { turnInput }),
               );
+              yield* turnInput.onPromptHandoff ?? Effect.void;
               // Clear on interruption; a late turn/started must not be adopted after an interrupted start.
               yield* client.request("thread/compact/start", { threadId }).pipe(
                 Effect.onError(() =>
@@ -10200,6 +10202,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           prefersMessageReferences: true,
           supportsRestartSteerReceipts: () => supportsRestartSteerReceipts,
           reportsSteerAcceptance: true,
+          marksPromptHandoff: true,
           startTurn: (turnInput) => {
             const continuation =
               turnInput.restartContinuationOfRunId !== undefined || turnInput.resume === true;

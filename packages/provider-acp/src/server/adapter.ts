@@ -12133,6 +12133,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     sequence: ++context.appContextSequence,
                   }
                 : undefined;
+            yield* turnInput.onPromptHandoff ?? Effect.void;
             yield* followPrompt(
               context,
               (superseded) =>
@@ -12771,6 +12772,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ),
           ),
           startTurn,
+          marksPromptHandoff: true,
           ...(compactsContext
             ? {
                 compactThread: Effect.fn("AcpAdapter.compactThread")(function* (

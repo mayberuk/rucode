@@ -624,6 +624,21 @@ export const make = Effect.gen(function* () {
       const retryableMessageIds = new Set(
         queuedMessages.filter(isPersonPrompt).map((message) => message.id),
       );
+      const neverHandedOver = (run: OrchestrationV2ThreadProjection["runs"][number]) => {
+        const attempts = stored.attempts.filter((attempt) => attempt.runId === run.id);
+        if (attempts.some((attempt) => attempt.promptHandoff === "sent")) return false;
+        return (
+          attempts.some(
+            (attempt) => attempt.id === run.activeAttemptId && attempt.promptHandoff === "pending",
+          ) ||
+          stored.runs.some(
+            (candidate) =>
+              candidate.id === run.id &&
+              candidate.status === "starting" &&
+              candidate.startedAt === null,
+          )
+        );
+      };
       const resendCandidates = continueAfterRestart
         ? unstartedRuns.filter((run) => {
             if (retryableMessageIds.has(run.userMessageId)) {
@@ -631,8 +646,7 @@ export const make = Effect.gen(function* () {
               return (
                 run.ordinal === 1 &&
                 stored.runs.length === 1 &&
-                stored.runs[0]?.status === "starting" &&
-                stored.runs[0].startedAt === null &&
+                neverHandedOver(run) &&
                 run.queueHeld !== true &&
                 pendingRequests.length === 0
               );
@@ -810,7 +824,11 @@ export const make = Effect.gen(function* () {
             queueHeld: true,
             // A hold already in place keeps its own reason, whoever placed it.
             ...(retryableRuns.includes(run)
-              ? { queueHeldByRestart: "maybe-sent" as const }
+              ? {
+                  queueHeldByRestart: neverHandedOver(run)
+                    ? ("unsent" as const)
+                    : ("maybe-sent" as const),
+                }
               : run.queueHeld === true || automaticMessageIds.has(run.userMessageId)
                 ? {}
                 : { queueHeldByRestart: "unsent" as const }),

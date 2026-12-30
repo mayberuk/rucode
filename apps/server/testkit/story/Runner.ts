@@ -181,6 +181,7 @@ const run = Effect.fn("Story.run")(function* (
 
   const workers = yield* FiberSet.make<void, never>();
   let workerFailure: string | undefined;
+  let serverDown = false;
   const startWorker = Effect.suspend(() => {
     const handoff = quiescence.tracker.enqueue();
     return FiberSet.run(
@@ -210,7 +211,7 @@ const run = Effect.fn("Story.run")(function* (
       if (!quiescence.isIdle()) return false;
     }
     const after = yield* eventSink.latestSequence().pipe(Effect.orDie);
-    return before === after && !(yield* claimable);
+    return before === after && (serverDown || !(yield* claimable));
   });
   /** Runs due outbox effects until each finished or parked on the provider and nothing is due. */
   const settle = Effect.gen(function* () {
@@ -218,7 +219,7 @@ const run = Effect.fn("Story.run")(function* (
       if (workerFailure !== undefined) {
         return yield* new StepFailed({ message: `an outbox effect failed: ${workerFailure}` });
       }
-      if (yield* claimable) yield* startWorker;
+      if (!serverDown && (yield* claimable)) yield* startWorker;
       yield* quiescence.awaitIdle;
       if (workerFailure === undefined && (yield* quiet)) return;
     }
@@ -432,11 +433,15 @@ const run = Effect.fn("Story.run")(function* (
               message: `check in-flight calls before aborting them: ${unchecked.map(Calls.describeCall).join(", ")}`,
             });
           }
-          yield* FiberSet.clear(workers);
         }
-        yield* recovery
-          .reconcile(step.trigger)
-          .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
+        // Like the server, a shutdown stops the worker before recovery writes anything.
+        serverDown = step.trigger === "shutdown";
+        if (step.abortInFlightCalls || serverDown) yield* FiberSet.clear(workers);
+        yield* (
+          serverDown
+            ? Effect.andThen(recovery.prepareForShutdown, recovery.reconcile(step.trigger))
+            : recovery.reconcile(step.trigger)
+        ).pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
         if (step.trigger === "startup") yield* orchestrator.recoverDelegatedTasks;
         return yield* settle;
       }

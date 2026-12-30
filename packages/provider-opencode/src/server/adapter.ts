@@ -4899,6 +4899,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           discardPreparedCompaction,
           compactionThreshold,
           resumeTurn: (input) => runtimeSession.startTurn(ProviderAdapter.resumeTurnInput(input)),
+          marksPromptHandoff: true,
           startTurn: Effect.fn("OpencodeAdapter.startTurn")(
             function* (turnInput) {
               if (closing || nativeStreamFailure !== null) {
@@ -5117,6 +5118,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   return;
                 }
               }
+              yield* turnInput.onPromptHandoff ?? Effect.void;
               if (isCompaction) {
                 yield* sdkCall(
                   "session.summarize",

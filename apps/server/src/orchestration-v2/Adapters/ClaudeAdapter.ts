@@ -18195,6 +18195,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       commitOffer();
                       shellsNote.markSent();
                     };
+                    yield* turnInput.onPromptHandoff ?? Effect.void;
                     yield* Effect.uninterruptibleMask((restore) =>
                       restore(querySession.query.offer(shellsNote.message, commit)).pipe(
                         Effect.tap(() => Effect.sync(commit)),
@@ -19631,6 +19632,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             ),
           reportsSteerAcceptance: true,
+          marksPromptHandoff: true,
           steerTurn,
           mcpApps: {
             listTools: Effect.fn("ClaudeAdapter.listMcpTools")(function* ({

@@ -4299,6 +4299,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 : compactionPoint.tokens,
             ),
           ),
+        marksPromptHandoff: true,
         startTurn: Effect.fn("PiAdapter.startTurn")(
           function* (turnInput) {
             if (turnInput.runtimePolicy.interactionMode === "plan")
@@ -4407,6 +4408,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               rejectedPromptFailure: null,
               unreadSteers: [],
             };
+            yield* turnInput.onPromptHandoff ?? Effect.void;
             // Lock only install/send/start events; correlated setup must leave the pump free for dialogs.
             while (true) {
               const pendingAck = yield* Effect.gen(function* () {
