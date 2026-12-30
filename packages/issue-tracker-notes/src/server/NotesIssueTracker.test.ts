@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
-import { ThreadId, type Note } from "@t3tools/contracts";
+import { isRepositoryByHand, ThreadId, type Note } from "@t3tools/contracts";
 import type { IssueTrackerApi } from "@t3tools/source-control-core/server/IssueTracker";
 
 import * as NotesIssueTracker from "./NotesIssueTracker.ts";
@@ -1597,6 +1597,30 @@ describe("NotesIssueTracker", () => {
       }),
     );
 
+    it.effect("leaves an agent's note out of the ones the person wrote", () =>
+      Effect.gen(function* () {
+        const { tracker } = setup({ random: randomSpelling(0, 1) });
+        const { notes: store, ...api } = yield* tracker;
+        yield* store.add({ ...DRAFT, source: { ...SOURCE, by: "agent" } });
+        const { key } = yield* store.add(DRAFT);
+        const viewer = yield* api.getViewer(target);
+        const page = yield* api.listIssues({ ...listInput, involvement: "authored", viewer });
+        expect(page.items.map((item) => item.key)).toEqual([key]);
+      }),
+    );
+
+    it.effect("takes a saved repository that was deleted from the file as cleared", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add({ ...DRAFT, repository: "acme/widgets" });
+        writeNote(notes, `${key}.md`, readNote(notes, key).replace(/^repository: .*\n/mu, ""));
+        const note = yield* store.get(key);
+        expect(note.repository).toBeNull();
+        expect(isRepositoryByHand(note)).toBe(true);
+      }),
+    );
+
     it.effect("drops a filled repository whose words an edit removes, never a chosen one", () =>
       Effect.gen(function* () {
         const { tracker } = setup();
@@ -1848,6 +1872,7 @@ describe("NotesIssueTracker", () => {
           someday: false,
           filling: true,
           repository: "acme/app",
+          repositoryChosen: true,
           attachments: [{ key: KEY_A, name: "shot.png", mimeType: "image/png", sizeBytes: 3 }],
           source: SOURCE,
           also: [],

@@ -32,6 +32,7 @@ const { values } = NodeUtil.parseArgs({
     },
     case: { type: "string", multiple: true },
     samples: { type: "string", default: "3" },
+    baseline: { type: "string" },
   },
 });
 const { out, model } = values;
@@ -54,6 +55,11 @@ const known = knownRepositories.map(({ name }) => name);
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
+const decodeBaseline = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ id: Schema.String, model: Schema.String, grade: Schema.String })),
+  ),
+);
 
 await Effect.runPromise(
   Effect.gen(function* () {
@@ -65,6 +71,18 @@ await Effect.runPromise(
       : makeCodexTextGeneration(yield* decodeCodexSettings({}));
     const writeUp = generation.generateNoteWriteUp;
     if (writeUp === undefined) throw new Error("This text generation writes up no notes.");
+
+    const previous =
+      values.baseline === undefined
+        ? undefined
+        : yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeBaseline));
+    const gradesBefore = (id: string) =>
+      previous?.filter((row) => row.id === id && row.model === model).map((row) => row.grade);
+    for (const { id } of fixtures) {
+      if (gradesBefore(id)?.length === 0) {
+        throw new Error(`Baseline is missing ${id} for model ${model}.`);
+      }
+    }
 
     const results = yield* Effect.forEach(
       fixtures.flatMap((fixture) =>
@@ -113,7 +131,8 @@ await Effect.runPromise(
     const cases = fixtures.map(({ id }) => {
       const grades = results.filter((result) => result.id === id).map((result) => result.grade);
       const failed = grades.filter((grade) => grade !== "right" && grade !== "empty").length;
-      return { id, grades, pass: !grades.includes("wrong") && failed * 2 < grades.length };
+      const pass = !grades.includes("wrong") && failed * 2 < grades.length;
+      return { id, grades, baseline: gradesBefore(id), pass };
     });
     const summary = {
       model,

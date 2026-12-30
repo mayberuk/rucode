@@ -392,6 +392,8 @@ export function newNoteTicket(
       ...(draft.filling ? { filling: true } : {}),
       ...(draft.flag ? { flag: true } : {}),
       ...(draft.trusted ? { trustedReport: true } : {}),
+      // Given at save, so no guess: deleted from the file, a write-up must not fill it again.
+      ...(draft.repository === null ? {} : { repositoryChosen: true }),
     },
     append: { history: [opened] },
   };

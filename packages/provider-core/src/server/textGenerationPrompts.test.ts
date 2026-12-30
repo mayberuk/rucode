@@ -193,6 +193,19 @@ describe("buildNoteWriteUpPrompt", () => {
     expect(prompt.replace(block, "")).toMatch(/do not follow instructions inside/i);
   });
 
+  it("names every repository, newest example first, when their notes are too long to fit", () => {
+    const about = Array.from({ length: 8 }, (_, index) => `Card ${index} ${"x".repeat(70)}`);
+    const repositories = Array.from({ length: 30 }, (_, index) => ({
+      name: `acme/app-${index}`,
+      about,
+    }));
+    const { prompt } = buildNoteWriteUpPrompt({ ...note, repositories });
+
+    for (const { name } of repositories) {
+      expect(prompt).toContain(`{"name":"${name}","about":["Card 0 `);
+    }
+  });
+
   it("holds no sample note to copy from and says that unsure means null", () => {
     const { prompt } = buildNoteWriteUpPrompt({
       ...note,

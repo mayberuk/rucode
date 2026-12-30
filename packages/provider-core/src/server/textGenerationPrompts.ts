@@ -661,6 +661,17 @@ const noteWriteUpOutput = Schema.Struct({
   repeatOf: Schema.NullOr(Schema.String),
 });
 
+// Every repository keeps as many examples: a name cut off the end cannot make a note ambiguous.
+function repositoryLines(repositories: NoteWriteUpGenerationInput["repositories"]) {
+  const lines = (examples: number) =>
+    repositories
+      .map(({ name, about }) => JSON.stringify({ name, about: about.slice(0, examples) }))
+      .join("\n");
+  let examples = Math.max(0, ...repositories.map(({ about }) => about.length));
+  while (examples > 0 && lines(examples).length > 8_000) examples -= 1;
+  return limitSection(lines(examples), 8_000);
+}
+
 export function buildNoteWriteUpPrompt(
   input: Omit<NoteWriteUpGenerationInput, "cwd" | "modelSelection">,
 ) {
@@ -687,15 +698,7 @@ export function buildNoteWriteUpPrompt(
     ],
     ...(input.repositories.length === 0
       ? []
-      : ([
-          [
-            "REPOSITORIES",
-            limitSection(
-              input.repositories.map((repository) => JSON.stringify(repository)).join("\n"),
-              8_000,
-            ),
-          ],
-        ] as const)),
+      : ([["REPOSITORIES", repositoryLines(input.repositories)]] as const)),
   ];
   const data = blocks.map(([, content]) => content).join("\n");
 

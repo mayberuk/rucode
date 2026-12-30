@@ -950,6 +950,9 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
         (input.involvement === "authored" && input.viewer === VIEWER.login);
       const kept = notes.filter(({ summary, doc }) => {
         if (!involved || input.assignee !== undefined) return false;
+        if (input.involvement === "authored" && summary.author?.login !== VIEWER.login) {
+          return false;
+        }
         if (input.state !== "all" && summary.state.category !== input.state) return false;
         const own = new Set(summary.labels.map((label) => label.name.toLowerCase()));
         if (!labels.every((label) => own.has(label))) return false;
