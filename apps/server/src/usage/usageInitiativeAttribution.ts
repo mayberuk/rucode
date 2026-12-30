@@ -78,7 +78,7 @@ function relativeWithin(path: Path.Path, directory: string, target: string): str
 
 // Dispatch names a work folder after the checkout it copies. dp takes 8 hex of the path's sha256;
 // codex-exec.sh takes 12 hex of the git blob id of the path and its cache folder.
-function childTreeFolders(path: Path.Path, checkout: string) {
+export function childTreeFolders(path: Path.Path, checkout: string) {
   const name = path.basename(checkout);
   const seed = `${checkout}\n${checkout}/.claude/work/.dp-cache`;
   const sha256 = NodeCrypto.createHash("sha256").update(checkout).digest("hex");
@@ -97,7 +97,7 @@ function childTreeFolders(path: Path.Path, checkout: string) {
 // A fixer's copy lies in the temporary folder as `dp-fix-copy-<child tree folder>-<digits>`.
 const FIX_COPY = /^dp-fix-copy-(.+)-\d+$/;
 
-function childTreeSlug(childTrees: ReadonlyMap<string, string>, folder: string) {
+export function childTreeSlug(childTrees: ReadonlyMap<string, string>, folder: string) {
   const parts = folder.split(/[/\\]/);
   const at = parts.findIndex((part, i) => part === "child-trees" && parts[i - 1] === "dispatch");
   const name =

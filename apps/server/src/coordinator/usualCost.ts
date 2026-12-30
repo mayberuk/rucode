@@ -1,0 +1,210 @@
+import { IsoDateTime, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
+import { homeRelativeFolder } from "../usage/ledger/ledgerAttribution.ts";
+import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
+import { childTreeFolders, childTreeSlug } from "../usage/usageInitiativeAttribution.ts";
+import { LaunchRecord } from "./launchRecord.ts";
+
+export const USUAL_COST_FACT_KEY = "costForecast";
+
+/** With fewer similar jobs, the 10th and 90th percentiles are only the cheapest and dearest one. */
+const USUAL_COST_MIN_JOBS = 10;
+
+/** Similar limits run from half of this one to double it. */
+const SIMILAR_LIMIT_FACTOR = 2;
+
+const Forecast = Schema.Struct({
+  limitUsd: Schema.Finite,
+  jobs: Schema.Int,
+  /** Null when there are too few of them. */
+  usual: Schema.NullOr(
+    Schema.Struct({ medianUsd: Schema.Finite, lowUsd: Schema.Finite, highUsd: Schema.Finite }),
+  ),
+  /** Similar jobs left out because their spend has no full price. */
+  unpricedJobs: Schema.Int,
+  /** Counted jobs without a worktree of their own, so without their shell helpers. */
+  sharedJobs: Schema.Int,
+});
+type Forecast = typeof Forecast.Type;
+
+const decodeForecast = Schema.decodeUnknownOption(Forecast);
+const decodeLaunch = Schema.decodeUnknownOption(LaunchRecord);
+
+const parentOf = (folder: string) =>
+  folder.slice(0, Math.max(0, folder.lastIndexOf("/"), folder.lastIndexOf("\\")));
+
+/** Which job a record with no thread belongs to: by its worktree or a dispatch copy of it. */
+function jobOfFolder(
+  folder: string,
+  worktrees: ReadonlyMap<string, string>,
+  childTrees: ReadonlyMap<string, string>,
+) {
+  // Parent by parent, never by text prefix: `job-2` is not inside `job`.
+  for (let at = folder; at !== ""; at = parentOf(at)) {
+    const job = worktrees.get(at);
+    if (job !== undefined) return job;
+  }
+  return childTreeSlug(childTrees, folder);
+}
+
+/**
+ * What each finished job with a limit cost by the usage ledger: its chats, and for a job with a
+ * worktree of its own also the records with no chat from that worktree and its copies.
+ */
+export const finishedJobCosts = Effect.gen(function* () {
+  const store = yield* CoordinatorStore;
+  const ledger = yield* UsageLedgerStore;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const jobs = yield* store.listFinishedLimitedJobs();
+  const totals = jobs.map(() => ({ usd: 0, unpriced: 0 }));
+  const add = (job: number, cost: { readonly usd: number; readonly unpriced: number }) => {
+    totals[job]!.usd += cost.usd;
+    totals[job]!.unpriced += cost.unpriced;
+  };
+
+  const jobOfThread = new Map(
+    jobs.flatMap((job, index) => job.threadIds.map((threadId) => [threadId, index] as const)),
+  );
+  for (const cost of yield* ledger.threadCosts([...jobOfThread.keys()]))
+    add(jobOfThread.get(cost.threadId)!, cost);
+
+  const worktrees = new Map<string, string>();
+  const childTrees = new Map<string, string>();
+  jobs.forEach(({ worktreePath }, index) => {
+    if (worktreePath === null) return;
+    worktrees.set(homeRelativeFolder(worktreePath, home), String(index));
+    for (const folder of childTreeFolders(path, worktreePath))
+      childTrees.set(folder, String(index));
+  });
+  if (worktrees.size > 0) {
+    const earliest = Math.min(
+      ...jobs.flatMap((job) => (job.worktreePath === null ? [] : [job.startedAt])),
+    );
+    const wanted = (yield* ledger.looseFolders(earliest)).flatMap((folder) => {
+      const key = jobOfFolder(folder, worktrees, childTrees);
+      return key === undefined ? [] : [{ key, folder, since: jobs[Number(key)]!.startedAt }];
+    });
+    for (const cost of yield* ledger.looseCosts(wanted)) add(Number(cost.key), cost);
+  }
+
+  return jobs.map(({ limitUsd, worktreePath }, index) => {
+    const { usd, unpriced } = totals[index]!;
+    return {
+      limitUsd,
+      spentUsd: unpriced === 0 && usd > 0 ? usd : null,
+      ownWorktree: worktreePath !== null,
+    };
+  });
+});
+
+// Linear interpolation between the two nearest values.
+const percentile = (sorted: ReadonlyArray<number>, share: number) => {
+  const at = share * (sorted.length - 1);
+  const below = Math.floor(at);
+  const low = sorted[below]!;
+  return low + (at - below) * ((sorted[below + 1] ?? low) - low);
+};
+
+function usualCost(history: Effect.Success<typeof finishedJobCosts>, limitUsd: number): Forecast {
+  const similar = history.filter(
+    (job) =>
+      job.limitUsd * SIMILAR_LIMIT_FACTOR >= limitUsd &&
+      job.limitUsd <= limitUsd * SIMILAR_LIMIT_FACTOR,
+  );
+  const priced = similar.flatMap(({ spentUsd, ownWorktree }) =>
+    spentUsd === null ? [] : [{ spentUsd, ownWorktree }],
+  );
+  const spends = priced.map((job) => job.spentUsd).sort((a, b) => a - b);
+  return {
+    limitUsd,
+    jobs: spends.length,
+    usual:
+      spends.length < USUAL_COST_MIN_JOBS
+        ? null
+        : {
+            medianUsd: percentile(spends, 0.5),
+            lowUsd: percentile(spends, 0.1),
+            highUsd: percentile(spends, 0.9),
+          },
+    unpricedJobs: similar.length - priced.length,
+    sharedJobs: priced.filter((job) => !job.ownWorktree).length,
+  };
+}
+
+const spent = (usd: number) => `$${usd >= 1 ? Math.round(usd) : Number(usd.toFixed(2))}`;
+const limit = (usd: number) => `$${Number(usd.toFixed(2))}`;
+
+function usualCostLine({ limitUsd, jobs, usual, unpricedJobs, sharedJobs }: Forecast): string {
+  const leftOut =
+    unpricedJobs === 0
+      ? ""
+      : ` ${unpricedJobs} more ${unpricedJobs === 1 ? "is" : "are"} left out: no price.`;
+  if (usual === null)
+    return `Too few finished jobs with a similar limit to say what they usually cost (${jobs} of the ${USUAL_COST_MIN_JOBS} needed).${leftOut}`;
+  const shared =
+    sharedJobs === 0
+      ? ""
+      : ` ${sharedJobs} had no worktree of their own, so their shell helpers are not counted.`;
+  return `Finished jobs with a similar limit (${limit(limitUsd / SIMILAR_LIMIT_FACTOR)} to ${limit(limitUsd * SIMILAR_LIMIT_FACTOR)}) usually cost ${spent(usual.medianUsd)}; 8 in 10 cost ${spent(usual.lowUsd)} to ${spent(usual.highUsd)}, helpers included (${jobs} jobs).${leftOut}${shared}`;
+}
+
+/** Undefined when nothing was saved and the job has already spent: that is no forecast at start. */
+const forecastAndSave = Effect.fnUntraced(function* (threadId: ThreadId, asked: number) {
+  const store = yield* CoordinatorStore;
+  const ledger = yield* UsageLedgerStore;
+  const facts = yield* store.getFacts(threadId);
+  const valueOf = (factKey: string) => facts.find((fact) => fact.factKey === factKey)?.value;
+  // A repeated launch call shows what the first one showed.
+  const saved = Option.getOrUndefined(decodeForecast(valueOf(USUAL_COST_FACT_KEY)));
+  if (saved !== undefined) return saved;
+  if ((yield* ledger.threadCosts([threadId])).length > 0) return undefined;
+  // A repeated call may ask for another limit than the job started with.
+  const limitUsd = Option.match(decodeLaunch(valueOf("launch")), {
+    onNone: () => asked,
+    onSome: (launch) => launch.budgetUsd ?? asked,
+  });
+  const forecast = usualCost(yield* finishedJobCosts, limitUsd);
+  yield* store.putFact({
+    threadId,
+    factKey: USUAL_COST_FACT_KEY,
+    value: forecast,
+    source: "usage-pricing",
+    observedAt: IsoDateTime.make(DateTime.formatIso(yield* DateTime.now)),
+    budgetSeconds: null,
+  });
+  return forecast;
+});
+
+/**
+ * The line a launch answers with, saved with the new job. Never fails: a history that cannot be
+ * read only leaves the line out.
+ */
+export const usualCostAtStart = Effect.fn("coordinator.usualCostAtStart")(function* (
+  threadId: ThreadId,
+  limitUsd: number | undefined,
+) {
+  if (limitUsd === undefined || limitUsd <= 0) return undefined;
+  const store = yield* Effect.serviceOption(CoordinatorStore);
+  const ledger = yield* Effect.serviceOption(UsageLedgerStore);
+  if (Option.isNone(store) || Option.isNone(ledger)) return undefined;
+  return yield* forecastAndSave(threadId, limitUsd).pipe(
+    Effect.provideService(CoordinatorStore, store.value),
+    Effect.provideService(UsageLedgerStore, ledger.value),
+    Effect.provide(Path.layer),
+    Effect.map((forecast) => (forecast === undefined ? undefined : usualCostLine(forecast))),
+    Effect.timeout("2 seconds"),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Reading what similar jobs spent failed", { threadId, cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+});
