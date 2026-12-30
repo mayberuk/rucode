@@ -1,4 +1,4 @@
-import { type ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { AccountKey, type ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -9,7 +9,12 @@ export const UNKNOWN_CAUSE = ThreadId.make("owner-unknown");
 // Apart from the implementation, which imports the account planner and would close an import cycle.
 export class ProviderAccountOwnerRefusedError extends Schema.TaggedError<ProviderAccountOwnerRefusedError>()(
   "ProviderAccountOwnerRefusedError",
-  { threadId: ThreadId, detail: Schema.String },
+  {
+    threadId: ThreadId,
+    detail: Schema.String,
+    /** Unset when the sign-in could not be confirmed. */
+    accountKey: Schema.optionalKey(AccountKey),
+  },
 ) {
   override get message(): string {
     return this.detail;

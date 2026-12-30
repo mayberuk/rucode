@@ -33,6 +33,7 @@ import {
   NodeId,
   ThreadId,
 } from "@t3tools/contracts";
+import { AccountAskSlot } from "../accounts/ask/accountGrant.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1751,6 +1752,15 @@ export const layer: Layer.Layer<
         const ownerRefused = failure._tag === "ProviderAccountOwnerRefusedError";
         if (input.willRetry === true && !requiresSignIn && !workspaceMissing && !ownerRefused)
           return yield* failure;
+        const asks = (yield* AccountAskSlot).current;
+        const asked =
+          asks && failure._tag === "ProviderAccountOwnerRefusedError" && failure.accountKey
+            ? yield* asks.fileTurn({
+                threadId: run.threadId,
+                runId: run.id,
+                accountKey: failure.accountKey,
+              })
+            : null;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
@@ -1758,7 +1768,9 @@ export const layer: Layer.Layer<
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
             : {}),
-          ...(ownerRefused ? { message: failure.message } : {}),
+          ...(ownerRefused
+            ? { message: asked ? `${failure.message} ${asked}` : failure.message }
+            : {}),
         });
         return;
       }

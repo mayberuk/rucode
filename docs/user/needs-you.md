@@ -11,6 +11,9 @@ On web and desktop, open the **…** menu at the bottom of the sidebar and choos
 A question that is open, meant for you and can be answered now, and a thread that waits for you in
 its own chat. A thread with a question on the list is counted once.
 
+An agent that asks for an [account only you may choose](./accounts.md#when-an-agent-asks-for-an-account)
+adds a question with **Allow** and **No**.
+
 A decision dispatch waits on you for is listed even when no thread or project is in its folder. One
 that is two weeks old, from work untouched as long, goes to your coordinator first, which asks you if
 it still matters.

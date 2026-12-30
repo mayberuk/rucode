@@ -291,6 +291,7 @@ import {
   type TurnStartInput,
   type TurnStartDecision,
 } from "../accounts/switching/AccountTurnPlanner.ts";
+import { PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
 import { CoordinatorThread } from "./IdleCompaction.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -5660,7 +5661,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause,
       });
+    const grant = yield* PersonAccountGrant;
+    const allowed = choice?._tag === "picked" && choice.accountKey === grant?.accountKey;
     if (
+      !allowed &&
       command.createdBy !== undefined &&
       command.createdBy !== "user" &&
       (crossings.length > 0 || (choice?._tag === "picked" && choice.spendKept) || personChose)
@@ -5694,7 +5698,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...fields,
       ...agentAccountPick(command, choice, poolId, thread?.agentAccountPick),
       ...personAccountPick(
-        command,
+        allowed ? { threadId: command.threadId, createdBy: "user" } : command,
         command.choice ?? (command.type === "thread.create" ? command.accountMode : undefined),
         poolId,
       ),
@@ -5740,6 +5744,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return { modelSelection: input.modelSelection, launchInstanceId: input.launchInstanceId };
     }
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const grant = yield* PersonAccountGrant;
     const instanceId = input.modelSelection.instanceId;
     const driver: string = settings.providerInstances[instanceId]?.driver ?? instanceId;
     const projectPoolId =
@@ -5751,8 +5756,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...input,
         projectPoolId,
         person:
-          command.createdBy === "user" &&
-          !(command.type === "thread.create" && command.initialMessage?.scheduledTaskId),
+          (command.createdBy === "user" &&
+            !(command.type === "thread.create" && command.initialMessage?.scheduledTaskId)) ||
+          (grant !== null &&
+            input.accountChoice?._tag === "picked" &&
+            input.accountChoice.accountKey === grant.accountKey),
         isInstanceDisabled: (id) => instanceDisabledForProject(settings, input.projectId, id),
       })
       .pipe(
@@ -13160,7 +13168,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       if (
         parentRun === undefined ||
-        !(isActiveRun(parentRun) || (yield* backgroundSubagentOutlivesRun(parentRun)))
+        !(
+          isActiveRun(parentRun) ||
+          // An allowed request may join the turn that asked, after that turn ended.
+          parentRun.id === (yield* PersonAccountGrant)?.askedRunId ||
+          (yield* backgroundSubagentOutlivesRun(parentRun))
+        )
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -13198,10 +13211,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const accountChoice =
         command.accountChoice ??
         (command.poolId === undefined ? undefined : { _tag: "automatic" as const });
+      const grant = yield* PersonAccountGrant;
+      const allowed =
+        accountChoice?._tag === "picked" && accountChoice.accountKey === grant?.accountKey;
+      const crossings = allowed ? grant.crossings : [];
       if (
         accountChoice &&
         (command.accountChoice?.spendKept ||
-          (command.createdBy !== "user" && pinRefusesDelegatedChoice(parentThread, sameProvider)))
+          (!allowed &&
+            command.createdBy !== "user" &&
+            pinRefusesDelegatedChoice(parentThread, sameProvider)))
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -13216,6 +13235,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         accountChoice,
         poolId: command.poolId,
         parentPoolId: sameProvider ? parentThread.accountPool?.poolId : undefined,
+        ...(crossings.length > 0 && { crossings }),
         launchInstanceId:
           command.modelSelection.instanceId === parentThread.providerInstanceId
             ? parentThread.launchInstanceId
@@ -13274,6 +13294,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...agentAccountPick(command, accountChoice, command.poolId, parentThread.agentAccountPick),
         ...(command.poolId && { accountPool: { poolId: command.poolId, from: "thread" as const } }),
         ...planned.account,
+        ...(allowed && {
+          personAccountPick: { accountKey: grant.accountKey, threadId: childThreadId },
+          ...(crossings.length > 0 && {
+            acceptedCrossings: crossings.map((answer) => ({ ...answer, at: now })),
+          }),
+        }),
         launchInstanceId,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,

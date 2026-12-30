@@ -36,6 +36,7 @@ import {
   assertSameLink,
   callerLinkOrigin,
 } from "./linkOrigin.ts";
+import { PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
@@ -162,6 +163,8 @@ const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
 const liveCaller = Effect.fn("McpToolAccess.liveCaller")(function* <E, R>(
   load: Effect.Effect<Caller, E, R>,
 ) {
+  // A person's Allow replays a request, often after the asking turn has ended.
+  if ((yield* PersonAccountGrant) !== null) return yield* load;
   const wakes = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const { thread } = yield* McpInvocationContext.McpInvocationContext;
   const loadActive = Effect.gen(function* () {

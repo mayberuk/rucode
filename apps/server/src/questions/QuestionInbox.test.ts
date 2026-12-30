@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { type AccountAsk, AccountAsks } from "../accounts/ask/AccountAsks.ts";
 import * as ChiefCards from "../chief/ChiefCards.ts";
 import * as Chief from "../chief/ChiefService.ts";
 import * as Services from "../chief/services.ts";
@@ -216,6 +217,7 @@ interface Options {
   readonly coordinatorSwitch?: "on" | "off";
   /** Holds the first dp call. */
   readonly gate?: Deferred.Deferred<void>;
+  readonly accountAsks?: ReadonlyArray<AccountAsk>;
 }
 
 const makeHarness = Effect.fnUntraced(function* (options: Options) {
@@ -297,10 +299,22 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     })),
   ).pipe(Layer.provide(ProcessRunner.layer));
 
+  const accounts = { asks: options.accountAsks ?? [] };
+  const askChanges = yield* PubSub.unbounded<void>();
+
   const context = yield* Layer.build(
     Layer.provideMerge(
       QuestionInbox.layer,
       Layer.mergeAll(
+        options.accountAsks
+          ? Layer.succeed(AccountAsks, {
+              open: Effect.sync(() => accounts.asks),
+              changes: Stream.fromPubSub(askChanges),
+            } satisfies Pick<
+              AccountAsks["Service"],
+              "open" | "changes"
+            > as unknown as AccountAsks["Service"])
+          : Layer.empty,
         options.chiefCards
           ? Layer.merge(
               Layer.succeed(Services.ChiefService, {
@@ -453,6 +467,10 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     overseenChanged: (threadId: ThreadId) =>
       PubSub.publish(registryChanges, { kind: "record-changed", threadId }),
     answersChanged: PubSub.publish(answerChanges, undefined),
+    closeAccountAsks: Effect.suspend(() => {
+      accounts.asks = [];
+      return PubSub.publish(askChanges, undefined);
+    }),
   };
 });
 
@@ -509,6 +527,39 @@ it.effect(
       expect(state.questionTotal).toBe(2);
       yield* encodeState(state);
     }),
+);
+
+it.effect("lists an account question and drops it once it is no longer open", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      accountAsks: [
+        {
+          id: "kite",
+          threadId: KITE,
+          chatTitle: "Mend the kite",
+          accountName: "Sample Team",
+          words: "Glue the spar",
+          limitUsd: 4,
+          createdAt: START,
+        },
+      ],
+    });
+    const state = yield* h.nextState;
+    expect(state.questionTotal).toBe(1);
+    expect(state.questions[0]).toMatchObject({
+      id: "account:kite",
+      question: "Let “Mend the kite” use Sample Team?",
+      options: [{ key: "allow" }, { key: "no" }],
+      cannotClose: true,
+      accountAsk: { accountName: "Sample Team", words: "Glue the spar", limitUsd: 4 },
+      threads: [{ threadId: KITE }],
+    });
+    yield* encodeState(state);
+
+    yield* h.closeAccountAsks;
+
+    expect(idsOf(yield* h.nextState)).toEqual([]);
+  }),
 );
 
 const heldBy = (h: Harness) =>

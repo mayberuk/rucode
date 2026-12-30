@@ -8,6 +8,7 @@ import {
 import type * as Brand from "effect/Brand";
 import * as Effect from "effect/Effect";
 
+import { noteRefusedAccount, PersonAccountGrant } from "../ask/accountGrant.ts";
 import type { AccountSwitchingSnapshot } from "./AccountSwitchingState.ts";
 import { AccountTurnPlannerSlot, pinRefusesDelegatedChoice } from "./AccountTurnPlanner.ts";
 
@@ -73,7 +74,8 @@ export const checkAccountRequest = Effect.fn("checkAccountRequest")(function* (i
   const { work, thread, request, runsOn } = input;
   const { account, pool, instanceId } = request;
   const checked = request as CheckedAccountRequest;
-  if (input.person || !thread || !personChoseThreadAccount(thread)) return checked;
+  const allowed = (yield* PersonAccountGrant) !== null;
+  if (input.person || allowed || !thread || !personChoseThreadAccount(thread)) return checked;
   const pinned = threadAccountChoice(thread)._tag === "pinned";
   if (!pinned && work !== "change") return checked;
 
@@ -95,7 +97,18 @@ export const checkAccountRequest = Effect.fn("checkAccountRequest")(function* (i
   const refused = pinned
     ? (names || !ownSignIn) && pinRefusesDelegatedChoice(thread, sameProvider)
     : names || (!ownSignIn && keyOf(instanceId) !== undefined);
-  if (refused) return yield* personMustChooseAccount();
+  if (refused) {
+    const wanted = account?.toLowerCase();
+    const asked =
+      account === undefined
+        ? instanceId && keyOf(instanceId)
+        : (snapshot?.book.accounts.find(
+            (row) => row.key === account || row.settings.name?.toLowerCase() === wanted,
+          )?.key ?? keyOf(account as string as ProviderInstanceId));
+    // A pool names no account, so there is nothing for a person to allow.
+    if (asked && pool === undefined) yield* noteRefusedAccount(asked);
+    return yield* personMustChooseAccount();
+  }
   // The task inherits the pin, or runs where the same id can be another account.
   return work === "delegate" && ownSignIn ? ({ account, pool } as CheckedAccountRequest) : checked;
 });

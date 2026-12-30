@@ -6,6 +6,7 @@ import { CheckIcon, ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from
 import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { AccountAskAnswers, AccountAskDetails } from "~/components/accountAsk/AccountAskCard";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { CommandBlock } from "~/components/CommandBlock";
 import { openNoteSource } from "~/components/notes/openNoteSource";
@@ -248,10 +249,13 @@ export function QuestionDetail(props: {
   const closing = [
     later ||
     mayBeDecided ||
+    question.accountAsk ||
     (fallback === undefined && SAYS_WHAT_SILENCE_DOES.test(question.question))
       ? null
       : silence,
-    question.final && answers === "shown" ? gt`An answer can't be undone.` : null,
+    question.final && !question.accountAsk && answers === "shown"
+      ? gt`An answer can't be undone.`
+      : null,
     question.source === "call" && thread && answers === "shown"
       ? gt`To say more, write in its chat.`
       : null,
@@ -263,8 +267,14 @@ export function QuestionDetail(props: {
   return (
     <div ref={root} className="space-y-3 pb-3 pointer-coarse:pb-1">
       {later ? <p className="px-3 text-sm wrap-anywhere">{silence}</p> : null}
-      {rest || question.why || question.changed || earlier || question.estimateUsd !== null ? (
+      {rest ||
+      question.accountAsk ||
+      question.why ||
+      question.changed ||
+      earlier ||
+      question.estimateUsd !== null ? (
         <div className="space-y-2 px-3 text-foreground/90 text-sm wrap-anywhere">
+          {question.accountAsk ? <AccountAskDetails {...question.accountAsk} /> : null}
           {rest ? (
             <p className="whitespace-pre-wrap" dir={textDirection(rest)}>
               {rest}
@@ -335,9 +345,17 @@ export function QuestionDetail(props: {
           </Button>
         </div>
       ) : null}
-      {answers === "shown" ? (
+      {answers !== "shown" ? null : question.accountAsk ? (
+        <div className="px-3">
+          <AccountAskAnswers
+            disabled={answer.busy || answer.offline}
+            isStray={isStray}
+            onAnswer={(allow, reason) => answer.answer(allow ? "allow" : "no", reason)}
+          />
+        </div>
+      ) : (
         <Answers question={question} answer={answer} digits={digits} isStray={isStray} />
-      ) : null}
+      )}
       {answer.problem ? (
         <p
           role="alert"
