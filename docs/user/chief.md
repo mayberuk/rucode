@@ -10,7 +10,7 @@ Update every linked machine first. To set Chief up, open it and choose the machi
 
 Open it with **Bird's-eye view** at the top of Chief's chat. It has a small size beside the chat and a large size for reading it all, and opens in the size you used last. A phone-sized window has one. Press a question to open the chat it is about and answer there. Press something under **Done** to try it and say whether it works.
 
-A question marked **Being checked** may no longer stand. If a machine can't be reached, its lines are left out and you see since when. Questions Chief asks in its own chat are not listed here; answer them in that chat. The **Chief** row still counts them.
+A question marked **Checking if it's still needed** may no longer stand. If a machine can't be reached, its lines are left out and you see since when. Questions Chief asks in its own chat are not listed here; answer them in that chat. The **Chief** row still counts them.
 
 To go back to the earlier panel, which lists questions and things to try, turn off **Bird's-eye view** in **Settings → Chief and coordinators**.
 

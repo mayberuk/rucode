@@ -27,7 +27,7 @@ export function BirdsEyeSection({
   icon?: LucideIcon;
   iconClassName?: string;
   title: string;
-  count?: number | undefined;
+  count?: number | string | undefined;
   summary?: ReactNode;
   open?: boolean;
   onToggle?: (() => void) | undefined;

@@ -78,32 +78,25 @@ function QuestionLine({
       variant="ghost"
       multiline
       onClick={() => (ref ? onOpenChat(scopedThreadKey(ref)) : onAnswer(card.id))}
-      className="group/line items-start gap-2 text-left pointer-coarse:min-h-11"
+      className="items-start gap-2 text-left pointer-coarse:min-h-11"
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="min-w-0 flex-1 whitespace-normal">
-        <span dir="auto" className="line-clamp-2 font-normal wrap-anywhere text-foreground">
+        <span dir="auto" className="line-clamp-4 font-normal wrap-anywhere text-foreground">
           {card.text}
         </span>
-        {title ? (
-          <span className="flex min-w-0 items-center gap-1 text-xs font-normal text-muted-foreground">
-            <span dir="auto" className="truncate">
-              {title}
-            </span>
-            <ArrowUpRightIcon
-              aria-hidden
-              className="size-3 shrink-0 opacity-0 group-hover/line:opacity-100 group-focus-visible/line:opacity-100"
-            />
+        <span className="flex min-w-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+          <span dir="auto" className="truncate">
+            {title ?? card.from}
           </span>
-        ) : null}
+          {ref ? <ArrowUpRightIcon aria-hidden className="size-3 shrink-0" /> : null}
+          <span className="ms-auto shrink-0 ps-2 tabular-nums">{gt`asked ${{ time: when }}`}</span>
+        </span>
         {card.checking ? (
           <span className="block text-xs font-normal text-muted-foreground">
-            {gt`Being checked`}
+            {gt`Checking if it's still needed`}
           </span>
         ) : null}
-      </span>
-      <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
-        {when}
       </span>
     </ThreadDetailsControl>
   );
@@ -136,7 +129,7 @@ function WorkLine({
         <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums @xl/birds-eye:contents">
           <span className={`${detail} @xl/birds-eye:w-32`}>{item.stage}</span>
           <span className={`${detail} @xl/birds-eye:w-16`}>{item.pullRequest}</span>
-          <span className={`${detail} @xl/birds-eye:w-20 @xl/birds-eye:text-end`}>{when}</span>
+          <span className={`${detail} @xl/birds-eye:w-28 @xl/birds-eye:text-end`}>{when}</span>
         </span>
       </span>
     </ThreadDetailsControl>
@@ -308,7 +301,7 @@ export function BirdsEyeView({
     loading || lines.length > 0;
 
   const still = view.notMoving.lines;
-  const quiet = (item: BirdsEyeWork) => quietFor(item.heardAt, now, locale);
+  const quiet = (item: BirdsEyeWork) => gt`quiet ${{ time: quietFor(item.heardAt, now, locale) }}`;
   const notMoving = present(view.notMoving) ? (
     <BirdsEyeSection
       icon={ClockAlertIcon}
@@ -330,13 +323,13 @@ export function BirdsEyeView({
       icon={LoaderIcon}
       title={gt`Running`}
       count={moving.length}
-      summary={next ? gt`next ${{ time: clock(next) }}` : null}
+      summary={next ? gt`due ${{ time: clock(next) }}` : null}
       loading={view.running.loading}
       empty={moving.length === 0}
       {...accordion("running")}
     >
       {capped("moreRunning", gt`More running`, moving, (item) =>
-        item.expectedAt === null ? "" : clock(item.expectedAt),
+        item.expectedAt === null ? "" : gt`due ${{ time: clock(item.expectedAt) }}`,
       )}
     </BirdsEyeSection>
   ) : null;
@@ -474,7 +467,7 @@ export function BirdsEyeView({
         icon={MessageCircleQuestionMarkIcon}
         iconClassName={waiting.length > 0 ? "text-info-foreground" : "text-icon-muted"}
         title={gt`Waits for you`}
-        count={waiting.length}
+        count={view.waiting.more ? `${waiting.length}+` : waiting.length}
         loading={view.waiting.loading}
         empty={waiting.length === 0}
         action={resize}
@@ -489,7 +482,7 @@ export function BirdsEyeView({
               icon={iconFor(
                 chat?.environmentId ?? ((card.workspaceId ?? environmentId) as EnvironmentId),
               )}
-              when={askedWhen(card.askedAt, now, format, locale, gt`Yesterday`)}
+              when={askedWhen(card.askedAt, now, format, locale, gt`yesterday`)}
               onOpenChat={status.openThread}
               onAnswer={answerHere}
             />
@@ -501,8 +494,8 @@ export function BirdsEyeView({
       </BirdsEyeSection>
       {notMoving}
       {running}
-      {large ? done : coming}
-      {large ? coming : done}
+      {coming}
+      {done}
       <BirdsEyeUsage
         environmentId={environmentId}
         threadId={threadId}

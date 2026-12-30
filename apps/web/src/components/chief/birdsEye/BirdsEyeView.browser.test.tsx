@@ -314,7 +314,9 @@ describe("the Bird's-eye view", () => {
 
     await list.chief.send(chiefSnapshot([doubted, { ...kept, checking: true }, added]));
     const marked = waits.getByRole("button", { name: /Question kept/ });
-    await vi.waitFor(() => expect(marked.element().textContent).toContain("Being checked"));
+    await vi.waitFor(() =>
+      expect(marked.element().textContent).toContain("Checking if it's still needed"),
+    );
     await expectQuestions("doubted", "kept", "added");
   });
 
