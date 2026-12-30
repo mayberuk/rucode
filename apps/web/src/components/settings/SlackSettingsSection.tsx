@@ -10,6 +10,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SlackNotConnectedSentence } from "../slack/SlackNotConnectedSentence";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
+import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -70,6 +71,7 @@ export function SlackSettingsSection({ environmentId }: { readonly environmentId
         }
       />
       <SlackCommandRow />
+      <SlackTimerRow />
     </SettingsSection>
   );
 }
@@ -141,6 +143,30 @@ function SlackCommandRow() {
             const command = next.trim();
             if (command !== shown) updateSettings({ slack: { command } });
           }}
+        />
+      }
+    />
+  );
+}
+
+function SlackTimerRow() {
+  const gt = useGT();
+  const checked = useScopedSettings((settings) => settings.slack.checkOnTimer);
+  const updateSettings = useUpdateScopedSettings();
+  const title = gt`Check Slack on a timer`;
+
+  return (
+    <SettingsRow
+      title={title}
+      description={gt`Looks for new direct messages and thread replies when Slack can't send them live.`}
+      serverScoped
+      settingKeys={["slack"]}
+      control={
+        <ScopedSwitch
+          settingKeys={["slack"]}
+          checked={checked}
+          onCheckedChange={(next) => updateSettings({ slack: { checkOnTimer: Boolean(next) } })}
+          aria-label={title}
         />
       }
     />

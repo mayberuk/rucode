@@ -169,6 +169,7 @@ const stubActivity = (overrides: Partial<SlackActivity.SlackActivity["Service"]>
     events: Stream.empty,
     identity: Stream.empty,
     restart: Effect.succeed(idle),
+    note: () => Effect.void,
     markSeen: () => Effect.void,
     markUnseen: () => Effect.void,
     dismiss: () => Effect.void,
@@ -193,6 +194,7 @@ const dispatching = Effect.gen(function* () {
         readConversation: failing("reads.readConversation"),
         readThread: failing("reads.readThread"),
         setIdentity: () => Effect.void,
+        poll: () => Effect.succeed([]),
       }),
     ),
     Effect.provideService(

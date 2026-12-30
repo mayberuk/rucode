@@ -84,6 +84,8 @@ const INFO_CONCURRENCY = 4;
 const DEFAULT_READ_LIMIT = 50;
 /** The largest page `SlackReadInput` allows, reused for background history pages. */
 const HISTORY_PAGE_LIMIT = 100;
+/** One busy conversation can fill a search page and hide the others behind it. */
+const MAX_LIST_SEARCH_PAGES = 2;
 /** Caps a busy channel's backfill at a few thousand messages. */
 const MAX_BACKFILL_PAGES = 20;
 const MAX_NEWER_PAGES = 5;
@@ -105,6 +107,13 @@ const decodeChannelId = Schema.decodeUnknownOption(SlackChannelId);
 const decodeTs = Schema.decodeUnknownOption(SlackTs);
 const decodeUserId = Schema.decodeUnknownOption(SlackUserId);
 const optionalTs = (value: unknown) => Option.getOrUndefined(decodeTs(value));
+
+/** A listed conversation or thread whose newest message is somebody else's. */
+export interface SlackNewestMessage {
+  readonly channelId: SlackChannelId;
+  readonly ts: SlackTs;
+  readonly threadTs: SlackTs | undefined;
+}
 
 interface Identity {
   readonly userId: SlackUserId;
@@ -229,6 +238,10 @@ export class SlackReads extends Context.Service<
       input: SlackReadThreadInput,
     ) => Effect.Effect<SlackConversation, SlackError>;
     readonly setIdentity: (identity: Identity | undefined) => Effect.Effect<void>;
+    /** Refreshes one stored list in the caller's fiber, so interrupting it stops the reads. */
+    readonly poll: (
+      tab: "dms" | "threads",
+    ) => Effect.Effect<ReadonlyArray<SlackNewestMessage>, SlackError>;
   }
 >()("t3/slack/SlackReads") {}
 
@@ -367,6 +380,24 @@ export const make = Effect.gen(function* () {
 
   const runSearch = (args: Omit<SlackToolArgs["slack_search"], "sort">) =>
     searchWithBudget({ gateway, budget }, args);
+
+  const searchNewest = Effect.fnUntraced(function* (
+    args: Omit<SlackToolArgs["slack_search"], "sort" | "cursor">,
+    keyOf: (hit: SearchHit) => string,
+    wanted: number,
+  ) {
+    const hits: Array<SearchHit> = [];
+    let degraded = false;
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_LIST_SEARCH_PAGES; page++) {
+      const result = yield* runSearch(cursor ? { ...args, cursor } : args);
+      hits.push(...searchHits(result.response));
+      degraded ||= result.degraded;
+      cursor = result.response.response_metadata?.next_cursor;
+      if (!cursor || new Set(hits.map(keyOf)).size >= wanted) break;
+    }
+    return { hits, degraded };
+  });
 
   const infoVia =
     (lookups: Pick<SlackDirectory["Service"], "conversation">) => (channelId: SlackChannelId) =>
@@ -534,12 +565,13 @@ export const make = Effect.gen(function* () {
     >
   > = {
     dms: Effect.fn("SlackReads.refreshDms")(function* (now) {
-      const { response, degraded } = yield* runSearch({
-        query: "*",
-        channel_types: DM_TYPES,
-        limit: SEARCH_LIMIT,
-      });
-      const hits = newestPerConversation(searchHits(response), LIST_CONVERSATION_LIMIT);
+      const found = yield* searchNewest(
+        { query: "*", channel_types: DM_TYPES, limit: SEARCH_LIMIT },
+        (hit) => hit.channelId,
+        LIST_CONVERSATION_LIMIT,
+      );
+      const { degraded } = found;
+      const hits = newestPerConversation(found.hits, LIST_CONVERSATION_LIMIT);
       yield* storeHits(hits, now);
       yield* ensureConversations(
         hits.map((hit) => hit.channelId),
@@ -551,13 +583,13 @@ export const make = Effect.gen(function* () {
       };
     }),
     threads: Effect.fn("SlackReads.refreshThreads")(function* (now) {
-      const { response, degraded } = yield* runSearch({
-        query: "is:thread from:me",
-        channel_types: ALL_TYPES,
-        limit: SEARCH_LIMIT,
-      });
+      const { hits, degraded } = yield* searchNewest(
+        { query: "is:thread from:me", channel_types: ALL_TYPES, limit: SEARCH_LIMIT },
+        (hit) => `${hit.channelId}/${hit.threadTs ?? hit.ts}`,
+        LIST_THREAD_LIMIT,
+      );
       const threads = newestPerKey(
-        searchHits(response).map((entry) => ({ ...entry, threadTs: entry.threadTs ?? entry.ts })),
+        hits.map((entry) => ({ ...entry, threadTs: entry.threadTs ?? entry.ts })),
         (entry) => `${entry.channelId}/${entry.threadTs}`,
         LIST_THREAD_LIMIT,
       );
@@ -1658,11 +1690,29 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const poll = Effect.fn("SlackReads.poll")(function* (tab: "dms" | "threads") {
+    if (!(yield* trustsLocalCopy())) return [];
+    const { epoch } = yield* Ref.get(state);
+    yield* refresh(tab, epoch);
+    const { entries } = yield* local(store.listEntries(tab));
+    const latest = yield* local(store.latestMessages(entries));
+    const me = yield* myUserId;
+    return entries.flatMap(({ channelId, threadTs }): Array<SlackNewestMessage> => {
+      const message = latest.get(storeKey({ channelId, threadTs }));
+      const channel = Option.getOrUndefined(decodeChannelId(channelId));
+      const ts = optionalTs(message?.ts);
+      if (message === undefined || message.userId === me) return [];
+      if (channel === undefined || ts === undefined) return [];
+      return [{ channelId: channel, ts, threadTs: optionalTs(threadTs) }];
+    });
+  });
+
   return SlackReads.of({
     listConversations,
     search,
     readConversation,
     readThread,
     setIdentity,
+    poll,
   });
 });

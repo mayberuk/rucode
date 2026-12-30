@@ -20,6 +20,7 @@ import * as SlackFixture from "./SlackFixture.ts";
 import { SlackEventSource, SlackGateway } from "./SlackGateway.ts";
 import * as SlackGatewayCli from "./SlackGatewayCli.ts";
 import * as SlackLocalState from "./SlackLocalState.ts";
+import * as SlackPoller from "./SlackPoller.ts";
 import * as SlackReads from "./SlackReads.ts";
 import * as SlackSearchBudget from "./SlackSearchBudget.ts";
 import * as SlackSender from "./SlackSender.ts";
@@ -58,6 +59,12 @@ export const layer: Layer.Layer<
       }),
     );
     const initialCommand = yield* command;
+    const timerChanges = yield* settings.subscribeChanges;
+    const initialCheckOnTimer = yield* settings.getSettings.pipe(
+      Effect.map((current) => current.slack.checkOnTimer),
+      // An unreadable switch must not be taken for on.
+      Effect.orElseSucceed(() => false),
+    );
 
     const configuredFixture = yield* fixtureConfig.pipe(
       Effect.catch(() =>
@@ -125,6 +132,12 @@ export const layer: Layer.Layer<
           ),
           Effect.forkScoped,
         );
+        yield* SlackPoller.run(
+          timerChanges.pipe(
+            Stream.map((current) => current.slack.checkOnTimer),
+            Stream.prepend([initialCheckOnTimer]),
+          ),
+        ).pipe(Effect.forkScoped);
         return service;
       }),
     ).pipe(
