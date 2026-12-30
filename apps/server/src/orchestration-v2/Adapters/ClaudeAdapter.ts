@@ -18792,8 +18792,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               yield* Ref.get(pendingBackgroundTasksByNativeThread),
               existing.nativeThreadId,
             );
+            // A finished job whose wake no turn has read is only listed here, and its output is
+            // looked up only when the work counts as kept.
+            const owed = startingOver
+              ? yield* owedWakeTasksForNativeThread(existing.nativeThreadId)
+              : [];
             if (
-              ![...roster.values()].some(isClaudeProcessTask) ||
+              ![...roster.values(), ...owed].some(isClaudeProcessTask) ||
               !(yield* (
                 existing.query.canPreserveBackgroundTasks ??
                 Effect.succeed(adapterOptions.taskProcesses !== undefined)

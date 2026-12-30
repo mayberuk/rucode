@@ -548,6 +548,8 @@ export function applyOrchestrationV2ProjectionEvent(
       return {
         ...base,
         thread:
+          // A late bookkeeping write to a replaced conversation must not switch the chat back.
+          event.cleanup !== true &&
           event.payload.appThreadId === base.thread.id &&
           !isQueuedProviderThreadPlaceholder(event.payload)
             ? { ...base.thread, activeProviderThreadId: event.payload.id }

@@ -166,7 +166,7 @@ export interface AdoptedTask {
   readonly processes: ReadonlyArray<ClaudeTaskProcess>;
   readonly afterRestartContinuation?: string;
   /** Left running by a start-over, so only a person's Stop may end it early. */
-  readonly startOver?: true;
+  startOver?: true;
 }
 
 /** The last lines of a task's output, bounded so a wake cannot flood the agent's context. */
@@ -505,7 +505,12 @@ export const make = Effect.gen(function* () {
       });
       const cancelled = [];
       for (const task of group) {
-        if (watched.has(keyOf(task))) continue;
+        const current = watched.get(keyOf(task));
+        if (current !== undefined) {
+          // A start-over can reach work a restart already picked up, and the mark is what spares it.
+          if (task.startOver) current.startOver = true;
+          continue;
+        }
         if (
           threadCancelsAdoptedWork(records.thread) ||
           wasStoppedAfter(records.turnItems, task.startedAt)
@@ -513,8 +518,9 @@ export const make = Effect.gen(function* () {
           cancelled.push(task);
           continue;
         }
-        watched.set(keyOf(task), task);
-        added.push(task);
+        const own = { ...task };
+        watched.set(keyOf(task), own);
+        added.push(own);
       }
       yield* cancelTasks(cancelled);
     }
