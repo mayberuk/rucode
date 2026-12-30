@@ -307,6 +307,34 @@ describe("the live map's state", () => {
     });
   });
 
+  it("says offline with no time for a server not reached since the page loaded", async () => {
+    using _environment = install();
+    await using _app = await openApp("/");
+    const { ConnectionTransientError } = await import("@t3tools/client-runtime/connection");
+    const connect = fakeDriver.connect;
+    using _refusing = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
+      entry.target.environmentId === LAPTOP
+        ? Effect.fail(new ConnectionTransientError({ reason: "timeout", detail: "No answer." }))
+        : connect(entry),
+    );
+    await using _laptop = await addSecondEnvironment([], {
+      environmentId: LAPTOP,
+      label: "Laptop",
+    });
+    await until(
+      environmentPresentations.connectionPhaseAtom(LAPTOP),
+      (value) => value === "reconnecting",
+    );
+    using _mounted = mount();
+
+    const state = await until(
+      liveMapStateAtom,
+      (value) => serverIn(LAPTOP)(value)?.contact === "offline",
+    );
+
+    expect(serverIn(LAPTOP)(state)?.since).toBeNull();
+  });
+
   it("follows a snooze ending and a new decision, and stops with its last reader", async () => {
     const opened = Promise.withResolvers<Queue.Queue<PluginLiveState>>();
     using _live = answerRpc(WS_METHODS.pluginCardsSubscribeLive, () =>

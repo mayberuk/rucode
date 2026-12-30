@@ -125,6 +125,8 @@ const serverAtom = Atom.family((environmentId: EnvironmentId) =>
           : "offline";
     let since: number | null = null;
     const lostAt = state?.lostAt ?? null;
+    // Not reached since the page loaded: there is no time to count a minute from.
+    if (phase === "reconnecting" && lostAt === null) contact = "offline";
     if (contact !== "live" && lostAt !== null) {
       const overdue = deadlineStore(lostAt + OFFLINE_AFTER_MS);
       // A client that keeps retrying never reports offline, so the minute decides.
