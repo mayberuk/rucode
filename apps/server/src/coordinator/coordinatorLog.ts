@@ -61,7 +61,14 @@ function runningLines({ kind, label, command }: LeftRunning) {
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
-/** The most urgent part comes first, so the cap drops the oldest answers before a running job. */
+const HEADING = "## RuCode's record of the last 24 hours";
+
+export const UNREADABLE_LOG = `${HEADING}\nunknown: it could not be read`;
+
+/**
+ * Empty when nothing is recorded. The most urgent part comes first, so the cap drops the oldest
+ * answers before a running job.
+ */
 export function renderLog(log: CoordinatorLog) {
   const sections: ReadonlyArray<readonly [string, ReadonlyArray<string> | null]> = [
     ["Left running", log.running?.map(runningLines) ?? null],
@@ -78,7 +85,7 @@ export function renderLog(log: CoordinatorLog) {
       ) ?? null,
     ],
   ];
-  let text = "## RuCode's record of the last 24 hours";
+  let text = HEADING;
   for (const [title, lines] of sections) {
     if (lines === null) {
       text += `\n${title}: unknown`;
@@ -94,5 +101,5 @@ export function renderLog(log: CoordinatorLog) {
       text += `\n${line}`;
     }
   }
-  return text;
+  return text === HEADING ? "" : text;
 }

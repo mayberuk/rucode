@@ -95,7 +95,7 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
-import { renderLog } from "./coordinatorLog.ts";
+import { renderLog, UNREADABLE_LOG } from "./coordinatorLog.ts";
 import * as CoordinatorRecords from "./coordinatorRecords.ts";
 import { CoordinatorGrant, nowIso, storeFailed } from "./CoordinatorGrant.ts";
 import { StopSwitch } from "../chief/services.ts";
@@ -1809,13 +1809,20 @@ const make = Effect.gen(function* () {
       }
       const { projectId } = thread;
       const messageId = MessageId.make(yield* randomUuidV4);
+      const log = yield* coordinatorLog(caller).pipe(
+        Effect.map(({ text }) => text),
+        Effect.orElseSucceed(() => UNREADABLE_LOG),
+      );
       yield* threads
         .sendToThread({
           projectId,
           threadId,
           messageId,
           commandId: CommandId.make(`coordinator-fresh:${messageId}`),
-          text: COORDINATOR_ROLE_INSTRUCTIONS,
+          text:
+            log === ""
+              ? COORDINATOR_ROLE_INSTRUCTIONS
+              : `${COORDINATOR_ROLE_INSTRUCTIONS}\n\n${log}`,
           mode: "queue",
           freshContext: true,
           attachments: [],
