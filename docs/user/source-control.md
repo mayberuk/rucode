@@ -128,6 +128,14 @@ Without a supported hosting integration, the link is saved but its status cannot
     RuCode sends the host's `glab` login token only to that HTTPS origin. Without the entry, watching polls as before.
   - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
   - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
+- **A chat follows its own PRs**: when an agent opens or links a PR, the chat wakes without being asked if a check fails, a review or comment with something to say arrives, changes are requested, the branch conflicts or needs a rebase, the PR leaves the merge queue, or it merges or closes.
+  - A wake waits until the chat is idle, and several changes arrive as one. Passed checks and bot summaries wake nobody.
+  - A check that already fails, or a conflict already there, when the chat takes the PR on wakes it too.
+  - A PR that RuCode cannot read wakes nobody. RuCode keeps trying and reports what it finds once it can.
+  - **Comments posted under your own sign-in wake nobody**, because your agents post under it too.
+  - Following does not keep a thread in **Working** or stop it auto-settling. A settled chat hears the news after its next turn.
+  - After you press Stop, the chat is not woken until it has had another turn. **Stop watching** in the app ends following, as does asking the agent to stop.
+  - After 10 comment-only wakes in a row, comments wait for a failed check, a conflict or the merge. A delegated child follows nothing.
 - With **Settings → Labs → Thread facts** on, each turn gives the agent a short card with the thread's worktree, branch, linked PRs (including which are watched), and linked issues. The agent gets the card again after its context is compacted. Claude, Codex, Grok, Kiro, fx, and ACP Registry agents receive the card.
 
 ## GitHub stacks

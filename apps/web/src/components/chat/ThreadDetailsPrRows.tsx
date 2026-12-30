@@ -1,10 +1,11 @@
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-  VcsStatusResult,
+import {
+  activeFollow,
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedThreadRef,
+  type ThreadPullRequestLink,
+  type VcsStatusResult,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -76,6 +77,7 @@ function ThreadDetailsPrLinkRow({
       label={`#${link.number}${pr?.title ? `: ${pr.title}` : ""}`}
       onOpen={onOpen}
       onStopWatching={onStopWatching}
+      followOnly={link.watch === undefined}
       composerTarget={composerTarget}
       {...(onActed ? { onActed } : {})}
     />
@@ -99,7 +101,7 @@ function ThreadDetailsPrRows({
   const expanded = useThreadDetailsExpanded(threadRef, "pullRequests");
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
   const stopWatching = (link: ThreadPullRequestLink | null) =>
-    link?.watch === undefined
+    !link || (link.watch === undefined && activeFollow(link) === undefined)
       ? undefined
       : () =>
           void watch({
@@ -110,9 +112,16 @@ function ThreadDetailsPrRows({
               repository: link.repository,
               number: link.number,
               watching: false,
+              stopFollow: "off",
             },
           });
-  const currentRow = <ThreadDetailsPrRow {...row} onStopWatching={stopWatching(currentLink)} />;
+  const currentRow = (
+    <ThreadDetailsPrRow
+      {...row}
+      onStopWatching={stopWatching(currentLink)}
+      followOnly={currentLink?.watch === undefined}
+    />
+  );
   const rest =
     currentLink === null
       ? []

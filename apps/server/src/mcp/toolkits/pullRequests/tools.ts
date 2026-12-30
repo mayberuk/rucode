@@ -514,9 +514,16 @@ const WatchPullRequestTool = Tool.make("watch_pull_request", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagents);
 
+const UnwatchPullRequestInput = Schema.Struct({
+  ...PullRequestTargetInput.fields,
+  automatic: Schema.optional(
+    Schema.Boolean.annotate({ description: "Also end wakes for your own PR." }),
+  ),
+});
+
 const UnwatchPullRequestTool = Tool.make("unwatch_pull_request", {
   description: "Stop watching a PR for this thread. It stays linked.",
-  parameters: PullRequestTargetInput,
+  parameters: UnwatchPullRequestInput,
   success: WatchPullRequestResult,
   failure: PullRequestToolError,
   dependencies: watchDependencies,

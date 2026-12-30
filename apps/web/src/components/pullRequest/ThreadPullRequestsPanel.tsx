@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import type {
-  PullRequestRef,
-  EnvironmentId,
-  PullRequestSummary,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
+import {
+  activeFollow,
+  type PullRequestRef,
+  type EnvironmentId,
+  type PullRequestSummary,
+  type ScopedThreadRef,
+  type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import {
   sourceControlClients,
@@ -178,7 +179,8 @@ function LinkRowImpl({
   const open = status === null || status.state === "open";
   const { checksState, reviewDecision, additions, deletions, author, updatedAt } =
     linkedPullRequestRowDetails(summary, snapshot);
-  const watching = link.watch !== undefined;
+  const followOnly = activeFollow(link) !== undefined;
+  const watching = link.watch !== undefined || followOnly;
   const linkHost =
     sourceControlClients.findByChangeRequestUrl(link.url) ?? UNKNOWN_SOURCE_CONTROL_CLIENT;
   const linkHostActions = linkHost.changeRequestActions;
@@ -297,15 +299,24 @@ function LinkRowImpl({
                   <SharedTooltipTrigger
                     render={<span className="inline-flex shrink-0" />}
                     label={
-                      <>
+                      followOnly ? (
+                        <T>
+                          Following: the agent wakes when a check fails, a review asks for
+                          something, the branch conflicts, or it merges
+                        </T>
+                      ) : (
                         <T>
                           Watching: the agent wakes when checks finish, someone comments, or the
                           branch conflicts
                         </T>
-                      </>
+                      )
                     }
                   >
-                    <EyeIcon role="img" aria-label={gt`Watching`} className="size-3.5" />
+                    <EyeIcon
+                      role="img"
+                      aria-label={followOnly ? gt`Following` : gt`Watching`}
+                      className="size-3.5"
+                    />
                   </SharedTooltipTrigger>
                 ) : null}
                 {checksState ? <ChecksGlyph state={checksState} /> : null}
@@ -674,6 +685,7 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
         repository: link.repository,
         number: link.number,
         watching,
+        ...(!watching && { stopFollow: "off" as const }),
       },
     });
   };

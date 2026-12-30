@@ -13,6 +13,7 @@ import {
   type PullRequestComment,
   type PullRequestDetail,
   PullRequestOperationError,
+  ProviderTurnId,
   SourceControlProviderKind,
   ThreadId,
 } from "@t3tools/contracts";
@@ -43,6 +44,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as PullRequestWatchReactor from "./PullRequestWatchReactor.ts";
+import { PULL_REQUEST_WATCH_WAKE_LIMIT } from "./pullRequestWatch.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -552,6 +554,479 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
+  /** A chat following its own pull request, with a host and a provider the test drives. */
+  const followingChat = (number: number) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`runtime-follow-${number}`);
+      const projectId = ProjectId.make(`follow-project-${number}`);
+      yield* seedProject({
+        projectId,
+        title: "Follow",
+        workspaceRoot: `/workspace/follow-${number}`,
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      let commands = 0;
+      const next = () => CommandId.make(`follow-${number}-${++commands}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: next(),
+        threadId,
+        projectId,
+        title: "Follow",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const key = (linked: number) => ({
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number: linked,
+      });
+      const link = (linked: number, source: "agent" | "manual") =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.link",
+          commandId: next(),
+          ...key(linked),
+          url: `https://github.com/pingdotgg/t3code/pull/${linked}`,
+          source,
+        });
+      yield* link(number, "agent");
+      const host = {
+        state: "open" as "open" | "merged",
+        checks: "success" as "success" | "failure",
+        mergeability: "mergeable" as "mergeable" | "conflicting",
+        comments: [] as ReadonlyArray<PullRequestComment>,
+        unreadable: false,
+        reads: 0,
+      };
+      const makeReactor = PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              // A changed fingerprint makes the next sweep read, as a host's would.
+              watchFingerprint: () =>
+                Effect.sync(() => ({
+                  status: `${host.state} ${host.checks} ${host.mergeability}`,
+                  remarks: String(host.comments.length),
+                })),
+              detail: (reference) =>
+                Effect.suspend(() => {
+                  // Other tests leave follows behind, which this host is asked about too.
+                  const mine = reference.number === number;
+                  if (mine) host.reads++;
+                  if (mine && host.unreadable) {
+                    return Effect.fail(
+                      new PullRequestOperationError({ operation: "detail", detail: "Gone." }),
+                    );
+                  }
+                  return Effect.succeed({
+                    ...watchedPullRequestDetail({
+                      projectId,
+                      number: reference.number,
+                      at: "2026-10-02T00:00:00.000Z",
+                    }),
+                    state: mine ? host.state : "open",
+                    mergeability: mine ? host.mergeability : "mergeable",
+                    checks: [
+                      {
+                        name: "lint",
+                        status: mine ? host.checks : "success",
+                        description: null,
+                        url: null,
+                      },
+                    ],
+                  });
+                }),
+              activity: (reference) =>
+                Effect.sync(() => {
+                  const comments = reference.number === number ? host.comments : [];
+                  return {
+                    comments,
+                    commentCount: comments.length,
+                    commentsTruncated: false,
+                    reviewThreads: [],
+                    commits: [],
+                  };
+                }),
+            }),
+          ),
+        ),
+      );
+      let reactor = yield* makeReactor;
+      const records = orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+      const wakeMessages = Effect.map(records, ({ messages }) =>
+        messages.filter((message) => message.id.startsWith("message:pr-follow:")),
+      );
+      const activeRun = Effect.map(records, ({ runs }) =>
+        runs.findLast((run) => run.completedAt === null),
+      );
+      /** The provider accepts the running turn's prompt. */
+      const takeTurn = Effect.gen(function* () {
+        const run = (yield* activeRun)!;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`follow-${number}-${++commands}`),
+              type: "provider-turn.updated",
+              threadId,
+              runId: run.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: ProviderTurnId.make(`turn-${run.id}`),
+                providerThreadId: run.providerThreadId!,
+                nodeId: run.rootNodeId!,
+                runAttemptId: run.activeAttemptId,
+                nativeTurnRef: null,
+                ordinal: run.ordinal,
+                status: "running",
+                startedAt: now,
+                completedAt: null,
+              },
+            },
+          ],
+        });
+      });
+      const endTurn = Effect.gen(function* () {
+        const run = (yield* activeRun)!;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`follow-${number}-${++commands}`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: now,
+              payload: { ...run, status: "completed", completedAt: now },
+            },
+          ],
+        });
+      });
+      return {
+        host,
+        link,
+        linkOf: (linked: number) =>
+          Effect.map(orchestrator.getThreadShell(threadId), (thread) =>
+            thread?.pullRequests?.find((entry) => entry.number === linked),
+          ),
+        watch: (watching: boolean, stopFollow?: "off") =>
+          Effect.suspend(() =>
+            orchestrator.dispatch({
+              type: "thread.pull-request.watch",
+              commandId: next(),
+              ...key(number),
+              watching,
+              ...(stopFollow && { stopFollow }),
+            }),
+          ),
+        sweeps: (count: number) =>
+          Effect.forEach(
+            Array.from({ length: count }),
+            () =>
+              TestClock.adjust("2 minutes").pipe(
+                Effect.andThen(Effect.suspend(() => reactor.sweep)),
+              ),
+            { discard: true },
+          ),
+        restart: Effect.map(makeReactor, (made) => {
+          reactor = made;
+        }),
+        busy: Effect.suspend(() => {
+          const id = next();
+          return orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: id,
+            threadId,
+            messageId: MessageId.make(id),
+            text: "Work.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+        }),
+        takeTurn,
+        endTurn,
+        answer: takeTurn.pipe(Effect.andThen(endTurn)),
+        stop: Effect.gen(function* () {
+          const run = (yield* activeRun)!;
+          yield* orchestrator.dispatch({
+            type: "run.interrupt",
+            commandId: next(),
+            threadId,
+            runId: run.id,
+          });
+          yield* worker.drain();
+        }),
+        comment: (id: string, said: { login?: string; reviewState?: string; body?: string } = {}) =>
+          Effect.map(DateTime.now, (now) => {
+            host.comments = [
+              ...host.comments,
+              {
+                id,
+                kind: "review",
+                body: said.body ?? `Please fix ${id}`,
+                author: { login: said.login ?? "reviewer", name: null, avatarUrl: null },
+                createdAt: DateTime.formatIso(now),
+                url: null,
+                path: null,
+                reviewState: said.reviewState ?? "COMMENTED",
+              },
+            ];
+          }),
+        wakes: Effect.map(wakeMessages, (messages) => messages.length),
+        summaries: Effect.map(wakeMessages, (messages) =>
+          messages.map((message) => message.notification?.summary),
+        ),
+        text: Effect.map(wakeMessages, (messages) =>
+          messages.map((message) => message.text).join("\n"),
+        ),
+        queued: Effect.map(
+          records,
+          ({ runs }) => runs.filter((run) => run.status === "queued").length,
+        ),
+        told: Effect.map(
+          orchestrator.getThreadShell(threadId),
+          (thread) => thread?.pullRequests?.find((entry) => entry.number === number)?.follow?.told,
+        ),
+      };
+    });
+
+  it.effect("follows only the chat's own pull request, until a person stops it", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(40);
+      yield* chat.link(30, "manual");
+      assert.isUndefined((yield* chat.linkOf(30))?.follow);
+      assert.isDefined((yield* chat.linkOf(40))?.follow);
+
+      // An agent's plain unwatch leaves the follow; a person's ends it, for later links too.
+      yield* chat.watch(false);
+      assert.isUndefined((yield* chat.linkOf(40))?.follow?.off);
+      yield* chat.watch(false, "off");
+      yield* chat.link(40, "agent");
+      assert.isTrue((yield* chat.linkOf(40))?.follow?.off);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 0);
+    }),
+  );
+
+  it.effect("sends one wake for news that arrives together, and none for what asks nothing", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(41);
+      // Its own sign-in, a bot's summary and an empty approval.
+      yield* chat.comment("own", { login: "agent-user", reviewState: "CHANGES_REQUESTED" });
+      yield* chat.comment("bot", { login: "reviewer[bot]" });
+      yield* chat.comment("approved", { reviewState: "APPROVED", body: "" });
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, 0);
+
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.wakes, 1);
+      assert.deepEqual(yield* chat.summaries, ["#41: checks failed, merge conflict"]);
+      yield* chat.answer;
+      yield* chat.sweeps(8);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("queues nothing for a chat busy for hours, then tells it once", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(42);
+      yield* chat.busy;
+      yield* chat.takeTurn;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(90);
+      assert.equal(yield* chat.wakes, 0);
+      assert.equal(yield* chat.queued, 0);
+      // News that stopped being true while the chat was busy is never told.
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(2);
+      chat.host.mergeability = "mergeable";
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#42: checks failed"]);
+      yield* chat.answer;
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("counts news told only once a provider turn exists for its wake", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(43);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.wakes, 1);
+      assert.deepEqual(yield* chat.told, []);
+      // The turn never reaches the provider, again and again.
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      assert.equal(yield* chat.wakes, 3);
+      // Past three tries it is paced, not dropped.
+      yield* chat.sweeps(20);
+      assert.equal(yield* chat.wakes, 3);
+      yield* chat.sweeps(15);
+      assert.equal(yield* chat.wakes, 4);
+      assert.deepEqual(yield* chat.told, []);
+      yield* chat.takeTurn;
+      yield* chat.sweeps(1);
+      assert.equal((yield* chat.told)?.length, 1);
+      yield* chat.endTurn;
+      yield* chat.sweeps(40);
+      assert.equal(yield* chat.wakes, 4);
+    }),
+  );
+
+  it.effect("keeps what a running wake said when more news arrives during it", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(44);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      yield* chat.takeTurn;
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.queued, 0);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#44: checks failed", "#44: merge conflict"]);
+    }),
+  );
+
+  it.effect("survives a restart between the news and the wake, and after it", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(45);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      yield* chat.restart;
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.wakes, 1);
+      yield* chat.answer;
+      // Restarted before a sweep noted the turn that took the wake.
+      yield* chat.restart;
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, 1);
+      assert.equal((yield* chat.told)?.length, 1);
+    }),
+  );
+
+  it.effect("says nothing beside an asked watch, and tells the news once it is gone", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(46);
+      yield* chat.watch(true);
+      yield* chat.sweeps(1);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, 0);
+      // The watch's own wake.
+      yield* chat.answer;
+      yield* chat.watch(false);
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("leaves a chat its person stopped alone until a later turn", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(47);
+      yield* chat.busy;
+      yield* chat.stop;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(40);
+      assert.equal(yield* chat.wakes, 0);
+      yield* chat.busy;
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("never gives up on a pull request it cannot read", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(48);
+      yield* chat.sweeps(1);
+      chat.host.unreadable = true;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(12);
+      const reads = chat.host.reads;
+      yield* chat.sweeps(8);
+      assert.equal(chat.host.reads, reads);
+      assert.equal(yield* chat.wakes, 0);
+      assert.isUndefined((yield* chat.linkOf(48))?.follow?.off);
+      chat.host.unreadable = false;
+      yield* chat.sweeps(24);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("tells a merge and the comments not told, after the chat's turn", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(49);
+      yield* chat.sweeps(1);
+      yield* chat.busy;
+      yield* chat.takeTurn;
+      yield* chat.comment("last-words");
+      chat.host.state = "merged";
+      yield* chat.sweeps(10);
+      assert.equal(yield* chat.wakes, 0);
+      assert.isUndefined((yield* chat.linkOf(49))?.follow?.off);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+      assert.include(yield* chat.text, "last-words");
+      yield* chat.answer;
+      // Then the notice that it ended, and nothing after it.
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 2);
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.isTrue((yield* chat.linkOf(49))?.follow?.off);
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, 2);
+      assert.equal(yield* chat.queued, 0);
+    }),
+  );
+
+  it.effect("holds comments past the limit until other news", () =>
+    Effect.gen(function* () {
+      const chat = yield* followingChat(50);
+      for (let index = 0; index < PULL_REQUEST_WATCH_WAKE_LIMIT; index++) {
+        yield* chat.comment(`comment-${index}.`);
+        yield* chat.sweeps(3);
+        yield* chat.answer;
+        yield* chat.sweeps(1);
+      }
+      yield* chat.comment("silenced.");
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, PULL_REQUEST_WATCH_WAKE_LIMIT);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.wakes, PULL_REQUEST_WATCH_WAKE_LIMIT + 1);
+      assert.include(yield* chat.text, "silenced.");
+    }),
+  );
+
   it.effect("baselines a new watch across restarts and reports later changes", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -869,8 +1344,9 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         let details = 0;
         const provider = fakePullRequestProvider(kind, {
           ...(live && { changeRequestEvents: () => Stream.never }),
-          getChangeRequest: () => {
-            details++;
+          getChangeRequest: ({ number }) => {
+            // Earlier tests leave follows behind, which this host is asked about too.
+            if (number === key.number) details++;
             return Effect.succeed({
               ...watchedPullRequestDetail({ projectId, number: key.number, at }),
               url,

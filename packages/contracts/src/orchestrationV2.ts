@@ -88,6 +88,7 @@ import {
   ThreadPullRequestSnapshot,
   ThreadPullRequestStack,
   ThreadPullRequestWatch,
+  ThreadPullRequestFollow,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
 import {
@@ -880,6 +881,7 @@ export const IDLE_COMPACTION_TEXT = "/compact";
  * missing reason means a person stopped the run. Clients show these defaults translated.
  */
 export const RUN_STOPPED_BY_USER_REASON = "Stopped by user";
+export const RUN_FORCE_STOPPED_BY_USER_REASON = "Force stopped by user";
 export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 interface CompactionMessageFields {
@@ -4298,6 +4300,8 @@ export const OrchestrationV2Command = Schema.Union([
      * looked. A stopped link whose last ended watch differs was stopped since, and stays stopped.
      */
     expectedEndedWatch: Schema.optional(Schema.NullOr(IsoDateTime)),
+    /** Without `watching`, also ends the follow, which otherwise goes on. */
+    stopFollow: Schema.optional(Schema.Literal("off")),
     link: Schema.optional(
       Schema.Struct({
         url: TrimmedNonEmptyString,
@@ -4606,6 +4610,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.pull-request-follow.sync"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    ...ThreadPullRequestKey.fields,
+    follow: ThreadPullRequestFollow,
+  }),
   /** Records the first destination run's cache cost on the thread's matching `account_switch` item. */
   Schema.Struct({
     type: Schema.Literal("thread.account-switch.settle"),

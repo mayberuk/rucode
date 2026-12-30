@@ -5,6 +5,7 @@ import type {
   PullRequestCheck,
   PullRequestComment,
   PullRequestDetail,
+  ThreadPullRequestFollow,
   ThreadPullRequestWatch,
 } from "@t3tools/contracts";
 import {
@@ -415,6 +416,125 @@ export function evaluatePullRequestWatch(
   };
 }
 
+const requestsChanges = (remark: PullRequestComment) =>
+  remark.reviewState?.toUpperCase() === "CHANGES_REQUESTED";
+
+/** A person's words, or anyone's requested changes. A bot's summary asks for nothing. */
+const asksForSomething = (remark: PullRequestComment) =>
+  requestsChanges(remark) ||
+  (remark.author?.isBot !== true &&
+    !remark.author?.login.endsWith("[bot]") &&
+    snippet(remark.body) !== "");
+
+export interface PullRequestFollowNews {
+  /** What the chat has not been told; empty when there is nothing. */
+  readonly changes: ReadonlyArray<PullRequestWatchChange>;
+  /** The follow once a turn has taken `changes`. */
+  readonly next: ThreadPullRequestFollow;
+  /** The follow now: news that stopped being true is forgotten, so it is told again if it returns. */
+  readonly current: ThreadPullRequestFollow;
+}
+
+/**
+ * Computed from the pull request as it reads now and what was told, so nothing waits in a queue:
+ * news a busy chat has not taken is simply found again.
+ */
+export function evaluatePullRequestFollow(
+  follow: ThreadPullRequestFollow,
+  detail: Parameters<typeof evaluatePullRequestWatch>[1],
+  remarks: ReadonlyArray<PullRequestComment> | null,
+): PullRequestFollowNews {
+  const head = detail.headSha;
+  const checks = detail.checks.filter((check) => check.placeholder !== true);
+  // A re-run has its own URL, so it is news again. The second word of every key but a queue
+  // removal's is the head it was read on.
+  const failureKey = (check: PullRequestCheck) =>
+    `check ${head ?? ""} ${check.name} ${check.url ?? ""}`;
+  const conflict = `conflict ${head ?? ""}`;
+  const rebase = `rebase ${head ?? ""}`;
+  const resolved = new Set([
+    ...checks.filter((check) => !isFailedCheck(check)).map(failureKey),
+    ...(detail.mergeability === "mergeable" ? [conflict] : []),
+    ...(detail.rebaseRequired === false ? [rebase] : []),
+  ]);
+  const told = follow.told.filter((key) => {
+    const [kind, sha] = key.split(" ");
+    return !resolved.has(key) && (kind === "queue" || head === undefined || sha === head);
+  });
+  const known = new Set(told);
+  const changes: Array<PullRequestWatchChange> = [];
+  const keys: Array<string> = [];
+
+  // Failures wait for CI to finish, so one wake names them all.
+  const failed = checks.some(isRunningCiJob)
+    ? []
+    : checks.filter((check) => isFailedCheck(check) && !known.has(failureKey(check)));
+  if (failed.length > 0) {
+    changes.push({ kind: "checks-failed", failed });
+    keys.push(...failed.map(failureKey));
+  }
+  if (detail.mergeability === "conflicting" && !known.has(conflict)) {
+    changes.push({ kind: "conflicting" });
+    keys.push(conflict);
+  }
+  if (detail.rebaseRequired === true && !known.has(rebase)) {
+    changes.push({ kind: "needs-rebase" });
+    keys.push(rebase);
+  }
+  const removal = detail.mergeQueueRemoval;
+  if (
+    removal !== undefined &&
+    removal.reason !== "merged" &&
+    !known.has(`queue ${removal.id}`) &&
+    Date.parse(removal.removedAt) >= Math.floor(Date.parse(follow.startedAt) / 1000) * 1000
+  ) {
+    changes.push({ kind: "merge-queue-removed", reason: removal.reason });
+    keys.push(`queue ${removal.id}`);
+  }
+
+  const own = (detail.viewer ?? detail.author?.login)?.toLowerCase();
+  const through = Date.parse(follow.remarksThrough);
+  const activeAt = (remark: PullRequestComment) => remark.editedAt ?? remark.createdAt;
+  const fresh = (remarks ?? []).filter((remark) => {
+    const at = Date.parse(activeAt(remark));
+    return (
+      (at > through || (at === through && !follow.remarkIds.includes(remark.id))) &&
+      remark.author?.login.toLowerCase() !== own
+    );
+  });
+  const asked = fresh.filter(
+    (remark) => !isReviewAcknowledgement(remark) && asksForSomething(remark),
+  );
+  // Past the limit, comments wait for other news rather than waking the chat on their own.
+  const silenced =
+    changes.length === 0 &&
+    follow.wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT &&
+    !asked.some(requestsChanges);
+  const telling = silenced ? [] : asked;
+  const commentsOnly = changes.length === 0 && telling.length > 0;
+  if (telling.length > 0) changes.push({ kind: "remarks", remarks: telling });
+
+  const latest = Math.max(through, ...fresh.map((remark) => Date.parse(activeAt(remark))));
+  const atLatest = fresh.filter((remark) => Date.parse(activeAt(remark)) === latest);
+  const current = { ...follow, told };
+  return {
+    changes,
+    current,
+    next: {
+      ...current,
+      told: [...told, ...keys],
+      wakes: commentsOnly ? follow.wakes + 1 : changes.length > 0 ? 0 : follow.wakes,
+      ...(telling.length > 0 && {
+        remarksThrough: latest === through ? follow.remarksThrough : activeAt(atLatest[0]!),
+        remarkIds: [
+          ...(latest === through ? follow.remarkIds : []),
+          ...atLatest.map((remark) => remark.id),
+        ],
+      }),
+    },
+  };
+}
+
 // GitHub renders these, so in a remark's prose they are presentation, not what the reviewer said.
 // Lowercase only: `Promise<T>` is a type argument.
 const TAG_NAMES =
@@ -603,6 +723,9 @@ const WATCHING_CLOSING =
 const WATCHING_CLOSING_PLURAL =
   "Look into each item and act on it as your task requires. Each PR RuCode still watches stays linked and watched, so do not link, watch, or list them again. End your turn when you are done, and RuCode wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request for each first so the thread returns to their inbox.";
 
+const FOLLOWING_CLOSING =
+  "Look into each item and act on it as your task requires. This chat follows the PR because it is its own, so there is nothing to call. End your turn when you are done.";
+
 export interface PullRequestWatchWake {
   readonly text: string;
   readonly notification: OrchestrationV2Notification;
@@ -662,14 +785,20 @@ export function pullRequestWatchEndMessage(input: {
   };
 }
 
-function watchText(number: number, url: string, lines: readonly string[], exhausted = false) {
+function watchText(
+  number: number,
+  url: string,
+  lines: readonly string[],
+  exhausted = false,
+  closing = WATCHING_CLOSING,
+) {
   return [
     `Update on pull request #${number} (${url}), which RuCode is watching for you:`,
     ...lines,
     "",
     exhausted
       ? `RuCode stopped watching after ${PULL_REQUEST_WATCH_WAKE_LIMIT} comment-only updates in a row. Call watch_pull_request to watch it again.`
-      : WATCHING_CLOSING,
+      : closing,
   ].join("\n");
 }
 
@@ -723,6 +852,7 @@ export function pullRequestWatchMessage(input: {
   readonly baseBranch: string;
   readonly headSha: string | null;
   readonly report: PullRequestWatchReport;
+  readonly follow?: boolean;
 }): { readonly text: string; readonly notification: OrchestrationV2Notification } {
   const { changes, exhausted } = input.report;
   const context = {
@@ -746,7 +876,13 @@ export function pullRequestWatchMessage(input: {
   const summary = changes.map((change) => SUMMARY[change.kind]);
   if (exhausted) summary.push("stopped watching");
   return {
-    text: watchText(input.number, input.url, lines, exhausted),
+    text: watchText(
+      input.number,
+      input.url,
+      lines,
+      exhausted,
+      input.follow ? FOLLOWING_CLOSING : WATCHING_CLOSING,
+    ),
     notification: {
       source: { kind: "monitor", ...(approvals && { approvalBatch: approvals }) },
       outcome: failed

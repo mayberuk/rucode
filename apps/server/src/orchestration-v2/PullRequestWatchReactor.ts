@@ -1,7 +1,14 @@
 import {
+  activeFollow,
+  canonicalJsonDigest,
   CommandId,
+  isDeliveredProviderTurn,
+  latestProviderTurnForAttempt,
   isOrchestrationV2WorkActive,
   MessageId,
+  RUN_FORCE_STOPPED_BY_USER_REASON,
+  RUN_STOPPED_BY_USER_REASON,
+  type ThreadPullRequestFollow,
   type OrchestrationV2Notification,
   type PullRequestComment,
   type PullRequestDetail,
@@ -25,6 +32,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -52,6 +60,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
   combinePullRequestWatchWakes,
+  evaluatePullRequestFollow,
   evaluatePullRequestWatch,
   PUSH_GRACE_MS,
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
@@ -90,6 +99,13 @@ const CURSOR_FAILURE_LIMIT = 3;
 const GROUP_READS = 4;
 /** Without fingerprints, reread quiet PRs on snapshot changes or this interval to catch edits. */
 const QUIET_REREAD_MS = 10 * 60_000;
+/** Each wake costs a full turn, so news on a followed pull request waits this long for more. */
+const FOLLOW_SETTLE_MS = 3 * 60_000;
+/** A wake no turn took is sent again every sweep this many times, then at the slower pace. */
+const FOLLOW_QUICK_RETRIES = 3;
+const FOLLOW_RETRY_MS = 60 * 60_000;
+/** A follow is never given up, so past the failure limit its reads only slow down. */
+const UNREADABLE_RETRY_MS = 30 * 60_000;
 /** Reread despite unchanged fingerprints; they miss review-thread comment edits. */
 const FINGERPRINT_REREAD_MS = 30 * 60_000;
 
@@ -115,6 +131,8 @@ interface WatchTarget {
   readonly thread: ProjectionStore.ProjectionThreadPullRequests;
   readonly link: ThreadPullRequestLink;
   readonly watch: ThreadPullRequestWatch;
+  /** Set when the chat did not ask for this; `watch` then only plans the reads. */
+  readonly follow?: ThreadPullRequestFollow;
 }
 
 interface WatchGroup {
@@ -167,7 +185,22 @@ interface HeldWake {
   readonly reason?: WatchEndReason;
 }
 
-const watchKey = ({ thread, watch }: WatchTarget) => `${thread.id} ${watch.startedAt}`;
+const watchKey = ({ thread, watch, follow }: WatchTarget) =>
+  `${thread.id} ${follow ? "follow " : ""}${watch.startedAt}`;
+
+const followReadState = (follow: ThreadPullRequestFollow): ThreadPullRequestWatch => ({
+  startedAt: follow.startedAt,
+  headSha: null,
+  failedChecks: [],
+  passed: false,
+  passedChecks: [],
+  conflicting: false,
+  // Unanswered checks would force a read on every sweep, and nothing here waits on them.
+  checksPending: false,
+  remarksThrough: follow.remarksThrough,
+  remarkIds: follow.remarkIds,
+  wakes: 0,
+});
 
 type WatchEndReason =
   | "merged"
@@ -366,6 +399,18 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     Effect.suspend(() => reportEnd(lifeKey(target), lifeOf(target), reason));
 
   const readFailures = new Map<string, number>();
+  const retryAt = new Map<string, number>();
+  /**
+   * Follows with news no turn has taken, read in full again until one has. Losing this loses no
+   * news: the next sweep computes it again from the stored record.
+   */
+  const followNews = new Map<
+    string,
+    {
+      readonly seenAt: number;
+      readonly sent?: { readonly base: string; readonly next: ThreadPullRequestFollow };
+    }
+  >();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
   // A pass reads watches and records new ones, so passes must not overlap.
@@ -427,6 +472,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   });
 
   const giveUp = (target: WatchTarget, cause: Cause.Cause<PullRequestService.PullRequestError>) => {
+    if (target.follow) return Effect.void;
     const error = Option.getOrUndefined(Cause.findErrorOption(cause));
     // The message is the host's own setup instruction, never the subprocess output in `cause`.
     const unusable =
@@ -449,6 +495,148 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       Effect.tap(() => ended(target, "unreadable")),
     );
   };
+
+  const recordFollow = Effect.fn("PullRequestWatchReactor.recordFollow")(function* (
+    target: WatchTarget,
+    follow: ThreadPullRequestFollow,
+  ) {
+    const uuid = yield* random.uuidV4();
+    yield* engine.dispatch({
+      type: "thread.pull-request-follow.sync",
+      commandId: CommandId.make(`server:pr-follow:${target.thread.id}:${uuid}`),
+      threadId: target.thread.id,
+      ...identityOf(target.link),
+      follow,
+    });
+  });
+
+  /**
+   * The only place a follow counts news as told: once a provider turn exists for its wake's
+   * message. A wake is sent only to an idle chat, so nothing is ever queued.
+   */
+  const stepFollow = Effect.fn("PullRequestWatchReactor.stepFollow")(function* (
+    target: WatchTarget,
+    follow: ThreadPullRequestFollow,
+    detail: PullRequestDetail,
+    remarks: ReadonlyArray<PullRequestComment> | null,
+  ) {
+    const key = watchKey(target);
+    const news = evaluatePullRequestFollow(follow, detail, remarks);
+    const open = detail.state === "open";
+    const changes = open
+      ? news.changes
+      : news.changes.filter((change) => change.kind === "remarks");
+    const about = { number: target.link.number, url: target.link.url };
+    const wake =
+      changes.length > 0
+        ? pullRequestWatchMessage({
+            ...about,
+            baseBranch: detail.baseBranch,
+            headSha: detail.headSha ?? null,
+            report: { changes, next: target.watch, exhausted: false },
+            follow: true,
+          })
+        : open
+          ? null
+          : pullRequestWatchEndMessage({ ...about, detail });
+    const next: ThreadPullRequestFollow =
+      changes.length > 0 ? news.next : { ...news.current, off: true };
+    const pending = followNews.get(key);
+    if (wake === null && pending?.sent === undefined) {
+      followNews.delete(key);
+      // Forgetting only: nothing here adds to what was told.
+      if (news.current.told.length !== follow.told.length)
+        yield* recordFollow(target, news.current);
+      return;
+    }
+
+    const readAt = yield* DateTime.now;
+    const records = yield* projections.getThreadRecords(
+      target.thread.id,
+      ["runs", "providerTurns", "turnItems"],
+      { turnItemTypes: ["run_interrupt_request"] },
+    );
+    const runsFor = (base: string) =>
+      records.runs.filter((run) => run.userMessageId.startsWith(`${base}:`));
+    const taken = (runs: typeof records.runs) =>
+      runs.some((run) => {
+        const turn = latestProviderTurnForAttempt(records.providerTurns, run.activeAttemptId);
+        return turn !== undefined && isDeliveredProviderTurn(turn);
+      });
+    // News that changed while its wake's turn ran keeps what that wake said.
+    if (pending?.sent && taken(runsFor(pending.sent.base))) {
+      // Read again next sweep: what arrived meanwhile is still to tell.
+      followNews.set(key, { seenAt: readAt.epochMilliseconds });
+      return yield* recordFollow(target, pending.sent.next);
+    }
+    if (wake === null) {
+      followNews.delete(key);
+      return;
+    }
+    const base = `message:pr-follow:${target.thread.id}:${canonicalJsonDigest({
+      pullRequest: threadPullRequestKeyOf(target.link),
+      next,
+    })}`;
+    const sent = runsFor(base);
+    // Also a wake sent before a restart.
+    if (taken(sent)) {
+      followNews.delete(key);
+      return yield* recordFollow(target, next);
+    }
+    const seenAt = pending?.seenAt ?? readAt.epochMilliseconds;
+    followNews.set(key, { seenAt, ...(pending?.sent && { sent: pending.sent }) });
+    if (sent.some((run) => !isTerminalRunStatus(run.status))) {
+      followNews.set(key, { seenAt, sent: { base, next } });
+      return;
+    }
+    // The chat asked for a watch, which reports instead.
+    if (target.link.watch !== undefined) return;
+    if (readAt.epochMilliseconds - seenAt < FOLLOW_SETTLE_MS) return;
+    const lastSent = Math.max(0, ...sent.map((run) => run.requestedAt.epochMilliseconds));
+    if (
+      sent.length >= FOLLOW_QUICK_RETRIES &&
+      readAt.epochMilliseconds - lastSent < FOLLOW_RETRY_MS
+    )
+      return;
+    // A chat the person stopped is theirs until a later turn starts.
+    const latest = records.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
+    const stopped = records.turnItems.some(
+      (item) =>
+        item.type === "run_interrupt_request" &&
+        item.runId === latest?.id &&
+        (item.message === RUN_STOPPED_BY_USER_REASON ||
+          item.message === RUN_FORCE_STOPPED_BY_USER_REASON),
+    );
+    if (stopped) return;
+
+    followNews.set(key, { seenAt, sent: { base, next } });
+    const messageId = MessageId.make(`${base}:${sent.length}`);
+    yield* engine
+      .dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`server:pr-follow:${messageId}`),
+        threadId: target.thread.id,
+        messageId,
+        text: wake.text,
+        notification: wake.notification,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      })
+      .pipe(
+        // Refuses anything the chat would queue, checked under the chat's lock.
+        Effect.provideService(Orchestrator.OnlyIfIdleSince, readAt),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logDebug("followed pull request wake waits", {
+              threadId: target.thread.id,
+              cause,
+            }),
+        ),
+      );
+  });
 
   const readRemarks = Effect.fn("PullRequestWatchReactor.readRemarks")(
     function* (
@@ -667,7 +855,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
 
   // A merged PR's watch holds its thread from settling, so it must not wait out the host.
   const endMergedSnapshots = (group: WatchGroup) => {
-    const merged = group.targets.filter((target) => target.link.snapshot?.state === "merged");
+    const merged = group.targets.filter(
+      (target) => !target.follow && target.link.snapshot?.state === "merged",
+    );
     return eachTarget({ ...group, targets: merged }, (target) =>
       target.link.snapshot ? finished(group.key, target, target.link.snapshot) : Effect.void,
     ).pipe(
@@ -701,7 +891,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   ) {
     const now = yield* Clock.currentTimeMillis;
     const last = lastReads.get(group.key);
-    const plan = planRead(group, last, fingerprint, now);
+    const following = group.targets.every((target) => target.follow);
+    if (following && now < (retryAt.get(group.key) ?? 0)) return;
+    const plan = group.targets.some((target) => followNews.has(watchKey(target)))
+      ? { detail: true, activity: true }
+      : planRead(group, last, fingerprint, now);
     if (!plan.detail) return;
     const newWatch =
       last === undefined || group.targets.some((target) => !last.watches.has(watchKey(target)));
@@ -748,12 +942,16 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         (yield* eachTarget(unended, (target) => giveUp(target, detailRead.cause)))
       ) {
         readFailures.delete(group.key);
+        if (unended.targets.every((target) => target.follow)) {
+          retryAt.set(group.key, now + UNREADABLE_RETRY_MS);
+        }
       }
       return yield* Effect.failCause(detailRead.cause);
     }
     readFailures.delete(group.key);
     const detail = detailRead.value;
     for (const target of group.targets) {
+      if (target.follow) continue;
       const life = lifeOf(target);
       const headSha = detail.headSha ?? life.headSha;
       const pushed = life.headSha !== null && headSha !== life.headSha;
@@ -768,7 +966,26 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     }
     if (detail.state !== "open") {
       lastReads.delete(group.key);
-      return yield* eachTarget(group, (target) => finished(group.key, target, detail));
+      // A follow tells the comments it has not before it says the request ended.
+      const followed = group.targets.filter((target) => target.follow);
+      if (followed.length > 0) {
+        const page = yield* pullRequests.activity(reference, "conversation");
+        const remarks = yield* readRemarks(
+          group.key,
+          reference,
+          page.comments,
+          page.reviewThreads,
+          now,
+          QUIET_REREAD_MS,
+        );
+        yield* eachTarget({ ...group, targets: followed }, (target) =>
+          remarks === null ? Effect.void : stepFollow(target, target.follow!, detail, remarks),
+        );
+      }
+      return yield* eachTarget(
+        { ...group, targets: group.targets.filter((target) => !target.follow) },
+        (target) => finished(group.key, target, detail),
+      );
     }
 
     // A failed comments read leaves remarks incomplete, so the next pass reads them again;
@@ -889,6 +1106,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       remarks: fingerprint?.remarks ?? null,
     });
     yield* eachTarget({ ...group, targets }, (target) => {
+      if (target.follow) return stepFollow(target, target.follow, detail, remarks);
       const report = evaluatePullRequestWatch(target.watch, detail, remarks, now);
       if (report.changes.length > 0) {
         const wake = {
@@ -963,15 +1181,25 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     held = [];
     const threads = yield* projections.getThreadsWithPullRequests();
     const targets = threads.flatMap((thread) =>
-      visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
-        link.watch === undefined ||
-        (typeof trigger === "object" && threadPullRequestKeyOf(link) !== trigger.pullRequest)
-          ? []
-          : [{ thread, link, watch: link.watch }],
-      ),
+      visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link): Array<WatchTarget> => {
+        if (typeof trigger === "object" && threadPullRequestKeyOf(link) !== trigger.pullRequest) {
+          return [];
+        }
+        const asked: Array<WatchTarget> =
+          link.watch === undefined ? [] : [{ thread, link, watch: link.watch }];
+        // Beside an asked watch a follow only notes a wake of its own that a turn took.
+        const follow = link.follow?.off ? undefined : link.follow;
+        if (follow === undefined) return asked;
+        const target = { thread, link, follow, watch: followReadState(follow) };
+        if (activeFollow(link) === undefined && !followNews.has(watchKey(target))) return asked;
+        // A settled chat keeps its follow, so there is nothing to record.
+        return endsWithoutRead(target) === undefined ? [...asked, target] : asked;
+      }),
     );
     if (trigger === "sweep") {
-      const present = new Set(targets.map(lifeKey));
+      const present = new Set(targets.filter((target) => !target.follow).map(lifeKey));
+      const followed = new Set(targets.filter((target) => target.follow).map(watchKey));
+      for (const key of followNews.keys()) if (!followed.has(key)) followNews.delete(key);
       yield* Effect.forEach(
         [...lives].filter(([key]) => !present.has(key)),
         ([key, life]) => reportEnd(key, life, "stopped"),
@@ -987,7 +1215,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         const last = lastReads.get(key);
         if (last?.pendingChecks === undefined || !last.watches.has(watchKey(target))) continue;
       }
-      lifeOf(target);
+      if (!target.follow) lifeOf(target);
       const reason = endsWithoutRead(target);
       if (reason !== undefined) {
         ending.push([target, reason]);
@@ -1004,7 +1232,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     }));
     if (trigger === "sweep") {
       currentGroups = groups;
-      for (const cache of [readFailures, lastReads, threadTails]) {
+      for (const cache of [readFailures, retryAt, lastReads, threadTails]) {
         for (const key of cache.keys()) if (!byPullRequest.has(key)) cache.delete(key);
       }
     }

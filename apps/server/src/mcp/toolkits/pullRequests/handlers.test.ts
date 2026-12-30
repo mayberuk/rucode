@@ -139,6 +139,17 @@ function makeThread(pullRequests: ReadonlyArray<ThreadPullRequestLink>): PullReq
   };
 }
 
+/** A link the thread already follows, so linking it again changes nothing. */
+const followed: Pick<ThreadPullRequestLink, "follow"> = {
+  follow: {
+    startedAt: "2026-08-10T00:00:00.000Z",
+    told: [],
+    remarksThrough: "2026-08-10T00:00:00.000Z",
+    remarkIds: [],
+    wakes: 0,
+  },
+};
+
 function makeLink(
   number: number,
   overrides: Partial<ThreadPullRequestLink> & {
@@ -515,7 +526,12 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         const url = "https://vcs.example.com/review/123456";
         const harness = yield* makeHarness({
           thread: makeThread([
-            makeLink(123456, { host: "vcs.example.com", repository: "team/project", url }),
+            makeLink(123456, {
+              host: "vcs.example.com",
+              repository: "team/project",
+              url,
+              ...followed,
+            }),
           ]),
         });
         const input = { url, repository: "Team/Project", number: 123456 };
@@ -614,7 +630,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
     it.effect("treats a duplicate link as alreadyLinked and refreshes its state", () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({
-          thread: makeThread([makeLink(123)]),
+          thread: makeThread([makeLink(123, followed)]),
           reject: (command) =>
             command.type === "thread.pull-request.link" ? "already linked" : null,
         });
@@ -676,23 +692,29 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
     it.effect("links several pull requests in one call", () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({
-          thread: makeThread([makeLink(1), { ...makeLink(2), source: "stack-dismissed" }]),
+          thread: makeThread([
+            makeLink(1, followed),
+            { ...makeLink(2), source: "stack-dismissed" },
+            // A person's link nobody followed yet is taken over.
+            makeLink(4),
+          ]),
         });
         const url = (number: number) => `https://github.com/t3tools/t3code/pull/${number}`;
         const result = yield* harness.call("link_pull_requests", {
-          urls: [url(1), url(2), url(3), url(3), "https://example.com/not-a-pr"],
+          urls: [url(1), url(2), url(3), url(3), url(4), "https://example.com/not-a-pr"],
         });
         expect(result).toEqual({
           linked: [{ host: "github.com", repository: "t3tools/t3code", numbers: [2, 3] }],
-          alreadyLinked: [{ host: "github.com", repository: "t3tools/t3code", numbers: [1] }],
-          linkedCount: 3,
+          alreadyLinked: [{ host: "github.com", repository: "t3tools/t3code", numbers: [1, 4] }],
+          linkedCount: 4,
           invalidUrls: ["https://example.com/not-a-pr"],
         });
         expect(yield* Ref.get(harness.commands)).toMatchObject([
           { type: "thread.pull-request.link", number: 2, source: "agent" },
           { type: "thread.pull-request.link", number: 3, source: "agent" },
+          { type: "thread.pull-request.link", number: 4, source: "agent" },
         ]);
-        expect(yield* Ref.get(harness.syncRequests)).toEqual([1]);
+        expect(yield* Ref.get(harness.syncRequests)).toEqual([1, 4]);
       }),
     );
 

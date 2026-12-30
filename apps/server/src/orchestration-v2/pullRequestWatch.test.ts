@@ -10,6 +10,7 @@ import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptS
 
 import {
   PULL_REQUEST_WATCH_WAKE_LIMIT,
+  evaluatePullRequestFollow,
   evaluatePullRequestWatch as evaluate,
   pullRequestWatchMessage,
 } from "./pullRequestWatch.ts";
@@ -1008,6 +1009,50 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(
       anHourLater(watch({ awaitingBaseline: "all" }), detail({ checks: [] })).flat(),
       ["no-checks"],
+    );
+  });
+});
+
+describe("evaluatePullRequestFollow", () => {
+  const follow = { startedAt: STARTED, told: [], remarksThrough: STARTED, remarkIds: [], wakes: 0 };
+
+  it("forgets what stopped being true, so it is told again when it returns", () => {
+    const failed = detail({ checks: [check("lint", "failure")], mergeability: "conflicting" });
+    const first = evaluatePullRequestFollow(follow, failed, noRemarks);
+    assert.deepEqual(
+      first.changes.map((change) => change.kind),
+      ["checks-failed", "conflicting"],
+    );
+    assert.deepEqual(evaluatePullRequestFollow(first.next, failed, noRemarks).changes, []);
+
+    // Green, then the same run failing again.
+    const fixed = evaluatePullRequestFollow(
+      first.next,
+      detail({ checks: [check("lint", "success")] }),
+      noRemarks,
+    );
+    assert.deepEqual(fixed.current.told, []);
+    assert.equal(evaluatePullRequestFollow(fixed.current, failed, noRemarks).changes.length, 2);
+
+    const pushed = detail({ ...failed, headSha: "bbbbbbbbbb" });
+    assert.equal(evaluatePullRequestFollow(first.next, pushed, noRemarks).changes.length, 2);
+  });
+
+  it("keeps comments past the limit for other news, but not requested changes", () => {
+    const spent = { ...follow, wakes: PULL_REQUEST_WATCH_WAKE_LIMIT };
+    const said = [remark("reviewer", "2026-10-02T13:00:00.000Z")];
+    const quiet = evaluatePullRequestFollow(spent, detail(), said);
+    assert.deepEqual(quiet.changes, []);
+    const asked = [{ ...said[0]!, reviewState: "CHANGES_REQUESTED" }];
+    assert.equal(evaluatePullRequestFollow(spent, detail(), asked).changes.length, 1);
+    const other = evaluatePullRequestFollow(
+      quiet.current,
+      detail({ mergeability: "conflicting" }),
+      said,
+    );
+    assert.deepEqual(
+      other.changes.map((change) => change.kind),
+      ["conflicting", "remarks"],
     );
   });
 });

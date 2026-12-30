@@ -976,6 +976,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pull-request.watch":
     case "thread.pull-request-watch.sync":
     case "thread.pull-request-watch.checks-reopen":
+    case "thread.pull-request-follow.sync":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
     case "thread.workspace.move":
@@ -1234,6 +1235,23 @@ function withPullRequestWatch(
   return ended === undefined ? rest : { ...rest, endedWatch: ended };
 }
 
+/** A top-level chat follows a pull request it opened or took over, while that is still open. */
+function withPullRequestFollow(
+  thread: OrchestrationV2AppThread,
+  link: ThreadPullRequestLink,
+  startedAt: string,
+): ThreadPullRequestLink {
+  if (
+    link.follow !== undefined ||
+    thread.lineage.relationshipToParent === "subagent" ||
+    (link.snapshot?.state ?? "open") !== "open"
+  ) {
+    return link;
+  }
+  const follow = { startedAt, told: [], remarksThrough: startedAt, remarkIds: [], wakes: 0 };
+  return { ...link, follow };
+}
+
 function syncedPullRequestWatch(
   existing: ThreadPullRequestWatch | undefined,
   command: {
@@ -1315,6 +1333,7 @@ function legacyPullRequestLink(
         repositoryWebUrl: existing.repositoryWebUrl,
       }),
       ...(existing?.endedWatch && { endedWatch: existing.endedWatch }),
+      ...(existing?.follow && { follow: existing.follow }),
     },
     existing?.watch,
   );
@@ -6221,6 +6240,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.pull-request.watch"
           | "thread.pull-request-watch.sync"
           | "thread.pull-request-watch.checks-reopen"
+          | "thread.pull-request-follow.sync"
           | "thread.pull-request.sync"
           | "thread.title.regeneration.complete"
           | "thread.runtime-mode.set"
@@ -7263,7 +7283,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               existing?.source === "stack-dismissed" &&
               command.source !== "stack" &&
               command.source !== "stack-dismissed";
-            if (existing && !undismisses) return thread;
+            const claims = command.source === "agent" || command.source === "created";
+            if (existing && !undismisses) {
+              const claimed = claims
+                ? withPullRequestFollow(thread, existing, DateTime.formatIso(now))
+                : existing;
+              return claimed === existing
+                ? thread
+                : {
+                    ...thread,
+                    pullRequests: links.map((entry) => (entry === existing ? claimed : entry)),
+                    updatedAt: now,
+                  };
+            }
             // A synced link carries the host's URL, whose path can give another key for the
             // same pull request (a forge served under a subpath).
             const url = canonicalizeGitCafePullRequestUrl(command.url);
@@ -7323,7 +7355,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ]
                 : []),
               ...links.filter((entry) => !threadPullRequestKeysEqual(entry, key)),
-              link,
+              claims ? withPullRequestFollow(thread, link, DateTime.formatIso(now)) : link,
             ];
           } else if (command.type === "thread.pull-request.unlink") {
             if (!existing) return thread;
@@ -7336,6 +7368,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? link
                 : {
                     ...withPullRequestWatch(link, undefined),
+                    follow: undefined,
                     source: "stack-dismissed" as const,
                     snapshot: null,
                     stack: null,
@@ -7533,20 +7566,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     },
                     command.until,
                   );
-          if (watch === existing.watch && links === linked) return thread;
           const final =
             command.type === "thread.pull-request-watch.sync" && watch === undefined
               ? command.endedWatch
               : undefined;
+          let next =
+            watch === existing.watch
+              ? existing
+              : withPullRequestWatch(final ? { ...existing, watch: final } : existing, watch);
+          if (command.type === "thread.pull-request.watch") {
+            if (command.watching) {
+              next = withPullRequestFollow(thread, next, startedAt);
+            } else if (command.stopFollow === "off" && next.follow && !next.follow.off) {
+              next = { ...next, follow: { ...next.follow, off: true } };
+            }
+          }
+          if (next === existing && links === linked) return thread;
           return {
             ...thread,
-            pullRequests: links.map((link) =>
-              link === existing
-                ? withPullRequestWatch(final ? { ...link, watch: final } : link, watch)
-                : link,
-            ),
+            pullRequests: links.map((link) => (link === existing ? next : link)),
             updatedAt: command.type === "thread.pull-request.watch" ? now : thread.updatedAt,
           };
+        }
+        case "thread.pull-request-follow.sync": {
+          const links = threadPullRequestsOf(thread);
+          // A follow stopped or replaced since the read keeps its own record.
+          const existing = links.find(
+            (link) =>
+              link.source !== "stack-dismissed" &&
+              threadPullRequestKeysEqual(link, normalizeThreadPullRequestKey(command)) &&
+              link.follow?.startedAt === command.follow.startedAt &&
+              !link.follow.off,
+          );
+          return existing === undefined
+            ? thread
+            : {
+                ...thread,
+                pullRequests: links.map((link) =>
+                  link === existing ? { ...link, follow: command.follow } : link,
+                ),
+              };
         }
         case "thread.pull-request.sync":
           return {
@@ -7628,7 +7687,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (
       command.type === "thread.pull-request-link.sync" ||
-      command.type === "thread.pull-request-watch.sync"
+      command.type === "thread.pull-request-watch.sync" ||
+      command.type === "thread.pull-request-follow.sync"
     ) {
       if (updatedThread === thread) return;
       const link = threadPullRequestsOf(updatedThread).find((candidate) =>
@@ -20862,6 +20922,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       }
       case "thread.pull-request-watch.checks-reopen":
+      case "thread.pull-request-follow.sync":
         yield* dispatchThreadMutation(command, events, effects);
         break;
       case "thread.pull-request-watch.sync":

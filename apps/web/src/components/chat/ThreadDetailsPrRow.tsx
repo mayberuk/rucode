@@ -100,6 +100,7 @@ export function ThreadDetailsPrRow({
   onOpen,
   onActed,
   onStopWatching,
+  followOnly,
   composerTarget,
 }: {
   environmentId: EnvironmentId;
@@ -112,6 +113,8 @@ export function ThreadDetailsPrRow({
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: () => void;
   onStopWatching?: (() => void) | undefined;
+  /** The watch is the chat's own follow, which wakes for less than an asked one. */
+  followOnly?: boolean | undefined;
   /** Fix and Resolve write here instead of checking the pull request out in a new thread. */
   composerTarget?: ComposerThreadTarget | undefined;
 }) {
@@ -531,12 +534,17 @@ export function ThreadDetailsPrRow({
           />
         }
         label={
-          <>
+          followOnly ? (
+            <T>
+              Following: the agent wakes when a check fails, a review asks for something, the branch
+              conflicts, or it merges. Click to stop.
+            </T>
+          ) : (
             <T>
               Watching: the agent wakes when checks finish, someone comments, or the branch
               conflicts. Click to stop.
             </T>
-          </>
+          )
         }
       >
         <EyeIcon
