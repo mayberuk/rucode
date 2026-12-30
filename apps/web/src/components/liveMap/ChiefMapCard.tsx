@@ -21,7 +21,7 @@ import {
   useMapThreadStatus,
 } from "./ChatMapCard";
 import { useCoordinatorLook } from "./CoordinatorMapCard";
-import { mapChiefAtom, mapChildCountAtom, mapLinksFromAtom } from "./liveMapAtoms";
+import { mapChiefAtom, mapChildChatCountAtom, mapLinksFromAtom } from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
 
 function ChiefBadge() {
@@ -37,7 +37,7 @@ function ChiefBadge() {
 function CoordinatorLine({ linkId, to }: { readonly linkId: string; readonly to: string }) {
   const anchor = useMapAnchor();
   const { Icon, color, name } = useCoordinatorLook(to);
-  const count = useAtomValue(mapChildCountAtom(to));
+  const count = useAtomValue(mapChildChatCountAtom(to));
   return (
     <div
       {...anchor("out", linkId, color)}

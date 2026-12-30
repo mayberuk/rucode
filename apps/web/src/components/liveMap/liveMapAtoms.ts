@@ -10,7 +10,7 @@ import {
   reuseMap,
   visibleMap,
 } from "@t3tools/client-runtime/state/live-map";
-import { MAP_SOURCES } from "@t3tools/client-runtime/state/live-map/kinds";
+import { countMapChats, MAP_SOURCES } from "@t3tools/client-runtime/state/live-map/kinds";
 import {
   DRIVER_SILENT_AFTER_MS,
   driverHeardAt,
@@ -183,8 +183,12 @@ export const mapNodeWordsAtom = Atom.family((id: string) =>
   Atom.make((get) => get(liveMapAtom).nodes.get(id)?.words ?? ""),
 );
 
-export const mapChildCountAtom = Atom.family((id: string) =>
-  Atom.make((get) => get(liveMapAtom).children.get(id)?.length ?? 0),
+const mapChatCountsAtom = Atom.make((get) => countMapChats(get(liveMapAtom)));
+
+export const mapOpenChatCountAtom = Atom.make((get) => get(mapChatCountsAtom).total);
+
+export const mapChildChatCountAtom = Atom.family((id: string) =>
+  Atom.make((get) => get(mapChatCountsAtom).byParent.get(id) ?? 0),
 );
 
 /** A server's time as this device's clock reads it, for a timer to count from. */
