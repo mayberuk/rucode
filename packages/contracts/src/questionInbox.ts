@@ -50,6 +50,14 @@ export const QuestionInboxItem = Schema.Struct({
   final: Schema.optionalKey(Schema.Boolean),
   /** Nothing can close it but an answer. */
   cannotClose: Schema.optionalKey(Schema.Literal(true)),
+  /** An agent wants an account only the user may choose. `words` are the agent's own. */
+  accountAsk: Schema.optionalKey(
+    Schema.Struct({
+      accountName: AnswerLabel,
+      words: Fact,
+      limitUsd: Schema.NullOr(Schema.Finite),
+    }),
+  ),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,
@@ -168,6 +176,8 @@ export type ReadyOlderResult = typeof ReadyOlderResult.Type;
 export const QuestionAnswerInput = Schema.Struct({
   id: QuestionId,
   optionKey: TrimmedNonEmptyString,
+  /** The user's reason for saying no to an account. */
+  note: Schema.optionalKey(Fact),
 });
 export type QuestionAnswerInput = typeof QuestionAnswerInput.Type;
 

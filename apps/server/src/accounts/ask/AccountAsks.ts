@@ -26,6 +26,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
+import {
+  ACCOUNT_ASK_NOTE,
+  REPEAT_OPEN_QUESTIONS,
+} from "../../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import {
   latestActiveRun,
@@ -34,8 +38,6 @@ import {
 import { forkParked } from "../../serverActivation.ts";
 import { AccountTurnPlannerSlot } from "../switching/AccountTurnPlanner.ts";
 import { ACCOUNT_ASK_PREFIX, type AccountGrant, AccountAskSlot } from "./accountGrant.ts";
-
-export const ACCOUNT_ASK_NOTE_PREFIX = "account-ask-note:";
 
 /** The tools whose refusal can be asked. Each starts one piece of work. */
 export const ASKABLE_TOOLS: ReadonlySet<string> = new Set([
@@ -204,10 +206,10 @@ const make = Effect.gen(function* () {
     threads
       .dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`${ACCOUNT_ASK_NOTE_PREFIX}${row.id}:${outcome}`),
+        commandId: CommandId.make(`${ACCOUNT_ASK_NOTE}${row.id}:${outcome}`),
         threadId: ThreadId.make(row.thread_id),
-        messageId: MessageId.make(`${ACCOUNT_ASK_NOTE_PREFIX}${row.id}:${outcome}`),
-        text: `[RuCode, about your request to use an account] ${text}`,
+        messageId: MessageId.make(`${ACCOUNT_ASK_NOTE}${row.id}:${outcome}`),
+        text: `[RuCode, about your request to use an account] ${text}\n${REPEAT_OPEN_QUESTIONS}`,
         attachments: [],
         dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
@@ -245,9 +247,7 @@ const make = Effect.gen(function* () {
       )
         return "";
       // The chat has since run some other way, so sending the old message again is not wanted.
-      const { runs } = yield* projections
-        .getThreadRecords(target.id, ["runs"])
-        .pipe(Effect.orDie);
+      const { runs } = yield* projections.getThreadRecords(target.id, ["runs"]).pipe(Effect.orDie);
       const refused = runs.find((run) => run.id === request.runId)?.ordinal ?? 0;
       if (runs.some((run) => run.ordinal > refused && RAN.has(run.status))) return "";
     }

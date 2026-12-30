@@ -41,7 +41,13 @@ export const CALL_KEY = "call-";
 export const TAKEN_OVER_NOTE = "question-taken-over:";
 export const STILL_NEEDED_NOTE = "question-still-needed:";
 export const OLD_DECISION_NOTE = "decision-still-needed:";
-export const QUESTION_NOTES = [TAKEN_OVER_NOTE, STILL_NEEDED_NOTE, OLD_DECISION_NOTE];
+export const ACCOUNT_ASK_NOTE = "account-ask-note:";
+export const QUESTION_NOTES = [
+  TAKEN_OVER_NOTE,
+  STILL_NEEDED_NOTE,
+  OLD_DECISION_NOTE,
+  ACCOUNT_ASK_NOTE,
+];
 /** Ends every note: a reply that asks only something new drops the questions asked before it. */
 export const REPEAT_OPEN_QUESTIONS =
   "If your reply asks anything, repeat every question you still wait on.";

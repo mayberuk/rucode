@@ -1044,6 +1044,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerQuestions.pipe(
     Layer.provideMerge(PluginThreadIndex.layer),
     Layer.provideMerge(layerChief),
+    Layer.provide(layerAccountAsks),
     // ReadyToTry and the session holds are references: without these, their defaults apply.
     Layer.provide(ReadyToTry.layer),
     Layer.provide(CliSessionSync.layerHolds),

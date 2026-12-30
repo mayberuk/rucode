@@ -29,6 +29,7 @@ import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
 import { findQuotedTurn } from "../pluginCards/dispatch/decisionAnswer.ts";
 import { locateDp } from "../pluginCards/runs/dpCommand.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { AccountAsks } from "../accounts/ask/AccountAsks.ts";
 import { ChiefCards, ChiefService } from "../chief/services.ts";
 import { answerCard, isChiefCard } from "./chiefQuestions.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
@@ -70,7 +71,11 @@ export class QuestionAnswers extends Context.Service<
      * answered in the person's name with no message to prove it. Returns once recording starts, and
      * `progress` shows how that goes.
      */
-    readonly answer: (id: string, optionKey: string) => Effect.Effect<void, QuestionInboxError>;
+    readonly answer: (
+      id: string,
+      optionKey: string,
+      note?: string,
+    ) => Effect.Effect<void, QuestionInboxError>;
     /** Returns once the message is posted; `progress` shows the recording that follows. */
     readonly notNeeded: (id: string) => Effect.Effect<void, QuestionInboxError>;
     readonly undo: (id: string) => Effect.Effect<void, QuestionInboxError>;
@@ -80,6 +85,7 @@ export class QuestionAnswers extends Context.Service<
 >()("t3/questions/questionAnswers") {}
 
 const CALL_ID_PREFIX = "call:";
+export const ACCOUNT_ID_PREFIX = "account:";
 /** Enough to find an answer posted before a restart without reading a long chat's whole transcript. */
 const EARLIER_POST_BYTES = 4 * 1024 * 1024;
 
@@ -168,6 +174,7 @@ const make = Effect.gen(function* () {
   const calls = yield* CoordinatorCalls;
   const chief = yield* ChiefService;
   const cards = Option.getOrUndefined(yield* Effect.serviceOption(ChiefCards));
+  const accountAsks = Option.getOrUndefined(yield* Effect.serviceOption(AccountAsks));
   const activeChief = chief.current.pipe(
     Effect.map((current) => (current?.on ? current.threadId : null)),
     Effect.tapError((error) =>
@@ -528,8 +535,31 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const answer = Effect.fn("QuestionAnswers.answer")(function* (id: string, optionKey: string) {
+  const answerAccountAsk = Effect.fnUntraced(function* (
+    id: string,
+    optionKey: string,
+    note: string | undefined,
+  ) {
+    if (optionKey !== "allow" && optionKey !== "no") {
+      return yield* new QuestionInboxError({ reason: "not-found" });
+    }
+    const ask = id.slice(ACCOUNT_ID_PREFIX.length);
+    const taken =
+      accountAsks !== undefined &&
+      (yield* accountAsks.answer(ask, optionKey === "allow", note ?? null));
+    if (!taken) return yield* new QuestionInboxError({ reason: "closed" });
+  });
+
+  const answer = Effect.fn("QuestionAnswers.answer")(function* (
+    id: string,
+    optionKey: string,
+    note?: string,
+  ) {
     if (isChiefCard(id)) return yield* answerCard(cards, id, optionKey);
+    // `once` keeps the start running when the client that allowed it disconnects.
+    if (id.startsWith(ACCOUNT_ID_PREFIX)) {
+      return yield* once(id, () => answerAccountAsk(id, optionKey, note));
+    }
     if (id.startsWith(DECISION_PREFIX)) {
       return yield* once(id, () =>
         answerOrphan(id, optionKey).pipe(Effect.provideContext(services)),

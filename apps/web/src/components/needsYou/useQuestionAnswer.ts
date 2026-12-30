@@ -122,12 +122,10 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
     closing,
     undoing: request.kind === "sending" || request.kind === "sent",
     problem: problem(),
-    answer: (optionKey: string) => {
+    answer: (optionKey: string, note: string | null = null) => {
       setClosing(false);
-      void send(() => answer({ environmentId, input: { id, optionKey } }), {
-        kind: "given",
-        optionKey,
-      });
+      const input = note === null ? { id, optionKey } : { id, optionKey, note };
+      void send(() => answer({ environmentId, input }), { kind: "given", optionKey });
     },
     drop: () => {
       setClosing(true);

@@ -1,22 +1,29 @@
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useLocale } from "gt-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { textDirection } from "~/textDirection";
 
+import type { InboxQuestion } from "../needsYou/useQuestionInbox";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
-/** What the agent asked for. `words` is the agent's own text; the rest is filled by the server. */
-export interface AccountAskFacts {
-  readonly accountName: string;
-  readonly words: string;
-  readonly limitUsd: number | null;
-}
+export type AccountAskFacts = NonNullable<InboxQuestion["accountAsk"]>;
 
+/** Without `chat` the title is for the asking chat itself. */
 export function useAccountAskTitle() {
   const gt = useGT();
-  return (accountName: string) => gt`Let this chat use ${{ account: accountName }}?`;
+  return (accountName: string, chat?: string) =>
+    chat === undefined
+      ? gt`Let this chat use ${{ account: accountName }}?`
+      : gt`Let “${{ chat }}” use ${{ account: accountName }}?`;
+}
+
+/** The server's English sentence stays for apps that do not know `accountAsk`. */
+export function useQuestionText() {
+  const title = useAccountAskTitle();
+  return ({ accountAsk, question, threads }: InboxQuestion) =>
+    accountAsk ? title(accountAsk.accountName, threads[0]?.title ?? "") : question;
 }
 
 export function AccountAskDetails({ words, limitUsd }: AccountAskFacts) {
@@ -38,9 +45,12 @@ export function AccountAskDetails({ words, limitUsd }: AccountAskFacts) {
 
 export function AccountAskAnswers({
   disabled,
+  isStray,
   onAnswer,
 }: {
   readonly disabled: boolean;
+  /** A tap meant for what stood here a moment ago. */
+  readonly isStray?: (event: MouseEvent) => boolean;
   readonly onAnswer: (allow: boolean, reason: string | null) => void;
 }) {
   const gt = useGT();
@@ -59,6 +69,7 @@ export function AccountAskAnswers({
         size="sm"
         className="min-w-40 flex-1"
         value={reason}
+        maxLength={500}
         onChange={(event) => setReason(event.target.value)}
         placeholder={gt`Why not? (optional)`}
         aria-label={gt`Reason for saying no`}
@@ -66,7 +77,12 @@ export function AccountAskAnswers({
       <Button type="button" size="sm" variant="ghost-muted" disabled={disabled} onClick={refuse}>
         {gt`No`}
       </Button>
-      <Button type="button" size="sm" disabled={disabled} onClick={() => onAnswer(true, null)}>
+      <Button
+        type="button"
+        size="sm"
+        disabled={disabled}
+        onClick={(event) => (isStray?.(event) ? undefined : onAnswer(true, null))}
+      >
         {gt`Allow`}
       </Button>
     </form>

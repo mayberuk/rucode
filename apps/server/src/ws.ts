@@ -4074,7 +4074,7 @@ export const layerWsRpc = (
               onSome: (inbox) => inbox.changes,
             }),
           [WS_METHODS.questionInboxAnswer]: (input) =>
-            answering((answers) => answers.answer(input.id, input.optionKey)),
+            answering((answers) => answers.answer(input.id, input.optionKey, input.note)),
           [WS_METHODS.questionInboxNotNeeded]: (input) =>
             answering((answers) => answers.notNeeded(input.id)),
           [WS_METHODS.questionInboxUndo]: (input) => answering((answers) => answers.undo(input.id)),
