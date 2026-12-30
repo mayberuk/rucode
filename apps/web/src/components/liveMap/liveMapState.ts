@@ -53,7 +53,7 @@ type Threads = ReadonlyArray<EnvironmentThreadShell>;
 export interface MapFooterServer {
   readonly environmentId: EnvironmentId;
   readonly label: string;
-  /** Epoch milliseconds, only for "offline" and "reconnecting". */
+  /** Epoch milliseconds, only for "offline". */
   readonly since: number | null;
   readonly note:
     | "offline"
@@ -82,6 +82,8 @@ interface Server extends LiveMapServer {
   readonly hasList: boolean;
   readonly hasConfig: boolean;
 }
+
+const OFFLINE_AFTER_MS = 60_000;
 
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
@@ -113,7 +115,7 @@ const serverAtom = Atom.family((environmentId: EnvironmentId) =>
     );
     const phase = state === null ? "connecting" : presentConnectionState(state).phase;
     const status = get(environmentShell.statusAtom(environmentId));
-    const contact =
+    let contact: Server["contact"] =
       phase === "connected"
         ? status === "live"
           ? "live"
@@ -121,6 +123,18 @@ const serverAtom = Atom.family((environmentId: EnvironmentId) =>
         : phase === "available" || phase === "connecting" || phase === "reconnecting"
           ? "connecting"
           : "offline";
+    let since: number | null = null;
+    const lostAt = state?.lostAt ?? null;
+    if (contact !== "live" && lostAt !== null) {
+      const overdue = deadlineStore(lostAt + OFFLINE_AFTER_MS);
+      // A client that keeps retrying never reports offline, so the minute decides.
+      if (overdue.getSnapshot()) {
+        contact = "offline";
+        since = lostAt;
+      } else {
+        get.addFinalizer(overdue.subscribe(() => get.refreshSelf()));
+      }
+    }
     const config = presentation?.serverConfig ?? null;
     const machine =
       config?.environment.host?.machineLabel ?? presentation?.entry.target.label ?? "";
@@ -129,7 +143,7 @@ const serverAtom = Atom.family((environmentId: EnvironmentId) =>
       environmentId,
       label: login ? `${machine} · ${login}` : machine,
       contact,
-      since: contact === "live" ? null : (state?.lostAt ?? null),
+      since,
       sendsFollowers: config?.environment.capabilities.threadFollowers === true,
       chiefAnswered: answered(get(chiefSnapshotAtomFamily({ environmentId, input: {} }))),
       coordinatorsAnswered: answered(
@@ -358,7 +372,7 @@ function footerServers(servers: ReadonlyArray<Server>): ReadonlyArray<MapFooterS
     const entry = (note: MapFooterServer["note"]): MapFooterServer => ({
       environmentId: server.environmentId,
       label: server.label,
-      since: note === "offline" || note === "reconnecting" ? server.since : null,
+      since: note === "offline" ? server.since : null,
       note,
     });
     if (server.contact === "offline") return [entry("offline")];

@@ -181,6 +181,22 @@ describe("MapCanvas", () => {
     expect(toNested.end.y).toBeCloseTo(middle(map.target("d2")), 0);
   });
 
+  it("draws every line's outline before the lines of its group", async () => {
+    await using map = await mount();
+    await vi.waitFor(() => expect(map.lineIds()).toHaveLength(LINKS.length));
+
+    const lines = Array.from(map.container.querySelectorAll("[data-map-line-id]"));
+    for (const line of lines) {
+      const id = line.getAttribute("data-map-line-id");
+      const outline = map.find(`[data-map-outline-id="${id}"]`);
+      expect(outline.parentElement).toBe(line.parentElement);
+      expect(outline.getAttribute("d")).toBe(line.querySelector("path")!.getAttribute("d"));
+      const group = Array.from(line.parentElement!.children);
+      const firstLine = group.findIndex((child) => child.hasAttribute("data-map-line-id"));
+      expect(group.indexOf(outline)).toBeLessThan(firstLine);
+    }
+  });
+
   it("takes a line around a card that stands between its ends", async () => {
     await using map = await mount();
     await vi.waitFor(() => expect(map.lineIds()).toHaveLength(LINKS.length));

@@ -49,7 +49,9 @@ function MapList({ listKey, nested }: { readonly listKey: string; readonly neste
   });
   if (fold.shown.length === 0 && fold.hidden === 0) return null;
   return (
-    <ul className={nested ? undefined : "flex flex-col gap-3.5 max-sm:gap-2.5"}>
+    <ul
+      className={nested ? "flex flex-col gap-0.5 pt-0.5" : "flex flex-col gap-3.5 max-sm:gap-2.5"}
+    >
       {fold.shown.map((id) => (
         <MapItem key={id} id={id} nested={nested} />
       ))}

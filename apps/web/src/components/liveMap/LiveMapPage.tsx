@@ -73,7 +73,15 @@ function MapFooterBar() {
       </span>
       {finished > 0 ? (
         <Popover>
-          <PopoverTrigger render={<Button size="compact" variant="ghost-muted" />}>
+          {/* Not a Button: every size is heavier or larger than the counts beside it. */}
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                className="relative cursor-pointer rounded-sm tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:text-foreground pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3.5"
+              />
+            }
+          >
             {gt`${{ count: `${finished}${footer.finishedTodayMore ? "+" : ""}` }} finished today`}
           </PopoverTrigger>
           <PopoverPopup side="top" align="start" className="w-72">

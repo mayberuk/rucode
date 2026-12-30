@@ -89,6 +89,10 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
         </Link>
       </div>
       <MapFollowsRow linkIds={follows.map((link) => link.id)} tone={color} />
+      {follows.length > 0 ? (
+        // Parts the followed chats, which have no rows here, from the ones listed below.
+        <div className="mx-3 my-1 border-border border-t last:hidden max-sm:hidden" />
+      ) : null}
       {children}
       {cut > 0 ? (
         <div className="px-3 py-1 ps-13.5 text-muted-foreground text-xs tabular-nums">+{cut}</div>

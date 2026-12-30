@@ -32,6 +32,7 @@ const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("../../rpc/atomRegistry");
 const { environmentCatalog } = await import("../../connection/catalog");
 const { environmentPresentations } = await import("../../state/presentation");
+const { environmentShell } = await import("../../state/shell");
 const { useUiStateStore } = await import("../../uiStateStore");
 const { pluginLiveStateAtomFamily } = await import("../../rpc/pluginCards");
 const { liveMapStateAtom, mapFooterAtom } = await import("./liveMapState");
@@ -189,7 +190,8 @@ describe("the live map's state", () => {
     const dropped = appAtomRegistry.get(liveMapStateAtom);
     expect(chatIds(dropped)).toContain("remote");
     expect(dropped.asks.has(remote)).toBe(false);
-    expect(serverIn(LAPTOP)(dropped)?.since).not.toBeNull();
+    // The client says offline at once; the time waits for a minute out of contact.
+    expect(serverIn(LAPTOP)(dropped)?.since).toBeNull();
 
     const list = Promise.withResolvers<void>();
     listGate = list.promise;
@@ -240,6 +242,69 @@ describe("the live map's state", () => {
     );
 
     expect(serverIn(LAPTOP)(state)?.since).toBe(ended);
+  });
+
+  it("says reconnecting for a minute, then offline since the drop, with no new event", async () => {
+    using _environment = install();
+    await using _app = await openApp("/");
+    await using laptop = await addSecondEnvironment([chat("remote")], {
+      environmentId: LAPTOP,
+      label: "Laptop",
+    });
+    const phase = environmentPresentations.connectionPhaseAtom(LAPTOP);
+    await until(phase, (value) => value === "connected");
+    await until(environmentShell.hasSnapshotAtom(LAPTOP), (value) => value);
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    // setSystemTime alone fakes only the date, so the app's own timer still fires.
+    const ended = Date.parse("2026-12-20T09:00:00.000Z");
+    vi.setSystemTime(ended);
+    laptop.drop();
+    await until(phase, (value) => value !== "connected");
+    // Three seconds short of the minute, which the app's timer then waits out.
+    vi.setSystemTime(ended + 57_000);
+    // One refusal the client retries, then an attempt that stays open, so no event follows.
+    const { ConnectionTransientError } = await import("@t3tools/client-runtime/connection");
+    const retrying = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    using _release = { [Symbol.dispose]: () => held.resolve() };
+    let attempts = 0;
+    const connect = fakeDriver.connect;
+    using _refusing = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) => {
+      if (entry.target.environmentId !== LAPTOP) return connect(entry);
+      attempts += 1;
+      if (attempts === 1) {
+        return Effect.fail(
+          new ConnectionTransientError({ reason: "timeout", detail: "No answer." }),
+        );
+      }
+      retrying.resolve();
+      return Effect.promise(() => held.promise).pipe(Effect.andThen(connect(entry)));
+    });
+    laptop.allowReconnect();
+    await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, LAPTOP);
+    await retrying.promise;
+    await until(phase, (value) => value === "reconnecting");
+    using _mounted = mount();
+    const footerIn = (footer: Atom.Type<typeof mapFooterAtom>) =>
+      footer.servers.find((server) => server.environmentId === LAPTOP);
+
+    const state = await until(
+      liveMapStateAtom,
+      (value) => serverIn(LAPTOP)(value)?.contact === "connecting",
+    );
+    expect(serverIn(LAPTOP)(state)?.since).toBeNull();
+    expect(footerIn(appAtomRegistry.get(mapFooterAtom))).toMatchObject({
+      note: "reconnecting",
+      since: null,
+    });
+
+    vi.setSystemTime(ended + 60_000);
+    const footer = await until(mapFooterAtom, (value) => footerIn(value)?.note === "offline");
+    expect(footerIn(footer)?.since).toBe(ended);
+    expect(serverIn(LAPTOP)(appAtomRegistry.get(liveMapStateAtom))).toMatchObject({
+      contact: "offline",
+      since: ended,
+    });
   });
 
   it("follows a snooze ending and a new decision, and stops with its last reader", async () => {

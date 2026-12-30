@@ -21,7 +21,7 @@ export interface LiveMapServer {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly contact: "live" | "connecting" | "offline";
-  /** Epoch milliseconds. */
+  /** Epoch milliseconds contact was lost, once that is a minute ago. */
   readonly since: number | null;
   readonly sendsFollowers: boolean;
   readonly chiefAnswered: boolean;

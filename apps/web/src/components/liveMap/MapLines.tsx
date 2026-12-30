@@ -3,7 +3,7 @@ import { use, useLayoutEffect, useSyncExternalStore } from "react";
 
 import { cn } from "~/lib/utils";
 
-import type { MapController } from "./mapCanvas.logic";
+import type { MapController, MapLine } from "./mapCanvas.logic";
 import type { MapView } from "./mapView";
 
 const LAYER = { "aria-hidden": true, width: 1, height: 1, fill: "none" } as const;
@@ -12,6 +12,21 @@ const LINE_CLASS = cn(
   "stroke-2 transition-opacity duration-150 ease-out motion-reduce:transition-none",
   "group-data-pointing/map:opacity-30 group-data-pointing/map:data-lit:opacity-100 data-lit:stroke-3",
 );
+
+/** Lines that share an end merge there, so they share a group and never outline each other. */
+function groupByEnd(lines: ReadonlyArray<MapLine>) {
+  let groups: Array<{ readonly ends: Array<string>; readonly lines: Array<MapLine> }> = [];
+  for (const line of lines) {
+    const ends = [`${line.x1} ${line.y1}`, `${line.x2} ${line.y2}`];
+    const met = groups.filter((group) => ends.some((end) => group.ends.includes(end)));
+    groups = groups.filter((group) => !met.includes(group));
+    groups.push({
+      ends: [...ends, ...met.flatMap((group) => group.ends)],
+      lines: [...met.flatMap((group) => group.lines), line],
+    });
+  }
+  return groups.map((group) => group.lines);
+}
 
 export function MapLines({
   view,
@@ -35,9 +50,22 @@ export function MapLines({
   return (
     <>
       <svg {...LAYER} className={LAYER_CLASS}>
-        {lines.map((line) => (
-          <g key={line.id} data-map-line-id={line.id} className={cn(LINE_CLASS, line.tone)}>
-            <path d={line.d} stroke="currentColor" strokeLinecap="round" />
+        {groupByEnd(lines).map((group) => (
+          <g key={group[0]!.id}>
+            {/* Makes a crossing read as one line over another. It would cut a lit line. */}
+            {group.map((line) => (
+              <path
+                key={line.id}
+                data-map-outline-id={line.id}
+                d={line.d}
+                className="stroke-6 stroke-background group-data-pointing/map:hidden"
+              />
+            ))}
+            {group.map((line) => (
+              <g key={line.id} data-map-line-id={line.id} className={cn(LINE_CLASS, line.tone)}>
+                <path d={line.d} stroke="currentColor" strokeLinecap="round" />
+              </g>
+            ))}
           </g>
         ))}
       </svg>
