@@ -101,8 +101,8 @@ const CHIEF_QUIET: HelpPage = {
     "When another chat or an agent's schedule wakes Chief, routine replies fold into one line. You can open it to read everything. Questions stay visible",
   "To say what you did or decided, use `send_to_user`: at most 300 characters, six a day.":
     "Chief can send you up to six short notices a day about what it did or decided, each up to 300 characters",
-  "A chat they wait for reaches you at once.":
-    "its first reply within a day goes straight to Chief",
+  "Answer the person before chats' messages.":
+    "whatever is waiting comes along when you write to Chief, and Chief answers you first",
   "If its real answer comes later, one extra `send_to_user` for it does not count.":
     "Chief can pass it on in one extra notice that doesn't count toward the six",
 };

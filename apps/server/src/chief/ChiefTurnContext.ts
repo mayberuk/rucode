@@ -2,11 +2,13 @@ import {
   type ChiefCard,
   type ChiefComingUp,
   type ChiefMemory,
+  type RunAttemptId,
   type RunId,
   type ThreadId,
   isQuiet,
   promiseModeOf,
 } from "@t3tools/contracts";
+import type { ProviderAdapterTurnMessage } from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CHIEF_WAITING_CONTEXT_KEY,
   COORDINATOR_CONTEXT_MAX_BYTES,
@@ -15,11 +17,13 @@ import {
   chiefRoleInstructions,
   coordinatorContextText,
 } from "@t3tools/provider-core/server/runtimeInstructions";
+import { SLASH_COMMAND_PATTERN, trimMessageText } from "@t3tools/shared/model";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { singleLine } from "../coordinator/StandingOrders.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
@@ -40,6 +44,8 @@ const listEntry = (text: string) => ({
     COORDINATOR_CONTEXT_MAX_BYTES - LIST_MAX_BYTES,
   ),
 });
+/** The other providers drop a turn's context, and a message sent that way would be lost. */
+const CARRIES_CONTEXT = ["claudeAgent", "codex"];
 /** A linked server that does not answer must not hold up a coordinator's turn. */
 const FIND_TIMEOUT = "1 second";
 
@@ -90,6 +96,14 @@ export function chiefStateText(input: {
 }
 
 /** Null on a server that runs without Chief's services. */
+/** What is sent to the provider: resuming a command that never left sends that command again. */
+export interface TurnPrompt {
+  readonly text: string;
+  readonly creationSource: ProviderAdapterTurnMessage["creationSource"];
+  readonly attemptId: RunAttemptId;
+  readonly resumes: boolean;
+}
+
 export const make = Effect.gen(function* () {
   const chief = Option.getOrNull(yield* Effect.serviceOption(Services.ChiefService));
   const directory = Option.getOrNull(yield* Effect.serviceOption(Services.ChiefDirectory));
@@ -166,6 +180,35 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  const gate = yield* AgentMessageGate;
+  const mail = Effect.fn("ChiefTurnContext.mail")(
+    function* (threadId: ThreadId, runId: RunId | null, prompt: TurnPrompt) {
+      if (!runId || !store || !threads || !gate.chief) return [];
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      const run = runs[0];
+      if (!run) return [];
+      // None of these sends the model any context: a resume, Claude's own wake, a slash command.
+      if (
+        prompt.resumes ||
+        prompt.creationSource === "provider" ||
+        SLASH_COMMAND_PATTERN.test(trimMessageText(prompt.text))
+      )
+        return [];
+      const { cause } = yield* readWakeOrigin({ threads, store }, run);
+      return yield* gate.chief.ride({
+        threadId,
+        runId,
+        attemptId: prompt.attemptId,
+        forPerson: cause === "person",
+      });
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to read the messages waiting for Chief.", { cause }).pipe(
+        Effect.as([]),
+      ),
+    ),
+  );
+
   const state = Effect.gen(function* () {
     return chiefStateText({
       cards: yield* cards.open,
@@ -183,7 +226,7 @@ export const make = Effect.gen(function* () {
 
   /** Null for every chat but a Chief that is on, and when Chief cannot be read. */
   const entriesFor = Effect.fn("ChiefTurnContext.entriesFor")(
-    function* (threadId: ThreadId) {
+    function* (threadId: ThreadId, prompt?: TurnPrompt) {
       const current = yield* chief.current;
       if (current === null || !current.on || current.threadId !== threadId) return null;
       const here = yield* directory.here;
@@ -210,6 +253,10 @@ export const make = Effect.gen(function* () {
         mode === "on" && typeof home !== "string"
           ? listEntry(home === null && listText !== undefined ? yield* listText : listUnreadable)
           : null;
+      const messages =
+        prompt && CARRIES_CONTEXT.includes(driver ?? providerInstanceId)
+          ? yield* mail(threadId, here.thread.activeRunId, prompt)
+          : [];
       return [
         { key: "rucode_chief", text: role },
         ...(text === null ? [] : [{ key: "rucode_chief_state", text }]),
@@ -223,6 +270,7 @@ export const make = Effect.gen(function* () {
                 text: coordinatorContextText(chiefListInstructions(localMode)),
               },
             ]),
+        ...messages,
       ];
     },
     Effect.catchCause((cause) =>

@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
+  type AgentReport,
   ChiefError,
+  type ChiefHeldMessage,
   type ChiefSnapshot,
   EnvironmentId,
   MessageId,
@@ -10,9 +12,14 @@ import {
   type OrchestratorMcpThreadReadResult,
   ProjectId,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  byteLength,
+  COORDINATOR_CONTEXT_MAX_BYTES,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,6 +44,7 @@ import * as Store from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ChiefHold from "./ChiefHold.ts";
+import { rideText } from "./chiefMail.ts";
 import { unavailable } from "./ChiefService.ts";
 import { ChiefService } from "./services.ts";
 
@@ -73,6 +81,11 @@ const snapshot = (id: ThreadId, on: boolean, quiet: boolean): ChiefSnapshot => (
   memories: [],
 });
 
+const reported = (fields: AgentReport, text = "Main text."): Partial<Send> => ({
+  text: `${fields.headline} ${text}`,
+  report: { fields, text },
+});
+
 const fixture = Effect.gen(function* () {
   const store = yield* Store.CoordinatorStore;
   const threads = yield* Threads.ThreadManagementService;
@@ -93,6 +106,8 @@ const fixture = Effect.gen(function* () {
     stateUnavailable: false,
     stalled: false,
     full: false,
+    run: "running" as OrchestrationV2Run["status"],
+    attempt: RunAttemptId.make("first"),
   };
   const gate = AgentMessageGate.of({
     chief: null,
@@ -234,7 +249,13 @@ const fixture = Effect.gen(function* () {
             );
             return Effect.succeed({
               ...idleThreadProjection(liveThreadShell(id)),
-              runs: [makeRun(id, runId, now, { userMessageId: messageId, status: "running" })],
+              runs: [
+                makeRun(id, runId, now, {
+                  userMessageId: messageId,
+                  status: control.run,
+                  activeAttemptId: control.attempt,
+                }),
+              ],
               messages: [
                 makeMessage(id, messageId, now, {
                   role: "user",
@@ -317,6 +338,14 @@ const fixture = Effect.gen(function* () {
         Stream.runDrain,
       );
     }).pipe(Effect.scoped);
+  const ride = (id: string, options: { forPerson?: boolean } = {}) =>
+    gate.chief!.ride({
+      threadId: chief,
+      runId: RunId.make(id),
+      attemptId: control.attempt,
+      forPerson: true,
+      ...options,
+    });
   const awaited = store.getRecord("chief-awaited", "desk:a").pipe(Effect.map(Option.getOrNull));
   return {
     start,
@@ -326,6 +355,7 @@ const fixture = Effect.gen(function* () {
     mark,
     finish,
     send,
+    ride,
     records,
     awaited,
     deliveries,
@@ -337,18 +367,18 @@ const fixture = Effect.gen(function* () {
   };
 });
 
-it.effect("five messages share the first five-minute deadline and keep their order", () =>
+it.effect("five messages share the first deadline and keep their order", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* f.start();
     for (let i = 0; i < 5; i++) {
       if (i) yield* TestClock.adjust("1 minute");
       expect(yield* f.send(`update ${i}`, i % 2 ? b : a, { mode: "steer" })).toEqual({
-        note: "Held for Chief, delivered about 00:05Z. An answer Chief is waiting for goes straight through.",
+        note: expect.stringContaining(`sent by 00:${10 + i}Z`),
       });
     }
     expect(yield* f.send("From me", a, { createdBy: "user" })).toBeNull();
-    yield* TestClock.adjust("59 seconds");
+    yield* TestClock.adjust("359 seconds");
     expect(f.deliveries).toHaveLength(0);
     yield* TestClock.adjust("1 second");
     yield* f.released(5);
@@ -357,7 +387,7 @@ it.effect("five messages share the first five-minute deadline and keep their ord
         threadId: chief,
         key: expect.stringMatching(/^held:/),
         text:
-          "5 messages from other chats:\n" +
+          "5 messages from other chats, most urgent first:\n" +
           "From A (local) · thread a · sent 1970-01-01T00:00Z\nupdate 0\n\n" +
           "From B (local) · thread b · sent 1970-01-01T00:01Z\nupdate 1\n\n" +
           "From A (local) · thread a · sent 1970-01-01T00:02Z\nupdate 2\n\n" +
@@ -369,42 +399,38 @@ it.effect("five messages share the first five-minute deadline and keep their ord
   }).pipe(Effect.provide(database)),
 );
 
-it.effect(
-  "two coordinators give ten immediate answers and twenty ordinary updates in five rounds",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      yield* f.start();
-      const expected: string[][] = [];
-      for (let round = 0; round < 5; round++) {
-        yield* f.mark(a);
-        yield* f.mark(b);
-        for (let i = 0; i < 3; i++) {
-          if (i) yield* TestClock.adjust("1 minute");
-          yield* f.send(`A-${round}-${i}`, a);
-          yield* f.send(`B-${round}-${i}`, b);
-          if (i === 0) yield* f.released(round * 6 + 2);
-          expect(f.deliveries).toHaveLength(round * 3 + 2);
-        }
-        yield* f.finish;
-        yield* TestClock.adjust("8 minutes");
-        yield* f.released(round * 6 + 6);
-        expected.push(
-          ["reply-for-person", `A-${round}-0`],
-          ["reply-for-person", `B-${round}-0`],
-          ["held", `A-${round}-1`, `B-${round}-1`, `A-${round}-2`, `B-${round}-2`],
-        );
+it.effect("ten awaited answers and twenty ordinary updates reach Chief in five turns", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    const expected: string[][] = [];
+    for (let round = 0; round < 5; round++) {
+      yield* f.mark(a);
+      yield* f.mark(b);
+      for (let i = 0; i < 3; i++) {
+        if (i) yield* TestClock.adjust("1 minute");
+        yield* f.send(`A-${round}-${i}`, a);
+        yield* f.send(`B-${round}-${i}`, b);
       }
-      expect(
-        f.deliveries.map(({ key, text }) => [
-          key.split(":")[0],
-          ...text.split("\n").filter((line) => /^[AB]-/.test(line)),
-        ]),
-      ).toEqual(expected);
-    }).pipe(Effect.provide(database)),
+      yield* f.finish;
+      expect(f.deliveries).toHaveLength(round);
+      yield* TestClock.adjust("3 minutes");
+      yield* f.released(round * 6 + 6);
+      expected.push([
+        "reply-for-person",
+        ...[0, 1, 2].flatMap((i) => [`A-${round}-${i}`, `B-${round}-${i}`]),
+      ]);
+    }
+    expect(
+      f.deliveries.map(({ key, text }) => [
+        key.split(":")[0],
+        ...text.split("\n").filter((line) => /^[AB]-/.test(line)),
+      ]),
+    ).toEqual(expected);
+  }).pipe(Effect.provide(database)),
 );
 
-it.effect("a mark admits one reply with its own backlog and a new question can renew it", () =>
+it.effect("a mark brings one reply forward and a new question can renew it", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* f.start();
@@ -414,39 +440,179 @@ it.effect("a mark admits one reply with its own backlog and a new question can r
     f.control.origin = "agent";
     yield* f.mark(a, "When?");
     expect(yield* f.awaited).toMatchObject({ status: "waiting", body: { by: "person" } });
-    expect(f.deliveries).toHaveLength(0);
     expect(yield* f.send("looking into it")).toEqual({
-      note: "Delivered to Chief as its next turn.",
+      note: expect.stringContaining("sent by 00:05Z"),
     });
-    yield* f.released(2);
-    expect(f.deliveries[0]?.text).toMatch(/earlier here[\s\S]+looking into it/);
-    expect(f.deliveries[0]?.text).not.toContain("waiting elsewhere");
+    yield* f.finish;
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(3);
+    expect(f.deliveries[0]?.text).toMatch(
+      /earlier here[\s\S]+\(the person is waiting for this\)\nlooking into it[\s\S]+waiting elsewhere/,
+    );
     expect(f.deliveries[0]?.key).toMatch(/^reply-for-person:/);
     f.control.origin = "reply";
     yield* f.mark(a, "Thanks.");
     yield* f.send("real answer");
-    yield* TestClock.adjust(0);
-    expect(f.deliveries).toHaveLength(1);
     yield* f.mark(a, "Please confirm");
     expect(yield* f.awaited).toMatchObject({
       status: "waiting",
       body: { by: "chief", noticeLeft: true },
     });
     yield* f.send("confirmed");
-    yield* f.released(4);
-    expect(f.deliveries[1]?.key).toMatch(/^held:/);
-    expect(f.deliveries[1]?.text).toMatch(/real answer[\s\S]+confirmed/);
-    f.control.origin = "typed";
-    yield* f.mark(a);
-    yield* f.send("next answer");
-    yield* f.released(5);
-    expect(f.deliveries[2]?.key).toMatch(/^reply-for-person:/);
     yield* f.finish;
     yield* TestClock.adjust("5 minutes");
-    yield* f.released(6);
-    expect(f.deliveries[3]?.text).toContain("waiting elsewhere");
-    expect(f.deliveries).toHaveLength(4);
+    expect(f.deliveries).toHaveLength(1);
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(5);
+    expect(f.deliveries[1]?.key).toMatch(/^held:/);
+    expect(f.deliveries[1]?.text).toMatch(/real answer[\s\S]+confirmed/);
   }).pipe(Effect.provide(database)),
+);
+
+it.effect("only a chat's result uses up the mark: a note or a question leaves it waiting", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    yield* f.mark(a);
+    yield* f.finish;
+    yield* f.send("", a, reported({ kind: "note", headline: "Started." }));
+    yield* f.send(
+      "",
+      a,
+      reported({ kind: "question", headline: "Which one?", withoutAnswer: "The first." }),
+    );
+    expect((yield* f.records).map(({ body }) => body.awaited)).toEqual([null, "person"]);
+    expect(yield* f.awaited).toMatchObject({ status: "waiting" });
+    yield* f.send("", a, reported({ kind: "result", headline: "Done." }));
+    expect((yield* f.records).at(-1)?.body.awaited).toBe("person");
+    expect(yield* f.awaited).toMatchObject({ status: "used" });
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("a chat that stopped goes first, within a minute, and takes the rest along", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    yield* f.send("", b, reported({ kind: "result", headline: "Merged." }));
+    yield* TestClock.adjust("30 minutes");
+    expect(f.deliveries).toHaveLength(0);
+    yield* f.send("", b, reported({ kind: "result", headline: "Released." }));
+    const long = "log line\n".repeat(400);
+    const question = reported({
+      kind: "question",
+      headline: "May I merge?",
+      stopped: "The release, until you answer",
+      withoutAnswer: "Nothing, I'll wait",
+      spentUsd: 14,
+      details: [
+        { title: "Checks", text: "all pass" },
+        { title: "Test log", text: long },
+      ],
+    });
+    const messageId = MessageId.make("question");
+    const ask = () => f.send("", a, { ...question, messageId });
+    const first = yield* ask();
+    expect(yield* ask()).toEqual(first);
+    const changed = { ...question.report!.fields, headline: "May I ship?" };
+    expect(yield* f.send("", a, { ...reported(changed), messageId })).toEqual({ changed: true });
+    const [checks] = question.report!.fields.details!;
+    const otherLog = [checks!, { title: "Test log", text: long.replace("log", "gol") }];
+    const relogged = reported({ ...question.report!.fields, details: otherLog });
+    expect(yield* f.send("", a, { ...relogged, messageId })).toEqual({ changed: true });
+    yield* TestClock.adjust("1 minute");
+    yield* f.released(3);
+    expect(f.deliveries.map((d) => d.text)).toEqual([
+      "3 messages from other chats, most urgent first:\n" +
+        "From A (local) · thread a · sent 1970-01-01T00:30Z\n" +
+        "Question: May I merge?\nStopped: The release, until you answer\n" +
+        "Without an answer: Nothing, I'll wait\nSpent: $14\n\nMain text.\n\n" +
+        "Detail · Checks\nall pass\n\n" +
+        "Detail · Test log · 3,600 characters · open with chief_open_details: 3-2\n\n" +
+        "From B (local) · thread b · sent 1970-01-01T00:00Z\nResult: Merged.\n\nMain text.\n\n" +
+        "From B (local) · thread b · sent 1970-01-01T00:30Z\nResult: Released.\n\nMain text.",
+    ]);
+    const store = yield* Store.CoordinatorStore;
+    const kept = Option.getOrNull(yield* store.getRecord("chief-detail", "3-2"));
+    expect(kept?.body).toEqual({ messageId, title: "Test log", text: long });
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("waiting messages ride along with a turn and count as read only once it completes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    const store = yield* Store.CoordinatorStore;
+    yield* f.send("update");
+    yield* f.mark(b);
+    yield* f.send("the answer", b);
+    const alone = yield* f.ride("agent-turn", { forPerson: false });
+    expect(alone.map(({ text }) => text)).toEqual([expect.stringContaining("\nupdate")]);
+    f.control.run = "failed";
+    yield* f.finish;
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["held", "held"]);
+    expect(Option.isNone(yield* store.getRecord("chief-ride", "agent-turn"))).toBe(true);
+
+    f.control.run = "running";
+    const both = yield* f.ride("person-turn");
+    expect(both.map(({ text }) => text)).toEqual([
+      expect.stringContaining("\nthe answer"),
+      expect.stringContaining("\nupdate"),
+    ]);
+    expect(yield* f.ride("person-turn")).toEqual(both);
+    expect(yield* f.ride("next-turn")).toEqual([]);
+    yield* TestClock.adjust("15 minutes");
+    expect(f.deliveries).toHaveLength(0);
+    f.control.run = "completed";
+    yield* f.finish;
+    yield* f.released(2);
+    expect(f.deliveries).toHaveLength(0);
+    const ride = Option.getOrThrow(yield* store.getRecord("chief-ride", "person-turn"));
+    expect(ride).toMatchObject({ status: "given", body: { chats: 2 } });
+    expect(ride.body.chat).toBeUndefined();
+    expect(yield* f.ride("person-turn")).toEqual([]);
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["released", "released"]);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("messages come back when their turn started again without them", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    const store = yield* Store.CoordinatorStore;
+    yield* f.send("update");
+    expect(yield* f.ride("turn")).toHaveLength(1);
+    f.control.attempt = RunAttemptId.make("second");
+    f.control.run = "completed";
+    yield* f.finish;
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["held"]);
+    expect(Option.isNone(yield* store.getRecord("chief-ride", "turn"))).toBe(true);
+  }).pipe(Effect.provide(database)),
+);
+
+it.each(["a", "é", "<", "漢", "😀"])(
+  "a long message of %s still fits a turn's context entry",
+  (char) => {
+    const text = char.repeat(5_000);
+    const message: ChiefHeldMessage = {
+      messageId: MessageId.make("long"),
+      seq: 7,
+      text,
+      environmentId: desk,
+      threadId: a,
+      title: "A",
+      environmentLabel: "local",
+      at: DateTime.formatIso(now),
+      awaited: null,
+      batchId: null,
+    };
+    const ride = rideText(message, false, desk)!;
+    expect(byteLength(ride.text)).toBeLessThanOrEqual(COORDINATOR_CONTEXT_MAX_BYTES);
+    expect(byteLength(ride.text)).toBeGreaterThan(COORDINATOR_CONTEXT_MAX_BYTES - 20);
+    expect(ride.text).toContain(
+      `Detail · Full message · ${text.length.toLocaleString("en-US")} characters · open with chief_open_details: 7-0`,
+    );
+    expect(ride.kept).toEqual([{ id: "7-0", title: "Full message", text }]);
+  },
 );
 
 it.effect("matches a linked chat by environment and expires a mark after a day", () =>
@@ -460,19 +626,18 @@ it.effect("matches a linked chat by environment and expires a mark after a day",
       senderEnvironmentId: work,
       environmentLabel: "Box",
     });
-    yield* f.released(1);
+    expect((yield* f.records).map(({ body }) => body.awaited)).toEqual([null, "person"]);
+    yield* f.finish;
+    yield* TestClock.adjust("5 minutes");
+    yield* f.released(2);
     expect(f.deliveries).toHaveLength(1);
     expect(f.deliveries[0]?.text).toContain(
-      'From A (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z\nremote',
+      'From A (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z (the person is waiting for this)\nremote',
     );
     yield* f.mark(a);
     yield* f.finish;
     yield* TestClock.adjust("24 hours");
-    yield* f.released(2);
-    yield* TestClock.adjust("1 minute");
     yield* f.send("too late");
-    yield* TestClock.adjust(0);
-    expect(f.deliveries).toHaveLength(2);
     expect((yield* f.records).at(-1)?.body.awaited).toBeNull();
   }).pipe(Effect.provide(database)),
 );
@@ -485,7 +650,7 @@ it.effect.each([4, 11])(
       yield* f.start();
       f.control.busy = true;
       yield* f.send("first");
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("10 minutes");
       yield* f.send("while waiting");
       yield* TestClock.adjust(Math.min(10, delay) * 60_000 - 1);
       expect(f.deliveries).toHaveLength(0);
@@ -513,7 +678,7 @@ it.effect(
       yield* f.start();
       yield* f.send("still useful");
       yield* f.profile(chief, false);
-      yield* TestClock.adjust("6 minutes");
+      yield* TestClock.adjust("11 minutes");
       expect(f.deliveries).toHaveLength(0);
       f.stopped.add(a);
       yield* f.profile(other);
@@ -550,7 +715,7 @@ it.effect("a held key only replays for the original destination or the new Chief
     expect(yield* send(chief)).toEqual(first);
     expect(yield* send(other)).toEqual(first);
     expect(yield* send(b)).toEqual({ changed: true });
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(1);
     expect(f.deliveries.map((d) => d.threadId)).toEqual([other]);
   }).pipe(Effect.provide(database)),
@@ -609,7 +774,7 @@ it.effect.each(["quiet", "Chief"])(
       expect((yield* f.records).map((row) => row.status)).toEqual(["held", "held"]);
       f.control.interrupt = "none";
       if (off === "Chief") yield* f.profile();
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("10 minutes");
       yield* f.released(2);
       expect(yield* second()).toEqual(firstNote);
       expect(
@@ -634,7 +799,7 @@ it.effect("an unreadable Chief leaves other chats alone and a retry delivers onc
     f.control.stateUnavailable = true;
     expect(yield* send()).toHaveProperty("note");
     f.control.stateUnavailable = false;
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(1);
     expect(f.deliveries).toHaveLength(1);
     expect(yield* f.records).toHaveLength(1);
@@ -671,7 +836,7 @@ it.effect("gives Chief the reply address when two senders share a chat id and se
     yield* f.start();
     yield* f.send("From here");
     yield* f.send("From the linked server", a, { linked: true, senderEnvironmentId: work });
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(2);
     expect(f.deliveries[0]?.text).toContain("thread a · sent 1970-01-01T00:00Z\nFrom here");
     expect(f.deliveries[0]?.text).toContain(
@@ -688,10 +853,10 @@ it.effect("marks a stopped linked sender but leaves an unreachable sender unmark
     yield* f.send("stopped", a, { ...remote, senderTitle: " A\n\tDesk " });
     yield* f.send("unreachable", b, remote);
     f.stopped.add(a);
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(2);
     expect(f.deliveries.map((d) => d.text)).toEqual([
-      "2 messages from other chats:\n" +
+      "2 messages from other chats, most urgent first:\n" +
         'From A Desk (Box) · thread "a" on linked environment "work" · sent 1970-01-01T00:00Z (this chat has since stopped)\nstopped\n\n' +
         'From B (Box) · thread "b" on linked environment "work" · sent 1970-01-01T00:00Z\nunreachable',
     ]);
@@ -704,27 +869,37 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* fixture;
       const { stop } = yield* f.start();
+      const store = yield* Store.CoordinatorStore;
+      const detail = store.getRecord("chief-detail", "1-1");
       yield* f.mark(a);
-      yield* f.send("delivered");
+      const log = [{ title: "Log", text: "line ".repeat(600) }];
+      yield* f.send("", a, {
+        report: { fields: { kind: "result", headline: "Done", details: log }, text: "delivered" },
+      });
+      yield* f.finish;
+      yield* TestClock.adjust("5 minutes");
       yield* f.released(1);
       yield* f.send("still held");
       yield* f.profile(chief, false);
       yield* stop;
-      yield* TestClock.adjust("30 days");
+      yield* TestClock.adjust("43195 minutes");
       const next = yield* f.start();
       expect(yield* f.awaited).toMatchObject({ status: "used" });
       expect((yield* f.records).map((row) => row.status)).toEqual(["released", "held"]);
+      expect(Option.isSome(yield* detail)).toBe(true);
       yield* next.stop;
-      yield* TestClock.adjust(1);
-      yield* f.start();
+      yield* TestClock.adjust("6 minutes");
+      const last = yield* f.start();
       expect(yield* f.awaited).toBeNull();
+      expect(Option.isNone(yield* detail)).toBe(true);
       expect((yield* f.records).map((row) => row.body.text)).toEqual(["still held"]);
       yield* f.profile();
       yield* f.released(1);
-      expect(f.deliveries.map((d) => d.text.split("\n").at(-1))).toEqual([
-        "delivered",
-        "still held",
-      ]);
+      expect(f.deliveries).toHaveLength(2);
+      expect(f.deliveries[1]?.text).toContain("still held");
+      yield* last.stop;
+      yield* f.start();
+      expect((yield* f.records).map((row) => row.body.text)).toEqual(["still held"]);
     }).pipe(Effect.provide(TestClock.layer().pipe(Layer.provideMerge(database)))),
 );
 
@@ -736,7 +911,7 @@ it.effect("a restart after the deadline recovers the order even when the clock t
     yield* f.send("second", b, { messageId: MessageId.make("a") });
     yield* stop;
     expect(f.gate.chief).toBeNull();
-    yield* TestClock.adjust("6 minutes");
+    yield* TestClock.adjust("11 minutes");
     yield* f.start();
     yield* f.released(2);
     expect(f.deliveries).toHaveLength(1);
@@ -757,7 +932,7 @@ it.effect.each([
     const { stop } = yield* f.start();
     f.control.interrupt = interrupt;
     yield* f.send("survive");
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     const key = yield* Queue.take(f.attempts);
     yield* stop;
     expect(yield* f.pending).toMatchObject({ threadId: chief, key });
@@ -801,12 +976,12 @@ it.effect("splits 48,001 rendered characters into two ordered sends", () =>
     const f = yield* fixture;
     yield* f.start();
     const headers =
-      "2 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n" +
+      "2 messages from other chats, most urgent first:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n" +
       "\n\nFrom B (local) · thread b · sent 1970-01-01T00:00Z\n";
     const first = "x".repeat(48_001 - headers.length - "end".length);
     yield* f.send(first);
     yield* f.send("end", b);
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(2);
     expect(f.deliveries.map(({ text }) => text.split("\n").at(-1))).toEqual([first, "end"]);
   }).pipe(Effect.provide(database)),
@@ -820,15 +995,13 @@ it.effect("concurrent retries consume only one mark and never change the first n
     const messageId = MessageId.make("same");
     const send = () => f.send("one", a, { messageId });
     const results = yield* Effect.all([send(), send()], { concurrency: 2 });
-    expect(results).toEqual([
-      { note: "Delivered to Chief as its next turn." },
-      { note: "Delivered to Chief as its next turn." },
-    ]);
+    const note = { note: expect.stringContaining("sent by 00:05Z") };
+    expect(results).toEqual([note, note]);
+    yield* f.finish;
+    yield* TestClock.adjust("5 minutes");
     yield* f.released(1);
     expect(yield* f.send("changed", a, { messageId })).toEqual({ changed: true });
-    expect(yield* f.send("one", a, { messageId, senderThreadId: null })).toEqual({
-      note: "Delivered to Chief as its next turn.",
-    });
+    expect(yield* f.send("one", a, { messageId, senderThreadId: null })).toEqual(note);
     expect(f.deliveries).toHaveLength(1);
     expect(yield* f.records).toHaveLength(1);
     expect(yield* f.awaited).toMatchObject({ status: "used" });
@@ -840,16 +1013,16 @@ it.effect("an exact fit stays held and quote expansion counts when combining mes
     const f = yield* fixture;
     yield* f.start();
     const header =
-      "1 messages from other chats:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
+      "1 messages from other chats, most urgent first:\nFrom A (local) · thread a · sent 1970-01-01T00:00Z\n";
     const exact = "a".repeat(48_000 - header.length);
     expect(yield* f.send(exact)).toHaveProperty("note");
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(1);
     expect(f.deliveries[0]?.text).toBe(header + exact);
     const citation = quote(6_000);
     yield* f.send(citation);
     yield* f.send("x".repeat(13_000));
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("10 minutes");
     yield* f.released(3);
     expect(f.deliveries).toHaveLength(3);
     expect(f.deliveries[1]?.text).toContain(citation);
@@ -912,7 +1085,32 @@ it.effect.each([
     expect(yield* f.awaited).toMatchObject({ status: "used" });
     yield* f.mark(a);
     yield* f.send("after the long message");
+    yield* f.finish;
+    yield* TestClock.adjust("5 minutes");
     yield* f.released(3);
     expect(f.deliveries[1]?.key).toMatch(/^reply-for-person:/);
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect.each([
+  { change: "Chief has moved", to: other, on: true },
+  { change: "Chief is off", to: chief, on: false },
+])("a turn takes nothing along once $change", ({ to, on }) =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    // Too much for one batch, so a message is still held when the first batch fails.
+    for (const letter of ["x", "y"])
+      yield* f.send(letter.repeat(40_000), a, { senderEnvironmentId: work });
+    f.control.stalled = true;
+    f.control.interrupt = "fail";
+    yield* TestClock.adjust("10 minutes");
+    yield* Queue.take(f.lookups);
+    const riding = yield* Effect.forkChild(f.ride("old-chief-turn"));
+    yield* TestClock.adjust("200 millis");
+    yield* f.profile(to, on);
+    yield* TestClock.adjust("5 seconds");
+    expect(yield* Fiber.join(riding)).toEqual([]);
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["held", "held"]);
   }).pipe(Effect.provide(database)),
 );

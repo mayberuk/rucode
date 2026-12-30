@@ -3,17 +3,20 @@ import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import { recordUsage } from "./CoordinatorUsage.testkit.ts";
 import { jobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
 
 const AT = "2026-11-01T09:00:00.000Z";
@@ -46,7 +49,12 @@ const thread = (
   {
     state = "settled",
     worktreePath = null,
-  }: { state?: "open" | "settled" | "archived"; worktreePath?: string | null } = {},
+    createdAt = AT,
+  }: {
+    state?: "open" | "settled" | "archived";
+    worktreePath?: string | null;
+    createdAt?: string;
+  } = {},
 ) =>
   Effect.flatMap(
     SqlClient.SqlClient,
@@ -58,11 +66,11 @@ const thread = (
         default_provider: "claude",
         runtime_mode: "full-access",
         interaction_mode: "default",
-        created_at: AT,
+        created_at: createdAt,
         updated_at: AT,
         archived_at: state === "archived" ? AT : null,
         payload_json: JSON.stringify({
-          createdAt: AT,
+          createdAt,
           worktreePath,
           settledOverride: state === "settled" ? "settled" : null,
         }),
@@ -88,51 +96,8 @@ const helper = (parent: string, child: string) =>
     `,
   );
 
-let requests = 0;
-
-/** One usage record: a chat's when it has a thread, otherwise only its folder says whose it is. */
-const record = (
-  usd: number,
-  {
-    threadId = null,
-    folder = null,
-    at = LATER,
-    unpriced = false,
-  }: { threadId?: string | null; folder?: string | null; at?: string; unpriced?: boolean },
-) =>
-  Effect.flatMap(UsageLedgerStore.UsageLedgerStore, (ledger) =>
-    ledger.insertRecords([
-      {
-        provider: "claude",
-        requestId: `request-${++requests}`,
-        at: DateTime.makeUnsafe(at),
-        model: "claude-sonnet-4-5",
-        sessionId: null,
-        accountKey: null,
-        providerAccountHash: null,
-        providerInstanceId: null,
-        environmentId: EnvironmentId.make("env"),
-        origin: "transcript",
-        source: threadId === null ? "dispatch" : "thread",
-        projectId: null,
-        threadId: threadId === null ? null : ThreadId.make(threadId),
-        initiative: null,
-        folder,
-        tokens: {
-          input: 0,
-          cacheWrite5m: 0,
-          cacheWrite1h: 0,
-          cacheRead: 0,
-          output: 0,
-          reasoning: 0,
-        },
-        costUsd: usd,
-        costSource: unpriced ? "unpriced" : "modelPriced",
-        rateModel: null,
-        speed: "standard",
-      },
-    ]),
-  );
+const record = (usd: number, options: Partial<Parameters<typeof recordUsage>[1]> = {}) =>
+  recordUsage(usd, { at: LATER, ...options });
 
 const job = (
   threadId: string,
@@ -264,6 +229,17 @@ it.effect("saves no forecast for a repeat that is not the one shown at the start
     yield* ask("waiting", 500);
     expect(yield* savedFor("waiting")).toMatchObject({ limitUsd: 30 });
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("leaves out jobs older than the records the ledger keeps", () =>
+  Effect.gen(function* () {
+    yield* nineJobs;
+    yield* TestClock.setTime(Date.parse(AT) + 93 * 86_400_000);
+    yield* job("recent", 30, 4, { createdAt: DateTime.formatIso(yield* DateTime.now) });
+    expect(yield* ask("new", 30)).toBe(
+      "Too few finished jobs with a similar limit to say what they usually cost (1 of the 10 needed).",
+    );
+  }).pipe(Effect.provide(Layer.merge(testLayer, ServerSettings.layerTest()))),
 );
 
 it.effect("leaves the line out when the ledger cannot be read", () =>

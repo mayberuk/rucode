@@ -156,7 +156,10 @@ export function collectThreadFindRanges(container: HTMLElement, query: string): 
 
   for (const scope of container.querySelectorAll(THREAD_FIND_TEXT_SELECTOR)) {
     if (scope.parentElement?.closest(THREAD_FIND_TEXT_SELECTOR)) continue;
-    const rowId = scope.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id");
+    // A folded turn shows entries of its own, each named by the row it would have had.
+    const rowId =
+      scope.getAttribute("data-thread-find-row") ??
+      scope.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id");
     if (!rowId) continue;
     for (const run of collectFindRuns(scope)) {
       const lengths: number[] = [];
@@ -299,6 +302,7 @@ export function useThreadFindHighlights(input: {
         "hidden",
         "data-thread-find-fold",
         "data-timeline-row-id",
+        "data-thread-find-row",
         "data-thread-find-text",
         "data-thread-find-ignore",
       ],

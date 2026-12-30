@@ -183,6 +183,12 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
       Effect.flatMap(({ service, threadId }) => ChiefService.overview(service, threadId)),
     ),
   ),
+  chief_open_details: McpToolAccess.reads(({ ids }) =>
+    requireChief.pipe(
+      Effect.andThen(available(Services.ChiefRecords)),
+      Effect.flatMap(({ mail }) => mail.openDetails(ids)),
+    ),
+  ),
   chief_ask: chiefWrite(Services.ChiefCards, (cards, input) =>
     Effect.map(cards.ask(input), (card) => ({ card })),
   ),

@@ -1,10 +1,12 @@
 import {
+  createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atomRegistry";
@@ -16,6 +18,22 @@ export const chiefSnapshotAtomFamily = createEnvironmentRpcSubscriptionAtomFamil
     tag: WS_METHODS.chiefSubscribe,
   },
 );
+
+const readChiefMail = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chief:read-mail",
+  tag: WS_METHODS.chiefReadMail,
+});
+
+type ChiefMailTarget = Parameters<typeof readChiefMail.run>[1];
+const chiefMailQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:chief:mail",
+  staleTimeMs: Number.POSITIVE_INFINITY,
+  execute: (target: ChiefMailTarget) =>
+    Effect.flatMap(AtomRegistry.AtomRegistry, (registry) => readChiefMail.run(registry, target)),
+});
+
+export const chiefMailAtom = (target: ChiefMailTarget) =>
+  chiefMailQuery({ environmentId: target.environmentId, input: target });
 
 export const createChief = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:chief:create",

@@ -18,10 +18,13 @@ import type {
   ChiefHandedOn,
   ChiefLaterInput,
   ChiefMemory,
+  ChiefOpenDetailsResult,
   ChiefProfile,
   ChiefPushKeyResult,
   ChiefPushSubscribeInput,
   ChiefPushUnsubscribeInput,
+  ChiefReadMailInput,
+  ChiefReadMailResult,
   ChiefReadyToTryParameters,
   ChiefReadyToTryResult,
   ChiefReceiveAnswerParameters,
@@ -186,6 +189,10 @@ export class ChiefRecords extends Context.Service<
       readonly put: Operation<ChiefRememberInput & { readonly always?: boolean }, ChiefMemory>;
       readonly forget: Operation<string, void>;
       readonly list: Result<ReadonlyArray<ChiefMemory>>;
+    };
+    readonly mail: {
+      readonly openDetails: Operation<ReadonlyArray<string>, ChiefOpenDetailsResult>;
+      readonly read: Operation<ChiefReadMailInput, ChiefReadMailResult>;
     };
   }
 >()("t3/chief/services/ChiefRecords") {}

@@ -43,6 +43,7 @@ import { observeResize } from "~/lib/observeResize";
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { ThreadTimeline } from "./ThreadTimeline";
 import { CommentBox } from "./comments/CommentBox";
 import { useHeldCommentsStore } from "./comments/heldCommentsStore";
@@ -304,7 +305,7 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     "The checks passed on staging.\n\n" +
     "From Release Desk (local) · thread release-thread · sent 2026-03-08T06:02Z\n" +
     "The release is ready.\n\n" +
-    'From Build Desk (remote) · thread "build-thread" on linked environment "test-box" · sent 05:59Z\n' +
+    'From Build Desk (remote) · thread "build-thread" on linked environment "test-box" · sent 2026-03-08T05:59Z\n' +
     "BuildStatusWithoutWordBreaks".repeat(1_500) +
     "\nThat is the end of the batch.";
   const reply = "Chief checked the results.";
@@ -344,7 +345,7 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
       </AfterTimelineMessageCtx>,
       { container },
     );
-    const fold = page.getByRole("button", { name: /Woke at .*nothing needed you/ });
+    const fold = page.getByRole("button", { name: /3 chats reported back/ });
     await expect.element(fold).toHaveAttribute("aria-expanded", "false");
     await expect.element(page.getByText("Handed on to Review Desk")).toBeVisible();
     expect(page.getByText(reply).query()).toBeNull();
@@ -353,22 +354,20 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     await userEvent.keyboard("{Enter}");
     await expect.element(fold).toHaveAttribute("aria-expanded", "true");
     await expect
-      .element(
-        page.getByText(
-          /From Review Desk \(local\) · Mar 7, 2026, 11:58\sPM \(this chat has since stopped\)/,
-        ),
-      )
+      .element(page.getByRole("button", { name: /The release is ready.*Release Desk.*12:02\sAM/ }))
       .toBeVisible();
-    await expect.element(page.getByText(/3 messages from other chats:/)).toBeVisible();
-    await expect.element(page.getByText(/The checks passed on staging/)).toBeVisible();
+    await page
+      .getByRole("button", { name: /The checks passed on staging.*Review Desk.*11:58\sPM/ })
+      .click();
+    await expect.element(page.getByText("This chat has since stopped")).toBeVisible();
     await expect.element(page.getByText(earlier)).toBeVisible();
     await expect.element(page.getByText(reply)).toBeVisible();
     expect(screen.container.textContent).not.toContain("review-thread");
     expect(screen.container.textContent).not.toContain("That is the end of the batch.");
+    await page.getByRole("button", { name: /Build Desk/ }).click();
+    expect(screen.container.textContent).not.toContain("That is the end of the batch.");
     const showAll = page.getByRole("button", { name: "Show all", exact: true });
     await showAll.click();
-    await expect.element(page.getByText(/From Release Desk \(local\) · 12:02\sAM/)).toBeVisible();
-    await expect.element(page.getByText(/From Build Desk \(remote\) · 11:59\sPM/)).toBeVisible();
     expect(screen.container.textContent).toContain("That is the end of the batch.");
     expect(screen.container.textContent).not.toMatch(
       /review-thread|release-thread|build-thread|test-box|05:59Z/,
@@ -380,6 +379,58 @@ it("opens a quiet Chief wake with the keyboard and keeps its attached line visib
     await session.send("Emulation.setTimezoneOverride", { timezoneId: "" });
     await page.viewport(innerWidth, innerHeight);
   }
+});
+
+it("gives a chat's question its own line, and Find opens the message that holds a match", async () => {
+  const runId = RunId.make("chief-question");
+  const id = "chief-tell:chief:held:2";
+  const text =
+    "2 messages from other chats, most urgent first:\n" +
+    "From Calendar sync (local) · thread sync · sent 2026-03-08T06:02Z\n" +
+    "Question: Can the retry go?\nWithout an answer: Nothing, I'll wait\n\nBoth tests are fixed.\n\n" +
+    "From Search rewrite (local) · thread search · sent 2026-03-08T06:01Z\n" +
+    "Result: The import is live.\n\nThe first page loads quickly.";
+  const entries = [
+    message(text, { runId, createdBy: "agent", creationSource: "server" }, id),
+    message("Yes, take it out.", { runId, role: "assistant" }, "chief-reply"),
+  ];
+  const timeline = (query: string, entryId = `entry-${id}`) => (
+    <ThreadFindTimelineContext
+      value={{
+        findOpen: query !== "",
+        findExpanded: false,
+        findQuery: query,
+        activeFindMatch: query === "" ? null : { entryId, runId, occurrence: 0 },
+        findNavigationId: 0,
+      }}
+    >
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={entries}
+        chiefQuietRuns={new Map([[runId, "muted"]])}
+      />
+    </ThreadFindTimelineContext>
+  );
+  await using screen = await render(timeline(""));
+  await expect
+    .element(page.getByRole("button", { name: /Search rewrite reported back/ }))
+    .toBeVisible();
+  const question = page.getByRole("button", { name: /Calendar sync asked Chief/ });
+  await expect.element(page.getByText("Chief: Yes, take it out.")).toBeVisible();
+  await question.click();
+  await expect.element(page.getByText("Yes, take it out.")).toBeVisible();
+  await question.click();
+  expect(page.getByText("The first page loads quickly.").query()).toBeNull();
+
+  const highlighted = () =>
+    [...(CSS.highlights.get("t3-thread-find-active") ?? [])].map((range) => String(range));
+  await screen.rerender(timeline("take it out", "entry-chief-reply"));
+  await expect.poll(highlighted).toEqual(["take it out"]);
+  await screen.rerender(timeline("loads quickly"));
+  await expect.element(page.getByText("The first page loads quickly.")).toBeVisible();
+  await expect.poll(highlighted).toEqual(["loads quickly"]);
+  await screen.rerender(timeline(""));
+  expect(page.getByText("The first page loads quickly.").query()).toBeNull();
 });
 
 it("keeps a long quiet wake label readable at 390 px when closed or opened", async () => {

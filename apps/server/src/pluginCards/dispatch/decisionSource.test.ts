@@ -409,6 +409,10 @@ it.effect("gives a chat only the decisions that map to it, placed when they were
       `dispatch.decision:${checkoutA}#mine-open`,
     );
     assert.deepStrictEqual(live.waitingThreadIds, [THREAD_B]);
+    assert.deepStrictEqual(
+      (yield* source.unowned).map(({ id }) => id),
+      ["theirs-extra"],
+    );
     assert.deepStrictEqual(concurrentLive, live);
     assert.strictEqual(lookupReads(), 1);
   }),
