@@ -64,7 +64,11 @@ import * as DriverBudgets from "./DriverBudgets.ts";
 import { finishedShare } from "./DispatchFeedIngest.ts";
 import type { WakeInputs } from "./WakeRules.ts";
 import { LaunchRecord } from "./launchRecord.ts";
-import { CoordinatorRunThreadsSlot, isCoordinatorRunThread } from "./CoordinatorRunThreads.ts";
+import {
+  CoordinatorRunThreadsSlot,
+  isCoordinatorRunThread,
+  runsFollowedChat,
+} from "./CoordinatorRunThreads.ts";
 import { ThreadRoleSlot, threadRole, type RoleThread } from "./ThreadRole.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
@@ -217,6 +221,15 @@ export class CoordinatorRegistry extends Context.Service<
       input: { readonly label: string; readonly dueAt: IsoDateTime },
     ) => Effect.Effect<{ readonly nextExpected: Fact<NextExpectedEvent> }, CoordinatorError>;
     readonly overseenThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
+    /** Whose a thread is and who follows it, as its shell carries both. */
+    readonly chatOwnership: (threadId: ThreadId) => Effect.Effect<{
+      readonly overseenByThreadId: ThreadId | null;
+      readonly followedByThreadId: ThreadId | null;
+    }>;
+    /** Whether the coordinator follows the thread and runs it, rather than the person. */
+    readonly runsChat: (threadId: ThreadId) => Effect.Effect<boolean>;
+    /** Remembers that the person talks in this thread, whatever links it later. */
+    readonly markPersonChat: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
     /** Why the thread is overseen, or null when it is not. */
     readonly overseenReason: (threadId: ThreadId) => Effect.Effect<OverseenReason | null>;
     readonly hygieneFor: (
@@ -550,11 +563,47 @@ const make = Effect.gen(function* () {
   let coordinatorSince: IsoDateTime | null = Option.getOrNull(
     yield* store.getSetting("coordinatorSince").pipe(Effect.mapError(storeFailed)),
   );
+  const markedChats = new Set<ThreadId>(
+    (yield* store
+      .listRecords({ kind: "person-chat", status: "active", limit: -1 })
+      .pipe(Effect.mapError(storeFailed))).map((row) => ThreadId.make(row.id)),
+  );
+  /** Followed threads that are the person's; settled when the link is written, not at each read. */
+  const personsChats = new Set<ThreadId>();
+  const settleWhose = Effect.fnUntraced(function* (thread: RoleThread, linkedAt: IsoDateTime) {
+    const seen = new Set<ThreadId>();
+    let source: RoleThread | null = thread;
+    // A handed-over conversation is still the person's when its earlier thread was.
+    while (source !== null && !seen.has(source.id)) {
+      seen.add(source.id);
+      if (
+        markedChats.has(source.id) ||
+        source.createdBy === "user" ||
+        (yield* projections
+          .hasPersonMessageBefore(source.id, linkedAt)
+          .pipe(Effect.mapError(unreadable)))
+      ) {
+        personsChats.add(thread.id);
+        return;
+      }
+      const from: ThreadId | undefined = source.handedOffFrom?.threadId;
+      source =
+        from === undefined
+          ? null
+          : yield* projections.findThread(from).pipe(Effect.mapError(unreadable));
+    }
+    personsChats.delete(thread.id);
+  });
+  const isPersonsChat = (threadId: ThreadId) =>
+    markedChats.has(threadId) || personsChats.has(threadId);
   const launchedAlone = new Set<ThreadId>();
   for (const link of links.values()) {
-    if (link.reason !== "launched-by-coordinator") continue;
+    if (link.releasedAt !== null && link.reason !== "launched-by-coordinator") continue;
     const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
-    if (thread !== null && isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
+    if (thread === null) continue;
+    if (link.reason === "launched-by-coordinator" && isLaunchedAlone(thread))
+      launchedAlone.add(link.threadId);
+    if (link.releasedAt === null) yield* settleWhose(thread, link.createdAt);
   }
   const writeLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<RegistryChange>();
@@ -752,6 +801,7 @@ const make = Effect.gen(function* () {
     if (thread === null) return yield* notFound(link.threadId);
     const stored: StoredLink = { ...link, workdir: thread.worktreePath };
     yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
+    yield* settleWhose(thread, link.createdAt);
     links.set(link.threadId, stored);
     if (isLaunchedAlone(thread)) launchedAlone.add(link.threadId);
     yield* seedLinkFacts(thread);
@@ -1071,7 +1121,12 @@ const make = Effect.gen(function* () {
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       runThreads.current = (thread) =>
-        isCoordinatorRunThread(thread, coordinatorThreadId, links.get(thread.id));
+        isCoordinatorRunThread(
+          thread,
+          coordinatorThreadId,
+          links.get(thread.id),
+          isPersonsChat(thread.id),
+        );
     }),
     () =>
       Effect.sync(() => {
@@ -1646,6 +1701,15 @@ const make = Effect.gen(function* () {
           }
           const existing = activeLink(threadId);
           if (existing !== undefined) {
+            // The person's hand-over takes a chat that is only followed, keeping why it was.
+            if (createdBy === "person") {
+              const { workdir: _workdir, ...link } = existing;
+              return yield* writeLink({
+                ...link,
+                overseerThreadId: coordinatorThreadId,
+                createdBy,
+              });
+            }
             if (existing.reason === reason && existing.overseerThreadId === coordinatorThreadId) {
               const { workdir: _workdir, ...link } = existing;
               return link;
@@ -1904,6 +1968,43 @@ const make = Effect.gen(function* () {
         return activeLink(threadId)?.reason ?? null;
       }).pipe(Effect.orElseSucceed(() => null)),
     ),
+    chatOwnership: Effect.fn("CoordinatorRegistry.chatOwnership")(
+      function* (threadId) {
+        const nobody = { overseenByThreadId: null, followedByThreadId: null };
+        const link = activeLink(threadId);
+        if (link === undefined || threadId === coordinatorThreadId) return nobody;
+        if (threadId === (yield* chiefId) && (yield* chiefOn(threadId))) return nobody;
+        return {
+          overseenByThreadId: runsFollowedChat(link, isPersonsChat(threadId))
+            ? coordinatorThreadId
+            : null,
+          followedByThreadId: coordinatorThreadId,
+        };
+      },
+      Effect.orElseSucceed(() => ({ overseenByThreadId: null, followedByThreadId: null })),
+    ),
+    runsChat: (threadId) =>
+      Effect.sync(() => {
+        const link = activeLink(threadId);
+        return link !== undefined && runsFollowedChat(link, isPersonsChat(threadId));
+      }),
+    markPersonChat: Effect.fn("CoordinatorRegistry.markPersonChat")(function* (threadId) {
+      if (markedChats.has(threadId)) return;
+      const now = yield* nowIso;
+      yield* store
+        .putRecord({
+          kind: "person-chat",
+          id: threadId,
+          threadId,
+          status: "active",
+          createdAt: now,
+          updatedAt: now,
+          body: {},
+        })
+        .pipe(Effect.mapError(storeFailed));
+      markedChats.add(threadId);
+      yield* emit({ kind: "record-changed", threadId });
+    }, writeLock.withPermit),
     hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
       if (activeLink(threadId) === undefined) return null;
       const facts = yield* factsOf(threadId);

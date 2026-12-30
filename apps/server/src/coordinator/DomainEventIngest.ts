@@ -23,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -32,7 +33,12 @@ import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
-import { candidateOf, dispatchCommandReason, lineageReason } from "./autoOversee.ts";
+import {
+  candidateOf,
+  dispatchMessageReason,
+  dispatchShellReason,
+  lineageReason,
+} from "./autoOversee.ts";
 import type { RegistryChange } from "./CoordinatorRegistry.ts";
 
 /** The questions the thread's own runs asked. Older child threads still store copies of their parent's. */
@@ -162,6 +168,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const store = yield* CoordinatorStore.CoordinatorStore;
   const scope = yield* Scope.Scope;
+  const path = yield* Path.Path;
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const overseeState = () => ({
@@ -497,7 +504,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         ) {
           return;
         }
-        const reason = dispatchCommandReason(message.text);
+        const reason = dispatchMessageReason(message.text);
         if (reason !== null) yield* host.autoOversee(event.threadId, reason);
         seenMessages.add(message.id);
         if (
@@ -520,13 +527,12 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       case "turn-item.updated": {
         const item = event.payload;
-        const text =
+        const reason =
           item.type === "command_execution"
-            ? item.input
+            ? dispatchShellReason(path, item.input)
             : item.type === "user_message" && item.createdBy === "user"
-              ? item.text
+              ? dispatchMessageReason(item.text)
               : null;
-        const reason = text === null ? null : dispatchCommandReason(text);
         if (reason !== null) yield* host.autoOversee(event.threadId, reason);
         return;
       }

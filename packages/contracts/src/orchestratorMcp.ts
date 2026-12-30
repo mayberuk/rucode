@@ -435,6 +435,12 @@ export const OrchestratorMcpModelFromPerson = Schema.String.check(
 export const orchestratorMcpLaunchWorkFields = {
   work: Schema.optional(Schema.Literals(["agreed-plan", "analysis-or-decision"])),
   modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
+  forPerson: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true: the person will talk in this chat, so it stays in their chat list. false: a driver doing work. Required from Chief/coordinator.",
+    }),
+  ),
 };
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({

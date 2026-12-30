@@ -1137,6 +1137,11 @@ export interface ProjectionStoreV2Shape {
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
+  /** Whether the person themself wrote in the thread, from an app of theirs, before `before`. */
+  readonly hasPersonMessageBefore: (
+    threadId: ThreadId,
+    before: IsoDateTime,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** Threads carrying a coordinator's mark or its waiting cards, archived ones included. */
   readonly getCoordinationMarkedThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
@@ -15165,6 +15170,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const hasPersonMessageBefore = Effect.fn("ProjectionStore.hasPersonMessageBefore")(function* (
+      threadId: ThreadId,
+      before: IsoDateTime,
+    ) {
+      const rows = yield* sql`
+        SELECT 1
+        FROM orchestration_v2_projection_messages
+        WHERE thread_id = ${threadId} AND created_at < ${before} AND role = 'user'
+          AND json_extract(payload_json, '$.createdBy') = 'user'
+          AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
+        LIMIT 1
+      `;
+      return rows.length > 0;
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getCoordinationMarkedThreadIds = Effect.fn(
       "ProjectionStore.getCoordinationMarkedThreadIds",
     )(function* () {
@@ -15376,6 +15396,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      hasPersonMessageBefore: readOnReader(hasPersonMessageBefore),
       getCoordinationMarkedThreadIds: readOnReader(getCoordinationMarkedThreadIds),
       getSubagentOpenQuestions: readOnReader(getSubagentOpenQuestions),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),

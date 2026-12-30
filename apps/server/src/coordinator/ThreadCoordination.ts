@@ -11,7 +11,6 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Calls from "./CoordinatorCalls.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
-import { RUN_BY_COORDINATOR } from "./CoordinatorRunThreads.ts";
 
 const RETRY_DELAY = "1 minute";
 const WAITING_CALLS_MAX = 100;
@@ -70,15 +69,7 @@ const make = Effect.gen(function* () {
     if (thread === null || thread.deletedAt !== null) return;
     const coordinator = yield* registry.coordinatorThreadId;
     const isCoordinator = threadId === coordinator;
-    const reason = yield* registry.overseenReason(threadId);
-    const overseenByThreadId =
-      !isCoordinator &&
-      thread.createdBy === "agent" &&
-      reason !== null &&
-      RUN_BY_COORDINATOR.has(reason)
-        ? coordinator
-        : null;
-    const followedByThreadId = !isCoordinator && reason !== null ? coordinator : null;
+    const { overseenByThreadId, followedByThreadId } = yield* registry.chatOwnership(threadId);
     // Facts about overseen threads change all day; only a changed mark is worth a command.
     if (
       !isCoordinator &&

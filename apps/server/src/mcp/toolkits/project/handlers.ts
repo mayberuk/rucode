@@ -32,6 +32,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { markPersonChat } from "../../../coordinator/CoordinatorService.ts";
 import { checkHardRules, HardRulesSlot } from "../../../coordinator/HardRules.ts";
 import { makeLaunchCheck } from "../../../coordinator/StopSwitch.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
@@ -359,6 +360,11 @@ const launchesThread = McpToolAccess.startsThreads(
         input.initiative !== undefined ||
         input.driverDoneBy !== undefined ||
         input.driverBudgetUsd !== undefined;
+      yield* OrchestrationMcp.requireLaunchAudience(
+        scope,
+        caller,
+        input.forPerson ?? (isDriver ? false : undefined),
+      );
       const launcherThreadId = isDriver
         ? yield* launcherFor(context, input.initiative?.launcherThreadId)
         : null;
@@ -736,6 +742,15 @@ const launchesThread = McpToolAccess.startsThreads(
         sender !== undefined && scope.client?.senderCoordinates === true
           ? { ...sender, coordinates: true }
           : sender;
+      // Before the launch, so that the link its first event makes already sees the mark.
+      if (input.forPerson === true) {
+        yield* markPersonChat(threadId).pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail }),
+          ),
+        );
+      }
       const result = yield* ThreadMessageIntake.launchThread({
         ...account,
         commandId,
@@ -962,6 +977,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { work, modelFromPerson, ...params } = input;
         const { scope, caller } = yield* loadCaller();
+        yield* OrchestrationMcp.requireLaunchAudience(
+          scope,
+          caller,
+          params.forPerson ??
+            (params.initiative !== undefined ||
+            params.driverDoneBy !== undefined ||
+            params.driverBudgetUsd !== undefined
+              ? false
+              : undefined),
+        );
         const selection = params.modelSelection;
         if (
           selection === undefined ||
