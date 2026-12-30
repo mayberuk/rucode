@@ -31,7 +31,7 @@ export function coordinatorNodes(state: LiveMapState) {
       add(chat.environmentId, followedByThreadId, shell?.title ?? "");
     }
     const followedFrom = chat.source.followedFrom;
-    if (followedFrom !== undefined) add(followedFrom.environmentId, null, followedFrom.name);
+    if (followedFrom != null) add(followedFrom.environmentId, null, followedFrom.name);
   }
 
   return [...found].map(([environmentId, { threadId, name }]) => {
@@ -56,7 +56,7 @@ export const coordinatorSource: MapSource<LiveMapState> = (state) => ({
     const followedFrom = chat.source.followedFrom;
     const followers = [
       ...(followedByThreadId === null ? [] : [chat.environmentId]),
-      ...(followedFrom === undefined ? [] : [followedFrom.environmentId]),
+      ...(followedFrom == null ? [] : [followedFrom.environmentId]),
     ];
     return followers.map((environmentId) => ({
       from: coordinatorNodeId(environmentId),

@@ -3106,7 +3106,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   overseenByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   followedByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   launchedFrom: Schema.optional(OrchestrationV2ShellLaunchedFrom),
-  followedFrom: Schema.optional(OrchestrationV2FollowedFrom),
+  followedFrom: Schema.optional(Schema.NullOr(OrchestrationV2FollowedFrom)),
   openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestionSummary)),
   openQuestionCount: Schema.optional(NonNegativeInt),
   possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
