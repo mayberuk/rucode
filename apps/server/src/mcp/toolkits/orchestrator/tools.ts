@@ -414,8 +414,7 @@ const EnvironmentLinkTool = Tool.make("t3_environment_link", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
-  description:
-    "Forget a linked environment; its session there ends once that machine answers.",
+  description: "Forget a linked environment; its session there ends once that machine answers.",
   parameters: OrchestratorMcpEnvironmentUnlinkInput,
   success: OrchestratorMcpEnvironmentUnlinkResult,
   failure: OrchestratorMcpFailure,

@@ -6275,7 +6275,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         Effect.gen(function* () {
           const marked: Array<ThreadId> = [];
           const created = yield* service
-            .createThreads(scope, { threads: [{ target: { model: "gpt-5.4" }, forPerson: true, driverBudgetUsd: 5 }] })
+            .createThreads(scope, {
+              threads: [{ target: { model: "gpt-5.4" }, forPerson: true, driverBudgetUsd: 5 }],
+            })
             .pipe(
               Effect.provideService(CoordinatorService, {
                 markPersonChat: (threadId: ThreadId) =>

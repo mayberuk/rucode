@@ -470,7 +470,9 @@ const launchesThread = McpToolAccess.startsThreads(
           scope,
           caller,
           input.forPerson ??
-            (input.initiative !== undefined || input.driverDoneBy !== undefined ? false : undefined),
+            (input.initiative !== undefined || input.driverDoneBy !== undefined
+              ? false
+              : undefined),
         );
       // Inheriting would spend the caller's model on work nobody picked it for.
       if (!replaying && caller !== undefined && input.modelSelection === undefined)
