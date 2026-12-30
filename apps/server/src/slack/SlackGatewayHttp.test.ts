@@ -230,6 +230,7 @@ it.layer(NodeServices.layer)("SlackGatewayHttp", (it) => {
               "content-type": "application/json",
               "content-length": expect.any(String),
               "mcp-protocol-version": "2025-06-18",
+              "x-mcp-compression": "off",
             },
             contentType: "application/json",
             body: {
@@ -246,6 +247,30 @@ it.layer(NodeServices.layer)("SlackGatewayHttp", (it) => {
           USERS_DECODED,
         );
         expect(cli.requests).toEqual([]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("asks for a long reply whole, so it still parses", () =>
+      Effect.gen(function* () {
+        const members = Array.from({ length: 60 }, (_, index) => ({
+          id: `UEXAMPLE${index}`,
+          name: `member-${index}`,
+        }));
+        const long = JSON.stringify({ ok: true, members });
+        expect(long.length).toBeGreaterThan(2_000);
+        const http = yield* setup({
+          credentials: credentialsFile(),
+          reply: (request, id) =>
+            json(
+              rpcResult(
+                id,
+                request.headers["x-mcp-compression"] === "off"
+                  ? long
+                  : `${long}\n\n[reply shortened by the gateway]`,
+              ),
+            ),
+        });
+        expect(yield* http.gateway.call("slack_get_users", {})).toStrictEqual({ members });
       }).pipe(Effect.scoped),
     );
 
