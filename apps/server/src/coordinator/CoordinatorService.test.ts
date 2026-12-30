@@ -1367,7 +1367,7 @@ describe("what RuCode recorded", () => {
   it.effect("goes under a driver's question, without commits or checks for a linked server", () =>
     Effect.gen(function* () {
       const wakeInputs = yield* WakeInputs;
-      const lastMessage = { kind: "answer", at: at(0), text: "Assume no." };
+      const lastMessage = { kind: "answer" as const, at: at(0), text: "Assume no." };
       assert.deepStrictEqual(yield* wakeInputs.questionFacts(coordinator, { threadId: worker }), {
         lastMessage,
         latestCommit: "3f2a91c Larger tap targets",
