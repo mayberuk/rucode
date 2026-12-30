@@ -773,6 +773,11 @@ describe("decodeMergeRequestWatchFingerprintJson", () => {
     const approval = { approvedBy: { nodes: [{ username: "reviewer" }] } };
     expect(read(approval)?.remarks).not.toBe(base?.remarks);
     expect(MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY).toContain("approvedBy");
+    // Nor does withdrawing it, or taking a merge request out of draft.
+    const second = { approvedBy: { nodes: [{ username: "reviewer" }, { username: "other" }] } };
+    expect(read(approval)?.remarks).not.toBe(read(second)?.remarks);
+    expect(read({ draft: true })?.status).not.toBe(read({ draft: false })?.status);
+    expect(MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY).toMatch(/\bdraft\b/);
     // A target branch moving on leaves merge_status at can_be_merged on fast-forward projects.
     expect(read({ detailedMergeStatus: "NEED_REBASE" })?.status).not.toBe(base?.status);
   });

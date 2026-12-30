@@ -2376,7 +2376,7 @@ export function decodeMergeRequestFileStatsJson(raw: string): Result.Result<
 export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) {
-      state mergeStatusEnum detailedMergeStatus conflicts diffHeadSha
+      state draft mergeStatusEnum detailedMergeStatus conflicts diffHeadSha
       userPermissions { updateMergeRequest }
       headPipeline {
         id status
@@ -2416,6 +2416,7 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
           mergeRequest: Schema.NullOr(
             Schema.Struct({
               state: Schema.String,
+              draft: Schema.optional(Schema.Boolean),
               mergeStatusEnum: Schema.NullOr(Schema.String),
               detailedMergeStatus: Schema.optional(Schema.NullOr(Schema.String)),
               conflicts: Schema.Boolean,
@@ -2520,6 +2521,7 @@ export function decodeMergeRequestWatchFingerprintJson(
   return Result.succeed({
     status: [
       mr.state,
+      mr.draft ?? "",
       mr.mergeStatusEnum ?? "",
       mr.detailedMergeStatus ?? "",
       mr.conflicts,
