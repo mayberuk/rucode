@@ -104,8 +104,9 @@ import { RUN_BY_COORDINATOR } from "./CoordinatorRunThreads.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
-import { ownQuestions } from "./DomainEventIngest.ts";
+import { ownQuestions, withWholeText } from "./DomainEventIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
+import { dayTime } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 import {
@@ -621,8 +622,6 @@ const MIX_BUDGET_SECONDS = 600;
 const DEFAULT_CALL_LIMIT = 50;
 const DEFAULT_WAKE_LIMIT = 20;
 const HANDOVER_MAX_BYTES = 8000;
-const dayTime = (iso: string) => `${iso.slice(5, 10)} ${iso.slice(11, 16)}Z`;
-
 const GROUP_ORDER = ["needs-you", "watching", "on-track", "paused", "done"] as const;
 
 const person: CoordinatorCaller = { kind: "person" };
@@ -2512,10 +2511,14 @@ export const inputsLayer = Layer.effect(
         function* (threadId: ThreadId, coordinatorThreadId: ThreadId) {
           const thread = yield* projections.findThread(threadId);
           if (thread?.overseenByThreadId !== coordinatorThreadId) return [];
-          const asked = (yield* ownQuestions(projections, thread)).map(({ runId, text }) => ({
-            runId,
-            text,
-          }));
+          const own = yield* ownQuestions(projections, thread);
+          const asked = (yield* withWholeText(projections, threadId, own)).map(
+            ({ runId, text, full }) => ({
+              runId,
+              text,
+              ...(full === undefined ? {} : { full }),
+            }),
+          );
           if (asked.length === 0) return [];
           const request = (yield* projections.getThreadShell(threadId))?.pendingRuntimeRequest;
           return request != null && questionKeyOfRequest(request.id) !== null ? asked : [];

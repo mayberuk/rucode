@@ -98,7 +98,7 @@ export type RegistryChange =
       readonly threadId: ThreadId;
       readonly requestId?: RuntimeRequestId;
       /** Set when the thread asked in its final message instead of through a request. */
-      readonly asked?: { readonly runId: RunId; readonly text: string };
+      readonly asked?: { readonly runId: RunId; readonly text: string; readonly full?: string };
     }
   | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
   | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }

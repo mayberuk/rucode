@@ -16,6 +16,7 @@ import type {
   ThreadPullRequestLink,
   MessageId,
 } from "@t3tools/contracts";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
@@ -40,14 +41,15 @@ import {
   lineageReason,
 } from "./autoOversee.ts";
 import type { RegistryChange } from "./CoordinatorRegistry.ts";
+import { writtenQuestion } from "./questionBlock.ts";
 
 /** The questions the thread's own runs asked. Older child threads still store copies of their parent's. */
 export const ownQuestions = Effect.fnUntraced(function* (
   projections: ProjectionStore.ProjectionStoreV2Shape,
   thread: OrchestrationV2AppThread,
 ) {
-  const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, text }) =>
-    runId === undefined ? [] : [{ key, runId, text }],
+  const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, text, messageId }) =>
+    runId === undefined ? [] : [{ key, runId, text, messageId }],
   );
   if (asked.length === 0) return [];
   const own = yield* projections
@@ -60,6 +62,26 @@ export const ownQuestions = Effect.fnUntraced(function* (
       }),
     );
   return asked.filter(({ runId }) => own.has(runId));
+});
+
+/** Adds each question's whole wording, read from the message that asked it. */
+export const withWholeText = Effect.fnUntraced(function* <
+  A extends { readonly text: string; readonly messageId?: MessageId | undefined },
+>(
+  projections: ProjectionStore.ProjectionStoreV2Shape,
+  threadId: ThreadId,
+  questions: ReadonlyArray<A>,
+) {
+  const ids = questions.flatMap(({ messageId }) => messageId ?? []);
+  const messages = ids.length === 0 ? null : yield* projections.getMessagesById(threadId, ids);
+  return questions.map((question) => {
+    const message =
+      question.messageId === undefined ? undefined : messages?.get(question.messageId);
+    return {
+      ...question,
+      ...(message === undefined ? {} : { full: writtenQuestion(message.text, question.text) }),
+    };
+  });
 });
 
 /** What the ingest asks of the registry, which owns how links and facts are stored. */
@@ -413,18 +435,24 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       thread.overseenByThreadId !== host.coordinatorThreadId()
     )
       return;
-    const asked = (yield* ownQuestions(projections, thread)).flatMap(({ key, runId, text }) => {
-      const id = `${thread.id}:${key}:${runId}`;
-      return seenQuestions.has(id) ? [] : [{ id, runId, text }];
+    const asked = (yield* ownQuestions(projections, thread)).flatMap((question) => {
+      const id = `${thread.id}:${question.key}:${question.runId}`;
+      return seenQuestions.has(id) ? [] : [{ id, ...question }];
     });
-    for (const { id, runId, text } of asked) {
+    for (const { id, runId, text, full } of yield* withWholeText(projections, thread.id, asked)) {
       yield* host.emit({
         kind: "thread-needs-input",
         threadId: thread.id,
-        asked: { runId, text },
+        asked: { runId, text, ...(full === undefined ? {} : { full }) },
       });
       seenQuestions.add(id);
     }
+  });
+
+  const askCard = Effect.fnUntraced(function* (threadId: ThreadId, requestId: RuntimeRequestId) {
+    if (askedRequests.has(requestId)) return;
+    yield* host.emit({ kind: "thread-needs-input", threadId, requestId });
+    askedRequests.add(requestId);
   });
 
   const handle = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
@@ -495,12 +523,13 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         if (request.status !== "pending") return yield* host.clearWaitingOnPerson(event.threadId);
         if (askedRequests.has(request.id)) return;
         yield* host.setWaitingOnPerson(event.threadId, DateTime.formatIso(request.createdAt));
-        askedRequests.add(request.id);
-        return yield* host.emit({
-          kind: "thread-needs-input",
-          threadId: event.threadId,
-          requestId: request.id,
+        // Only the card holds the question's words, and some providers publish it after this.
+        const { turnItems } = yield* projections.getThreadRecords(event.threadId, ["turnItems"], {
+          turnItemRequestIds: [request.id],
         });
+        if (turnItems.some((item) => item.type === "user_input_request"))
+          yield* askCard(event.threadId, request.id);
+        return;
       }
       case "message.updated": {
         const message = event.payload;
@@ -535,6 +564,13 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       case "turn-item.updated": {
         const item = event.payload;
+        if (
+          item.type === "user_input_request" &&
+          isOrchestrationV2WorkActive(item.status) &&
+          host.isOverseen(event.threadId)
+        ) {
+          return yield* askCard(event.threadId, item.requestId);
+        }
         const reason =
           item.type === "command_execution"
             ? dispatchShellReason(path, item.input)

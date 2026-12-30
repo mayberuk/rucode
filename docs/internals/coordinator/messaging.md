@@ -46,6 +46,9 @@ accident. The tools live in
   lines and messages may be shortened to fit; a question waits for the next wake instead
   ([wakeDigest.ts](../../../apps/server/src/coordinator/wakeDigest.ts)). Only one too large for the
   digest's wire limit on its own is clipped, and it says where to read the rest.
+- The words come from where they are whole. The runtime request holds none, and some providers
+  publish it before its card, so a card question wakes once the card can be read. The thread's stored
+  copy of a written question is cut and has no answers, so those are read from the asking message.
 
 ## Turn context is an app-context entry
 

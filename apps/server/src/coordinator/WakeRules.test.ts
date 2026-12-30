@@ -935,7 +935,7 @@ describe("thread changes", () => {
       });
       const added = [
         "Added by RuCode",
-        "Your last answer (10:30Z): Assume no until a yes arrives.",
+        "Your last answer (12-13 10:30Z): Assume no until a yes arrives.",
         "Latest commit: 3f2a91c Larger tap targets",
         "Failing check: none",
       ];

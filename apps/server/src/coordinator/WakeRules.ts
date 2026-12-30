@@ -85,6 +85,7 @@ interface ThreadState {
 export interface OpenThreadQuestion {
   readonly runId: RunId;
   readonly text: string;
+  readonly full?: string;
 }
 
 /**
@@ -662,7 +663,14 @@ const make = Effect.gen(function* () {
       threadTitle: yield* titleOf(change.threadId),
       kind: "question",
       text: text === null ? "is waiting for an answer to its question" : `asks: ${text}`,
-      ...(text === null ? {} : { question: yield* asked({ text }, { threadId: change.threadId }) }),
+      ...(text === null
+        ? {}
+        : {
+            question: yield* asked(
+              { text: change.asked?.full ?? text },
+              { threadId: change.threadId },
+            ),
+          }),
       source: "rucode-events",
       observedAt: yield* nowIso,
       ...(onceId === undefined ? {} : { onceKey: `${change.threadId}:${onceId}` }),
@@ -678,8 +686,8 @@ const make = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null) return;
     const open = yield* inputs.openQuestions(threadId, coordinator);
-    for (const { runId, text } of open) {
-      yield* onThreadAsks({ kind: "thread-needs-input", threadId, asked: { runId, text } });
+    for (const asked of open) {
+      yield* onThreadAsks({ kind: "thread-needs-input", threadId, asked });
     }
   });
 

@@ -1,6 +1,7 @@
 // The one place that lays out a driver's question. Plain `Label: text` lines and a tab for a
 // continued line: aligned columns cost the reader tokens and say nothing more.
 import type { CoordinatorSentMessage, WakeItem } from "@t3tools/contracts";
+import { parseClosingQuestions } from "@t3tools/shared/closingQuestions";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -12,6 +13,32 @@ export const clock = (iso: string) =>
     onNone: () => iso,
     onSome: (time) => `${DateTime.formatIso(time).slice(11, 16)}Z`,
   });
+
+/** For what may be days old. */
+export const dayTime = (iso: string) => `${iso.slice(5, 10)} ${iso.slice(11, 16)}Z`;
+
+export const optionLine = (answer: string, index: number) =>
+  `Option ${String.fromCharCode(65 + index)}: ${answer}`;
+
+const unbolded = (text: string) => text.replaceAll("**", "").trim();
+const FIRST_QUESTION = /\*\*(?:Just confirm|Needs your call)/;
+
+/** The stored copy of a question written in a reply is cut and leaves its answers out. */
+export function writtenQuestion(message: string, stored: string) {
+  const asked = parseClosingQuestions(message)?.questions.find(({ text }) =>
+    unbolded(text).startsWith(stored.trim()),
+  );
+  if (asked === undefined) {
+    // No buttons to take apart, so everything from the first question on goes along.
+    const from = message.search(FIRST_QUESTION);
+    return from < 0 ? stored : message.slice(from).trim();
+  }
+  return [
+    unbolded(asked.text),
+    ...(asked.explanation === undefined ? [] : [asked.explanation]),
+    ...asked.answers.map(optionLine),
+  ].join("\n");
+}
 
 export const truncate = (text: string, max: number) =>
   text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
@@ -51,7 +78,7 @@ export function questionBlock(item: WakeItem) {
     ...(lastMessage === undefined
       ? []
       : [
-          `${MESSAGE_LABELS[lastMessage.kind]} (${clock(lastMessage.at)}): ${truncate(oneLine(lastMessage.text), LAST_MESSAGE_MAX)}`,
+          `${MESSAGE_LABELS[lastMessage.kind]} (${dayTime(lastMessage.at)}): ${truncate(oneLine(lastMessage.text), LAST_MESSAGE_MAX)}`,
         ]),
     ...(latestCommit === undefined ? [] : [`Latest commit: ${oneLine(latestCommit)}`]),
     ...(failingCheck === undefined ? [] : [`Failing check: ${oneLine(failingCheck)}`]),

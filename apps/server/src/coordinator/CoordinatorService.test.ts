@@ -1358,9 +1358,9 @@ describe("what RuCode recorded", () => {
         "- expected 12-13 11:30Z Title of thread:worker: PR ready",
         "- hold until 12-13 12:30Z Title of thread:worker: waiting on review",
         "Allowed by the grant:",
-        "- 10:30Z merge o/r #7",
+        "- 12-13 10:30Z merge o/r #7",
         "Your last message to each open chat:",
-        "- 10:30Z Title of thread:worker (thread:worker): Assume no.",
+        "- 12-13 10:30Z Title of thread:worker (thread:worker): Assume no.",
       ]);
     }).pipe(Effect.provide(recordedStack)),
   );
@@ -1377,6 +1377,60 @@ describe("what RuCode recorded", () => {
     assert.include(text, "merge o/r #0\n");
     assert.include(text, "Driver (thread:worker): Assume no.");
     assert.isBelow(new TextEncoder().encode(text).length, 4700);
+  });
+
+  it("keeps secrets out of every part of the record", () => {
+    const secrets = [
+      `curl -d '{"password":"s3cret-json"}' https://example.test`,
+      `curl -H "X-Figma-Token: s3cret-header" https://example.test`,
+      "sshpass -p s3cret-ssh ssh host",
+      "printf '%s' s3cret-sudo | sudo -S -p '' true",
+      "DB_PASS=s3cret-env ./migrate",
+      "publish --with npm_s3cretnpmtoken",
+      "pay sk_live_s3cretstripekey",
+    ];
+    const text = renderLog({
+      running: [
+        ...secrets.map((command, index) => ({
+          kind: "shell" as const,
+          label: `job ${index}`,
+          command: { text: command, outputFile: null },
+        })),
+        { kind: "subagent" as const, label: "Log in with API_TOKEN=s3cret-label" },
+      ],
+      promised: ["- expected 12-13 11:30Z Deploy with API_TOKEN=s3cret-promise"],
+      allowed: [],
+      answered: [{ at: at(0), chat: "Driver", text: "Use PASSWORD=s3cret-answer" }],
+    });
+    assert.notInclude(text, "s3cret");
+  });
+
+  it("names a time limit only where the command runs under one", () => {
+    const limitOf = (text: string) =>
+      /Time limit: (.*)/.exec(
+        renderLog({
+          running: [{ kind: "shell", label: "job", command: { text, outputFile: null } }],
+          promised: [],
+          allowed: [],
+          answered: [],
+        }),
+      )?.[1];
+    assert.strictEqual(limitOf("mytool --timeout 60000 run"), "unknown");
+    assert.strictEqual(limitOf("cd /srv && timeout -k 5 600 ./check"), "600 s");
+    assert.strictEqual(limitOf("timeout --kill-after=60 7000 bash wait.sh"), "7000 s");
+  });
+
+  it("still lists what runs when one helper's label is a whole prompt", () => {
+    const text = renderLog({
+      running: [
+        { kind: "subagent", label: "Read every file. ".repeat(600) },
+        { kind: "shell", label: "Run checks" },
+      ],
+      promised: [],
+      allowed: [],
+      answered: [],
+    });
+    assert.include(text, "- shell: Run checks");
   });
 
   it.effect("goes under a driver's question, without commits or checks for a linked server", () =>

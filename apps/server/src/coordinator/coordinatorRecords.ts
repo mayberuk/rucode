@@ -17,6 +17,7 @@ import { rosterTaskWork } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { pullRequestFact } from "./CoordinatorRegistry.ts";
+import { optionLine } from "./questionBlock.ts";
 
 export interface SentRecord extends CoordinatorSentMessage {
   readonly threadId: ThreadId;
@@ -108,9 +109,8 @@ const cardText = (
     // The first question takes the block's own "Question:" label; every later line brings its own.
     ...questions.flatMap(({ question, options }, index) => [
       index === 0 ? question : `Question ${index + 1}: ${question}`,
-      ...options.map(
-        ({ label, description }, option) =>
-          `Option ${String.fromCharCode(65 + option)}: ${label}${description === label ? "" : ` (${description})`}`,
+      ...options.map(({ label, description }, option) =>
+        optionLine(description === label ? label : `${label} (${description})`, option),
       ),
     ]),
     `Answer with: requestId ${requestId}, answers keyed ${questions.map(({ id }) => id).join(", ")}`,
