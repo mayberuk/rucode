@@ -71,6 +71,7 @@ import {
   tsBefore,
   unreadableRow,
 } from "./slackRows.ts";
+import type { SlackNewestMessage } from "./SlackReads.ts";
 
 export interface SlackIdentity {
   readonly userId: SlackUserId;
@@ -87,6 +88,11 @@ export class SlackActivity extends Context.Service<
     readonly identity: Stream.Stream<SlackIdentity | undefined>;
     /** Replaces the live-event loop and returns the status once the new attempt settles. */
     readonly restart: Effect.Effect<SlackConnectionStatus>;
+    /** Adds a message found without the live feed, unless the list already has it. */
+    readonly note: (
+      message: SlackNewestMessage,
+      reason: "dm" | "thread",
+    ) => Effect.Effect<void, SlackError>;
     readonly markSeen: (input: SlackMarkSeenInput) => Effect.Effect<void, SlackError>;
     readonly markUnseen: (input: SlackConversationRef) => Effect.Effect<void, SlackError>;
     readonly dismiss: (input: SlackActivityKeyInput) => Effect.Effect<void, SlackError>;
@@ -239,7 +245,8 @@ type TriggerRead =
       // Present for a reply when Slack returned the thread's parent with it.
       readonly parent: HistoryMessage | undefined;
     }
-  | { readonly _tag: "Refused" };
+  | { readonly _tag: "Refused" }
+  | { readonly _tag: "Failed"; readonly error: SlackError };
 
 const replyThreadTs = ({ state }: SlackTrigger): SlackTs | undefined =>
   state.thread_ts !== undefined && state.thread_ts !== state.ts ? state.thread_ts : undefined;
@@ -614,6 +621,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
 
   const readTriggerMessage = Effect.fn("SlackActivity.readTriggerMessage")(function* (
     trigger: SlackTrigger,
+    retries: number = TRIGGER_READ_RETRIES,
   ): Effect.fn.Return<TriggerRead | undefined> {
     const { channel, ts } = trigger.state;
     const threadTs = replyThreadTs(trigger);
@@ -635,7 +643,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     ).pipe(
       Effect.retry({
         schedule: Schedule.exponential(TRIGGER_READ_RETRY_BASE),
-        times: TRIGGER_READ_RETRIES,
+        times: retries,
         while: (error) => TRANSIENT_READ_REASONS.has(error.reason),
       }),
       Effect.result,
@@ -648,7 +656,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
         channel,
         reason: error.reason,
       });
-      return undefined;
+      return { _tag: "Failed", error };
     }
 
     const messages: ReadonlyArray<HistoryMessage> = response.success.messages ?? [];
@@ -665,7 +673,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
   const rowFromTrigger = Effect.fnUntraced(function* (
     trigger: SlackTrigger,
     reason: SlackActivityReason | undefined,
-    read: TriggerRead,
+    read: Exclude<TriggerRead, { _tag: "Failed" }>,
   ) {
     const { channel, ts } = trigger.state;
     const threadTs = replyThreadTs(trigger);
@@ -878,6 +886,42 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     ),
   );
 
+  const note = Effect.fn("SlackActivity.note")(function* (
+    { channelId, ts, threadTs }: SlackNewestMessage,
+    reason: "dm" | "thread",
+  ) {
+    const key = slackMessageKey(channelId, ts);
+    const who = confirmed;
+    if (who === undefined || !savedLoaded) return;
+    if ((yield* Ref.get(rows)).has(key) || (yield* store.isDismissed(key))) return;
+    const trigger: SlackTrigger = {
+      type: "timer",
+      state: {
+        event_id: key,
+        kind: "message",
+        channel: channelId,
+        ts,
+        ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+        reasons: [reason],
+      },
+    };
+    // The timer retries at its next look, so a failed read is not retried here.
+    const read = yield* readTriggerMessage(trigger, 0);
+    if (read?._tag === "Failed") return yield* read.error;
+    // A reconnect names the same account again in a new object.
+    if (read === undefined || confirmed?.userId !== who.userId) return;
+    // The DM unread count in a cached lookup predates this message.
+    yield* directory.invalidateConversation(channelId);
+    const { entry, info } = yield* rowFromTrigger(trigger, reason, read);
+    // Interrupting between the two would leave a row that is never saved to the local copy.
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        if (!(yield* upsert(entry, "insert"))) return;
+        if (read._tag === "Found") yield* writeToLocalCopy(trigger, read, info);
+      }),
+    );
+  });
+
   const rowFromSearch = Effect.fnUntraced(function* (
     message: SearchMessage,
     teamId: SlackTeamId | undefined,
@@ -1047,7 +1091,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     ) {
       const { channel, ts } = trigger.state;
       const read = yield* readTriggerMessage(trigger);
-      if (read === undefined) return;
+      if (read === undefined || read._tag === "Failed") return;
       const key = slackMessageKey(channel, ts);
       let claimed: boolean | undefined;
       let info: SlackConversationInfo | undefined;
@@ -1461,6 +1505,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     events: eventStream,
     identity: SubscriptionRef.changes(identity),
     restart,
+    note,
     markSeen,
     markUnseen,
     dismiss,

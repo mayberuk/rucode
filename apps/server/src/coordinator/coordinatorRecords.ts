@@ -7,6 +7,7 @@ import {
   type CoordinatorSentMessage,
   type IsoDateTime,
 } from "@t3tools/contracts";
+import { pendingTaskRosters } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveT3McpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -188,9 +189,11 @@ export const make = Effect.gen(function* () {
       const { providerThreads, runs, subagents } = yield* projections.getThreadRecords(
         threadId,
         ["providerThreads", "runs", "subagents"],
-        { providerThreadIds: [activeId], omitSettledSubagents: true },
+        { omitSettledSubagents: true },
       );
-      const tasks = providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
+      const tasks = pendingTaskRosters(providerThreads, activeId).flatMap(
+        (providerThread) => providerThread.pendingBackgroundTasks ?? [],
+      );
       const listed = new Set(tasks.map(({ taskId }) => taskId));
       // Claude keeps its own background agents out of the task list.
       const agents = subagents.filter(
