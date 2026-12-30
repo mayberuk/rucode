@@ -33,7 +33,8 @@ export const reportSource: MapSource<LiveMapState> = (state) => {
             parent !== null && keys.has(parent)
               ? `report:${parent}`
               : coordinatorNodeId(coordinator.environmentId),
-          needsYou: thread.question !== null || state.asks.has(key),
+          // A report's question is asked of its coordinator, so it never waits on the person here.
+          needsYou: false,
           words: `${thread.title} ${thread.environmentLabel}`,
           // A report has no creation time, and `reportedAt` would move the row on each report.
           order: 0,

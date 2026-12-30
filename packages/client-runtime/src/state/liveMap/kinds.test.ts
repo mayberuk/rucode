@@ -219,7 +219,7 @@ describe("MAP_SOURCES", () => {
     expect(map.children.get("coordinator:desk")).toEqual(["report:away:mcp:launch:far"]);
   });
 
-  it("keeps a helper's report that waits for the person, under its parent's while drawn", () => {
+  it("keeps a helper's asking report under its parent's, without counting it for the person", () => {
     const asking = {
       ...report(away, "helper"),
       parentThreadId: ThreadId.make("driver"),
@@ -230,11 +230,7 @@ describe("MAP_SOURCES", () => {
 
     const nested = reported(report(away, "driver"), asking);
     expect(nested.children.get("report:away:driver")).toEqual(["report:away:helper"]);
-    expect([...visibleMap(nested, { needsYou: true, query: "" }).nodes.keys()].sort()).toEqual([
-      "coordinator:desk",
-      "report:away:driver",
-      "report:away:helper",
-    ]);
+    expect([...visibleMap(nested, { needsYou: true, query: "" }).nodes.keys()]).toEqual([]);
     expect(reported(asking).children.get("coordinator:desk")).toEqual(["report:away:helper"]);
   });
 

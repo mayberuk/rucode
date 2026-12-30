@@ -1,19 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 
-import { cn } from "~/lib/utils";
-
 import { STAGE_LABELS } from "../coordinator/coordinatorView.logic";
 
-import { MAP_ASK_CLASS, MapSince, MapSlot, MapTitle } from "./ChatMapCard";
+import { MapSince, MapSlot, MapTitle } from "./ChatMapCard";
 import { mapReportAtom } from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps } from "./mapCard";
 
-function ReportCard({ id, node, children }: MapCardProps) {
+function ReportCard({ id, children }: MapCardProps) {
   const gt = useGT();
   const m = useMessages();
   const report = useAtomValue(mapReportAtom(id.slice("report:".length)));
-  // Why the row is marked, or why it is not moving.
+  // Why the thread is not moving.
   const held = report?.question
     ? gt`Has a question`
     : report?.stage === "blocked" || report?.stage === "paused"
@@ -23,10 +21,7 @@ function ReportCard({ id, node, children }: MapCardProps) {
     <>
       <div
         {...MAP_TARGET}
-        className={cn(
-          "flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          node.needsYou && MAP_ASK_CLASS,
-        )}
+        className="flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <MapSlot />
         <span className="min-w-0 flex-1">
