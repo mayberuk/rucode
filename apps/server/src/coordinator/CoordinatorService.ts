@@ -106,7 +106,7 @@ import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { ownQuestions, withWholeText } from "./DomainEventIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
-import { dayTime } from "./questionBlock.ts";
+import { dayTime, writtenForm } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 import {
@@ -1612,7 +1612,13 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     report: ReportStatusParameters,
   ) {
-    const { stageIgnored } = yield* registry.reportStatus(threadId, report);
+    const { report: form, ...status } = report;
+    const { stageIgnored } = yield* registry.reportStatus(
+      threadId,
+      form === undefined
+        ? status
+        : { ...status, needsDetail: writtenForm(form, status.needsDetail) },
+    );
     const states = yield* rules.states.pipe(Effect.orElseSucceed(() => []));
     const effect = states.find((state) => state.id === "thread-asks-question")?.effect;
     return {
@@ -1631,6 +1637,12 @@ const make = Effect.gen(function* () {
       return yield* refuse("A thread reports only its own status.");
     }
     const remote = yield* remoteOversightOf(threadId);
+    // An older server refuses a whole call for one argument it does not know.
+    if (remote !== null && report.report !== undefined) {
+      return yield* refuse(
+        "`report` does not reach a coordinator on another server, so send the question in needsDetail.",
+      );
+    }
     const result: ReportStatusResult =
       remote !== null
         ? yield* forwarding.report(threadId, report, remote)

@@ -49,6 +49,10 @@ accident. The tools live in
 - The words come from where they are whole. The runtime request holds none, and some providers
   publish it before its card, so a card question wakes once the card can be read. The thread's stored
   copy of a written question is cut and has no answers, so those are read from the asking message.
+- A status report's `report` takes its fields from the report form chats use for Chief
+  ([mail.ts](../../../packages/contracts/src/chief/mail.ts)), so RuCode has one form. The driver's
+  own server writes it into the question text, so wakes carry nothing new. A server refuses a whole
+  call for an argument it does not know, so the form is not sent to another server.
 
 ## Turn context is an app-context entry
 
