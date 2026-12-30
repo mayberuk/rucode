@@ -7,6 +7,7 @@ import {
   isQuiet,
   promiseModeOf,
 } from "@t3tools/contracts";
+import type { ProviderAdapterTurnMessage } from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CHIEF_WAITING_CONTEXT_KEY,
   COORDINATOR_CONTEXT_MAX_BYTES,
@@ -23,7 +24,6 @@ import * as Option from "effect/Option";
 
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { singleLine } from "../coordinator/StandingOrders.ts";
-import type { ProviderAdapterTurnMessage } from "../orchestration-v2/ProviderAdapter.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import { PromiseList } from "../promises/PromiseList.ts";
