@@ -1,3 +1,5 @@
+import * as NodeCrypto from "node:crypto";
+
 import {
   ChiefWorkStateResult,
   ThreadId,
@@ -18,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as CoordinatorCalls from "../coordinator/CoordinatorCalls.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -49,6 +52,15 @@ export const threadFingerprint = Schema.encodeSync(ThreadReading);
 /** Null for a fingerprint in another format, which holds nothing to compare. */
 export const threadReading = (fingerprint: string | null) =>
   Option.getOrNull(decodeReading(fingerprint));
+
+/** Request ids can be longer than a fingerprint may be. A written question's is short and kept. */
+const requestMark = (id: string) =>
+  questionKeyOfRequest(id) === null
+    ? NodeCrypto.createHash("sha256").update(id).digest("hex").slice(0, 16)
+    : id;
+const ANSWERED_KEPT = 10;
+const resolvedMs = ({ resolvedAt }: { readonly resolvedAt: DateTime.Utc | null }) =>
+  resolvedAt ? DateTime.toEpochMillis(resolvedAt) : 0;
 
 const unknown = (ref: ChiefWorkRef): State => ({ ref, known: false, ended: null, fingerprint: "" });
 const known = (ref: ChiefWorkRef, fingerprint: string, ended: State["ended"] = null): State => ({
@@ -102,18 +114,31 @@ const make = Effect.gen(function* () {
           break;
         }
         const wroteAt = shell.latestUserAuthoredMessageAt;
-        return known(
-          ref,
-          threadFingerprint([
-            shell.pendingRuntimeRequest?.id ?? "",
-            wroteAt ? DateTime.formatIso(wroteAt) : "",
-          ]),
-          shell.deletedAt !== null
-            ? "dropped"
-            : shell.archivedAt !== null || shell.settledOverride === "settled"
-              ? "closed"
-              : null,
+        const pending = shell.pendingRuntimeRequest;
+        const { runtimeRequests } = yield* projections.getThreadRecords(
+          shell.id,
+          ["runtimeRequests"],
+          { runtimeRequestStatuses: ["resolved"] },
         );
+        const answered = runtimeRequests
+          .toSorted((a, b) => resolvedMs(b) - resolvedMs(a))
+          .slice(0, ANSWERED_KEPT)
+          .map(({ id }) => requestMark(id));
+        return {
+          ...known(
+            ref,
+            threadFingerprint([
+              pending ? requestMark(pending.id) : "",
+              wroteAt ? DateTime.formatIso(wroteAt) : "",
+            ]),
+            shell.deletedAt !== null
+              ? "dropped"
+              : shell.archivedAt !== null || shell.settledOverride === "settled"
+                ? "closed"
+                : null,
+          ),
+          ...(answered.length ? { answered } : {}),
+        };
       }
       case "pull-request": {
         const latest = (yield* pulls)
@@ -178,9 +203,9 @@ const make = Effect.gen(function* () {
     const entries = result ? [result, ...(result.more ?? [])] : [];
     return refs.map((item, index) => {
       const entry = entries[index];
-      return entry?.fingerprint
-        ? known(item, entry.fingerprint, entry.ended ?? null)
-        : unknown(item);
+      if (!entry?.fingerprint) return unknown(item);
+      const state = known(item, entry.fingerprint, entry.ended ?? null);
+      return entry.answered ? { ...state, answered: entry.answered } : state;
     });
   });
 

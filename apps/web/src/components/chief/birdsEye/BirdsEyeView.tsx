@@ -163,11 +163,24 @@ export function BirdsEyeView({
   const connected = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const iconFor = useWorkspaceIcon();
   const shown = useBirdsEyeStore((state) => state.shown);
-  const lost = new Map(
+  const { environments } = useEnvironments();
+  const lostAt = new Map(
     status.homes.flatMap(({ environmentId: home, feed }) =>
       feed.kind === "lost" ? [[home, (feed.lostSince ?? feed.receivedAt).getTime()] as const] : [],
     ),
   );
+  const apart = environments.filter(
+    ({ environmentId: id, entry, connection }) =>
+      id !== environmentId && entry.enabled && connection.phase !== "connected",
+  );
+  const starting = ({ environmentId: id, connection }: (typeof apart)[number]) =>
+    !lostAt.has(id) && (connection.phase === "available" || connection.phase === "connecting");
+  const lost = new Map<EnvironmentId, number | null>([
+    ...apart
+      .filter((login) => !starting(login))
+      .map(({ environmentId: id }) => [id, null] as const),
+    ...lostAt,
+  ]);
   const view = birdsEyeSections({
     chief: {
       environmentId,
@@ -176,6 +189,7 @@ export function BirdsEyeView({
         : (chiefLostSince ?? (status.result._tag === "Success" ? status.result.timestamp : now)),
     },
     lost,
+    connecting: new Set(apart.filter(starting).map(({ environmentId: id }) => id)),
     connected: new Set(connected),
     snapshot: status.snapshot,
     work: status.listed,
@@ -253,7 +267,11 @@ export function BirdsEyeView({
   ) : null;
 
   const offline = view.offline.map(({ environmentId: id, since }) => (
-    <OfflineLine key={id} environmentId={id} since={clock(new Date(since).toISOString())} />
+    <OfflineLine
+      key={id}
+      environmentId={id}
+      since={since === null ? null : clock(new Date(since).toISOString())}
+    />
   ));
   if (view.chiefLost) {
     return (
@@ -513,7 +531,13 @@ export function BirdsEyeView({
   );
 }
 
-function OfflineLine({ environmentId, since }: { environmentId: EnvironmentId; since: string }) {
+function OfflineLine({
+  environmentId,
+  since,
+}: {
+  environmentId: EnvironmentId;
+  since: string | null;
+}) {
   const gt = useGT();
   const profiles = useAtomValue(sidebarProfilesAtom);
   const environment = useEnvironments().environments.find(
@@ -526,7 +550,11 @@ function OfflineLine({ environmentId, since }: { environmentId: EnvironmentId; s
   return (
     <p className="flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground">
       <CloudOffIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-      <span className="min-w-0 wrap-anywhere">{gt`${{ name }} offline since ${{ time: since }}`}</span>
+      <span className="min-w-0 wrap-anywhere">
+        {since === null
+          ? gt`${{ server: name }} offline`
+          : gt`${{ name }} offline since ${{ time: since }}`}
+      </span>
     </p>
   );
 }

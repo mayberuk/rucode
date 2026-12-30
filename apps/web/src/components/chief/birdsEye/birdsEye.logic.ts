@@ -43,7 +43,7 @@ interface Section<Line> {
 export const linkedChat = (card: ChiefCard) => card.refs.find(({ kind }) => kind === "thread");
 
 /** A shown line keeps its place until it leaves; the oldest waiting one then takes the end. */
-export function shownQuestions(
+function shownQuestions(
   cards: ReadonlyArray<ChiefCard>,
   shown: ReadonlyArray<string>,
 ): ReadonlyArray<ChiefCard> {
@@ -66,8 +66,10 @@ export function birdsEyeSections<
     /** When contact ended, in epoch milliseconds; null while connected. */
     readonly lostSince: number | null;
   };
-  /** Logins whose coordinator feed is lost, with when. */
-  readonly lost: ReadonlyMap<EnvironmentId, number>;
+  /** Logins that can't be reached, with when contact ended; null when there was none since the app opened. */
+  readonly lost: ReadonlyMap<EnvironmentId, number | null>;
+  /** Logins still being reached for the first time. */
+  readonly connecting: ReadonlySet<EnvironmentId>;
   readonly connected: ReadonlySet<EnvironmentId>;
   /** Null until Chief's first snapshot, as are its other lists. */
   readonly snapshot: {
@@ -86,7 +88,8 @@ export function birdsEyeSections<
 }) {
   const { chief, lost, snapshot } = input;
   const chiefLost = chief.lostSince !== null;
-  const gone = (environmentId: EnvironmentId) => chiefLost || lost.has(environmentId);
+  const gone = (environmentId: EnvironmentId) =>
+    chiefLost || lost.has(environmentId) || input.connecting.has(environmentId);
   const cardGone = (card: ChiefCard) => {
     const chat = linkedChat(card);
     return chat !== undefined && gone(chat.environmentId);

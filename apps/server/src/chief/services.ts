@@ -138,6 +138,8 @@ export class WorkState extends Context.Service<
         readonly fingerprint: string;
         readonly ended: "merged" | "closed" | "answered" | "dropped" | null;
         readonly known: boolean;
+        /** A chat's last answered requests, as `threadFingerprint` names them. */
+        readonly answered?: ReadonlyArray<string>;
       }>
     >;
     readonly changes: Stream.Stream<ChiefWorkRef>;

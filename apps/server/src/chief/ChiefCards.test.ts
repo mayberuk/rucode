@@ -93,6 +93,7 @@ const fixture = Effect.gen(function* () {
     known: boolean;
     fingerprint: string;
     ended: "merged" | "closed" | "answered" | "dropped" | null;
+    answered?: ReadonlyArray<string>;
   } = { known: true, fingerprint: quiet, ended: null };
   const build = (interrupt = false) =>
     ChiefCards.layer.pipe(
@@ -574,25 +575,31 @@ it.effect("sends an agent wake when the person writes in the chat behind an open
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("keeps a question when another request takes the asked one's place in the chat", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    f.state.fingerprint = threadFingerprint(["request-1", ""]);
-    yield* Effect.gen(function* () {
-      const cards = yield* Services.ChiefCards;
-      yield* cards.ask(ask);
-      const change = Effect.fn(function* (request: string) {
+it.effect(
+  "keeps a question when another request takes the asked one's place, and when that one leaves",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.state.fingerprint = threadFingerprint(["request-1", ""]);
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        yield* cards.ask(ask);
         const next = yield* Stream.runHead(cards.changes).pipe(
           Effect.forkChild({ startImmediately: true }),
         );
-        f.state.fingerprint = threadFingerprint([request, ""]);
+        f.state.fingerprint = threadFingerprint(["request-2", ""]);
         yield* Queue.offer(f.changes, ref);
-        return Option.getOrThrow(yield* Fiber.join(next));
-      });
-      expect(yield* change("request-2")).toMatchObject({ status: "open", checking: true });
-      expect(yield* change("")).toMatchObject({ status: "overtaken" });
-    }).pipe(Effect.provide(f.build()));
-  }).pipe(Effect.provide(database)),
+        expect(Option.getOrThrow(yield* Fiber.join(next))).toMatchObject({
+          status: "open",
+          checking: true,
+        });
+        f.state.fingerprint = threadFingerprint(["", ""]);
+        f.state.answered = ["request-2"];
+        yield* Queue.offer(f.changes, ref);
+        yield* TestClock.adjust("1 second");
+        expect(yield* cards.open).toMatchObject([{ status: "open", checking: true }]);
+      }).pipe(Effect.provide(f.build()));
+    }).pipe(Effect.provide(database)),
 );
 
 it.effect("refuses empty meanings, repeated work and a sixth open question", () =>

@@ -79,7 +79,7 @@ export function BirdsEyeUsage({
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
-  lost: ReadonlyMap<EnvironmentId, number>;
+  lost: ReadonlyMap<EnvironmentId, number | null>;
   fold?: { readonly open: boolean; readonly onToggle: () => void };
 }) {
   const gt = useGT();

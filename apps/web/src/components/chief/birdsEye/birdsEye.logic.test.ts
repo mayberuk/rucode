@@ -63,6 +63,7 @@ function work(
 const input: Parameters<typeof birdsEyeSections>[0] = {
   chief: { environmentId: HOME, lostSince: null },
   lost: new Map(),
+  connecting: new Set(),
   connected: new Set([HOME, SHED]),
   snapshot: { cards, comingUp: [], done: [], finished: [] },
   work: [
@@ -128,6 +129,19 @@ describe("birdsEyeSections", () => {
       change: { lost: new Map([[SHED, SINCE]]) },
       expected: {
         offline: [{ environmentId: SHED, since: SINCE }],
+        waiting: ["c1", "c2", "c3", "c5", "c6"],
+        more: false,
+        loading: false,
+        notMoving: ["stuck"],
+        running: ["later", "undated"],
+        ready: 0,
+      },
+    },
+    {
+      name: "a login that is still connecting is left out without calling it offline",
+      change: { connecting: new Set([SHED]) },
+      expected: {
+        offline: [],
         waiting: ["c1", "c2", "c3", "c5", "c6"],
         more: false,
         loading: false,

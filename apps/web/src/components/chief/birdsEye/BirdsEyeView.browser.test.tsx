@@ -288,6 +288,30 @@ describe("the Bird's-eye view", () => {
     await leaves(offline("Studio"));
   });
 
+  it("says which login was already offline when the app opened, and brings its lines back", async () => {
+    let studio!: Awaited<ReturnType<typeof addSecondEnvironment>>;
+    await using _list = await openList({
+      cards: [card("here", 0), card("there", 1, {}, STUDIO)],
+      pair: async (stack) => {
+        studio = stack.use(
+          await addSecondEnvironment([{ ...threadWithHistory(SHED, 1), title: "Studio shed" }], {
+            environmentId: STUDIO,
+            label: "Studio",
+          }),
+        );
+        studio.drop();
+      },
+    });
+    const line = large.getByText("Studio offline", { exact: true });
+    await shows(line);
+    await expectQuestions("here");
+
+    studio.allowReconnect();
+    await retry(STUDIO);
+    await expectQuestions("here", "there");
+    await leaves(line);
+  });
+
   it("shows only what Chief's restarted server holds, with a doubted question in place", async () => {
     const [gone, doubted, kept, added] = ["gone", "doubted", "kept", "added"].map((id, minute) =>
       card(id, minute),

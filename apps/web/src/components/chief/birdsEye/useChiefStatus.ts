@@ -45,7 +45,7 @@ import { wantedQuestionAtom } from "../conversation/wantedQuestion";
 import { useChiefWork } from "../useChiefWork";
 import type { BirdsEyeWork } from "./birdsEye.logic";
 
-export const readyKey = ({ environmentId, threadId }: InboxReadyItem) =>
+const readyKey = ({ environmentId, threadId }: InboxReadyItem) =>
   scopedThreadKey(scopeThreadRef(environmentId, threadId));
 
 export const readyRow = (item: InboxReadyItem): ChiefPanelReady => ({

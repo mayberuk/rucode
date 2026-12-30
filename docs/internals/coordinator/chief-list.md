@@ -125,8 +125,9 @@ A separate list from the one above: the browser draws it from Chief's snapshot a
 
 - **A question needs a linked chat** while the view is on, so each line can be opened and the server can check it.
 - **Only an end removes a question:** the chat ended or was dropped, the pull request merged or closed, the chat's own question was answered or the recorded decision was made. Progress, such as a new run or commit, does not. This also holds with the view off.
-- **Unclear stays, marked as being checked:** the person wrote in the linked chat after the question (wakes Chief once), or the linked login did not reply (wakes nobody).
-- **Nothing shows from a login that cannot be reached**, Chief's own included. Its last snapshot is kept but not drawn.
+- **A request that disappears is not an answer.** Only a resolved request counts, or the person writing back to a question written in the chat. Chief taking such a question over, or a later reply dropping it, is progress. A request that expired in a restart or was cancelled with its run is unclear.
+- **Unclear stays, marked as being checked:** the person wrote in the linked chat after the question or its request ended without an answer (wakes Chief once), or the linked login did not reply (wakes nobody).
+- **Nothing shows from a login that cannot be reached**, Chief's own included. Its last snapshot is kept but not drawn. A login never reached since the app opened has no known time, so its line says only that it is offline.
 
 ## Trial, live view and Off
 

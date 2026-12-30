@@ -256,9 +256,10 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
       }
       const work = yield* available(Services.WorkState);
       const entries = yield* work.read(refs);
-      const [first, ...rest] = entries.map(({ known, fingerprint, ended }) => ({
+      const [first, ...rest] = entries.map(({ known, fingerprint, ended, answered }) => ({
         fingerprint: known ? fingerprint : null,
         ...(known && ended !== null ? { ended } : {}),
+        ...(answered ? { answered } : {}),
       }));
       return { ...(first ?? { fingerprint: null }), ...(more ? { more: rest } : {}) };
     }),

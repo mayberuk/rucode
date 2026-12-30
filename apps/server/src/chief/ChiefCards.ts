@@ -24,6 +24,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -418,11 +419,12 @@ const make = Effect.gen(function* () {
 
   /**
    * Ends a card whose linked work ended, and marks one that may no longer stand. `source` is who is
-   * acting: "confirm" clears the mark, and "answer" records nothing because the answer settles it.
+   * acting: "confirm" clears the mark, "answer" records nothing because the answer settles it, and
+   * "reopen" is the person asking again, which an answered request does not end.
    */
   const refresh = Effect.fn("ChiefCards.refresh")(function* (
     card: Stored,
-    source?: "confirm" | "answer" | "time" | WorkChange,
+    source?: "confirm" | "reopen" | "answer" | "time" | WorkChange,
   ) {
     if (!active(card) || !card.refs.length) return card;
     const change = typeof source === "object" ? source : undefined;
@@ -432,8 +434,9 @@ const make = Effect.gen(function* () {
     const states = observation
       ? [observation.state]
       : yield* work.read(change ? [change] : card.refs);
+    const stands = source === "confirm" || source === "reopen";
     let answered = false;
-    let wrote = false;
+    let unclear = false;
     const unreached = new Set(card.unreached);
     const fingerprints = card.refs.map((ref, i) => {
       const state = change ? (i === index ? states[0] : undefined) : states[i];
@@ -451,16 +454,19 @@ const make = Effect.gen(function* () {
       const [request, wroteAt] = latest;
       if (!before) {
         // With no earlier reading at all, the card's own age says whether the message is new.
-        if (previous === null && wroteAt > card.askedAt) wrote = true;
+        if (previous === null && wroteAt > card.askedAt) unclear = true;
         return state.fingerprint;
       }
       const [asked, seen] = before;
-      if (asked && !request) answered = true;
-      // Another request may only have come before the one that was asked.
-      if (wroteAt > seen || (asked && request !== asked)) wrote = true;
-      return threadFingerprint([asked && request, wroteAt > seen ? wroteAt : seen]);
+      const wrote = wroteAt > seen;
+      const gone = asked !== "" && request !== asked;
+      // Writing in the chat answers a written question; without that, one only leaves with progress.
+      const written = questionKeyOfRequest(asked) !== null;
+      if (gone && (written ? wrote : state.answered?.includes(asked))) answered = true;
+      if (wrote || (gone && !written)) unclear = true;
+      return threadFingerprint([stands ? request : gone ? "" : asked, wrote ? wroteAt : seen]);
     });
-    if (answered || states.some((s) => s.known && s.ended)) {
+    if ((answered && source !== "reopen") || states.some((s) => s.known && s.ended)) {
       const next = { ...card, status: "overtaken" as const, laterUntil: null };
       yield* save(next);
       return next;
@@ -475,12 +481,12 @@ const make = Effect.gen(function* () {
       ...card,
       fingerprints,
       unreached: [...unreached],
-      confirmAsked: source !== "confirm" && (wrote || card.confirmAsked === true),
-      // Nothing hides a card, so a stored hidden one is restored unless its link ended.
+      confirmAsked: !stands && (unclear || card.confirmAsked === true || card.status === "hidden"),
+      // Only an earlier version hid cards, as unclear ones, so a restored one comes back marked.
       status: card.status !== "hidden" ? card.status : card.laterUntil ? "later" : "open",
     };
-    if (source === "confirm") return next;
-    const tell = wrote && !card.confirmAsked;
+    if (stands) return next;
+    const tell = unclear && !card.confirmAsked;
     if (
       tell ||
       next.status !== card.status ||
@@ -813,7 +819,7 @@ const make = Effect.gen(function* () {
       if (!card.answer || card.draft || (card.status !== "answered" && card.status !== "acted"))
         return yield* invalid("There is no answer to change.");
       yield* checkRoom(card);
-      const checked = yield* refresh({ ...card, status: "open" }, "confirm");
+      const checked = yield* refresh({ ...card, status: "open" }, "reopen");
       if (checked.status === "overtaken") return toCard(checked);
       return yield* save(
         {

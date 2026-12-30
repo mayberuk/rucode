@@ -10,6 +10,7 @@ import {
   MessageId,
   NodeId,
   OrchestratorMcpFailure,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   type ChiefAskParameters,
@@ -104,9 +105,10 @@ const workState = Effect.fn("test.workState")(function* (
 ) {
   const { ref, more = [] } = yield* decodeWork(request.arguments).pipe(Effect.orDie);
   const [first, ...rest] = (yield* work.read([ref, ...more]).pipe(Effect.orDie)).map(
-    ({ known, fingerprint, ended }) => ({
+    ({ known, fingerprint, ended, answered }) => ({
       fingerprint: known ? fingerprint : null,
       ...(known && ended !== null ? { ended } : {}),
+      ...(answered ? { answered } : {}),
     }),
   );
   return yield* decodeAnswer(request.success, { ...first!, more: rest });
@@ -224,7 +226,11 @@ const syncPullRequest = Effect.fn("test.syncPullRequest")(function* (
   });
 });
 
-const askForApproval = Effect.fn("test.askForApproval")(function* (status: "pending" | "resolved") {
+// As long as real ones get.
+const approvalId = "approval".padEnd(376, "-");
+const askForApproval = Effect.fn("test.askForApproval")(function* (
+  status: "pending" | "resolved" | "expired" | "cancelled",
+) {
   const time = yield* DateTime.now;
   yield* (yield* EventSinkV2).write({
     events: [
@@ -234,7 +240,7 @@ const askForApproval = Effect.fn("test.askForApproval")(function* (status: "pend
         type: "runtime-request.updated",
         occurredAt: time,
         payload: {
-          id: RuntimeRequestId.make("approval"),
+          id: RuntimeRequestId.make(approvalId),
           nodeId: NodeId.make("node"),
           providerTurnId: null,
           nativeRequestRef: null,
@@ -242,7 +248,7 @@ const askForApproval = Effect.fn("test.askForApproval")(function* (status: "pend
           status,
           responseCapability: { type: "message" },
           createdAt: time,
-          resolvedAt: status === "resolved" ? time : null,
+          resolvedAt: status === "pending" ? null : time,
         },
       },
     ],
@@ -405,7 +411,7 @@ it.effect(
       yield* cards.ask(askAbout(chatRef(desk)));
       yield* cards.ask(askAbout(chatRef(box)));
       yield* TestClock.adjust("10 seconds");
-      expect(yield* cards.open).toHaveLength(2);
+      expect((yield* cards.open).map(({ checking }) => checking)).toEqual([undefined, undefined]);
       for (const [context, left] of [
         [logins.here, 1],
         [logins.there, 0],
@@ -418,6 +424,130 @@ it.effect(
       }
       expect(yield* Queue.size(logins.toChief)).toBe(0);
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(
+  [desk, box].flatMap((environmentId) => [
+    { environmentId, status: "expired" as const },
+    { environmentId, status: "cancelled" as const },
+  ]),
+)(
+  "marks a question whose chat request was $status without an answer, on $environmentId",
+  ({ environmentId, status }) =>
+    Effect.gen(function* () {
+      const logins = yield* twoLogins;
+      const context = environmentId === desk ? logins.here : logins.there;
+      yield* askForApproval("pending").pipe(Effect.provideContext(context));
+      const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
+      yield* cards.ask(askAbout(chatRef(environmentId)));
+      yield* TestClock.adjust("10 seconds");
+      const saved = yield* nextCard(cards, () => true);
+      yield* askForApproval(status).pipe(Effect.provideContext(context));
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(saved);
+      expect(yield* cards.open).toMatchObject([{ status: "open", checking: true }]);
+      expect(yield* Queue.take(logins.toChief)).toContain("confirm or withdraw");
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const writtenKey = "495f0d454e96ac9f";
+const reply = Effect.fn("test.reply")(function* (asks: boolean) {
+  const thread = yield* (yield* ProjectionStoreV2).getThread(build);
+  const time = yield* DateTime.now;
+  yield* (yield* EventSinkV2).write({
+    events: [
+      {
+        id: EventId.make(`written-${++sent}`),
+        threadId: build,
+        type: "thread.metadata-updated",
+        occurredAt: time,
+        payload: {
+          ...thread,
+          openQuestions: asks
+            ? [
+                {
+                  key: writtenKey,
+                  summary: "Ship?",
+                  text: "Ship?",
+                  kind: "needs-your-call",
+                  runId: RunId.make("turn"),
+                  firstAskedAt: time,
+                },
+              ]
+            : [],
+        },
+      },
+    ],
+  });
+});
+const takeOver = Effect.gen(function* () {
+  yield* (yield* OrchestratorV2).dispatch({
+    type: "thread.question.dismiss",
+    commandId: CommandId.make(`take-over-${++sent}`),
+    threadId: build,
+    questionKey: writtenKey,
+    takenOver: true,
+  });
+});
+
+it.effect.each([
+  { name: "Chief taking over", environmentId: desk, leave: takeOver },
+  { name: "Chief taking over", environmentId: box, leave: takeOver },
+  { name: "a later reply dropping", environmentId: desk, leave: reply(false) },
+  { name: "a later reply dropping", environmentId: box, leave: reply(false) },
+])(
+  "keeps a question unmarked and Chief asleep after $name the chat's written one, on $environmentId",
+  ({ environmentId, leave }) =>
+    Effect.gen(function* () {
+      const logins = yield* twoLogins;
+      const context = environmentId === desk ? logins.here : logins.there;
+      yield* reply(true).pipe(Effect.provideContext(context));
+      const pending = Effect.gen(function* () {
+        return (yield* (yield* ProjectionStoreV2).getThreadShell(build))?.pendingRuntimeRequest;
+      }).pipe(Effect.provideContext(context));
+      expect((yield* pending)?.id).toContain(writtenKey);
+      const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
+      yield* cards.ask(askAbout(chatRef(environmentId)));
+      const saved = yield* nextCard(cards, () => true);
+      yield* leave.pipe(Effect.provideContext(context));
+      expect(yield* pending).toBeNull();
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(saved);
+      const open = yield* cards.open;
+      expect(open.map(({ status, checking }) => [status, checking])).toEqual([["open", undefined]]);
+      expect(yield* Queue.size(logins.toChief)).toBe(0);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([desk, box])(
+  "removes a question when the person writes back to the chat's written one, on %s",
+  (environmentId) =>
+    Effect.gen(function* () {
+      const logins = yield* twoLogins;
+      const context = environmentId === desk ? logins.here : logins.there;
+      yield* reply(true).pipe(Effect.provideContext(context));
+      const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
+      yield* cards.ask(askAbout(chatRef(environmentId)));
+      const over = yield* nextCard(cards, ended);
+      yield* message(build, "user").pipe(Effect.provideContext(context));
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(over);
+      expect(yield* cards.open).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reopens an answered question although the chat's own request was answered since", () =>
+  Effect.gen(function* () {
+    const logins = yield* twoLogins;
+    yield* askForApproval("pending").pipe(Effect.provideContext(logins.here));
+    const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
+    const { id: cardId } = yield* cards.ask(askAbout(chatRef(desk)));
+    yield* cards.answer({ cardId, answer: { kind: "option", optionKey: "yes", text: null } });
+    yield* askForApproval("resolved").pipe(Effect.provideContext(logins.here));
+    expect(yield* cards.changeAnswer({ cardId })).toMatchObject({ status: "open", answer: null });
+    yield* TestClock.adjust("10 seconds");
+    expect(yield* cards.open).toHaveLength(1);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect(
@@ -555,7 +685,11 @@ it.effect("brings back the questions an earlier version hid, unless their work e
   Effect.gen(function* () {
     const logins = yield* twoLogins;
     const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
-    const stays = yield* cards.ask(askAbout(chatRef(desk)));
+    const stays = yield* cards.ask({
+      ...askAbout(chatRef(desk)),
+      otherwise: { optionKey: "no", at: "1970-01-01T01:00:00.000Z" },
+      askAgainAt: null,
+    });
     const aside = yield* cards.ask(askAbout(chatRef(box)));
     yield* logins.local.create(ThreadId.make("done")).pipe(Effect.provideContext(logins.here));
     const over = yield* cards.ask(askAbout(chatRef(desk, ThreadId.make("done"))));
@@ -576,6 +710,8 @@ it.effect("brings back the questions an earlier version hid, unless their work e
         });
       }
     }).pipe(Effect.provideContext(logins.here));
+    // Past the first one's automatic answer, which must wait until Chief confirms the question.
+    yield* TestClock.adjust("2 hours");
     // The person wrote before the update, which an old fingerprint cannot show.
     yield* message(build, "user").pipe(Effect.provideContext(logins.here));
     yield* Queue.clear(logins.toChief);
@@ -591,7 +727,10 @@ it.effect("brings back the questions an earlier version hid, unless their work e
         { id: stays.id, status: "open" },
         { id: aside.id, status: "later", laterUntil: until },
       ]);
-      expect(open.map((card) => card.checking)).toEqual([undefined, undefined]);
+      expect(open.map((card) => [card.checking, card.answer])).toEqual([
+        [true, null],
+        [true, null],
+      ]);
       const store = yield* Store.CoordinatorStore;
       expect(Option.getOrThrow(yield* store.getRecord("chief-card", over.id)).body.status).toBe(
         "overtaken",
