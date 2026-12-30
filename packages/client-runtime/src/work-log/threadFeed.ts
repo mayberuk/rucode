@@ -30,6 +30,7 @@ import {
   commandlessCommandLabel,
   workEntryCommandDescription,
   contextCompactionLabel,
+  systemNoticeText,
   isCommandCompletion,
   providerErrorPresentation,
   liveThoughtLine,
@@ -754,7 +755,7 @@ function itemSummary(
   locale?: string,
 ): string {
   if (item.type === "notification") return item.summary;
-  if (item.type === "system_notice") return item.message;
+  if (item.type === "system_notice") return systemNoticeText(item, resolve);
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   if (item.type === "error") return providerErrorPresentation(item, resolve, locale).label;
   const title =
@@ -876,7 +877,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "run_interrupt_result":
       return item.message ? runStopReasonLabel(item.message, resolve) : null;
     case "system_notice":
-      return item.message || null;
+      return systemNoticeText(item, resolve) || null;
     case "error":
       return providerErrorPresentation(item, resolve, locale).detail;
     case "compaction":

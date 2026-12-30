@@ -65,6 +65,19 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
+it("says why a message was stopped in translatable words, not the server's sentence", () => {
+  const item = {
+    ...base("notice", "2026-08-29T00:00:00.000Z", 1),
+    type: "system_notice" as const,
+    message: "The server's sentence",
+    promptBlockedReason: "Add a ticket.",
+  };
+  const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  )[0];
+  expect(activity?.summary).toBe("Message not sent: Add a ticket.");
+});
+
 describe("account switches", () => {
   const switchRecord = {
     switchId: "switch-1",

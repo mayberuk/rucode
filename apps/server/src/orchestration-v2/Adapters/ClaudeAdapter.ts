@@ -5550,6 +5550,15 @@ function claudeHookMessageText(content: string): string | undefined {
     .trim();
 }
 
+/** The hook's own reason. A hook that exits with code 2 has its command in brackets before it. */
+function claudePromptBlockedReason(content: string): string | undefined {
+  const reason =
+    /^UserPromptSubmit operation blocked by hook:\n(?:\[(?:[^\n]*?(?:[\s"'}~.]|\$\w+))?\/[^\n]*?\]: )?([\s\S]*?)(?:\n\nOriginal prompt: [\s\S]*)?$/.exec(
+      content,
+    )?.[1];
+  return reason?.trim() || undefined;
+}
+
 // Claude Code reports a failed command's exit code only as the first line of its error text.
 const CLAUDE_COMMAND_EXIT_CODE = /^(?:Error: )?Exit code (\d{1,9})(?:\n|$)/;
 
@@ -14734,7 +14743,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ) {
               return;
             }
-            const text = hookText || message.content;
+            const promptBlockedReason =
+              message.subtype === "informational" && message.prevent_continuation === true
+                ? claudePromptBlockedReason(message.content)
+                : undefined;
+            const text =
+              promptBlockedReason === undefined
+                ? hookText || message.content
+                : `Message not sent: ${promptBlockedReason}`;
             const quiet =
               hookText !== undefined &&
               message.subtype === "informational" &&
@@ -14771,6 +14787,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 title: text,
                 message: text,
                 ...(quiet ? { level: "info" as const } : {}),
+                ...(promptBlockedReason === undefined ? {} : { promptBlockedReason }),
                 startedAt: now,
                 completedAt: now,
                 updatedAt: now,

@@ -1276,6 +1276,7 @@
   "9993eae2878cea04": "Compactando el contexto",
   "652d49a870f94e28": ["Contexto compactado de ", ["before"], " → ", ["after"], " tokens"],
   "16c02d4e869171fd": "Contexto compactado",
+  "37fb9965765da9d2": ["Mensaje no enviado: ", ["reason"]],
   "5ef0f0c490befdec": ["Rechazado · ", ["label"]],
   "dd7a0e610bf902ea": ["Detenido · ", ["label"]],
   "9853fc48123a72bc": ["Error · ", ["label"]],

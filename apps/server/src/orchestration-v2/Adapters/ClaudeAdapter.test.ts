@@ -7342,8 +7342,6 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
   const stopHookNotice = "Stop says: Ready.";
   const promptHookNotice =
     "UserPromptSubmit says: Two chats finished.\nUserPromptSubmit says: Nothing needs you.";
-  const blockedPromptNotice =
-    "UserPromptSubmit operation blocked by hook:\nNo ticket.\n\nOriginal prompt: Continue";
   it.effect.each([
     ["hides a passive compact hook", compactHookNotice, "notice", undefined, false],
     ["hides repeated compact hooks", compactHookNotice, "notice", undefined, false, true],
@@ -7425,7 +7423,6 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     ],
     ["hides a prompt hook with no body", "UserPromptSubmit says: ", "notice", undefined, false],
     ["shows a blocking hook with no body", "UserPromptSubmit says: ", "notice", true, true],
-    ["keeps a blocked prompt loud", blockedPromptNotice, "warning", true, true],
     ["keeps an unnamed notice as it was", "Fast mode is off.", "notice", undefined, true],
   ] as const)(
     "Claude informational notice: %s",
@@ -7491,6 +7488,64 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
             ),
         );
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("says why a hook stopped a message and keeps other stops as they were", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue");
+      const blocked = "UserPromptSubmit operation blocked by hook:\n";
+      const contents = [
+        `${blocked}Add a ticket.\n\nThen send it again.\n\nOriginal prompt: Continue\n\nOriginal prompt: twice`,
+        `${blocked}[/work/hooks/ticket.sh]: Add a ticket.\n\n\nOriginal prompt: Continue`,
+        `${blocked}[bash "\${CLAUDE_PLUGIN_ROOT}/ticket.sh"]: Add a ticket.`,
+        `${blocked}[bash "$CLAUDE_PROJECT_DIR/.claude/ticket.sh"]: Add a ticket.`,
+        `${blocked}[feat/login]: Closed branch.`,
+        `${blocked}\n\nOriginal prompt: Continue`,
+        "Operation stopped by hook: Add a ticket.",
+        "PreToolUse operation blocked by hook:\nAdd a ticket.",
+      ];
+      yield* h.claude.emitAll([
+        ...contents.map((content, index) =>
+          F.raw({
+            type: "system",
+            subtype: "informational",
+            content,
+            level: "warning",
+            prevent_continuation: true,
+            session_id: NATIVE_SESSION,
+            uuid: `00000000-0000-4000-8000-00000000050${index}`,
+          }),
+        ),
+        F.result({ uuid: "00000000-0000-4000-8000-000000000509", result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      assert.deepEqual(
+        h.harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+              ? [[event.turnItem.message, event.turnItem.promptBlockedReason, event.turnItem.level]]
+              : [],
+          ),
+        [
+          [
+            "Message not sent: Add a ticket.\n\nThen send it again.",
+            "Add a ticket.\n\nThen send it again.",
+            undefined,
+          ],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          [
+            "Message not sent: [feat/login]: Closed branch.",
+            "[feat/login]: Closed branch.",
+            undefined,
+          ],
+          ...contents.slice(5).map((content) => [content, undefined, undefined]),
+        ],
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("shows a hook text once quietly and still shows it loudly", () =>
