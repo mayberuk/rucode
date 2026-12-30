@@ -39,6 +39,7 @@ import * as Services from "../chief/services.ts";
 import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { callQuestion, detectAsks, recordAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -262,6 +263,8 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   const answerChanges = yield* PubSub.unbounded<void>();
   const dispatched: Array<OrchestrationV2Command> = [];
   const asks: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
+  /** Folders a chat or a project is in. */
+  const checkouts: Array<string> = [];
   const runs = { active: 0, mostAtOnce: 0 };
   const runStarted = yield* Queue.unbounded<void>();
 
@@ -302,6 +305,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             )
           : Layer.empty,
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+        Layer.succeed(PluginThreadIndex, {
+          checkouts: Effect.sync(() => [...checkouts]),
+        } satisfies Pick<
+          PluginThreadIndex["Service"],
+          "checkouts"
+        > as unknown as PluginThreadIndex["Service"]),
         Layer.succeed(WakeScheduler.WakeDelivery, {
           deliver: ({ threadId, text }) => Effect.sync(() => void asks.push({ threadId, text })),
         }),
@@ -394,6 +403,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     putThread,
     dispatched,
     asks,
+    checkouts,
     root,
     runs,
     runStarted,
@@ -1601,4 +1611,133 @@ it.effect("does not wake a chat that waits for the person in its own words", () 
 
     expect(h.asks).toEqual([]);
   }),
+);
+
+const decision = (id: string, raisedAt: string, overrides: Record<string, unknown> = {}) => ({
+  schema: "decision/1",
+  id,
+  kind: "person-step",
+  part: "beds",
+  wave: 1,
+  phase: "p1",
+  question: `Dig the sample bed ${id}?`,
+  options: [{ key: "done", label: "Done", command: "" }],
+  default: "",
+  defaultReason: "",
+  raisedAt,
+  applyAfter: "0001-01-01T00:00:00Z",
+  state: "open",
+  choice: "",
+  chosenBy: "",
+  resolvedAt: "",
+  needsPerson: true,
+  ...overrides,
+});
+
+const encodeSample = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+/** A dispatch registry entry, and the decisions recorded in each of its folders. */
+const putInitiative = Effect.fnUntraced(function* (
+  root: string,
+  slug: string,
+  touched: string,
+  folders: Readonly<Record<string, ReadonlyArray<ReturnType<typeof decision>>>>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const live = path.join(root, "initiatives", ".live");
+  yield* fs.makeDirectory(live, { recursive: true });
+  yield* fs.writeFileString(
+    path.join(live, `${slug}.json`),
+    encodeSample({
+      slug,
+      closed: false,
+      totalWave: 1,
+      totalRunning: 0,
+      totalSettled: 0,
+      totalCostUsd: 0,
+      started: touched,
+      touched,
+      liveUntil: touched,
+      repos: [
+        {
+          root: path.join(root, slug),
+          worktrees: Object.keys(folders).map((folder) => path.join(root, folder)),
+        },
+      ],
+    }),
+  );
+  for (const [folder, records] of Object.entries(folders)) {
+    const directory = path.join(root, folder, ".claude", "work", "decisions");
+    yield* fs.makeDirectory(directory, { recursive: true });
+    for (const record of records) {
+      yield* fs.writeFileString(
+        path.join(directory, `${record.id}.json`),
+        encodeSample({ ...record, initiative: slug }),
+      );
+    }
+  }
+});
+
+const LATER = Date.parse("2027-02-01T12:00:00Z");
+
+it.effect("lists a decision that waits on the person in a folder no chat is in", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* h.nextState;
+    const path = yield* Path.Path;
+    yield* putInitiative(h.root, "garden", "2027-01-30T12:00:00Z", {
+      shed: [
+        decision("orphaned", "2027-01-30T09:00:00Z"),
+        // Raised before any screen showed these.
+        decision("held", "2026-12-11T09:00:00Z"),
+        decision("timed", "2027-01-30T09:00:00Z", {
+          needsPerson: false,
+          default: "done",
+          applyAfter: "2027-02-02T09:00:00Z",
+        }),
+        decision("answered", "2027-01-30T09:00:00Z", { state: "answered" }),
+      ],
+      plot: [decision("in-a-chat", "2027-01-30T09:00:00Z")],
+    });
+    h.checkouts.push(path.join(h.root, "plot"));
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions).toMatchObject([
+      {
+        source: "question",
+        decision: { dir: path.join(h.root, "shed"), id: "orphaned" },
+        question: "Dig the sample bed orphaned?",
+        options: [{ key: "done", label: "Done" }],
+        final: true,
+        cannotClose: true,
+        threadCount: 0,
+      },
+    ]);
+    expect(state.questions).toHaveLength(1);
+    expect(h.asks).toEqual([]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("asks the coordinator about an old decision only when its work has not moved", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* h.nextState;
+    yield* putInitiative(h.root, "quiet", "2027-01-01T12:00:00Z", {
+      shed: [decision("forgotten", "2027-01-01T09:00:00Z")],
+    });
+    yield* putInitiative(h.root, "busy", "2027-01-30T12:00:00Z", {
+      barn: [decision("still-live", "2027-01-01T09:00:00Z")],
+    });
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions.map((item) => item.decision?.id)).toEqual(["still-live"]);
+    expect(h.asks).toMatchObject([{ threadId: COORDINATOR }]);
+    expect(h.asks[0]!.text).toContain("Dig the sample bed forgotten?");
+  }).pipe(Effect.provide(services)),
 );

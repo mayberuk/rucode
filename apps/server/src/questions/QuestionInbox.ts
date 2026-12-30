@@ -51,6 +51,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { type DpQuestion, listQuestions, terminalOnlyAnswer } from "./dpQuestions.ts";
+import * as OrphanDecisions from "./orphanDecisions.ts";
 import { plainQuestion, workName } from "./plainQuestion.ts";
 import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
 import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
@@ -276,6 +277,39 @@ const callItem = (
   };
 };
 
+const orphanItem = (
+  { record, slug }: OrphanDecisions.OrphanDecision,
+  progress: Progress,
+  workNames: Titles,
+): QuestionInboxItem => {
+  const id = OrphanDecisions.decisionItemId(record);
+  return {
+    id,
+    source: "question",
+    decision: { dir: record.dir, id: record.id },
+    question: truncate(record.question, QUESTION_MAX_LENGTH),
+    initiative: label(workNames.get(slug) ?? workName(slug)),
+    initiativeSlug: slug,
+    options: record.options
+      .filter((option) => isOptionKey(option.key))
+      .slice(0, OPTIONS_MAX)
+      .map((option) => ({ key: option.key, label: label(option.label) })),
+    final: true,
+    cannotClose: true,
+    protected: Boolean(record.protection),
+    estimateUsd: null,
+    raisedAt: record.raisedAt,
+    endsAt: null,
+    parkedAt: null,
+    ...whereAsked([], new Map()),
+    earlier: null,
+    changed: null,
+    wouldPick: record.recommended || null,
+    pending: null,
+    progress: progressOf(id, progress),
+  };
+};
+
 /** `asOf` moves with every read, and nobody shows it while the reads work. */
 const contentOf = ({ asOf: _, ...content }: QuestionInboxState) => content;
 
@@ -323,6 +357,8 @@ const make = Effect.gen(function* () {
   );
   const initiativesRoot = yield* dispatchInitiativesRoot;
   const askStillNeeded = yield* StillNeeded.make;
+  const readOrphanDecisions = yield* OrphanDecisions.make;
+  let orphans: ReadonlyArray<OrphanDecisions.OrphanDecision> = [];
   const openFolder = path.join(initiativesRoot, ".questions", "open");
   const watcher = yield* makeDirectoryWatcher({ debounce: FOLDER_DEBOUNCE });
   const pendingEnd = yield* FiberHandle.make<void>();
@@ -360,7 +396,9 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map((titles): Titles => new Map(Object.entries(titles))));
 
   const workNames = new Map<string, string>();
-  const readWorkNames = Effect.fnUntraced(function* (questions: ReadonlyArray<DpQuestion>) {
+  const readWorkNames = Effect.fnUntraced(function* (
+    questions: ReadonlyArray<Pick<DpQuestion, "initiative">>,
+  ) {
     for (const slug of new Set(questions.map(({ initiative }) => initiative))) {
       if (slug === null || workNames.has(slug) || !isInitiativeSlug(slug)) continue;
       const ledger = yield* fs
@@ -433,6 +471,14 @@ const make = Effect.gen(function* () {
         !chief?.pendingCalls.has(id) &&
         (dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision))),
     );
+    // A recorded question or a card about the same decision already shows it, or speaks for it.
+    const spokenFor = new Set([
+      ...all.flatMap((q) => (q.decision === null ? [] : [decisionKey(q.decision)])),
+      ...cards.flatMap(({ dispatchDecision }) =>
+        dispatchDecision === null ? [] : [decisionKey(dispatchDecision)],
+      ),
+    ]);
+    const unlisted = orphans.filter(({ record }) => !spokenFor.has(decisionKey(record)));
     const coordinator = yield* registry.coordinatorThreadId;
     const { chiefThreadId } = yield* settings.getSettings;
     const localChief =
@@ -455,6 +501,7 @@ const make = Effect.gen(function* () {
           ...forPerson.filter((question) => question.parkedAt === null),
           ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
           ...openCards.map((card) => ({ card, raisedAt: card.askedAt })),
+          ...unlisted.map((orphan) => ({ orphan, raisedAt: orphan.record.raisedAt })),
         ],
         questionReachedAt,
       ),
@@ -467,11 +514,21 @@ const make = Effect.gen(function* () {
     const shownLater = newestFirst(later, questionReachedAt).slice(0, LATER_MAX);
     const titles = yield* readTitles(
       [...shownOpen, ...shownLater].flatMap((row) =>
-        "card" in row ? [] : "call" in row ? (row.call.threadId ?? []) : placesOf(row),
+        "card" in row || "orphan" in row
+          ? []
+          : "call" in row
+            ? (row.call.threadId ?? [])
+            : placesOf(row),
       ),
     );
     yield* readWorkNames([
-      ...shownOpen.flatMap((row) => ("call" in row || "card" in row ? [] : [row])),
+      ...shownOpen.flatMap<Pick<DpQuestion, "initiative">>((row) =>
+        "call" in row || "card" in row
+          ? []
+          : "orphan" in row
+            ? [{ initiative: row.orphan.slug }]
+            : [row],
+      ),
       ...shownLater,
     ]);
     const countFor = (whom: DpQuestion["for"]) =>
@@ -486,7 +543,9 @@ const make = Effect.gen(function* () {
           ? ChiefQuestions.item(row.card, localChief?.threadId ?? null)
           : "call" in row
             ? callItem(row.call, coordinator, titles, progress, locate)
-            : questionItem(row, titles, progress, workNames, locate),
+            : "orphan" in row
+              ? orphanItem(row.orphan, progress, workNames)
+              : questionItem(row, titles, progress, workNames, locate),
       ),
       questionTotal: open.length,
       ...(known?.unreadable ? { unreadable: known.unreadable } : {}),
@@ -656,6 +715,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => ({ hidden: new Set<string>() })),
       );
     }
+    orphans = yield* readOrphanDecisions();
     if (result.kind !== "ok") return yield* update;
     const before = openInDp;
     const readable = new Set(result.value.map((question) => question.id));

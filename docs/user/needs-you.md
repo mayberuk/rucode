@@ -11,6 +11,10 @@ On web and desktop, open the **…** menu at the bottom of the sidebar and choos
 A question that is open, meant for you and can be answered now, and a thread that waits for you in
 its own chat. A thread with a question on the list is counted once.
 
+A decision dispatch waits on you for is listed even when no thread or project is in its folder. One
+that is two weeks old, from work untouched as long, goes to your coordinator first, which asks you if
+it still matters.
+
 **Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
 its questions is on the list above or you settled it. Settling a thread sets its own questions aside, so
 a settled one is listed only when something else waits, such as a guest's message. A snoozed thread is
