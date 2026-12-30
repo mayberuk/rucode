@@ -2750,7 +2750,9 @@ export function threadShellFromProjection(
           DateTime.toEpochMillis(right.requestedAt) - DateTime.toEpochMillis(left.requestedAt),
       )[0]?.requestedAt ?? null;
   const repliedRunIds = new Set(projection.turnItems.filter(isReplyItem).map((item) => item.runId));
-  const askedRunIds = new Set(projection.thread.openQuestions?.map(({ runId }) => runId));
+  const askedRunIds = new Set(
+    projection.thread.openQuestions?.map(({ runId, writtenInRunId }) => writtenInRunId ?? runId),
+  );
   const repliedRun = runs
     .filter((run) => run.status === "completed" && repliedRunIds.has(run.id))
     .filter((run) => askedRunIds.has(run.id) || !isQuestionNote(run.userMessageId))
@@ -13592,7 +13594,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     NOT ${isQuestionNoteShellRun("r")}
                     OR EXISTS (
                       SELECT 1 FROM json_each(t.payload_json, '$.openQuestions') asked
-                      WHERE json_extract(asked.value, '$.runId') = r.run_id
+                      WHERE coalesce(
+                        json_extract(asked.value, '$.writtenInRunId'),
+                        json_extract(asked.value, '$.runId')
+                      ) = r.run_id
                     )
                   )
                   AND EXISTS (

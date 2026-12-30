@@ -294,6 +294,36 @@ it.effect("keeps a question marked through the run a server note starts", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps a question a note's reply asked through a silent run that carries it", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const coordinator = ThreadId.make("thread:coordinator");
+    yield* orchestrator.dispatch({
+      type: "thread.coordination.sync",
+      commandId: CommandId.make("oversee:note-then-silent"),
+      threadId,
+      overseenByThreadId: coordinator,
+      followedByThreadId: coordinator,
+      waitingCalls: [],
+      settledQuestions: [],
+    });
+    yield* completeRun(1, confirmation);
+    const note = {
+      createdBy: "agent" as const,
+      id: MessageId.make("question-still-needed:sample"),
+    };
+    yield* completeRun(2, decision, note);
+    // A silent run the coordinator started carries the question over to itself.
+    yield* completeRun(3, "", { createdBy: "agent", senderThreadId: coordinator });
+    const shell = yield* projections.getThreadShell(threadId);
+    expect(shell?.openQuestions?.map(({ summary }) => summary)).toContain(
+      "Keep the existing name?",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps a question on record, unmarked, when their next run ends without a reply", () =>
   Effect.gen(function* () {
     yield* setup;

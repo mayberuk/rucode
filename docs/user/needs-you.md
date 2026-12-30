@@ -32,8 +32,8 @@ that is about to be decided without you comes first and shows the time left. The
 first. A question the coordinator passed on counts from that moment.
 
 Each question says what happens if you leave it. A question whose time ran out still counts, because
-your answer still does. When the time runs out, or the piece of work it belongs to merges, the chat that
-asked is asked once whether it is still needed. That work can close it as not needed, never as an answer
+your answer still does. When the time runs out, or the piece of work it belongs to starts or merges, the chat
+that asked is asked once whether it is still needed. That work can close it as not needed, never as an answer
 for you.
 
 **Steps for later** at the end of the page holds steps that are planned but not due. They are not counted.
