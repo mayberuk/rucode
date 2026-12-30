@@ -657,6 +657,7 @@ const make = Effect.gen(function* () {
       (change.requestId === undefined
         ? null
         : yield* inputs.requestQuestion(change.threadId, change.requestId));
+    const coordinator = yield* registry.coordinatorThreadId;
     yield* fire({
       ruleId: "thread-asks-question",
       threadId: change.threadId,
@@ -673,7 +674,7 @@ const make = Effect.gen(function* () {
           }),
       source: "rucode-events",
       observedAt: yield* nowIso,
-      ...(onceId === undefined ? {} : { onceKey: `${change.threadId}:${onceId}` }),
+      ...(onceId === undefined ? {} : { onceKey: `${coordinator}:${change.threadId}:${onceId}` }),
     });
   });
 

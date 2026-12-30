@@ -23,6 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -224,7 +225,8 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             ? null
             : { sessionId: `session-${threadId}`, transcriptPath: transcriptOf(threadId) },
         ),
-    } satisfies Pick<Index, "claudeTranscript"> as unknown as Index),
+      checkouts: Effect.succeed([]),
+    } satisfies Pick<Index, "claudeTranscript" | "checkouts"> as unknown as Index),
     Layer.succeed(ExternalSessionHolds, {
       heldBy: (threadId) => {
         const owner = threads[threadId]?.held;
@@ -262,7 +264,11 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     ProcessRunner.layer,
     watchingFileSystem,
     Layer.succeed(HostProcess.HomeDirectory, root),
-    Layer.succeed(HostProcess.Environment, { PATH: `${bin}:/usr/bin:/bin`, FAKE_DP_DIR: root }),
+    Layer.succeed(HostProcess.Environment, {
+      PATH: `${bin}:/usr/bin:/bin`,
+      FAKE_DP_DIR: root,
+      DISPATCH_INITIATIVES_ROOT: path.join(root, "initiatives"),
+    }),
   );
   const context = yield* Layer.build(QuestionAnswers.layer.pipe(Layer.provide(doubles)));
   const answers = yield* QuestionAnswers.QuestionAnswers.pipe(Effect.provideContext(context));
@@ -278,6 +284,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
 
   return {
     answers,
+    root,
     /** The state an attempt ends in: null once nothing is left to show. */
     outcome: Queue.take(outcomes),
     script,
@@ -965,4 +972,63 @@ it.effect("reports what a coordinator card refuses", () =>
     });
     expect(yield* reasonOf(missing.answers.notNeeded("call:call_7"))).toBe("not-found");
   }),
+);
+
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+it.effect("answers a decision no chat holds in the folder dispatch registered, and no other", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = path.join(h.root, "shed");
+    const live = path.join(h.root, "initiatives", ".live");
+    const records = path.join(folder, ".claude", "work", "decisions");
+    yield* fs.makeDirectory(live, { recursive: true });
+    yield* fs.makeDirectory(records, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(live, "garden.json"),
+      encode({
+        slug: "garden",
+        closed: false,
+        totalWave: 1,
+        totalRunning: 0,
+        totalSettled: 0,
+        totalCostUsd: 0,
+        started: "2027-01-30T09:00:00Z",
+        touched: "2027-01-30T09:00:00Z",
+        liveUntil: "2027-01-30T09:00:00Z",
+        repos: [{ root: folder, worktrees: [] }],
+      }),
+    );
+    yield* fs.writeFileString(
+      path.join(records, "seed-budget.json"),
+      encode({
+        schema: "decision/1",
+        id: "seed-budget",
+        kind: "person-step",
+        part: "beds",
+        wave: 1,
+        phase: "p1",
+        question: "Which sample seeds?",
+        options: [{ key: "blue", label: "Blue", command: "" }],
+        default: "",
+        defaultReason: "",
+        raisedAt: "2027-01-30T09:00:00Z",
+        applyAfter: "0001-01-01T00:00:00Z",
+        state: "open",
+        choice: "",
+        chosenBy: "",
+        resolvedAt: "",
+        needsPerson: true,
+        initiative: "garden",
+      }),
+    );
+
+    expect(
+      yield* reasonOf(h.answers.answer(`decision:${h.root}/elsewhere#seed-budget`, "blue")),
+    ).toBe("closed");
+    yield* h.answers.answer(`decision:${folder}#seed-budget`, "blue");
+    expect(yield* h.recorded).toEqual([OPERATOR_CALL.replace("/srv/sample/garden", folder)]);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

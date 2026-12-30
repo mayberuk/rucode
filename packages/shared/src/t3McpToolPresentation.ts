@@ -430,6 +430,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Handle", "Handling", "Handled", "pending questions"],
     "question-respond",
   ),
+  t3_question_take_over: tool(
+    ["Handle", "Handling", "Handled", "pending questions"],
+    "thread-send",
+  ),
   t3_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
   t3_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
   t3_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),

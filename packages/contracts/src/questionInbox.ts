@@ -48,6 +48,8 @@ export const QuestionInboxItem = Schema.Struct({
   agentNotes: Schema.optionalKey(Schema.Boolean),
   /** An answer is recorded at once, so it cannot be undone. */
   final: Schema.optionalKey(Schema.Boolean),
+  /** Nothing can close it but an answer. */
+  cannotClose: Schema.optionalKey(Schema.Literal(true)),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,

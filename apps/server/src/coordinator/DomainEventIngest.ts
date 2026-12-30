@@ -437,7 +437,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     )
       return;
     const asked = (yield* ownQuestions(projections, thread)).flatMap((question) => {
-      const id = `${thread.id}:${question.key}:${question.runId}`;
+      // A coordinator that takes over has not heard it.
+      const id = `${thread.overseenByThreadId}:${thread.id}:${question.key}:${question.runId}`;
       return seenQuestions.has(id) ? [] : [{ id, ...question }];
     });
     for (const { id, runId, text, full } of yield* withWholeText(projections, thread.id, asked)) {

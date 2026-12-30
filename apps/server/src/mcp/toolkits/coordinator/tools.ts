@@ -221,7 +221,7 @@ const RaiseCallTool = visibleTo(
   Tool.make("coordinator_raise_call", {
     ...shared,
     description:
-      "Put a decision in front of the person as a call card: the question, the options, your recommendation and why. Use it for any direction-class choice. A direction call needs grantRequest, or outsideGrantReason saying why no grant action fits; one the grant allows goes to review without waiting. Raising an open question again only counts a repeat. A card that fails its checks comes back as call_card_invalid with the reasons in detail.",
+      "Put a decision in front of the person as a call card: the question, the options, your recommendation and why. Use it for any direction-class choice. A direction call needs grantRequest, or outsideGrantReason saying why no grant action fits; one the grant allows goes to review without waiting. Raising an open question again only counts a repeat. A card that fails its checks comes back as call_card_invalid with the reasons in detail. Raising a question an overseen chat wrote? Then take it off that chat with t3_question_take_over.",
     parameters: RaiseCallParameters,
     success: RaiseCallResult,
   }),
