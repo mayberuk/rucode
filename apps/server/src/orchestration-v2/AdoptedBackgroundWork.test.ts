@@ -361,6 +361,17 @@ it.effect("does not watch the same task twice when it is adopted again", () =>
   }),
 );
 
+it.effect("spares a task a restart picked up once the chat starts over", () =>
+  Effect.gen(function* () {
+    const { watcher, alive, stoppedScopes } = yield* startWatcher(records());
+    alive.set(4100, true);
+    yield* watcher.adopt([adoptedShell]);
+    yield* watcher.adopt([{ ...adoptedShell, startOver: true }]);
+    yield* watcher.cancel(threadId, { keepStartOver: true });
+    assert.deepEqual(stoppedScopes, []);
+  }),
+);
+
 it.effect.each([
   ["archived", { archivedAt: now }],
   ["settled by the user", { settledOverride: "settled" }],
@@ -924,6 +935,7 @@ function adoptionProjection(input: {
       settledOverride: null,
       lineage: { parentThreadId: null, relationshipToParent: null },
       forkedFrom: null,
+      activeProviderThreadId: adoptionProviderThreadId,
       ...input.thread,
     },
     runs: [

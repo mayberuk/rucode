@@ -37,6 +37,12 @@ import {
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as AccountAsks from "../accounts/ask/AccountAsks.ts";
+import {
+  AccountRefusalNote,
+  PersonAccountGrant,
+  type RefusalNote,
+} from "../accounts/ask/accountGrant.ts";
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -1757,6 +1763,87 @@ const withClientInput = Effect.fn("McpHttpServer.withClientInput")(function* <A,
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, askingServer));
 });
 
+/** The client a replayed call is made as; no askable tool talks back to it. */
+const replayClient = McpSchema.McpServerClient.of({
+  clientId: 0,
+  protocolVersion: "2025-06-18",
+  clientCapabilities: {},
+  clientInfo: { name: "rucode-account-ask", version: "1" },
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "rucode-account-ask", version: "1" },
+  },
+  getClient: Effect.die("A replayed call has no client"),
+});
+
+/**
+ * A start refused for an account only a person may choose is put to the person, and an allowed one
+ * is made again through the same tool path.
+ */
+const withAccountAsks = Effect.fn("McpHttpServer.withAccountAsks")(function* <A, E, R>(
+  registration: Effect.Effect<A, E, R>,
+) {
+  const server = yield* McpServer.McpServer;
+  const asks = Option.getOrUndefined(yield* Effect.serviceOption(AccountAsks.AccountAsks));
+  if (asks === undefined) return yield* registration;
+  const replay: AccountAsks.ToolReplay = ({ tool, args, scope, grant }) =>
+    server.callTool({ name: tool, arguments: args }).pipe(
+      Effect.map((result) => ({
+        failed: result.isError === true,
+        text: result.content.map((part) => (part.type === "text" ? part.text : "")).join(" "),
+      })),
+      Effect.catchCause((cause) =>
+        Effect.succeed({ failed: true, text: String(Cause.squash(cause)) }),
+      ),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+      Effect.provideService(McpSchema.McpServerClient, replayClient),
+      Effect.provideService(PersonAccountGrant, grant),
+    );
+  const askingServer = McpServer.McpServer.of({
+    ...server,
+    addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function* (options) {
+      const tool = options.tool.name;
+      if (!AccountAsks.ASKABLE_TOOLS.has(tool)) return yield* server.addTool(options);
+      yield* asks.setReplay(replay);
+      return yield* server.addTool({
+        ...options,
+        handle: Effect.fnUntraced(function* (payload) {
+          const note: RefusalNote = { accountKey: null };
+          const result = yield* options
+            .handle(payload)
+            .pipe(Effect.provideService(AccountRefusalNote, note));
+          const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+          const args = payload as Readonly<Record<string, unknown>>;
+          if (Option.isNone(scope) || !("isError" in result)) return result;
+          if (result.isError !== true) {
+            const threadId = scope.value.thread?.threadId;
+            // An Allow's own start must not close another card for the same work.
+            if (threadId && (yield* PersonAccountGrant) === null)
+              yield* asks.started(threadId, tool, args);
+            return result;
+          }
+          // A replay that is refused again must not ask again.
+          if (note.accountKey === null || (yield* PersonAccountGrant) !== null) return result;
+          const reply = yield* asks.fileTool({
+            tool,
+            args,
+            scope: scope.value,
+            accountKey: note.accountKey,
+          });
+          return reply === null
+            ? result
+            : new McpSchema.CallToolResult({
+                isError: true,
+                content: [{ type: "text", text: `personRequired: ${reply}` }],
+              });
+        }),
+      });
+    }),
+  });
+  return yield* registration.pipe(Effect.provideService(McpServer.McpServer, askingServer));
+});
+
 /** `McpServer.registerToolkit` advertises the full codec schema; agents get the compact one. */
 const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(function* <
   Tools extends Record<string, Tool.Any>,
@@ -1811,8 +1898,13 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
     withToolAnalytics(
       withToolResultCapture(
         withToolSpans(
-          withClientInput(
-            withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+          withAccountAsks(
+            withClientInput(
+              withAdvertisedSchemas(
+                toolkit,
+                McpServer.registerToolkit(decodeAsAdvertised(toolkit)),
+              ),
+            ),
           ),
         ),
       ),

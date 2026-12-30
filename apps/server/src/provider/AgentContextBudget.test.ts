@@ -420,6 +420,29 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
     }),
   );
 
+  it.effect("tells agents what each field of a report is for", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpServer.McpServer;
+      const send = mcp.tools.find(({ tool }) => tool.name === "t3_thread_send")?.tool;
+      const described = { description: expect.any(String) };
+      expect(send?.inputSchema).toMatchObject({
+        properties: {
+          report: {
+            properties: {
+              headline: described,
+              about: described,
+              stopped: described,
+              withoutAnswer: { description: expect.stringContaining("Required for a question") },
+              pick: described,
+              answerBy: described,
+              details: described,
+            },
+          },
+        },
+      });
+    }),
+  );
+
   // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth
   // needs the agent-context-increase label. Lower the values when the text shrinks.
   it.effect("agent context matches the committed budget", () =>

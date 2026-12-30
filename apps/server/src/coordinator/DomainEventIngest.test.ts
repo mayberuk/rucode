@@ -956,7 +956,14 @@ it.effect("a thread is reported idle once, since its newest run ended", () =>
       userMessage(worker, "handled", "2026-12-13T10:05:01.000Z"),
     );
     assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
-    yield* TestClock.adjust("10 minutes");
+    yield* TestClock.adjust("2 minutes");
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "thread-idle",
+      threadId: worker,
+      since: "2026-12-13T10:05:00.000Z",
+      early: true,
+    });
+    yield* TestClock.adjust("8 minutes");
     assert.deepStrictEqual(yield* Queue.take(changes), {
       kind: "thread-idle",
       threadId: worker,
@@ -987,6 +994,12 @@ it.effect("a thread is reported idle once, since its newest run ended", () =>
       assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
       yield* TestClock.adjust("10 minutes");
       yield* write(userMessage(worker, `${name}-after`, since));
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-idle",
+        threadId: worker,
+        since,
+        early: true,
+      });
       assert.deepStrictEqual(yield* Queue.take(changes), {
         kind: "thread-idle",
         threadId: worker,
@@ -1043,6 +1056,12 @@ it.effect("a command left running holds back the idle line only while the thread
     assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
     yield* TestClock.adjust("10 minutes");
     yield* write(userMessage(worker, "after", "2026-12-13T10:26:00.000Z"));
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "thread-idle",
+      threadId: worker,
+      since: "2026-12-13T10:15:00.000Z",
+      early: true,
+    });
     assert.deepStrictEqual(yield* Queue.take(changes), {
       kind: "thread-idle",
       threadId: worker,

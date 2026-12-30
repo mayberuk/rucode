@@ -8,6 +8,7 @@ import {
   MessageId,
   ProviderDriverKind,
   type ProviderInstanceId,
+  type RunId,
   WakeId,
   type CacheWindow,
   type Fact,
@@ -38,6 +39,8 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { resolveClaudeInstanceHome } from "../provider/Drivers/ClaudeHome.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
+import { type Answered, answeredQuestions } from "./answeredQuestions.ts";
 import { storeFailed } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { readCacheWindow } from "./readers/CacheWindowReader.ts";
@@ -57,7 +60,14 @@ export class WakeDelivery extends Context.Service<
       readonly messageId: MessageId;
       readonly text: string;
       readonly retryRejected?: boolean;
+      /** Goes into the thread's running turn instead of waiting behind it. */
+      readonly intoTurn?: boolean;
     }) => Effect.Effect<void, WakeDeliveryError>;
+    /** The messages waiting for their turn in a thread, each with the run it waits as. */
+    readonly queued: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyMap<MessageId, RunId>, WakeDeliveryError>;
+    readonly withdraw: (threadId: ThreadId, runId: RunId) => Effect.Effect<void, WakeDeliveryError>;
   }
 >()("t3/coordinator/WakeScheduler/WakeDelivery") {}
 
@@ -71,22 +81,43 @@ export const deliveryLayer = Layer.effect(
         messageId,
         text,
         retryRejected,
+        intoTurn,
       }) {
         const key = `coordinator-wake:${messageId}`;
+        const message = {
+          type: "message.dispatch",
+          threadId,
+          messageId,
+          text,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+        } as const;
+        // A chat due a fresh start must not work on the wake in its old session.
+        if (intoTurn && !(yield* CoordinatorFreshStart.pending(threadId))) {
+          const shell = yield* threads
+            .getThreadShell(threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (shell?.activeRunId != null) {
+            const steered = yield* Effect.result(
+              threads.dispatch({
+                ...message,
+                commandId: CommandId.make(`${key}:steer`),
+                dispatchMode: { type: "steer_active", targetRunId: shell.activeRunId },
+              }),
+            );
+            // A turn that cannot take it leaves the wake to queue as usual.
+            if (steered._tag === "Success") return;
+          }
+        }
         // Reuse every uncertain attempt across restarts. Only a rejected receipt permits a new id.
         for (let attempt = 0; ; attempt++) {
           const commandId = CommandId.make(attempt === 0 ? key : `${key}:retry:${attempt}`);
           const result = yield* Effect.result(
             threads.dispatch({
-              type: "message.dispatch",
+              ...message,
               commandId,
-              threadId,
-              messageId,
-              text,
-              attachments: [],
               dispatchMode: { type: "queue_after_active" },
-              createdBy: "agent",
-              creationSource: "server",
             }),
           );
           if (result._tag === "Success") return;
@@ -102,6 +133,26 @@ export const deliveryLayer = Layer.effect(
           return yield* new WakeDeliveryError({ detail: error.message });
         }
       }),
+      queued: Effect.fn("WakeDelivery.queued")(
+        function* (threadId) {
+          const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+          return new Map(
+            runs.filter((run) => run.status === "queued").map((run) => [run.userMessageId, run.id]),
+          );
+        },
+        Effect.mapError((error) => new WakeDeliveryError({ detail: error.message })),
+      ),
+      withdraw: Effect.fn("WakeDelivery.withdraw")(
+        function* (threadId, runId) {
+          yield* threads.dispatch({
+            type: "queued-run.cancel",
+            commandId: CommandId.make(`coordinator-wake-withdraw:${runId}`),
+            threadId,
+            runId,
+          });
+        },
+        Effect.mapError((error) => new WakeDeliveryError({ detail: error.message })),
+      ),
     });
   }),
 );
@@ -204,6 +255,13 @@ export class WakeScheduler extends Context.Service<
       recordFire: Effect.Effect<"batch" | "now" | "queued", CoordinatorError>,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly replan: Effect.Effect<void>;
+    /**
+     * Drops the wakes that only repeat what the coordinator has answered, waiting ones included.
+     * Returns whether a question written at a given time is answered.
+     */
+    readonly closeQuestions: (
+      answered: Answered,
+    ) => Effect.Effect<(written: number) => boolean, CoordinatorError>;
     /** Forgets the pending batch, once a delivery already under way has ended. */
     readonly dropPending: Effect.Effect<void, CoordinatorError>;
     readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
@@ -218,6 +276,10 @@ export class WakeScheduler extends Context.Service<
   }
 >()("t3/coordinator/WakeScheduler") {}
 
+/** A chat that stands still with nothing to wake it; its alert goes into a running turn. */
+export const STOPPED_FACT = "stopped";
+/** How far back a question the coordinator was shown is looked for. */
+const RECENT_WAKES = 50;
 /** The batch survives a restart in one record under this id. */
 const PENDING_ID = WakeId.make("wake_pending");
 /** Each wake is a paid model turn, so urgent fires that arrive together share one. */
@@ -352,7 +414,9 @@ const make = Effect.gen(function* () {
     const since = pendingSince ?? createdAt;
     const { text, delivered: items, remaining } = renderDigest(pending, since, reason);
     const messageId = MessageId.make(coordinatorWakeMessageId(id));
-    const delivered = yield* delivery.deliver({ threadId: coordinator, messageId, text }).pipe(
+    const intoTurn = items.some((item) => item.fact.kind === STOPPED_FACT);
+    const outgoing = { threadId: coordinator, messageId, text, ...(intoTurn ? { intoTurn } : {}) };
+    const delivered = yield* delivery.deliver(outgoing).pipe(
       Effect.as(true),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -469,6 +533,70 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const closeQuestions = Effect.fn("WakeScheduler.closeQuestions")(function* (answered: Answered) {
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const coordinator = yield* registry.coordinatorThreadId;
+        const queued =
+          coordinator === null
+            ? new Map<MessageId, RunId>()
+            : yield* delivery
+                .queued(coordinator)
+                .pipe(Effect.orElseSucceed(() => new Map<MessageId, RunId>()));
+        const wakes = yield* store
+          .listRecords({ kind: "wake", status: "delivered", limit: RECENT_WAKES })
+          .pipe(Effect.mapError(storeFailed));
+        const shown = wakes
+          .filter(
+            ({ body }) => body.messageId !== null && !queued.has(MessageId.make(body.messageId)),
+          )
+          .flatMap(({ body }) => body.items);
+        const { closes, endsNeed } = answeredQuestions(answered, shown);
+
+        const kept = pending.filter((item) => !closes(item));
+        if (kept.length !== pending.length) {
+          yield* Effect.logInfo("Dropped answered coordinator wake items", {
+            count: pending.length - kept.length,
+          });
+          const stillUrgent = urgent && kept.length > 0;
+          yield* persistPending(kept, pendingSince, stillUrgent).pipe(Effect.mapError(storeFailed));
+          pending = kept;
+          urgent = stillUrgent;
+          if (kept.length === 0) {
+            pendingSince = null;
+            urgentAt = null;
+            promisedAt = null;
+          }
+          yield* Queue.offer(signal, undefined);
+        }
+
+        for (const record of wakes) {
+          const runId =
+            record.body.messageId === null
+              ? undefined
+              : queued.get(MessageId.make(record.body.messageId));
+          if (coordinator === null || runId === undefined) continue;
+          if (!record.body.items.every(closes)) continue;
+          // A turn that has started meanwhile cannot be withdrawn, and then it only repeats.
+          const withdrawn = yield* delivery.withdraw(coordinator, runId).pipe(
+            Effect.as(true),
+            Effect.catch((error) =>
+              Effect.logWarning("Could not withdraw an answered coordinator wake", { error }).pipe(
+                Effect.as(false),
+              ),
+            ),
+          );
+          if (withdrawn) {
+            yield* store
+              .putRecord({ ...record, status: "withdrawn" })
+              .pipe(Effect.mapError(storeFailed));
+          }
+        }
+        return endsNeed;
+      }).pipe(Effect.uninterruptible),
+    );
+  });
+
   const dropPending = lock.withPermit(
     Effect.gen(function* () {
       yield* persistPending([], null, false).pipe(Effect.mapError(storeFailed));
@@ -490,6 +618,7 @@ const make = Effect.gen(function* () {
       enqueueByRule(item, Effect.succeed(isUrgent ? "now" : "batch")),
     ),
     enqueueByRule,
+    closeQuestions,
     replan: Queue.offer(signal, undefined).pipe(Effect.asVoid),
     dropPending,
     pending: Effect.sync(() => pending),

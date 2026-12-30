@@ -143,6 +143,10 @@ in its own session and keeps going, so cancelling it at restart throws away work
   No pid is persisted, so a crash needs no extra bookkeeping; `/proc` is the record.
   [`AdoptedBackgroundWork.ts`](../../apps/server/src/orchestration-v2/AdoptedBackgroundWork.ts)
   wakes the thread once when the process exits.
+- A new session in the same Claude chat keeps commands and monitors the same way. They stay listed
+  on the replaced session, and only a person's Stop, archiving, settling or deleting ends them. One
+  that cannot be kept is reported to the chat and never started again. Subagents end with the old
+  session.
 - A waiting run whose awaited work is all adopted stays waiting. A running run is still cut and
   continued, and its note lists adopted work separately from cancelled work
   ([`RestartBackgroundNote.ts`](../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts)).

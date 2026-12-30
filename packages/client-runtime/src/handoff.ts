@@ -43,12 +43,13 @@ export function resolvePendingHandoff(
     latest?.freshContext === true &&
     latest.startedAt === null &&
     (latest.status === "preparing" || latest.status === "queued" || latest.status === "starting") &&
-    !projection.visibleTurnItems.some(
-      ({ item }) =>
-        item.type === "user_message" &&
-        item.runId === latest.id &&
-        item.scheduledTaskId !== undefined,
-    )
+    (latest.handover === true ||
+      !projection.visibleTurnItems.some(
+        ({ item }) =>
+          item.type === "user_message" &&
+          item.runId === latest.id &&
+          item.scheduledTaskId !== undefined,
+      ))
   ) {
     return null;
   }

@@ -65,7 +65,7 @@ import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
 import { PERSON_DECISION } from "./wakeDigest.ts";
-import { WakeScheduler } from "./WakeScheduler.ts";
+import { STOPPED_FACT, WakeScheduler } from "./WakeScheduler.ts";
 
 interface WakeThread {
   readonly title: string;
@@ -81,6 +81,15 @@ interface ThreadState {
   readonly commandRunning: boolean;
   readonly lastRunEndedAt: IsoDateTime | null;
   readonly settled: boolean;
+}
+
+export interface StopFacts {
+  /** A delegated helper whose result its launcher already has. */
+  readonly resultDelivered: boolean;
+  /** An open question, reminder, watched pull request or helper will move it on. */
+  readonly willBeWoken: boolean;
+  /** The end of its last message. */
+  readonly lastWords: string | null;
 }
 
 export interface OpenThreadQuestion {
@@ -102,6 +111,8 @@ export class WakeInputs extends Context.Service<
       threadId: ThreadId,
       coordinatorThreadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<OpenThreadQuestion>>;
+    /** What a stopped thread's own records say it waits for; null while unreadable. */
+    readonly stopFacts: (threadId: ThreadId) => Effect.Effect<StopFacts | null>;
     /** The newest request for input the thread's run still waits on. */
     readonly pendingInputRequest: (threadId: ThreadId) => Effect.Effect<RuntimeRequestId | null>;
     /** Every question on a pending question card with its options, null while unreadable. */
@@ -336,6 +347,9 @@ interface Fire {
   /** Shown on the panel but never wakes, whatever the rule's effect: the coordinator caused it. */
   readonly panelOnly?: boolean;
   readonly question?: WakeQuestion;
+  readonly quote?: string;
+  /** Wakes at once, whatever the rule's usual effect. */
+  readonly urgent?: boolean;
 }
 
 const onceRecordId = (ruleId: RuleId, onceKey: string) => `fire_once:${ruleId}:${onceKey}`;
@@ -418,7 +432,7 @@ const make = Effect.gen(function* () {
     record?.hold != null && Date.parse(record.hold.until) > nowMs;
 
   const recordFire = Effect.fn("WakeRules.recordFire")(function* (
-    input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source" | "panelOnly">,
+    input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source" | "panelOnly" | "urgent">,
     recordId: string,
     text: string,
     nowMs: number,
@@ -433,7 +447,9 @@ const make = Effect.gen(function* () {
         ? "snoozed"
         : input.panelOnly
           ? "panel"
-          : DEFAULT_EFFECTS[input.ruleId];
+          : input.urgent
+            ? "now"
+            : DEFAULT_EFFECTS[input.ruleId];
     yield* store.putRecord({
       kind: "rule-fire",
       id: recordId,
@@ -479,6 +495,7 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         threadTitle: input.threadTitle,
         fact: { kind: input.kind, text },
+        ...(input.quote === undefined ? {} : { quote: input.quote }),
         ...(input.question === undefined ? {} : { question: input.question }),
         source: input.source,
         observedAt: input.observedAt,
@@ -693,6 +710,14 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const hasWatch = (threadId: ThreadId) =>
+    store.listRecords({ kind: "watch", status: "active", skipUnreadable: true, limit: -1 }).pipe(
+      Effect.map((watches) =>
+        watches.some(({ body }) => body.threadId === threadId && body.removedAt === null),
+      ),
+      Effect.mapError(storeFailed),
+    );
+
   const lastChecks = new Map<string, string>();
 
   const onRegistryChange = Effect.fn("WakeRules.onRegistryChange")(function* (
@@ -794,6 +819,41 @@ const make = Effect.gen(function* () {
         }
         const state = yield* inputs.threadState(change.threadId);
         const running = state?.commandRunning === true;
+        const facts = yield* inputs.stopFacts(change.threadId);
+        if (facts?.resultDelivered || record.waitingOn.value?.kind === "person") return;
+        const alert = {
+          ruleId: "idle-nothing-to-wait-on",
+          threadId: change.threadId,
+          threadTitle: record.title,
+          source: "rucode-events",
+          observedAt: yield* nowIso,
+          onceKey: idleOnceKey(change.threadId, state?.lastRunEndedAt ?? change.since),
+        } as const;
+        if (change.early) {
+          const expected = record.nextExpected.value?.dueAt;
+          // Anything recorded that will move it on leaves it to the slower look.
+          if (
+            state === null ||
+            facts === null ||
+            facts.willBeWoken ||
+            running ||
+            state.backgroundTasks ||
+            record.waitingOn.value != null ||
+            holdActive(record, nowMs) ||
+            (expected !== undefined && Date.parse(expected) > nowMs) ||
+            (yield* inputs.pendingInputRequest(change.threadId)) !== null ||
+            (yield* hasWatch(change.threadId))
+          ) {
+            return;
+          }
+          return yield* fire({
+            ...alert,
+            kind: STOPPED_FACT,
+            text: `stopped at ${clock(change.since)} and nothing recorded will wake it`,
+            urgent: true,
+            ...(facts.lastWords === null ? {} : { quote: facts.lastWords }),
+          });
+        }
         const command = "a background command still running";
         const quiet = merged
           ? `${running ? command : "nothing running"} and every part started so far merged`
@@ -801,14 +861,9 @@ const make = Effect.gen(function* () {
             ? `${running ? command : "no background work"} and no pause`
             : `${running ? command : "no background work"}, no pause and its stage not done`;
         return yield* fire({
-          ruleId: "idle-nothing-to-wait-on",
-          threadId: change.threadId,
-          threadTitle: record.title,
+          ...alert,
           kind: "idle",
           text: `idle since ${clock(change.since)} with ${quiet}`,
-          source: "rucode-events",
-          observedAt: yield* nowIso,
-          onceKey: idleOnceKey(change.threadId, state?.lastRunEndedAt ?? change.since),
         });
       }
       case "thread-run-continued":

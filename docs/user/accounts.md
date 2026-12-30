@@ -125,6 +125,17 @@ With `refuse` on, a personal chat does not move to a work account in **Backup**,
 
 The check does not cover titles and summaries, or a message sent to a chat that already belongs to another owner. An agent with a shell on your machine can act as you.
 
+### When an agent asks for an account
+
+When an agent asks to start a chat or a helper on an account that needs your choice, RuCode asks you instead of only refusing. A card appears in that chat and on **Needs you**, with the account, what the agent wrote about the work and the spending limit, if it gave one. The agent carries on with other work while it waits.
+
+- **Allow** starts that one request on that account. The next request asks again.
+- **No** tells the agent, with your reason if you write one.
+
+The card goes away when you stop, archive or delete the chat, when the agent withdraws the request, or when the account is removed. A pool moving a thread between its own accounts never asks. Moving an existing thread to another account, and starting work on a linked machine, are refused as before.
+
+The card is a question, not a lock. An agent that can click in your browser, or has a shell on your machine, can answer it for you.
+
 ## What moves with a thread
 
 A thread stays the same thread when its account changes.
