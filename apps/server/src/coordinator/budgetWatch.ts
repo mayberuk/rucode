@@ -26,6 +26,12 @@ export function idleCheckDueAt(at: string | undefined, statedAt: string): number
   return dueAt <= Date.parse(statedAt) + MAX_IDLE_CHECK_DELAY_MS ? dueAt : undefined;
 }
 
+/** Names the helpers still spending, to end an alert about money. */
+export function stillRunning({ helpers }: Pick<CoordinatorThreadRecord, "helpers">) {
+  const running = helpers.value?.running ?? [];
+  return running.length === 0 ? "" : `; still running: ${running.join(", ")}`;
+}
+
 function conditions(record: BudgetRecord, now: number) {
   const result = new Map<Condition, string>();
   const { status, stage, budget, hold } = record;
@@ -69,11 +75,15 @@ function conditions(record: BudgetRecord, now: number) {
   }
   if (budget !== undefined) {
     const state = budgetState({ ...budget, usedMinutes: budget.activeMinutes });
+    const counted =
+      record.spend.value?.since === undefined ? "since the chat began" : "on this job";
+    const spent = `$${budget.spentUsd.toFixed(2)} spent ${counted}`;
     if (state.pastPlan) {
       const by = [];
       if (state.overMinutes > 0) by.push(`${Math.ceil(state.overMinutes)} min`);
       if (state.overUsd > 0) by.push(`$${state.overUsd.toFixed(2)}`);
-      result.set("past-plan", `over plan by ${by.join(" and ")}`);
+      const money = state.overUsd > 0 ? ` (${spent})${stillRunning(record)}` : "";
+      result.set("past-plan", `over plan by ${by.join(" and ")}${money}`);
     }
     if (
       state.spendingFaster &&
@@ -82,7 +92,7 @@ function conditions(record: BudgetRecord, now: number) {
     ) {
       result.set(
         "spending-faster",
-        `${Math.round((100 * budget.spentUsd) / budget.highUsd)}% of budget spent with ${Math.round(100 * budget.finishedShare)}% of parts finished`,
+        `${Math.round((100 * budget.spentUsd) / budget.highUsd)}% of budget spent with ${Math.round(100 * budget.finishedShare)}% of parts finished (${spent})${stillRunning(record)}`,
       );
     }
   }

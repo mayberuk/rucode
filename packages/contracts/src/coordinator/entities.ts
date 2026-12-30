@@ -166,6 +166,8 @@ export const Spend = Schema.Struct({
   driverUsd: Schema.Number,
   helpersUsd: Schema.Number,
   unpricedTurns: NonNegativeInt,
+  /** When the job's limit began. The sums count from then; without it they are the whole chat's. */
+  since: Schema.optionalKey(IsoDateTime),
 });
 export type Spend = typeof Spend.Type;
 
@@ -276,7 +278,14 @@ export const CoordinatorThreadRecord = Schema.Struct({
   provider: Fact(
     Schema.Struct({ providerKind: Schema.String, model: Schema.NullOr(Schema.String) }),
   ),
-  helpers: Fact(Schema.Struct({ claude: NonNegativeInt, codex: NonNegativeInt })),
+  helpers: Fact(
+    Schema.Struct({
+      claude: NonNegativeInt,
+      codex: NonNegativeInt,
+      /** What the running helpers are called. */
+      running: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ),
   status: Fact(
     Schema.Struct({
       threadStatus: Schema.String,

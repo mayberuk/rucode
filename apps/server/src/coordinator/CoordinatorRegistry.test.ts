@@ -724,6 +724,68 @@ it.effect("counts in spent every helper the usage ledger saw, and never less tha
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("counts a limit from when it was set for the job, and a raise keeps that start", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const budgets = yield* DriverBudgets;
+    const spentAfterAMinute = Effect.gen(function* () {
+      const raised = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "record-changed"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(raised);
+      const record = yield* registry.record(worker);
+      return [record.spend.value?.usd, record.budget?.spentUsd];
+    });
+    // An earlier job: a ceiling and its raise, which keeps the start, then its cost.
+    const ceilingStart = Effect.map(
+      (yield* CoordinatorStore.CoordinatorStore).getFacts(worker),
+      (facts) => facts.find((fact) => fact.factKey === "spendCeiling")?.value,
+    );
+    const report = (spendCeilingUsd: number) =>
+      registry.reportStatus(worker, { update: "Working", needs: "nothing", spendCeilingUsd });
+    // The first timed update is waited for: one still running when the clock moves never runs again.
+    yield* recordUsage(90, { at: START, threadId: worker });
+    const first = yield* registry.changes.pipe(
+      Stream.filter((change) => change.kind === "record-changed"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* registry.start();
+    yield* Fiber.join(first);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.usd, 90);
+    yield* report(10);
+    yield* TestClock.adjust("1 second");
+    yield* report(15);
+    assert.deepStrictEqual(yield* ceilingStart, {
+      usd: 15,
+      source: "status-tool",
+      since: START,
+    });
+    yield* TestClock.adjust("10 seconds");
+    const limit = { highMinutes: null, highUsd: 25, finishBy: null };
+    yield* budgets.attach(worker, limit);
+    yield* recordUsage(4, { at: "2026-12-13T10:00:30.000Z", threadId: worker });
+    assert.deepStrictEqual(yield* spentAfterAMinute, [4, 4]);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.ceilingUsd, null);
+    const { since } = (yield* registry.record(worker)).spend.value!;
+    yield* registry.reportStatus(worker, {
+      update: "Raised",
+      needs: "nothing",
+      spendCeilingUsd: 40,
+    });
+    yield* recordUsage(2, { at: "2026-12-13T10:01:30.000Z", threadId: worker });
+    assert.deepStrictEqual(yield* spentAfterAMinute, [6, 6]);
+    assert.strictEqual((yield* registry.record(worker)).spend.value?.since, since);
+  }).pipe(
+    Effect.provide(
+      registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),
+    ),
+  ),
+);
+
 it.effect(
   "combines active turn time and priced spend with the current plan and distinct dispatch parts",
   () =>
@@ -768,7 +830,7 @@ it.effect(
       assert.strictEqual(planned[0]?.budget?.finishedShare, 1 / 6);
       assert.deepStrictEqual(
         budgetChanges([], planned, now.epochMilliseconds).map((change) => change.detail),
-        ["50% of budget spent with 17% of parts finished"],
+        ["50% of budget spent with 17% of parts finished ($6.00 spent on this job)"],
       );
       const next = turnEvent("next", 0, 0);
       yield* (yield* EventSink.EventSinkV2).write({

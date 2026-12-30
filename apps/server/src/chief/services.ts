@@ -236,7 +236,8 @@ type Planned = Pick<CoordinatorThreadBudget, "highMinutes" | "highUsd"> & {
 export class DriverBudgets extends Context.Service<
   DriverBudgets,
   {
-    readonly attach: (threadId: ThreadId, planned: Planned) => Result<void>;
+    /** A new limit counts from `since`, or from now. */
+    readonly attach: (threadId: ThreadId, planned: Planned, since?: string) => Result<void>;
     readonly planned: Operation<ThreadId, Planned | null>;
   }
 >()("t3/chief/services/DriverBudgets") {}

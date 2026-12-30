@@ -173,7 +173,7 @@ vp i
 node .agents/skills/upstream-sync/scripts/register.ts check --upstream <pin>   # must exit 0
 node .agents/skills/upstream-sync/scripts/guards.ts check --base <base>   # must exit 0
 node .agents/skills/upstream-sync/scripts/adoptionGate.ts --upstream <pin> --base <base> --json   # must exit 0
-vp run check:changed <base>
+vp run check:changed --full <base>
 ```
 
 Commit any lockfile change `vp i` makes. Fix real failures on the sync branch in their own

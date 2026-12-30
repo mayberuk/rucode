@@ -120,7 +120,7 @@ dir = "."
 uses = ["web-browser-api"]
 threads = "2..8"
 env = { GIT_CONFIG_GLOBAL = "/dev/null" }
-run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp run check:changed --concurrency {threads}"
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp run check:changed --full --concurrency {threads}"
 
 # The checks CI runs outside vitest and cargo test.
 [steps.github-scripts]

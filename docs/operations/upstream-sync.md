@@ -47,7 +47,7 @@ request. See the
 ## Ready to sync
 
 Start a sync from a commit whose `adoptionGate.ts --json` report has status `pass`, whose
-`register.ts check` exits 0, and whose `vp run check:changed` passes. Run the checks from a clean
+`register.ts check` exits 0, and whose `vp run check:changed --full` passes. Run the checks from a clean
 checkout. The report's `head` names the exact commit checked. For each reviewed `exception` item,
 run the behavior checks named in the register on the merged result.
 
