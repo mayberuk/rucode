@@ -25,6 +25,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -40,6 +41,9 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { SourceControlRateLimitPausedError } from "../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
 import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
+import { renderLog } from "../../apps/server/src/coordinator/coordinatorLog.ts";
+import { renderDigest } from "../../apps/server/src/coordinator/wakeDigest.ts";
+import { renderHandoverMessage } from "../../apps/server/src/mcp/toolkits/coordinator/handover.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -483,6 +487,28 @@ export const McpToolUseCase = Schema.Struct({
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
+    ),
+    /** The turn is a coordinator wake: T3 renders these items as `prompt`. */
+    wake: Schema.optional(
+      Schema.Struct({ since: Schema.String, items: Schema.Array(Contracts.WakeItem) }),
+    ),
+    /** The turn starts a coordinator's fresh session: T3 renders its handover as `prompt`. */
+    freshSession: Schema.optional(
+      Schema.Struct({
+        note: Schema.String,
+        running: Schema.Array(
+          Schema.Struct({
+            kind: Schema.String,
+            label: Schema.String,
+            command: Schema.optionalKey(
+              Schema.Struct({
+                text: Schema.NullOr(Schema.String),
+                outputFile: Schema.NullOr(Schema.String),
+              }),
+            ),
+          }),
+        ),
+      }),
     ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
@@ -1372,6 +1398,30 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
  * ClaudeAdapterV2 gives every app context entry. An overseen thread's entry ends with T3's friction
  * line, which is kept whole when the case's text is cut.
  */
+/** The case's own `prompt`, or the text T3 writes for the turn it describes. */
+const renderedPrompt = ({ prompt, setup }: McpToolUseCase) => {
+  const { remoteQuestion, wake, freshSession } = setup;
+  if (remoteQuestion !== undefined) {
+    return remoteQuestionNotice(
+      remoteQuestion.taskId,
+      remoteQuestion.environmentId,
+      remoteQuestion.threadId,
+      remoteQuestion.requestId,
+    );
+  }
+  if (wake !== undefined) return renderDigest(wake.items, wake.since, "urgent").text;
+  if (freshSession === undefined) return prompt;
+  const { note, running } = freshSession;
+  return renderHandoverMessage({
+    note,
+    log: renderLog({ running, promised: [], allowed: [], answered: [] }),
+    compass: null,
+    exchanges: [],
+    // Only dates a compass file, which a case has none of.
+    now: DateTime.toDate(DateTime.makeUnsafe(0)),
+  });
+};
+
 const coordinatorContextEntries = ({ id, setup }: McpToolUseCase) => {
   const { coordinatorRole, coordinatorContext } = setup;
   if (coordinatorRole === undefined) return [];
@@ -3758,18 +3808,9 @@ const main = Effect.gen(function* () {
           return { ...turn, toolCalls };
         }),
       );
-      const question = testCase.setup.remoteQuestion;
       return {
         ...testCase,
-        prompt:
-          question === undefined
-            ? testCase.prompt
-            : remoteQuestionNotice(
-                question.taskId,
-                question.environmentId,
-                question.threadId,
-                question.requestId,
-              ),
+        prompt: renderedPrompt(testCase),
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
