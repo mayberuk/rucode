@@ -574,7 +574,8 @@ const toolNameCache = new Map<string, string | null>();
 const TOOL_NAME_CACHE_LIMIT = 10_000;
 const TOOL_NAME_CACHE_MAX_KEY_LENGTH = 256;
 
-function resolveT3McpToolName(value: string): string | null {
+/** Any RuCode tool's plain name, including the ones with no display entry. */
+export function resolveT3McpToolName(value: string): string | null {
   if (value.length > TOOL_NAME_CACHE_MAX_KEY_LENGTH) return parseT3McpToolName(value);
   const cached = toolNameCache.get(value);
   if (cached !== undefined) return cached;

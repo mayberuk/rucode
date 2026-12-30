@@ -4,7 +4,6 @@ import {
   MessageId,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadTimelineItem,
-  isOrchestrationV2WorkActive,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -28,11 +27,7 @@ import { McpSchema, Tool } from "effect/ai";
 import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
-import {
-  compactLabel,
-  MAX_NOTE_ENTRIES,
-  rosterTaskWork,
-} from "../../../orchestration-v2/RestartBackgroundNote.ts";
+import { UNREADABLE_LOG } from "../../../coordinator/coordinatorLog.ts";
 import { OnlyIfIdleSince } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
@@ -120,33 +115,24 @@ export function renderHandoverMessage(parts: {
   } | null;
   readonly exchanges: ReadonlyArray<Exchange>;
   readonly now: Date;
+  /** RuCode's record, or null where it could not be read. */
+  readonly log?: string | null;
   /** Set when the message is written before the old session's turn has ended. */
-  readonly midTurn?: {
-    readonly running: ReadonlyArray<{ readonly kind: string; readonly label: string }>;
-  };
+  readonly midTurn?: boolean;
 }): string {
   const sections: Array<string> = [
     "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n" +
-      "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.",
+      "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n" +
+      "The old session's end stops its background work, so check what is listed as left running and restart what you still need.",
   ];
-  if (parts.midTurn !== undefined) {
-    const work = parts.midTurn.running;
-    const omitted = work.length - MAX_NOTE_ENTRIES;
+  if (parts.midTurn === true) {
     sections.push(
-      [
-        "## Written before the last turn ended",
-        "The last turn may have said more; read this thread's latest messages.",
-        ...(work.length === 0
-          ? []
-          : [
-              "This background work was running when this was written. The old session's end stops what had not finished, so check each and restart what you still need:",
-              ...work.slice(0, MAX_NOTE_ENTRIES).map(({ kind, label }) => `- ${kind}: ${label}`),
-              ...(omitted > 0 ? [`- and ${omitted} more`] : []),
-            ]),
-      ].join("\n"),
+      "## Written before the last turn ended\nThe last turn may have said more; read this thread's latest messages.",
     );
   }
   if (parts.note.trim() !== "") sections.push(`## Your handover note\n${parts.note}`);
+  const log = parts.log === null ? UNREADABLE_LOG : (parts.log ?? "");
+  if (log !== "") sections.push(log);
   if (parts.compass !== null && parts.compass.text.trim() !== "") {
     const readAt = `${parts.now.toISOString().slice(11, 16)}Z`;
     const cut = parts.compass.truncated ? "\n[Cut at 12 KB; read the file for the rest.]" : "";
@@ -509,47 +495,29 @@ export const layer = Layer.effect(
       ),
     );
 
-    const runningWork = Effect.fn("CoordinatorHandover.runningWork")(function* (
-      threadId: ThreadId,
-    ) {
-      const activeId = (yield* threads.getThreadShell(threadId))?.activeProviderThreadId ?? null;
-      if (activeId === null) return [];
-      const { providerThreads, runs, subagents } = yield* threads.getThreadRecords(
-        threadId,
-        ["providerThreads", "runs", "subagents"],
-        { providerThreadIds: [activeId], omitSettledSubagents: true },
-      );
-      const tasks = providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
-      const listed = new Set(tasks.map(({ taskId }) => taskId));
-      // Claude keeps its own background agents out of the task list.
-      const agents = subagents.filter(
-        ({ origin, status, runId, nativeTaskRef }) =>
-          origin === "provider_native" &&
-          isOrchestrationV2WorkActive(status) &&
-          runs.some((run) => run.id === runId && run.providerThreadId === activeId) &&
-          !listed.has(nativeTaskRef?.nativeId ?? ""),
-      );
-      return [
-        ...agents.map(({ title, prompt }) => ({
-          kind: "subagent",
-          label: compactLabel(title) ?? compactLabel(prompt) ?? "background agent",
-        })),
-        ...tasks.map(rosterTaskWork),
-      ];
-    });
-
     /** `idleSince` is null when the message goes out in the middle of a turn. */
     const send = Effect.fn("CoordinatorHandover.send")(function* (
       state: Armed,
       idleSince: DateTime.Utc | null,
     ) {
       const exchanges = yield* readExchanges(state);
+      const log = yield* state.service
+        .coordinatorLog({ kind: "thread", threadId: state.threadId })
+        .pipe(
+          Effect.map(({ text }) => text),
+          Effect.catch((error) =>
+            Effect.logWarning("Could not read the coordinator's log", { error }).pipe(
+              Effect.as(null),
+            ),
+          ),
+        );
       const message = renderHandoverMessage({
+        log,
         note: state.note,
         compass: state.compass,
         exchanges,
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
-        ...(idleSince === null ? { midTurn: { running: yield* runningWork(state.threadId) } } : {}),
+        midTurn: idleSince === null,
       });
       if (!(yield* state.service.isCoordinatorThread(state.threadId))) return null;
       return yield* orchestrator

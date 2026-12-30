@@ -283,6 +283,33 @@ const userInputRequest = (threadId: ThreadId) =>
     },
   }) satisfies OrchestrationV2DomainEvent;
 
+const questionCard = (threadId: ThreadId) =>
+  ({
+    type: "turn-item.updated",
+    id: EventId.make(`event:card:${threadId}`),
+    threadId,
+    occurredAt: at(START),
+    payload: {
+      id: TurnItemId.make(`item:card:${threadId}`),
+      threadId,
+      runId: null,
+      nodeId: NodeId.make(`node:${threadId}`),
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "waiting",
+      title: null,
+      startedAt: at(START),
+      completedAt: null,
+      updatedAt: at(START),
+      type: "user_input_request",
+      requestId: RuntimeRequestId.make(`request:${threadId}`),
+      questions: [],
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
 const write = (...events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
   Effect.flatMap(EventSink.EventSinkV2, (sink) => sink.write({ events }));
 
@@ -1258,6 +1285,7 @@ describe("an event the handlers cannot process", () => {
 
       yield* write(
         userInputRequest(worker),
+        questionCard(worker),
         userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
       );
       yield* TestClock.adjust("5 seconds");
@@ -1722,7 +1750,16 @@ describe("thread facts from events", () => {
     () =>
       Effect.gen(function* () {
         const { registry, changes } = yield* started;
-        yield* write(userInputRequest(worker));
+        // Claude publishes the request first; the question's words arrive with the card.
+        yield* write(
+          userInputRequest(worker),
+          userMessage(worker, "between", "2026-12-13T10:00:01.000Z"),
+        );
+        assert.deepStrictEqual(
+          yield* Queue.take(changes),
+          personMessage(worker, "2026-12-13T10:00:01.000Z"),
+        );
+        yield* write(questionCard(worker));
         assert.deepStrictEqual(yield* Queue.take(changes), {
           kind: "thread-needs-input",
           threadId: worker,
@@ -1732,6 +1769,26 @@ describe("thread facts from events", () => {
         assert.strictEqual(waiting?.kind, "person");
         assert.strictEqual(waiting?.since, START);
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a card published before its request still leaves the thread waiting", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* write(
+        questionCard(worker),
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+        {
+          kind: "thread-needs-input",
+          threadId: worker,
+          requestId: RuntimeRequestId.make(`request:${worker}`),
+        },
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      ]);
+      assert.strictEqual((yield* registry.record(worker)).waitingOn.value?.kind, "person");
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a question in the final message of a thread it runs is reported once per run", () =>
@@ -1747,6 +1804,7 @@ describe("thread facts from events", () => {
             overseenByThreadId: overseer,
             openQuestions: runs.map((runId) => ({
               key: `key-${runId}`,
+              ...(runId === "run-2" ? { messageId: MessageId.make("message:ask") } : {}),
               text: `Question of ${runId}?`,
               summary: `Question of ${runId}?`,
               kind: "needs-your-call" as const,
@@ -1762,6 +1820,14 @@ describe("thread facts from events", () => {
         ),
         runEvent("run.created", run(coordinator, "run-other", 1, "running")),
       );
+      const reply = userMessage(worker, "ask", START, {
+        // An earlier question that begins with this one's words must not stand in for it.
+        text: "Done.\n\n**Just confirm — 1. Question of run-2? Or not?**\n**Needs your call — 2. Question of run-2?**\nBoth ship.\n- Keep it (my pick)\n- Drop it",
+      });
+      yield* write({
+        ...reply,
+        payload: { ...reply.payload, role: "assistant", createdBy: "agent" },
+      });
       yield* asks("unmarked", null, ["run-0"]);
       yield* asks("copied from another thread", coordinator, ["run-other"]);
       yield* asks("first", coordinator, ["run-1"]);
@@ -1776,7 +1842,11 @@ describe("thread facts from events", () => {
         {
           kind: "thread-needs-input",
           threadId: worker,
-          asked: { runId: RunId.make("run-2"), text: "Question of run-2?" },
+          asked: {
+            runId: RunId.make("run-2"),
+            text: "Question of run-2?",
+            full: "Question of run-2?\nBoth ship.\nOption A: Keep it (my pick)\nOption B: Drop it",
+          },
         },
       ]);
     }).pipe(Effect.provide(testLayer)),

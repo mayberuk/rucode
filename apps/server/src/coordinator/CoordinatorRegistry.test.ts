@@ -734,6 +734,33 @@ it.effect(
     ),
 );
 
+it.effect.each(["needsDetail", "update"] as const)(
+  "passes on everything a report asks, from its %s",
+  (field) =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.start();
+      // Past the 120 characters the stored waiting label keeps.
+      const asked = `May we start our own simulator? ${"context ".repeat(18)}Yes or no?`;
+      const reported = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "status-reported"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* registry.reportStatus(worker, {
+        ...report("building"),
+        needs: "decision",
+        [field]: asked,
+      });
+      assert.deepStrictEqual(Option.getOrThrow(yield* Fiber.join(reported)), {
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: asked,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("a reported check-in still defers idle alerts after the status expires", () =>
   Effect.gen(function* () {
     const registry = yield* setup;

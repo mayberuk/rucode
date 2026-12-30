@@ -1,25 +1,20 @@
 import type { WakeDigest, WakeItem } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
+import { COORDINATOR_CONTEXT_MAX_BYTES } from "@t3tools/provider-core/server/runtimeInstructions";
+
+import { clock, oneLine, questionBlock, truncate } from "./questionBlock.ts";
 
 const RULE_MAX_CHARS = 1500;
+const QUESTION_MAX_CHARS = 8000;
+// What one question may take and still leave the digest inside its contract limit.
+const QUESTION_HARD_MAX_CHARS = 13_000;
 const MESSAGE_MAX_CHARS = 12000;
 const DIGEST_MAX_CHARS = 16000;
 const TITLE_MAX = 80;
 const WAITING_MESSAGE_MAX = 400;
 
-const clock = (iso: string) =>
-  Option.match(DateTime.make(iso), {
-    onNone: () => iso,
-    onSome: (time) => `${DateTime.formatIso(time).slice(11, 16)}Z`,
-  });
-
-const truncate = (text: string, max: number) =>
-  text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
-
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-const keyOf = (item: WakeItem) => `${item.ruleId}\u0000${item.threadId ?? ""}`;
+/** Two questions from one chat are two questions, so only the same one stands in for itself. */
+const keyOf = (item: WakeItem) =>
+  `${item.ruleId}\u0000${item.threadId ?? ""}\u0000${item.question?.text ?? ""}`;
 
 export const PERSON_DECISION = "person-decision";
 
@@ -64,13 +59,16 @@ export function renderDigest(
   reason: WakeDigest["reason"],
 ) {
   const merged = mergeWakeItems(items);
-  const rules = merged.filter((item) => item.message === undefined);
+  const rules = merged.filter((item) => item.message === undefined && item.question === undefined);
+  const questions = merged.filter((item) => item.question !== undefined);
   const messages = merged.filter((item) => item.message !== undefined);
   const header = (count: number) =>
     `RuCode coordinator wake: ${count} items since ${clock(since)} (${reason})`;
   const { shown, later } = fitRules(rules, header(merged.length).length);
+  const asked = fitQuestions(questions);
   const blocks: string[] = [];
-  let totalLength = rules.length === 0 ? header(merged.length).length : RULE_MAX_CHARS;
+  let totalLength =
+    (rules.length === 0 ? header(merged.length).length : RULE_MAX_CHARS) + asked.length;
   let bodyLength = 0;
   for (const { message } of messages) {
     if (message === undefined) break;
@@ -92,12 +90,36 @@ export function renderDigest(
     bodyLength += text.length;
     totalLength += block.length;
   }
-  const lines = [header(rules.length + blocks.length), ...shown.map(lineOf)];
-  if (later.length > 0) lines.push(laterLine(later.length));
+  const lines = [header(rules.length + questions.length + blocks.length), ...shown.map(lineOf)];
+  const waiting = later.length + asked.later.length;
+  if (waiting > 0) lines.push(laterLine(waiting));
   return {
-    text: lines.join("\n") + blocks.join(""),
-    delivered: [...shown, ...messages.slice(0, blocks.length)],
-    remaining: [...later, ...messages.slice(blocks.length)],
+    text: lines.join("\n") + asked.blocks.join("") + blocks.join(""),
+    delivered: [...shown, ...asked.shown, ...messages.slice(0, blocks.length)],
+    remaining: [...later, ...asked.later, ...messages.slice(blocks.length)],
+  };
+}
+
+/** A question goes out whole or waits for the next wake. One always goes, however long. */
+function fitQuestions(questions: ReadonlyArray<WakeItem>) {
+  const blocks: string[] = [];
+  let length = 0;
+  for (const item of questions) {
+    const whole = `\n\n${questionBlock(item)}`;
+    const omitted = whole.length - QUESTION_HARD_MAX_CHARS;
+    const block =
+      omitted > 0
+        ? `${truncate(whole, QUESTION_HARD_MAX_CHARS)}\n[${omitted} more characters, read the chat with t3_thread_read]`
+        : whole;
+    if (blocks.length > 0 && length + block.length > QUESTION_MAX_CHARS) break;
+    blocks.push(block);
+    length += block.length;
+  }
+  return {
+    blocks,
+    length,
+    shown: questions.slice(0, blocks.length),
+    later: questions.slice(blocks.length),
   };
 }
 
@@ -105,15 +127,28 @@ export function renderDigest(
 export function renderWaiting(items: ReadonlyArray<WakeItem>) {
   const merged = mergeWakeItems(items);
   const newest = merged.toSorted((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
-  return [
-    `Waiting for your next wake, which brings them in full: ${merged.length} items, newest first.`,
-    ...newest.map((item) =>
-      item.message === undefined
-        ? lineOf(item)
-        : `- From ${truncate(oneLine(item.message.senderTitle), TITLE_MAX)}: ${truncate(oneLine(item.message.text), WAITING_MESSAGE_MAX)} [${item.ruleId}; ${item.source} at ${clock(item.observedAt)}]`,
-    ),
-  ].join("\n");
+  const header = `Waiting for your next wake, which brings them in full: ${merged.length} items, newest first.`;
+  // The caller cuts this by line, which would cut a question, so one that does not fit is only named.
+  let room = COORDINATOR_CONTEXT_MAX_BYTES - sentLength(header);
+  const lines = newest.map((item) => {
+    const line =
+      item.message !== undefined
+        ? `- From ${truncate(oneLine(item.message.senderTitle), TITLE_MAX)}: ${truncate(oneLine(item.message.text), WAITING_MESSAGE_MAX)} [${item.ruleId}; ${item.source} at ${clock(item.observedAt)}]`
+        : item.question === undefined
+          ? lineOf(item)
+          : questionBlock(item);
+    const whole =
+      item.question === undefined || sentLength(line) < room
+        ? line
+        : `- ${truncate(oneLine(item.threadTitle ?? item.threadId ?? "host"), TITLE_MAX)}: asks a question, in full in the next wake`;
+    room -= sentLength(whole) + 1;
+    return whole;
+  });
+  return [header, ...lines].join("\n");
 }
+
+// The context cap counts < and > after they are widened.
+const sentLength = (text: string) => new TextEncoder().encode(text.replaceAll(/[<>]/g, "‹")).length;
 
 const laterLine = (count: number) => `- ${count} more items in the next wake`;
 

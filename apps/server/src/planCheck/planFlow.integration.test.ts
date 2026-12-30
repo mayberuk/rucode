@@ -135,6 +135,8 @@ const wakes = Rules.layer.pipe(
         threadState: () => Effect.succeed(null),
         pendingInputRequest: () => Effect.succeed(null),
         openQuestions: () => Effect.succeed([]),
+        requestQuestion: () => Effect.succeed(null),
+        questionFacts: () => Effect.succeed({}),
         flags: Effect.succeed([]),
         initiativeParts: () => Effect.succeed(null),
         machine: Effect.succeed({ ...unavailable, source: "referee" as const }),

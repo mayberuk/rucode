@@ -73,6 +73,10 @@ const visibleTo = <T extends Tool.Any>(
     .annotate(Tool.OpenWorld, false)
     .annotate(McpSchema.EnabledWhen, visible) as T;
 
+// A fresh coordinator session needs these before its first step. Only coordinators list them, so no
+// other chat pays for loading them.
+const COORDINATOR_ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
+
 const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
     ...shared,
@@ -122,7 +126,7 @@ const OverviewTool = visibleTo(
   McpInvocationContext.coordinatorOnly,
   "Read the coordinator overview",
   true,
-);
+).annotate(Tool.Meta, COORDINATOR_ALWAYS_LOAD);
 
 const PieceWaitTool = visibleTo(
   Tool.make("coordinator_piece_wait", {
@@ -147,7 +151,7 @@ const HandoverContextTool = visibleTo(
   McpInvocationContext.coordinatorOnly,
   "Read the handover context",
   true,
-);
+).annotate(Tool.Meta, COORDINATOR_ALWAYS_LOAD);
 
 const OverseeTool = visibleTo(
   Tool.make("coordinator_oversee", {
@@ -255,7 +259,7 @@ const CheckGrantTool = visibleTo(
   McpInvocationContext.coordinatorOnly,
   "Check the grant",
   false,
-);
+).annotate(Tool.Meta, COORDINATOR_ALWAYS_LOAD);
 
 const RecordCreationTool = visibleTo(
   Tool.make("coordinator_record_creation", {
