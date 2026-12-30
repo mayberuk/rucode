@@ -128,7 +128,7 @@ Without a supported hosting integration, the link is saved but its status cannot
     RuCode sends the host's `glab` login token only to that HTTPS origin. Without the entry, watching polls as before.
   - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
   - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
-- **A chat watches its own PRs**: when a chat's agent opens or links a PR, watching starts by itself. Once you or the agent stop it, linking that PR again does not restart it. A check that already failed when the chat took the PR on is not reported.
+- **A chat watches its own PRs**: when a chat's agent opens or links a PR, watching starts by itself. Once you or the agent stop it, linking that PR again does not restart it. A check that already failed when the chat took the PR on is not reported. If unfinished checks do not change for an hour, the agent is told once and the chat stops showing as working.
 - With **Settings → Labs → Thread facts** on, each turn gives the agent a short card with the thread's worktree, branch, linked PRs (including which are watched), and linked issues. The agent gets the card again after its context is compacted. Claude, Codex, Grok, Kiro, fx, and ACP Registry agents receive the card.
 
 ## GitHub stacks

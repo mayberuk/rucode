@@ -55,6 +55,7 @@ import {
   evaluatePullRequestWatch,
   PUSH_GRACE_MS,
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
+  PULL_REQUEST_WATCH_QUIET_CHECKS_MS,
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
 } from "./pullRequestWatch.ts";
@@ -232,7 +233,10 @@ function planRead(
     ({ watch }) =>
       watch.checksPending === undefined ||
       (watch.checksAwaitedSince != null &&
-        now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS),
+        now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS) ||
+      (watch.quietChecks !== undefined &&
+        watch.quietChecks.told !== true &&
+        now - Date.parse(watch.quietChecks.since) >= PULL_REQUEST_WATCH_QUIET_CHECKS_MS),
   );
   if (fingerprint === null) {
     const read =
@@ -281,6 +285,9 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
     left.checksPending === right.checksPending &&
+    left.quietChecks?.since === right.quietChecks?.since &&
+    left.quietChecks?.told === right.quietChecks?.told &&
+    left.quietChecks?.checks.join("\n") === right.quietChecks?.checks.join("\n") &&
     left.until === right.until
   );
 }

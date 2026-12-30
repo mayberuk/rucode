@@ -505,6 +505,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         [64, "success"],
         [65, "failure"],
         [66, "stopped"],
+        [67, "stuck"],
       ] as const) {
         const threadId = ThreadId.make(`runtime-own-working-${end}`);
         const key = { threadId, host: "github.com", repository: "pingdotgg/t3code", number };
@@ -542,6 +543,20 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
             ...key,
             watching: false,
           });
+        } else if (end === "stuck") {
+          const wakes = Effect.map(
+            orchestrator.getThreadRecords(threadId, ["messages"]),
+            ({ messages }) => messages.filter((m) => m.text.includes("queued since")).length,
+          );
+          for (let read = 0; read < 5; read++) yield* sweep;
+          assert.strictEqual(yield* wakes, 0, "within the hour");
+          assert.isTrue(yield* working, "within the hour");
+          yield* sweep;
+          assert.strictEqual(yield* wakes, 1, "after the hour");
+          const thread = yield* orchestrator.getThreadShell(threadId);
+          assert.strictEqual(thread?.pullRequests?.[0]?.watch?.checksPending, false, end);
+          for (let read = 0; read < 7; read++) yield* sweep;
+          assert.strictEqual(yield* wakes, 1, "never twice");
         } else {
           checks.set(number, end);
           yield* sweep;
