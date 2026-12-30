@@ -6,8 +6,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { StopSwitch } from "../chief/services.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import { OLD_DECISION_NOTE } from "../orchestration-v2/needsYouQuestions.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import {
   type DispatchDecisionRecord,
@@ -81,34 +83,44 @@ const askText = ({ record, slug }: OrphanDecision) =>
   ].join("\n");
 
 /**
- * Reads the orphan decisions the list shows. A stale one is not shown: the coordinator is asked,
- * once, to put it to the person if it still matters. Without a coordinator it is shown.
+ * Reads the orphan decisions the list shows. A stale one is left off only once a coordinator that
+ * is on has been asked to put it to the person; otherwise it is shown.
  */
 export const make = Effect.gen(function* () {
   const index = Option.getOrUndefined(yield* Effect.serviceOption(PluginThreadIndex));
   const wake = Option.getOrUndefined(yield* Effect.serviceOption(WakeScheduler.WakeDelivery));
+  const control = Option.getOrUndefined(yield* Effect.serviceOption(StopSwitch));
   const registry = yield* CoordinatorRegistry;
   const root = yield* dispatchInitiativesRoot;
   const asked = new Set<string>();
+  let last: ReadonlyArray<OrphanDecision> = [];
 
   return Effect.fn("QuestionInbox.readOrphanDecisions")(function* () {
     if (index === undefined) return [];
-    const found = yield* listOrphanDecisions(root, yield* index.checkouts);
+    const known = yield* index.checkouts;
+    // No folders at all is also what a failed read looks like, and would make every decision one.
+    if (known.length === 0) return last;
+    const found = yield* listOrphanDecisions(root, known);
     const coordinator = yield* registry.coordinatorThreadId;
-    if (coordinator === null || wake === undefined) return found;
+    const state =
+      control === undefined
+        ? "on"
+        : yield* control.state.pipe(Effect.orElseSucceed(() => "off" as const));
+    if (coordinator === null || wake === undefined || state !== "on") return (last = found);
+    // Keyed by the coordinator too, so one that takes over is asked again.
+    const keyOf = ({ record }: OrphanDecision) => `${coordinator}:${decisionItemId(record)}`;
     for (const orphan of found) {
-      const id = decisionItemId(orphan.record);
-      if (!orphan.stale || asked.has(id)) continue;
+      const key = keyOf(orphan);
+      if (!orphan.stale || asked.has(key)) continue;
       yield* wake
         .deliver({
           threadId: coordinator,
           // One id for each decision, so a restart does not ask again.
-          messageId: MessageId.make(`decision-still-needed:${id}`),
+          messageId: MessageId.make(`${OLD_DECISION_NOTE}${key}`),
           text: askText(orphan),
-          retryRejected: true,
         })
         .pipe(
-          Effect.tap(() => Effect.sync(() => asked.add(id))),
+          Effect.tap(() => Effect.sync(() => asked.add(key))),
           Effect.catch((error) =>
             Effect.logWarning("Could not ask the coordinator about an old decision", {
               reason: error._tag,
@@ -116,6 +128,6 @@ export const make = Effect.gen(function* () {
           ),
         );
     }
-    return found.filter((orphan) => !orphan.stale);
+    return (last = found.filter((orphan) => !orphan.stale || !asked.has(keyOf(orphan))));
   });
 });

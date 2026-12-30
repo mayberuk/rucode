@@ -152,6 +152,8 @@ import {
   pendingQuestionRequest,
   SHELL_QUESTION_MAX_CHARS,
   shellQuestions,
+  isQuestionNote,
+  QUESTION_NOTES,
   type LastReply,
   type QuestionStanding,
 } from "./needsYouQuestions.ts";
@@ -2748,8 +2750,10 @@ export function threadShellFromProjection(
           DateTime.toEpochMillis(right.requestedAt) - DateTime.toEpochMillis(left.requestedAt),
       )[0]?.requestedAt ?? null;
   const repliedRunIds = new Set(projection.turnItems.filter(isReplyItem).map((item) => item.runId));
+  const askedRunIds = new Set(projection.thread.openQuestions?.map(({ runId }) => runId));
   const repliedRun = runs
     .filter((run) => run.status === "completed" && repliedRunIds.has(run.id))
+    .filter((run) => askedRunIds.has(run.id) || !isQuestionNote(run.userMessageId))
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
   const standing = questionStanding(
     repliedRun?.completedAt == null
@@ -13142,6 +13146,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
     // Mirrors isSilentRunForShell.
+    const isQuestionNoteShellRun = (alias: string) => {
+      const prompt = sql.literal(`json_extract(${alias}.payload_json, '$.userMessageId')`);
+      return sql.or(QUESTION_NOTES.map((prefix) => sql`${prompt} LIKE ${`${prefix}%`}`));
+    };
+
     const isSilentShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
@@ -13578,6 +13587,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND r.status = 'completed'
                   AND r.completed_at IS NOT NULL
                   AND NOT ${isSilentShellRun("r")}
+                  -- A reply to a note about a question is no newer reply unless it asked something.
+                  AND (
+                    NOT ${isQuestionNoteShellRun("r")}
+                    OR EXISTS (
+                      SELECT 1 FROM json_each(t.payload_json, '$.openQuestions') asked
+                      WHERE json_extract(asked.value, '$.runId') = r.run_id
+                    )
+                  )
                   AND EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_turn_items reply
                       INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx

@@ -121,6 +121,7 @@ import {
   closedQuestions,
   detectRunAsks,
   dismissQuestion,
+  isQuestionNote,
   nextQuestionAlertId,
   questionKeyOfRequest,
   type QuestionState,
@@ -15697,6 +15698,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (thread.overseenByThreadId != null &&
           prompts.some((message) => message.senderThreadId === thread.overseenByThreadId));
       if (command.noReply === true && !answered) return;
+      // The reply to a note that asks nothing changes nothing, a guessed question included.
+      if (
+        !answered &&
+        command.questions.length === 0 &&
+        !command.possibleQuestion &&
+        prompts.length > 0 &&
+        prompts.every(({ id }) => isQuestionNote(id))
+      )
+        return;
       const next =
         command.noReply === true
           ? carryQuestions(previous, command.runId)

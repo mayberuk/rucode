@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isLeftToCoordinator, threadOwnership } from "@t3tools/client-runtime/state/threads";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { type CoordinatorThreadRecord, isListedThreadLineage } from "@t3tools/contracts";
 
 import { coordinatorHomesAtom } from "~/components/coordinator/useCoordinator";
 import {
@@ -23,23 +23,33 @@ import { useUiStateStore } from "~/uiStateStore";
 
 import type { InboxView } from "./useQuestionInbox";
 
+/** Whether a record says the chat waits for the person, or did and is too old to tell. */
+function mayWaitForPerson({ waitingOn }: CoordinatorThreadRecord, generatedAt: string) {
+  if (waitingOn.value !== null) return waitingOn.value.kind === "person";
+  return (
+    waitingOn.observedAt !== null &&
+    waitingOn.budgetSeconds !== null &&
+    Date.parse(waitingOn.observedAt) + waitingOn.budgetSeconds * 1000 < Date.parse(generatedAt)
+  );
+}
+
 /**
- * For each environment whose coordinator records are live, its coordinator and the chats that say
- * they wait for the person. Without records an environment is absent, so its chats stay listed.
+ * For each environment whose coordinator is on and whose records are live: the coordinator, and the
+ * chats that may wait for the person. Elsewhere nobody is sure to hear a chat, so all stay listed.
  */
 function useCoordinatorRecords() {
   const homes = useAtomValue(coordinatorHomesAtom);
   return new Map(
     homes.flatMap(({ environmentId, feed }) =>
-      feed.kind === "live"
+      feed.kind === "live" && (feed.snapshot.runState ?? "on") === "on"
         ? [
             [
               environmentId,
               {
                 coordinator: feed.snapshot.coordinatorThreadId,
-                waitingForPerson: new Set(
+                listed: new Set(
                   feed.snapshot.threads
-                    .filter((record) => record.waitingOn.value?.kind === "person")
+                    .filter((record) => mayWaitForPerson(record, feed.snapshot.generatedAt))
                     .map((record) => record.threadId),
                 ),
               },
@@ -90,7 +100,8 @@ export function useWaitingChats(view: InboxView) {
     if (
       isLeftToCoordinator(shell) &&
       records?.coordinator === threadOwnership(shell).runByThreadId &&
-      !records.waitingForPerson.has(shell.id)
+      !records.listed.has(shell.id) &&
+      !decisionRowKeys.has(key)
     )
       return [];
     const thread = withoutQuestions(shell, (question) =>

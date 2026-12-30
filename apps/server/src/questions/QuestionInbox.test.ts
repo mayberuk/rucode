@@ -206,6 +206,9 @@ interface Options {
   /** Folders under the scratch home that exist before the server starts. */
   readonly folder?: string;
   readonly refuseDismissIn?: ThreadId;
+  /** A wake whose message id ends with this is refused. */
+  readonly refuseWake?: string;
+  readonly coordinatorSwitch?: "on" | "off";
   /** Holds the first dp call. */
   readonly gate?: Deferred.Deferred<void>;
 }
@@ -262,7 +265,11 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   const registryChanges = yield* PubSub.unbounded<RegistryChange>();
   const answerChanges = yield* PubSub.unbounded<void>();
   const dispatched: Array<OrchestrationV2Command> = [];
-  const asks: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
+  const asks: Array<{
+    readonly threadId: ThreadId;
+    readonly messageId: string;
+    readonly text: string;
+  }> = [];
   /** Folders a chat or a project is in. */
   const checkouts: Array<string> = [];
   const runs = { active: 0, mostAtOnce: 0 };
@@ -305,6 +312,9 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             )
           : Layer.empty,
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+        Layer.succeed(Services.StopSwitch, {
+          state: Effect.succeed(options.coordinatorSwitch ?? "on"),
+        } as unknown as Services.StopSwitch["Service"]),
         Layer.succeed(PluginThreadIndex, {
           checkouts: Effect.sync(() => [...checkouts]),
         } satisfies Pick<
@@ -312,7 +322,10 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
           "checkouts"
         > as unknown as PluginThreadIndex["Service"]),
         Layer.succeed(WakeScheduler.WakeDelivery, {
-          deliver: ({ threadId, text }) => Effect.sync(() => void asks.push({ threadId, text })),
+          deliver: ({ threadId, messageId, text }) =>
+            options.refuseWake !== undefined && messageId.endsWith(options.refuseWake)
+              ? Effect.fail(new WakeScheduler.WakeDeliveryError({ detail: "refused" }))
+              : Effect.sync(() => void asks.push({ threadId, messageId, text })),
         }),
         Layer.succeed(ThreadManagementService.ThreadManagementService, {
           dispatch: (command: OrchestrationV2Command) =>
@@ -1570,11 +1583,13 @@ it.effect("asks the chat once whether a question whose time ran out is still nee
     // Only the one that ran out, once, and both stay listed until the work closes one.
     expect(askedIds(h)).toEqual([KITE]);
     expect(h.asks[0]?.text).toContain(`dp question not-needed ${Q1}`);
+    // A restart sends the same id, which the server takes once.
+    expect(h.asks[0]?.messageId).toBe(`question-still-needed:${Q1}`);
     expect(idsOf(yield* h.inbox.state)).toEqual([Q2, Q1]);
   }),
 );
 
-it.effect("asks about a question whose part merged after it was asked, not before", () =>
+it.effect("asks about a question whose part started or merged after it was asked, not before", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -1586,6 +1601,7 @@ it.effect("asks about a question whose part merged after it was asked, not befor
       [
         { type: "merged", at: "2026-03-09T10:00:00Z", part: "frame" },
         { type: "merged", at: "2026-03-09T11:30:00Z", part: "tail" },
+        { type: "brief-issued", at: "2026-03-09T11:30:00Z", part: "line" },
       ]
         .map((row) => JSON.stringify(row))
         .join("\n"),
@@ -1593,11 +1609,28 @@ it.effect("asks about a question whose part merged after it was asked, not befor
     yield* h.list(
       question(Q1, { initiative: "kites", part: "frame" }),
       question(Q2, { initiative: "kites", part: "tail" }),
+      question("333333333333-3", { initiative: "kites", part: "line" }),
     );
     yield* h.reread;
 
-    expect(h.asks.map(({ text }) => text.includes(Q2))).toEqual([true]);
+    expect(h.asks.map(({ messageId }) => messageId.split(":")[1]).toSorted()).toEqual([
+      Q2,
+      "333333333333-3",
+    ]);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("asks about the next question when one chat refuses the message", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, parked), question(Q2, parked)],
+      refuseWake: Q1,
+    });
+    yield* h.inbox.state;
+    yield* h.reread;
+
+    expect(h.asks.map(({ messageId }) => messageId)).toEqual([`question-still-needed:${Q2}`]);
+  }),
 );
 
 it.effect("asks the coordinator once the asking chat is finished", () =>
@@ -1744,6 +1777,8 @@ it.effect("asks the coordinator about an old decision only when its work has not
     yield* putInitiative(h.root, "busy", "2027-01-30T12:00:00Z", {
       barn: [decision("still-live", "2027-01-01T09:00:00Z")],
     });
+    const path = yield* Path.Path;
+    h.checkouts.push(path.join(h.root, "plot"));
     yield* TestClock.setTime(LATER);
     yield* h.inbox.refresh;
     yield* h.inbox.refresh;
@@ -1752,5 +1787,26 @@ it.effect("asks the coordinator about an old decision only when its work has not
     expect(state.questions.map((item) => item.decision?.id)).toEqual(["still-live"]);
     expect(h.asks).toMatchObject([{ threadId: COORDINATOR }]);
     expect(h.asks[0]!.text).toContain("Dig the sample bed forgotten?");
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each([
+  { name: "the coordinator is off", options: { coordinatorSwitch: "off" } },
+  { name: "the coordinator could not be told", options: { refuseWake: "#forgotten" } },
+] as const)("lists an old decision while $name", ({ options }) =>
+  Effect.gen(function* () {
+    const h = yield* harness(options);
+    yield* h.nextState;
+    const path = yield* Path.Path;
+    yield* putInitiative(h.root, "quiet", "2027-01-01T12:00:00Z", {
+      shed: [decision("forgotten", "2027-01-01T09:00:00Z")],
+    });
+    h.checkouts.push(path.join(h.root, "plot"));
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions.map((item) => item.decision?.id)).toEqual(["forgotten"]);
+    expect(h.asks).toEqual([]);
   }).pipe(Effect.provide(services)),
 );

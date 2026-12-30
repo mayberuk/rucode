@@ -15,6 +15,7 @@ describe("ledger activity", () => {
       closure: null,
       specs: new Map(),
       merged: new Map(),
+      started: new Map(),
     });
   });
 
@@ -30,6 +31,7 @@ describe("ledger activity", () => {
       closure: null,
       specs: new Map(),
       merged: new Map(),
+      started: new Map(),
     });
   });
 
@@ -53,6 +55,7 @@ describe("ledger activity", () => {
       closure: null,
       specs: new Map(),
       merged: new Map(),
+      started: new Map(),
     });
   });
 
@@ -72,6 +75,7 @@ describe("ledger activity", () => {
       closure: null,
       specs: new Map(),
       merged: new Map(),
+      started: new Map(),
     });
   });
 

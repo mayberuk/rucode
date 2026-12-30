@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
-import { CALL_KEY } from "../orchestration-v2/needsYouQuestions.ts";
+import { CALL_KEY, STILL_NEEDED_NOTE } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { readLedgerActivity } from "../pluginCards/dispatch/ledgerActivity.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
@@ -19,9 +19,9 @@ import { plainQuestion } from "./plainQuestion.ts";
 const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-const askText = (question: DpQuestion, reason: string) =>
+const askText = (question: DpQuestion, reason: string, asker: boolean) =>
   [
-    `A question you asked the person is still open: "${truncate(question.question, 600)}" (dp question ${question.id}).`,
+    `A question ${asker ? "you" : "one of your chats"} asked the person is still open: "${truncate(question.question, 600)}" (dp question ${question.id}).`,
     reason,
     `Is it still needed? If not, close it with \`dp question not-needed ${question.id} --reason "<why>"\`.`,
     "If it is, leave it open. Do not answer it: only the person can.",
@@ -29,7 +29,7 @@ const askText = (question: DpQuestion, reason: string) =>
 
 /**
  * Asks the work behind an open question of the person's whether it is still needed, once, when its
- * time ran out or its part merged after it was asked. Only the work closes it, as not needed.
+ * time ran out, or its part started or merged after it was asked. Only the work closes it.
  */
 export const make = Effect.gen(function* () {
   const wake = Option.getOrUndefined(yield* Effect.serviceOption(WakeScheduler.WakeDelivery));
@@ -40,13 +40,23 @@ export const make = Effect.gen(function* () {
   const root = yield* dispatchInitiativesRoot;
   const asked = new Set<string>();
 
-  const mergedSince = Effect.fnUntraced(function* ({ initiative, part, raisedAt }: DpQuestion) {
-    if (initiative === null || part === null || !isInitiativeSlug(initiative)) return false;
-    const ledger = yield* fs
-      .readFileString(path.join(root, initiative, "ledger.jsonl"))
-      .pipe(Effect.orElseSucceed(() => ""));
-    const at = readLedgerActivity(ledger).merged.get(part);
-    return at !== undefined && at >= Date.parse(raisedAt);
+  /** Reads each initiative's ledger once for all the questions of one pass. */
+  const movedOn = Effect.fnUntraced(function* (
+    { initiative, part, raisedAt }: DpQuestion,
+    ledgers: Map<string, ReturnType<typeof readLedgerActivity>>,
+  ) {
+    if (initiative === null || part === null || !isInitiativeSlug(initiative)) return null;
+    let activity = ledgers.get(initiative);
+    if (activity === undefined) {
+      const ledger = yield* fs
+        .readFileString(path.join(root, initiative, "ledger.jsonl"))
+        .pipe(Effect.orElseSucceed(() => ""));
+      activity = readLedgerActivity(ledger);
+      ledgers.set(initiative, activity);
+    }
+    const since = Date.parse(raisedAt);
+    if ((activity.merged.get(part) ?? 0) >= since) return "merged";
+    return (activity.started.get(part) ?? 0) >= since ? "started" : null;
   });
 
   /**
@@ -59,6 +69,8 @@ export const make = Effect.gen(function* () {
     for (const threadId of [...places, ...(coordinator === null ? [] : [coordinator])]) {
       const thread = yield* projections.findThread(threadId);
       if (thread === null || thread.deletedAt !== null || thread.archivedAt !== null) continue;
+      // A message would call off a move that is still waiting.
+      if (thread.handoff != null && thread.handoff.state !== "failed") continue;
       if (thread.settledOverride === "settled" && threadId !== coordinator) continue;
       const waitsForPerson =
         thread.possibleQuestionAt != null ||
@@ -67,7 +79,7 @@ export const make = Effect.gen(function* () {
             !key.startsWith(CALL_KEY) &&
             normalize(text ?? summary) !== normalize(question.question),
         );
-      return waitsForPerson ? null : threadId;
+      return waitsForPerson ? null : { threadId, asker: places.includes(threadId) };
     }
     return null;
   });
@@ -76,27 +88,38 @@ export const make = Effect.gen(function* () {
     questions: ReadonlyArray<DpQuestion>,
   ) {
     if (wake === undefined) return;
+    const ledgers = new Map<string, ReturnType<typeof readLedgerActivity>>();
     for (const question of questions) {
       if (asked.has(question.id) || question.for !== "person" || question.pending !== null) {
         continue;
       }
       if (plainQuestion(question).later) continue;
+      const moved = question.parkedAt === null ? yield* movedOn(question, ledgers) : null;
       const reason =
         question.parkedAt !== null
           ? "Its time ran out without an answer."
-          : (yield* mergedSince(question))
-            ? "The part it belongs to has merged since you asked."
+          : moved !== null
+            ? `The part it belongs to has ${moved} since you asked.`
             : null;
       if (reason === null) continue;
-      const threadId = yield* target(question);
-      if (threadId === null) continue;
-      yield* wake.deliver({
-        threadId,
-        // One id for each question, so a restart does not ask again.
-        messageId: MessageId.make(`question-still-needed:${question.id}`),
-        text: askText(question, reason),
-        retryRejected: true,
-      });
+      const to = yield* target(question);
+      if (to === null) continue;
+      // One refusal must not stop the others from being asked; this one stays listed.
+      yield* wake
+        .deliver({
+          threadId: to.threadId,
+          // One id for each question, so a restart does not ask again.
+          messageId: MessageId.make(`${STILL_NEEDED_NOTE}${question.id}`),
+          text: askText(question, reason, to.asker),
+          retryRejected: true,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not ask whether a question is still needed", {
+              reason: error._tag,
+            }),
+          ),
+        );
       asked.add(question.id);
     }
   });

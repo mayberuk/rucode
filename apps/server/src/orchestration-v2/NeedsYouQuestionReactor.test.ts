@@ -84,7 +84,9 @@ const writeRun = Effect.fnUntraced(function* (
   ordinal: number,
   text: string,
   status: "completed" | "failed" | "interrupted" = "completed",
-  prompt: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId"> = {
+  prompt: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId"> & {
+    readonly id?: MessageId;
+  } = {
     createdBy: "user",
   },
   owner = threadId,
@@ -99,7 +101,7 @@ const writeRun = Effect.fnUntraced(function* (
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     providerThreadId: null,
-    userMessageId: MessageId.make(`${runId}:prompt`),
+    userMessageId: prompt.id ?? MessageId.make(`${runId}:prompt`),
     rootNodeId: null,
     activeAttemptId: null,
     status,
@@ -261,6 +263,34 @@ it.effect("keeps the person's questions through an agent's run, until the overse
       { text: "Keep the existing name?", runId: completion(1).id },
       { text: "Ship this on Friday?", runId: completion(2).id },
     ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps a question marked through the run a server note starts", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const asked = yield* completeRun(1, decision);
+    const note = { createdBy: "agent" as const, id: MessageId.make("question-taken-over:sample") };
+    yield* writeRun(2, "Understood.", "completed", note);
+    // What the reactor sends for that run, so the test need not wait on a record that changes nothing.
+    yield* orchestrator.dispatch({
+      type: "thread.questions.record",
+      commandId: CommandId.make("record:note-run"),
+      threadId,
+      runId: completion(2).id,
+      completedAt: DateTime.formatIso(completion(2).completedAt),
+      questions: [],
+      possibleQuestion: false,
+    });
+
+    expect((yield* readThread("read after the note")).openQuestions).toEqual(asked.openQuestions);
+    const shell = yield* projections.getThreadShell(threadId);
+    expect(shell?.openQuestions?.map(({ summary }) => summary)).toEqual([
+      "Keep the existing name?",
+    ]);
+    expect(shell?.pendingRuntimeRequest).toMatchObject({ kind: "user_input" });
   }).pipe(Effect.provide(layerTest)),
 );
 

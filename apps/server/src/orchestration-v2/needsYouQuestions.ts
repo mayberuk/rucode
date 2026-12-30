@@ -37,6 +37,13 @@ const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const CLOSED_QUESTIONS_MAX = 20;
 export const CALL_KEY = "call-";
+/** Message ids of the server's notes about a question. A reply that asks nothing leaves it as is. */
+export const TAKEN_OVER_NOTE = "question-taken-over:";
+export const STILL_NEEDED_NOTE = "question-still-needed:";
+export const OLD_DECISION_NOTE = "decision-still-needed:";
+export const QUESTION_NOTES = [TAKEN_OVER_NOTE, STILL_NEEDED_NOTE, OLD_DECISION_NOTE];
+export const isQuestionNote = (id: string) =>
+  QUESTION_NOTES.some((prefix) => id.startsWith(prefix));
 const REQUEST_PREFIX = "question:";
 /** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
 export const SHELL_QUESTION_MAX_CHARS = 200;

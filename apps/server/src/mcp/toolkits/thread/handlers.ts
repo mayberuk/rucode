@@ -25,7 +25,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
-import { CALL_KEY } from "../../../orchestration-v2/needsYouQuestions.ts";
+import { CALL_KEY, TAKEN_OVER_NOTE } from "../../../orchestration-v2/needsYouQuestions.ts";
 import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
 import { AccountTurnPlannerSlot } from "../../../accounts/switching/AccountTurnPlanner.ts";
 import {
@@ -271,11 +271,11 @@ const dismissWritten = Effect.fnUntraced(function* (input: {
       type: "message.dispatch",
       commandId: yield* newCommandId(),
       threadId: projection.thread.id,
-      messageId: MessageId.make(`question-taken-over:${threadId}:${match.key}:${askedAt}`),
+      messageId: MessageId.make(`${TAKEN_OVER_NOTE}${threadId}:${match.key}:${askedAt}`),
       text: [
         `${taker} took over your question "${truncate(match.text ?? match.summary, 300)}". Reason: ${truncate(reason, 300)}`,
         "It was not answered and nobody said yes: do not act as if the person had. Ask it again only if you still need it and nobody else is asking it.",
-        "If you are waiting on the person for anything else, say so again in your reply.",
+        "If your reply asks anything, repeat every question you still wait on.",
       ].join("\n"),
       attachments: [],
       dispatchMode: { type: "queue_after_active" },

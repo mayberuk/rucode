@@ -875,54 +875,57 @@ describe("chats waiting for you", () => {
     snoozedUntil: DateTime.makeUnsafe(fromNow(forMs)),
   });
   /** A coordinator's records, read: `waitingOn` is what it has on `OTHER`. */
-  const records = (waitingOn: "person" | "coordinator") => async () => {
-    const stack = new AsyncDisposableStack();
-    stack.use(
-      answerRpc(WS_METHODS.coordinatorSubscribe, () => {
-        const unknown = { value: null, source: "unknown", observedAt: null, budgetSeconds: null };
-        const snapshot = {
-          generatedAt: fromNow(0),
-          coordinatorThreadId: COORDINATOR,
-          profile: null,
-          sources: [],
-          threads: [
-            {
-              threadId: OTHER,
-              link: { releasedAt: null },
-              status: unknown,
-              stage: unknown,
-              waitingOn: {
-                ...unknown,
-                value: { kind: waitingOn, label: "question", since: fromNow(-HOUR) },
+  const records =
+    (waitingOn: "person" | "coordinator", runState: "on" | "off" = "on") =>
+    async () => {
+      const stack = new AsyncDisposableStack();
+      stack.use(
+        answerRpc(WS_METHODS.coordinatorSubscribe, () => {
+          const unknown = { value: null, source: "unknown", observedAt: null, budgetSeconds: null };
+          const snapshot = {
+            generatedAt: fromNow(0),
+            coordinatorThreadId: COORDINATOR,
+            runState,
+            profile: null,
+            sources: [],
+            threads: [
+              {
+                threadId: OTHER,
+                link: { releasedAt: null },
+                status: unknown,
+                stage: unknown,
+                waitingOn: {
+                  ...unknown,
+                  value: { kind: waitingOn, label: "question", since: fromNow(-HOUR) },
+                },
               },
+            ],
+            remoteThreads: [],
+            host: unknown,
+            cacheWindow: unknown,
+            spend: unknown,
+            modelMix: unknown,
+            delegate: unknown,
+            rules: [],
+            watches: [],
+            grant: [],
+            standingOrders: [],
+            pendingBatch: 0,
+            nextBatchAt: null,
+            flags: { open: 0, latest: [] },
+            lastWake: null,
+            calls: {
+              open: [],
+              reviewedToday: [],
+              implementationToday: [],
+              counts: { waitsForYou: 0, toReview: 0 },
             },
-          ],
-          remoteThreads: [],
-          host: unknown,
-          cacheWindow: unknown,
-          spend: unknown,
-          modelMix: unknown,
-          delegate: unknown,
-          rules: [],
-          watches: [],
-          grant: [],
-          standingOrders: [],
-          pendingBatch: 0,
-          nextBatchAt: null,
-          flags: { open: 0, latest: [] },
-          lastWake: null,
-          calls: {
-            open: [],
-            reviewedToday: [],
-            implementationToday: [],
-            counts: { waitsForYou: 0, toReview: 0 },
-          },
-        } as unknown as CoordinatorSnapshot;
-        return Stream.concat(Stream.succeed(snapshot), Stream.never);
-      }),
-    );
-    return stack;
-  };
+          } as unknown as CoordinatorSnapshot;
+          return Stream.concat(Stream.succeed(snapshot), Stream.never);
+        }),
+      );
+      return stack;
+    };
 
   it.each<[string, Partial<OrchestrationV2ThreadShell>]>([
     // Nothing was read from the coordinator, so the chat may be waiting for the person.
@@ -966,6 +969,19 @@ describe("chats waiting for you", () => {
         [OTHER]: { ...asks("other"), overseenByThreadId: ThreadId.make("thread-former") },
       },
       beforeOpen: records("coordinator"),
+    });
+    await expect.element(main().getByText("What about work?")).toBeVisible();
+    await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
+    await expect.poll(pageCount).toBe("2");
+  });
+
+  it("lists a coordinator's chats while it is off", async () => {
+    await using _app = await openPage(inbox(), {
+      shells: {
+        [WORK]: asks("work"),
+        [OTHER]: { ...asks("other"), overseenByThreadId: COORDINATOR },
+      },
+      beforeOpen: records("coordinator", "off"),
     });
     await expect.element(main().getByText("What about work?")).toBeVisible();
     await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
