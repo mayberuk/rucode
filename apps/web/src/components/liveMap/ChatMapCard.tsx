@@ -6,15 +6,17 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
+import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import type { LiveMapServer } from "@t3tools/client-runtime/state/live-map/state";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { EyeIcon, LaptopIcon } from "lucide-react";
-import { createContext, use, type ReactNode, useSyncExternalStore } from "react";
+import { createContext, use, type ReactNode, useState, useSyncExternalStore } from "react";
 
-import { tickLiveDuration } from "~/lib/tickTextContent";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { useProject, useQuietThreadShell } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -41,13 +43,40 @@ export function MapSlot({ children }: { readonly children?: ReactNode }) {
   );
 }
 
+/** A one-line title that shows whole in a tooltip once it is cut off. */
+export function MapTitle({
+  text,
+  className,
+}: {
+  readonly text: string | undefined;
+  readonly className: string;
+}) {
+  const [cutOff, setCutOff] = useState(false);
+  return (
+    <SharedTooltipTrigger
+      label={text}
+      disabled={!cutOff}
+      render={
+        <span
+          className={cn("truncate", className)}
+          onPointerEnter={(event) => {
+            const title = event.currentTarget;
+            setCutOff(title.scrollWidth > title.clientWidth);
+          }}
+        />
+      }
+    >
+      {text}
+    </SharedTooltipTrigger>
+  );
+}
+
 export function MapSince({ atMs }: { readonly atMs: number }) {
   const m = useMessages();
-  const locale = useLocale();
   return (
     <span
       data-map-time
-      ref={tickLiveDuration(atMs, m, locale)}
+      ref={tickTextContent((nowMs) => formatCompactRelativeElapsed(nowMs - atMs, m), true)}
       className="text-muted-foreground tabular-nums"
     />
   );
@@ -224,21 +253,21 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
         >
           <MapStatusIcon status={status} />
           <span className="min-w-0 flex-1">
-            <span
+            <MapTitle
+              text={shell?.title}
               className={cn(
-                "block truncate text-foreground",
+                "block text-foreground",
                 nested ? "leading-5" : "font-medium text-sm leading-5.5",
               )}
-            >
-              {shell?.title}
-            </span>
-            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4.5">
+            />
+            <span className="flex min-w-0 items-center gap-x-1.5 text-muted-foreground text-xs leading-4.5 max-sm:flex-wrap">
               <MapStatusWords status={status} />
               {project ? (
-                <>
+                // One unit, so a wrapped line never ends on the dot.
+                <span className="flex min-w-0 items-center gap-1.5">
                   <span aria-hidden>·</span>
                   <span className="truncate">{project.title}</span>
-                </>
+                </span>
               ) : null}
               {elsewhere ? (
                 <LaptopIcon

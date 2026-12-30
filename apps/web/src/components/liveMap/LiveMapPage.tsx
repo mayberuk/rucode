@@ -3,11 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { CircleAlertIcon, CircleArrowUpIcon, SearchIcon, WaypointsIcon } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { SharedTooltipProvider } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Skeleton } from "~/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
@@ -16,7 +17,7 @@ import { isElectron } from "~/env";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { MAP_CARDS } from "./cards";
-import { MapCardsContext, MapSince } from "./ChatMapCard";
+import { MapCardsContext, MapSince, MapTitle } from "./ChatMapCard";
 import { liveMapView, mapFilterAtom, needsYouCountAtom, serverMissingAtom } from "./liveMapAtoms";
 import { type MapFooterServer, mapFooterAtom } from "./liveMapState";
 import { MapCanvas } from "./MapCanvas";
@@ -72,7 +73,7 @@ function MapFooterBar() {
       </span>
       {finished > 0 ? (
         <Popover>
-          <PopoverTrigger render={<Button size="xs" variant="ghost-muted" />}>
+          <PopoverTrigger render={<Button size="compact" variant="ghost-muted" />}>
             {gt`${{ count: `${finished}${footer.finishedTodayMore ? "+" : ""}` }} finished today`}
           </PopoverTrigger>
           <PopoverPopup side="top" align="start" className="w-72">
@@ -82,9 +83,9 @@ function MapFooterBar() {
                   <Link
                     to="/$environmentId/$threadId"
                     params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id))}
-                    className="block truncate rounded-md px-2 py-1.5 text-foreground text-sm hover:bg-accent"
+                    className="block rounded-md px-2 py-1.5 text-foreground text-sm hover:bg-accent"
                   >
-                    {thread.title}
+                    <MapTitle text={thread.title} className="block" />
                   </Link>
                 </li>
               ))}
@@ -154,6 +155,7 @@ export function LiveMapPage({
   const gt = useGT();
   const [filter, setFilter] = useAtom(mapFilterAtom);
   const [searching, setSearching] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The URL owns this half of the filter, and the map's atoms read it.
   useLayoutEffect(() => {
     setFilter((current) => ({ ...current, needsYou }));
@@ -161,6 +163,7 @@ export function LiveMapPage({
   const closeSearch = () => {
     setSearching(false);
     setFilter((current) => ({ ...current, query: "" }));
+    searchButton.current?.focus();
   };
   return (
     <SidebarInset data-page="map" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -190,6 +193,7 @@ export function LiveMapPage({
           ) : null}
           <ToggleGroup
             aria-label={gt`Show`}
+            className="pointer-coarse:*:min-h-11 pointer-coarse:*:min-w-11"
             value={[needsYou ? "needs-you" : "all"]}
             onValueChange={(value) => {
               if (value[0] !== undefined) onNeedsYouChange(value[0] === "needs-you");
@@ -201,8 +205,10 @@ export function LiveMapPage({
             </ToggleGroupItem>
           </ToggleGroup>
           <Button
+            ref={searchButton}
             size="icon-sm"
             variant="ghost"
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label={gt`Search`}
             aria-pressed={searching}
             onClick={() => (searching ? closeSearch() : setSearching(true))}
@@ -211,7 +217,9 @@ export function LiveMapPage({
           </Button>
         </div>
       </WorkspacePageHeader>
-      <MapBody />
+      <SharedTooltipProvider>
+        <MapBody />
+      </SharedTooltipProvider>
     </SidebarInset>
   );
 }

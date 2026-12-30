@@ -15,6 +15,7 @@ import {
   MapFollowsRow,
   MapSlot,
   MapStatusWords,
+  MapTitle,
   useMapThreadStatus,
 } from "./ChatMapCard";
 import { useCoordinatorLook } from "./CoordinatorMapCard";
@@ -43,7 +44,7 @@ function CoordinatorLine({ linkId, to }: { readonly linkId: string; readonly to:
       <MapSlot>
         <Icon className={cn("size-4", color)} />
       </MapSlot>
-      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <MapTitle text={name} className="min-w-0 flex-1" />
       <span className="text-muted-foreground text-xs tabular-nums">{count}</span>
     </div>
   );

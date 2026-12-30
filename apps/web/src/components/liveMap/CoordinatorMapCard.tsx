@@ -16,6 +16,7 @@ import {
   MapFollowsRow,
   MapSlot,
   MapStatusWords,
+  MapTitle,
   useMapThreadStatus,
 } from "./ChatMapCard";
 import {
@@ -74,19 +75,17 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
           <MapSlot>
             <Icon className={cn("size-4", color)} />
           </MapSlot>
-          <span className="min-w-0 flex-1 truncate font-medium text-sm text-foreground">
-            {name}
-          </span>
+          <MapTitle text={name} className="min-w-0 flex-1 font-medium text-sm text-foreground" />
           <span className="text-xs">
             <MapStatusWords status={status} />
           </span>
         </Link>
       </div>
+      <MapFollowsRow linkIds={follows.map((link) => link.id)} tone={color} />
       {children}
       {cut > 0 ? (
         <div className="px-3 py-1 ps-13.5 text-muted-foreground text-xs tabular-nums">+{cut}</div>
       ) : null}
-      <MapFollowsRow linkIds={follows.map((link) => link.id)} tone={color} />
     </>
   );
 }

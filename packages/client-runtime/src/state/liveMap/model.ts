@@ -124,10 +124,16 @@ export function visibleMap(map: LiveMap, filter: { needsYou: boolean; query: str
   const query = filter.query.trim().toLowerCase();
   if (!filter.needsYou && query === "") return map;
 
+  // A match also shows what is under it.
+  const found = (node: MapNode): boolean => {
+    if (node.words.toLowerCase().includes(query)) return true;
+    const parent = node.parent === null ? undefined : map.nodes.get(node.parent);
+    return parent !== undefined && found(parent);
+  };
   const nodes = new Map<string, MapNode>();
   for (const match of map.nodes.values()) {
     if (filter.needsYou && !match.needsYou) continue;
-    if (!match.words.toLowerCase().includes(query)) continue;
+    if (!found(match)) continue;
     let node: MapNode | undefined = match;
     while (node && !nodes.has(node.id)) {
       nodes.set(node.id, node);

@@ -148,6 +148,19 @@ describe("visibleMap", () => {
     expect(map.links).toEqual([]);
   });
 
+  it("keeps what is under a search match, and only the waiting part when asked", () => {
+    const map = build({ ...pantry, jars: [{ ...jam, waiting: true }, rice, oats] });
+
+    const found = visibleMap(map, { needsYou: false, query: "top shelf" });
+    expect(Object.fromEntries(found.children)).toEqual({
+      chief: [top.id],
+      [top.id]: [rice.id, jam.id],
+    });
+
+    const waiting = visibleMap(map, { needsYou: true, query: "top shelf" });
+    expect([...waiting.nodes.keys()].sort()).toEqual([jam.id, top.id]);
+  });
+
   it("keeps only what waits for the person, and search narrows that further", () => {
     const map = build({
       ...pantry,

@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
-import { MAP_ASK_CLASS, MapSince, MapSlot } from "./ChatMapCard";
+import { MAP_ASK_CLASS, MapSince, MapSlot, MapTitle } from "./ChatMapCard";
 import { mapReportAtom } from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps } from "./mapCard";
 
@@ -20,7 +20,7 @@ function ReportCard({ id, node }: MapCardProps) {
     >
       <MapSlot />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-foreground leading-5">{report?.title}</span>
+        <MapTitle text={report?.title} className="block text-foreground leading-5" />
         {report ? (
           <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4.5">
             <span className="shrink-0 whitespace-nowrap">
