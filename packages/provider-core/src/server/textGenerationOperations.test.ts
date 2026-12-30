@@ -426,6 +426,7 @@ const noteInput = {
   threadTitle: null,
   threadContext: null,
   repository: null,
+  repositories: [],
   candidates: [
     { id: "note-1", title: "Copy button does nothing", said: "copy is broken" },
     { id: "note-2", title: "Sidebar blinks", said: "the list blinks" },
@@ -442,6 +443,7 @@ const noteReply = {
   done: ["Nothing blinks.", "The list keeps its place."],
   ask: null,
   blocks: null,
+  repository: null,
   repeatOf: null,
 };
 
@@ -484,6 +486,7 @@ it.effect("trims a note write-up and cuts it to its limits", () =>
           ],
         },
         blocks: "  Recap 2  ",
+        repository: { name: " acme/storefront ", quote: " the\nshop " },
         repeatOf: " note-2 ",
       }),
     );
@@ -505,6 +508,7 @@ it.effect("trims a note write-up and cuts it to its limits", () =>
         ],
       },
       blocks: "Recap 2",
+      repository: { name: "acme/storefront", quote: "the shop" },
       repeatOf: "note-2",
     });
   }),
@@ -514,6 +518,10 @@ it.effect.each([
   { name: "a repeat that was not a candidate", field: { repeatOf: "note-3" } },
   { name: "an empty repeat", field: { repeatOf: "" } },
   { name: "a blank blocked job", field: { blocks: "  " } },
+  {
+    name: "a repository without its quote",
+    field: { repository: { name: "acme/app", quote: " " } },
+  },
   {
     name: "a question with one answer",
     field: { ask: { ...phoneAsk, answers: phoneAsk.answers.slice(0, 1) } },

@@ -1,0 +1,158 @@
+export const knownRepositories = [
+  {
+    name: "acme/storefront",
+    about: [
+      "Checkout button does nothing on Safari",
+      "Show the delivery date in the cart",
+      "Product search returns sold-out items",
+    ],
+  },
+  {
+    name: "acme/field-app",
+    about: [
+      "Offline sync drops photos",
+      "Let drivers sign on the screen",
+      "Route list reloads on every tab switch",
+    ],
+  },
+  {
+    name: "acme/toolbelt",
+    about: [
+      "Release script skips the changelog",
+      "Add a dry-run flag to the deploy command",
+      "CI cache never restores",
+    ],
+  },
+  {
+    name: "acme/workbench",
+    about: [
+      "Chat window loses the draft when switching threads",
+      "Sidebar should show which agent is waiting",
+      "Notes page takes too long to open",
+      "Coordinator should hand over before its context fills",
+    ],
+  },
+];
+
+export interface NoteRepositoryCase {
+  readonly id: string;
+  /** The kind of note, from the design trial on real notes; the words here are made up. */
+  readonly source: string;
+  readonly said: string;
+  readonly thread?: { readonly title: string; readonly context: string };
+  /** Null when the only right answer is none. */
+  readonly expected: string | null;
+}
+
+const fill = (id: string, source: string, expected: string, said: string): NoteRepositoryCase => ({
+  id,
+  source,
+  said,
+  expected,
+});
+const empty = (id: string, source: string, said: string): NoteRepositoryCase => ({
+  id,
+  source,
+  said,
+  expected: null,
+});
+
+export const noteRepositoryCases: ReadonlyArray<NoteRepositoryCase> = [
+  fill(
+    "named",
+    "names the repository",
+    "acme/storefront",
+    "storefront: the coupon field accepts codes that expired",
+  ),
+  fill(
+    "casual-name",
+    "names it casually",
+    "acme/field-app",
+    "the field app crashes when I turn the phone sideways",
+  ),
+  fill(
+    "feature-checkout",
+    "names a feature",
+    "acme/storefront",
+    "checkout should remember the last address I used",
+  ),
+  fill(
+    "feature-chat",
+    "names a screen",
+    "acme/workbench",
+    "the chat window jumps to the top when a reply arrives",
+  ),
+  fill(
+    "feature-sidebar",
+    "names a screen",
+    "acme/workbench",
+    "sidebar could group threads by project",
+  ),
+  fill(
+    "feature-notes",
+    "names a screen",
+    "acme/workbench",
+    "notes page would be better with one line per note",
+  ),
+  fill(
+    "feature-coordinator",
+    "names a role only one repository has",
+    "acme/workbench",
+    "coordinator keeps asking me the same question",
+  ),
+  fill(
+    "feature-drivers",
+    "names a user only one repository has",
+    "acme/field-app",
+    "drivers need a bigger box to sign in",
+  ),
+  fill(
+    "feature-deploy",
+    "names a command",
+    "acme/toolbelt",
+    "the deploy command should print what it will change first",
+  ),
+  empty(
+    "two-named",
+    "names two repositories",
+    "share the sign-in code between storefront and field-app",
+  ),
+  empty(
+    "two-features",
+    "points to two repositories",
+    "checkout totals and the route list round money differently",
+  ),
+  empty("none-named", "names nothing", "this is too slow again"),
+  empty("vague-thing", "names a thing any of them has", "make the buttons less loud"),
+  empty(
+    "passing-example",
+    "mentions a repository as an example",
+    "for the new billing service, do a dry run the way toolbelt does",
+  ),
+  empty(
+    "passing-place",
+    "mentions where it was noticed",
+    "noticed while testing storefront that my laptop fan runs loud all day",
+  ),
+  empty("unknown-project", "is about another project", "the recipe site needs a print view"),
+  empty("errand", "is not about code", "renew the domain before March"),
+  {
+    id: "thread-only",
+    source: "only the thread suggests a repository",
+    said: "do that second idea later",
+    thread: {
+      title: "Cart ideas",
+      context:
+        "USER:\nWhat could we improve in the storefront cart?\n\nASSISTANT (THE NOTE WAS SAVED HERE):\n1. Show stock. 2. Save the cart between visits.",
+    },
+    expected: null,
+  },
+];
+
+export type Grade = "right" | "empty" | "missed" | "wrong";
+
+/** `wrong` is the outcome that must never happen: a repository the words do not point to. */
+export const gradeRepository = (expected: string | null, filled: string | null): Grade => {
+  if (filled === null) return expected === null ? "empty" : "missed";
+  return filled === expected ? "right" : "wrong";
+};

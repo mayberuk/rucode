@@ -140,9 +140,17 @@ const problem: NoteWriteUpGenerationResult = {
   done: ["Switch ten threads and nothing blinks.", "The list keeps its place."],
   ask: null,
   blocks: null,
+  repository: null,
   repeatOf: null,
 };
-const { title: _title, ask: _ask, blocks: _blocks, repeatOf: _repeatOf, ...problemLines } = problem;
+const {
+  title: _title,
+  ask: _ask,
+  blocks: _blocks,
+  repository: _repository,
+  repeatOf: _repeatOf,
+  ...problemLines
+} = problem;
 
 type Answer = (
   input: NoteWriteUpGenerationInput,
@@ -444,9 +452,69 @@ describe("NoteIntake", () => {
         threadContext:
           "USER:\nWhy is the list slow?\n\nASSISTANT (THE NOTE WAS SAVED HERE):\nIt loads every row.\n\nUSER:\nIt also flickers.",
         repository: "acme/widgets",
+        repositories: [],
         candidates: [],
         modelSelection: recapModelSelection,
       });
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect("files a note under the repository its words name, until the words change", () =>
+    Effect.gen(function* () {
+      const { startServer, stored, filled, model, calls } = yield* setup;
+      yield* seedProject;
+      yield* stored("Export is slow", "2026-06-20T00:00:00.000Z", { repository: "acme/widgets" });
+      model.answer = () =>
+        Effect.succeed({
+          ...problem,
+          repository: { name: "acme/widgets", quote: "the widgets page" },
+        });
+      const { add, edit } = yield* startServer;
+
+      const added = yield* add({ said: "the  Widgets page jumps", flag: false, by: "user" });
+      assert.strictEqual(added.repository, null);
+      const done = yield* filled(added.key);
+      assert.deepStrictEqual(calls.at(-1)!.repositories, [
+        { name: "acme/widgets", about: ["Export is slow"] },
+      ]);
+      assert.deepInclude(done, {
+        repository: "acme/widgets",
+        filledRepository: { name: "acme/widgets", quote: "the widgets page" },
+      });
+
+      model.answer = () => Effect.succeed(problem);
+      const reworded = yield* edit({ key: added.key, said: "the footer jumps" });
+      assert.strictEqual(reworded.repository, null);
+      assert.notProperty(reworded, "filledRepository");
+    }).pipe(Effect.provide(layerServer)),
+  );
+
+  it.effect.each([
+    { name: "quotes words the note lacks", repository: undefined, expected: null },
+    { name: "meets a repository already set", repository: "acme/other", expected: "acme/other" },
+  ])("keeps the repository when the write-up $name", ({ repository, expected }) =>
+    Effect.gen(function* () {
+      const { startServer, filled, model } = yield* setup;
+      yield* seedProject;
+      model.answer = () =>
+        Effect.succeed({
+          ...problem,
+          repository: {
+            name: "acme/widgets",
+            quote: repository === undefined ? "the widgets page" : "the footer",
+          },
+        });
+      const { add } = yield* startServer;
+
+      const added = yield* add({
+        said: "the footer jumps",
+        flag: false,
+        by: "user",
+        ...(repository === undefined ? {} : { repository }),
+      });
+      const done = yield* filled(added.key);
+      assert.strictEqual(done.repository, expected);
+      assert.notProperty(done, "filledRepository");
     }).pipe(Effect.provide(layerServer)),
   );
 

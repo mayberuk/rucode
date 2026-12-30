@@ -362,6 +362,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           done: ["Nothing blinks."],
           ask: null,
           blocks: null,
+          repository: null,
           repeatOf: null,
         }),
         cliVersion: "0.166.0",
@@ -377,6 +378,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             threadTitle: null,
             threadContext: null,
             repository: null,
+            repositories: [],
             candidates: [],
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });

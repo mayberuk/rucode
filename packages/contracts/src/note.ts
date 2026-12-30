@@ -115,7 +115,7 @@ export const Note = Schema.Struct({
   /** Saved, with its write-up still to come. */
   filling: Schema.Boolean,
   repository: Schema.NullOr(TrimmedNonEmptyString),
-  /** Absent once anyone else set the repository, which no write-up then changes. */
+  /** What a write-up filled in. A different `repository` was set by someone else since. */
   filledRepository: Schema.optionalKey(NoteFilledRepository),
   attachments: Schema.Array(NoteAttachment),
   source: Schema.NullOr(NoteSource),

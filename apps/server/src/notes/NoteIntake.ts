@@ -49,6 +49,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { likelyRepeats } from "./noteCandidates.ts";
+import { repositoryFromWords } from "./noteRepository.ts";
 
 export class NoteIntake extends Context.Service<
   NoteIntake,
@@ -80,6 +81,8 @@ const MAX_TITLE = 80;
 const MAX_LINE = 600;
 const MAX_THREAD_CONTEXT = 12_000;
 const MAX_THREAD_MESSAGE = 2_000;
+/** Titles that show the write-up what each repository holds. */
+const REPOSITORY_EXAMPLES = 8;
 const SECTION_SEPARATOR = "\n\n";
 /** Enough to find a message with content behind a few empty or unfinished ones. */
 const NEWEST_MESSAGES = 20;
@@ -199,9 +202,15 @@ const reportsFixedFault = (
   older.closedAt !== null &&
   Date.parse(reportedAt) > Date.parse(older.closedAt);
 
-function writeUpPatch(result: NoteWriteUpGenerationResult, { chosen, writeUp }: Note) {
+function writeUpPatch(
+  result: NoteWriteUpGenerationResult,
+  { chosen, writeUp, said, repository }: Note,
+  known: ReadonlyArray<string>,
+) {
   const { ask } = result;
+  const filled = repository === null ? repositoryFromWords(said, result.repository, known) : null;
   return {
+    ...(filled === null ? {} : { repository: filled.name, filledRepository: filled }),
     ...(chosen?.includes("title") ? {} : { title: shortTitle(result.title.trimEnd()) }),
     writeUp: {
       kind: writeUp !== null && chosen?.includes("kind") ? writeUp.kind : result.kind,
@@ -352,6 +361,30 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  /** The repositories of this server's projects, each with what the user has filed under it. */
+  const knownRepositories = Effect.fnUntraced(function* (others: ReadonlyArray<Note>) {
+    const rows = yield* projects.list().pipe(Effect.orElseSucceed(() => []));
+    const names = yield* Effect.forEach(
+      rows,
+      ({ workspaceRoot }) =>
+        repositories.resolve(workspaceRoot).pipe(
+          Effect.timeout(REPOSITORY_TIMEOUT),
+          Effect.map((identity) => identity?.displayName ?? null),
+          Effect.catchCause(() => Effect.succeed(null)),
+        ),
+      { concurrency: 8 },
+    );
+    const newest = others.toSorted((a, b) => Date.parse(b.created) - Date.parse(a.created));
+    return [...new Set(names.flatMap((name) => name ?? []))].toSorted().map((name) => ({
+      name,
+      // A filled note would repeat the model's own guess back to it.
+      about: newest
+        .filter((note) => note.repository === name && note.filledRepository === undefined)
+        .slice(0, REPOSITORY_EXAMPLES)
+        .map((note) => note.title),
+    }));
+  });
+
   const add: NoteIntake["Service"]["add"] = Effect.fn("NoteIntake.add")(function* (input) {
     const { said, flag } = input;
     if (!isAllowedLength(said)) return yield* invalid("The note is too long.");
@@ -438,6 +471,10 @@ const make = Effect.gen(function* () {
           ...patch,
           filling,
           outdated: filling,
+          // Filled from the old words, so the new ones have to earn it again.
+          ...(note.filledRepository && note.repository === note.filledRepository.name
+            ? { repository: null, filledRepository: null }
+            : {}),
           // Without words or a thread nothing would ever replace the old ones' write-up.
           ...(filling ? {} : { writeUp: null, ask: null }),
           // A running check compares the old words, and would start the older note again for them.
@@ -486,6 +523,7 @@ const make = Effect.gen(function* () {
   const writeUp = Effect.fn("NoteIntake.writeUp")(function* (
     note: Note,
     candidates: ReadonlyArray<Note>,
+    known: ReadonlyArray<{ name: string; about: ReadonlyArray<string> }>,
   ) {
     const { source } = note;
     const thread = source === null ? null : yield* readThread(source);
@@ -505,6 +543,7 @@ const make = Effect.gen(function* () {
         threadTitle: source?.threadTitle ?? null,
         threadContext: thread?.text ?? null,
         repository: note.repository,
+        repositories: known,
         candidates: candidates.map(({ key, title, said }) => ({ id: key, title, said })),
         modelSelection: resolveThreadRecapModelSelection(
           settings,
@@ -536,6 +575,7 @@ const make = Effect.gen(function* () {
     { key, created, said }: Pick<Note, "key" | "created" | "said">,
     result: NoteWriteUpGenerationResult,
     repeatOf: string | null,
+    known: ReadonlyArray<string>,
   ) {
     let older =
       repeatOf === null
@@ -577,7 +617,7 @@ const make = Effect.gen(function* () {
       if (!note.filling) return null;
       reworded = note.said !== said;
       if (reworded) return null;
-      const patch = writeUpPatch(result, note);
+      const patch = writeUpPatch(result, note, known);
       reported =
         older !== null &&
         !hasEditedWords(note) &&
@@ -638,9 +678,11 @@ const make = Effect.gen(function* () {
               note.said,
               others.filter((other) => Date.parse(other.created) <= Date.parse(created)),
             );
-        const result = yield* writeUp(note, candidates);
+        const known = note.repository === null ? yield* knownRepositories(others) : [];
+        const result = yield* writeUp(note, candidates, known);
         return {
           result,
+          known: known.map(({ name }) => name),
           repeatOf: candidates.find((candidate) => candidate.key === result.repeatOf)?.key ?? null,
         };
       }).pipe(Effect.timeout(WRITE_UP_TIMEOUT));
@@ -651,7 +693,12 @@ const make = Effect.gen(function* () {
           .join(key, answer.joinedTo, { requireOpen: true })
           .pipe(Effect.andThen(stopFilling(key, note.said)), Effect.uninterruptible);
       } else {
-        yield* store({ key, created, said: note.said }, answer.result, answer.repeatOf);
+        yield* store(
+          { key, created, said: note.said },
+          answer.result,
+          answer.repeatOf,
+          answer.known,
+        );
       }
     }).pipe(
       Effect.catchCause((cause) =>

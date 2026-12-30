@@ -274,6 +274,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             done: ["Nothing blinks.", "The list keeps its place."],
             ask: null,
             blocks: null,
+            repository: null,
             repeatOf: null,
           },
         }),
@@ -291,6 +292,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             threadTitle: null,
             threadContext: null,
             repository: null,
+            repositories: [],
             candidates: [],
             modelSelection: {
               instanceId: ProviderInstanceId.make("claudeAgent"),
