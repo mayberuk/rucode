@@ -30,7 +30,8 @@ export function writtenForm(
     value === undefined ? [] : [`${label}: ${oneLine(value)}`];
   return [
     oneLine(headline),
-    ...(detail === undefined || detail === headline ? [] : [detail]),
+    // One line, so the driver's free text cannot pose as one of the form's labels.
+    ...(detail === undefined || detail === headline ? [] : [oneLine(detail)]),
     ...options.map((option, index) => optionLine(oneLine(option), index)),
     ...stated("Driver's pick", pick),
     ...stated("If no answer", withoutAnswer),

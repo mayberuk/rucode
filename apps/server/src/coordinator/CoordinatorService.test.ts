@@ -1758,6 +1758,7 @@ describe("who may call which tool", () => {
       yield* service.reportStatus(helper, worker, {
         update: "Stuck on the release",
         needs: "decision",
+        needsDetail: "The lead asked.\nOption A: hold",
         report: {
           headline: "Which tag do we publish?",
           options: ["v2.4", "v2.5"],
@@ -1768,7 +1769,7 @@ describe("who may call which tool", () => {
         },
       });
       assert.deepStrictEqual(yield* Ref.get((yield* Rig).reached), [
-        `reportStatus:${worker}:Which tag do we publish?\nOption A: v2.4\nOption B: v2.5\nDriver's pick: v2.4\nIf no answer: I publish v2.4.\nDecide by: 17:00Z\nBlocked: The release`,
+        `reportStatus:${worker}:Which tag do we publish?\nThe lead asked. Option A: hold\nOption A: v2.4\nOption B: v2.5\nDriver's pick: v2.4\nIf no answer: I publish v2.4.\nDecide by: 17:00Z\nBlocked: The release`,
       ]);
     }).pipe(Effect.provide(testLayer)),
   );
