@@ -817,6 +817,10 @@ describe("CoordinatorGrant verdicts", () => {
       const over = yield* grant.check(person, raise(24, 26), false);
       assert.isTrue(!over.allowed && over.reason === "limit-exceeded" && over.agreedUsd === 20);
       assert.isTrue(yield* allowed(raise(24, 26, marked), false));
+      const onLinkedMachine = ThreadId.make("mcp:launch:1f3a");
+      assert.isTrue(yield* allowed(raise(20, 23, onLinkedMachine), true));
+      yield* TestClock.adjust("1 minute");
+      assert.isFalse(yield* allowed(raise(23, 26, onLinkedMachine), false));
       const renamed = yield* allowed(raise(24, 26, ThreadId.make("late-fees")), false).pipe(
         Effect.flip,
       );

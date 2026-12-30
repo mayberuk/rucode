@@ -29,6 +29,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { MCP_COMMAND_PREFIX } from "../mcp/threadAccess.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
@@ -487,8 +488,9 @@ const make = Effect.gen(function* () {
         const run = yield* projections
           .getThreadShell(request.run)
           .pipe(Effect.mapError(unreadable));
-        // Any other name for the run would hide its earlier raises.
-        if (run === null)
+        // Any other name for the run would hide its earlier raises. A driver on a linked machine has
+        // no thread here, so only the form of its id can be checked.
+        if (run === null && !request.run.startsWith(MCP_COMMAND_PREFIX))
           return yield* new CoordinatorError({
             reason: "not_found",
             detail: `no thread ${request.run}; run is the driver's thread id`,
