@@ -39,6 +39,7 @@ const MapContext = createContext<{
 
 function MapList({ listKey, nested }: { readonly listKey: string; readonly nested: boolean }) {
   const { view, controller } = use(MapContext)!;
+  const { observeCard } = controller;
   const fold = useAtomValue(view.shown(listKey));
   const setOpened = useAtomSet(view.opened(listKey));
   const gt = useGT();
@@ -54,7 +55,7 @@ function MapList({ listKey, nested }: { readonly listKey: string; readonly neste
       ))}
       {fold.hidden > 0 || fold.opened ? (
         <li
-          ref={controller.observeCard}
+          ref={observeCard}
           data-map-fold={listKey}
           data-map-frame={nested ? undefined : `fold:${listKey}`}
           className={nested ? undefined : DIM_CLASS}
@@ -82,11 +83,12 @@ const MapItem = memo(function MapItem({
   readonly nested: boolean;
 }) {
   const { view, cards, controller } = use(MapContext)!;
+  const { observeCard } = controller;
   const node = useAtomValue(view.node(id));
   const Card = node ? cards[node.kind]?.Card : undefined;
   return (
     <li
-      ref={controller.observeCard}
+      ref={observeCard}
       data-map-node={id}
       data-map-frame={nested ? undefined : id}
       className={nested ? undefined : FRAME_CLASS}
@@ -144,6 +146,7 @@ export function MapCanvas({
   const phone = useMediaQuery("max-sm");
   const columns = useAtomValue(view.columns);
   const [controller] = useState(createMapController);
+  const { attachScroll, attachSizer, attachScene } = controller;
   const sections = (phone ? PHONE_COLUMNS : MAP_COLUMNS)
     .filter((column) => columns[column].length > 0)
     .map((column) => (
@@ -159,7 +162,7 @@ export function MapCanvas({
       <MapMeasureContext value={controller.schedule}>
         <div className="flex min-h-0 flex-1 flex-col pb-safe">
           <div
-            ref={controller.attachScroll}
+            ref={attachScroll}
             {...events}
             className={cn(
               "min-h-0 flex-1 scrollbar-gutter-both",
@@ -170,9 +173,9 @@ export function MapCanvas({
               <div className="flex flex-col gap-5 p-3">{sections}</div>
             ) : (
               <div className="flex min-h-full min-w-max p-6" style={DOTS}>
-                <div ref={controller.attachSizer} className="relative m-auto">
+                <div ref={attachSizer} className="relative m-auto">
                   <div
-                    ref={controller.attachScene}
+                    ref={attachScene}
                     onPointerOver={(event) => controller.point(event.target)}
                     onPointerLeave={() => controller.point(null)}
                     className="group/map absolute top-0 left-0 flex w-max origin-top-left items-start gap-27.5"
