@@ -459,9 +459,12 @@ describe("NoteIntake", () => {
     }).pipe(Effect.provide(layerServer)),
   );
 
-  it.effect("files a note under the repository its words name, until the words change", () =>
+  it.effect.each([
+    { name: "until the words change", byHand: false, kept: null },
+    { name: "and keeps it once he confirms it", byHand: true, kept: "acme/widgets" },
+  ])("files a note under the repository its words name, $name", ({ byHand, kept }) =>
     Effect.gen(function* () {
-      const { startServer, stored, filled, model, calls } = yield* setup;
+      const { startServer, stored, filled, model, calls, notes } = yield* setup;
       yield* seedProject;
       // Written up already, or the backlog could retitle it before the new note reads it.
       yield* stored("Export is slow", "2026-06-20T00:00:00.000Z", {
@@ -486,36 +489,45 @@ describe("NoteIntake", () => {
         filledRepository: { name: "acme/widgets", quote: "the widgets page" },
       });
 
+      if (byHand) yield* notes.update(added.key, () => ({ repositoryChosen: true }));
       model.answer = () => Effect.succeed(problem);
       const reworded = yield* edit({ key: added.key, said: "the footer jumps" });
-      assert.strictEqual(reworded.repository, null);
-      assert.notProperty(reworded, "filledRepository");
+      assert.strictEqual(reworded.repository, kept);
     }).pipe(Effect.provide(layerServer)),
   );
 
   it.effect.each([
-    { name: "quotes words the note lacks", repository: undefined, expected: null },
-    { name: "meets a repository already set", repository: "acme/other", expected: "acme/other" },
-  ])("keeps the repository when the write-up $name", ({ repository, expected }) =>
+    {
+      name: "quotes words the note lacks",
+      quote: "the widgets page",
+      byHand: null,
+      expected: null,
+    },
+    {
+      name: "meets a repository set while it ran",
+      quote: "the footer",
+      byHand: { repository: "acme/other" },
+      expected: "acme/other",
+    },
+    {
+      name: "meets one he cleared",
+      quote: "the footer",
+      byHand: { repositoryChosen: true },
+      expected: null,
+    },
+  ])("keeps the repository when the write-up $name", ({ quote, byHand, expected }) =>
     Effect.gen(function* () {
-      const { startServer, filled, model } = yield* setup;
+      const { startServer, filled, model, notes } = yield* setup;
       yield* seedProject;
       model.answer = () =>
-        Effect.succeed({
-          ...problem,
-          repository: {
-            name: "acme/widgets",
-            quote: repository === undefined ? "the widgets page" : "the footer",
-          },
-        });
+        Effect.gen(function* () {
+          const [only] = yield* notes.list;
+          if (byHand !== null) yield* notes.update(only!.key, () => byHand);
+          return { ...problem, repository: { name: "acme/widgets", quote } };
+        }).pipe(Effect.orDie);
       const { add } = yield* startServer;
 
-      const added = yield* add({
-        said: "the footer jumps",
-        flag: false,
-        by: "user",
-        ...(repository === undefined ? {} : { repository }),
-      });
+      const added = yield* add({ said: "the footer jumps", flag: false, by: "user" });
       const done = yield* filled(added.key);
       assert.strictEqual(done.repository, expected);
       assert.notProperty(done, "filledRepository");

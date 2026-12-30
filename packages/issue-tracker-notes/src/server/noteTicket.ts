@@ -55,6 +55,7 @@ export const NotePatch = Schema.Struct({
   filling: optional(Note.fields.filling),
   repository: optional(Note.fields.repository),
   filledRepository: optional(Schema.NullOr(NoteFilledRepository)),
+  repositoryChosen: Note.fields.repositoryChosen,
   source: optional(Note.fields.source),
   also: optional(Note.fields.also),
   writeUp: optional(Note.fields.writeUp),
@@ -88,6 +89,7 @@ export interface NoteTicket extends Pick<
   | "someday"
   | "filling"
   | "filledRepository"
+  | "repositoryChosen"
   | "source"
   | "also"
   | "writeUp"
@@ -187,6 +189,7 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
     repeatOf: readRepeatOf(raw["repeatOf"], null),
     brokeAgain: brokeAgain !== null && isStamp(brokeAgain.at) ? brokeAgain : null,
     ...(filled === null ? {} : { filledRepository: filled }),
+    ...(raw["repositoryChosen"] === true ? { repositoryChosen: true } : {}),
     ...(raw["trustedReport"] === true ? { trustedReport: true } : {}),
     ...(raw["trustedClose"] === true ? { trustedClose: true } : {}),
     ...(chosen.length > 0 ? { chosen } : {}),

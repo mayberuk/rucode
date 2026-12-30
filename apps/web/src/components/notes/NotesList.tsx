@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { NoteAuthorFilter } from "@t3tools/contracts";
-import { isByAuthor, type NoteTab } from "@t3tools/shared/noteList";
+import { isAgentNote, isByAuthor, type NoteTab } from "@t3tools/shared/noteList";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -40,6 +40,7 @@ export const idOf = (note: ListedNote) => noteId(refOf(note));
 
 interface WorkingNote extends NoteRef {
   readonly filling: boolean;
+  readonly agents: boolean;
 }
 
 export interface ListChange {
@@ -91,7 +92,9 @@ export function NotesList(props: {
   // A row the server is still working on can leave the list because it joined an older note.
   const working = JSON.stringify(
     rows.flatMap(({ environmentId, row }): ReadonlyArray<WorkingNote> =>
-      row.filling || row.checking ? [{ environmentId, key: row.key, filling: row.filling }] : [],
+      row.filling || row.checking
+        ? [{ environmentId, key: row.key, filling: row.filling, agents: isAgentNote(row) }]
+        : [],
     ),
   );
   const watched = useRef<{ working: string; listKey: string } | null>(null);
@@ -105,7 +108,7 @@ export function NotesList(props: {
       void readHoldingNote(registry, note).then((holder) => {
         if (holder === null || holder.key === note.key) return;
         // He is still looking for the line he just wrote, so follow it out of what is shown.
-        if (note.filling) {
+        if (note.filling && !note.agents) {
           props.onList({
             ...(holder.status === "open" && holder.someday ? { tab: "someday" } : {}),
             ...(isByAuthor(holder, by) ? {} : { by: "all" }),
@@ -202,7 +205,7 @@ export function NotesList(props: {
     <>
       <div className="shrink-0 sm:ps-(--workspace-gutter-start) sm:pe-(--workspace-gutter-end)">
         <div className="@container/note-filters mx-auto w-full max-w-184">
-          <div className="flex flex-wrap items-end gap-x-6 border-border border-b px-4 sm:gap-x-5 sm:px-3">
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-2 border-border border-b px-4 sm:gap-x-5 sm:px-3">
             <div
               role="tablist"
               aria-label={gt({ context: "page title, list of notes" })`Notes`}

@@ -1027,13 +1027,25 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       yield* rewrite(
         "update",
         input.key,
-        (note, at) =>
-          Effect.succeed({
+        (note, at) => {
+          const filled = note.ticket.filledRepository;
+          // A filled repository rests on its quoted words, so an edit that drops them drops it.
+          const lostWords =
+            input.body !== undefined &&
+            !note.ticket.repositoryChosen &&
+            filled !== undefined &&
+            note.summary.repository === filled.name &&
+            noteSaid(note).includes(filled.quote) &&
+            !noteSaid({ ...note, doc: { ...note.doc, body: input.body } }).includes(filled.quote);
+          return Effect.succeed({
             ...noteChanges(
               note,
               {
                 ...(input.title === undefined ? {} : { title: input.title }),
-                ...(input.repository === undefined ? {} : { repository: input.repository }),
+                ...(input.repository === undefined
+                  ? {}
+                  : { repository: input.repository, repositoryChosen: true }),
+                ...(lostWords ? { repository: null, filledRepository: null } : {}),
               },
               at,
             ),
@@ -1043,7 +1055,8 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
               : {
                   labels: input.labels.map((label) => label.trim()).filter((label) => label !== ""),
                 }),
-          }),
+          });
+        },
         input.addAttachments,
         input.removeAttachmentNames,
       );

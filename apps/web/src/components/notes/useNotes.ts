@@ -334,7 +334,13 @@ export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFi
     };
   });
 
-  const counted = entries.reduce<NotesListResult["counts"]>(
+  // A machine that never answered and cannot now must not hold the counts and filter back.
+  const reachable = entries.filter(
+    (entry) =>
+      entry.pages > 0 ||
+      (entry.failure === null && environments.connected.includes(entry.environmentId)),
+  );
+  const counted = reachable.reduce<NotesListResult["counts"]>(
     (total, entry) => {
       // An older server counts every repository.
       const filtered = repository === undefined || entry.repositories !== undefined;
@@ -349,7 +355,7 @@ export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFi
   // Another author is another read; the counts stay the same, so they stay on screen.
   const countsKey = JSON.stringify([tab, repository]);
   const [lastCounts, setLastCounts] = useState({ key: countsKey, counts: counted });
-  const answered = listing.length > 0 && listing.every((entry) => entry.pages > 0);
+  const answered = reachable.length > 0 && reachable.every((entry) => entry.pages > 0);
   if (
     answered &&
     (lastCounts.key !== countsKey ||

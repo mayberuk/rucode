@@ -204,11 +204,14 @@ const reportsFixedFault = (
 
 function writeUpPatch(
   result: NoteWriteUpGenerationResult,
-  { chosen, writeUp, said, repository }: Note,
+  { chosen, writeUp, said, repository, repositoryChosen }: Note,
   known: ReadonlyArray<string>,
 ) {
   const { ask } = result;
-  const filled = repository === null ? repositoryFromWords(said, result.repository, known) : null;
+  const filled =
+    repository === null && !repositoryChosen
+      ? repositoryFromWords(said, result.repository, known)
+      : null;
   return {
     ...(filled === null ? {} : { repository: filled.name, filledRepository: filled }),
     ...(chosen?.includes("title") ? {} : { title: shortTitle(result.title.trimEnd()) }),
@@ -364,7 +367,8 @@ const make = Effect.gen(function* () {
   /** The repositories of this server's projects, each with what the user has filed under it. */
   const knownRepositories = Effect.fnUntraced(
     function* (others: ReadonlyArray<Note>) {
-      const rows = yield* projects.list();
+      // Start refuses an archived project, so its repository is never a guess.
+      const rows = (yield* projects.list()).filter((project) => project.archivedAt == null);
       const names = yield* Effect.forEach(
         rows,
         ({ workspaceRoot }) =>
@@ -478,7 +482,9 @@ const make = Effect.gen(function* () {
           filling,
           outdated: filling,
           // Filled from the old words, so the new ones have to earn it again.
-          ...(note.filledRepository && note.repository === note.filledRepository.name
+          ...(!note.repositoryChosen &&
+          note.filledRepository &&
+          note.repository === note.filledRepository.name
             ? { repository: null, filledRepository: null }
             : {}),
           // Without words or a thread nothing would ever replace the old ones' write-up.
@@ -684,7 +690,10 @@ const make = Effect.gen(function* () {
               note.said,
               others.filter((other) => Date.parse(other.created) <= Date.parse(created)),
             );
-        const known = note.repository === null ? yield* knownRepositories(others) : [];
+        const known =
+          note.repository === null && !note.repositoryChosen
+            ? yield* knownRepositories(others)
+            : [];
         const result = yield* writeUp(note, candidates, known);
         return {
           result,
