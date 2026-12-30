@@ -1585,7 +1585,9 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Slack"),
     to: "/settings/source-control",
     scope: "environment-defaults",
-    searchTerms: [msg("slack mcp gateway cli messages mentions direct messages inbox")],
+    searchTerms: [
+      msg("slack mcp gateway cli messages mentions direct messages inbox timer thread replies"),
+    ],
   },
   {
     id: "source-control",
