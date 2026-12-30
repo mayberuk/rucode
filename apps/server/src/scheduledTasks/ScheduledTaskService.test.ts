@@ -42,6 +42,8 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
@@ -1844,4 +1846,65 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "a reminder starts a due coordinator fresh session behind the handover, in one turn",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projectId = ProjectId.make("project:test");
+      const threadId = ThreadId.make("thread:fresh-start");
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      } as const;
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const layer = makeScheduledTaskServiceLayer({
+        sql,
+        adapters: [makeCapturingCodexAdapter(capturedTurns, { response: "ok", modelSelection })],
+      });
+
+      yield* Effect.gen(function* () {
+        const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+
+        yield* seedThread(threadId, projectId);
+        const { task } = yield* service.upsert({
+          id: ScheduledTaskId.make("task:fresh-start"),
+          title: "Reminder",
+          sendMode: "auto",
+          prompt: "Look at the queue",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId,
+          threadId,
+          workspaceStrategy: { type: "root" },
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+        yield* service.runNow({ id: task.id });
+        yield* effectWorker.drain();
+
+        const turns = yield* Ref.get(capturedTurns);
+        assert.equal(turns.length, 1);
+        const text = turns[0]!.text;
+        assert.isTrue(text.startsWith("HANDOVER\n\n"), text);
+        assert.include(text, "Look at the queue");
+
+        const records = yield* threadManagement.getThreadRecords(threadId, ["runs", "turnItems"]);
+        const run = records.runs[0]!;
+        assert.deepInclude(run, { freshContext: true, handover: true });
+        // A scheduled fresh run is otherwise a side conversation the thread's own one skips.
+        assert.isFalse(isScheduledFreshRun(run, records.turnItems));
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide(SqlitePersistence.layerMemory),
+      Effect.provideService(CoordinatorFreshStart.CoordinatorFreshStart, {
+        claim: () => Effect.succeed(true),
+        text: () => Effect.succeed("HANDOVER"),
+      }),
+    ),
 );

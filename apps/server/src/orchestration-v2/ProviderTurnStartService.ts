@@ -82,6 +82,7 @@ import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as ContextHandoffSummaryService from "./ContextHandoffSummaryService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import { ExternalSessionHolds, externalSessionHeldMessage } from "./ExternalSessionHolds.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
@@ -2001,11 +2002,15 @@ export const layer: Layer.Layer<
         manualResume,
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
+      // The fresh session reads who it is before the message that started it.
+      const handoverText =
+        run.handover === true ? yield* CoordinatorFreshStart.text(run.threadId) : "";
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
-      const userText =
+      const askedText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
           ? promptText
           : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+      const userText = handoverText === "" ? askedText : `${handoverText}\n\n${askedText}`;
       // A scheduled side session can leave the last visible answer outside the conversation we resume.
       // An undelivered send stays in the retry handoff until a prompt reaches the provider.
       const earlierRuns = projection.runs.filter((source) => source.ordinal < followUp.ordinal);
