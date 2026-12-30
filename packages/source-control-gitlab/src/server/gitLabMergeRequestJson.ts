@@ -2398,6 +2398,7 @@ export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: I
       notes(filter: ONLY_COMMENTS, last: 100) {
         nodes { lastEditedAt lastEditedBy { username } resolved }
       }
+      approvedBy { nodes { username } }
     }
   }
 }`;
@@ -2461,6 +2462,13 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
                   ),
                 ),
               }),
+              approvedBy: Schema.optional(
+                Schema.NullOr(
+                  Schema.Struct({
+                    nodes: Schema.Array(Schema.NullOr(Schema.Struct({ username: Schema.String }))),
+                  }),
+                ),
+              ),
             }),
           ),
         }),
@@ -2521,7 +2529,12 @@ export function decodeMergeRequestWatchFingerprintJson(
       jobCounts.map((count) => count ?? "").join("/"),
       bridges,
     ].join(" "),
-    remarks: [mr.userNotesCount ?? "", newestEdit].join(" "),
+    // GitLab records an approval as a system note, which the count and the list above leave out.
+    remarks: [
+      mr.userNotesCount ?? "",
+      newestEdit,
+      ...(mr.approvedBy?.nodes ?? []).flatMap((user) => user?.username ?? []).toSorted(),
+    ].join(" "),
     // GraphQL never asks GitLab to recheck mergeability. The REST detail read does, but only for
     // viewers who can update the merge request, so only they keep detail reads going until it settles.
     coversDetail:

@@ -9,6 +9,7 @@ import {
   decodeMergeRequestDiffsJson,
   decodeMergeRequestListJson,
   decodeMergeRequestWatchFingerprintJson,
+  MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY,
   decodeReferenceCandidatesJson,
   decodeNotesJson,
   decodeListStatesJson,
@@ -768,6 +769,10 @@ describe("decodeMergeRequestWatchFingerprintJson", () => {
     expect(edited?.remarks).not.toBe(base?.remarks);
     expect(resolved?.remarks).toBe(base?.remarks);
     expect(read({ userNotesCount: 3 })?.remarks).not.toBe(base?.remarks);
+    // An approval is a system note, which neither the note count nor the comment list shows.
+    const approval = { approvedBy: { nodes: [{ username: "reviewer" }] } };
+    expect(read(approval)?.remarks).not.toBe(base?.remarks);
+    expect(MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY).toContain("approvedBy");
     // A target branch moving on leaves merge_status at can_be_merged on fast-forward projects.
     expect(read({ detailedMergeStatus: "NEED_REBASE" })?.status).not.toBe(base?.status);
   });
