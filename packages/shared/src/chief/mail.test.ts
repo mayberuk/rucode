@@ -59,6 +59,9 @@ describe("Chief's mail", () => {
       full,
       plain,
     ]);
+    const options = ["grep ERROR | sort", '"Sort" it', "C:\\logs"];
+    const piped = { ...full, report: { ...full.report!, options } };
+    expect(parseMails(renderMails([renderMail(piped)]))).toEqual([piped]);
     expect(parseMails("Please check the build.")).toBeNull();
   });
 

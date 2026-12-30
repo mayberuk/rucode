@@ -52,6 +52,21 @@ function quoteReserved(text: string): string {
   return written.search(RESERVED) === -1 ? quoted : quoteReserved(written);
 }
 
+/** Options are quoted when one could be read as two, or as quoted already. */
+function renderOptions(options: ReadonlyArray<string>): string {
+  const lines = options.map(oneLine);
+  return (
+    lines.some((line) => line.includes("|") || line.startsWith('"'))
+      ? lines.map((line) => JSON.stringify(line))
+      : lines
+  ).join(" | ");
+}
+
+const parseOptions = (line: string): ReadonlyArray<string> =>
+  line.startsWith('"')
+    ? (line.match(/"(?:[^"\\]|\\.)*"/g) ?? [line]).map(unquote)
+    : line.split(" | ");
+
 const dollars = (usd: number) => `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
 
 function renderHead(report: MailReport) {
@@ -60,7 +75,7 @@ function renderHead(report: MailReport) {
   const fields = [
     ["About", about],
     ["Stopped", stopped],
-    ["Options", options?.map((option) => option.replaceAll("|", "/")).join(" | ")],
+    ["Options", options && renderOptions(options)],
     ["Own pick", pick],
     ["Answer by", answerBy],
     ["Without an answer", withoutAnswer],
@@ -146,7 +161,7 @@ function parseBody(lines: ReadonlyArray<string>): Pick<Mail, "report" | "text" |
       headline: headline[2]!,
       ...(fields["About"] === undefined ? {} : { about: fields["About"] }),
       ...(fields["Stopped"] === undefined ? {} : { stopped: fields["Stopped"] }),
-      ...(fields["Options"] === undefined ? {} : { options: fields["Options"].split(" | ") }),
+      ...(fields["Options"] === undefined ? {} : { options: parseOptions(fields["Options"]) }),
       ...(fields["Own pick"] === undefined ? {} : { pick: fields["Own pick"] }),
       ...(fields["Answer by"] === undefined ? {} : { answerBy: fields["Answer by"] }),
       ...(fields["Without an answer"] === undefined

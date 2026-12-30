@@ -622,6 +622,9 @@ export interface CoordinatorWake {
   /** Delivered messages or a notification's summary and detail. */
   readonly messages: ReadonlyArray<string>;
   readonly reply: string | null;
+  /** The rows that Find knows the opening message and the replies by. */
+  readonly openingRowId: string;
+  readonly replyRowIds: ReadonlyArray<string>;
   /** Set when the coordinator raised a call during this wake; the question is null when its input was not loaded. */
   readonly call: { readonly question: string | null } | null;
   /** The reply below the row asks a question that is still open. */
@@ -3383,6 +3386,7 @@ function foldCoordinatorWakes(
     historyEndOrdinal: number | undefined;
     readonly runIds: Set<RunId>;
     readonly memberIds: string[];
+    replyRowIds: string[];
     readonly kept: MessagesTimelineRow[];
     readonly chiefClass?: ChiefWakeClass | null;
     readonly afterMessageIds?: MessageId[];
@@ -3488,6 +3492,8 @@ function foldCoordinatorWakes(
         items: wake.items,
         messages: wake.messages,
         reply: wake.reply,
+        openingRowId: wake.memberIds[0]!,
+        replyRowIds: wake.replyRowIds,
         call: call ?? null,
         asked: wake.chiefClass === "question" || wake.kept.some(asksOpenQuestion),
         needsAttention: needsAttention(wake.chiefClass),
@@ -3522,6 +3528,7 @@ function foldCoordinatorWakes(
         historyEndOrdinal: timelineRowHistoryEndOrdinal(row),
         runIds: new Set(rowRunIds(row)),
         memberIds: [row.id],
+        replyRowIds: [],
         kept: [],
       });
       continue;
@@ -3552,8 +3559,13 @@ function foldCoordinatorWakes(
       wake.afterMessageIds?.push(row.message.id);
       const text = row.message.text.trim();
       if (text) {
-        wake.reply =
-          wake.chiefClass === undefined || wake.reply === null ? text : `${wake.reply}\n\n${text}`;
+        if (wake.chiefClass === undefined || wake.reply === null) {
+          wake.reply = text;
+          wake.replyRowIds = [row.id];
+        } else {
+          wake.reply = `${wake.reply}\n\n${text}`;
+          wake.replyRowIds.push(row.id);
+        }
       }
     }
     if (

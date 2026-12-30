@@ -2740,6 +2740,7 @@ function WakeFold({
 
 function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: MailReader }) {
   const ctx = use(TimelineRowCtx);
+  const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
   const gt = useGT();
   return (
     <ol className="flex flex-col gap-3 text-sm">
@@ -2761,9 +2762,15 @@ function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: M
                 </ul>
               ) : null}
               {mails.length > 0 ? (
-                <MailContent mails={mails} reader={reader} />
+                <div data-thread-find-text="true" data-thread-find-row={wake.openingRowId}>
+                  <MailContent mails={mails} reader={reader} />
+                </div>
               ) : wake.messages.length > 0 ? (
-                <p className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+                <p
+                  data-thread-find-text="true"
+                  data-thread-find-row={wake.openingRowId}
+                  className="whitespace-pre-wrap text-muted-foreground wrap-anywhere"
+                >
                   {wake.messages.join("\n\n")}
                 </p>
               ) : null}
@@ -2778,12 +2785,19 @@ function WakeList({ turns, reader }: { turns: ReadonlyArray<WakeTurn>; reader: M
                 <p className="-mb-1.5 text-muted-foreground text-xs">{gt`Chief`}</p>
               ) : null}
               {wake.reply !== null ? (
-                <ChatMarkdown
-                  text={wake.reply}
-                  cwd={ctx.markdownCwd}
-                  threadRef={ctx.threadRef ?? undefined}
-                  headingLevelOffset={MESSAGE_HEADING_LEVEL}
-                />
+                <div
+                  data-thread-find-text="true"
+                  data-thread-find-row={
+                    wake.replyRowIds.find((id) => id === activeFindEntryId) ?? wake.replyRowIds[0]
+                  }
+                >
+                  <ChatMarkdown
+                    text={wake.reply}
+                    cwd={ctx.markdownCwd}
+                    threadRef={ctx.threadRef ?? undefined}
+                    headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                  />
+                </div>
               ) : null}
             </div>
           </li>

@@ -400,7 +400,9 @@ const install = Effect.gen(function* () {
   const replay = Effect.fn("ChiefHold.replay")(function* (saved: Held, send: Send) {
     const changed: Offered = { changed: true };
     // A version without reports kept the text that carries the report too.
-    const asText = saved.body.report === undefined && saved.body.text === send.text;
+    // It arrived there trimmed.
+    const asText =
+      saved.body.report === undefined && saved.body.text.trimEnd() === send.text.trimEnd();
     const report = asText
       ? undefined
       : send.report && mailReport(send.report.fields, saved.body.seq);
@@ -597,7 +599,8 @@ const install = Effect.gen(function* () {
       const taken = yield* lock
         .withPermitsIfAvailable(1)(
           Effect.gen(function* () {
-            if (!(yield* quiet)) return [];
+            // Chief can move to another chat while this waits for the lock.
+            if ((yield* chief.current)?.threadId !== threadId || !(yield* quiet)) return [];
             const pending = Option.getOrNull(yield* store.getSetting("chiefHold"))?.pending;
             const rows = byUrgency(yield* held).filter(
               ({ body }) =>

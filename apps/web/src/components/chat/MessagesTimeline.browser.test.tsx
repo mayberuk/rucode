@@ -394,13 +394,13 @@ it("gives a chat's question its own line, and Find opens the message that holds 
     message(text, { runId, createdBy: "agent", creationSource: "server" }, id),
     message("Yes, take it out.", { runId, role: "assistant" }, "chief-reply"),
   ];
-  const timeline = (query: string) => (
+  const timeline = (query: string, entryId = `entry-${id}`) => (
     <ThreadFindTimelineContext
       value={{
         findOpen: query !== "",
         findExpanded: false,
         findQuery: query,
-        activeFindMatch: query === "" ? null : { entryId: `entry-${id}`, runId, occurrence: 0 },
+        activeFindMatch: query === "" ? null : { entryId, runId, occurrence: 0 },
         findNavigationId: 0,
       }}
     >
@@ -422,8 +422,13 @@ it("gives a chat's question its own line, and Find opens the message that holds 
   await question.click();
   expect(page.getByText("The first page loads quickly.").query()).toBeNull();
 
+  const highlighted = () =>
+    [...(CSS.highlights.get("t3-thread-find-active") ?? [])].map((range) => String(range));
+  await screen.rerender(timeline("take it out", "entry-chief-reply"));
+  await expect.poll(highlighted).toEqual(["take it out"]);
   await screen.rerender(timeline("loads quickly"));
   await expect.element(page.getByText("The first page loads quickly.")).toBeVisible();
+  await expect.poll(highlighted).toEqual(["loads quickly"]);
   await screen.rerender(timeline(""));
   expect(page.getByText("The first page loads quickly.").query()).toBeNull();
 });

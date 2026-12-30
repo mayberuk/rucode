@@ -254,9 +254,9 @@ describe("placeTimelineParts", () => {
     expect(place({ handedOn })).toEqual({ a1: ["handed-on:u1"], u2: ["handed-on:u2"] });
   });
 
-  it("puts messages that came along under the reply of that turn, once there is one", () => {
-    const rides = ["r1", "r2"].map((id) => ({ runId: RunId.make(id), at: at("09:00"), chats: 2 }));
-    expect(place({ rides })).toEqual({ a1: ["ride:r1"] });
+  it("puts messages that came along under the reply of that turn, or where a silent turn was", () => {
+    const rides = ["r1", "r2"].map((id) => ({ runId: RunId.make(id), at: at("11:02"), chats: 2 }));
+    expect(place({ rides })).toEqual({ a1: ["ride:r1"], u2: ["ride:r2"] });
   });
 
   it("puts an answered question after what was said before the answer", () => {

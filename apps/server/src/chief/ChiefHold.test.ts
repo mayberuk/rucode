@@ -1067,3 +1067,23 @@ it.effect.each([
     expect(f.deliveries[1]?.key).toMatch(/^reply-for-person:/);
   }).pipe(Effect.provide(database)),
 );
+
+it.effect("a turn of the chat that was Chief takes nothing along once Chief has moved", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.start();
+    // Too much for one batch, so a message is still held when the first batch fails.
+    for (const letter of ["x", "y"])
+      yield* f.send(letter.repeat(40_000), a, { senderEnvironmentId: work });
+    f.control.stalled = true;
+    f.control.interrupt = "fail";
+    yield* TestClock.adjust("10 minutes");
+    yield* Queue.take(f.lookups);
+    const riding = yield* Effect.forkChild(f.ride("old-chief-turn"));
+    yield* TestClock.adjust("200 millis");
+    yield* f.profile(other);
+    yield* TestClock.adjust("5 seconds");
+    expect(yield* Fiber.join(riding)).toEqual([]);
+    expect((yield* f.records).map(({ status }) => status)).toEqual(["held", "held"]);
+  }).pipe(Effect.provide(database)),
+);

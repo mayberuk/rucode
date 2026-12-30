@@ -192,7 +192,10 @@ export function placeTimelineParts(input: {
 
   for (const ride of input.rides) {
     const reply = lastReplyOfRun.get(ride.runId);
-    if (reply) put(reply, -Infinity, { kind: "ride", key: `ride:${ride.runId}`, ride });
+    const part = { kind: "ride", key: `ride:${ride.runId}`, ride } as const;
+    if (reply) put(reply, -Infinity, part);
+    // Chief can read them and say nothing.
+    else putAt(ride.at, part);
   }
 
   for (const card of input.cards) {
