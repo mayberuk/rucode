@@ -93,12 +93,37 @@ A turn stopped by a limit follows the same rules. **Resume after usage limits** 
 
 ## Work and personal accounts
 
-RuCode knows whether each account and pool is personal or belongs to an organization. It warns you, and asks once, before you add an account to a pool of another owner, pick an account from outside the thread's pool that has another owner, or move a thread to another owner's pool. It does not block you.
+RuCode knows whether each account and pool is personal or belongs to an organization. It warns you, and asks once, before you add an account to a pool of another owner, pick an account from outside the thread's pool that has another owner, or move a thread to another owner's pool. It does not block you. A machine can also be set to stop personal work from reaching work accounts by itself, as below.
 
 - A **work** account in a **personal** pool: its admins may be able to read conversations that move to it, and the pool's project memory. The account may also get usage records for that work.
 - A **personal** account in a **work** pool: that work can run on your personal plan.
 
 Agents cannot answer this question for you.
+
+### Keep personal chats off work accounts
+
+RuCode checks every agent session before it starts. Only an account on a personal plan is open to every chat. Any other account, including a Cursor or API key sign-in, counts as a work account: a personal chat, or a chat whose owner RuCode can't tell, may use it only if you picked that account in that chat yourself. Picking a pool doesn't count, and a pick does not carry over to helpers, forks or handoffs.
+
+- A chat you start is a work chat when it first ran on a work account outside a personal pool. A Codex chat is a work chat when its project uses a work Claude pool.
+- A helper, fork, handoff or scheduled task is personal if any chat behind it is personal or unknown.
+- Chats and scheduled tasks from before this check count as personal.
+- Chats launched or moved here from a linked machine count as personal until you pick an account in them.
+- All work organizations count as one owner.
+
+By default RuCode only logs the sessions it would stop. To stop them, add this to the server's `settings.json`:
+
+```json
+"accountOwnerCheck": { "mode": "refuse" }
+```
+
+- `sharedCodexAccount`: the id of one Codex account that any chat may use.
+- `personChatsAreWork`: `true` on a machine used only for work, so every chat a person starts there is a work chat.
+
+With `refuse` on, RuCode first confirms which account a sign-in is using, which can add a few seconds after a restart. If it can't confirm it, as with an API key sign-in, a personal chat doesn't start there.
+
+With `refuse` on, a personal chat does not move to a work account in **Backup**, and a helper that keeps your pin does not start on a pinned work account. It stops and names the chat and the account. In that chat, pick the account, or choose another one. If RuCode can't read `settings.json`, the last mode it read stays.
+
+The check does not cover titles and summaries, or a message sent to a chat that already belongs to another owner. An agent with a shell on your machine can act as you.
 
 ## What moves with a thread
 

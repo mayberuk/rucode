@@ -31,6 +31,7 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ProviderAccountOwnerRefusedError } from "../accounts/AccountOwnerCheckService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
@@ -264,6 +265,60 @@ it.effect("reports a rollback blocked by a held Git index lock only after the la
       yield* Effect.flip(executor.execute(rollback, { willRetry: false }));
     }).pipe(Effect.provide(layer));
     assert.deepEqual(yield* Ref.get(failures), [lockedIndexMessage]);
+  }),
+);
+
+it.effect("ends a rollback on a refused account at once, with the refusal's sentence", () =>
+  Effect.gen(function* () {
+    const timestamp = DateTime.formatIso(yield* DateTime.now);
+    const failures = yield* Ref.make<ReadonlyArray<string>>([]);
+    const layer = makeExecutorLayer({
+      rollback: () =>
+        Effect.fail(
+          new CheckpointRollbackService.CheckpointRollbackExecutionError({
+            reason: "unexpected-failure",
+            threadId,
+            providerThreadId,
+            checkpointId: rollbackCheckpointId,
+            cause: new ProviderAccountOwnerRefusedError({ threadId, detail: "Not this account." }),
+          }),
+        ),
+      decorateThreads: (threads) => ({
+        ...threads,
+        dispatch: (command) =>
+          Ref.update(failures, (current) =>
+            command.type === "checkpoint.rollback.fail" ? [...current, command.message] : current,
+          ).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      // Succeeding is what keeps the effect from being tried again.
+      yield* executor.execute(
+        {
+          id: "effect:rollback:refused",
+          commandId: CommandId.make("command:rollback:refused"),
+          threadId,
+          request: {
+            type: "provider-thread.rollback",
+            providerThreadId,
+            checkpointId: rollbackCheckpointId,
+            scopeId: rollbackScopeId,
+            restoreFiles: true,
+          },
+          status: "running",
+          attemptCount: 1,
+          availableAt: timestamp,
+          leaseOwner: "test-worker",
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          completedAt: null,
+          lastError: null,
+        },
+        { willRetry: true },
+      );
+    }).pipe(Effect.provide(layer));
+    assert.deepEqual(yield* Ref.get(failures), ["Not this account."]);
   }),
 );
 

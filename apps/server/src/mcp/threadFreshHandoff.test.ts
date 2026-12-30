@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -460,6 +461,14 @@ it.layer(Layer.provideMerge(layerTools, layerBase))("t3_thread_fresh_handoff", (
       const started = yield* handOffFromCallingThread(source, file);
       assert.equal((yield* shellOf(started.threadId))?.handedOffFrom?.threadId, source);
       assert.equal((yield* shellOf(source))?.handedOffTo?.threadId, started.threadId);
+      // The account owner check reads the asking chat from here.
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(
+        yield* sql`
+          SELECT cause_thread_id FROM thread_owner_causes WHERE thread_id = ${started.threadId}
+        `,
+        [{ cause_thread_id: source }],
+      );
     }).pipe(Effect.scoped),
   );
 

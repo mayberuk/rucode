@@ -782,6 +782,14 @@ export const OrchestrationV2AppThread = Schema.Struct({
   accountMode: Schema.optional(ThreadAccountMode),
   accountChoice: Schema.optional(ThreadAccountChoice),
   accountPool: Schema.optional(ThreadPoolChoice),
+  /** The account or pool a person last chose here themselves. An agent's choice leaves it. */
+  personAccountPick: Schema.optional(
+    Schema.Struct({
+      accountKey: AccountKey,
+      /** A copy of this pick on any other thread counts for nothing. */
+      threadId: ThreadId,
+    }),
+  ),
   /** What an agent last chose here. A person's choice clears it. */
   agentAccountPick: Schema.optional(
     Schema.Struct({

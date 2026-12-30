@@ -14,6 +14,9 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { freshHandoffStartPrompt, HANDOFF_FILE_CHAR_LIMIT } from "@t3tools/shared/threadHandoff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+
+import { addOwnerCauses } from "../accounts/AccountOwnerCheck.ts";
+import { UNKNOWN_CAUSE } from "../accounts/AccountOwnerCheckService.ts";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -208,6 +211,8 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   // The new thread continues this work, so it stays on the pinned account until a person unpins it.
   const keepsPin = threadAccountChoice(source)._tag === "pinned" && !named.choice && !named.poolId;
   const account = keepsPin ? { accountFrom: source.id } : named;
+  // The hand-off link names only the chat whose work continues, not the one that asked.
+  yield* addOwnerCauses(threadId, [scope.thread?.threadId ?? UNKNOWN_CAUSE]);
   const launched = yield* launches
     .launch({
       ...account,

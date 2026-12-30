@@ -83,6 +83,7 @@ export function inheritedThreadFields(parent: OrchestrationV2AppThread, sameProv
     accountChoice: _accountChoice,
     accountPool: _accountPool,
     acceptedCrossings: _acceptedCrossings,
+    personAccountPick: _personAccountPick,
     ...thread
   } = withoutQuestions(parent);
   return sameProvider ? { ...thread, ...inheritedThreadAccount(parent) } : thread;

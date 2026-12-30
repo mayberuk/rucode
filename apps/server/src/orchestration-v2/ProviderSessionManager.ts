@@ -76,6 +76,7 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import { resolveLaunchInstance } from "../provider/launchSettings.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AccountOwnerCheck from "../accounts/AccountOwnerCheckService.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
@@ -268,6 +269,7 @@ export class ProviderSessionActivityError extends Schema.TaggedError<ProviderSes
 }
 
 export const ProviderSessionManagerV2Error = Schema.Union([
+  AccountOwnerCheck.ProviderAccountOwnerRefusedError,
   ProviderSessionOpenError,
   ProviderWorkspaceMissingError,
   ProviderSessionLookupError,
@@ -593,6 +595,7 @@ export const layerWithOptions = (
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const ownerCheck = yield* Effect.serviceOption(AccountOwnerCheck.AccountOwnerCheck);
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const agentScope = yield* AgentScope;
@@ -3898,8 +3901,21 @@ export const layerWithOptions = (
           const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
           yield* checkDriver(input, live?.runtime.driver ?? (yield* lookupAdapter(input)).driver);
         }),
-        open: (input) =>
-          sessionOpen.withLock(
+        open: Effect.fnUntraced(function* (input) {
+          // Before the session's lock: waiting on a login check must not hold up its other chats.
+          if (Option.isSome(ownerCheck)) {
+            const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
+            yield* ownerCheck.value.confirm({
+              threadId: input.threadId,
+              instanceIds: [
+                ...new Set([
+                  input.modelSelection.instanceId,
+                  ...(live ? [live.runtime.instanceId] : []),
+                ]),
+              ],
+            });
+          }
+          return yield* sessionOpen.withLock(
             input.providerSessionId,
             Effect.gen(function* () {
               const cwd = input.runtimePolicy.cwd;
@@ -3978,6 +3994,20 @@ export const layerWithOptions = (
                       : "The session is still busy in the previous working directory. Retry when the turn finishes.",
                   });
                 }
+              }
+              if (Option.isSome(ownerCheck)) {
+                // A live session that is reused runs on the account it opened with.
+                yield* ownerCheck.value.check({
+                  threadId: input.threadId,
+                  driver: existing?.runtime.driver ?? (yield* lookupAdapter(target)).driver,
+                  instanceIds: [
+                    ...new Set([
+                      target.instanceId,
+                      ...(existing ? [existing.runtime.instanceId] : []),
+                    ]),
+                  ],
+                  session: { id: input.providerSessionId, live: existing !== undefined },
+                });
               }
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);
@@ -4227,7 +4257,8 @@ export const layerWithOptions = (
                 entry.internetAddressByThread.set(input.threadId, yield* internetAddress);
               return exposedRuntime;
             }),
-          ),
+          );
+        }),
         isLive: (providerSessionId) =>
           Ref.get(sessions).pipe(
             Effect.map((current) => current.has(sessionKey(providerSessionId))),

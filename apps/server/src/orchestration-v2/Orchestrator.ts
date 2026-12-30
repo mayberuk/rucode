@@ -1498,6 +1498,22 @@ function accountChoiceFields(accountChoice: ThreadAccountChoice) {
   return { accountChoice, accountMode };
 }
 
+function personAccountPick(
+  {
+    createdBy,
+    threadId,
+  }: { readonly createdBy?: OrchestrationV2Actor | undefined; readonly threadId: ThreadId },
+  choice: ThreadAccountChoice | undefined,
+  poolId: AccountPoolKey | undefined,
+): Pick<OrchestrationV2AppThread, "personAccountPick"> {
+  if (createdBy !== undefined && createdBy !== "user") return {};
+  if (choice?._tag === "picked" || choice?._tag === "pinned") {
+    return { personAccountPick: { accountKey: choice.accountKey, threadId } };
+  }
+  // A pool names no account, so choosing one only clears an earlier pick.
+  return choice || poolId !== undefined ? { personAccountPick: undefined } : {};
+}
+
 function agentAccountPick(
   { createdBy }: { readonly createdBy?: OrchestrationV2Actor | undefined },
   choice: ThreadAccountChoice | undefined,
@@ -5632,6 +5648,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const fieldsForThread = {
       ...fields,
       ...agentAccountPick(command, choice, poolId, thread?.agentAccountPick),
+      ...personAccountPick(
+        command,
+        command.choice ?? (command.type === "thread.create" ? command.accountMode : undefined),
+        poolId,
+      ),
       ...(poolId !== undefined && { accountPool: { poolId, from: "thread" as const } }),
       ...(crossings.length > 0 && {
         acceptedCrossings: [

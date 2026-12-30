@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AccountKey,
+  type AccountOwnerCheckSettings,
   type AccountPoolBook,
   AccountPoolKey,
   ClaudeSettings,
@@ -84,6 +85,9 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionKeepAlive from "./ProviderSessionKeepAlive.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
+import * as AccountOwnerCheckLive from "../accounts/AccountOwnerCheck.ts";
+import * as AccountOwnerCheck from "../accounts/AccountOwnerCheckService.ts";
+import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -758,6 +762,9 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly ownerCheckLayer?: Layer.Layer<AccountOwnerCheck.AccountOwnerCheck>;
+  /** The real owner check over this harness's database, with these settings. */
+  readonly realOwnerCheck?: Partial<AccountOwnerCheckSettings>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
 }) {
@@ -935,6 +942,26 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.ownerCheckLayer === undefined ? [] : [input.ownerCheckLayer]),
+          ...(input.realOwnerCheck === undefined
+            ? []
+            : [
+                AccountOwnerCheckLive.layer.pipe(
+                  Layer.provide(
+                    Layer.mergeAll(
+                      layerTestStores,
+                      layerTestDatabase,
+                      ServerSettings.layerTest({
+                        accountOwnerCheck: { mode: "refuse", ...input.realOwnerCheck },
+                      }),
+                      ServerConfig.layerTest(process.cwd(), { prefix: "owner-open-" }).pipe(
+                        Layer.provide(NodeServices.layer),
+                      ),
+                      NodeServices.layer,
+                    ),
+                  ),
+                ),
+              ]),
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
@@ -1134,6 +1161,181 @@ function runBrowserAccessScenario(input: {
     return (yield* Ref.get(mcpConfigs))[0];
   });
 }
+
+it.effect("a refused account opens no provider session", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const threadId = ThreadId.make("thread-refused");
+    const refused = new AccountOwnerCheck.ProviderAccountOwnerRefusedError({
+      threadId,
+      detail: "refused",
+    });
+
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const error = yield* manager
+        .open({
+          threadId,
+          providerSessionId: yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          }),
+          modelSelection,
+          runtimePolicy,
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(error, refused);
+      assert.strictEqual((yield* Ref.get(state)).openCount, 0);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          ownerCheckLayer: Layer.succeed(AccountOwnerCheck.AccountOwnerCheck, {
+            confirm: () => Effect.void,
+            check: () => Effect.fail(refused),
+          }),
+        }),
+      ),
+    );
+  }),
+);
+
+/** A sign-in's login check after a restart: nothing is observed until it has run. */
+type LoginCheck = "succeeds" | "finds an API key" | "fails" | "never ends";
+
+/** Opens `opens` sessions on one personal chat's sign-in through the real check. */
+const openAfterRestart = (input: {
+  readonly loginCheck: LoginCheck;
+  readonly mode?: AccountOwnerCheckSettings["mode"];
+  readonly sharedCodex?: boolean;
+  readonly opens?: number;
+}) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    let checks = 0;
+    let observed = false;
+    const accountKey = AccountKey.make(input.sharedCodex ? "codex:a" : "claudeAgent:a");
+    const registry = () => ({
+      environmentId: "environment",
+      accounts: [
+        {
+          key: accountKey,
+          provider: input.sharedCodex ? "codex" : "claudeAgent",
+          planKind: input.sharedCodex ? "organization" : "individual",
+          plan: input.sharedCodex ? "business" : "max",
+          organizationId: input.sharedCodex ? "org" : null,
+          label: "Registered",
+        },
+      ],
+      signIns: [
+        {
+          instanceId: modelSelection.instanceId,
+          accountKey,
+          status: observed ? "signedIn" : "unknown",
+          observedAccountKey: observed ? accountKey : null,
+        },
+      ],
+    });
+    const checkSignIn = () =>
+      Effect.suspend(() => {
+        checks++;
+        if (input.loginCheck === "succeeds") observed = true;
+        if (input.loginCheck === "fails") return Effect.die(new Error("The check broke"));
+        return input.loginCheck === "never ends" ? Effect.never : Effect.void;
+      });
+    const planner = {
+      // The planner's copy of the registry lags behind the check.
+      waitSnapshot: Effect.succeed({ registry: registry(), book: {}, providers: [] }),
+      currentSignIns: Effect.sync(registry),
+      checkSignIn,
+    };
+
+    return yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadIds = Array.from({ length: input.opens ?? 1 }, (_, index) =>
+        ThreadId.make(`thread-restart-${index}`),
+      );
+      const open = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          return yield* manager.open({
+            threadId,
+            providerSessionId: yield* idAllocator.allocate.providerSession({
+              providerInstanceId: modelSelection.instanceId,
+              threadId,
+            }),
+            modelSelection,
+            runtimePolicy,
+          });
+        }).pipe(
+          Effect.as("starts"),
+          Effect.catch((error) => Effect.succeed(error.message)),
+        );
+      for (const threadId of threadIds) {
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+      }
+      const running = yield* Effect.forEach(threadIds, open, {
+        concurrency: "unbounded",
+      }).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      return { results: yield* Fiber.join(running), checks };
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          realOwnerCheck: {
+            ...(input.mode && { mode: input.mode }),
+            ...(input.sharedCodex && { sharedCodexAccount: accountKey }),
+          },
+        }),
+      ),
+      Effect.provideService(AccountTurnPlannerSlot, { current: planner } as never),
+    );
+  });
+
+it.effect.each(["finds an API key", "fails", "never ends"] as const)(
+  "after a restart, refuses a personal chat whose login check %s",
+  (loginCheck) =>
+    Effect.gen(function* () {
+      const { results, checks } = yield* openAfterRestart({ loginCheck });
+      assert.include(results[0], "couldn't confirm which account");
+      assert.include(results[0], "Registered");
+      assert.strictEqual(checks, 1);
+    }),
+);
+
+it.effect.each([false, true])(
+  "after a restart, checks the sign-in and starts a personal chat (shared Codex: %s)",
+  (sharedCodex) =>
+    Effect.gen(function* () {
+      const outcome = yield* openAfterRestart({ loginCheck: "succeeds", sharedCodex });
+      assert.deepStrictEqual(outcome, { results: ["starts"], checks: 1 });
+    }),
+);
+
+it.effect("starts waiting for one sign-in share its login check", () =>
+  Effect.gen(function* () {
+    const { checks } = yield* openAfterRestart({ loginCheck: "never ends", opens: 3 });
+    assert.strictEqual(checks, 1);
+  }),
+);
+
+it.effect("in count mode, never waits for a login check", () =>
+  Effect.gen(function* () {
+    const outcome = yield* openAfterRestart({ loginCheck: "never ends", mode: "count" });
+    assert.deepStrictEqual(outcome, { results: ["starts"], checks: 1 });
+  }),
+);
 
 it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", () =>
   Effect.gen(function* () {

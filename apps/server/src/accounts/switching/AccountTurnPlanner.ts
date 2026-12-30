@@ -54,6 +54,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -61,6 +62,7 @@ import { isBufferedProviderNotification } from "../../orchestration-v2/Notificat
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { isClaudeInstance, loginVariableIn } from "../../provider/launchSettings.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as AccountRegistry from "../AccountRegistry.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 
 export const AccountSwitchRefusalReason = Schema.Literals([
@@ -192,6 +194,9 @@ export class AccountTurnPlanner extends Context.Service<
       AccountSwitchRefusedError
     >;
     readonly waitSnapshot?: Effect.Effect<AccountSwitchingState.AccountSwitchingSnapshot>;
+    /** The registry's readings now; `waitSnapshot`'s copy follows them a moment later. */
+    readonly currentSignIns?: Effect.Effect<AccountRegistrySnapshot>;
+    readonly checkSignIn?: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
     readonly crossesOwner?: (
       from: ProviderInstanceId,
       to: ProviderInstanceId,
@@ -438,6 +443,7 @@ function switchReason(cause: AccountSwitchCause, session: boolean): AccountSwitc
 
 const make = Effect.gen(function* () {
   const state = yield* AccountSwitchingState.AccountSwitchingState;
+  const accounts = yield* Effect.serviceOption(AccountRegistry.AccountRegistry);
   const projects = yield* ProjectStore.ProjectStoreV2;
   const memory = yield* ClaudePoolMemory.ClaudePoolMemory;
   const ledger = yield* UsageLedgerStore.UsageLedgerStore;
@@ -1094,6 +1100,14 @@ const make = Effect.gen(function* () {
   const service = AccountTurnPlanner.of({
     planThreadCreate,
     waitSnapshot: state.snapshot,
+    ...(Option.isSome(accounts) && {
+      currentSignIns: Stream.runHead(accounts.value.subscribe()).pipe(
+        Effect.flatMap(Effect.fromOption),
+        Effect.orDie,
+      ),
+      checkSignIn: (instanceId: ProviderInstanceId) =>
+        accounts.value.recheck({ instanceId }).pipe(Effect.ignore({ log: true })),
+    }),
     planTurnStart,
     validateAccountMode,
     checkCrossing,

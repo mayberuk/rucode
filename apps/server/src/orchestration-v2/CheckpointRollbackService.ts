@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { ProviderAccountOwnerRefusedError } from "../accounts/AccountOwnerCheckService.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
 import type * as ServerSettings from "../serverSettings.ts";
@@ -82,6 +83,11 @@ const isCheckpointRollbackExecutionError = Schema.is(CheckpointRollbackExecution
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 const isCheckpointRestoreError = Schema.is(CheckpointRestoreError);
 const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
+const isAccountRefusal = Schema.is(ProviderAccountOwnerRefusedError);
+
+/** The same account is refused however often the rollback is tried. */
+export const isRefusedRollback = (error: CheckpointRollbackExecutionError) =>
+  isAccountRefusal(error.cause);
 
 /**
  * The message clients see when a rollback fails. Only a held Git index lock
@@ -89,7 +95,9 @@ const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingErro
  * output, so they fall back to the generic message.
  */
 export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionError): string {
-  if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
+  if (isRuntimePolicyAboveCeilingError(error.cause) || isAccountRefusal(error.cause)) {
+    return error.cause.message;
+  }
   const restoreCause = isCheckpointRestoreError(error.cause) ? error.cause.cause : undefined;
   return isVcsProcessExitError(restoreCause) && restoreCause.detail === GIT_INDEX_LOCKED_DETAIL
     ? GIT_INDEX_LOCKED_DETAIL

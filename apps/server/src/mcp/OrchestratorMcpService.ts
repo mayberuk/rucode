@@ -189,6 +189,7 @@ import {
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
+import { UNKNOWN_CAUSE } from "../accounts/AccountOwnerCheckService.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -341,6 +342,10 @@ export class OrchestratorMcpService extends Context.Service<
   OrchestratorMcpService,
   OrchestratorMcpServiceShape
 >()("t3/mcp/OrchestratorMcpService") {}
+
+/** Who a task's prompt is recorded as written by: only a chat here can be vouched for. */
+const promptEditor = (scope: McpInvocationScope) =>
+  scope.thread ? { threadId: scope.thread.threadId } : { threadId: UNKNOWN_CAUSE };
 
 export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadManagementError);
 
@@ -3511,6 +3516,7 @@ const make = Effect.gen(function* () {
         createdBy: "agent",
         creationSource: "mcp",
         ...(createdFrom === undefined ? {} : { createdFrom }),
+        editedFrom: promptEditor(scope),
         ...(commandId === undefined ? {} : { commandId }),
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
@@ -3602,6 +3608,7 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        const editor = promptEditor(scope);
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3631,6 +3638,7 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          editedFrom: editor,
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

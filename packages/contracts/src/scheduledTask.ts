@@ -368,6 +368,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** Kept from the save that creates the task; later saves do not change it. */
   createdFrom: Schema.optional(OrchestrationV2ThreadReference),
+  /** The chat this save comes from. Kept when the save changes the prompt. */
+  editedFrom: Schema.optional(OrchestrationV2ThreadReference),
 });
 export type ScheduledTaskUpsertInput = typeof ScheduledTaskUpsertInput.Type;
 

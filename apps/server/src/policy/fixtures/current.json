@@ -3,6 +3,10 @@
   "organization": "Example Corp",
   "supportUrl": "https://it.example/t3",
   "settings": {
+    "accountOwnerCheck": {
+      "value": { "mode": "count", "sharedCodexAccount": null, "personChatsAreWork": false },
+      "locked": true
+    },
     "accountSwitching": {
       "value": {
         "automatic": true,

@@ -35,6 +35,29 @@ export const DEFAULT_ACCOUNT_SWITCHING_SETTINGS: AccountSwitchingSettings = Sche
   AccountSwitchingSettings,
 )({});
 
+/**
+ * Which accounts a chat may start on. Set only in the server's settings file: it is left out of
+ * `ServerSettingsPatch`, so no client or agent tool can write it.
+ */
+export const AccountOwnerCheckSettings = Schema.Struct({
+  /** `count` logs what `refuse` would stop, and starts it. */
+  mode: Schema.Literals(["count", "refuse"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("count" as const)),
+  ),
+  /** The one Codex account every chat may use. */
+  sharedCodexAccount: Schema.NullOr(AccountKey).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** A chat a person starts on this login is a work chat, whatever account it first runs on. */
+  personChatsAreWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type AccountOwnerCheckSettings = typeof AccountOwnerCheckSettings.Type;
+export const DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS: AccountOwnerCheckSettings = {
+  mode: "count",
+  sharedCodexAccount: null,
+  personChatsAreWork: false,
+};
+
 /** An absent mode means automatic. */
 export const ThreadAccountMode = Schema.Union([
   Schema.TaggedStruct("automatic", {}),

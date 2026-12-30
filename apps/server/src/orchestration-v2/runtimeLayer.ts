@@ -37,6 +37,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as AccountOwnerCheck from "../accounts/AccountOwnerCheck.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as NeedsYouQuestionReactor from "./NeedsYouQuestionReactor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -159,6 +160,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       ProviderInstallationGate.layer,
       ThreadCommandExecutor.layer,
       ThreadViewers.layer,
+      AccountOwnerCheck.layer.pipe(Layer.provide(ProjectionStore.layer)),
     ),
   ),
 );

@@ -826,6 +826,7 @@ export const layer = Layer.effect(
       keptSchedule: ScheduledTask["schedule"] | null,
       /** The thread this save unbinds; any other stored thread is kept. */
       unboundThreadId: ThreadId | null,
+      editedFrom: ScheduledTaskUpsertInput["editedFrom"],
       webhook: {
         readonly token: string | null;
         readonly secret: string | null;
@@ -850,6 +851,7 @@ export const layer = Layer.effect(
           created_by,
           creation_source,
           created_from_json,
+          prompt_editors_json,
           created_at,
           updated_at,
           next_run_at,
@@ -878,6 +880,7 @@ export const layer = Layer.effect(
           ${task.createdBy},
           ${task.creationSource},
           ${task.createdFrom === undefined ? null : JSON.stringify(task.createdFrom)},
+          ${JSON.stringify([editedFrom ?? task.createdFrom].filter((ref) => ref !== undefined))},
           ${task.createdAt},
           ${task.updatedAt},
           ${task.nextRunAt},
@@ -894,6 +897,18 @@ export const layer = Layer.effect(
         DO UPDATE SET
           title = excluded.title,
           prompt = excluded.prompt,
+          -- Every agent that wrote the prompt stays; a person's edit adds none and clears none.
+          prompt_editors_json = CASE
+            WHEN excluded.prompt = scheduled_tasks.prompt
+              OR ${editedFrom === undefined ? 1 : 0} = 1
+              OR scheduled_tasks.prompt_editors_json IS NULL
+            THEN scheduled_tasks.prompt_editors_json
+            ELSE json_insert(
+              scheduled_tasks.prompt_editors_json,
+              '$[#]',
+              json(${JSON.stringify(editedFrom ?? null)})
+            )
+          END,
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
@@ -2497,6 +2512,7 @@ export const layer = Layer.effect(
         input.sendMode,
         scheduleUnchanged ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
+        input.editedFrom,
         webhook,
       );
       return (yield* findTask(id, origin)) ?? task;
