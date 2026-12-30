@@ -32,6 +32,10 @@ The coordinator is asked to say why something waits because approved work with n
 
 When Chief or a coordinator launches a Claude chat, it uses Sonnet to carry out a plan you've agreed to and Opus for analysis or decisions. Tell Chief or the coordinator if you want a particular model. Your choice wins. A saved delegate profile also supplies your choice of model when the agent uses it to start chats in a batch.
 
+## See it on the map
+
+Each coordinator has a card on the [live map](./chief.md#the-live-map), which you can open from the sidebar, from Chief's chat or from the command palette.
+
 ## Worktrees and full test runs
 
 RuCode refuses attempts by Chief, coordinators, agent-started chats and helpers to delete a worktree through the Claude shell. It also refuses forced project deletion through the agent tool if the project has chats with worktrees. Archive or settle a chat to leave its worktree for cleanup, or remove it yourself in RuCode.
