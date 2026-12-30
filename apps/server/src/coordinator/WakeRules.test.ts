@@ -21,6 +21,7 @@ import {
   type ModelMix,
   type SourceHealth,
   RuleId,
+  type WakeQuestionFacts,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -202,6 +203,9 @@ class Rig extends Context.Service<
     readonly window: Ref.Ref<CacheWindow>;
     /** What the initiative "refresh" reads as. */
     readonly initiative: Ref.Ref<InitiativeParts | null>;
+    /** What RuCode records beside a driver's question, and what a question card holds. */
+    readonly facts: Ref.Ref<WakeQuestionFacts>;
+    readonly cardText: Ref.Ref<string | null>;
     /** One entry for each urgent item the scheduler has taken in. */
     readonly urgent: Queue.Queue<void>;
     readonly sent: Queue.Queue<{ readonly messageId: MessageId; readonly text: string }>;
@@ -231,6 +235,8 @@ const rigLayer = Layer.effect(
       flags: yield* Ref.make<ReadonlyArray<FrictionFlag> | null>(null),
       mix: yield* Ref.make<ModelMix | null>(null),
       initiative: yield* Ref.make<InitiativeParts | null>(null),
+      facts: yield* Ref.make<WakeQuestionFacts>({}),
+      cardText: yield* Ref.make<string | null>(null),
       window: yield* Ref.make<CacheWindow>({
         windowSeconds: 3600,
         lastModelCallAt: at(-600),
@@ -338,8 +344,8 @@ const doubles = Layer.unwrap(
           ),
           initiativeParts: (slug) =>
             slug === "refresh" ? Ref.get(rig.initiative) : Effect.succeed(null),
-          requestQuestion: () => Effect.succeed(null),
-          questionFacts: () => Effect.succeed({}),
+          requestQuestion: () => Ref.get(rig.cardText),
+          questionFacts: () => Ref.get(rig.facts),
         }),
       ),
       Layer.succeed(
@@ -916,6 +922,69 @@ const questionReport = {
   reportedAt: at(0),
 } as const;
 describe("thread changes", () => {
+  // Past the 160 characters a question was cut to.
+  const long = (end: string) => `May we start our own simulator? ${"context ".repeat(40)}${end}`;
+
+  it.effect("puts a whole question in the wake, with what RuCode records beside it", () =>
+    Effect.gen(function* () {
+      const { rules, rig } = yield* begin;
+      yield* Ref.set(rig.facts, {
+        lastMessage: { kind: "answer", at: at(0), text: "Assume no until a yes arrives." },
+        latestCommit: "3f2a91c Larger tap targets",
+        failingCheck: "none",
+      });
+      const added = [
+        "Added by RuCode",
+        "Your last answer (10:30Z): Assume no until a yes arrives.",
+        "Latest commit: 3f2a91c Larger tap targets",
+        "Failing check: none",
+      ];
+
+      yield* publish({
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: `${long("Or wait?")}\nWe lose a day if we wait.`,
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "",
+        "Fix the sidebar (thread:worker) needs a decision [thread-asks-question; status-tool at 10:30Z]",
+        `Question: ${long("Or wait?")}`,
+        "\tWe lose a day if we wait.",
+        ...added,
+      ]);
+
+      // As long as a linked server's report can be.
+      const peer = `May we go on? ${"context ".repeat(32)}Yes or no?`;
+      assert.deepStrictEqual(yield* rules.peerReport({ ...questionReport, question: peer }), {
+        woke: true,
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        `Question: ${peer}`,
+        ...added,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("puts the text of a question card in the wake", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const requestId = RuntimeRequestId.make("request:card");
+      yield* Ref.set(rig.workerRequest, requestId);
+      yield* Ref.set(rig.cardText, "Which database?\nOption A: Postgres\nOption B: SQLite");
+      yield* publish({ kind: "thread-needs-input", threadId: worker, requestId });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:30Z]",
+        "Question: Which database?",
+        "\tOption A: Postgres",
+        "\tOption B: SQLite",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("upserts a remote status and wakes now once per new non-null question", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;

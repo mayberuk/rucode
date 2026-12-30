@@ -1057,7 +1057,7 @@ it.effect("reads the facts that go under a driver's question", () =>
     });
     assert.strictEqual(
       yield* records.cardQuestion(driver, requestId),
-      "May we start our own simulator?\nOptions: Now; Later\nAnswer it with requestId request:card, answers keyed q1.",
+      "May we start our own simulator?\nOption A: Now (Start it)\nOption B: Later (Wait)\nAnswer with: requestId request:card, answers keyed q1",
     );
   }).pipe(Effect.provide(committedLayer)),
 );

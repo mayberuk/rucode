@@ -98,15 +98,19 @@ const cardText = (
   questions: ReadonlyArray<{
     readonly id: string;
     readonly question: string;
-    readonly options: ReadonlyArray<{ readonly label: string }>;
+    readonly options: ReadonlyArray<{ readonly label: string; readonly description: string }>;
   }>,
 ) =>
   [
-    ...questions.flatMap(({ question, options }) => [
-      question,
-      ...(options.length === 0 ? [] : [`Options: ${options.map(({ label }) => label).join("; ")}`]),
+    // The first question takes the block's own "Question:" label; every later line brings its own.
+    ...questions.flatMap(({ question, options }, index) => [
+      index === 0 ? question : `Question ${index + 1}: ${question}`,
+      ...options.map(
+        ({ label, description }, option) =>
+          `Option ${String.fromCharCode(65 + option)}: ${label}${description === label ? "" : ` (${description})`}`,
+      ),
     ]),
-    `Answer it with requestId ${requestId}, answers keyed ${questions.map(({ id }) => id).join(", ")}.`,
+    `Answer with: requestId ${requestId}, answers keyed ${questions.map(({ id }) => id).join(", ")}`,
   ].join("\n");
 
 export const make = Effect.gen(function* () {
