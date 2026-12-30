@@ -14,7 +14,10 @@ export const reportSource: MapSource<LiveMapState> = (state) => {
   return {
     nodes: state.coordinators.flatMap((coordinator) => {
       const shown = coordinator.remoteThreads.filter(
-        (thread) => !connected.has(thread.environmentId) && thread.stage !== "done",
+        // A question outlives "done", as in the server's own ranking of these rows.
+        (thread) =>
+          !connected.has(thread.environmentId) &&
+          (thread.stage !== "done" || thread.question !== null),
       );
       const keys = new Set(shown.map((thread) => keyOf(thread.environmentId, thread.threadId)));
       return shown.map((thread) => {

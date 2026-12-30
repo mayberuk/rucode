@@ -2434,29 +2434,23 @@ describe("whose chat a followed thread is", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect.each(["release", "endRemoteOversight"] as const)(
-    "lifts a follow known only from the launch through %s, also after a restart",
-    (way) =>
-      Effect.gen(function* () {
-        const registry = yield* setup;
-        yield* (yield* EventSink.EventSinkV2).write({ events: [launchedElsewhere("agent")] });
-        // Another machine's ending says nothing about this launch.
-        yield* registry.endRemoteOversight(chat, here);
-        assert.deepStrictEqual(
-          yield* registry.chatOwnership(chat),
-          elsewhereFollows("Remote coordinator", true),
-        );
+  it.effect("releases a follow known only from the launch, also after a restart", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* (yield* EventSink.EventSinkV2).write({ events: [launchedElsewhere("agent")] });
+      assert.deepStrictEqual(
+        yield* registry.chatOwnership(chat),
+        elsewhereFollows("Remote coordinator", true),
+      );
 
-        yield* way === "release"
-          ? registry.release(chat)
-          : registry.endRemoteOversight(chat, elsewhere);
+      yield* registry.release(chat);
 
-        assert.deepStrictEqual(yield* registry.chatOwnership(chat), nobody);
-        yield* Effect.gen(function* () {
-          const restarted = yield* CoordinatorRegistry;
-          assert.deepStrictEqual(yield* restarted.chatOwnership(chat), nobody);
-        }).pipe(Effect.provide(registryLayer, { local: true }));
-      }).pipe(Effect.provide(testLayer)),
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), nobody);
+      yield* Effect.gen(function* () {
+        const restarted = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(yield* restarted.chatOwnership(chat), nobody);
+      }).pipe(Effect.provide(registryLayer, { local: true }));
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect.each([

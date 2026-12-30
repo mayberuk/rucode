@@ -13,8 +13,10 @@ function ReportCard({ id, node, children }: MapCardProps) {
   const gt = useGT();
   const m = useMessages();
   const report = useAtomValue(mapReportAtom(id.slice("report:".length)));
-  const held =
-    report?.stage === "blocked" || report?.stage === "paused"
+  // Why the row is marked, or why it is not moving.
+  const held = report?.question
+    ? gt`Has a question`
+    : report?.stage === "blocked" || report?.stage === "paused"
       ? m(STAGE_LABELS[report.stage])
       : null;
   return (

@@ -903,20 +903,16 @@ const make = Effect.gen(function* () {
     return { thread, environmentId: launched.environmentId, name: launched.title ?? "" };
   });
   /** The launch is permanent, so only a record can end the follow it gives. */
-  const endLaunchFollow = Effect.fnUntraced(function* (
-    threadId: ThreadId,
-    status: "released" | "ended",
-    from?: EnvironmentId,
-  ) {
+  const endLaunchFollow = Effect.fnUntraced(function* (threadId: ThreadId) {
     const launch = yield* launchedOnly(threadId);
-    if (launch === null || (from !== undefined && launch.environmentId !== from)) return false;
+    if (launch === null) return false;
     const now = yield* nowIso;
     yield* store
       .putRecord({
         kind: "remote-oversight",
         id: threadId,
         threadId,
-        status,
+        status: "released",
         createdAt: now,
         updatedAt: now,
         body: {
@@ -978,7 +974,7 @@ const make = Effect.gen(function* () {
   const releaseUnlocked = Effect.fnUntraced(function* (threadId: ThreadId) {
     const link = activeLink(threadId);
     if (link === undefined)
-      return (yield* releaseRemote(threadId)) || (yield* endLaunchFollow(threadId, "released"));
+      return (yield* releaseRemote(threadId)) || (yield* endLaunchFollow(threadId));
     const released = { ...link, releasedAt: yield* nowIso };
     yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
     links.set(threadId, released);
@@ -1887,11 +1883,8 @@ const make = Effect.gen(function* () {
         const ended = yield* writeLock.withPermit(
           Effect.gen(function* () {
             const existing = yield* remoteOf(threadId);
-            if (Option.isNone(existing)) {
-              yield* endLaunchFollow(threadId, "ended", environmentId);
-              return null;
-            }
             if (
+              Option.isNone(existing) ||
               existing.value.status !== "active" ||
               existing.value.body.environmentId !== environmentId
             )

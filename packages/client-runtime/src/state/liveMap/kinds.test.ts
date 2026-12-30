@@ -245,6 +245,7 @@ describe("MAP_SOURCES", () => {
           coordinator({
             remoteThreads: [
               { ...report(away, "over"), stage: "done" },
+              { ...report(away, "asks"), stage: "done", question: "Ship it?" },
               { ...report(away, "held"), stage: "paused" },
             ],
           }),
@@ -252,7 +253,7 @@ describe("MAP_SOURCES", () => {
       }),
     );
 
-    expect(map.children.get("coordinator:desk")).toEqual(["report:away:held"]);
+    expect(map.children.get("coordinator:desk")).toEqual(["report:away:asks", "report:away:held"]);
   });
 
   it("ignores a follower only once its server has answered that it has no coordinator", () => {
