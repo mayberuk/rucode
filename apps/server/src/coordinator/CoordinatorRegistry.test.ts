@@ -2424,10 +2424,7 @@ describe("whose chat a followed thread is", () => {
       const registry = yield* setup;
       yield* (yield* EventSink.EventSinkV2).write({ events: [launchedElsewhere("agent")] });
       yield* (yield* CoordinatorStore.CoordinatorStore).putRecord(remoteRecord);
-      assert.deepStrictEqual(
-        yield* registry.chatOwnership(chat),
-        elsewhereFollows("Work", true),
-      );
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), elsewhereFollows("Work", true));
       assert.deepStrictEqual(yield* registry.remoteFollowedThreadIds, [chat]);
 
       yield* registry.release(chat);

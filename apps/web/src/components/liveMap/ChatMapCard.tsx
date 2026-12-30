@@ -1,3 +1,4 @@
+import { minuteTick } from "@t3tools/client-runtime/clock";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -11,7 +12,7 @@ import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { EyeIcon, LaptopIcon } from "lucide-react";
-import { createContext, use, type ReactNode } from "react";
+import { createContext, use, type ReactNode, useSyncExternalStore } from "react";
 
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
@@ -29,8 +30,8 @@ import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./map
 export const MapCardsContext = createContext<Readonly<Record<string, MapCard>>>({});
 
 export const MAP_ROW_CLASS =
-  "flex w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
-export const MAP_ASK_CLASS = "bg-indigo-600/13 dark:bg-indigo-300/13";
+  "flex w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+export const MAP_ASK_CLASS = "bg-ask/13";
 
 export function MapSlot({ children }: { readonly children?: ReactNode }) {
   return (
@@ -75,12 +76,15 @@ export function useMapThreadStatus(
   const hasDispatchDecision = useAtomValue(mapDecisionAtom(key));
   const localVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
   const lost = useLostStatus(server);
+  const wokeAt = useSyncExternalStore(minuteTick.subscribe, () =>
+    shell === null ? null : threadWokeAt(shell, { now: new Date().toISOString() }),
+  );
   if (lost !== null) return { ...lost, live: false };
   if (shell === null) return null;
   const { status, topStatus } = resolveSidebarThreadStatus(
     shell,
     resolveThreadLastVisitedAt(shell.lastVisitedAt, localVisitedAt),
-    threadWokeAt(shell, { now: new Date().toISOString() }),
+    wokeAt,
     gt,
     { hasDispatchDecision },
   );
@@ -212,14 +216,18 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
           {...MAP_TARGET}
           to="/$environmentId/$threadId"
           params={buildThreadRouteParams(ref)}
-          className={cn(MAP_ROW_CLASS, launched ? "py-1.5" : "py-2", node.needsYou && MAP_ASK_CLASS)}
+          className={cn(
+            MAP_ROW_CLASS,
+            launched ? "py-1.5" : "py-2",
+            node.needsYou && MAP_ASK_CLASS,
+          )}
         >
           <MapStatusIcon status={status} />
           <span className="min-w-0 flex-1">
             <span
               className={cn(
                 "block truncate text-foreground",
-                nested ? "leading-5" : "font-medium text-[15px] leading-5.5",
+                nested ? "leading-5" : "font-medium text-sm leading-5.5",
               )}
             >
               {shell?.title}

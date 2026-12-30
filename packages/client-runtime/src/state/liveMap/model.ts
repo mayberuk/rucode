@@ -3,7 +3,10 @@ import { sameData } from "../sameData.ts";
 export type MapColumn = "talk" | "chief" | "coordinators";
 
 export interface MapNode {
-  /** Read only by the files of its own kind. */
+  /**
+   * Starts `<kind>:`. A column's list and a card's list share one set of keys, so an id that
+   * equals a column name draws itself inside itself until the page runs out of memory.
+   */
   readonly id: string;
   readonly kind: string;
   readonly column: MapColumn;

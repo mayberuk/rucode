@@ -4,7 +4,7 @@ import { coordinatorNodes } from "./coordinator.ts";
 import type { MapSource } from "./model.ts";
 import type { LiveMapState } from "./state.ts";
 
-const CHIEF_NODE_ID = "chief";
+const CHIEF_NODE_ID = "chief:node";
 
 export const chiefSource: MapSource<LiveMapState> = (state) => {
   const { chief } = state;

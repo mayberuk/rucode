@@ -77,8 +77,9 @@ export function ChiefSidebarRow() {
     if (isMobile) setOpenMobile(false);
   };
 
+  // The extra 2px on touch keeps the map button's 44px target off the header's above it.
   return (
-    <div className="flex items-center gap-1 pointer-coarse:gap-2 pointer-coarse:pe-1.5">
+    <div className="flex items-center gap-1 pointer-coarse:gap-2 pointer-coarse:pt-0.5 pointer-coarse:pe-1.5">
       <div className="min-w-0 flex-1">
         <ChiefRow
           line={line()}

@@ -76,9 +76,7 @@ export const chatSource: MapSource<LiveMapState> = (state) => {
   const words = (chat: EnvironmentThreadShell) =>
     [
       chat.title,
-      state.projects.get(
-        scopedProjectKey(scopeProjectRef(chat.environmentId, chat.projectId)),
-      ),
+      state.projects.get(scopedProjectKey(scopeProjectRef(chat.environmentId, chat.projectId))),
       machines.get(chat.environmentId),
     ]
       .filter(Boolean)

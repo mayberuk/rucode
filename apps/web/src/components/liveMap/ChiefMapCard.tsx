@@ -67,9 +67,7 @@ function ChiefCard({ id, node, children }: MapCardProps) {
           <ConciergeBellIcon className="size-4.5 text-foreground" />
         </MapSlot>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium text-[15px] text-foreground leading-5">
-            {gt`Chief`}
-          </span>
+          <span className="block font-medium text-sm text-foreground leading-5">{gt`Chief`}</span>
           <span className="block text-muted-foreground text-xs leading-4.5">
             {chief === null ? null : chief.on ? (
               <ChiefStatus environmentId={chief.environmentId} shell={shell} />

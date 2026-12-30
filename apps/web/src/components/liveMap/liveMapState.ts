@@ -25,7 +25,10 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../../connection/catalog";
-import { dispatchDecisionThreadKeysAtom, environmentIdsKey } from "../../pluginCards/live/liveAtoms";
+import {
+  dispatchDecisionThreadKeysAtom,
+  environmentIdsKey,
+} from "../../pluginCards/live/liveAtoms";
 import { chiefSnapshotAtomFamily } from "../../rpc/chief";
 import { coordinatorSnapshotAtomFamily } from "../../rpc/coordinator";
 import { environmentPresentations } from "../../state/presentation";
@@ -117,7 +120,8 @@ const serverAtom = Atom.family((environmentId: EnvironmentId) =>
           ? "connecting"
           : "offline";
     const config = presentation?.serverConfig ?? null;
-    const machine = config?.environment.host?.machineLabel ?? presentation?.entry.target.label ?? "";
+    const machine =
+      config?.environment.host?.machineLabel ?? presentation?.entry.target.label ?? "";
     const login = config?.host?.login;
     return {
       environmentId,
@@ -266,16 +270,14 @@ const projectsAtom = Atom.make((get): ReadonlyMap<string, string> => {
     : next;
 }).pipe(Atom.withLabel("web-live-map-projects"));
 
-export const liveMapStateAtom = Atom.make(
-  (get): LiveMapState => ({
-    chats: get(chatsAtom),
-    coordinators: get(coordinatorsAtom),
-    chief: get(chiefAtom),
-    servers: get(serversAtom),
-    projects: get(projectsAtom),
-    asks: get(asksAtom),
-  }),
-).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-state"));
+export const liveMapStateAtom = Atom.make((get): LiveMapState => ({
+  chats: get(chatsAtom),
+  coordinators: get(coordinatorsAtom),
+  chief: get(chiefAtom),
+  servers: get(serversAtom),
+  projects: get(projectsAtom),
+  asks: get(asksAtom),
+})).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-state"));
 
 const openCountAtom = Atom.make((get) => {
   const chief = get(chiefAtom);
@@ -315,9 +317,7 @@ const todayStartAtom = Atom.make((get) => {
 const finishedTodayAtom = Atom.make((get) => {
   const midnightMs = get(todayStartAtom);
   const settled = get(listedAtom).filter(isSettled);
-  const threads = settled.filter(
-    (thread) => settledGroup(thread, null, midnightMs) !== "earlier",
-  );
+  const threads = settled.filter((thread) => settledGroup(thread, null, midnightMs) !== "earlier");
   const more = get(environmentIdsAtom).some((environmentId) => {
     const before = get(olderSettledThreads.olderSettledAtom(environmentId))?.before ?? null;
     if (before === null) return false;
@@ -352,9 +352,7 @@ function footerServers(servers: ReadonlyArray<Server>): ReadonlyArray<MapFooterS
   });
 }
 
-const footerServersAtom = Atom.make((get) =>
-  footerServers(get(serversAtom)),
-).pipe(
+const footerServersAtom = Atom.make((get) => footerServers(get(serversAtom))).pipe(
   Atom.withEquality(
     (left: ReadonlyArray<MapFooterServer>, right: ReadonlyArray<MapFooterServer>) =>
       left.length === right.length && left.every((entry, index) => shallow(entry, right[index])),

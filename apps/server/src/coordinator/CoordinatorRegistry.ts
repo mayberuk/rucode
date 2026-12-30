@@ -638,9 +638,7 @@ const make = Effect.gen(function* () {
     recordedAt: IsoDateTime,
   ) {
     const linkedAt =
-      thread.launchedFrom?.coordinates === true
-        ? DateTime.formatIso(thread.createdAt)
-        : recordedAt;
+      thread.launchedFrom?.coordinates === true ? DateTime.formatIso(thread.createdAt) : recordedAt;
     yield* recordFirstLink(thread.id, linkedAt);
     yield* settleWhose(thread, linkedAt);
   });

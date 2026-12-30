@@ -14,7 +14,7 @@ function ReportCard({ id, node }: MapCardProps) {
     <div
       {...MAP_TARGET}
       className={cn(
-        "flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         node.needsYou && MAP_ASK_CLASS,
       )}
     >

@@ -74,7 +74,7 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
           <MapSlot>
             <Icon className={cn("size-4", color)} />
           </MapSlot>
-          <span className="min-w-0 flex-1 truncate font-medium text-[15px] text-foreground">
+          <span className="min-w-0 flex-1 truncate font-medium text-sm text-foreground">
             {name}
           </span>
           <span className="text-xs">

@@ -1,50 +1,30 @@
-import {
-  type ChiefSnapshot,
-  EnvironmentId,
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2ThreadShell,
-  RunId,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Queue from "effect/Queue";
+import { type ChiefSnapshot, EnvironmentId, RunId, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import type { ReactNode } from "react";
 import { openCommandPalette } from "../../commandPaletteBus";
+import type { MapCardProps } from "./mapCard";
 import { READY_HASH } from "../needsYou/readyHash";
 import { act } from "../../../test/render";
 import {
   addSecondEnvironment,
   answerRpc,
   ENVIRONMENT_ID,
-  fakeDriver,
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
+  updateThreadShell,
 } from "../../../test/fakeEnvironment";
-
-const asked = vi.hoisted(() => new Set<string>());
-
-vi.mock("../../state/entities", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../state/entities")>();
-  return {
-    ...actual,
-    useQuietThreadShell: (ref: Parameters<typeof actual.useQuietThreadShell>[0]) => {
-      if (ref !== null) asked.add(ref.threadId);
-      return actual.useQuietThreadShell(ref);
-    },
-  };
-});
 
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { chatCard } = await import("./ChatMapCard");
 
 const LAPTOP = EnvironmentId.make("environment-laptop");
 
@@ -66,60 +46,6 @@ const working = (name: string) => ({
 
 const chats = (prefix: string) =>
   Array.from({ length: 60 }, (_, index) => threadWithHistory(`${prefix}:${index}`, 1));
-
-/** Lets the test send one changed thread to the first environment. */
-function controlShell() {
-  const extra = Effect.runSync(Queue.unbounded<OrchestrationV2ShellStreamItem>());
-  const shells = new Map<string, OrchestrationV2ThreadShell>();
-  const connect = fakeDriver.connect;
-  const spy = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
-    entry.target.environmentId !== ENVIRONMENT_ID
-      ? connect(entry)
-      : connect(entry).pipe(
-          Effect.map((lease) => ({
-            ...lease,
-            session: {
-              ...lease.session,
-              client: new Proxy(lease.session.client, {
-                get: (target, method) => {
-                  const original = Reflect.get(target, method) as (
-                    input: unknown,
-                  ) => Stream.Stream<OrchestrationV2ShellStreamItem>;
-                  if (method !== ORCHESTRATION_V2_WS_METHODS.subscribeShell) return original;
-                  return (input: unknown) =>
-                    Stream.merge(
-                      original(input).pipe(
-                        Stream.tap((item) =>
-                          Effect.sync(() => {
-                            if (item.kind !== "snapshot") return;
-                            for (const shell of item.snapshot.threads) shells.set(shell.id, shell);
-                          }),
-                        ),
-                      ),
-                      Stream.fromQueue(extra),
-                    );
-                },
-              }),
-            },
-          })),
-        ),
-  );
-  let sequence = 1_000;
-  return {
-    change: (id: string, patch: Partial<OrchestrationV2ThreadShell>) => {
-      sequence += 1;
-      Effect.runSync(
-        Queue.offer(extra, {
-          kind: "thread.updated",
-          sequence,
-          location: "active",
-          thread: { ...shells.get(id)!, ...patch },
-        }),
-      );
-    },
-    [Symbol.dispose]: () => spy.mockRestore(),
-  };
-}
 
 function install(fixtures: ReturnType<typeof chats>) {
   const stack = new DisposableStack();
@@ -162,7 +88,8 @@ function watchMap() {
 
 describe("the live map", () => {
   it("draws only the changed chat's card, and marks a dropped server's chats offline", async () => {
-    using shell = controlShell();
+    using rendered = vi.spyOn(chatCard as { Card: (props: MapCardProps) => ReactNode }, "Card");
+    const drawn = () => [...new Set(rendered.mock.calls.map(([props]) => props.id))];
     using _environment = install(chats("near"));
     await using app = await openApp("/map");
     await using laptop = await addSecondEnvironment(
@@ -181,28 +108,32 @@ describe("the live map", () => {
 
     {
       using map = watchMap();
-      asked.clear();
-      shell.change("near:7", working("near:7"));
+      rendered.mockClear();
+      updateThreadShell("near:7", working("near:7"));
       await vi.waitFor(() =>
         expect(card(ENVIRONMENT_ID, "near:7").textContent).toContain("Working"),
       );
-      expect([...asked]).toEqual(["near:7"]);
+      expect(drawn()).toEqual([`chat:${ENVIRONMENT_ID}:near:7`]);
       const target = card(ENVIRONMENT_ID, "near:7");
       expect(map.changed().filter((element) => !target.contains(element))).toEqual([]);
     }
 
     {
       using map = watchMap();
-      asked.clear();
-      shell.change("near:9", {
-        pendingRuntimeRequest: { id: "request-1", kind: "command" } as never,
+      rendered.mockClear();
+      updateThreadShell("near:9", {
+        pendingRuntimeRequest: {
+          id: "request-1",
+          kind: "command",
+          createdAt: DateTime.makeUnsafe("2026-12-20T09:00:00.000Z"),
+        } as never,
       });
       const count = document.querySelector("[data-map-count]")!;
       await vi.waitFor(() => expect(count.textContent).toBe("1"));
       await vi.waitFor(() =>
         expect(card(ENVIRONMENT_ID, "near:9").textContent).toContain("Approval"),
       );
-      expect([...asked]).toEqual(["near:9"]);
+      expect(drawn()).toEqual([`chat:${ENVIRONMENT_ID}:near:9`]);
       const target = card(ENVIRONMENT_ID, "near:9");
       expect(
         map.changed().filter((element) => !target.contains(element) && !count.contains(element)),
@@ -261,8 +192,7 @@ describe("the live map", () => {
       );
       using _pools = answerRpc(WS_METHODS.accountsPoolsSubscribe, () => Stream.never);
       await using app = await openApp("/chief");
-      const onMap = () =>
-        vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/map"));
+      const onMap = () => vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/map"));
       // Needs you without the hash sends an empty list back to Chief.
       const leave = () => act(() => app.router.navigate({ to: "/needs-you", hash: READY_HASH }));
 
@@ -282,7 +212,7 @@ describe("the live map", () => {
 
       await page.viewport(390, 844);
       await leave();
-      await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
+      await page.getByRole("button", { name: "Toggle main sidebar" }).first().click();
       await expect.element(mapButton).toBeVisible();
       await mapButton.click();
       await onMap();

@@ -163,10 +163,7 @@ export function LiveMapPage({
     setFilter((current) => ({ ...current, query: "" }));
   };
   return (
-    <SidebarInset
-      data-page="map"
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background"
-    >
+    <SidebarInset data-page="map" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-border border-b bg-background">
         <WaypointsIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
         <h1 className={searching ? "sr-only" : "font-medium text-sm"}>{gt`Map`}</h1>

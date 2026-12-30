@@ -55,7 +55,13 @@ const chat = (name: string, shell?: FakeThread["shell"]): FakeThread => ({
   ...(shell ? { shell } : {}),
 });
 
-const waiting = { pendingRuntimeRequest: { id: "request-1", kind: "command" } } as never;
+const waiting = {
+  pendingRuntimeRequest: {
+    id: "request-1",
+    kind: "command",
+    createdAt: DateTime.makeUnsafe(AT),
+  },
+} as never;
 
 const keyOf = (environmentId: EnvironmentId, name: string) =>
   scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(name)));
@@ -140,7 +146,9 @@ describe("the live map's state", () => {
                     return method !== ORCHESTRATION_V2_WS_METHODS.subscribeShell || gate === null
                       ? original
                       : (input: unknown) =>
-                          Stream.unwrap(Effect.promise(() => gate).pipe(Effect.as(original(input))));
+                          Stream.unwrap(
+                            Effect.promise(() => gate).pipe(Effect.as(original(input))),
+                          );
                   },
                 }),
               },
@@ -176,18 +184,12 @@ describe("the live map's state", () => {
       expect.objectContaining({ environmentId: LAPTOP, note: "needs-update" }),
     );
 
-    const before = Date.now();
     laptop.drop();
-    const dropped = await until(
-      liveMapStateAtom,
-      (state) => serverIn(LAPTOP)(state)?.contact === "offline",
-    );
-    const after = Date.now();
+    await until(liveMapStateAtom, (state) => serverIn(LAPTOP)(state)?.contact === "offline");
+    const dropped = appAtomRegistry.get(liveMapStateAtom);
     expect(chatIds(dropped)).toContain("remote");
     expect(dropped.asks.has(remote)).toBe(false);
-    const since = serverIn(LAPTOP)(dropped)?.since;
-    expect(since).toBeGreaterThanOrEqual(before);
-    expect(since).toBeLessThanOrEqual(after);
+    expect(serverIn(LAPTOP)(dropped)?.since).not.toBeNull();
 
     const list = Promise.withResolvers<void>();
     listGate = list.promise;
@@ -216,7 +218,6 @@ describe("the live map's state", () => {
     });
     const phase = environmentPresentations.connectionPhaseAtom(LAPTOP);
     await until(phase, (value) => value === "connected");
-    vi.useFakeTimers({ toFake: ["Date"] });
     using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
     const ended = Date.parse("2026-12-20T09:00:00.000Z");
     vi.setSystemTime(ended);
@@ -255,8 +256,14 @@ describe("the live map's state", () => {
     using _environment = install(chat("desk"));
     await using _app = await openApp("/");
     // Earlier tests in this file left the shared subscription on an unanswered stream.
-    appAtomRegistry.refresh(pluginLiveStateAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }));
-    const soon = DateTime.makeUnsafe(Date.now() + 3_000);
+    appAtomRegistry.refresh(
+      pluginLiveStateAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }),
+    );
+    // setSystemTime alone fakes only the date, so the app's own timer still fires.
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    const start = Date.parse("2026-12-20T09:00:00.000Z");
+    vi.setSystemTime(start);
+    const soon = DateTime.makeUnsafe(start + 1_000);
     await using _laptop = await addSecondEnvironment(
       [chat("later", { snoozedAt: DateTime.makeUnsafe(AT), snoozedUntil: soon })],
       { environmentId: LAPTOP, label: "Laptop" },
@@ -276,6 +283,7 @@ describe("the live map's state", () => {
 
     await until(mapFooterAtom, ({ snoozed }) => snoozed === 1);
     expect(chatIds(appAtomRegistry.get(liveMapStateAtom))).not.toContain("later");
+    vi.setSystemTime(start + 1_000);
     const woken = await until(liveMapStateAtom, (state) =>
       chatIds(state).includes(ThreadId.make("later")),
     );

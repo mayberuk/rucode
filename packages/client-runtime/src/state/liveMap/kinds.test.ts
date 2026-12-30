@@ -77,12 +77,25 @@ const ends = (map: ReturnType<typeof build>) => map.links.map(({ from, to }) => 
 const chief = { environmentId: desk, threadId: ThreadId.make("mcp:launch:chief"), on: true };
 
 describe("MAP_SOURCES", () => {
-  it("finds a chat by its project and by its machine", () => {
-    const chat = shellOf(desk, "mcp:launch:abc");
+  it("never gives a card an id that a column's list is keyed by", () => {
     const map = build(
       stateOf({
-        chats: [chat],
-        projects: new Map([[`${desk}:${chat.projectId}`, "Orchard shed"]]),
+        chats: [chat("mcp:launch:abc"), chat("mcp:launch:chief")],
+        chief,
+        coordinators: [coordinator()],
+      }),
+    );
+
+    expect(map.nodes.size).toBeGreaterThan(2);
+    for (const node of map.nodes.values()) expect(node.id.startsWith(`${node.kind}:`)).toBe(true);
+  });
+
+  it("finds a chat by its project and by its machine", () => {
+    const launched = chat("mcp:launch:abc");
+    const map = build(
+      stateOf({
+        chats: [launched],
+        projects: new Map([[`${desk}:${launched.projectId}`, "Orchard shed"]]),
         servers: [{ ...server(desk), label: "Greenhouse" }],
       }),
     );
@@ -126,7 +139,7 @@ describe("MAP_SOURCES", () => {
       "coordinator",
     ]);
     expect(map.children.get("talk")).toBeUndefined();
-    expect(ends(map)).toEqual([["chief", "coordinator:desk"]]);
+    expect(ends(map)).toEqual([["chief:node", "coordinator:desk"]]);
   });
 
   it("keeps a followed chat in the talk column, with a line from the coordinator", () => {
@@ -153,8 +166,8 @@ describe("MAP_SOURCES", () => {
     });
 
     expect(ends(build(state))).toEqual([
-      ["chief", "chat:attic:mcp:launch:abc"],
-      ["chief", "coordinator:desk"],
+      ["chief:node", "chat:attic:mcp:launch:abc"],
+      ["chief:node", "coordinator:desk"],
     ]);
     expect(ends(build({ ...state, chief: { ...chief, on: false } }))).toEqual([]);
   });

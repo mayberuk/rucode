@@ -12,24 +12,21 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { shallow } from "zustand/shallow";
 
-import { dispatchDecisionThreadKeysAtom, environmentIdsKey } from "../../pluginCards/live/liveAtoms";
+import {
+  dispatchDecisionThreadKeysAtom,
+  environmentIdsKey,
+} from "../../pluginCards/live/liveAtoms";
 import { liveMapStateAtom } from "./liveMapState";
 import { mapView } from "./mapView";
 
 const liveMapAtom = Atom.make((get) =>
-  reuseMap(
-    Option.getOrNull(get.self<LiveMap>()),
-    buildMap(get(liveMapStateAtom), MAP_SOURCES),
-  ),
+  reuseMap(Option.getOrNull(get.self<LiveMap>()), buildMap(get(liveMapStateAtom), MAP_SOURCES)),
 ).pipe(Atom.withLabel("web-live-map"));
 
 export const mapFilterAtom = Atom.make({ needsYou: false, query: "" });
 
 const visibleMapAtom = Atom.make((get) =>
-  reuseMap(
-    Option.getOrNull(get.self<LiveMap>()),
-    visibleMap(get(liveMapAtom), get(mapFilterAtom)),
-  ),
+  reuseMap(Option.getOrNull(get.self<LiveMap>()), visibleMap(get(liveMapAtom), get(mapFilterAtom))),
 ).pipe(Atom.withLabel("web-live-map-visible"));
 
 export const liveMapView = mapView(
