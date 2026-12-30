@@ -1,6 +1,10 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   ChiefError,
   MessageId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderThreadId,
   RunId,
   ThreadId,
   WS_METHODS,
@@ -9,9 +13,11 @@ import {
   type ChiefCard,
   type ChiefSnapshot,
   type CoordinatorSnapshot,
+  type OrchestrationV2ProviderThread,
   type QuestionInboxState,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -22,12 +28,14 @@ import "~/index.css";
 
 import {
   answerRpc,
+  CODEX_PROVIDER,
   dispatchedCommands,
   dropConnection,
   ENVIRONMENT_ID,
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
+  updateThreadShell,
 } from "../../../../test/fakeEnvironment";
 import { act } from "../../../../test/render";
 
@@ -35,6 +43,7 @@ await installFakeDriver();
 const { finishTestAfter, openApp } = await import("../../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { useComposerDraftStore } = await import("~/composerDraftStore");
+const { environmentCatalog } = await import("~/connection/catalog");
 
 const CHIEF = ThreadId.make("thread-chief");
 const OTHER = ThreadId.make("thread-other");
@@ -195,6 +204,7 @@ async function openChat(
     readonly phone?: boolean;
     /** Lays these over the runs and items of Chief's chat. */
     readonly chief?: Partial<ReturnType<typeof threadWithHistory>>;
+    readonly providers?: ReadonlyArray<unknown>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -209,12 +219,7 @@ async function openChat(
 
   let snapshot: ChiefSnapshot = {
     chiefThreadId: CHIEF,
-    profile: {
-      on: true,
-      createdAt: "2026-03-01T00:00:00.000Z",
-      maySettings: true,
-      notify: "questions",
-    },
+    profile: PROFILE,
     cards: [],
     comingUp: [],
     done: [],
@@ -240,7 +245,11 @@ async function openChat(
         { ...threadWithHistory(CHIEF, 1), title: "Chief", ...options.chief },
         { ...threadWithHistory(OTHER, 1), title: "Ordinary chat" },
       ],
-      { acceptCommands: true, settings: { chiefThreadId: CHIEF } },
+      {
+        acceptCommands: true,
+        settings: { chiefThreadId: CHIEF },
+        ...(options.providers ? { providers: options.providers } : {}),
+      },
     ),
   );
   stack.use(
@@ -300,6 +309,36 @@ async function openChat(
 
 type SetCards = (cards: ReadonlyArray<ChiefCard>) => void;
 
+const PROFILE: ChiefSnapshot["profile"] = {
+  on: true,
+  createdAt: "2026-03-01T00:00:00.000Z",
+  maySettings: true,
+  notify: "questions",
+};
+
+/** Chief's provider session, holding 330k tokens of the chat. */
+const longContext: OrchestrationV2ProviderThread = {
+  id: ProviderThreadId.make("provider-thread-chief"),
+  driver: ProviderDriverKind.make("codex"),
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  providerSessionId: null,
+  appThreadId: CHIEF,
+  ownerNodeId: null,
+  nativeThreadRef: null,
+  nativeConversationHeadRef: null,
+  status: "idle",
+  firstRunOrdinal: 1,
+  lastRunOrdinal: 1,
+  handoffIds: [],
+  forkedFrom: null,
+  pendingBackgroundTasks: [],
+  contextUsage: { usedTokens: 330_000, maxTokens: 1_000_000 },
+  nativeMetadata: null,
+  goal: null,
+  createdAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+  updatedAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+};
+
 const editor = () => page.getByTestId("composer-editor");
 const strip = (text = "Spend $17 to rerun nine tests?") => page.getByRole("group", { name: text });
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
@@ -317,14 +356,159 @@ async function type(text: string) {
 }
 
 describe("Chief's message box", () => {
-  it("attaches one question at a time and leaves out the model and branch controls", async () => {
-    await using _chat = await openChat(CHIEF, { cards: [card(), otherCard] });
+  it("attaches one question at a time and, with the new view off, leaves out the model", async () => {
+    await using _chat = await openChat(CHIEF, {
+      cards: [card(), otherCard],
+      profile: { ...PROFILE, birdsEye: false },
+    });
 
     await expect.element(strip()).toBeVisible();
     expect(strip(otherCard.text).elements()).toHaveLength(0);
     await expect.element(button(/^1 of 2/)).toBeVisible();
     await expect.element(page.getByText("Answer, or ask for anything")).toBeVisible();
     expect(document.querySelector("[data-chat-provider-model-picker]")).toBeNull();
+  });
+
+  it("offers the model alone and asks before a switch rereads the chat", async () => {
+    const priced: unknown[] = [];
+    await using _chat = await openChat(
+      CHIEF,
+      { cards: [card()] },
+      {
+        chief: { providerThreads: [longContext] },
+        providers: [{ ...CODEX_PROVIDER, slashCommands: [{ name: "compact" }] }],
+        rpc: {
+          // A server without the method answers like this.
+          [WS_METHODS.chiefSwitchCost]: (input: unknown) => {
+            priced.push(input);
+            return Effect.die("Unknown request tag: chief.switchCost");
+          },
+        },
+      },
+    );
+    const changes = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "thread.model-selection.set" ? [command.modelSelection.model] : [],
+      );
+    const pick = async (name: string) => {
+      await page.getByRole("option", { name, exact: false }).click();
+    };
+
+    const messages = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "message.dispatch" ? [command] : [],
+      );
+
+    await expect.element(strip()).toBeVisible();
+    expect(document.querySelector('[data-composer-shortcut~="composer.mode"]')).toBeNull();
+    await button("GPT-5.4").click();
+    await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+    expect(document.querySelector("[data-composer-permissions-trigger]")).toBeNull();
+    await pick("GPT-5.5");
+
+    await expect
+      .element(page.getByText("Switching reads the whole chat again: about 330k tokens"))
+      .toBeVisible();
+    expect(priced).toEqual([{ model: "gpt-5.5", driver: "codex", contextTokens: 330_000 }]);
+    expect(changes()).toEqual([]);
+    expect(document.querySelector("[data-slot=toast-title]")).toBeNull();
+    await button("Keep the current model").click();
+    await expect.element(button("Summarize first")).not.toBeInTheDocument();
+    await expect.element(button("GPT-5.4")).toBeVisible();
+
+    await button("GPT-5.4").click();
+    await pick("GPT-5.5");
+    await button("Switch").click();
+    await vi.waitFor(() => expect(changes()).toEqual(["gpt-5.5"]));
+    await type("carry on");
+    settle();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(messages().map((sent) => [sent.text, sent.modelSelection?.model])).toEqual([
+        ["carry on", "gpt-5.5"],
+      ]),
+    );
+  });
+
+  it("puts the server's price in the question without moving it", async () => {
+    let answer!: (result: { readonly usd: number }) => void;
+    const reply = new Promise<{ readonly usd: number }>((resolve) => {
+      answer = resolve;
+    });
+    await using _chat = await openChat(
+      CHIEF,
+      {},
+      {
+        phone: true,
+        chief: { providerThreads: [longContext] },
+        rpc: { [WS_METHODS.chiefSwitchCost]: () => Effect.promise(() => reply) },
+      },
+    );
+    await button("GPT-5.4").click();
+    await page.getByRole("option", { name: "GPT-5.5", exact: false }).click();
+    const size = page.getByText("Switching reads the whole chat again: about 330k tokens");
+    await expect.element(size).toBeVisible();
+    const row = () =>
+      document.querySelector("[data-composer-banner-layout=wrap-actions]")!.getBoundingClientRect()
+        .height;
+    const height = row();
+
+    await act(async () => answer({ usd: 2.6 }));
+    await expect
+      .element(page.getByText("Switching reads the whole chat again: about $2.60"))
+      .toBeVisible();
+    await expect.element(size).not.toBeVisible();
+    expect(row()).toBe(height);
+  });
+
+  it("switches after the summary ends, and keeps the model when it fails", async () => {
+    const chief = threadWithHistory(CHIEF, 1);
+    await using _chat = await openChat(
+      CHIEF,
+      {},
+      {
+        chief: { runs: chief.runs, providerThreads: [longContext] },
+        providers: [{ ...CODEX_PROVIDER, slashCommands: [{ name: "compact" }] }],
+      },
+    );
+    const changes = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "thread.model-selection.set" ? [command.modelSelection.model] : [],
+      );
+    const summarize = async () => {
+      const sent = sentMessages().length;
+      await button("GPT-5.4").click();
+      await page.getByRole("option", { name: "GPT-5.5", exact: false }).click();
+      await button("Summarize first").click();
+      await vi.waitFor(() => expect(sentMessages()).toHaveLength(sent + 1));
+    };
+    // The server's answer to the last `/compact`, read again on reconnect.
+    const end = async (status: "completed" | "failed") => {
+      const command = dispatchedCommands().findLast(({ type }) => type === "message.dispatch");
+      chief.runs.push({
+        ...chief.runs[0]!,
+        id: RunId.make(`compact-${status}`),
+        ordinal: chief.runs.length + 1,
+        userMessageId: (command as { messageId: MessageId }).messageId,
+        status,
+      });
+      // Numbers the next snapshot past the one the app already holds.
+      updateThreadShell(CHIEF, {});
+      using connection = await dropConnection();
+      connection.restore();
+      await act(() => runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID));
+    };
+
+    await summarize();
+    await end("failed");
+    await expect.element(page.getByText("Couldn't summarize the chat")).toBeVisible();
+    await expect.element(page.getByText("Summarizing, then switching")).not.toBeInTheDocument();
+    expect(changes()).toEqual([]);
+    await expect.element(button("GPT-5.4")).toBeVisible();
+
+    await summarize();
+    await end("completed");
+    await vi.waitFor(() => expect(changes()).toEqual(["gpt-5.5"]));
   });
 
   it("shows the question above the folded message box on a phone", async () => {

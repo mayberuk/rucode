@@ -5,6 +5,7 @@ import {
   type ChiefPushUnsubscribeInput,
   type ChiefReadMailInput,
   type ChiefRememberInput,
+  type ChiefSwitchCostInput,
   type ChiefUndoInput,
   CoordinatorError,
   type CoordinatorSwitchInput,
@@ -17,6 +18,7 @@ import * as Option from "effect/Option";
 import * as StopSwitch from "../coordinator/StopSwitch.ts";
 import * as PlanCheck from "../planCheck/PlanCheck.ts";
 import * as Plan from "../planCheck/service.ts";
+import * as UsageService from "../usage/UsageService.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefNotify from "./ChiefNotify.ts";
 import * as ChiefService from "./ChiefService.ts";
@@ -49,6 +51,30 @@ export const makeHandlers = Effect.gen(function* () {
     () => PlanCheck.unavailable,
   );
   const records = Option.getOrUndefined(yield* Effect.serviceOption(Services.ChiefRecords));
+  const usage = Option.getOrUndefined(yield* Effect.serviceOption(UsageService.UsageService));
+
+  // A model that has nothing of the chat cached writes the whole context once.
+  const switchCost = ({ model, driver, contextTokens }: ChiefSwitchCostInput) =>
+    usage === undefined
+      ? Effect.succeed({ usd: null })
+      : usage
+          .priceTokens({
+            model,
+            driver,
+            totals: {
+              uncachedInputTokens: 0,
+              cachedInputTokens: 0,
+              cacheCreationTokens: contextTokens,
+              outputTokens: 0,
+              reasoningTokens: 0,
+            },
+          })
+          .pipe(
+            Effect.map(({ costSource, costUsd }) => ({
+              usd: costSource === "unpriced" ? null : costUsd,
+            })),
+            Effect.orElseSucceed(() => ({ usd: null })),
+          );
 
   return {
     [WS_METHODS.chiefSubscribe]: () => chief.snapshot,
@@ -74,6 +100,7 @@ export const makeHandlers = Effect.gen(function* () {
       notify.subscribe(input).pipe(Effect.as({})),
     [WS_METHODS.chiefPushUnsubscribe]: (input: ChiefPushUnsubscribeInput) =>
       notify.unsubscribe(input).pipe(Effect.as({})),
+    [WS_METHODS.chiefSwitchCost]: switchCost,
     [WS_METHODS.coordinatorSwitch]: ({ on }: CoordinatorSwitchInput) =>
       stopSwitch.set(on).pipe(
         Effect.mapError(

@@ -495,7 +495,7 @@ const cardFor = (ref: ChiefWorkRef) => ({
   otherwise: null,
   askAgainAt: "2027-01-01T00:00:00.000Z",
   irreversible: false,
-  refs: [ref],
+  refs: [{ kind: "thread", environmentId: OWN_ENVIRONMENT, id: "asking-chat" }, ref],
   always: null,
 });
 const dispatch: DpQuestion = {

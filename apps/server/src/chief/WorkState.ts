@@ -5,12 +5,14 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as CoordinatorCalls from "../coordinator/CoordinatorCalls.ts";
@@ -39,6 +41,14 @@ export const workKey = (ref: ChiefWorkRef) =>
     ref.kind,
     ref.kind === "pull-request" ? (ref.url ?? ref.id) : ref.id,
   ]);
+
+/** A chat's fingerprint: its pending request and when the person last wrote in it, both "" when none. */
+const ThreadReading = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
+const decodeReading = Schema.decodeUnknownOption(ThreadReading);
+export const threadFingerprint = Schema.encodeSync(ThreadReading);
+/** Null for a fingerprint in another format, which holds nothing to compare. */
+export const threadReading = (fingerprint: string | null) =>
+  Option.getOrNull(decodeReading(fingerprint));
 
 const unknown = (ref: ChiefWorkRef): State => ({ ref, known: false, ended: null, fingerprint: "" });
 const known = (ref: ChiefWorkRef, fingerprint: string, ended: State["ended"] = null): State => ({
@@ -85,10 +95,19 @@ const make = Effect.gen(function* () {
       case "thread": {
         if (!projections) break;
         const shell = yield* projections.getThreadShell(ThreadId.make(ref.id));
-        if (!shell) break;
+        if (!shell) {
+          // A deleted chat has no shell, but its own row still says it was dropped.
+          const thread = yield* projections.findThread(ThreadId.make(ref.id));
+          if (thread?.deletedAt) return known(ref, threadFingerprint(["", ""]), "dropped");
+          break;
+        }
+        const wroteAt = shell.latestUserAuthoredMessageAt;
         return known(
           ref,
-          `${shell.latestRunId?.length ?? 0}:${shell.latestRunId ?? ""}:${shell.pendingRuntimeRequest?.id ?? ""}`,
+          threadFingerprint([
+            shell.pendingRuntimeRequest?.id ?? "",
+            wroteAt ? DateTime.formatIso(wroteAt) : "",
+          ]),
           shell.deletedAt !== null
             ? "dropped"
             : shell.archivedAt !== null || shell.settledOverride === "settled"
@@ -107,11 +126,7 @@ const make = Effect.gen(function* () {
           .filter((snapshot) => snapshot !== null)
           .toSorted((a, b) => b.syncedAt.localeCompare(a.syncedAt))[0];
         if (!latest) break;
-        return known(
-          ref,
-          `${latest.state}:${latest.headSha ?? ""}`,
-          latest.state === "open" ? null : latest.state,
-        );
+        return known(ref, latest.state, latest.state === "open" ? null : latest.state);
       }
       case "dispatch-question": {
         if (!dp) break;
@@ -194,23 +209,48 @@ const make = Effect.gen(function* () {
     Effect.map((rows) => rows.flat().map((row) => row.body)),
     Effect.orElseSucceed(() => []),
   );
-  const poll = Effect.gen(function* () {
-    const refs = (yield* watched).flatMap((card) =>
-      card.refs.flatMap((ref, i) =>
-        ref.environmentId !== here ? [{ ref, previous: card.fingerprints?.[i] }] : [],
+  // A login still being asked is skipped, so a slow one delays neither the others nor itself twice.
+  const asking = new Set<EnvironmentId>();
+  const due = watched.pipe(
+    Effect.map((cards) => {
+      const work = cards.flatMap((card) =>
+        card.refs.flatMap((ref, i) =>
+          ref.environmentId === here || asking.has(ref.environmentId)
+            ? []
+            : [
+                {
+                  ref,
+                  previous: card.fingerprints?.[i] ?? null,
+                  missed: card.unreached?.includes(workKey(ref)) ?? false,
+                },
+              ],
+        ),
+      );
+      const logins = [...Map.groupBy(work, ({ ref }) => ref.environmentId)];
+      for (const [id] of logins) asking.add(id);
+      return logins;
+    }),
+  );
+  type Due = Effect.Success<typeof due>[number];
+  const poll = ([id, work]: Due) =>
+    read(work.map(({ ref }) => ref)).pipe(
+      Effect.map((states) =>
+        states.flatMap((state, i): WorkChange[] => {
+          const previous = work[i]?.previous ?? null;
+          const missed = work[i]?.missed ?? false;
+          const changed = state.known
+            ? missed || state.ended !== null || state.fingerprint !== previous
+            : !missed;
+          return changed ? [{ ...state.ref, observation: { previous, state } }] : [];
+        }),
       ),
+      Effect.ensuring(Effect.sync(() => asking.delete(id))),
     );
-    if (!refs.length) return [];
-    const states = yield* read(refs.map((item) => item.ref));
-    return states.flatMap((state, i): WorkChange[] => {
-      const previous = refs[i]?.previous ?? null;
-      if (!state.known || (!state.ended && state.fingerprint === previous)) return [];
-      return [{ ...state.ref, observation: { previous, state } }];
-    });
-  });
   const streams: Array<Stream.Stream<ChiefWorkRef>> = [
-    Stream.fromSchedule(Schedule.spaced("2 minutes")).pipe(
-      Stream.mapEffect(() => poll),
+    Stream.fromSchedule(Schedule.spaced("5 seconds")).pipe(
+      Stream.mapEffect(() => due),
+      Stream.flattenIterable,
+      Stream.mapEffect(poll, { concurrency: "unbounded", unordered: true }),
       Stream.flattenIterable,
     ),
   ];
@@ -223,16 +263,19 @@ const make = Effect.gen(function* () {
       ),
     );
   if (events) {
-    streams.push(
+    const live = (filter: { reactor: "withTurnItems" } | { eventType: "message.updated" }) =>
       Stream.unwrap(
         events
           .latestSequence()
           .pipe(
             Effect.map((afterSequence) =>
-              events.stream({ afterSequence, bounded: false, reactor: "lifecycle" }),
+              events.stream({ afterSequence, bounded: false, ...filter }),
             ),
           ),
-      ).pipe(
+      );
+    const chat = (id: string): ChiefWorkRef => ({ environmentId: here, kind: "thread", id });
+    streams.push(
+      live({ reactor: "withTurnItems" }).pipe(
         Stream.mapEffect(({ event }) => {
           if (
             event.type === "thread.pull-request-synced" ||
@@ -242,14 +285,24 @@ const make = Effect.gen(function* () {
           if (
             event.type.startsWith("thread.") ||
             event.type === "runtime-request.updated" ||
-            event.type === "run.created"
+            event.type === "run.created" ||
+            // A secret or link card is a chat's pending request that lives on a turn item.
+            (event.type === "turn-item.updated" &&
+              (event.payload.type === "secret_request" || event.payload.type === "link_request"))
           )
-            return Effect.succeed<ChiefWorkRef[]>([
-              { environmentId: here, kind: "thread", id: event.threadId },
-            ]);
+            return Effect.succeed([chat(event.threadId)]);
           return Effect.succeed([]);
         }),
         Stream.flattenIterable,
+        Stream.retry(Schedule.spaced("1 second")),
+        Stream.orDie,
+      ),
+      // A message steered into a running turn starts no run.
+      live({ eventType: "message.updated" }).pipe(
+        Stream.filter(
+          ({ event }) => event.type === "message.updated" && event.payload.createdBy === "user",
+        ),
+        Stream.map(({ event }) => chat(event.threadId)),
         Stream.retry(Schedule.spaced("1 second")),
         Stream.orDie,
       ),

@@ -23,6 +23,7 @@ import { useCoordinatorHomes } from "~/components/coordinator/useCoordinator";
 import { sidebarProfilesAtom } from "~/components/sidebar/profiles/useSidebarProfiles";
 import { useThreadShell } from "~/state/entities";
 
+import { BirdsEyeLarge } from "../birdsEye/BirdsEyeLarge";
 import { useChiefWork } from "../useChiefWork";
 import { AnsweredLine } from "./AnsweredLine";
 import {
@@ -117,7 +118,11 @@ export function ChiefTimelineParts({
                 onOpenThread={onOpenThread}
               />
             ));
-  return <AfterTimelineMessageCtx value={renderAfter}>{children}</AfterTimelineMessageCtx>;
+  return (
+    <AfterTimelineMessageCtx value={renderAfter}>
+      <BirdsEyeLarge threadRef={threadRef}>{children}</BirdsEyeLarge>
+    </AfterTimelineMessageCtx>
+  );
 }
 
 function Part({

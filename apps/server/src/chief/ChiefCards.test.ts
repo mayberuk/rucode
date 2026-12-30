@@ -44,10 +44,14 @@ import * as ReadyToTry from "../questions/ReadyToTry.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as Services from "./services.ts";
+import { threadFingerprint } from "./WorkState.ts";
 
 const decodeReady = Schema.decodeUnknownEffect(ChiefApplyReadyParameters);
 const here = EnvironmentId.make("desk");
-const ref: ChiefWorkRef = { kind: "pull-request", environmentId: here, id: "pr:1" };
+const ref: ChiefWorkRef = { kind: "thread", environmentId: here, id: "build" };
+const quiet = threadFingerprint(["", ""]);
+/** The linked chat, once the person has written in it. */
+const wrote = threadFingerprint(["", "1970-01-01T00:00:30.000Z"]);
 const at = "1970-01-01T00:01:00.000Z";
 const ask: typeof ChiefAskParameters.Type = {
   workspaceId: null,
@@ -85,11 +89,11 @@ const fixture = Effect.gen(function* () {
   const threadId = ThreadId.make("ready");
   const chief = { off: false };
   const coordinator = { off: false };
-  const state: { known: boolean; fingerprint: string; ended: "merged" | "closed" | null } = {
-    known: true,
-    fingerprint: "first",
-    ended: null,
-  };
+  const state: {
+    known: boolean;
+    fingerprint: string;
+    ended: "merged" | "closed" | "answered" | "dropped" | null;
+  } = { known: true, fingerprint: quiet, ended: null };
   const build = (interrupt = false) =>
     ChiefCards.layer.pipe(
       Layer.provide(
@@ -440,7 +444,7 @@ it.effect("keeps the first device's answer and delivers its reminder and message
       expect(yield* (yield* Services.ChiefRecords).comingUp.list).toMatchObject([
         { at, title: "Check release", cardId: id },
       ]);
-      f.state.fingerprint = "after release";
+      f.state.fingerprint = wrote;
       const reopened = yield* cards.changeAnswer({ cardId: id });
       expect(reopened).toMatchObject({ status: "open", answer: null });
       expect(f.messages[1]?.text).toContain("Previous answer by person · Ship\n");
@@ -463,7 +467,7 @@ it.effect(
       yield* Effect.gen(function* () {
         const cards = yield* Services.ChiefCards;
         const auto = yield* cards.ask(ask);
-        const locked = yield* cards.ask({ ...irreversible, refs: [] });
+        const locked = yield* cards.ask({ ...irreversible, refs: [{ ...ref, id: "other" }] });
         yield* TestClock.adjust("1 minute");
         expect(yield* f.read(auto.id)).toMatchObject({
           status: "acted",
@@ -490,62 +494,61 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
-it.effect(
-  "moves a deferred deadline, hides changed work until confirmation and retires merged work",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      yield* Effect.gen(function* () {
-        const cards = yield* Services.ChiefCards;
-        const { id: cardId } = yield* cards.ask(ask);
-        const until = "1970-01-01T01:00:00.000Z";
-        const later = yield* cards.later({ cardId, until });
-        expect(Date.parse(later.otherwise?.at ?? "")).toBeGreaterThan(Date.parse(until));
-        yield* TestClock.adjust("1 minute");
-        expect((yield* f.read(cardId)).status).toBe("later");
-        yield* cards.bringBack({ cardId });
-        const change = Effect.gen(function* () {
-          const task = yield* Stream.runHead(cards.changes).pipe(
-            Effect.forkChild({ startImmediately: true }),
-          );
-          yield* Queue.offer(f.changes, ref);
-          return Option.getOrThrow(yield* Fiber.join(task));
-        });
-        f.state.fingerprint = "second";
-        expect((yield* change).status).toBe("hidden");
-        expect(yield* cards.open).toEqual([]);
-        yield* TestClock.adjust("1 day");
-        expect((yield* f.read(cardId)).answer).toBeNull();
-        expect(f.messages[0]?.text).toContain("confirm");
-        f.state.ended = "merged";
-        expect((yield* change).status).toBe("overtaken");
-        expect((yield* f.read(cardId)).answer).toBeNull();
-        f.state.ended = null;
-        const next = yield* cards.ask(irreversible);
-        f.state.fingerprint = "third";
-        expect((yield* change).status).toBe("hidden");
-        expect((yield* cards.confirm({ cardId: next.id })).status).toBe("open");
-        f.state.known = false;
-        f.state.ended = "closed";
+it.effect("moves a deferred deadline, keeps a checked card and retires ended work", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const { id: cardId } = yield* cards.ask(ask);
+      const until = "1970-01-01T01:00:00.000Z";
+      const later = yield* cards.later({ cardId, until });
+      expect(Date.parse(later.otherwise?.at ?? "")).toBeGreaterThan(Date.parse(until));
+      yield* TestClock.adjust("1 minute");
+      expect((yield* f.read(cardId)).status).toBe("later");
+      yield* cards.bringBack({ cardId });
+      const change = Effect.gen(function* () {
+        const task = yield* Stream.runHead(cards.changes).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
         yield* Queue.offer(f.changes, ref);
-        yield* TestClock.adjust("1 minute");
-        expect((yield* f.read(next.id)).status).toBe("open");
-      }).pipe(Effect.provide(f.build()));
-    }).pipe(Effect.provide(database)),
+        return Option.getOrThrow(yield* Fiber.join(task));
+      });
+      f.state.fingerprint = wrote;
+      expect(yield* change).toMatchObject({ status: "open", checking: true });
+      expect(yield* cards.open).toHaveLength(1);
+      // Past the first deadline: nothing answers a card while it is being checked.
+      yield* TestClock.adjust("1 day");
+      expect((yield* f.read(cardId)).answer).toBeNull();
+      expect(f.messages[0]?.text).toContain("confirm");
+      for (const ended of ["answered", "dropped", "merged"] as const) {
+        f.state.ended = null;
+        const next = ended === "answered" ? { id: cardId } : yield* cards.ask({ ...irreversible });
+        f.state.ended = ended;
+        expect(yield* change).toMatchObject({ id: next.id, status: "overtaken" });
+        expect((yield* f.read(next.id)).answer).toBeNull();
+      }
+      f.state.ended = null;
+      const last = yield* cards.ask(irreversible);
+      f.state.known = false;
+      f.state.ended = "closed";
+      yield* Queue.offer(f.changes, ref);
+      yield* TestClock.adjust("1 minute");
+      expect((yield* f.read(last.id)).status).toBe("open");
+    }).pipe(Effect.provide(f.build()));
+  }).pipe(Effect.provide(database)),
 );
 
-it.effect("keeps the person's delivery when a card press finds changed work", () =>
+it.effect("takes a press on a card being checked, and keeps its delivery while Chief is off", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     f.chief.off = true;
     yield* Effect.gen(function* () {
       const cards = yield* Services.ChiefCards;
       const { id: cardId } = yield* cards.ask(ask);
-      f.state.fingerprint = "second";
-      expect(yield* cards.answer({ cardId, answer: yes })).toMatchObject({
-        status: "hidden",
-        answer: null,
-      });
+      f.state.fingerprint = wrote;
+      const answered = yield* cards.answer({ cardId, answer: yes });
+      expect(answered).toMatchObject({ status: "answered", answer: { by: "person" } });
+      expect(answered.checking).toBeUndefined();
       const [pending] = yield* f.pending;
       expect(pending?.body.by).toBe("person");
       expect(f.attempts).toEqual([`chief-answer:${pending?.id}`]);
@@ -553,19 +556,40 @@ it.effect("keeps the person's delivery when a card press finds changed work", ()
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("sends an agent wake when the work behind an open card changes", () =>
+it.effect("sends an agent wake when the person writes in the chat behind an open card", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* Effect.gen(function* () {
       const cards = yield* Services.ChiefCards;
       yield* cards.ask(ask);
-      f.state.fingerprint = "second";
+      f.state.fingerprint = wrote;
       yield* Queue.offer(f.changes, ref);
       yield* Deferred.await(f.entered);
       expect(f.attempts[0]).toMatch(/^chief-answer:by-chief:[^:]+$/);
       const [pending] = yield* f.pending;
       expect(pending?.body.by).toBe("chief");
     }).pipe(Effect.provide(f.build(true)));
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("keeps a question when another request takes the asked one's place in the chat", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.state.fingerprint = threadFingerprint(["request-1", ""]);
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* cards.ask(ask);
+      const change = Effect.fn(function* (request: string) {
+        const next = yield* Stream.runHead(cards.changes).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        f.state.fingerprint = threadFingerprint([request, ""]);
+        yield* Queue.offer(f.changes, ref);
+        return Option.getOrThrow(yield* Fiber.join(next));
+      });
+      expect(yield* change("request-2")).toMatchObject({ status: "open", checking: true });
+      expect(yield* change("")).toMatchObject({ status: "overtaken" });
+    }).pipe(Effect.provide(f.build()));
   }).pipe(Effect.provide(database)),
 );
 
@@ -577,10 +601,14 @@ it.effect("refuses empty meanings, repeated work and a sixth open question", () 
       yield* Effect.flip(
         cards.ask({ ...ask, options: ask.options.map((o) => ({ ...o, means: [" "] })) }),
       );
-      yield* cards.ask(ask);
-      yield* Effect.flip(cards.ask({ ...ask, text: "Different wording" }));
-      for (let i = 2; i <= 5; i++) yield* cards.ask({ ...ask, refs: [{ ...ref, id: `pr:${i}` }] });
-      expect((yield* Effect.flip(cards.ask({ ...ask, refs: [] }))).detail).toBe(
+      const pull = { kind: "pull-request", environmentId: ref.environmentId, id: "pr:1" } as const;
+      yield* cards.ask({ ...ask, refs: [ref, pull] });
+      yield* Effect.flip(cards.ask({ ...ask, refs: [ref] }));
+      yield* Effect.flip(cards.ask({ ...ask, text: "Different wording", refs: [ref, pull] }));
+      yield* cards.ask({ ...ask, text: "Another decision in the same chat" });
+      const about = (id: string) => ({ ...ask, refs: [{ ...ref, id }] });
+      for (let i = 3; i <= 5; i++) yield* cards.ask(about(`build-${i}`));
+      expect((yield* Effect.flip(cards.ask(about("build-6")))).detail).toBe(
         "Five questions are already open. Withdraw one or decide it yourself.",
       );
       expect(yield* cards.open).toHaveLength(5);

@@ -38,6 +38,21 @@ const READINGS_REFRESH_INTERVAL_MS = 2 * 60_000;
 const LOW_LEFT_PERCENT = 15;
 const RUNS_OUT_SOON_MS = 24 * 60 * 60_000;
 
+/** Reads the accounts' usage again every two minutes while the page is on screen. */
+export function useRefreshedReadings(environmentIds: ReadonlyArray<EnvironmentId>) {
+  const environmentKey = environmentIds.join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer against machines that change without telling this client
+  useEffect(() => {
+    if (environmentKey === "") return;
+    // Keyed on the joined ids: a fresh array each render would restart the interval before it fires.
+    const ids = environmentKey.split("\n").map((id) => EnvironmentId.make(id));
+    const timer = setInterval(() => {
+      if (!document.hidden) refreshUsageRead(ids, { _tag: "accounts" });
+    }, READINGS_REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [environmentKey]);
+}
+
 /**
  * One bar per plan, for all of its accounts together. Renders nothing without an account.
  * `onlyLow` is one closed line, shown while a plan is close to running out.
@@ -108,17 +123,7 @@ export function UsageLimits({
   const readAtMs = usage.asOf === null ? null : DateTime.toEpochMillis(usage.asOf);
   if (readAtMs !== null && readAtMs !== lastRead.at) setLastRead({ at: readAtMs, readings });
 
-  const environmentKey = environmentIds.join("\n");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer against machines that change without telling this client
-  useEffect(() => {
-    if (environmentKey === "") return;
-    // Keyed on the joined ids: a fresh array each render would restart the interval before it fires.
-    const ids = environmentKey.split("\n").map((id) => EnvironmentId.make(id));
-    const timer = setInterval(() => {
-      if (!document.hidden) refreshUsageRead(ids, { _tag: "accounts" });
-    }, READINGS_REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [environmentKey]);
+  useRefreshedReadings(environmentIds);
 
   const disabled = new Set(
     [...presentations].flatMap(([environmentId, { serverConfig }]) =>

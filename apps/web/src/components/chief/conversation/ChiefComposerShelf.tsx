@@ -16,6 +16,7 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 
+import { useBirdsEyeLargeShown } from "../birdsEye/birdsEyeStore";
 import { shownQuestion } from "./chiefConversation.logic";
 import { DraftMessage } from "./DraftMessage";
 import { QuestionList } from "./QuestionList";
@@ -58,12 +59,18 @@ export function ChiefComposerShelf({
       ),
   );
 
+  const chiefThreadId = chief.snapshot?.chiefThreadId;
+  // The large Bird's-eye view has the questions and finished work, so neither is repeated under it.
+  const listed = useBirdsEyeLargeShown(
+    chiefThreadId == null ? null : scopeThreadRef(chief.environmentId, chiefThreadId),
+  );
+
   const cards = chief.snapshot?.cards ?? [];
   const { current, later } = openQuestions(cards, now);
   const wanted = current.some(({ id }) => id === chief.wantedId);
   if (listOpen && wanted) setListOpen(false);
-  const question = shownQuestion(current, [chief.wantedId, chief.shownId]);
-  const showsList = listOpen && current.length + later.length > 0;
+  const question = listed ? null : shownQuestion(current, [chief.wantedId, chief.shownId]);
+  const showsList = listOpen && !listed && current.length + later.length > 0;
   const asked = showsList || typingElsewhere ? null : question;
   const { onAsked } = chief;
   const focuses = wanted && asked !== null && !phone;
@@ -146,7 +153,7 @@ export function ChiefComposerShelf({
     (item) => item.environmentId === chief.environmentId && !notQuite.has(readyKey(item)),
   );
   // The open panel already lists it beside the chat; on a phone the panel covers the chat instead.
-  if (!work || (panelOpen && !phone)) return null;
+  if (!work || listed || (panelOpen && !phone)) return null;
   return (
     <Shelf>
       <ReadyWork

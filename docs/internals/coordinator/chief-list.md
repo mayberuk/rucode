@@ -119,6 +119,15 @@ The recorded facts of a plan name no worker, so a part has "no recent record", n
 Unlinked chats that neither run nor ask are not listed, nor are chats a coordinator only follows on
 another server. Nothing here starts work: the list's only action on work is telling Chief, who asks a coordinator.
 
+## The Bird's-eye view
+
+A separate list from the one above: the browser draws it from Chief's snapshot and each login's coordinator feed (`apps/web/src/components/chief/birdsEye/`). It has no server store of its own, which would be a second copy that can go stale.
+
+- **A question needs a linked chat** while the view is on, so each line can be opened and the server can check it.
+- **Only an end removes a question:** the chat ended or was dropped, the pull request merged or closed, the chat's own question was answered or the recorded decision was made. Progress, such as a new run or commit, does not. This also holds with the view off.
+- **Unclear stays, marked as being checked:** the person wrote in the linked chat after the question (wakes Chief once), or the linked login did not reply (wakes nobody).
+- **Nothing shows from a login that cannot be reached**, Chief's own included. Its last snapshot is kept but not drawn.
+
 ## Trial, live view and Off
 
 `chief_list` with `view: "trial"` returns the trial page: messages per day, unreadable time, each

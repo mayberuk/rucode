@@ -92,6 +92,8 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  /** Only the model and effort: no permissions, account or overflow. */
+  modelOnly?: boolean;
   /** The thread's or draft's account; null when its instance is not bound to a pooled account. */
   account?: ComposerAccount | LegacyAccount | null;
 }) {
@@ -139,12 +141,14 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
+    modelOnly = false,
   } = props;
   const isJarvis = isJarvisThread({ tags: useThreadShell(routeThreadRef)?.source.tags });
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const pooled = props.account && "menu" in props.account ? props.account : null;
   const account =
-    pooled?.menu._tag === "ready" && !pooled.menu.showChip && !pooled.offline && !pooled.error
+    modelOnly ||
+    (pooled?.menu._tag === "ready" && !pooled.menu.showChip && !pooled.offline && !pooled.error)
       ? null
       : (props.account ?? null);
   const {
@@ -254,14 +258,16 @@ export function ComposerControlsBar(props: {
       triggerSuffix={effort.suffix}
       triggerDetail={effort.detail}
       triggerShortcuts={
-        !isJarvis && pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
+        !isJarvis && !modelOnly && pickerOwnsModeShortcut
+          ? "composer.effort composer.mode"
+          : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
           runtimeMode={compatibleRuntimeMode}
-          runtimeModeOptions={isJarvis ? [] : compatibleRuntimeModeOptions}
+          runtimeModeOptions={isJarvis || modelOnly ? [] : compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
         />
       }
@@ -325,6 +331,7 @@ export function ComposerControlsBar(props: {
     };
   });
 
+  if (modelOnly) return modelControl;
   return showProviderUnavailable || isJarvis ? (
     <>
       {modelControl}

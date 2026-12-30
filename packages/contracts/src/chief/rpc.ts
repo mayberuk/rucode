@@ -7,9 +7,9 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "../auth.ts";
-import { TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { CoordinatorError } from "../coordinator/entities.ts";
-import { ProviderInstanceId } from "../providerInstance.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "../providerInstance.ts";
 import {
   ChiefCard,
   ChiefCardAnswer,
@@ -39,6 +39,7 @@ export const CHIEF_WS_METHODS = {
   chiefPushKey: "chief.pushKey",
   chiefPushSubscribe: "chief.pushSubscribe",
   chiefPushUnsubscribe: "chief.pushUnsubscribe",
+  chiefSwitchCost: "chief.switchCost",
   coordinatorSwitch: "coordinator.switch",
 } as const;
 
@@ -60,6 +61,7 @@ export const CHIEF_RPC_SCOPES = {
   [CHIEF_WS_METHODS.chiefPushKey]: AuthOrchestrationReadScope,
   [CHIEF_WS_METHODS.chiefPushSubscribe]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefPushUnsubscribe]: AuthOrchestrationOperateScope,
+  [CHIEF_WS_METHODS.chiefSwitchCost]: AuthOrchestrationReadScope,
   [CHIEF_WS_METHODS.coordinatorSwitch]: AuthOrchestrationOperateScope,
 } as const;
 
@@ -86,6 +88,7 @@ export const ChiefUpdateInput = Schema.Struct({
   maySettings: Schema.optionalKey(ChiefProfile.fields.maySettings),
   notify: Schema.optionalKey(ChiefProfile.fields.notify),
   promises: ChiefProfile.fields.promises,
+  birdsEye: ChiefProfile.fields.birdsEye,
 });
 export type ChiefUpdateInput = typeof ChiefUpdateInput.Type;
 export const ChiefCardInput = Schema.Struct({ cardId: ChiefCard.fields.id });
@@ -124,6 +127,15 @@ export const ChiefPushSubscribeInput = Schema.Struct({
 export type ChiefPushSubscribeInput = typeof ChiefPushSubscribeInput.Type;
 export const ChiefPushKeyResult = Schema.Struct({ publicKey: Text(256) });
 export type ChiefPushKeyResult = typeof ChiefPushKeyResult.Type;
+export const ChiefSwitchCostInput = Schema.Struct({
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  driver: ProviderDriverKind,
+  contextTokens: NonNegativeInt,
+});
+export type ChiefSwitchCostInput = typeof ChiefSwitchCostInput.Type;
+/** Null when the server has no price for the model. */
+export const ChiefSwitchCostResult = Schema.Struct({ usd: Schema.NullOr(Schema.Number) });
+export type ChiefSwitchCostResult = typeof ChiefSwitchCostResult.Type;
 export const CoordinatorSwitchInput = Schema.Struct({ on: Schema.Boolean });
 export type CoordinatorSwitchInput = typeof CoordinatorSwitchInput.Type;
 
@@ -214,6 +226,11 @@ export const ChiefRpcs = [
   Rpc.make(CHIEF_WS_METHODS.chiefPushUnsubscribe, {
     payload: ChiefPushUnsubscribeInput,
     success: NoFields,
+    error,
+  }),
+  Rpc.make(CHIEF_WS_METHODS.chiefSwitchCost, {
+    payload: ChiefSwitchCostInput,
+    success: ChiefSwitchCostResult,
     error,
   }),
   Rpc.make(CHIEF_WS_METHODS.coordinatorSwitch, {

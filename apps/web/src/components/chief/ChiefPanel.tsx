@@ -85,7 +85,7 @@ function Row({
 }
 
 /** Opens in place, with one thing to try and a way to say how it went. */
-function ReadyItem({
+export function ReadyItem({
   item,
   open,
   onToggle,
@@ -144,6 +144,78 @@ function ReadyItem({
   );
 }
 
+/** Done rows and how each one's Undo is going. Call it where it outlives the list. */
+export function useDoneRows({
+  done,
+  stale,
+  onUndo,
+}: {
+  done: ReadonlyArray<ChiefDone> | null;
+  stale: boolean;
+  onUndo: (doneId: string) => Promise<void>;
+}) {
+  const gt = useGT();
+  const [undos, setUndos] = useState<ReadonlyMap<string, UndoState>>(new Map());
+
+  const markUndo = (id: string, state: UndoState | null) =>
+    setUndos((previous) => {
+      const next = new Map(previous);
+      if (state === null) next.delete(id);
+      else next.set(id, state);
+      return next;
+    });
+  const undo = async (id: string) => {
+    markUndo(id, "pending");
+    try {
+      await onUndo(id);
+      markUndo(id, null);
+    } catch (error) {
+      markUndo(
+        id,
+        isAtomCommandOutcomeUnknown(AsyncResult.fail(error))
+          ? { awaitingSnapshot: done }
+          : "failed",
+      );
+    }
+  };
+
+  return (item: ChiefDone, when: string) => {
+    const state = item.undo === "available" ? undos.get(item.id) : undefined;
+    const failed = state === "failed";
+    return (
+      <li key={item.id} className="flex min-w-0 items-start gap-2 py-1.5 ps-2.5 pe-1">
+        <span className="min-w-0 flex-1">
+          <span className="block wrap-anywhere text-sm leading-4.5 text-foreground/90">
+            {item.title}
+          </span>
+          <span className="block text-pretty text-xs leading-4 text-muted-foreground tabular-nums">
+            {when}
+            {" · "}
+            <span>{failed ? gt`Not undone` : item.undo === "done" ? gt`Undone` : item.why}</span>
+          </span>
+        </span>
+        {item.undo === "available" ? (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-label={
+              failed ? gt`Try again: ${{ title: item.title }}` : gt`Undo: ${{ title: item.title }}`
+            }
+            disabled={
+              stale ||
+              state === "pending" ||
+              (typeof state === "object" && state.awaitingSnapshot === done)
+            }
+            onClick={() => void undo(item.id)}
+          >
+            {failed ? gt`Try again` : gt`Undo`}
+          </Button>
+        ) : null}
+      </li>
+    );
+  };
+}
+
 export function ChiefPanel({
   questions,
   ready,
@@ -181,29 +253,7 @@ export function ChiefPanel({
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const [allDone, setAllDone] = useState(false);
   const [openReady, setOpenReady] = useState<string | null>(null);
-  const [undos, setUndos] = useState<ReadonlyMap<string, UndoState>>(new Map());
-
-  const markUndo = (id: string, state: UndoState | null) =>
-    setUndos((previous) => {
-      const next = new Map(previous);
-      if (state === null) next.delete(id);
-      else next.set(id, state);
-      return next;
-    });
-  const undo = async (id: string) => {
-    markUndo(id, "pending");
-    try {
-      await onUndo(id);
-      markUndo(id, null);
-    } catch (error) {
-      markUndo(
-        id,
-        isAtomCommandOutcomeUnknown(AsyncResult.fail(error))
-          ? { awaitingSnapshot: done }
-          : "failed",
-      );
-    }
-  };
+  const doneRow = useDoneRows({ done, stale, onUndo });
 
   const when = (at: string) => timeOrDay(Date.parse(at), now, timestampFormat, locale);
   const readAt =
@@ -337,45 +387,9 @@ export function ChiefPanel({
         {doneNewest.length ? (
           <ChiefFold title={gt`Done for you`} count={doneNewest.length}>
             <ul className="flex list-none flex-col">
-              {doneNewest.slice(0, allDone ? undefined : DONE_SHOWN).map((item) => {
-                const state = item.undo === "available" ? undos.get(item.id) : undefined;
-                const failed = state === "failed";
-                return (
-                  <li key={item.id} className="flex min-w-0 items-start gap-2 py-1.5 ps-2.5 pe-1">
-                    <span className="min-w-0 flex-1">
-                      <span className="block wrap-anywhere text-sm leading-4.5 text-foreground/90">
-                        {item.title}
-                      </span>
-                      <span className="block text-pretty text-xs leading-4 text-muted-foreground tabular-nums">
-                        {when(item.at)}
-                        {" · "}
-                        <span>
-                          {failed ? gt`Not undone` : item.undo === "done" ? gt`Undone` : item.why}
-                        </span>
-                      </span>
-                    </span>
-                    {item.undo === "available" ? (
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        aria-label={
-                          failed
-                            ? gt`Try again: ${{ title: item.title }}`
-                            : gt`Undo: ${{ title: item.title }}`
-                        }
-                        disabled={
-                          stale ||
-                          state === "pending" ||
-                          (typeof state === "object" && state.awaitingSnapshot === done)
-                        }
-                        onClick={() => void undo(item.id)}
-                      >
-                        {failed ? gt`Try again` : gt`Undo`}
-                      </Button>
-                    ) : null}
-                  </li>
-                );
-              })}
+              {doneNewest
+                .slice(0, allDone ? undefined : DONE_SHOWN)
+                .map((item) => doneRow(item, when(item.at)))}
             </ul>
             {!allDone && doneNewest.length > DONE_SHOWN ? (
               <ThreadDetailsControl

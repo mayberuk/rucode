@@ -18,6 +18,7 @@ import {
   type ChiefCard,
   type ChiefWorkRef,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -50,7 +51,7 @@ const base = Layer.merge(
 ).pipe(Layer.provide(Sqlite.layerMemory));
 
 it.effect(
-  "tracks the pending question independently of the turn and uses the synced pull request head and state",
+  "reads a chat's pending question and a pull request's state, and neither its runs nor its commits",
   () =>
     Effect.gen(function* () {
       const layer = WorkState.layer.pipe(
@@ -124,7 +125,7 @@ it.effect(
         yield* sync("open", "b");
         const after = yield* work.read([thread, pr]);
         expect(after[0]?.fingerprint).not.toBe(before[0]?.fingerprint);
-        expect(after[1]?.fingerprint).not.toBe(before[1]?.fingerprint);
+        expect(after[1]).toEqual(before[1]);
         expect(after[1]).toMatchObject({ known: true, ended: null });
         for (const state of ["closed", "merged"] as const) {
           yield* sync(state, "b");
@@ -173,7 +174,7 @@ it.effect(
     }),
 );
 
-it.effect("polls at two minutes only while there is linked work on a live card", () =>
+it.effect("polls every five seconds only while there is linked work on a live card", () =>
   Effect.gen(function* () {
     const calls: string[] = [];
     const layer = WorkState.layer.pipe(
@@ -233,14 +234,81 @@ it.effect("polls at two minutes only while there is linked work on a live card",
           },
         });
       yield* save("open");
-      yield* TestClock.adjust("119 seconds");
+      yield* TestClock.adjust("4999 millis");
       expect(calls).toEqual([]);
-      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("1 milli");
       expect(calls).toEqual([there]);
       expect(changes).toMatchObject([linked]);
       yield* save("withdrawn");
       yield* TestClock.adjust("4 minutes");
       expect(calls).toEqual([there]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("does not ask a login again while its last reply is still awaited", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const slow = EnvironmentId.make("slow");
+    const reply = yield* Deferred.make<void>();
+    const layer = WorkState.layer.pipe(
+      Layer.provide(
+        Layer.succeed(PeerMcpClient.PeerMcpClient, {
+          diagnose: () => Effect.die("unused"),
+          call: (input) =>
+            Effect.suspend(() => {
+              calls.push(input.environmentId);
+              return Effect.andThen(
+                input.environmentId === slow ? Deferred.await(reply) : Effect.void,
+                decodeAnswer(input.success, { fingerprint: "open" }),
+              );
+            }),
+        }),
+      ),
+      Layer.provideMerge(base),
+    );
+    yield* Effect.gen(function* () {
+      const work = yield* Services.WorkState;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* store.putRecord({
+        kind: "chief-card",
+        id: "1",
+        createdAt: at,
+        updatedAt: at,
+        threadId: null,
+        status: "open",
+        body: {
+          id: "1",
+          kind: "message",
+          workspaceId: null,
+          from: "Build",
+          short: "Send",
+          text: "Send this",
+          why: "",
+          options: [],
+          otherwise: null,
+          askAgainAt: null,
+          irreversible: false,
+          refs: [
+            { ...thread, environmentId: slow },
+            { ...thread, environmentId: there },
+          ],
+          askedAt: at,
+          status: "open",
+          laterUntil: null,
+          answer: null,
+          always: null,
+          draft: { to: "Ops", text: "Hello" },
+        },
+      });
+      yield* Stream.runDrain(work.changes).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* TestClock.adjust("9 seconds");
+      // The slow login is asked once, and it does not hold up the other one.
+      expect(calls.filter((id) => id === slow)).toHaveLength(1);
+      yield* TestClock.adjust("1 second");
+      expect(calls.filter((id) => id === there)).toHaveLength(2);
+      yield* Deferred.succeed(reply, undefined);
     }).pipe(Effect.provide(layer));
   }),
 );
