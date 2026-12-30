@@ -164,6 +164,7 @@ const harness = (setup: Setup = {}) => {
   const holds: Array<{ caller: CoordinatorService.CoordinatorCaller; input: SetHoldParameters }> =
     [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  const closed: Array<boolean> = [];
   const reads: Array<string> = [];
 
   const wrongScope = (method: string) =>
@@ -187,6 +188,10 @@ const harness = (setup: Setup = {}) => {
     },
     setHold: (caller, input) => {
       holds.push({ caller, input });
+      return Effect.void;
+    },
+    closeQuestions: (_caller, answered) => {
+      closed.push(answered.explicit);
       return Effect.void;
     },
   });
@@ -266,7 +271,7 @@ const harness = (setup: Setup = {}) => {
   const run = (input: Parameters<typeof sendCoordinatorMessage>[0]) =>
     sendCoordinatorMessage(input).pipe(Effect.provide(layer));
   const refusal = (input: Parameters<typeof sendCoordinatorMessage>[0]) => Effect.flip(run(input));
-  return { run, refusal, sends, delivered, interrupts, holds, dispatched, reads };
+  return { run, refusal, sends, delivered, interrupts, holds, dispatched, closed, reads };
 };
 
 const expectCoordinatorError = (
@@ -744,6 +749,20 @@ describe("sendCoordinatorMessage", () => {
           mode: "auto",
           message: "Coordinator answer:\nUse v2.",
         });
+      }),
+    );
+
+    it.effect("closes questions for the wakes: an answer fully, a directive only as shown", () =>
+      Effect.gen(function* () {
+        const test = harness();
+        yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
+        yield* test.run({ threadId: target, kind: "directive", text: "Rebase now." });
+        yield* test.run({ threadId: target, kind: "heads-up", text: "The slot is yours." });
+        expect(test.closed).toEqual([true, false]);
+
+        const after = harness({ messages: [message("user", AFTER_STATUS)] });
+        yield* after.run({ threadId: target, kind: "answer", text: "Use v2." });
+        expect(after.closed).toEqual([false]);
       }),
     );
 

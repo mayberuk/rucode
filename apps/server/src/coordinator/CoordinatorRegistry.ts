@@ -228,6 +228,11 @@ export class CoordinatorRegistry extends Context.Service<
       threadId: ThreadId,
       hold: Hold | null,
     ) => Effect.Effect<void, CoordinatorError>;
+    /** Ends the need a chat reported, when the report of that time has been answered. */
+    readonly endNeed: (
+      threadId: ThreadId,
+      answered: (reported: number) => boolean,
+    ) => Effect.Effect<void, CoordinatorError>;
     readonly estimate: (
       threadId: ThreadId,
       input: { readonly label: string; readonly dueAt: IsoDateTime },
@@ -2137,6 +2142,29 @@ const make = Effect.gen(function* () {
           const after = yield* syncThreadSegment(threadId);
           yield* emit({ kind: "record-changed", threadId });
           return { stage: after.stage, claimRecorded: null };
+        }),
+      );
+    }),
+    endNeed: Effect.fn("CoordinatorRegistry.endNeed")(function* (threadId, answered) {
+      yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          const facts = yield* factsOf(threadId);
+          const status = decodeFact("status", facts.get("status"));
+          if (status?.value == null || status.value.needs === "nothing") return;
+          if (!answered(Date.parse(status.observedAt))) return;
+          const { observedAt, budgetSeconds, source, value } = status;
+          yield* putFact(
+            threadId,
+            "status",
+            { ...value, needs: "nothing" },
+            source,
+            budgetSeconds,
+            observedAt,
+          );
+          if (decodeFact("waitingOn", facts.get("waitingOn"))?.value?.kind === "coordinator") {
+            yield* putFact(threadId, "waitingOn", null, source, budgetSeconds, observedAt);
+          }
+          yield* emit({ kind: "record-changed", threadId });
         }),
       );
     }),

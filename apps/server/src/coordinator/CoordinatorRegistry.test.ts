@@ -761,6 +761,26 @@ it.effect.each(["needsDetail", "update"] as const)(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("an answered report ends the need, a report made after the answer keeps it", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const needs = registry
+      .record(worker)
+      .pipe(Effect.map(({ status, waitingOn }) => [status.value?.needs, waitingOn.value?.kind]));
+    const ask = registry.reportStatus(worker, { ...report("building"), needs: "decision" });
+    yield* ask;
+    const answeredAt = (yield* DateTime.now).epochMilliseconds + 1000;
+
+    yield* registry.endNeed(worker, (reported) => reported < answeredAt);
+    assert.deepStrictEqual(yield* needs, ["nothing", undefined]);
+
+    yield* TestClock.adjust("2 seconds");
+    yield* ask;
+    yield* registry.endNeed(worker, (reported) => reported < answeredAt);
+    assert.deepStrictEqual(yield* needs, ["decision", "coordinator"]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("a reported check-in still defers idle alerts after the status expires", () =>
   Effect.gen(function* () {
     const registry = yield* setup;

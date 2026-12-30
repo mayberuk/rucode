@@ -369,6 +369,8 @@ const doubles = Layer.unwrap(
             threadId === coordinator
               ? Queue.offer(rig.sent, { messageId, text }).pipe(Effect.asVoid)
               : Effect.die(`delivered to ${threadId}`),
+          queued: () => Effect.succeed(new Map()),
+          withdraw: () => Effect.die("unexpected withdrawal"),
         }),
       ),
     );

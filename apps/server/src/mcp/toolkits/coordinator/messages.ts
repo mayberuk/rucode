@@ -9,6 +9,7 @@ import {
   TrimmedNonEmptyString,
   type CoordinatorThreadRecord,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -256,6 +257,38 @@ const settlingQuestions = Effect.fn("CoordinatorMessage.settlingQuestions")(func
   return sent;
 });
 
+/** Sends, then quiets what would only tell the coordinator an answered question again. */
+const closingWakes = Effect.fn("CoordinatorMessage.closingWakes")(function* <A, E, R>(
+  threadId: ThreadId,
+  explicit: boolean,
+  send: Effect.Effect<A, E, R>,
+) {
+  const sentAt = yield* Clock.currentTimeMillis;
+  const sent = yield* send;
+  yield* Effect.gen(function* () {
+    const service = yield* coordinatorService;
+    const caller = yield* requireRole("coordinator");
+    const { projection } = yield* readThread(threadId, ["runs", "runtimeRequests"]);
+    yield* service.closeQuestions(caller, {
+      threadId,
+      sentAt,
+      explicit,
+      turns: projection.runs.map((run) => DateTime.toEpochMillis(run.requestedAt)),
+      pendingCard: projection.runtimeRequests.some(
+        (request) => request.kind === "user_input" && request.status === "pending",
+      ),
+    });
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to quiet the wakes a coordinator message answered", {
+        threadId,
+        cause,
+      }),
+    ),
+  );
+  return sent;
+});
+
 type Message =
   | {
       readonly kind: "answer";
@@ -369,12 +402,15 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
       const needs = record.status.value?.needs ?? "nothing";
       const sending = needs === "nothing" ? send(message, "auto", key) : steerOrStart(message);
       // Questions asked since the report may be the person's to answer, so they stay listed.
-      return yield* (yield* personWroteSince(threadId, record.status.observedAt))
-        ? sending
-        : settlingQuestions(threadId, sending);
+      const wrote = yield* personWroteSince(threadId, record.status.observedAt);
+      return yield* closingWakes(
+        threadId,
+        !wrote,
+        wrote ? sending : settlingQuestions(threadId, sending),
+      );
     }
     case "directive":
-      return yield* steerOrStart(message);
+      return yield* closingWakes(threadId, false, steerOrStart(message));
     case "heads-up":
       return yield* send(message, "queue", key);
     case "stop": {

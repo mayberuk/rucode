@@ -94,6 +94,7 @@ import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
+import type { Answered } from "./answeredQuestions.ts";
 import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
 import { renderLog, UNREADABLE_LOG } from "./coordinatorLog.ts";
 import * as CoordinatorRecords from "./coordinatorRecords.ts";
@@ -314,6 +315,11 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: SetHoldParameters,
     ) => Effect.Effect<void, CoordinatorError>;
+    /** Stops an answered question from waking the coordinator again, and ends the need it reported. */
+    readonly closeQuestions: (
+      caller: CoordinatorCaller,
+      answered: Answered,
+    ) => Effect.Effect<void, CoordinatorError>;
     readonly estimate: (
       caller: CoordinatorCaller,
       threadId: ThreadId,
@@ -479,6 +485,7 @@ export const unavailable: CoordinatorService["Service"] = {
   reportStatus: refuseUnconfigured,
   setStage: refuseUnconfigured,
   setHold: refuseUnconfigured,
+  closeQuestions: refuseUnconfigured,
   estimate: refuseUnconfigured,
   raiseCall: refuseUnconfigured,
   decideCall: refuseUnconfigured,
@@ -2115,6 +2122,15 @@ const make = Effect.gen(function* () {
     return yield* mutating(registry.setHold(input.threadId, hold));
   });
 
+  const closeQuestions = Effect.fn("CoordinatorService.closeQuestions")(function* (
+    caller: CoordinatorCaller,
+    answered: Answered,
+  ) {
+    yield* personOrCoordinator(caller, "An answer");
+    const closed = yield* scheduler.closeQuestions(answered);
+    yield* mutating(registry.endNeed(answered.threadId, closed));
+  });
+
   const estimate = Effect.fn("CoordinatorService.estimate")(function* (
     caller: CoordinatorCaller,
     threadId: ThreadId,
@@ -2411,6 +2427,7 @@ const make = Effect.gen(function* () {
     reportStatus,
     setStage,
     setHold,
+    closeQuestions,
     estimate,
     raiseCall,
     decideCall,

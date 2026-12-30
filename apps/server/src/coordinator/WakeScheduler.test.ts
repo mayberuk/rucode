@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
+  RunId,
   type CacheWindow,
   type Fact,
   type OrchestrationV2ServerCommand,
@@ -64,6 +65,8 @@ class Rig extends Context.Service<
     readonly failures: Ref.Ref<number>;
     readonly attempts: Queue.Queue<Sent>;
     readonly sent: Queue.Queue<Sent>;
+    readonly queued: Ref.Ref<ReadonlyMap<MessageId, RunId>>;
+    readonly withdrawn: Ref.Ref<ReadonlyArray<RunId>>;
   }
 >()("t3/coordinator/WakeScheduler.test/Rig") {}
 
@@ -82,6 +85,8 @@ const rigLayer = Layer.effect(
       failures: yield* Ref.make(0),
       attempts: yield* Queue.unbounded<Sent>(),
       sent: yield* Queue.unbounded<Sent>(),
+      queued: yield* Ref.make<ReadonlyMap<MessageId, RunId>>(new Map()),
+      withdrawn: yield* Ref.make<ReadonlyArray<RunId>>([]),
     });
   }),
 );
@@ -121,6 +126,8 @@ const doubles = Layer.unwrap(
               }
               yield* Queue.offer(rig.sent, input);
             }),
+          queued: () => Ref.get(rig.queued),
+          withdraw: (_threadId, runId) => Ref.update(rig.withdrawn, (runs) => [...runs, runId]),
         }),
       ),
     );
@@ -206,6 +213,90 @@ const expectSent = (sent: Sent, wakeId: string, lines: ReadonlyArray<string>) =>
     text: lines.join("\n"),
   });
 };
+
+const asksBy = (kind: "status-needs" | "question", text: string, seconds: number) =>
+  item({
+    ruleId: "thread-asks-question",
+    fact: { kind, text },
+    question: { text },
+    source: kind === "status-needs" ? "status-tool" : "rucode-events",
+    observedAt: at(seconds),
+  });
+const answeredAt = (seconds: number, explicit: boolean) => ({
+  threadId: worker,
+  sentAt: Date.parse(at(seconds)),
+  explicit,
+  turns: [Date.parse(at(-60)), Date.parse(at(seconds + 1))],
+  pendingCard: false,
+});
+
+describe("answered questions", () => {
+  const reported = asksBy("status-needs", "may I read the slow list, read only?", 0);
+  const closingText = asksBy("question", "Shall I read the slow list?", 7);
+
+  it.effect("withdraws the queued wake that repeats a question the answer was shown", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(reported, true);
+      yield* TestClock.adjust("6 seconds");
+      yield* Queue.take(rig.sent);
+      yield* scheduler.enqueue(closingText, true);
+      yield* TestClock.adjust("6 seconds");
+      const repeat = yield* Queue.take(rig.sent);
+      yield* Ref.set(rig.queued, new Map([[repeat.messageId, RunId.make("run:repeat")]]));
+
+      const closed = yield* scheduler.closeQuestions(answeredAt(45, false));
+
+      assert.deepStrictEqual(yield* Ref.get(rig.withdrawn), [RunId.make("run:repeat")]);
+      assert.isTrue(closed(Date.parse(at(0))));
+      assert.isFalse(closed(Date.parse(at(50))));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an answer drops the waiting question wakes and keeps the message", () =>
+    Effect.gen(function* () {
+      const { scheduler } = yield* begin;
+      const message = messageOf("may I profile it after 20:40? The import is done.");
+      yield* scheduler.enqueue(asksBy("status-needs", "may I run the profile?", 0), false);
+      yield* scheduler.enqueue(message, false);
+      yield* scheduler.enqueue(asksBy("question", "Run the profile tonight?", 5), false);
+
+      yield* scheduler.closeQuestions(answeredAt(80, true));
+
+      assert.deepStrictEqual(yield* scheduler.pending, [message]);
+      const next = asksBy("status-needs", "may I delete the old profiles?", 90);
+      yield* scheduler.enqueue(next, false);
+      assert.deepStrictEqual(yield* scheduler.pending, [next, message]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps a question the coordinator was never shown when it sends a directive", () =>
+    Effect.gen(function* () {
+      const { scheduler } = yield* begin;
+      yield* scheduler.enqueue(reported, false);
+      yield* scheduler.closeQuestions(answeredAt(45, false));
+      assert.deepStrictEqual(yield* scheduler.pending, [reported]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps a question from a later turn than the one the coordinator was shown", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(reported, true);
+      yield* TestClock.adjust("6 seconds");
+      yield* Queue.take(rig.sent);
+      const later = asksBy("question", "Which of the two tables do you mean?", 40);
+      yield* scheduler.enqueue(later, false);
+
+      yield* scheduler.closeQuestions({
+        ...answeredAt(45, false),
+        turns: [Date.parse(at(-60)), Date.parse(at(20))],
+      });
+
+      assert.deepStrictEqual(yield* scheduler.pending, [later]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
 
 describe("pacing a batch to the cache window", () => {
   it.effect("keeps a planned wake pending while stopping or stopped, then delivers it once", () =>
