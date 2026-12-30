@@ -6141,7 +6141,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             attachments: [],
             dispatchMode: { type: "start_immediately" },
           });
-          yield* check(service, orchestrator);
+          // The caller is a coordinator, so every launch has to say whose chat it is.
+          yield* check(
+            {
+              ...service,
+              createThreads: (caller, { threads, ...request }) =>
+                service.createThreads(caller, {
+                  ...request,
+                  threads: threads.map((thread) => ({ forPerson: false, ...thread })),
+                }),
+            },
+            orchestrator,
+          );
         }).pipe(
           Effect.provide(
             layerIsolatedMcpEnvironment({

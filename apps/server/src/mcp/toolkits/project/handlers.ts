@@ -360,11 +360,6 @@ const launchesThread = McpToolAccess.startsThreads(
         input.initiative !== undefined ||
         input.driverDoneBy !== undefined ||
         input.driverBudgetUsd !== undefined;
-      yield* OrchestrationMcp.requireLaunchAudience(
-        scope,
-        caller,
-        input.forPerson ?? (isDriver ? false : undefined),
-      );
       const launcherThreadId = isDriver
         ? yield* launcherFor(context, input.initiative?.launcherThreadId)
         : null;
@@ -470,6 +465,12 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
+      if (!replaying)
+        yield* OrchestrationMcp.requireLaunchAudience(
+          scope,
+          caller,
+          input.forPerson ?? (isDriver ? false : undefined),
+        );
       // Inheriting would spend the caller's model on work nobody picked it for.
       if (!replaying && caller !== undefined && input.modelSelection === undefined)
         return yield* refuseLaunchWithoutModel(caller.modelSelection);
