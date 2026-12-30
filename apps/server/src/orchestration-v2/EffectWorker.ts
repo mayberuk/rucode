@@ -602,7 +602,12 @@ export const layerExecutor: Layer.Layer<
               })
               .pipe(
                 Effect.tapCause((cause) =>
-                  willRetry || Cause.hasInterruptsOnly(cause)
+                  (willRetry &&
+                    !Option.exists(
+                      Cause.findErrorOption(cause),
+                      CheckpointRollbackService.isRefusedRollback,
+                    )) ||
+                  Cause.hasInterruptsOnly(cause)
                     ? Effect.void
                     : threads
                         .dispatch({
@@ -624,6 +629,7 @@ export const layerExecutor: Layer.Layer<
                           ),
                         ),
                 ),
+                Effect.catchIf(CheckpointRollbackService.isRefusedRollback, () => Effect.void),
                 Effect.mapError(
                   (cause) =>
                     new OrchestrationEffectExecutionError({
