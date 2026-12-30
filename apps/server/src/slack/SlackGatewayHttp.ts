@@ -170,6 +170,8 @@ export const make = Effect.gen(function* () {
         authorization: `Bearer ${token.access_token}`,
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": PROTOCOL_VERSION,
+        // Without it the gateway shortens replies of 2,000 bytes or more and appends a plain-text note.
+        "x-mcp-compression": "off",
       }),
       HttpClientRequest.bodyText(body.value, "application/json"),
     );
