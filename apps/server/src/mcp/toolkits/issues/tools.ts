@@ -346,8 +346,7 @@ const ListIssuesTool = Tool.make("list_issues", {
   .annotate(Tool.OpenWorld, true);
 
 const ReadIssueTool = Tool.make("read_issue", {
-  description:
-    "Read an issue by url or key, with comments, linked PRs and attached files. File paths are on the issue's machine.",
+  description: "Read an issue by url or key, with comments and linked PRs.",
   parameters: Schema.Struct({ ...EnvironmentInput, ...IssueTargetInput.fields }),
   success: ReadIssueResult,
   failure: IssueToolError,
