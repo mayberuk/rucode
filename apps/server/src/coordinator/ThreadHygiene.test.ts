@@ -66,7 +66,11 @@ const unsnooze = {
   commandId: expect.stringMatching(/.+/),
 };
 
-const makeHarness = (restored?: { hold: Hold | null; snoozedUntil: DateTime.Utc | null }) =>
+const makeHarness = (restored?: {
+  hold: Hold | null;
+  snoozedUntil: DateTime.Utc | null;
+  keepsAwake?: boolean;
+}) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(start);
     const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
@@ -80,6 +84,7 @@ const makeHarness = (restored?: { hold: Hold | null; snoozedUntil: DateTime.Utc 
       failDispatch: false,
       failRead: false,
       missing: false,
+      keepsAwake: false,
       ...restored,
     };
     const deps = Layer.mergeAll(
@@ -91,7 +96,9 @@ const makeHarness = (restored?: { hold: Hold | null; snoozedUntil: DateTime.Utc 
           expect(id).toBe(worker);
           if (state.failRead)
             return Effect.fail(new CoordinatorError({ reason: "store_failed", detail: "offline" }));
-          return Effect.succeed(state.overseen ? { hold: state.hold } : null);
+          return Effect.succeed(
+            state.overseen ? { hold: state.hold, keepsAwake: state.keepsAwake } : null,
+          );
         },
       }),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -301,5 +308,25 @@ it.effect("applies a new hold even when the thread was already snoozed", () =>
     state.hold = hold;
     yield* change();
     expect(commands).toEqual([snooze]);
+  }),
+);
+
+it.effect("never snoozes a chat the hold must leave awake", () =>
+  Effect.gen(function* () {
+    const { state, commands, change } = yield* setup;
+    state.keepsAwake = true;
+    state.hold = hold;
+    yield* change();
+
+    expect(commands).toEqual([]);
+  }),
+);
+
+it.effect("wakes at startup a chat the hold should not have snoozed", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* makeHarness({ hold, snoozedUntil: at(60000), keepsAwake: true });
+    yield* TestClock.adjust(0);
+
+    expect(commands).toEqual([unsnooze]);
   }),
 );

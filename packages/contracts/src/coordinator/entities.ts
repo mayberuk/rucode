@@ -424,6 +424,8 @@ export const GrantRequest = Schema.Union([
   }),
   Schema.Struct({
     action: Schema.Literal("raise-spend-ceiling"),
+    /** The driver's thread id. Its raises count together. */
+    run: ThreadId,
     currentUsd: Schema.Number,
     newUsd: Schema.Number,
   }),
@@ -458,6 +460,8 @@ export const GrantVerdict = Schema.Union([
     entryId: Schema.NullOr(GrantEntryId),
     needsCallCard: Schema.Boolean,
     repositories: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** The limit all of a run's raises are measured from. */
+    agreedUsd: Schema.optionalKey(Schema.Number),
   }),
 ]);
 export type GrantVerdict = typeof GrantVerdict.Type;
@@ -480,6 +484,8 @@ export const GrantFacts = Schema.Struct({
   overseenWorktrees: Schema.Array(Schema.String),
   /** Set when a restart names an environment; `self` is this one, judged like naming none. */
   namedEnvironment: Schema.optionalKey(Schema.Literals(["self", "idle", "not-idle"])),
+  /** The limits this run's recorded raises started from, oldest first. */
+  raisedFromUsd: Schema.optionalKey(Schema.Array(Schema.Number)),
 });
 export type GrantFacts = typeof GrantFacts.Type;
 

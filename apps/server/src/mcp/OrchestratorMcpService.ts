@@ -149,6 +149,9 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts";
+import { markPersonChat } from "../coordinator/CoordinatorService.ts";
+import { recordRepeatedLaunch } from "../coordinator/launchRecord.ts";
+import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import { ThreadRoleSlot, type RoleThread } from "../coordinator/ThreadRole.ts";
 import {
@@ -555,6 +558,50 @@ export const callerChoosesModelByWork = Effect.fn("mcp.callerChoosesModelByWork"
   const roles = yield* ThreadRoleSlot;
   const role = yield* roles.current?.(caller) ?? Effect.succeed(null);
   return role === "chief" || role === "coordinator";
+});
+
+/** Chief and a coordinator start drivers and the person's chats alike, so each launch says which. */
+export const requireLaunchAudience = Effect.fn("mcp.requireLaunchAudience")(function* (
+  scope: McpInvocationScope,
+  caller: RoleThread | undefined,
+  forPerson: boolean | undefined,
+) {
+  if (forPerson !== undefined || !(yield* callerChoosesModelByWork(scope, caller))) return;
+  return yield* failure(
+    "invalid_request",
+    "Say whose chat this is: forPerson true when the person will talk in it, false when it is a driver doing work. No thread was created.",
+  );
+});
+
+export const refuseLaunchWithoutLimit = () =>
+  failure(
+    "invalid_request",
+    "Set driverBudgetUsd: every chat you start needs a spending limit that counts its helpers.",
+  );
+
+// Never fails: the thread already exists, so losing its limit must not look like a failed launch.
+const recordSpendingLimit = Effect.fn("mcp.recordSpendingLimit")(function* (
+  launcherThreadId: ThreadId,
+  thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection" | "createdAt">,
+  budgetUsd: number,
+) {
+  const store = yield* Effect.serviceOption(CoordinatorStore);
+  if (Option.isNone(store)) return;
+  yield* recordRepeatedLaunch(store.value, thread.id, {
+    initiativeId: null,
+    launcherThreadId,
+    orchestratorSession: null,
+    providerInstance: thread.modelSelection.instanceId,
+    recordedAt: DateTime.formatIso(thread.createdAt),
+    budgetUsd,
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Recording a new thread's spending limit failed", {
+        threadId: thread.id,
+        cause,
+      }),
+    ),
+  );
 });
 
 export const isNamedClaudeModel = (model: string): boolean =>
@@ -4549,6 +4596,7 @@ const make = Effect.gen(function* () {
             });
             continue;
           }
+          if (!isRetry) yield* requireLaunchAudience(scope, parent.thread, request.forPerson);
           const profiled = yield* (isRetry ? applyDelegateProfileOnRetry : applyDelegateProfile)({
             scope,
             projectId: parent.thread.projectId,
@@ -4559,6 +4607,14 @@ const make = Effect.gen(function* () {
             missingModels.push(`threads[${index}].target.model`);
         }
         if (missingModels.length > 0) return yield* refuseMissingModel(parent, missingModels);
+        if (
+          chooseByWork &&
+          input.threads.some(
+            ({ driverBudgetUsd }, index) =>
+              driverBudgetUsd === undefined && !launches[index]!.isRetry,
+          )
+        )
+          return yield* refuseLaunchWithoutLimit();
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>
@@ -4619,6 +4675,12 @@ const make = Effect.gen(function* () {
                     target.modelSelection,
                     { projectPools: yield* projectAccountPools(parent.thread.projectId) },
                   );
+              // Before the create, so that the link its first event makes already sees the mark.
+              if (request.forPerson === true) {
+                yield* markPersonChat(threadId).pipe(
+                  Effect.mapError((error) => failure("orchestration_error", error.detail)),
+                );
+              }
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
@@ -4717,6 +4779,12 @@ const make = Effect.gen(function* () {
               }
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
               const run = projection.runs.at(-1);
+              if (request.driverBudgetUsd !== undefined)
+                yield* recordSpendingLimit(
+                  scope.thread.threadId,
+                  projection.thread,
+                  request.driverBudgetUsd,
+                );
               yield* threadManagement
                 .dispatch({
                   type: "thread.created.record",

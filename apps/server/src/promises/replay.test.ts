@@ -19,6 +19,7 @@ const desk = "canvas-review-desk";
 const approval = "2026-12-26T16:48:18Z";
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const range = {
   from: Date.parse("2026-12-26T15:44:00Z"),
   to: Date.parse("2026-12-27T23:47:00Z"),
@@ -76,8 +77,10 @@ const wait: PieceWaits = {
 };
 
 const expected = (at: string, nth: 1 | 2) => {
+  const recorded = day.format(Date.parse(approval));
   const line =
     'Canvas kit, "Desk": approved, nothing recorded since ' +
+    (recorded === day.format(Date.parse(at)) ? "" : recorded + " at ") +
     clock.format(Date.parse(approval)) +
     ". It waits on Layout.";
   return {

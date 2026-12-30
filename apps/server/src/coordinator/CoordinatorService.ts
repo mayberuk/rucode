@@ -286,6 +286,8 @@ export class CoordinatorService extends Context.Service<
       threadId: ThreadId,
       environmentId?: EnvironmentId,
     ) => Effect.Effect<void, CoordinatorError>;
+    /** Records that the person talks in this thread, so no coordinator link takes it from them. */
+    readonly markPersonChat: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
     readonly endWatchForChief: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
     readonly syncChiefWatch: Effect.Effect<void, CoordinatorError>;
     readonly reportStatus: (
@@ -459,6 +461,8 @@ export const unavailable: CoordinatorService["Service"] = {
   setCoordinatorThread: refuseUnconfigured,
   oversee: refuseUnconfigured,
   release: refuseUnconfigured,
+  // Without a coordinator nothing takes a chat, so a launch for the person must not fail.
+  markPersonChat: () => Effect.void,
   // Without a coordinator nothing is watched, so choosing Chief must not fail.
   endWatchForChief: () => Effect.void,
   syncChiefWatch: Effect.void,
@@ -506,6 +510,16 @@ export const isCoordinatorThread = (threadId: ThreadId) =>
       Option.match({
         onNone: () => Effect.succeed(false),
         onSome: (service) => service.isCoordinatorThread(threadId),
+      }),
+    ),
+  );
+
+export const markPersonChat = (threadId: ThreadId) =>
+  Effect.serviceOption(CoordinatorService).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (service) => service.markPersonChat(threadId),
       }),
     ),
   );
@@ -834,7 +848,8 @@ const makeReads = Effect.gen(function* () {
       if (
         link.overseerThreadId === id &&
         link.releasedAt === null &&
-        RUN_BY_COORDINATOR.has(link.reason)
+        RUN_BY_COORDINATOR.has(link.reason) &&
+        (yield* registry.runsChat(link.threadId))
       )
         ids.add(link.threadId);
     }
@@ -1962,8 +1977,12 @@ const make = Effect.gen(function* () {
       .listRecords({ kind: "remote-thread", threadId, status: "active", limit: -1 })
       .pipe(Effect.mapError(storeFailed));
     if (environmentId === undefined) {
-      if (candidates.length === 0 || (yield* overseerOf(threadId)) !== null)
-        return yield* mutating(registry.release(threadId));
+      if (candidates.length === 0 || (yield* overseerOf(threadId)) !== null) {
+        yield* mutating(registry.release(threadId));
+        // "Stop coordinating" from the person also keeps a later link from taking the chat back.
+        if (caller.kind === "person") yield* registry.markPersonChat(threadId);
+        return;
+      }
       if (candidates.length > 1)
         return yield* refuse("Include environmentId to release one of these remote threads.");
     }
@@ -2290,6 +2309,9 @@ const make = Effect.gen(function* () {
     setCoordinatorThread,
     oversee,
     release,
+    markPersonChat: Effect.fn("CoordinatorService.markPersonChat")((threadId: ThreadId) =>
+      mutating(registry.markPersonChat(threadId)),
+    ),
     endWatchForChief: Effect.fn("CoordinatorService.endWatchForChief")((threadId: ThreadId) =>
       mutating(registry.endWatchForChief(threadId)),
     ),

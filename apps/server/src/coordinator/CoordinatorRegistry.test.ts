@@ -1711,7 +1711,7 @@ describe("CoordinatorRegistry links", () => {
         });
       const launched = ThreadId.make("thread:launched");
       const sink = yield* EventSink.EventSinkV2;
-      yield* sink.write({ events: [threadCreated(launched, null)] });
+      yield* sink.write({ events: [roleThread(launched, { createdBy: "agent" })] });
 
       assert.strictEqual(runs(coordinator, "user"), true);
       assert.strictEqual(runs(launched, "agent", coordinator), true);
@@ -2061,14 +2061,14 @@ it.effect("reads only current oversight and hold for hygiene", () =>
   Effect.gen(function* () {
     const registry = yield* setup;
     assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
-    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold: null });
+    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold: null, keepsAwake: false });
     const hold = {
       until: "2026-12-13T10:01:00.000Z",
       setBy: "coordinator",
       reason: "review",
     } as const;
     yield* registry.setHold(worker, hold);
-    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold });
+    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold, keepsAwake: false });
     yield* registry.release(worker);
     assert.isNull(yield* registry.hygieneFor(worker));
     assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
@@ -2173,3 +2173,180 @@ it.effect.each([
     ),
   ),
 );
+
+describe("whose chat a followed thread is", () => {
+  const chat = ThreadId.make("thread:chat");
+  const followed = { overseenByThreadId: null, followedByThreadId: coordinator };
+  const run = { overseenByThreadId: coordinator, followedByThreadId: coordinator };
+
+  const agentChat = Effect.gen(function* () {
+    const registry = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({ events: [roleThread(chat, { createdBy: "agent" })] });
+    return registry;
+  });
+  const writes = Effect.fnUntraced(function* (iso: string) {
+    const sink = yield* EventSink.EventSinkV2;
+    const at = DateTime.makeUnsafe(iso);
+    const id = MessageId.make(`message:${iso}`);
+    yield* sink.write({
+      events: [
+        {
+          type: "message.updated",
+          id: EventId.make(`event:${id}`),
+          threadId: chat,
+          occurredAt: at,
+          payload: {
+            ...personMessage,
+            id,
+            threadId: chat,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            text: "Yes, build it",
+            attachments: [],
+            streaming: false,
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      ],
+    });
+  });
+  const driverLink = {
+    threadId: chat,
+    reason: "dispatch-driver",
+    createdBy: "coordinator",
+  } as const;
+
+  it.effect("stays the person's when they wrote in it before the link", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* writes("2026-12-13T09:59:00.000Z");
+      yield* registry.oversee(driverLink);
+
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), followed);
+      assert.strictEqual(yield* registry.runsChat(chat), false);
+      assert.strictEqual(yield* registry.keepsForPerson(chat), true);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stays the coordinator's when the person writes in a driver later", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* registry.oversee(driverLink);
+      assert.strictEqual(yield* registry.keepsForPerson(chat), false);
+      yield* writes("2026-12-13T10:01:00.000Z");
+
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), run);
+      // Still theirs to keep from being snoozed or settled behind their back.
+      assert.strictEqual(yield* registry.keepsForPerson(chat), true);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stays a driver through a re-link after the person wrote in it", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* registry.oversee(driverLink);
+      yield* writes("2026-12-13T10:01:00.000Z");
+      yield* registry.release(chat);
+      yield* TestClock.adjust("5 minutes");
+      yield* registry.oversee(driverLink);
+
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), run);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    { wrote: "2026-12-13T09:59:00.000Z", when: "before", ownership: followed },
+    { wrote: "2026-12-13T10:01:00.000Z", when: "after", ownership: run },
+  ])(
+    "judges a handed-off thread by what the person wrote $when its first link",
+    ({ wrote, ownership }) =>
+      Effect.gen(function* () {
+        const registry = yield* agentChat;
+        const sink = yield* EventSink.EventSinkV2;
+        const next = ThreadId.make("thread:next");
+        yield* registry.oversee(driverLink);
+        yield* writes(wrote);
+        yield* TestClock.adjust("5 minutes");
+        yield* sink.write({
+          events: [
+            roleThread(next, {
+              createdBy: "agent",
+              handedOffFrom: {
+                environmentId: EnvironmentId.make("environment:local"),
+                threadId: chat,
+                title: "Driver",
+                file: "handoff.md",
+              },
+            }),
+          ],
+        });
+        yield* registry.oversee({ ...driverLink, threadId: next });
+
+        assert.deepStrictEqual(yield* registry.chatOwnership(next), ownership);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets the person's own hold sleep their chat, not a coordinator's", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* registry.markPersonChat(chat);
+      yield* registry.oversee(driverLink);
+      const hold = { until: "2026-12-13T12:00:00.000Z", reason: "Later" };
+
+      for (const setBy of ["coordinator", "status-tool"] as const) {
+        yield* registry.setHold(chat, { ...hold, setBy });
+        assert.strictEqual((yield* registry.hygieneFor(chat))?.keepsAwake, true);
+      }
+      yield* registry.setHold(chat, { ...hold, setBy: "person" });
+      assert.strictEqual((yield* registry.hygieneFor(chat))?.keepsAwake, false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stays the person's when marked at launch and linked before they write", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* registry.markPersonChat(chat);
+      yield* registry.oversee(driverLink);
+
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), followed);
+      assert.strictEqual(yield* registry.keepsForPerson(chat), true);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps a mark and a settled answer across a restart", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* writes("2026-12-13T09:59:00.000Z");
+      yield* registry.oversee(driverLink);
+      const marked = ThreadId.make("thread:marked-chat");
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events: [roleThread(marked, { createdBy: "agent" })] });
+      yield* registry.markPersonChat(marked);
+
+      yield* Effect.gen(function* () {
+        const restarted = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(yield* restarted.chatOwnership(chat), followed);
+        assert.strictEqual(yield* restarted.keepsForPerson(marked), true);
+      }).pipe(Effect.provide(registryLayer, { local: true }));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("moves only when the person hands it over, and Stop coordinating sticks", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* registry.markPersonChat(chat);
+      yield* registry.oversee(driverLink);
+      yield* registry.oversee({ threadId: chat, reason: "marked-by-person", createdBy: "person" });
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), run);
+      assert.strictEqual(yield* registry.keepsForPerson(chat), false);
+
+      yield* registry.release(chat);
+      yield* registry.markPersonChat(chat);
+      yield* registry.oversee(driverLink);
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), followed);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});

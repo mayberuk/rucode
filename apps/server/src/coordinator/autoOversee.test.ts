@@ -2,11 +2,14 @@ import { EnvironmentId, IsoDateTime, ThreadId, type OverseenLink } from "@t3tool
 import { assert, describe, it } from "@effect/vitest";
 
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
 
 import {
   autoLink,
   candidateOf,
-  dispatchCommandReason,
+  dispatchMessageReason,
+  dispatchShellReason,
   lineageReason,
   type OverseeCandidate,
 } from "./autoOversee.ts";
@@ -51,28 +54,58 @@ const candidate = (overrides: Partial<OverseeCandidate> = {}): OverseeCandidate 
   ...overrides,
 });
 
-describe("dispatchCommandReason", () => {
+describe("dispatchMessageReason", () => {
   it.each([
-    ["dp wave run --part coord-core", "dispatch-driver"],
-    ["cd /work/rucode && dp wave gate", "dispatch-driver"],
-    ["dp initiative init coord", "dispatch-driver"],
-    ["dp initiative from-spec docs/spec.md", "dispatch-driver"],
-    ["dp initiative resume coord", "dispatch-driver"],
-    ["dp initiative --help; dp initiative resume coord", "dispatch-driver"],
-    ["dp wave run --help && dp wave run", "dispatch-driver"],
-    ["dp wave run\ngrep --help", "dispatch-driver"],
-    ["dp wave run --part help-page", "dispatch-driver"],
-    ["dp   wave   run", "dispatch-driver"],
-    ["(dp wave run)", "dispatch-driver"],
-    ["/home/biruk/.local/bin/dp wave run", "dispatch-driver"],
     ["/dispatch:initiative coordinator", "dispatch-driver"],
-    ["please run /dispatch:execute now", "dispatch-driver"],
+    ["  /dispatch:execute", "dispatch-driver"],
     ["/dispatch:plan docs/brief.md", "dispatch-planner"],
-  ] as const)("recognises %s", (text, reason) => {
-    assert.strictEqual(dispatchCommandReason(text), reason);
+  ] as const)("recognises %j", (text, reason) => {
+    assert.strictEqual(dispatchMessageReason(text), reason);
   });
 
   it.each([
+    "please run /dispatch:execute now",
+    "the log says dp wave run failed",
+    "dp wave run",
+    "/dispatch:plan --help",
+    "/dispatch:planner",
+    "/dispatch:review",
+    "dispatch:plan without a slash",
+  ])("ignores the mention %j", (text) => {
+    assert.strictEqual(dispatchMessageReason(text), null);
+  });
+});
+
+describe("dispatchShellReason", () => {
+  const read = (line: string) =>
+    Effect.gen(function* () {
+      return dispatchShellReason(yield* Path.Path, line);
+    }).pipe(Effect.provide(Path.layer));
+
+  it.effect.each([
+    "dp wave run --part coord-core",
+    "cd /work/rucode && dp wave gate",
+    "dp initiative init coord",
+    "dp initiative from-spec docs/spec.md",
+    "dp initiative resume coord",
+    "dp initiative --help; dp initiative resume coord",
+    "dp wave run --help && dp wave run",
+    "dp wave run\ngrep --help",
+    "dp wave run --part help-page",
+    "dp   wave   run",
+    "(dp wave run)",
+    "/home/user/.local/bin/dp wave run",
+    "timeout --kill-after=60 3400 dp wave gate 2",
+    "aspc run --cpu 4 -- dp wave gate 1",
+    `aspc run -- sh -c 'cd /work && dp wave gate 1'`,
+    `dp wave gate 1; for p in /proc/*; do case "$p" in *x) ;; esac; done`,
+  ])("counts running %j", (line) =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* read(line), "dispatch-driver");
+    }),
+  );
+
+  it.effect.each([
     "",
     "dp wave runner",
     "dp waves run",
@@ -87,13 +120,16 @@ describe("dispatchCommandReason", () => {
     "dp initiative status coord",
     "dp initiative list",
     "mydp wave run",
-    "dispatch:plan without a slash",
-    "/dispatch:planner",
-    "/dispatch:review",
     "echo dpwave run",
-  ])("ignores %j", (text) => {
-    assert.strictEqual(dispatchCommandReason(text), null);
-  });
+    `rg "dp wave run" src`,
+    `echo "dp wave gate 1"`,
+    `git commit -m "fix: keep the dp wave gate environment"`,
+    "cat > run.sh <<'EOF'\ndp wave run 1\nEOF",
+  ])("ignores %j", (line) =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* read(line), null);
+    }),
+  );
 });
 
 describe("lineageReason", () => {

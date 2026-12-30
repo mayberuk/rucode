@@ -75,7 +75,12 @@ const GrantUse = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   /** The other environment an allowed restart was for. */
   environmentId: Schema.optionalKey(EnvironmentId),
+  /** The raise an allowed spend increase was for. */
+  raise: Schema.optionalKey(
+    Schema.Struct({ run: Schema.String, fromUsd: Schema.Number, toUsd: Schema.Number }),
+  ),
 });
+export type GrantUse = typeof GrantUse.Type;
 
 const RuleFire = Schema.Struct({
   ruleId: RuleId,
@@ -133,6 +138,8 @@ const RecordKindSchema = Schema.Literals([
   "flag-overlay",
   "dead-letter",
   "remote-oversight",
+  "person-chat",
+  "first-link",
   "remote-thread",
   "chief-card",
   "chief-delivery",
@@ -172,6 +179,8 @@ const recordBodySchemas = {
   "flag-overlay": FlagOverlay,
   "dead-letter": DeadLetter,
   "remote-oversight": RemoteOversight,
+  "person-chat": Schema.Struct({}),
+  "first-link": Schema.Struct({}),
   "remote-thread": RemoteThread,
   "chief-card": ChiefCard.mapFields(
     (fields) => ({

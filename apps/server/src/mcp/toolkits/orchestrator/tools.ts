@@ -130,7 +130,7 @@ const TaskStatusTool = Tool.make("task_status", {
 
 const TaskCancelTool = Tool.make("task_cancel", {
   description:
-    "Stop one delegated task by `taskId`. Stops its running and queued turns, its delegates, and its PR watches, including later runs in its child thread. A finished task keeps its result.",
+    "Stop a delegated task by `taskId`: its running and queued turns, delegates and PR watches, including later runs in its child thread. A finished task keeps its result.",
   parameters: OrchestratorMcpTaskCancelInput,
   success: OrchestratorMcpTaskCancelResult,
   failure: OrchestratorMcpFailure,
@@ -143,7 +143,7 @@ const TaskCancelTool = Tool.make("task_cancel", {
 
 const WorkflowStopTool = Tool.make("t3_workflow_stop", {
   description:
-    "Stop a running Claude workflow in a thread. `subagentId`: coordinator from `t3_thread_read` 'activity'. Stops only the workflow, not the thread.",
+    "Stop a running Claude workflow in a thread. `subagentId`: coordinator from `t3_thread_read` 'activity'. The thread keeps running.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...OrchestrationV2StopWorkflowInput.fields,
@@ -211,7 +211,7 @@ const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   .annotate(Tool.Idempotent, true);
 
 const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
-  description: "Delete a scheduled task now. To pause, use `schedule_task` with `enabled=false`.",
+  description: "Delete a scheduled task now. To pause: `schedule_task` `enabled=false`.",
   parameters: OrchestratorMcpDeleteScheduledTaskInput,
   success: OrchestratorMcpDeleteScheduledTaskResult,
   failure: OrchestratorMcpFailure,
@@ -238,7 +238,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a named or provider profile supplies it. Project, branch, worktree inherit. Chief/coordinator launching Claude: each entry needs `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override with `modelFromPerson` quoting the person’s model choice verbatim. RuCode cannot verify it.",
+    "Create top-level threads in this checkout. Not delegation. One thread or own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a profile supplies it. Chief/coordinator: also `forPerson`, `driverBudgetUsd` and, for Claude, `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override: `modelFromPerson`, the person's choice verbatim. RuCode cannot verify it.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,
@@ -266,7 +266,7 @@ const ThreadListTool = Tool.make("t3_thread_list", {
 
 const ThreadReadTool = Tool.make("t3_thread_read", {
   description:
-    "Read any thread by id. Or a provider session id, to find its thread. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = position of the second-to-last one you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. Cite its `link` verbatim.",
+    "Read a thread by id or provider session id. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = the second-to-last position you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadReadInput,
   success: OrchestratorMcpThreadReadView,
   failure: OrchestratorMcpFailure,
@@ -325,7 +325,7 @@ const ThreadWaitTool = Tool.make("t3_thread_wait", {
 
 const ThreadInterruptTool = Tool.make("t3_thread_interrupt", {
   description:
-    "Interrupt a top-level thread's running turn. No `runId`: newest running turn. No effect when idle. For a delegate, use `task_cancel`.",
+    "Interrupt a top-level thread's running turn. No `runId`: newest running turn. Idle: no effect. Delegates: use `task_cancel`.",
   parameters: OrchestratorMcpThreadInterruptInput,
   success: OrchestratorMcpThreadInterruptResult,
   failure: OrchestratorMcpFailure,
@@ -337,7 +337,7 @@ const ThreadInterruptTool = Tool.make("t3_thread_interrupt", {
 
 const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
   description:
-    "Force stop a thread's specified run after it ignores Stop. Can kill the thread's agent process. Use only when the user asks to force stop. For a delegate, use `task_cancel`.",
+    "Force stop a run that ignores Stop. Can kill the thread's agent process. Use only when the user asks to force stop. Delegates: use `task_cancel`.",
   parameters: OrchestratorMcpThreadForceStopInput,
   success: OrchestrationV2ForceStopThreadResult,
   failure: OrchestratorMcpFailure,
@@ -387,7 +387,7 @@ const ThreadFreshHandoffTool = Tool.make("t3_thread_fresh_handoff", {
 
 const EnvironmentLinksTool = Tool.make("t3_environment_links", {
   description:
-    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there; `delegate_task` takes `target.environmentId`. Expired: link it again with `t3_environment_link`.",
+    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there; `delegate_task` takes `target.environmentId`. Expired: relink with `t3_environment_link`.",
   success: OrchestratorMcpEnvironmentLinksResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -414,8 +414,7 @@ const EnvironmentLinkTool = Tool.make("t3_environment_link", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
-  description:
-    "Forget a linked environment. Its session on that machine ends too when the machine answers.",
+  description: "Forget a linked environment; its session there ends once that machine answers.",
   parameters: OrchestratorMcpEnvironmentUnlinkInput,
   success: OrchestratorMcpEnvironmentUnlinkResult,
   failure: OrchestratorMcpFailure,

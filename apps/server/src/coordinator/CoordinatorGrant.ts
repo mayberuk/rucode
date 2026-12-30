@@ -29,6 +29,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { MCP_COMMAND_PREFIX } from "../mcp/threadAccess.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
@@ -483,6 +484,27 @@ const make = Effect.gen(function* () {
           overseenWorktrees: links.flatMap((link) => (link.workdir === null ? [] : [link.workdir])),
         };
       }
+      case "raise-spend-ceiling": {
+        const run = yield* projections
+          .getThreadShell(request.run)
+          .pipe(Effect.mapError(unreadable));
+        // Any other name for the run would hide its earlier raises. A driver on a linked machine has
+        // no thread here, so only the form of its id can be checked.
+        if (run === null && !request.run.startsWith(MCP_COMMAND_PREFIX))
+          return yield* new CoordinatorError({
+            reason: "not_found",
+            detail: `no thread ${request.run}; run is the driver's thread id`,
+          });
+        const uses = yield* store
+          .listRecords({ kind: "grant-use", limit: USES_LIMIT })
+          .pipe(Effect.mapError(storeFailed));
+        return {
+          ...facts,
+          raisedFromUsd: uses
+            .flatMap(({ body: { raise } }) => (raise?.run === request.run ? [raise.fromUsd] : []))
+            .toReversed(),
+        };
+      }
       default:
         return facts;
     }
@@ -517,7 +539,7 @@ const make = Effect.gen(function* () {
     caller: GrantCaller,
     entryId: GrantEntryId,
     action: GrantAction,
-    environmentId: EnvironmentId | undefined,
+    detail: Pick<CoordinatorStore.GrantUse, "environmentId" | "raise">,
   ) {
     const now = yield* nowIso;
     const threadId = caller.kind === "thread" ? caller.threadId : null;
@@ -534,7 +556,7 @@ const make = Effect.gen(function* () {
           action,
           at: now,
           threadId,
-          ...(environmentId === undefined ? {} : { environmentId }),
+          ...detail,
         },
       })
       .pipe(Effect.mapError(storeFailed));
@@ -562,11 +584,15 @@ const make = Effect.gen(function* () {
     const verdict = evaluateGrant(request, all, facts);
     if (record && verdict.allowed) {
       const entry = all.find((candidate) => candidate.id === verdict.entryId);
-      const restarted =
-        request.action === "restart-rucode" && facts.namedEnvironment !== "self"
-          ? request.environmentId
-          : undefined;
-      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action, restarted);
+      const detail =
+        request.action === "raise-spend-ceiling"
+          ? { raise: { run: request.run, fromUsd: request.currentUsd, toUsd: request.newUsd } }
+          : request.action === "restart-rucode" &&
+              request.environmentId !== undefined &&
+              facts.namedEnvironment !== "self"
+            ? { environmentId: request.environmentId }
+            : {};
+      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action, detail);
     }
     return verdict;
   });

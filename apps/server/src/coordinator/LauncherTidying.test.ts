@@ -33,6 +33,7 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
+import type { LaunchRecord } from "./launchRecord.ts";
 import * as LauncherTidying from "./LauncherTidying.ts";
 
 const coordinator = ThreadId.make("coordinator");
@@ -44,7 +45,7 @@ const thread: OrchestrationV2AppThread = {
   id: launcher,
   projectId: ProjectId.make("project"),
   title: "Review",
-  createdBy: "user",
+  createdBy: "agent",
   creationSource: "web",
   providerInstanceId: instanceId,
   modelSelection: { instanceId, model: "gpt-5.4" },
@@ -185,6 +186,8 @@ interface LauncherSetup {
   launcherRuleSnoozedUntil?: DateTime.Utc | null;
   launcherMissing?: boolean;
   coordinator?: ThreadId;
+  /** The registry holds the launcher to be the person's. */
+  personsChat?: boolean;
   streamFailures?: number;
   recordReadFailures?: number;
   startedAt?: number;
@@ -201,6 +204,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
     let uuid = 0;
     const state = {
       coordinator: setup.coordinator ?? coordinator,
+      personsChat: setup.personsChat ?? false,
       facts: [...(setup.facts ?? [])] as Array<Fact>,
       drivers: new Map(setup.drivers ?? []),
       launcherMissing: setup.launcherMissing ?? false,
@@ -242,6 +246,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       }),
       Layer.mock(Registry.CoordinatorRegistry)({
         coordinatorThreadId: Effect.sync(() => state.coordinator),
+        keepsForPerson: () => Effect.sync(() => state.personsChat),
       }),
       Layer.mock(CoordinatorStore.CoordinatorStore)({
         listFacts: () =>
@@ -282,7 +287,6 @@ const makeHarness = (setup: LauncherSetup = {}) =>
           if (id === launcher)
             return Effect.sync(() => ({
               ...driverShell(launcher, {
-                createdBy: "user",
                 status: "completed",
                 latestRunRequestedAt: at(-HOUR),
                 latestRunStartedAt: at(-HOUR),
@@ -386,7 +390,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
     );
     const publish = (event: OrchestrationV2DomainEvent) =>
       PubSub.publish(domainEvents, event).pipe(Effect.andThen(TestClock.adjust(0)));
-    const launch = (fact: ReturnType<typeof launchFact>) =>
+    const launch = (fact: Fact & { readonly value: LaunchRecord }) =>
       Effect.sync(() => state.facts.push(fact)).pipe(
         Effect.andThen(launched(fact.threadId, fact.value)),
         Effect.andThen(TestClock.adjust(0)),
@@ -1285,6 +1289,19 @@ it.effect("wakes a launcher whose driver is recorded again without a launcher", 
   }),
 );
 
+it.effect("leaves a launcher awake when its new thread only has a spending limit", () =>
+  Effect.gen(function* () {
+    const fact = launchFact(driverB);
+    const limited = { ...fact, value: { ...fact.value, initiativeId: null, budgetUsd: 5 } };
+    const { commands, launch } = yield* launching({
+      facts: [limited],
+      drivers: [[driverB, driverShell(driverB)]],
+    });
+    yield* launch(limited);
+    expect(commands).toEqual([]);
+  }),
+);
+
 it.effect("leaves an archived launcher alone until it is unarchived", () =>
   Effect.gen(function* () {
     const { state, commands, publish } = yield* launching(working);
@@ -1737,5 +1754,34 @@ it.effect("sleeps past the expected time while a driver without one is still wor
     expect(commands).toEqual(later);
     yield* TestClock.adjust(1);
     expect(commands).toEqual([...later, launcherUnsnooze]);
+  }),
+);
+
+it.effect("keeps a person's launcher listed while its driver works and after it ends", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({ ...timedWorking, personsChat: true });
+    expect(commands).toEqual([]);
+    state.drivers.set(driverA, driverShell(driverA, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverA, "thread.settled"));
+    yield* TestClock.adjust(DAY);
+    expect(commands).toEqual([]);
+  }),
+);
+
+it.effect.each([
+  { name: "wakes its own snooze on", ruleSet: true, sent: [launcherUnsnooze] },
+  { name: "keeps a snooze set on purpose on", ruleSet: false, sent: [] },
+])("$name a person's launcher when the server starts", ({ ruleSet, sent }) =>
+  Effect.gen(function* () {
+    const first = yield* launching(timedWorking);
+    const until = first.state.launcherSnoozedUntil;
+    const restarted = yield* launching({
+      ...timedWorking,
+      facts: first.state.facts,
+      personsChat: true,
+      launcherSnoozedUntil: until,
+      launcherRuleSnoozedUntil: ruleSet ? until : null,
+    });
+    expect(restarted.commands).toEqual(sent);
   }),
 );
