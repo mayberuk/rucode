@@ -4385,6 +4385,7 @@
   "35bce3e0c031e2f9": "Kontextkomprimeringen misslyckades",
   "e6f8df86f9a695b1": "Kontextkomprimeringen stoppades",
   "652d49a870f94e28": ["Kontexten komprimerades ", ["before"], " → ", ["after"], " token"],
+  "37fb9965765da9d2": ["Meddelandet skickades inte: ", ["reason"]],
   "16c02d4e869171fd": "Kontexten komprimerades",
   "5ef0f0c490befdec": ["Nekad · ", ["label"]],
   "dd7a0e610bf902ea": ["Stoppad · ", ["label"]],

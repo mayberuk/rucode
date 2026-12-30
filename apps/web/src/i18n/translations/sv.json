@@ -1289,6 +1289,7 @@
   "9993eae2878cea04": "Komprimerar kontext",
   "652d49a870f94e28": ["Kontexten komprimerades ", ["before"], " → ", ["after"], " token"],
   "16c02d4e869171fd": "Kontexten komprimerades",
+  "37fb9965765da9d2": ["Meddelandet skickades inte: ", ["reason"]],
   "5ef0f0c490befdec": ["Nekad · ", ["label"]],
   "dd7a0e610bf902ea": ["Stoppad · ", ["label"]],
   "9853fc48123a72bc": ["Misslyckades · ", ["label"]],

@@ -1544,6 +1544,7 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   promptPending?: boolean;
   modelOutputSinceLateInterrupt?: true;
   hookStopReason?: string;
+  shownHookMessages?: Set<string>;
   appliedServiceTier?: string;
   turnRetryAttempts?: Partial<Record<"capacity" | "lateInterrupt", number>>;
   turnRetryPending?: Deferred.Deferred<ActiveCodexTurnContext | undefined>;
@@ -3908,7 +3909,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           nativeItemId: string,
           title: string,
           message: string,
-          level?: "warning",
+          level?: "info" | "warning",
         ) {
           const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
           yield* emitProviderEvent({
@@ -6333,10 +6334,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const source = payload.run.source === undefined ? "" : ` (${payload.run.source})`;
             const hookLabel = `${payload.run.eventName} hook${source}`;
             const warning = entryText("warning");
-            if (warning) {
+            // Codex files a hook's `systemMessage` under "warning"; a hook that fails reports "error".
+            const passive = payload.run.status === "completed";
+            const shown = (context.shownHookMessages ??= new Set());
+            if (warning && !(passive && shown.has(warning))) {
+              shown.add(warning);
               // run.id names the handler, not the run, so a hook firing twice in a turn needs its own item.
               const nativeItemId = `hook-warning:${context.providerTurnId}:${payload.run.id}:${context.itemPositions.size}`;
-              yield* emitSystemNotice(context, nativeItemId, hookLabel, warning);
+              yield* emitSystemNotice(
+                context,
+                nativeItemId,
+                hookLabel,
+                warning,
+                passive ? "info" : undefined,
+              );
             }
             if (payload.run.status !== "stopped") return;
             const reason = entryText("stop");

@@ -5539,6 +5539,29 @@ function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
   return claudeNativeToolOutputText(output);
 }
 
+/** A hook's `systemMessage`; the CLI starts each of its lines with "UserPromptSubmit says: ". */
+function claudeHookMessageText(content: string): string | undefined {
+  const prefix = /^[A-Z][A-Za-z]+(?::\S+)? says: /.exec(content)?.[0];
+  if (prefix === undefined) return undefined;
+  return content
+    .split("\n")
+    .map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line))
+    .join("\n")
+    .trim();
+}
+
+/**
+ * The hook's own reason. A hook that exits with code 2 has its command in brackets before it; only a
+ * bracket that names a script is removed, since a reason can open with a bracket of its own.
+ */
+function claudePromptBlockedReason(content: string): string | undefined {
+  const reason =
+    /^UserPromptSubmit operation blocked by hook:\n(?:\[[^\]\n]{0,500}\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb)\b[^\]\n]{0,500}\]: )?([\s\S]*?)(?:\n\nOriginal prompt: [\s\S]*)?$/.exec(
+      content,
+    )?.[1];
+  return reason?.trim() || undefined;
+}
+
 // Claude Code reports a failed command's exit code only as the first line of its error text.
 const CLAUDE_COMMAND_EXIT_CODE = /^(?:Error: )?Exit code (\d{1,9})(?:\n|$)/;
 
@@ -6678,6 +6701,7 @@ interface ActiveClaudeTurnContext {
     } | null;
     // The CLI repeats a notice that ends a prompt as the turn's result text.
     noticeTexts: Set<string>;
+    readonly quietHookTexts: Set<string>;
     // Stopped messages; text from a later message before any result withdraws their
     // unsnapshotted text blocks.
     readonly abandonedMessageIds: Set<string>;
@@ -14708,6 +14732,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 });
               }
             }
+            const hookText =
+              message.subtype === "informational"
+                ? claudeHookMessageText(message.content)
+                : undefined;
             context.assistant.noticeTexts.add(message.content);
             if (
               message.subtype === "informational" &&
@@ -14717,6 +14745,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   /^SessionStart(:[^\s]+)? says: /.test(message.content)))
             ) {
               return;
+            }
+            const promptBlockedReason =
+              message.subtype === "informational" && message.prevent_continuation === true
+                ? claudePromptBlockedReason(message.content)
+                : undefined;
+            const text =
+              promptBlockedReason === undefined
+                ? hookText || message.content
+                : `Message not sent: ${promptBlockedReason}`;
+            const quiet =
+              hookText !== undefined &&
+              message.subtype === "informational" &&
+              message.level === "notice" &&
+              message.prevent_continuation !== true;
+            if (quiet) {
+              if (hookText === "" || context.assistant.quietHookTexts.has(hookText)) return;
+              context.assistant.quietHookTexts.add(hookText);
             }
             const now = yield* DateTime.now;
             const nativeItemId = message.uuid;
@@ -14742,8 +14787,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ordinal: yield* resolveItemOrdinal(context, nativeItemId),
                 type: "system_notice",
                 status: "completed",
-                title: message.content,
-                message: message.content,
+                title: text,
+                message: text,
+                ...(quiet ? { level: "info" as const } : {}),
+                ...(promptBlockedReason === undefined ? {} : { promptBlockedReason }),
                 startedAt: now,
                 completedAt: now,
                 updatedAt: now,
@@ -17975,6 +18022,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 streamItems: new Map(),
                 lastReply: null,
                 noticeTexts: new Set(),
+                quietHookTexts: new Set(),
                 abandonedMessageIds: new Set(),
               },
               reasoning: {

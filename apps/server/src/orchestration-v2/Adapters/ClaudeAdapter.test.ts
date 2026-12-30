@@ -7340,15 +7340,41 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
   const compactHookNotice = "SessionStart:compact says: [dispatch] resume from STATUS.md";
   const plainHookNotice = "SessionStart says: Ready.";
   const stopHookNotice = "Stop says: Ready.";
+  const promptHookNotice =
+    "UserPromptSubmit says: Two chats finished.\nUserPromptSubmit says: Nothing needs you.";
   it.effect.each([
     ["hides a passive compact hook", compactHookNotice, "notice", undefined, false],
     ["hides repeated compact hooks", compactHookNotice, "notice", undefined, false, true],
     ["hides a passive plain hook warning", plainHookNotice, "warning", undefined, false],
     ["hides a compact hook warning with false", compactHookNotice, "warning", false, false],
     ["hides a plain hook notice with false", plainHookNotice, "notice", false, false],
-    ["shows a blocking compact hook", compactHookNotice, "notice", true, true],
-    ["shows a blocking plain hook warning", plainHookNotice, "warning", true, true],
-    ["shows a SessionStart suggestion", compactHookNotice, "suggestion", undefined, true],
+    [
+      "shows a blocking compact hook",
+      compactHookNotice,
+      "notice",
+      true,
+      true,
+      false,
+      "[dispatch] resume from STATUS.md",
+    ],
+    [
+      "shows a blocking plain hook warning",
+      plainHookNotice,
+      "warning",
+      true,
+      true,
+      false,
+      "Ready.",
+    ],
+    [
+      "shows a SessionStart suggestion",
+      compactHookNotice,
+      "suggestion",
+      undefined,
+      true,
+      false,
+      "[dispatch] resume from STATUS.md",
+    ],
     [
       "hides a one-character matcher with no body",
       "SessionStart:x says: ",
@@ -7374,11 +7400,33 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     ],
     ["shows an empty informational notice", "", "notice", undefined, true],
     ["hides a passive Stop hook", stopHookNotice, "notice", undefined, false],
-    ["shows a Stop hook warning", stopHookNotice, "warning", undefined, true],
-    ["shows a blocking Stop hook", stopHookNotice, "notice", true, true],
+    ["shows a Stop hook warning", stopHookNotice, "warning", undefined, true, false, "Ready."],
+    ["shows a blocking Stop hook", stopHookNotice, "notice", true, true, false, "Ready."],
+    [
+      "shows a passive prompt hook once, quietly and unnamed",
+      promptHookNotice,
+      "notice",
+      undefined,
+      true,
+      true,
+      "Two chats finished.\nNothing needs you.",
+      "info",
+    ],
+    [
+      "keeps a passive tool hook's warning loud",
+      "PreToolUse:Bash says: Disk is full.",
+      "warning",
+      undefined,
+      true,
+      false,
+      "Disk is full.",
+    ],
+    ["hides a prompt hook with no body", "UserPromptSubmit says: ", "notice", undefined, false],
+    ["shows a blocking hook with no body", "UserPromptSubmit says: ", "notice", true, true],
+    ["keeps an unnamed notice as it was", "Fast mode is off.", "notice", undefined, true],
   ] as const)(
     "Claude informational notice: %s",
-    ([_name, content, level, preventContinuation, shown, repeat]) =>
+    ([_name, content, level, preventContinuation, shown, repeat, text = content, shownLevel]) =>
       Effect.gen(function* () {
         const h = yield* makeClaudeHarness();
         yield* h.startTurn("Continue");
@@ -7413,13 +7461,24 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
                   message: event.turnItem.message,
                   status: event.turnItem.status,
                   nativeId: event.turnItem.nativeItemRef?.nativeId,
+                  level: event.turnItem.level,
                 },
               ]
             : [],
         );
         assert.deepEqual(
           notices,
-          shown ? [{ title: content, message: content, status: "completed", nativeId: uuid }] : [],
+          shown
+            ? [
+                {
+                  title: text,
+                  message: text,
+                  status: "completed",
+                  nativeId: uuid,
+                  level: shownLevel,
+                },
+              ]
+            : [],
         );
         assert.isFalse(
           h.harness
@@ -7429,6 +7488,106 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
             ),
         );
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("says why a hook stopped a message and keeps other stops as they were", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue");
+      const blocked = "UserPromptSubmit operation blocked by hook:\n";
+      const contents = [
+        `${blocked}Add a ticket.\n\nThen send it again.\n\nOriginal prompt: Continue\n\nOriginal prompt: twice`,
+        `${blocked}[/work/hooks/ticket.sh]: Add a ticket.\n\n\nOriginal prompt: Continue`,
+        `${blocked}[bash "\${CLAUDE_PLUGIN_ROOT}/ticket.sh"]: Add a ticket.`,
+        `${blocked}[bash "$CLAUDE_PROJECT_DIR/.claude/ticket.sh"]: Add a ticket.`,
+        `${blocked}[python3 .claude/hooks/ticket.py]: Add a ticket.`,
+        `${blocked}[see /docs/tickets]: Add a ticket.`,
+        `${blocked}[APP-1] Edit /work/a.sh [prod]: Add a ticket.`,
+        `${blocked}\n\nOriginal prompt: Continue`,
+        "Operation stopped by hook: Add a ticket.",
+        "PreToolUse operation blocked by hook:\nAdd a ticket.",
+      ];
+      yield* h.claude.emitAll([
+        ...contents.map((content, index) =>
+          F.raw({
+            type: "system",
+            subtype: "informational",
+            content,
+            level: "warning",
+            prevent_continuation: true,
+            session_id: NATIVE_SESSION,
+            uuid: `00000000-0000-4000-8000-00000000050${index}`,
+          }),
+        ),
+        F.result({ uuid: "00000000-0000-4000-8000-000000000509", result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      assert.deepEqual(
+        h.harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+              ? [[event.turnItem.message, event.turnItem.promptBlockedReason, event.turnItem.level]]
+              : [],
+          ),
+        [
+          [
+            "Message not sent: Add a ticket.\n\nThen send it again.",
+            "Add a ticket.\n\nThen send it again.",
+            undefined,
+          ],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          ["Message not sent: Add a ticket.", "Add a ticket.", undefined],
+          ...[
+            "[see /docs/tickets]: Add a ticket.",
+            "[APP-1] Edit /work/a.sh [prod]: Add a ticket.",
+          ].map((reason) => [`Message not sent: ${reason}`, reason, undefined]),
+          ...contents.slice(7).map((content) => [content, undefined, undefined]),
+        ],
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("shows a hook text once quietly and still shows it loudly", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue");
+      const frame = (id: number, content: string, extra: Record<string, unknown> = {}) =>
+        F.raw({
+          type: "system",
+          subtype: "informational",
+          content,
+          level: "notice",
+          session_id: NATIVE_SESSION,
+          uuid: `00000000-0000-4000-8000-00000000040${id}`,
+          ...extra,
+        });
+      yield* h.claude.emitAll([
+        frame(1, "Stop says: Disk is full."),
+        frame(2, "PreToolUse:Bash says: Disk is full."),
+        frame(3, "PreToolUse:Read says: Disk is full."),
+        frame(4, "PreToolUse:Bash says: Disk is full.", { level: "warning" }),
+        frame(5, "Stop says: Disk is full.", { prevent_continuation: true }),
+        F.result({ uuid: "00000000-0000-4000-8000-000000000409", result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      assert.deepEqual(
+        h.harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+              ? [[event.turnItem.message, event.turnItem.level]]
+              : [],
+          ),
+        [
+          ["Disk is full.", "info"],
+          ["Disk is full.", undefined],
+          ["Disk is full.", undefined],
+        ],
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect.each(["completed", "interrupted"] as const)(

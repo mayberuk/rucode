@@ -17,8 +17,14 @@ const isRunning = (pid: number) => {
 describe.runIf(NodeFS.existsSync("/proc/self/task"))("stopChildProcessesBeforeExit", () => {
   it("kills zygote children before returning and leaves other helpers running", async () => {
     const spawnTitled = async (title: string) => {
-      const child = NodeChildProcess.spawn("sleep", ["60"], { argv0: title, stdio: "ignore" });
-      await new Promise((resolve) => child.once("spawn", resolve));
+      const child = NodeChildProcess.spawn("cat", [], {
+        argv0: title,
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      // "spawn" can fire before /proc/<pid>/cmdline is set; an echo proves the program is running.
+      const echoed = new Promise((resolve) => child.stdout!.once("data", resolve));
+      child.stdin!.write("ready");
+      await echoed;
       return child;
     };
     // Chromium rewrites a zygote's argv into one space-separated title.

@@ -238,7 +238,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a named or provider profile supplies it. Project, branch, worktree inherit. Chief/coordinator launching Claude: each entry needs `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override with `modelFromPerson` quoting the person’s model choice verbatim. RuCode cannot verify it.",
+    "Create top-level threads in this project and checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Each entry needs `target.model` unless a profile supplies it. Chief/coordinator: also `driverBudgetUsd` and, for Claude, `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override: `modelFromPerson`, the person's choice verbatim. RuCode cannot verify it.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,

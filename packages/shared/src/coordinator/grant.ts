@@ -165,11 +165,22 @@ export function evaluateGrant(
     case "open-pull-request":
       return request.draft ? grantedBy(entry.id) : refuse("outside-grant", null, true);
     case "raise-spend-ceiling": {
-      const allowedUsd =
-        request.currentUsd * (1 + (entry.limits.maxRaiseFraction ?? 0)) + RAISE_TOLERANCE;
-      return request.newUsd <= allowedUsd
+      const ceiling = (agreedUsd: number) =>
+        agreedUsd * (1 + (entry.limits.maxRaiseFraction ?? 0)) + RAISE_TOLERANCE;
+      // Raises within the grant never start outside this range, so one that does means somebody
+      // agreed a new limit.
+      const agreedUsd = [...(facts.raisedFromUsd ?? []), request.currentUsd].reduce(
+        (agreed, from) => (from < agreed || from > ceiling(agreed) ? from : agreed),
+      );
+      return request.newUsd <= ceiling(agreedUsd)
         ? grantedBy(entry.id)
-        : refuse("limit-exceeded", entry.id, true);
+        : {
+            allowed: false,
+            reason: "limit-exceeded",
+            entryId: entry.id,
+            needsCallCard: true,
+            agreedUsd,
+          };
     }
     case "restart-rucode": {
       if (request.environmentId !== undefined && facts.namedEnvironment !== "self") {

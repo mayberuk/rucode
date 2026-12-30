@@ -29,6 +29,10 @@ export const LaunchRecord = Schema.Struct({
 });
 export type LaunchRecord = typeof LaunchRecord.Type;
 
+/** A limit alone is no reason for the launching thread to sleep until the new one is done. */
+export const launcherWaits = ({ initiativeId, doneBy, budgetUsd }: LaunchRecord) =>
+  initiativeId !== null || doneBy != null || budgetUsd === undefined;
+
 const decodeLaunch = Schema.decodeUnknownOption(LaunchRecord);
 
 export const initiativeGroupId = (initiativeId: string) =>

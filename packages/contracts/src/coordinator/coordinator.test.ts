@@ -739,7 +739,7 @@ describe("coordinator contracts", () => {
       { action: "restart-rucode" },
       { action: "start-driver", briefPath: "/b.md", briefApproved: true },
       { action: "stop-process", pid: 42, kind: "runaway" },
-      { action: "raise-spend-ceiling", currentUsd: 4, newUsd: 5 },
+      { action: "raise-spend-ceiling", run: "thread-1", currentUsd: 4, newUsd: 5 },
       { action: "open-pull-request", repository: "github.com/mayberuk/x", draft: true },
       { action: "delete", target: { kind: "branch", path: "feature" } },
       { action: "make-public", target: "repo" },
