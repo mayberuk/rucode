@@ -62,7 +62,7 @@ export function SlackNotConnectedState({
   );
 }
 
-export function SlackReconnectingBanner() {
+export function SlackReconnectingBanner({ unreachable }: { readonly unreachable?: boolean }) {
   const gt = useGT();
   return (
     <ComposerBanner.Root variant="warning" detached density="comfortable">
@@ -71,8 +71,10 @@ export function SlackReconnectingBanner() {
           <CloudOffIcon />
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
-          <span className="truncate text-muted-foreground">
-            {gt`Live updates paused. Reconnecting…`}
+          <span className="text-muted-foreground">
+            {unreachable
+              ? gt`Can't reach Slack's live feed. Only @mentions update, about once an hour.`
+              : gt`Live updates paused. Reconnecting…`}
           </span>
         </ComposerBanner.Content>
       </ComposerBanner.Row>

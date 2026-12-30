@@ -1259,6 +1259,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
               ...(who === undefined ? {} : { userId: who.userId }),
               ...(who?.teamId === undefined ? {} : { teamId: who.teamId }),
               retryAt: DateTime.formatIso(DateTime.makeUnsafe(signal.retryAt)),
+              ...(signal.unreachable ? { liveUnreachable: true } : {}),
             });
           });
         case "Stopped":

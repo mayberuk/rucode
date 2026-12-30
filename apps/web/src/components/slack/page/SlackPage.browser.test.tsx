@@ -490,6 +490,18 @@ it("shows the reconnecting banner over a usable page, and removes it once connec
     .not.toBeInTheDocument();
 });
 
+it("says the live feed cannot be reached and how often the list updates", async () => {
+  const { registry } = setup(
+    activity(activityRows, { _tag: "reconnecting", userId, teamId, liveUnreachable: true }),
+  );
+  await using screen = await renderPage(registry);
+  await expect
+    .element(
+      screen.getByText("Can't reach Slack's live feed. Only @mentions update, about once an hour."),
+    )
+    .toBeVisible();
+});
+
 it("shows Slack isn't available without an environment", async () => {
   const { registry } = setup();
   state.environmentId = null;

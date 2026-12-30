@@ -12986,6 +12986,7 @@
   "c0362ecef9798e0e": "Slack can't be reached right now.",
   "589f3fa307c2946b": "This connection can only read Slack.",
   "caee6f5ab3c36e74": "Connect Slack",
+  "8e7f18b4c676c692": "Can't reach Slack's live feed. Only @mentions update, about once an hour.",
   "d9f5b161dc8967f2": "Live updates paused. Reconnecting…",
   "fe065981f78ff26a": "Slack isn't available here right now.",
   "6bc16c2986fda4d3": "Link copied",
