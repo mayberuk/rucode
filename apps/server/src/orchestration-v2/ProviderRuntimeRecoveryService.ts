@@ -146,6 +146,15 @@ function isAppOwnedDelegationItem(
 
 export const survivorKey = (sessionId: string, taskId: string) => `${sessionId}\u0000${taskId}`;
 
+/**
+ * A chat's own session that a later one replaced. Work it still lists outlived it, even when the
+ * server died before a start-over stored that mark.
+ */
+const wasReplaced = (
+  providerThread: OrchestrationV2ThreadProjection["providerThreads"][number],
+  thread: OrchestrationV2ThreadProjection["thread"],
+) => providerThread.ownerNodeId === null && providerThread.id !== thread.activeProviderThreadId;
+
 export function rosterTaskOwnsItem(
   task: NonNullable<
     OrchestrationV2ThreadProjection["providerThreads"][number]["pendingBackgroundTasks"]
@@ -202,7 +211,9 @@ export const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSur
         description: task.description,
         awaited: task.awaited === true,
         startedAt,
-        ...(task.outlivesSession && { startOver: true as const }),
+        ...((task.outlivesSession || wasReplaced(providerThread, projection.thread)) && {
+          startOver: true as const,
+        }),
         itemIds: items.map((item) => item.id),
         outputPath,
         processes,
@@ -1248,17 +1259,12 @@ export const make = Effect.gen(function* () {
             task.providerThreadId === providerThread.id ? [task.taskId] : [],
           ),
         );
-        // A restart may land before a start-over stored the mark on the chat's old session.
-        const superseded = providerThread.id !== projection.thread.activeProviderThreadId;
+        const replaced = wasReplaced(providerThread, projection.thread);
         const keptRoster = roster
           .filter((task) => keptTaskIds.has(task.taskId))
-          .map((task) =>
-            superseded && providerThread.ownerNodeId === null
-              ? { ...task, outlivesSession: true as const }
-              : task,
-          );
+          .map((task) => (replaced ? { ...task, outlivesSession: true as const } : task));
         const needsRosterClear = keptRoster.length < roster.length;
-        const needsMark = keptRoster.some((task) => !roster.includes(task) && superseded);
+        const needsMark = replaced && keptRoster.length > 0;
         if (!needsIdle && !needsRosterClear && !needsMark) {
           continue;
         }

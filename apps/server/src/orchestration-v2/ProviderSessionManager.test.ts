@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the start-over test owns a real subprocess.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -21,7 +25,9 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RUN_STOPPED_BY_USER_REASON,
   type ProviderSessionId,
+  TurnItemId,
   ThreadId,
   ServerSettingsError,
   type ThreadToolOverrides,
@@ -90,6 +96,12 @@ import * as AccountOwnerCheck from "../accounts/AccountOwnerCheckService.ts";
 import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
+import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
+import * as EffectWorker from "./EffectWorker.ts";
+import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { ownedAgentSlice } from "../process/taskProcesses.ts";
+import { ChildProcessSpawner } from "effect/process";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
@@ -767,6 +779,8 @@ function layerTest(input: {
   readonly realOwnerCheck?: Partial<AccountOwnerCheckSettings>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
+  /** Where kept background commands are found and where their wakes go. */
+  readonly adoptionHost?: Layer.Layer<never>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -912,8 +926,27 @@ function layerTest(input: {
     CommandOutputHub.layer.pipe(
       Layer.provide(Layer.merge(layerConfiguredEventSink, layerTestStores)),
     );
+  const layerAdoption =
+    input.adoptionHost === undefined
+      ? Layer.empty
+      : Layer.effect(
+          AdoptedBackgroundWork.Adoption,
+          AdoptedBackgroundWork.make.pipe(
+            Effect.tap((adoption) => adoption.observeStops.pipe(Effect.orDie)),
+          ),
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              input.adoptionHost,
+              layerTestStores,
+              layerConfiguredEventSink,
+              IdAllocator.layer,
+            ),
+          ),
+        );
   return Layer.mergeAll(
     layerTestStores,
+    layerAdoption,
     layerConfiguredEventSink,
     layerTestProjectService,
     EffectOutbox.layer.pipe(Layer.provide(layerTestDatabase)),
@@ -939,6 +972,7 @@ function layerTest(input: {
             ? []
             : [Layer.succeed(ProviderSessionKeepAlive.ProviderSessionKeepAlive, input.keepAlive)]),
           ThreadCommandExecutor.layer,
+          layerAdoption,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
@@ -4773,4 +4807,298 @@ it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it s
       Effect.scoped,
     );
   }),
+);
+
+const keptCgroup = "/sys/fs/cgroup/t3-start-over-test";
+const keptScope = "t3code-claude-aaaa1111.scope";
+const jobSession = "session-start-over";
+
+const systemctlSaid = (stdout: string): ProcessRunner.ProcessRunOutput => ({
+  stdout,
+  stderr: "",
+  code: ChildProcessSpawner.ExitCode(0),
+  timedOut: false,
+  stdoutTruncated: false,
+  stderrTruncated: false,
+  stdoutInvalidUtf8: false,
+  stderrInvalidUtf8: false,
+});
+
+/** A real job writing where Claude does. Only systemd is faked: the scope's list and its stop. */
+const startOverJob = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "start-over-" }));
+  const tasks = path.join(root, `claude-${process.getuid!()}`, "project", jobSession, "tasks");
+  yield* fs.makeDirectory(tasks, { recursive: true });
+  const exited = yield* Deferred.make<string>();
+  const child = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const output = NodeFS.openSync(path.join(tasks, "bg-shell.output"), "w");
+      const spawned = NodeChildProcess.spawn(
+        "sh",
+        ["-c", "read go; head -c 200000 /dev/zero | tr '\\0' x; printf '\\njob finished\\n'"],
+        { stdio: ["pipe", output, "ignore"] },
+      );
+      NodeFS.closeSync(output);
+      spawned.once("exit", (code, signal) =>
+        Deferred.doneUnsafe(exited, Effect.succeed(signal ?? `exit ${code}`)),
+      );
+      return spawned;
+    }),
+    (spawned) => Effect.sync(() => void spawned.kill("SIGKILL")),
+  );
+  const config = yield* ServerConfig.ServerConfig.pipe(
+    Effect.provide(ServerConfig.layerTest(root, { prefix: "start-over-home-" })),
+  );
+  const finder = AdoptedBackgroundWork.layerTaskProcessFinder.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(ServerConfig.ServerConfig, config),
+        Layer.succeed(HostProcess.Environment, { CLAUDE_CODE_TMPDIR: root }),
+        Layer.succeed(FileSystem.FileSystem, {
+          ...fs,
+          readDirectory: (directory, options) =>
+            directory === keptCgroup
+              ? Effect.succeed([keptScope])
+              : fs.readDirectory(directory, options),
+          readFileString: (file, encoding) =>
+            file === `${keptCgroup}/${keptScope}/cgroup.procs`
+              ? Effect.succeed(`${child.pid}\n`)
+              : fs.readFileString(file, encoding),
+        }),
+        Layer.succeed(ProcessRunner.ProcessRunner, {
+          run: ({ args }) =>
+            Effect.sync(() => {
+              if (args[1] === "stop") child.kill("SIGKILL");
+              if (args.includes("--property=ControlGroup")) {
+                return systemctlSaid("ControlGroup=/t3-start-over-test\n");
+              }
+              return systemctlSaid(`Slice=${ownedAgentSlice(config.stateDir)}\n`);
+            }),
+        }),
+      ),
+    ),
+  );
+  return {
+    finder,
+    exited: Deferred.await(exited),
+    finish: Effect.sync(() => void child.stdin?.write("go\n")),
+  };
+});
+
+it.effect.each([
+  "finishes before the start-over",
+  "finishes while the old session closes",
+  "finishes after the start-over",
+  "finishes after a server restart",
+  "finishes after a restart that found it unmarked",
+  "is stopped by the person",
+] as const)("a background command that %s is not lost", (moment) =>
+  Effect.gen(function* () {
+    // Finding kept processes reads /proc, which only Linux has.
+    if (process.platform !== "linux") return;
+    const job = yield* startOverJob;
+    const serverGone = yield* Ref.make(false);
+    const offers =
+      yield* Queue.unbounded<
+        Parameters<
+          NonNullable<typeof AdoptedBackgroundWork.WakeQueue.Service>["queue"]["offer"]
+        >[0]
+      >();
+    const wakes = Layer.succeed(AdoptedBackgroundWork.WakeQueue, {
+      queue: {
+        offer: (wake) => Queue.offer(offers, wake).pipe(Effect.as(wake.messageId)),
+        take: () => Effect.never,
+      },
+      stoppedAt: new Map(),
+    });
+    // The first server's watcher stops answering once that server is gone.
+    const firstServer = Layer.effect(
+      AdoptedBackgroundWork.TaskProcessFinder,
+      Effect.map(AdoptedBackgroundWork.TaskProcessFinder, (finder) => ({
+        ...finder,
+        isAlive: (task: Parameters<typeof finder.isAlive>[0]) =>
+          Ref.get(serverGone).pipe(
+            Effect.flatMap((gone) => (gone ? Effect.never : finder.isAlive(task))),
+          ),
+      })),
+    ).pipe(Layer.provide(job.finder));
+    const state = yield* Ref.make(emptyState);
+    const keep = yield* Ref.make<Ref.Ref<"keep" | "kept" | undefined> | undefined>(undefined);
+    const closing = yield* Deferred.make<void>();
+    const closed = yield* Deferred.make<void>();
+
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-start-over");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const bound = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: jobSession,
+      });
+      yield* runtime.resumeThread({ providerThread: bound });
+      const claude = ProviderDriverKind.make("claudeAgent");
+      // Every field the stored row decodes to, or the release's guarded write never matches it.
+      const running: OrchestrationV2ProviderThread = {
+        ...bound,
+        driver: claude,
+        nativeThreadRef: { driver: claude, nativeId: jobSession, strength: "strong" },
+        contextUsage: null,
+        nativeMetadata: null,
+        goal: null,
+        pendingBackgroundTasks: [
+          { taskId: "bg-shell", kind: "command", description: "build", command: "make" },
+        ],
+      };
+      const storeRunning = Effect.gen(function* () {
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: claude,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: now,
+              payload: running,
+            },
+          ],
+        });
+      });
+      yield* storeRunning;
+      if (moment === "finishes before the start-over") {
+        yield* job.finish;
+        yield* job.exited;
+      }
+
+      const startOver = yield* manager
+        .detach({ providerSessionId, threadId, startOver: true })
+      yield* Deferred.await(closing);
+      const asked = (yield* Ref.get(keep))!;
+      assert.equal(yield* Ref.get(asked), "keep");
+      // What the Claude adapter answers once it has closed without its commands.
+      yield* Ref.set(asked, "kept");
+      if (moment === "finishes while the old session closes") {
+        yield* job.finish;
+        yield* job.exited;
+      }
+      yield* Deferred.succeed(closed, undefined);
+      yield* Fiber.join(startOver);
+
+      if (moment === "is stopped by the person") {
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("turn-item-stop"),
+                threadId,
+                runId: null,
+                nodeId: null,
+                providerThreadId: bound.id,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "completed",
+                title: "Interrupt requested",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "run_interrupt_request",
+                message: RUN_STOPPED_BY_USER_REASON,
+              },
+            },
+          ],
+        });
+        assert.equal(yield* job.exited, "SIGKILL");
+        yield* TestClock.adjust("10 seconds");
+        assert.equal(yield* Queue.size(offers), 0);
+        return;
+      }
+      const stored = projectionStore
+        .getThreadRecords(threadId, ["providerThreads"])
+        .pipe(Effect.map((records) => records.providerThreads[0]?.pendingBackgroundTasks ?? []));
+      assert.deepEqual(
+        (yield* stored).map((task) => task.outlivesSession),
+        [true],
+      );
+      if (moment.includes("restart")) {
+        yield* Ref.set(serverGone, true);
+        // The server died between keeping the command and storing that it had.
+        if (moment.includes("unmarked")) yield* storeRunning;
+        const second = yield* AdoptedBackgroundWork.make.pipe(
+          Effect.provide(Layer.merge(job.finder, wakes)),
+        );
+        const recovery = yield* ProviderRuntimeRecovery.make.pipe(
+          Effect.provideService(AdoptedBackgroundWork.Adoption, second),
+          Effect.provide(
+            Layer.mergeAll(
+              ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+              Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
+              Layer.mock(EffectOutbox.EffectOutboxV2)({
+                get: () => Effect.succeedNone,
+                listByCommandId: () => Effect.succeed([]),
+                cancelUnsettled: () => Effect.succeed([]),
+                reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
+              }),
+            ),
+          ),
+        );
+        yield* recovery.reconcile("startup");
+      }
+      yield* job.finish;
+      yield* job.exited;
+      yield* TestClock.adjust("2 seconds");
+
+      const wake = yield* Queue.take(offers);
+      const said = wake.notification.detail ?? "";
+      assert.include(said, `Background command "build" finished after the chat started over`);
+      assert.include(said, "bg-shell.output");
+      assert.isTrue(said.endsWith("job finished"));
+      assert.isBelow(said.length, 9_000);
+      assert.equal(yield* Queue.size(offers), 0);
+      assert.deepEqual(yield* stored, []);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          capabilities: ExclusiveCapabilities,
+          backgroundTasksEndWithProcess: true,
+          hangSessionScopeClose: true,
+          beforeOpen: () =>
+            ProviderSessionManager.ProviderSessionBackgroundWorkRef.pipe(
+              Effect.flatMap((ref) => Ref.set(keep, ref)),
+            ),
+          scopeCloseReached: closing,
+          scopeCloseGate: closed,
+          adoptionHost: Layer.merge(firstServer, wakes),
+        }),
+      ),
+      Effect.scoped,
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
