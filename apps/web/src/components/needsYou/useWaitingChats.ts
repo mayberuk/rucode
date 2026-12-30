@@ -7,8 +7,8 @@ import {
   withoutQuestions,
 } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { isLeftToCoordinator } from "@t3tools/client-runtime/state/threads";
-import { type EnvironmentId, isListedThreadLineage, type ThreadId } from "@t3tools/contracts";
+import { isLeftToCoordinator, threadOwnership } from "@t3tools/client-runtime/state/threads";
+import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { coordinatorHomesAtom } from "~/components/coordinator/useCoordinator";
 import {
@@ -24,10 +24,10 @@ import { useUiStateStore } from "~/uiStateStore";
 import type { InboxView } from "./useQuestionInbox";
 
 /**
- * For each environment whose coordinator records are live, the chats that say they wait for the
- * person. Without records an environment is absent, so its chats stay listed.
+ * For each environment whose coordinator records are live, its coordinator and the chats that say
+ * they wait for the person. Without records an environment is absent, so its chats stay listed.
  */
-function useChatsWaitingForPerson(): ReadonlyMap<EnvironmentId, ReadonlySet<ThreadId>> {
+function useCoordinatorRecords() {
   const homes = useAtomValue(coordinatorHomesAtom);
   return new Map(
     homes.flatMap(({ environmentId, feed }) =>
@@ -35,11 +35,14 @@ function useChatsWaitingForPerson(): ReadonlyMap<EnvironmentId, ReadonlySet<Thre
         ? [
             [
               environmentId,
-              new Set(
-                feed.snapshot.threads
-                  .filter((record) => record.waitingOn.value?.kind === "person")
-                  .map((record) => record.threadId),
-              ),
+              {
+                coordinator: feed.snapshot.coordinatorThreadId,
+                waitingForPerson: new Set(
+                  feed.snapshot.threads
+                    .filter((record) => record.waitingOn.value?.kind === "person")
+                    .map((record) => record.threadId),
+                ),
+              },
             ] as const,
           ]
         : [],
@@ -67,7 +70,7 @@ export function useWaitingChats(view: InboxView) {
         ? null
         : scopedThreadKey(scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId)),
   }));
-  const waitingForPerson = useChatsWaitingForPerson();
+  const coordinatorRecords = useCoordinatorRecords();
   const now = new Date(useSnoozeWakeClock(threads.map(({ thread }) => thread))).toISOString();
   const rows = threads.filter(
     ({ thread }) => thread.archivedAt === null && isListedThreadLineage(thread.lineage),
@@ -82,9 +85,12 @@ export function useWaitingChats(view: InboxView) {
   });
   const waiting = rows.flatMap(({ thread: shell, key }) => {
     if (effectiveSnoozed(shell, { now })) return [];
+    const records = coordinatorRecords.get(shell.environmentId);
+    // Only the current coordinator hears of a chat's question, so another's chats stay listed.
     if (
       isLeftToCoordinator(shell) &&
-      waitingForPerson.get(shell.environmentId)?.has(shell.id) === false
+      records?.coordinator === threadOwnership(shell).runByThreadId &&
+      !records.waitingForPerson.has(shell.id)
     )
       return [];
     const thread = withoutQuestions(shell, (question) =>

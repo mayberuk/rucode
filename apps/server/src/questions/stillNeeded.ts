@@ -50,7 +50,7 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * The chat that asked, or the coordinator once that chat is gone. Null for a chat that waits on
+   * The chat that asked, or the coordinator once that chat is gone or settled. Null for a chat that waits on
    * the person in its own words: its reply to this would stop that question from marking it.
    */
   const target = Effect.fnUntraced(function* (question: DpQuestion) {
@@ -59,6 +59,7 @@ export const make = Effect.gen(function* () {
     for (const threadId of [...places, ...(coordinator === null ? [] : [coordinator])]) {
       const thread = yield* projections.findThread(threadId);
       if (thread === null || thread.deletedAt !== null || thread.archivedAt !== null) continue;
+      if (thread.settledOverride === "settled" && threadId !== coordinator) continue;
       const waitsForPerson =
         thread.possibleQuestionAt != null ||
         (thread.openQuestions ?? []).some(

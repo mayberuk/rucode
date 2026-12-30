@@ -1,7 +1,10 @@
 import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
+import { truncate } from "@t3tools/shared/String";
 
 import {
   type CommandId,
+  MessageId,
+  type OrchestrationV2AppThread,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
   ThreadId,
@@ -13,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { INDEFINITE_SNOOZE_UNTIL, SIDEBAR_PROFILE_TAG_PREFIX } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -21,6 +25,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { CALL_KEY } from "../../../orchestration-v2/needsYouQuestions.ts";
 import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
 import { AccountTurnPlannerSlot } from "../../../accounts/switching/AccountTurnPlanner.ts";
 import {
@@ -196,6 +201,100 @@ const required = <A>(value: A | undefined, name: string) =>
         }),
       )
     : Effect.succeed(value);
+const words = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Who may take `thread`'s question over: Chief, or the coordinator that oversees it. */
+const takerOf = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (
+    McpInvocationContext.isChief(scope, scope.chiefThreadId) ||
+    scope.client?.senderChief === true
+  )
+    return "Chief";
+  if (
+    scope.thread !== undefined &&
+    scope.thread.subagent !== true &&
+    scope.coordinatorRole === "coordinator" &&
+    thread.overseenByThreadId === scope.thread.threadId
+  )
+    return "Your coordinator";
+  const sender = scope.client?.senderThread;
+  if (sender !== undefined && scope.client?.senderCoordinates === true) {
+    const coordinator = yield* Effect.serviceOption(CoordinatorService.CoordinatorService);
+    const oversight = Option.isNone(coordinator)
+      ? null
+      : yield* coordinator.value
+          .remoteOversightOf(thread.id)
+          .pipe(Effect.orElseSucceed(() => null));
+    if (oversight?.releasedAt === null && oversight.environmentId === sender.environmentId)
+      return "Your coordinator";
+  }
+  return yield* new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message: "Only Chief or the coordinator that oversees a thread may take its question over.",
+  });
+});
+
+/**
+ * Takes a written question off the thread that asked. The thread is told it was not answered, and
+ * may ask it again. The note carries no sender, or it would settle the thread's other questions.
+ */
+const dismissWritten = Effect.fnUntraced(function* (input: {
+  threadId?: ThreadId | undefined;
+  question?: string | undefined;
+  reason?: string | undefined;
+}) {
+  const threadId = yield* required(input.threadId, "threadId");
+  const wanted = words(yield* required(input.question, "question"));
+  const reason = (yield* required(input.reason, "reason")).trim();
+  const { threads, projection } = yield* readThread(threadId, []);
+  const taker = yield* takerOf(projection.thread);
+  const written = (projection.thread.openQuestions ?? []).filter(
+    ({ key }) => !key.startsWith(CALL_KEY),
+  );
+  const matches = written.filter(
+    ({ text, summary }) => wanted !== "" && words(text ?? summary).includes(wanted),
+  );
+  const [match, ...others] = matches;
+  if (match === undefined || others.length > 0)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message:
+        written.length === 0
+          ? "That thread has no written question."
+          : `\`question\` must match one of its questions: ${written.map(({ summary }) => `"${summary}"`).join("; ")}`,
+    });
+  // Told first: a question must not leave a thread that never hears of it.
+  const askedAt = DateTime.toEpochMillis(match.firstAskedAt);
+  yield* threads
+    .dispatch({
+      type: "message.dispatch",
+      commandId: yield* newCommandId(),
+      threadId: projection.thread.id,
+      messageId: MessageId.make(`question-taken-over:${threadId}:${match.key}:${askedAt}`),
+      text: [
+        `${taker} took over your question "${truncate(match.text ?? match.summary, 300)}". Reason: ${truncate(reason, 300)}`,
+        "It was not answered and nobody said yes: do not act as if the person had. Ask it again only if you still need it and nobody else is asking it.",
+        "If you are waiting on the person for anything else, say so again in your reply.",
+      ].join("\n"),
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    })
+    .pipe(Effect.mapError(dispatchFailure));
+  const result = yield* threads
+    .dispatch({
+      type: "thread.question.dismiss",
+      commandId: yield* newCommandId(),
+      threadId: projection.thread.id,
+      questionKey: match.key,
+      takenOver: true,
+    })
+    .pipe(Effect.mapError(dispatchFailure));
+  return { sequence: result.sequence };
+});
+
 const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
@@ -459,7 +558,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_pending_request: McpToolAccess.either(
-    (input) => input.action !== "respond",
+    (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
@@ -477,6 +576,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        if (input.action === "dismiss") return yield* dismissWritten(input);
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
         const answeredBy = McpInvocationContext.callerThread(

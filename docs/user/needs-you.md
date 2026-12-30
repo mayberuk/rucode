@@ -15,6 +15,9 @@ A decision dispatch waits on you for is listed even when no thread or project is
 that is two weeks old, from work untouched as long, goes to your coordinator first, which asks you if
 it still matters.
 
+When Chief, or the coordinator that runs a thread, takes over a question the thread wrote, it leaves
+that thread. It doesn't count as answered, and the thread is told so and can ask again.
+
 **Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
 its questions is on the list above or you settled it. Settling a thread sets its own questions aside, so
 a settled one is listed only when something else waits, such as a guest's message. A snoozed thread is

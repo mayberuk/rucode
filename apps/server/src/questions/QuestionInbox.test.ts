@@ -1600,6 +1600,19 @@ it.effect("asks about a question whose part merged after it was asked, not befor
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("asks the coordinator once the asking chat is finished", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, parked)],
+      threads: [appThread(KITE, { settledOverride: "settled" }), appThread(COORDINATOR)],
+    });
+    yield* h.inbox.state;
+    yield* h.reread;
+
+    expect(askedIds(h)).toEqual([COORDINATOR]);
+  }),
+);
+
 it.effect("does not wake a chat that waits for the person in its own words", () =>
   Effect.gen(function* () {
     const h = yield* harness({

@@ -310,14 +310,20 @@ export function pendingQuestionRequest(
   };
 }
 
-export function dismissQuestion(previous: QuestionState, key: string): QuestionState | null {
+export function dismissQuestion(
+  previous: QuestionState,
+  key: string,
+  { mayAskAgain = false } = {},
+): QuestionState | null {
   const openQuestions = previous.openQuestions.filter((question) => question.key !== key);
   if (openQuestions.length === previous.openQuestions.length) return null;
 
   return {
     ...previous,
     openQuestions,
-    dismissedQuestionKeys: [...previous.dismissedQuestionKeys, key],
+    dismissedQuestionKeys: mayAskAgain
+      ? previous.dismissedQuestionKeys
+      : [...previous.dismissedQuestionKeys, key],
   };
 }
 

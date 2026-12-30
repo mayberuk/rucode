@@ -959,6 +959,19 @@ describe("chats waiting for you", () => {
       .not.toBeInTheDocument();
   });
 
+  it("lists a chat whose overseer is no longer the coordinator", async () => {
+    await using _app = await openPage(inbox(), {
+      shells: {
+        [WORK]: asks("work"),
+        [OTHER]: { ...asks("other"), overseenByThreadId: ThreadId.make("thread-former") },
+      },
+      beforeOpen: records("coordinator"),
+    });
+    await expect.element(main().getByText("What about work?")).toBeVisible();
+    await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
+    await expect.poll(pageCount).toBe("2");
+  });
+
   it.each([
     ["coordinator", "1"],
     ["person", "2"],

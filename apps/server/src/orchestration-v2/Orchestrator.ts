@@ -15767,7 +15767,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     ) {
       const { thread } = yield* loadProjectionForCommand(command, []);
-      const next = dismissQuestion(threadQuestionState(thread), questionKey);
+      const next = dismissQuestion(threadQuestionState(thread), questionKey, {
+        mayAskAgain: command.type === "thread.question.dismiss" && command.takenOver === true,
+      });
       if (next === null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
