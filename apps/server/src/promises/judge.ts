@@ -89,6 +89,8 @@ const secondsClock = new Intl.DateTimeFormat("en-GB", {
 });
 const calendarDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const dateAndTime = (at: number) => `${calendarDay.format(at)} at ${clock.format(at)}`;
+const sinceTime = (at: number, readAt: number) =>
+  calendarDay.format(at) === calendarDay.format(readAt) ? clock.format(at) : dateAndTime(at);
 
 function deadlineText(at: number): string {
   if (at % 60_000 === 0) return dateAndTime(at);
@@ -324,14 +326,14 @@ function finishedText(facts: PieceFacts): string {
   return facts.request === null ? `${text}, no pull request found` : text;
 }
 
-function decisionText(decision: Decision, facts: PieceFacts) {
+function decisionText(decision: Decision, facts: PieceFacts, at: number) {
   switch (decision.what) {
     case "drop": {
       const moved = Date.parse(facts.recorded?.at ?? "");
       return moved > Date.parse(decision.at)
         ? ({
             state: "dropped",
-            text: `dropped, but still moving since ${clock.format(moved)}`,
+            text: `dropped, but still moving since ${sinceTime(moved, at)}`,
           } as const)
         : ({ state: "dropped", text: "dropped" } as const);
     }
@@ -449,7 +451,7 @@ function judgeInitiative(
   ): Status {
     const { facts, dependencies, quietSince } = context;
     if (facts.finished !== null) return { state: "finished", text: finishedText(facts) };
-    if (decision !== null) return decisionText(decision, facts);
+    if (decision !== null) return decisionText(decision, facts, at);
     if (facts.startedAt === null) {
       if (facts.agreed?.outOfDate) return { state: "needs-yes-again", text: "needs a yes again" };
       if (facts.agreed === null) {
@@ -483,7 +485,7 @@ function judgeInitiative(
       const approval = facts.agreed === null ? "started, no yes recorded" : "approved";
       return {
         state: "quiet",
-        text: `${approval}, nothing recorded since ${clock.format(Date.parse(quietSince))}`,
+        text: `${approval}, nothing recorded since ${sinceTime(Date.parse(quietSince), at)}`,
       };
     }
     const recorded =
@@ -550,7 +552,7 @@ function judgeInitiative(
         ? [`It waits on ${namedPieces(dependencies)}.`]
         : []),
       ...(failure !== undefined && now >= failure.showAt
-        ? [`Can't tell since ${clock.format(Date.parse(failure.since))}.`]
+        ? [`Can't tell since ${sinceTime(Date.parse(failure.since), now)}.`]
         : []),
       ...(initiative.paused === "yes" ? ["Paused in dispatch."] : []),
       ...(initiative.paused === "failed" ? ["Dispatch pause could not be read."] : []),
@@ -686,7 +688,7 @@ export function judge(
         dueAt: quietSince + QUIET_MS,
         line: clip(
           oneLine(
-            `${login.label}: can't read ${source} since ${clock.format(quietSince)} (${why}).`,
+            `${login.label}: can't read ${source} since ${sinceTime(quietSince, Math.max(now, quietSince + QUIET_MS))} (${why}).`,
           ),
           MESSAGE_MAX,
         ),
