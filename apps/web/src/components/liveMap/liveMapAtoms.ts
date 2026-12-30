@@ -15,6 +15,7 @@ import {
   DRIVER_SILENT_AFTER_MS,
   driverHeardAt,
 } from "@t3tools/client-runtime/state/live-map/silence";
+import { isUnfinishedChat, waitsOnChats } from "@t3tools/client-runtime/state/live-map/waiting";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -25,7 +26,8 @@ import {
   environmentIdsKey,
 } from "../../pluginCards/live/liveAtoms";
 import { environmentThreadShells } from "../../state/threads";
-import { askKindsAtom, liveMapStateAtom, recordsAtom } from "./liveMapState";
+import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { askKindsAtom, lastVisitsAtom, liveMapStateAtom, recordsAtom } from "./liveMapState";
 import { mapView } from "./mapView";
 
 const liveMapAtom = Atom.make((get) =>
@@ -106,6 +108,40 @@ export const mapSilentSinceAtom = Atom.family((threadKey: string) =>
     return null;
   }),
 );
+
+/**
+ * Whether an ended turn on Chief's or a coordinator's card reads Waiting. A boolean, so the card
+ * redraws only when its own words change.
+ */
+export const mapWaitsAtom = Atom.family((nodeId: string) =>
+  Atom.make((get): boolean => {
+    const state = get(liveMapStateAtom);
+    const live = state.servers
+      .filter((server) => server.contact === "live")
+      .map((server) => server.environmentId);
+    const decisions = get(dispatchDecisionThreadKeysAtom(environmentIdsKey(live)));
+    const visits = get(lastVisitsAtom);
+    return waitsOnChats(get(liveMapAtom), state, nodeId, (environmentId, threadId) => {
+      const contact =
+        state.servers.find((server) => server.environmentId === environmentId)?.contact ?? "live";
+      if (threadId === null) return isUnfinishedChat({ chat: null, contact, asks: false });
+      const ref = scopeThreadRef(environmentId, threadId);
+      const key = scopedThreadKey(ref);
+      const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
+      return isUnfinishedChat({
+        chat: shell && {
+          ...shell,
+          lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, visits[key]),
+        },
+        contact,
+        asks: state.asks.has(key) || decisions.has(key),
+      });
+    });
+  }),
+);
+
+/** Read by a header that shows its own status, so that its chats cannot redraw it. */
+export const neverWaitsAtom = Atom.make(false);
 
 /** Drivers the coordinator's feed left out of its list. */
 export const mapCutAtom = Atom.family((environmentId: EnvironmentId) =>

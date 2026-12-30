@@ -244,7 +244,7 @@ export const recordsAtom = Atom.make((get) =>
   ),
 );
 
-const lastVisitsAtom = Atom.make((get) => {
+export const lastVisitsAtom = Atom.make((get) => {
   get.addFinalizer(
     useUiStateStore.subscribe((state) => get.setSelf(state.threadLastVisitedAtById)),
   );
