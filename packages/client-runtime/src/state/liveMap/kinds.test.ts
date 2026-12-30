@@ -443,7 +443,51 @@ describe("waitsOnChats", () => {
       });
 
     expect(waits(state({ ...listed, stage: "done" }, 200), "coordinator:desk")).toBe(false);
+    const asking = { ...listed, stage: "done" as const, waitingOn: "A key" };
+    expect(waits(state(asking, 200), "coordinator:desk")).toBe(true);
     expect(waits(state(listed, 200), "coordinator:desk")).toBe(true);
     expect(waits(state(listed, 1), "coordinator:desk")).toBe(false);
+  });
+});
+
+describe("isUnfinishedChat", () => {
+  const run = { latestRunId: RunId.make("run") };
+  const request = (kind: "user_input" | "command") => ({
+    ...run,
+    status: "running" as const,
+    pendingRuntimeRequest: {
+      id: "request",
+      kind,
+      createdAt: v2ThreadShell.createdAt,
+    } as never,
+  });
+  const done = { ...run, status: "completed" as const };
+  const unfinished = (
+    overrides: Partial<OrchestrationV2ThreadShell>,
+    facts: { asks?: boolean; contact?: "connecting" | "offline" } = {},
+  ) =>
+    isUnfinishedChat({
+      chat: chat("mcp:a", overrides),
+      contact: facts.contact ?? "live",
+      asks: facts.asks ?? false,
+    });
+
+  it("counts a chat that waits, asks, failed or is out of contact, and not a finished one", () => {
+    expect(unfinished(request("user_input"))).toBe(true);
+    expect(unfinished(request("command"))).toBe(true);
+    expect(unfinished({ ...run, status: "idle" })).toBe(true);
+    expect(unfinished({ ...run, status: "failed" })).toBe(true);
+    expect(unfinished(done, { asks: true })).toBe(true);
+    expect(unfinished(done, { contact: "connecting" })).toBe(true);
+    expect(unfinished(done, { contact: "offline" })).toBe(true);
+    expect(unfinished(done)).toBe(false);
+    expect(unfinished({})).toBe(false);
+  });
+
+  it("counts a report row on its own", () => {
+    const state = stateOf({
+      coordinators: [coordinator({ remoteThreads: [report(away, "far")] })],
+    });
+    expect(waitsOnChats(build(state), state, "coordinator:desk", () => false)).toBe(true);
   });
 });

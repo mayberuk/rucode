@@ -127,7 +127,7 @@ export const mapWaitsAtom = Atom.family((nodeId: string) =>
       if (threadId === null) return isUnfinishedChat({ chat: null, contact, asks: false });
       const ref = scopeThreadRef(environmentId, threadId);
       const key = scopedThreadKey(ref);
-      const shell = get(environmentThreadShells.threadShellAtom(ref));
+      const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
       return isUnfinishedChat({
         chat: shell && {
           ...shell,
@@ -139,6 +139,9 @@ export const mapWaitsAtom = Atom.family((nodeId: string) =>
     });
   }),
 );
+
+/** Read by a header that shows its own status, so that its chats cannot redraw it. */
+export const neverWaitsAtom = Atom.make(false);
 
 /** Drivers the coordinator's feed left out of its list. */
 export const mapCutAtom = Atom.family((environmentId: EnvironmentId) =>

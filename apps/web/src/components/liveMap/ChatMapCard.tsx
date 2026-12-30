@@ -35,6 +35,7 @@ import {
   mapServerAtom,
   mapSilentSinceAtom,
   mapWaitsAtom,
+  neverWaitsAtom,
   onClientClock,
 } from "./liveMapAtoms";
 import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
@@ -171,8 +172,8 @@ export function useMapHeaderStatus(
   status: ReturnType<typeof useMapThreadStatus>,
 ): ReturnType<typeof useMapThreadStatus> {
   const gt = useGT();
-  const waits = useAtomValue(mapWaitsAtom(nodeId));
-  if (status === null || !status.ended || !waits) return status;
+  const waits = useAtomValue(status?.ended ? mapWaitsAtom(nodeId) : neverWaitsAtom);
+  if (status === null || !waits) return status;
   return {
     ...status,
     label: gt({ context: "thread status" })`Waiting`,

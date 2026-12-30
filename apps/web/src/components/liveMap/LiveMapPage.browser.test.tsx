@@ -268,10 +268,25 @@ describe("the live map", () => {
     await vi.waitFor(() => expect(text()).not.toContain("No signal"));
     expect(text()).toContain("Working");
 
-    // Nothing under the coordinator is unfinished once the report goes and the driver ends.
+    const done = { status: "completed" as const, activeRunId: null };
     for (const queue of subscribers) Queue.offerUnsafe(queue, { ...current, remoteThreads: [] });
-    updateThreadShell("driver", { status: "completed", activeRunId: null });
+    await vi.waitFor(() => expect(document.querySelector("[data-map-node^='report:']")).toBeNull());
+
+    // The coordinator's own Working wins, and its driver ending does not redraw it.
+    updateThreadShell("coordinator", working("coordinator"));
+    await vi.waitFor(() => expect(header()).toContain("Working"));
+    expect(header()).not.toContain("Waiting");
+    headed.mockClear();
+    updateThreadShell("driver", done);
+    await vi.waitFor(() => expect(text()).not.toContain("Working"));
+    expect(headed).not.toHaveBeenCalled();
+
+    updateThreadShell("driver", working("driver"));
+    updateThreadShell("coordinator", done);
+    await vi.waitFor(() => expect(header()).toContain("Waiting"));
+    updateThreadShell("driver", done);
     await vi.waitFor(() => expect(header()).not.toContain("Waiting"));
+    expect(header()).toContain("Thread coordinator");
 
     // The subscription outlives this test, so leave the next one a server with no coordinator.
     for (const queue of subscribers) {
