@@ -492,7 +492,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                     { name: "test", status: checks.get(number)!, description: null, url: null },
                   ],
                 }),
-              comments: () => Effect.succeed([]),
             }),
           ),
         ),
