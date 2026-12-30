@@ -139,6 +139,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
@@ -6322,6 +6323,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 { target, driverBudgetUsd: 0 },
               ],
             });
+            assert.match(threads[0]?.usualCost ?? "", /\(0 of the 10 needed\)/);
+            assert.equal(threads[1]?.usualCost, undefined);
             const store = yield* CoordinatorStore.CoordinatorStore;
             const launches = yield* Effect.forEach(threads, ({ threadId }) =>
               readLaunch(store, threadId),
@@ -6345,7 +6348,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             );
           }).pipe(
             Effect.provide(
-              CoordinatorStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+              Layer.mergeAll(CoordinatorStore.layer, UsageLedgerStore.layer).pipe(
+                Layer.provide(SqlitePersistence.layerMemory),
+                Layer.provide(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-usual-cost-" }).pipe(
+                    Layer.provideMerge(NodeServices.layer),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

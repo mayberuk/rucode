@@ -199,6 +199,26 @@ export class UsageLedgerStore extends Context.Service<
       query: UsageLedgerQuery,
       labels?: UsageLedgerLabelResolver,
     ) => Effect.Effect<UsageLedgerResult, Failure>;
+    /** Spend of each thread that has any; `unpriced` counts its records with no price. */
+    readonly threadCosts: (
+      threadIds: ReadonlyArray<string>,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly threadId: string; readonly usd: number; readonly unpriced: number }>,
+      Failure
+    >;
+    /** The folders of records with no thread, from `since` on. */
+    readonly looseFolders: (since: number) => Effect.Effect<ReadonlyArray<string>, Failure>;
+    /** What the records with no thread in each folder cost from its `since` on, summed by key. */
+    readonly looseCosts: (
+      wanted: ReadonlyArray<{
+        readonly key: string;
+        readonly folder: string;
+        readonly since: number;
+      }>,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly key: string; readonly usd: number; readonly unpriced: number }>,
+      Failure
+    >;
     readonly expiredAllowance: (
       now: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<ExpiredAllowance>, Failure>;
@@ -1148,8 +1168,69 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const threadCosts = Effect.fn("UsageLedgerStore.threadCosts")(function* (
+    threadIds: ReadonlyArray<string>,
+  ) {
+    return yield* withSql(
+      "threadCosts",
+      (sql) => sql<{
+        readonly threadId: string;
+        readonly usd: number;
+        readonly unpriced: number;
+      }>`
+        SELECT thread_id AS "threadId", sum(cost_usd) AS "usd",
+          sum(cost_source = 'unpriced') AS "unpriced"
+        FROM usage_records
+        WHERE thread_id IN (SELECT value FROM json_each(${JSON.stringify(threadIds)}))
+        GROUP BY thread_id
+      `,
+    );
+  });
+
+  const looseFolders = Effect.fn("UsageLedgerStore.looseFolders")(function* (since: number) {
+    const rows = yield* withSql(
+      "looseFolders",
+      (sql) => sql<{ readonly folder: string }>`
+        SELECT DISTINCT folder FROM usage_records
+        WHERE thread_id IS NULL AND at >= ${since} AND folder IS NOT NULL
+      `,
+    );
+    return rows.map((row) => row.folder);
+  });
+
+  const looseCosts = Effect.fn("UsageLedgerStore.looseCosts")(function* (
+    wanted: ReadonlyArray<{
+      readonly key: string;
+      readonly folder: string;
+      readonly since: number;
+    }>,
+  ) {
+    return yield* withSql(
+      "looseCosts",
+      (sql) => sql<{ readonly key: string; readonly usd: number; readonly unpriced: number }>`
+        WITH wanted AS MATERIALIZED (
+          -- The cast gives the column text affinity, without which SQLite cannot index the join
+          -- and compares every record with every folder.
+          SELECT json_extract(value, '$.key') AS key,
+            CAST(json_extract(value, '$.folder') AS TEXT) AS folder,
+            json_extract(value, '$.since') AS since
+          FROM json_each(${JSON.stringify(wanted)})
+        )
+        SELECT wanted.key AS "key", sum(u.cost_usd) AS "usd",
+          sum(u.cost_source = 'unpriced') AS "unpriced"
+        FROM usage_records u
+        CROSS JOIN wanted ON wanted.folder = u.folder
+        WHERE u.thread_id IS NULL AND u.at >= wanted.since
+        GROUP BY wanted.key
+      `,
+    );
+  });
+
   return UsageLedgerStore.of({
     status,
+    threadCosts,
+    looseFolders,
+    looseCosts,
     insertRecords,
     upsertSessions,
     insertLimitSamples,
