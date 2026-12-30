@@ -4902,9 +4902,7 @@ it.effect.each([
     const serverGone = yield* Ref.make(false);
     const offers =
       yield* Queue.unbounded<
-        Parameters<
-          NonNullable<typeof AdoptedBackgroundWork.WakeQueue.Service>["queue"]["offer"]
-        >[0]
+        Parameters<NonNullable<typeof AdoptedBackgroundWork.WakeQueue.Service>["queue"]["offer"]>[0]
       >();
     const wakes = Layer.succeed(AdoptedBackgroundWork.WakeQueue, {
       queue: {
@@ -4993,6 +4991,7 @@ it.effect.each([
 
       const startOver = yield* manager
         .detach({ providerSessionId, threadId, startOver: true })
+        .pipe(Effect.forkChild);
       yield* Deferred.await(closing);
       const asked = (yield* Ref.get(keep))!;
       assert.equal(yield* Ref.get(asked), "keep");
