@@ -35,7 +35,7 @@ export function claudeTaskOutputRoot(
   return path.resolve(cwd ?? ".", base, `claude-${uid}`);
 }
 
-const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
+export const locateClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
   readonly root: string;
   readonly sessionId: string;
   readonly taskId: string;
@@ -79,7 +79,7 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
   );
   let file = Option.none<string>();
   for (let attempt = 0; Option.isNone(file); attempt += 1) {
-    file = yield* locate(input);
+    file = yield* locateClaudeTaskOutput(input);
     if (Option.isSome(file)) break;
     if (attempt + 1 >= MAX_LOCATE_ATTEMPTS || (yield* pause)) return;
   }

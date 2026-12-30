@@ -696,6 +696,18 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+/** How long a thread waits on one pending background task before its agent is woken about it. */
+export const OrchestrationV2ThreadWait = Schema.Struct({
+  taskId: TrimmedNonEmptyString,
+  since: IsoDateTime,
+  /** The end the agent chose; without one the kind's default counts from `since`. */
+  endsAt: Schema.optional(IsoDateTime),
+  /** The provider keeps the turn open for this wait, so the wait ends only by releasing it. */
+  holdsTurn: Schema.optional(Schema.Literal(true)),
+  toldAt: Schema.optional(IsoDateTime),
+});
+export type OrchestrationV2ThreadWait = typeof OrchestrationV2ThreadWait.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -712,6 +724,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
+  waits: Schema.optional(Schema.Array(OrchestrationV2ThreadWait)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
@@ -1513,6 +1526,8 @@ const PendingBackgroundTaskFields = {
   needsUserActionAt: Schema.optional(IsoDateTime),
   /** The chat started over and this work was left running; it stays listed on its old provider thread. */
   outlivesSession: Schema.optional(Schema.Literal(true)),
+  /** The wait passed its end time and the agent was told, so it no longer holds the thread. */
+  overdue: Schema.optional(Schema.Literal(true)),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
@@ -4725,6 +4740,21 @@ const OrchestrationV2InternalCommand = Schema.Union([
     waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
     /** Questions settled outside the thread, each with the run that asked it. */
     settledQuestions: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.waits.sync"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    /** The waits this change was made from; it is refused once they differ. */
+    before: Schema.Array(OrchestrationV2ThreadWait),
+    waits: Schema.Array(OrchestrationV2ThreadWait),
+    wake: Schema.optional(
+      Schema.Struct({
+        messageId: MessageId,
+        text: Schema.String,
+        notification: OrchestrationV2Notification,
+      }),
+    ),
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push
