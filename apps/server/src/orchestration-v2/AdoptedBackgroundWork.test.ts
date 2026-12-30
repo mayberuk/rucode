@@ -924,6 +924,7 @@ function adoptionProjection(input: {
       settledOverride: null,
       lineage: { parentThreadId: null, relationshipToParent: null },
       forkedFrom: null,
+      activeProviderThreadId: adoptionProviderThreadId,
       ...input.thread,
     },
     runs: [
