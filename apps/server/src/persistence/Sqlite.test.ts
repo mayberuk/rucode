@@ -1,19 +1,136 @@
+import * as NodeSqlite from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
+
+const migrationRows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ migration_id: number; name: string; created_at: string }>`
+    SELECT migration_id, name, created_at FROM effect_sql_migrations ORDER BY migration_id
+  `;
+});
+
+it.effect("copies every table, index and migration row without rerunning migrations", () =>
+  Effect.gen(function* () {
+    const readSchema = Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const objects = yield* sql`
+        SELECT type, name, tbl_name, sql FROM sqlite_schema
+        WHERE type IN ('table', 'index') ORDER BY type, name
+      `;
+      const migrations = yield* migrationRows;
+      return { objects, migrations };
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory));
+
+    const first = yield* readSchema;
+    const second = yield* readSchema;
+    assert.strictEqual(SqlitePersistence.lastSetup.migrated, false);
+    assert.deepStrictEqual(
+      first.migrations.map(({ migration_id, name }) => [migration_id, name]),
+      migrationManifest,
+    );
+    assert.deepStrictEqual(second, first);
+  }),
+);
+
+it.effect("applies connection pragmas when opening a copy", () =>
+  Effect.gen(function* () {
+    yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerMemory));
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      assert.strictEqual(SqlitePersistence.lastSetup.migrated, false);
+      assert.deepStrictEqual(yield* sql`PRAGMA busy_timeout`, [{ timeout: 5000 }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_keys`, [{ foreign_keys: 1 }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA synchronous`, [{ synchronous: 1 }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA auto_vacuum`, [{ auto_vacuum: 2 }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA journal_mode`, [{ journal_mode: "memory" }]);
+      assert.deepStrictEqual(yield* sql`PRAGMA checkpoint_fullfsync`, [
+        { checkpoint_fullfsync: 1 },
+      ]);
+      assert.deepStrictEqual(yield* sql`PRAGMA journal_size_limit`, [
+        { journal_size_limit: 134217728 },
+      ]);
+      assert.deepStrictEqual(yield* sql`PRAGMA temp_store`, [{ temp_store: 2 }]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory));
+  }),
+);
+
+it.effect("keeps writes out of the snapshot taken from the first database", () =>
+  Effect.gen(function* () {
+    vi.resetModules();
+    const { layerMemory } = yield* Effect.promise(() => import("./Sqlite.ts"));
+    const readEvents = Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`SELECT event_id FROM orchestration_v2_events ORDER BY event_id`;
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO orchestration_v2_events (event_id, thread_id, event_type, occurred_at, payload_json)
+        VALUES ('local-event', 'thread-1', 'test-event', '2026-01-01T00:00:00Z', '{}')
+      `;
+      assert.deepStrictEqual(yield* readEvents, [{ event_id: "local-event" }]);
+    }).pipe(Effect.provide(layerMemory));
+    assert.deepStrictEqual(yield* readEvents.pipe(Effect.provide(layerMemory)), []);
+  }),
+);
+
+it.effect.each([
+  { stage: "migration", query: "CREATE TABLE orchestration_v2_events (" },
+  { stage: "post-migration setup", query: "PRAGMA temp_store = MEMORY;" },
+])("starts from scratch after $stage fails on the first build", ({ stage, query }) =>
+  Effect.gen(function* () {
+    vi.resetModules();
+    const { layerMemory, lastSetup } = yield* Effect.promise(() => import("./Sqlite.ts"));
+    const prepare = NodeSqlite.DatabaseSync.prototype.prepare;
+    const failureMessage = `test failure during ${stage}`;
+    let fail = true;
+    let initialMigrationRuns = 0;
+    using _prepare = vi
+      .spyOn(NodeSqlite.DatabaseSync.prototype, "prepare")
+      .mockImplementation(function (this: NodeSqlite.DatabaseSync, sql) {
+        if (sql.trimStart().startsWith("CREATE TABLE IF NOT EXISTS orchestration_events (")) {
+          initialMigrationRuns++;
+        }
+        if (fail && sql.trimStart().startsWith(query)) {
+          fail = false;
+          throw new Error(failureMessage);
+        }
+        return prepare.call(this, sql);
+      });
+
+    const first = yield* Effect.void.pipe(Effect.provide(layerMemory), Effect.exit);
+    assert.isTrue(Exit.isFailure(first));
+    if (Exit.isFailure(first)) {
+      assert.include(Cause.pretty(first.cause), failureMessage);
+    }
+    assert.strictEqual(initialMigrationRuns, 1);
+
+    const rows = yield* migrationRows.pipe(Effect.provide(layerMemory));
+    assert.deepStrictEqual(
+      rows.map(({ migration_id, name }) => [migration_id, name]),
+      migrationManifest,
+    );
+    assert.strictEqual(lastSetup.migrated, true);
+    assert.strictEqual(initialMigrationRuns, 2);
+  }),
+);
 
 const makeRecordingSqliteClientLayer = () => {
   const opened: Array<NodeSqliteClient.SqliteClientConfig> = [];

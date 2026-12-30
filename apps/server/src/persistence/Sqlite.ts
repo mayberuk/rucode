@@ -1,3 +1,4 @@
+import * as NodeSqlite from "node:sqlite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -210,9 +211,41 @@ const makeLayerFromPath = <E, R>(
 
 export const layerFromPath = makeLayerFromPath(() => layerSetup);
 
-export const layerMemory = Layer.provideMerge(
-  layerSetup,
-  NodeSqliteClient.layer({ filename: ":memory:" }),
+// The pinned test runtime exposes these methods ahead of the installed Node types.
+interface InMemoryDatabase extends NodeSqlite.DatabaseSync {
+  serialize(): Uint8Array;
+  deserialize(image: Uint8Array): void;
+}
+
+let migratedImage: Uint8Array | undefined;
+
+export const layerMemory = Layer.unwrap(
+  Effect.sync(() => {
+    let databaseToCapture: InMemoryDatabase | undefined;
+    const client = NodeSqliteClient.layer({
+      filename: ":memory:",
+      openDatabase: () => {
+        const db = new NodeSqlite.DatabaseSync(":memory:") as InMemoryDatabase;
+        if (migratedImage === undefined) {
+          databaseToCapture = db;
+        } else {
+          try {
+            db.deserialize(migratedImage);
+          } catch (error) {
+            db.close();
+            throw error;
+          }
+        }
+        return db;
+      },
+    });
+    const setup = makeLayerSetup(runMigrations()).pipe(Layer.provideMerge(client));
+    return Layer.effectDiscard(
+      Effect.sync(() => {
+        if (databaseToCapture !== undefined) migratedImage = databaseToCapture.serialize();
+      }),
+    ).pipe(Layer.provideMerge(setup));
+  }),
 );
 
 const makeLayerConfig = <E, R>(
