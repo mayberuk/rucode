@@ -384,7 +384,7 @@ const make = Effect.gen(function* () {
     note: string | null,
   ) {
     const state = allow ? "starting" : "denying";
-    if (!(yield* move(id, "open", state, note?.trim() || null))) return false;
+    if (!(yield* move(id, "open", state, allow ? null : note?.trim() || null))) return false;
     yield* changed;
     const [row] = (yield* rows(state)).filter((candidate) => candidate.id === id);
     if (row) yield* running(row);
@@ -400,13 +400,6 @@ const make = Effect.gen(function* () {
     readonly words: string;
     readonly limitUsd: number | null;
   }) {
-    const [refused] = yield* sql<Row>`
-      SELECT * FROM account_asks
-      WHERE thread_id = ${input.threadId} AND request_key = ${input.requestKey}
-        AND account_key = ${input.accountKey} AND state IN ('denying', 'done')
-        AND reason IS NOT NULL
-    `.pipe(Effect.orDie);
-    if (refused) return `The person already said no to this request: ${refused.reason}`;
     yield* sql`
       UPDATE account_asks SET state = 'closed'
       WHERE thread_id = ${input.threadId} AND request_key = ${input.requestKey} AND state = 'open'

@@ -1504,7 +1504,7 @@ describe("asking the person for an account", () => {
       ),
   );
 
-  it.live("No tells the agent the reason and is not asked again", () =>
+  it.live("No tells the agent the reason and starts nothing", () =>
     runAccountCase(refusedAtTool, ({ call }) =>
       Effect.gen(function* () {
         const asks = yield* AccountAsks.AccountAsks;
@@ -1516,9 +1516,6 @@ describe("asking the person for an account", () => {
         expect((yield* parentTexts).join("\n")).toContain(
           "said no to account:spare: use the personal one",
         );
-        const again = yield* call("delegate_task", askArgs("delegate_task"));
-        expect(textOfResult(again)).toContain("already said no to this request: use the personal");
-        expect(yield* asks.open).toEqual([]);
       }),
     ),
   );
