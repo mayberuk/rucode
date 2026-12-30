@@ -1019,6 +1019,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 "flex size-4 shrink-0 items-center justify-center",
                 (wrapLabel || clampLabel) && "mt-1",
                 !expanded &&
+                  !clampLabel &&
                   "opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100",
               )}
               aria-hidden
