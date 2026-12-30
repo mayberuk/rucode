@@ -149,6 +149,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts";
+import { composeAgentMessage } from "./agentReport.ts";
 import { markPersonChat } from "../coordinator/CoordinatorService.ts";
 import { recordRepeatedLaunch } from "../coordinator/launchRecord.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
@@ -5220,6 +5221,7 @@ const make = Effect.gen(function* () {
         );
       }
       const input = { ...request, threadId };
+      const composed = yield* composeAgentMessage(input);
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
@@ -5248,7 +5250,7 @@ const make = Effect.gen(function* () {
         senderEnvironmentId: linked?.environmentId ?? scope.environmentId,
         senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",
         environmentLabel: scope.client?.linked ? scope.client.label : "local",
-        text: input.message,
+        ...composed,
       };
       const alreadySent = Effect.gen(function* () {
         if (!threadManagement.receiptOf) return "unknown" as const;
@@ -5294,7 +5296,7 @@ const make = Effect.gen(function* () {
             ? { linkedSender: scope.client.senderThread }
             : {}),
           messageId,
-          text: input.message,
+          text: composed.text,
           attachments: [],
           mode: sendMode,
           ...(input.freshContext ? { freshContext: true } : {}),
@@ -5340,7 +5342,7 @@ const make = Effect.gen(function* () {
       if (
         result.dispatch.replayed === true &&
         sent?.type === "message.updated" &&
-        sent.payload.text !== input.message
+        sent.payload.text !== composed.text
       ) {
         return yield* changed();
       }

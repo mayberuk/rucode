@@ -3,12 +3,15 @@ import {
   chiefTellKey,
   type ChiefHeldMessage,
   type ChiefHold,
+  ChiefMailReport,
+  CHIEF_RIDE_MESSAGES,
   type EnvironmentId,
   isQuiet,
   OrchestratorMcpThreadReadResult,
   type ThreadId,
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { renderMail, renderMails } from "@t3tools/shared/chief/mail";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -31,12 +35,16 @@ import * as Peer from "../peer/PeerMcpClient.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { byUrgency, holdMinutes, mailOf, mailReport, mainTextId, rideText } from "./chiefMail.ts";
 import { wasTold } from "./ChiefService.ts";
 import { ChiefService } from "./services.ts";
 import { readWakeOrigin } from "./wakeCause.ts";
 import { textAsks } from "./wakeText.ts";
 
-const HOLD_MINUTES = 5;
+/** For messages held by a version that did not record when each one is due. */
+const UNDATED_HOLD_MINUTES = 5;
+const BUSY_MINUTES = 10;
+const CHIEF_MAIL_CONTEXT_KEY = "rucode_chief_mail";
 const AWAITED_HOURS = 24;
 const HOLD_MAX_CHARS = 48_000;
 const MINUTE = 60_000;
@@ -60,29 +68,30 @@ const chatId = ({
   environmentId: EnvironmentId;
   threadId: ThreadId;
 }) => `${environmentId}:${threadId}`;
-const due = (at: string) => Date.parse(at) + HOLD_MINUTES * MINUTE;
-const note = ({ body, createdAt }: Held) => {
+const due = ({ at, dueAt }: ChiefHeldMessage) =>
+  dueAt === undefined ? Date.parse(at) + UNDATED_HOLD_MINUTES * MINUTE : Date.parse(dueAt);
+const sameReport = Schema.toEquivalence(Schema.UndefinedOr(ChiefMailReport));
+const ownText = (send: Send) => send.report?.text ?? send.text;
+const note = ({ body }: Held) => {
   if (body.heldWhileOff) return "Held until Chief is switched on again.";
-  if (body.awaited) return "Delivered to Chief as its next turn.";
-  return `Held for Chief, delivered about ${time(iso(due(createdAt)))}. An answer Chief is waiting for goes straight through.`;
+  const by = time(iso(Math.ceil(due(body) / MINUTE) * MINUTE));
+  return (
+    `Held for Chief, delivered by ${by} or with Chief's next turn.` +
+    (body.report === undefined
+      ? " Send `report` next time: Chief hears within a minute from a chat whose question says it stopped."
+      : "")
+  );
 };
 
-const replay = (saved: Held, text: string): Offered => {
-  if (saved.body.text !== text) return { changed: true };
+const replay = (saved: Held, send: Send): Offered => {
+  const report = send.report && mailReport(send.report.fields, saved.body.seq);
+  if (saved.body.text !== ownText(send) || !sameReport(saved.body.report, report))
+    return { changed: true };
   return saved.status === "passed" ? { queue: true } : { note: note(saved) };
 };
 
 const entry = (message: ChiefHeldMessage, stopped: boolean, local: EnvironmentId) =>
-  `From ${message.title.trim().replace(/\s+/g, " ")} (${message.environmentLabel}) · thread ` +
-  (message.environmentId === local
-    ? message.threadId
-    : `${JSON.stringify(message.threadId)} on linked environment ${JSON.stringify(message.environmentId)}`) +
-  ` · sent ${message.at.slice(0, 16)}Z` +
-  (stopped ? " (this chat has since stopped)" : "") +
-  "\n" +
-  message.text;
-const render = (entries: ReadonlyArray<string>) =>
-  `${entries.length} messages from other chats:\n${entries.join("\n\n")}`;
+  renderMail(mailOf(message, stopped, local));
 const tooLong = (text: string) => expandAssistantCitationsForProvider(text).length > HOLD_MAX_CHARS;
 
 const install = Effect.gen(function* () {
@@ -222,7 +231,7 @@ const install = Effect.gen(function* () {
         const inactive = states.get(id) ?? (yield* stopped(row.body, current.environmentId));
         states.set(id, inactive);
         const line = entry(row.body, inactive, current.environmentId);
-        if (entries.length > 0 && tooLong(render([...entries, line]))) break;
+        if (entries.length > 0 && tooLong(renderMails([...entries, line]))) break;
         entries.push(line);
         batch.push(row);
       }
@@ -233,7 +242,7 @@ const install = Effect.gen(function* () {
         key: `${forPerson ? "reply-for-person" : "held"}:${id}`,
         threadId: current.threadId,
         messageIds: batch.map(({ body }) => body.messageId),
-        text: render(entries),
+        text: renderMails(entries),
       };
       yield* store.inTransaction(
         Effect.gen(function* () {
@@ -253,6 +262,42 @@ const install = Effect.gen(function* () {
     .getSetting("chiefProfile")
     .pipe(Effect.map((profile) => isQuiet(Option.getOrNull(profile))));
 
+  /** A ride counts as read once its turn completes; any other end puts its messages back. */
+  const settleRides = Effect.fn("ChiefHold.settleRides")(function* (chiefId: ThreadId | undefined) {
+    let open = false;
+    for (const ride of yield* store.listRecords({
+      kind: "chief-ride",
+      status: "riding",
+      limit: -1,
+    })) {
+      const { runId, messageIds } = ride.body;
+      const status = ride.threadId
+        ? yield* threads.getThreadRecords(ride.threadId, ["runs"], { runIds: [runId] }).pipe(
+            Effect.map(({ runs }) => runs[0]?.status ?? null),
+            Effect.orElseSucceed(() => (ride.threadId === chiefId ? undefined : null)),
+          )
+        : null;
+      if (status === undefined || (status !== null && !Threads.isTerminalRunStatus(status))) {
+        open = true;
+        continue;
+      }
+      const read = status === "completed";
+      yield* store.inTransaction(
+        Effect.gen(function* () {
+          const updatedAt = DateTime.formatIso(yield* DateTime.now);
+          for (const id of messageIds) {
+            const row = Option.getOrNull(yield* store.getRecord("chief-held", id));
+            if (row?.status === "riding")
+              yield* store.putRecord({ ...row, status: read ? "released" : "held", updatedAt });
+          }
+          if (read) yield* store.putRecord({ ...ride, status: "given", updatedAt });
+          else yield* store.removeRecord("chief-ride", ride.id);
+        }),
+      );
+    }
+    return open;
+  });
+
   const release = Effect.fn("ChiefHold.release")(function* (
     flush: boolean,
     fromSender?: (row: Held) => boolean,
@@ -260,34 +305,30 @@ const install = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (now < retryAt) return retryAt;
     const current = yield* chief.current;
-    if (!current?.on) return Infinity;
+    // The end of the turn wakes this too; looking again covers an end that was missed.
+    const again = (yield* settleRides(current?.threadId)) ? now + BUSY_MINUTES * MINUTE : Infinity;
+    if (!current?.on) return again;
     const pending = Option.getOrNull(yield* store.getSetting("chiefHold"))?.pending;
     if (pending) yield* deliver(pending, current.threadId);
     const backlog = yield* held;
-    let rows = fromSender === undefined ? backlog : backlog.filter(fromSender);
-    while (rows.length > 0) {
-      const index = rows.findIndex(({ body }) => body.awaited !== null);
-      if (index >= 0) {
-        const sender = chatId(rows[index]!.body);
-        const earlier = rows.slice(0, index + 1).filter(({ body }) => chatId(body) === sender);
-        yield* send(earlier, current);
-        const sent = new Set(earlier.map((row) => row.id));
-        rows = rows.filter((row) => !sent.has(row.id));
-        continue;
+    const rows = fromSender === undefined ? backlog : backlog.filter(fromSender);
+    if (rows.length === 0) return again;
+    if (!flush && (yield* quiet)) {
+      const at = rows.reduce((first, { body }) => Math.min(first, due(body)), Infinity);
+      if (now < at) return Math.min(at, again);
+      const deadline = at + BUSY_MINUTES * MINUTE;
+      if (now < deadline) {
+        const shell = yield* threads.getThreadShell(current.threadId);
+        const urgent = rows.some(
+          ({ body }) => due(body) <= now && holdMinutes(body.report, body.awaited) <= 5,
+        );
+        // Work left running in the background does not keep Chief from taking a turn.
+        if (shell?.activeRunId != null || (!urgent && shell?.activityRunStatus != null))
+          return deadline;
       }
-      if (!flush && (yield* quiet)) {
-        const at = due(rows[0]!.body.at);
-        if (now < at) return at;
-        const deadline = at + 10 * MINUTE;
-        if (now < deadline) {
-          const shell = yield* threads.getThreadShell(current.threadId);
-          if (shell?.activeRunId != null || shell?.activityRunStatus != null) return deadline;
-        }
-      }
-      yield* send(rows, current);
-      break;
     }
-    return Infinity;
+    yield* send(byUrgency(rows), current);
+    return again;
   });
 
   const retry = Effect.fn("ChiefHold.retry")(function* (error: unknown) {
@@ -339,13 +380,28 @@ const install = Effect.gen(function* () {
     );
   });
 
+  const keepDetail = (
+    { id, title, text }: { readonly id: string; readonly title: string; readonly text: string },
+    messageId: ChiefHeldMessage["messageId"],
+    at: string,
+  ) =>
+    store.putRecord({
+      kind: "chief-detail",
+      id,
+      status: null,
+      threadId: null,
+      createdAt: at,
+      updatedAt: at,
+      body: { messageId, title, text },
+    });
+
   const consider = Effect.fn("ChiefHold.consider")(function* (
     send: Send,
     alreadySent: Parameters<ChiefGate["offer"]>[1],
     waiting: ReadonlyArray<Held>,
   ) {
     const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
-    if (saved) return replay(saved, send.text);
+    if (saved) return replay(saved, send);
     if (send.senderThreadId === null) return null;
     const current = yield* chief.current;
     if (!current || current.threadId !== send.threadId) return null;
@@ -381,10 +437,12 @@ const install = Effect.gen(function* () {
       lastSeq = rows.reduce((max, row) => Math.max(max, row.body.seq), 0);
     }
     const at = DateTime.formatIso(yield* DateTime.now);
+    const seq = lastSeq + 1;
+    const report = send.report && mailReport(send.report.fields, seq);
     const message: ChiefHeldMessage = {
       messageId: send.messageId,
-      seq: lastSeq + 1,
-      text: send.text,
+      seq,
+      text: ownText(send),
       environmentId,
       threadId: send.senderThreadId,
       title: send.senderTitle,
@@ -392,9 +450,10 @@ const install = Effect.gen(function* () {
       at,
       awaited: null,
       batchId: null,
+      ...(report === undefined ? {} : { report }),
       ...(!current.on ? { heldWhileOff: true } : {}),
     };
-    const pass = tooLong(render([entry(message, false, current.environmentId)]));
+    const pass = tooLong(renderMails([entry(message, false, current.environmentId)]));
     if (pass || !holding) {
       const next = yield* release(true).pipe(Effect.catch(retry), Effect.ensuring(wake));
       const remaining = yield* held;
@@ -406,22 +465,36 @@ const install = Effect.gen(function* () {
         Effect.gen(function* () {
           const mark = Option.getOrNull(yield* store.getRecord("chief-awaited", chatId(message)));
           let awaited: ChiefHeldMessage["awaited"] = null;
-          if (mark?.status === "waiting" && mark.body.at <= at && mark.body.until > at) {
+          if (
+            // A note is news on the way, so the answer they wait for is still to come.
+            report?.kind !== "note" &&
+            mark?.status === "waiting" &&
+            mark.body.at <= at &&
+            mark.body.until > at
+          ) {
             awaited = mark.body.by;
-            yield* store.putRecord({ ...mark, status: "used", updatedAt: at });
+            if (report?.kind !== "question")
+              yield* store.putRecord({ ...mark, status: "used", updatedAt: at });
           }
-          // Keep the original estimate on retries, even after the batch has gone.
-          const first = pass || awaited ? undefined : (yield* held).find((r) => !r.body.awaited);
           const row: Held = {
             kind: "chief-held",
             id: message.messageId,
             threadId: send.threadId,
-            createdAt: first?.body.at ?? at,
+            createdAt: at,
             updatedAt: at,
             status: pass ? "passed" : "held",
-            body: { ...message, awaited },
+            body: {
+              ...message,
+              awaited,
+              dueAt: iso(Date.parse(at) + holdMinutes(report, awaited) * MINUTE),
+            },
           };
           yield* store.putRecord(row);
+          for (const [index, detail] of (report?.details ?? []).entries()) {
+            if (pass || detail.text !== undefined) continue;
+            const { title, text } = send.report!.fields.details![index]!;
+            yield* keepDetail({ id: detail.id, title, text }, message.messageId, at);
+          }
           return row;
         }),
       )
@@ -456,7 +529,7 @@ const install = Effect.gen(function* () {
         const saved = Option.getOrNull(yield* store.getRecord("chief-held", send.messageId));
         if (!saved) return null;
         return saved.threadId === send.threadId
-          ? replay(saved, send.text)
+          ? replay(saved, send)
           : ({ changed: true } as const);
       }
       const immediate = yield* lock.withPermitsIfAvailable(1)(consider(send, alreadySent, []));
@@ -472,10 +545,96 @@ const install = Effect.gen(function* () {
     ),
   );
 
+  const ride: ChiefGate["ride"] = Effect.fn("ChiefHold.ride")(
+    function* ({ threadId, runId, forPerson, onlyAgain }) {
+      const current = yield* chief.current;
+      if (!current?.on || current.threadId !== threadId) return [];
+      const textFor = Effect.fn("ChiefHold.rideText")(function* ({ body }: Held) {
+        // Asking a linked server could hold up the turn, so only a chat here is checked.
+        const inactive =
+          body.environmentId === current.environmentId &&
+          (yield* stopped(body, current.environmentId));
+        const fitted = rideText(body, inactive, current.environmentId);
+        return (
+          fitted && {
+            ...fitted,
+            entry: { key: `${CHIEF_MAIL_CONTEXT_KEY}_${body.seq}`, text: fitted.text },
+          }
+        );
+      });
+      const entries = [];
+      // A turn that starts again gets the messages it already has, never more.
+      const earlier = Option.getOrNull(yield* store.getRecord("chief-ride", runId));
+      if (earlier) {
+        for (const id of earlier.body.messageIds) {
+          const row = Option.getOrNull(yield* store.getRecord("chief-held", id));
+          const fitted = row && (yield* textFor(row));
+          if (fitted) entries.push(fitted.entry);
+        }
+        return entries;
+      }
+      if (onlyAgain) return [];
+      const taken = yield* lock.withPermitsIfAvailable(1)(
+        Effect.gen(function* () {
+          if (!(yield* quiet)) return [];
+          const pending = Option.getOrNull(yield* store.getSetting("chiefHold"))?.pending;
+          const rows = byUrgency(yield* held).filter(
+            ({ body }) =>
+              !pending?.messageIds.includes(body.messageId) &&
+              (forPerson || body.awaited !== "person"),
+          );
+          const riding: Array<{
+            readonly row: Held;
+            readonly fitted: NonNullable<Effect.Success<ReturnType<typeof textFor>>>;
+          }> = [];
+          for (const row of rows) {
+            if (riding.length === CHIEF_RIDE_MESSAGES) break;
+            const fitted = yield* textFor(row);
+            if (fitted) riding.push({ row, fitted });
+          }
+          if (riding.length === 0) return [];
+          const at = DateTime.formatIso(yield* DateTime.now);
+          const chats = new Set(riding.map(({ row }) => chatId(row.body)));
+          const { environmentId, threadId: sender, title } = riding[0]!.row.body;
+          yield* store.inTransaction(
+            Effect.gen(function* () {
+              for (const { row, fitted } of riding) {
+                yield* store.putRecord({ ...row, status: "riding", updatedAt: at });
+                for (const detail of fitted.kept) yield* keepDetail(detail, row.body.messageId, at);
+              }
+              yield* store.putRecord({
+                kind: "chief-ride",
+                id: runId,
+                status: "riding",
+                threadId,
+                createdAt: at,
+                updatedAt: at,
+                body: {
+                  runId,
+                  at,
+                  chats: chats.size,
+                  ...(chats.size === 1 ? { chat: { environmentId, threadId: sender, title } } : {}),
+                  messageIds: riding.map(({ row }) => row.body.messageId),
+                },
+              });
+            }),
+          );
+          return riding.map(({ fitted }) => fitted.entry);
+        }),
+      );
+      return Option.getOrElse(taken, () => []);
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("Chief's waiting messages could not join its turn.", { error }).pipe(
+        Effect.as([]),
+      ),
+    ),
+  );
+
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       const previous = holder.chief;
-      holder.chief = { offer, mark };
+      holder.chief = { offer, mark, ride };
       return previous;
     }),
     (previous) =>
@@ -530,17 +689,27 @@ const install = Effect.gen(function* () {
 
   const prune = Effect.fn("ChiefHold.prune")(function* () {
     const createdBefore = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 30 }));
-    for (const kind of ["chief-held", "chief-awaited"] as const) {
+    for (const kind of ["chief-held", "chief-awaited", "chief-ride"] as const) {
       while (true) {
         const count = yield* store.inTransaction(
           Effect.gen(function* () {
             const rows = yield* store.listRecords({
               kind,
-              ...(kind === "chief-held" ? { status: "released" } : {}),
+              ...(kind === "chief-held"
+                ? { status: "released" }
+                : kind === "chief-ride"
+                  ? { status: "given" }
+                  : {}),
               createdBefore,
               limit: 100,
             });
-            for (const row of rows) yield* store.removeRecord(kind, row.id);
+            for (const row of rows) {
+              yield* store.removeRecord(kind, row.id);
+              if (row.kind !== "chief-held") continue;
+              const { seq, report } = (row as Held).body;
+              for (const id of [mainTextId(seq), ...(report?.details ?? []).map(({ id }) => id)])
+                yield* store.removeRecord("chief-detail", id);
+            }
             return rows.length;
           }),
         );

@@ -6984,7 +6984,7 @@ it.effect(
       yield* repeat;
       assert.equal(f.control.coordinatorOffers, 0);
       assert.isEmpty((yield* f.read).messages);
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("10 minutes");
       yield* until((event) => event.type === "run.created" && event.threadId === chief).pipe(
         Effect.provideContext(f.context),
       );
@@ -7014,6 +7014,40 @@ it.effect(
       assert.include(messages[0]!.text, "Only once");
       assert.equal(messages[1]!.text, "Sent while off");
       assert.isEmpty((yield* f.orchestrator.getThreadProjection(replacement)).messages);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a report reaches Chief once, whether or not a linked server wrote it into the text",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* chiefFixture;
+      const ask = (message: string, withoutAnswer?: string) =>
+        f.mcp
+          .sendToThread(f.scope, {
+            threadId: chief,
+            clientRequestId: "question",
+            message,
+            report: {
+              kind: "question",
+              headline: "May I merge?",
+              details: [{ title: "Checks", text: "all pass" }],
+              ...(withoutAnswer === undefined ? {} : { withoutAnswer }),
+            },
+          })
+          .pipe(Effect.provideService(Gate.AgentMessageGate, f.gate));
+      const refused = yield* ask("Both checks pass.").pipe(Effect.flip);
+      assert.equal(refused.code, "invalid_request");
+      assert.include(refused.message, "Nothing, I'll wait");
+
+      const sent = yield* ask("Both checks pass.", "Nothing, I'll wait");
+      const forwarded =
+        "Question: May I merge?\nWithout an answer: Nothing, I'll wait\n\nBoth checks pass.\n\nDetail · Checks\nall pass";
+      assert.deepEqual(yield* ask(forwarded, "Nothing, I'll wait"), sent);
+
+      const held = Option.getOrThrow(yield* f.records.getRecord("chief-held", sent.messageId));
+      assert.equal(held.body.text, "Both checks pass.");
+      assert.include(JSON.stringify(held.body.report), "May I merge?");
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -7298,6 +7332,7 @@ it.effect(
       assert.equal(record.body.awaited, "person");
       yield* f.mark();
       yield* f.send("reply", "fresh answer");
+      yield* TestClock.adjust("15 minutes");
       yield* f.replyQueued;
       const projection = yield* f.read;
       assert.deepEqual(
@@ -7325,6 +7360,7 @@ it.effect("Stop pauses an awaited reply and a person's next message releases it"
     );
     yield* f.mark();
     yield* f.send("answer", "awaited");
+    yield* TestClock.adjust("15 minutes");
     yield* f.replyQueued;
     const before = yield* f.read;
     const queued = before.runs.find((run) => run.status === "queued")!;

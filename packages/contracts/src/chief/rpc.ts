@@ -19,6 +19,7 @@ import {
   ChiefProfile,
   ChiefSnapshot,
 } from "./entities.ts";
+import { ChiefReadMailInput, ChiefReadMailResult } from "./mail.ts";
 
 export const CHIEF_WS_METHODS = {
   chiefSubscribe: "chief.subscribe",
@@ -34,6 +35,7 @@ export const CHIEF_WS_METHODS = {
   chiefUndo: "chief.undo",
   chiefRemember: "chief.remember",
   chiefForget: "chief.forget",
+  chiefReadMail: "chief.readMail",
   chiefPushKey: "chief.pushKey",
   chiefPushSubscribe: "chief.pushSubscribe",
   chiefPushUnsubscribe: "chief.pushUnsubscribe",
@@ -54,6 +56,7 @@ export const CHIEF_RPC_SCOPES = {
   [CHIEF_WS_METHODS.chiefUndo]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefRemember]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefForget]: AuthOrchestrationOperateScope,
+  [CHIEF_WS_METHODS.chiefReadMail]: AuthOrchestrationReadScope,
   [CHIEF_WS_METHODS.chiefPushKey]: AuthOrchestrationReadScope,
   [CHIEF_WS_METHODS.chiefPushSubscribe]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefPushUnsubscribe]: AuthOrchestrationOperateScope,
@@ -191,6 +194,11 @@ export const ChiefRpcs = [
   Rpc.make(CHIEF_WS_METHODS.chiefForget, {
     payload: ChiefForgetInput,
     success: NoFields,
+    error,
+  }),
+  Rpc.make(CHIEF_WS_METHODS.chiefReadMail, {
+    payload: ChiefReadMailInput,
+    success: ChiefReadMailResult,
     error,
   }),
   Rpc.make(CHIEF_WS_METHODS.chiefPushKey, {

@@ -1,4 +1,11 @@
-import type { CoordinatorError, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import type {
+  AgentReport,
+  CoordinatorError,
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,7 +33,10 @@ export interface Send {
   readonly senderEnvironmentId?: EnvironmentId;
   readonly senderTitle: string;
   readonly environmentLabel: string;
+  /** What a chat without an inbox gets: the message with its report written in. */
   readonly text: string;
+  /** The report's fields, and the message as its sender wrote it. */
+  readonly report?: { readonly fields: AgentReport; readonly text: string };
   readonly hasAttachments?: true;
 }
 
@@ -47,6 +57,15 @@ export interface ChiefGate {
     readonly targets: ReadonlyArray<{ environmentId: EnvironmentId; threadId: ThreadId }>;
     readonly text: string;
   }) => Effect.Effect<void>;
+  /** Waiting messages that go along with a turn of Chief's that is about to start. */
+  readonly ride: (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+    /** The person started the turn, so what they wait for may answer them in it. */
+    readonly forPerson: boolean;
+    /** The turn takes nothing new: only what it had before it was interrupted. */
+    readonly onlyAgain: boolean;
+  }) => Effect.Effect<ReadonlyArray<{ readonly key: string; readonly text: string }>>;
 }
 
 interface Holder {
