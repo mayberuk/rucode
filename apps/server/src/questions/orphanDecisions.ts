@@ -18,6 +18,7 @@ import {
   toDecisionCardData,
 } from "../pluginCards/dispatch/decisionRecord.ts";
 import {
+  type DispatchLiveInitiative,
   dispatchInitiativesRoot,
   listLiveInitiatives,
 } from "../pluginCards/dispatch/liveRegistry.ts";
@@ -62,21 +63,23 @@ export const listOrphanDecisions = Effect.fn("Questions.listOrphanDecisions")(fu
   );
   const isStale = (record: DispatchDecisionRecord, touched: string) =>
     now - Date.parse(record.raisedAt) > TWO_WEEKS_MS && now - Date.parse(touched) > TWO_WEEKS_MS;
-  const found: Array<OrphanDecision> = unowned.map((record) => {
-    const entry = bySlug.get(record.initiative ?? "");
-    return {
-      record,
-      slug: entry?.slug ?? record.initiative ?? path.basename(record.dir),
-      // With no record of the work, nothing says it stopped.
-      stale: entry !== undefined && isStale(record, entry.touched),
-    };
-  });
-  for (const [folder, listedBy] of folders) {
+  // `unowned` trails the disk, so only its ids are used: one just answered is still open in it.
+  const unclaimed = new Set(unowned.map(decisionItemId));
+  const read = new Map<string, DispatchLiveInitiative | undefined>(folders);
+  for (const { dir } of unowned) if (!read.has(dir)) read.set(dir, undefined);
+  const found: Array<OrphanDecision> = [];
+  for (const [folder, listedBy] of read) {
     for (const record of yield* listDecisionRecords(folder)) {
       if (record.state !== "open") continue;
+      if (listedBy === undefined && !unclaimed.has(decisionItemId(record))) continue;
       if (!decisionWaitsOnPerson(toDecisionCardData(record, null, "yes"))) continue;
       const entry = bySlug.get(record.initiative ?? "") ?? listedBy;
-      found.push({ record, slug: entry.slug, stale: isStale(record, entry.touched) });
+      found.push({
+        record,
+        slug: entry?.slug ?? record.initiative ?? path.basename(record.dir),
+        // With no record of the work, nothing says it stopped.
+        stale: entry !== undefined && isStale(record, entry.touched),
+      });
     }
   }
   return found as ReadonlyArray<OrphanDecision>;

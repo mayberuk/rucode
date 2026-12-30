@@ -1789,9 +1789,18 @@ it.effect("lists a decision in a project folder that no chat owns", () =>
       ],
     });
     h.checkouts.push(plot);
+    const fs = yield* FileSystem.FileSystem;
+    const write = (id: string, overrides: Record<string, unknown>) =>
+      fs.writeFileString(
+        path.join(plot, ".claude", "work", "decisions", `${id}.json`),
+        encodeSample(decision(id, "2027-01-01T09:00:00Z", overrides)),
+      );
+    yield* write("unrecorded", { initiative: "unrecorded" });
+    yield* write("answered-since", {});
     const records = yield* listDecisionRecords(plot);
-    const forgotten = records.find(({ id }) => id === "forgotten")!;
-    h.unowned.push(forgotten, { ...forgotten, id: "unrecorded", initiative: "unrecorded" });
+    h.unowned.push(...records.filter(({ id }) => id !== "owned"));
+    // The scan behind `unowned` still calls this one open.
+    yield* write("answered-since", { state: "answered" });
     yield* TestClock.setTime(LATER);
     yield* h.inbox.refresh;
 
