@@ -141,6 +141,7 @@ function Facts({ mail, reader }: { mail: Mail; reader: MailReader }) {
   const { report } = mail;
   if (!report) return null;
   const facts = [
+    [gt`Asked`, report.kind === "question" ? time(mail.at) : undefined],
     [gt({ context: "feedback report field: its subject" })`About`, report.about],
     [gt`Held up`, report.stopped],
     [gt`Options`, report.options?.join(" · ")],
@@ -286,7 +287,7 @@ function MailBody({
         >
           {gt`Open chat`}
         </Button>
-        {alone ? (
+        {alone && mail.report?.kind !== "question" ? (
           <span className="text-muted-foreground text-xs tabular-nums">
             {gt`Sent ${{ time: time(mail.at) }}`}
           </span>
