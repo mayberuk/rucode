@@ -414,7 +414,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     )
       return;
     const asked = (yield* ownQuestions(projections, thread)).flatMap(({ key, runId, text }) => {
-      const id = `${thread.id}:${key}:${runId}`;
+      // A coordinator that takes over has not heard it.
+      const id = `${thread.overseenByThreadId}:${thread.id}:${key}:${runId}`;
       return seenQuestions.has(id) ? [] : [{ id, runId, text }];
     });
     const newest = asked.at(-1);

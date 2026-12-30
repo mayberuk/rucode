@@ -155,7 +155,7 @@ export function SlackInbox({
       <>
         {status._tag === "reconnecting" ? (
           <div className="shrink-0 px-2 pb-1.5">
-            <SlackReconnectingBanner />
+            <SlackReconnectingBanner unreachable={status.liveUnreachable === true} />
           </div>
         ) : null}
         <div

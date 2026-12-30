@@ -123,6 +123,8 @@ RuCode gives it a fresh session when needed, so it never hands over just because
 
 The answer goes back through the coordinator to the driver. Chief checks the work again before repeating a question. It keeps the question only if it's still open and needed. Otherwise it withdraws it and tells you in one line. While Chief is on, a coordinator never asks you directly.
 
+A question Chief takes over leaves the chat that asked it. It doesn't count as answered, and the chat is told so and can ask again.
+
 **You decide what can't be undone, production changes, spending beyond an agreed limit, messages to other people and matters of taste.** For production or anything you can't undo, Chief waits for your yes and tells you when it will ask again. It never sets a default or offers **Always** for these decisions.
 
 Messages from other chats wait and reach Chief together, so several cost one turn. Chief hears within a minute from a chat that has stopped for an answer, within five minutes from one whose answer you're waiting for, within ten about any other question and within an hour about the rest. When one is due, everything waiting goes with it. If Chief is busy, that can take a little longer. On Claude and Codex, whatever is waiting comes along when you write to Chief, and Chief answers you first.

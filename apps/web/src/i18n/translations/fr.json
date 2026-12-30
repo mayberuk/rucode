@@ -13605,6 +13605,7 @@
   "c0362ecef9798e0e": "Slack est inaccessible pour le moment.",
   "589f3fa307c2946b": "Cette connexion ne peut que lire Slack.",
   "caee6f5ab3c36e74": "Connecter Slack",
+  "8e7f18b4c676c692": "Impossible de joindre le flux en direct de Slack. Seules les @mentions sont actualisées, environ une fois par heure.",
   "d9f5b161dc8967f2": "Mises à jour en temps réel suspendues. Reconnexion…",
   "fe065981f78ff26a": "Slack n’est pas disponible ici pour le moment.",
   "6bc16c2986fda4d3": "Lien copié",

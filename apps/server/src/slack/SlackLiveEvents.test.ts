@@ -345,10 +345,9 @@ describe("SlackLiveEvents.run", () => {
 
         yield* TestClock.adjust(2_000);
         yield* loop.play(yield* loop.nextConnection, [], unavailable);
-        expect((yield* loop.takeUntilSettled()).map((signal) => signal._tag)).toEqual([
-          "Identified",
-          "Reconnecting",
-        ]);
+        const second = yield* loop.takeUntilSettled();
+        expect(second.at(-1)).toMatchObject({ _tag: "Reconnecting", unreachable: true });
+        expect(second.map((signal) => signal._tag)).toEqual(["Identified", "Reconnecting"]);
       }),
   );
 
