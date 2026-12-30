@@ -152,6 +152,7 @@ import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts"
 import { composeAgentMessage } from "./agentReport.ts";
 import { markPersonChat } from "../coordinator/CoordinatorService.ts";
 import { recordRepeatedLaunch } from "../coordinator/launchRecord.ts";
+import { usualCostAtStart } from "../coordinator/usualCost.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import { ThreadRoleSlot, type RoleThread } from "../coordinator/ThreadRole.ts";
@@ -4834,6 +4835,7 @@ const make = Effect.gen(function* () {
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
                 );
+              const usualCost = yield* usualCostAtStart(threadId, request.driverBudgetUsd);
               const modelFromProfile = request.target?.model === undefined;
               let workChoice = modelFromProfile ? undefined : target.launchWork;
               if (
@@ -4869,6 +4871,7 @@ const make = Effect.gen(function* () {
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
                 ...(accountNotice && { accountNotice }),
+                ...(usualCost === undefined ? {} : { usualCost }),
                 ...launchWorkResult(resolvedModelSelection.model, workChoice),
               } satisfies OrchestratorMcpCreatedThread;
             }),

@@ -60,6 +60,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import { transportFailure } from "../../../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import * as UsageLedgerStore from "../../../usage/ledger/UsageLedgerStore.ts";
 import { PersistenceSqlError } from "../../../persistence/Errors.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -413,6 +414,9 @@ const clientLaunchHarness = (input: {
 
   const layerDependencies = Layer.mergeAll(
     layerSupport,
+    input.coordinatorStore === undefined
+      ? Layer.empty
+      : UsageLedgerStore.layer.pipe(Layer.provide(layerSupport)),
     layerLaunchFence,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
@@ -1101,6 +1105,9 @@ it.effect(
       const free = yield* launchForInitiative(harness, { driverBudgetUsd: 0 });
       expect(free.fact).toMatchObject({ budgetUsd: 0 });
       expect(free.result?.launchRecord).toMatchObject({ budgetUsd: 0, recorded: true });
+      expect(free.result).not.toHaveProperty("usualCost");
+      const limited = yield* launchForInitiative(harness, { driverBudgetUsd: 12 });
+      expect(limited.result?.usualCost).toContain("(0 of the 10 needed)");
       const refused = yield* launchForInitiative(harness, { driverBudgetUsd: -1 });
       expect(refused.launched).toHaveLength(0);
       expect(refused.result).toMatchObject({ reason: { _tag: "ToolParameterValidationError" } });

@@ -488,6 +488,7 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   accountNotice: Schema.optional(Schema.String),
   modelReason: Schema.optional(Schema.String),
   modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
+  usualCost: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 
