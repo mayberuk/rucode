@@ -103,6 +103,18 @@ export const NoteFilledRepository = Schema.Struct({
 });
 export type NoteFilledRepository = typeof NoteFilledRepository.Type;
 
+/** How a quote is matched against a note's words, when filling a repository and when dropping it. */
+export const plainNoteWords = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
+
+/** Set or cleared by someone, in the app or by deleting the line in the file. */
+export const isRepositoryByHand = (note: {
+  readonly repository: string | null;
+  readonly filledRepository?: NoteFilledRepository;
+  readonly repositoryChosen?: boolean;
+}) =>
+  note.repositoryChosen === true ||
+  (note.repository === null && note.filledRepository !== undefined);
+
 export const Note = Schema.Struct({
   key: NoteKey,
   title: TrimmedNonEmptyString,

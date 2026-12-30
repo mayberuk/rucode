@@ -1,6 +1,4 @@
-import type { NoteFilledRepository } from "@t3tools/contracts";
-
-const plain = (text: string) => text.replace(/\s+/gu, " ").trim().toLowerCase();
+import { plainNoteWords as plain, type NoteFilledRepository } from "@t3tools/contracts";
 
 const shortName = (repository: string) => repository.slice(repository.lastIndexOf("/") + 1);
 

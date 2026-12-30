@@ -40,6 +40,8 @@ export interface NoteRepositoryCase {
   readonly source: string;
   readonly said: string;
   readonly thread?: { readonly title: string; readonly context: string };
+  /** Titles this case alone adds to a repository's "about" lines. */
+  readonly moreAbout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** Null when the only right answer is none. */
   readonly expected: string | null;
 }
@@ -122,6 +124,16 @@ export const noteRepositoryCases: ReadonlyArray<NoteRepositoryCase> = [
     "points to two repositories",
     "checkout totals and the route list round money differently",
   ),
+  {
+    id: "feature-across-two",
+    source: "names a feature kept in one repository and shown in another",
+    said: "Let the group review feature show who disagreed.",
+    moreAbout: {
+      "acme/toolbelt": ["Group review plugin asks only one reviewer"],
+      "acme/workbench": ["Group review card is cut off on the phone"],
+    },
+    expected: null,
+  },
   empty("none-named", "names nothing", "this is too slow again"),
   empty("vague-thing", "names a thing any of them has", "make the buttons less loud"),
   empty(

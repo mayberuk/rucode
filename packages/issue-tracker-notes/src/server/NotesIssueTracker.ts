@@ -16,6 +16,7 @@ import {
   IssueTrackerKind,
   NoteError,
   NoteSource,
+  plainNoteWords,
   type IssueActor,
   type IssueCapabilities,
   type IssueState,
@@ -1030,13 +1031,15 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
         (note, at) => {
           const filled = note.ticket.filledRepository;
           // A filled repository rests on its quoted words, so an edit that drops them drops it.
+          const quotes = (words: string) =>
+            filled !== undefined && plainNoteWords(words).includes(plainNoteWords(filled.quote));
           const lostWords =
             input.body !== undefined &&
+            input.repository === undefined &&
             !note.ticket.repositoryChosen &&
-            filled !== undefined &&
-            note.summary.repository === filled.name &&
-            noteSaid(note).includes(filled.quote) &&
-            !noteSaid({ ...note, doc: { ...note.doc, body: input.body } }).includes(filled.quote);
+            note.summary.repository === filled?.name &&
+            quotes(noteSaid(note)) &&
+            !quotes(noteSaid({ ...note, doc: { ...note.doc, body: input.body } }));
           return Effect.succeed({
             ...noteChanges(
               note,

@@ -515,6 +515,12 @@ describe("NoteIntake", () => {
       byHand: { repositoryChosen: true },
       expected: null,
     },
+    {
+      name: "meets one he deleted from the file",
+      quote: "the footer",
+      byHand: { filledRepository: { name: "acme/widgets", quote: "the footer" } },
+      expected: null,
+    },
   ])("keeps the repository when the write-up $name", ({ quote, byHand, expected }) =>
     Effect.gen(function* () {
       const { startServer, filled, model, notes } = yield* setup;
@@ -530,7 +536,7 @@ describe("NoteIntake", () => {
       const added = yield* add({ said: "the footer jumps", flag: false, by: "user" });
       const done = yield* filled(added.key);
       assert.strictEqual(done.repository, expected);
-      assert.notProperty(done, "filledRepository");
+      assert.deepStrictEqual(done.filledRepository, byHand?.filledRepository);
     }).pipe(Effect.provide(layerServer)),
   );
 

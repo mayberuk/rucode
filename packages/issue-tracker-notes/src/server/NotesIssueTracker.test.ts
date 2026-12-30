@@ -1604,7 +1604,7 @@ describe("NotesIssueTracker", () => {
         const filled = { name: "acme/app", quote: "login page" };
         const { key } = yield* store.add({
           ...DRAFT,
-          said: "Sign-in trouble\n\nThe login page spins",
+          said: "Sign-in trouble\n\nThe Login  page spins",
         });
         const fill = store.update(key, () => ({
           repository: filled.name,
@@ -1617,6 +1617,11 @@ describe("NotesIssueTracker", () => {
         yield* api.update({ ...target, key, body: "The footer jumps" });
         expect(yield* store.get(key)).toMatchObject({ repository: null });
         expect(yield* store.get(key)).not.toHaveProperty("filledRepository");
+
+        yield* api.update({ ...target, key, body: "The login page spins" });
+        yield* fill;
+        yield* api.update({ ...target, key, body: "The footer jumps", repository: "acme/other" });
+        expect((yield* store.get(key)).repository).toBe("acme/other");
 
         yield* api.update({ ...target, key, body: "The login page spins" });
         yield* fill;

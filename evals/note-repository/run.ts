@@ -79,7 +79,10 @@ await Effect.runPromise(
           threadTitle: fixture.thread?.title ?? null,
           threadContext: fixture.thread?.context ?? null,
           repository: null,
-          repositories: knownRepositories,
+          repositories: knownRepositories.map(({ name, about }) => ({
+            name,
+            about: [...(fixture.moreAbout?.[name] ?? []), ...about],
+          })),
           candidates: [],
           modelSelection: { instanceId, model },
         }).pipe(

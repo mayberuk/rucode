@@ -1,4 +1,5 @@
 import {
+  isRepositoryByHand,
   type Note,
   NoteAddInput,
   type NoteEditInput,
@@ -204,12 +205,13 @@ const reportsFixedFault = (
 
 function writeUpPatch(
   result: NoteWriteUpGenerationResult,
-  { chosen, writeUp, said, repository, repositoryChosen }: Note,
+  note: Note,
   known: ReadonlyArray<string>,
 ) {
+  const { chosen, writeUp, said, repository } = note;
   const { ask } = result;
   const filled =
-    repository === null && !repositoryChosen
+    repository === null && !isRepositoryByHand(note)
       ? repositoryFromWords(said, result.repository, known)
       : null;
   return {
@@ -691,7 +693,7 @@ const make = Effect.gen(function* () {
               others.filter((other) => Date.parse(other.created) <= Date.parse(created)),
             );
         const known =
-          note.repository === null && !note.repositoryChosen
+          note.repository === null && !isRepositoryByHand(note)
             ? yield* knownRepositories(others)
             : [];
         const result = yield* writeUp(note, candidates, known);
