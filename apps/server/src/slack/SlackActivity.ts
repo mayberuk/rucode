@@ -908,7 +908,8 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     // The timer retries at its next look, so a failed read is not retried here.
     const read = yield* readTriggerMessage(trigger, 0);
     if (read?._tag === "Failed") return yield* read.error;
-    if (read === undefined || confirmed !== who) return;
+    // A reconnect names the same account again in a new object.
+    if (read === undefined || confirmed?.userId !== who.userId) return;
     // The DM unread count in a cached lookup predates this message.
     yield* directory.invalidateConversation(channelId);
     const { entry, info } = yield* rowFromTrigger(trigger, reason, read);

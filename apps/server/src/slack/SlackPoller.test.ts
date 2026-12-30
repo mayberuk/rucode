@@ -61,6 +61,7 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
   const calls: Array<string> = [];
   const looks: Array<string> = [];
   let interrupted = 0;
+  let polls = 0;
 
   const root = { ts: ts(-500), user: ME, text: "Parent" };
   const reply = (offset: number) => ({
@@ -218,7 +219,10 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
       Stream.prepend([true]),
     ),
   ).pipe(
-    Effect.provideService(SlackReads.SlackReads, reads),
+    Effect.provideService(SlackReads.SlackReads, {
+      ...reads,
+      poll: (tab) => Effect.suspend(() => (polls++, reads.poll(tab))),
+    }),
     Effect.provideService(SlackActivity.SlackActivity, activity),
     Effect.forkScoped,
   );
@@ -235,6 +239,7 @@ const start = Effect.fnUntraced(function* (initial: Partial<FakeSlack> = {}) {
     upserts,
     pass,
     interrupted: () => interrupted,
+    polls: () => polls,
     keys: () => (state?.rows ?? []).map((row) => row.key),
     setTimer: (checkOnTimer: boolean) => settings.updateSettings({ slack: { checkOnTimer } }),
     send: (channel: string, offset: number, eventId: string) =>
@@ -328,11 +333,12 @@ it.layer(NodeServices.layer)("SlackPoller", (test) => {
 
   test.effect("reads nothing for a login without a Slack connection", () =>
     Effect.gen(function* () {
-      const { calls, pass } = yield* start({ installed: false });
+      const { calls, polls, pass } = yield* start({ installed: false });
       yield* pass(45 * 60);
       expect(new Set(calls.filter((tool) => tool !== "slack_get_users"))).toStrictEqual(
         new Set(["slack_stream_ticket"]),
       );
+      expect(polls()).toBe(0);
     }),
   );
 });
