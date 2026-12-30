@@ -223,7 +223,6 @@ export function NoteRowItem(props: {
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:items-baseline @lg/notes:gap-x-0 @lg/notes:text-xs">
           <span
             onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
-            dir={textDirection(row.title)}
             className="contents @lg/notes:order-1 @lg/notes:line-clamp-2 @lg/notes:min-w-0 @lg/notes:text-pretty @lg/notes:text-sm @lg/notes:wrap-anywhere"
           >
             <span
