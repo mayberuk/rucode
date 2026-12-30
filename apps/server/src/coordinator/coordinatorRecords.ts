@@ -7,7 +7,7 @@ import {
   type CoordinatorSentMessage,
   type IsoDateTime,
 } from "@t3tools/contracts";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { resolveT3McpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -136,7 +136,7 @@ export const make = Effect.gen(function* () {
     function* (coordinator: ThreadId, since: IsoDateTime) {
       const rows = yield* calls(coordinator, since, SENDS);
       return rows.flatMap((row) => {
-        const tool = resolveT3McpToolId(row.toolName);
+        const tool = row.toolName === null ? null : resolveT3McpToolName(row.toolName);
         const message = tool === null ? null : sentOf(row, tool);
         return message === null ? [] : [message];
       });
@@ -249,7 +249,7 @@ export const make = Effect.gen(function* () {
         return failing
           .map(({ link, fact }) => {
             const names = (link.watch ?? link.endedWatch)?.failedChecks ?? [];
-            return `${names.join(", ")} (#${fact.number})`;
+            return `${names.join(", ") || "unnamed check"} (#${fact.number})`;
           })
           .join("; ");
       }

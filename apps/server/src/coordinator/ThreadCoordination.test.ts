@@ -25,7 +25,15 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import {
+  makeDynamicToolItem,
+  makeProviderThread,
+  makeTurnItem,
+  providerThreadUpdatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { carryQuestions, detectAsks } from "../orchestration-v2/needsYouQuestions.ts";
@@ -75,6 +83,32 @@ const realInputsLayer = inputsLayer.pipe(
   Layer.provide(
     Layer.mergeAll(
       Layer.mock(ProcessRunner)({}),
+      Layer.mock(HostResources)({}),
+      Layer.mock(ProviderRegistry)({}),
+    ),
+  ),
+  Layer.provideMerge(testLayer),
+);
+
+const committedLayer = inputsLayer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(ProcessRunner)({
+        run: (input) =>
+          input.command === "git" &&
+          input.args.join(" ") === "-C /work/driver log -1 --format=%h %s"
+            ? Effect.succeed({
+                stdout: "3f2a91c Larger tap targets\n",
+                stderr: "",
+                code: ChildProcessSpawner.ExitCode(0),
+                timedOut: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                stdoutInvalidUtf8: false,
+                stderrInvalidUtf8: false,
+              })
+            : Effect.die(`unexpected process call: ${input.command} ${input.args.join(" ")}`),
+      }),
       Layer.mock(HostResources)({}),
       Layer.mock(ProviderRegistry)({}),
     ),
@@ -133,6 +167,7 @@ const writeRun = (
     readonly completedAt: DateTime.Utc;
     readonly text: string;
   },
+  providerThreadId: ProviderThreadId | null = null,
 ) =>
   Effect.flatMap(EventSink.EventSinkV2, (sink) => {
     const now = answer?.startedAt ?? DateTime.makeUnsafe(START);
@@ -151,7 +186,7 @@ const writeRun = (
             ordinal: answer?.ordinal ?? 1,
             providerInstanceId: provider,
             modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
-            providerThreadId: null,
+            providerThreadId,
             userMessageId: MessageId.make(`message:${runId}`),
             rootNodeId: null,
             activeAttemptId: null,
@@ -812,4 +847,217 @@ it.effect("the orchestrator stores a follower on the shell and drops one nobody 
     // Set before the layers build, or their hourly cleanup replays every hour since 1970.
     (test) => Effect.andThen(TestClock.setTime(Date.parse(START)), test),
   ),
+);
+
+it.effect("reads a coordinator's messages and allowed actions back from its tool calls", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const { records } = yield* CoordinatorInputs;
+    const now = DateTime.makeUnsafe(START);
+    const calls = [
+      ["coordinator_message", { kind: "directive", threadId: driver, text: "Stop at the PR." }, {}],
+      ["coordinator_message", { kind: "answer", threadId: driver, answers: { q1: "Yes" } }, {}],
+      ["t3_thread_send", { threadId: successor, message: "Carry on." }, {}],
+      ["coordinator_message", { kind: "answer", threadId: driver, text: "Never sent." }, null],
+      [
+        "coordinator_check_grant",
+        { request: { action: "merge", repository: "o/r", pullRequest: 7 } },
+        { content: JSON.stringify({ allowed: true }) },
+      ],
+      [
+        "coordinator_check_grant",
+        { request: { action: "deploy" } },
+        { content: JSON.stringify({ allowed: false }) },
+      ],
+    ] as const;
+    yield* sink.write({
+      events: calls.map(([tool, input, output], index) =>
+        turnItemUpdatedEvent(
+          `event:call:${index}`,
+          makeDynamicToolItem(coordinator, TurnItemId.make(`item:call:${index}`), now, {
+            toolName: `mcp__t3-code__${tool}`,
+            ordinal: index + 1,
+            input,
+            ...(output === null ? { status: "failed" } : { output }),
+          }),
+        ),
+      ),
+    });
+
+    const since = "2026-12-22T00:00:00.000Z";
+    assert.deepStrictEqual(yield* records.sent(coordinator, since), [
+      { threadId: successor, kind: "message", at: START, text: "Carry on." },
+      { threadId: driver, kind: "answer", at: START, text: "Yes" },
+      { threadId: driver, kind: "directive", at: START, text: "Stop at the PR." },
+    ]);
+    assert.deepStrictEqual(yield* records.allowed(coordinator, since), [
+      { at: START, what: "merge o/r #7" },
+    ]);
+    assert.deepStrictEqual(yield* records.sent(coordinator, "2026-12-23T00:00:00.000Z"), []);
+  }).pipe(Effect.provide(realInputsLayer)),
+);
+
+it.effect("names what the ending session left running, with what it takes to start it again", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const { records } = yield* CoordinatorInputs;
+    const now = DateTime.makeUnsafe(START);
+    const active = ProviderThreadId.make("provider-thread:active");
+    const old = ProviderThreadId.make("provider-thread:old");
+    yield* write("thread.metadata-updated", {
+      ...thread(coordinator, "user"),
+      activeProviderThreadId: active,
+    });
+    yield* writeRun(coordinator, RunId.make("run:active"), "running", undefined, active);
+    const session = (id: ProviderThreadId, taskId: string) =>
+      providerThreadUpdatedEvent(
+        `event:${id}`,
+        makeProviderThread(coordinator, id, now, {
+          pendingBackgroundTasks: [
+            {
+              kind: "command",
+              taskId,
+              description: "Run checks",
+              itemId: TurnItemId.make(`item:${taskId}`),
+            },
+          ],
+        }),
+      );
+    const helper = (title: string, status: "running" | "completed", runId = "run:active") => ({
+      type: "subagent.updated" as const,
+      id: EventId.make(`event:helper:${title}`),
+      threadId: coordinator,
+      occurredAt: now,
+      payload: {
+        id: NodeId.make(`node:${title}`),
+        threadId: coordinator,
+        runId: RunId.make(runId),
+        parentNodeId: NodeId.make("node:parent"),
+        origin: "provider_native" as const,
+        createdBy: "agent" as const,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: provider,
+        providerThreadId: null,
+        childThreadId: null,
+        nativeTaskRef: null,
+        prompt: "Look into it",
+        title,
+        model: null,
+        status,
+        result: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      },
+    });
+    yield* sink.write({
+      events: [
+        session(old, "old"),
+        session(active, "checks"),
+        turnItemUpdatedEvent(
+          "event:command",
+          makeTurnItem(coordinator, TurnItemId.make("item:checks"), now, {
+            type: "command_execution",
+            input: "cd /work/main && timeout 600 npm test",
+            output:
+              "Command running in background. Output is being written to: /tmp/tasks/b1.output. You will be told.",
+          }),
+        ),
+        helper("Find the leak", "running"),
+        helper("Finished", "completed"),
+        helper("Earlier session", "running", "run:old"),
+      ],
+    });
+
+    assert.deepStrictEqual(yield* records.leftRunning(coordinator), [
+      { kind: "helper", label: "Find the leak" },
+      {
+        kind: "shell",
+        label: "Run checks (id checks)",
+        command: {
+          text: "cd /work/main && timeout 600 npm test",
+          outputFile: "/tmp/tasks/b1.output",
+        },
+      },
+    ]);
+  }).pipe(Effect.provide(realInputsLayer)),
+);
+
+it.effect("reads the facts that go under a driver's question", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const { records } = yield* CoordinatorInputs;
+    const now = DateTime.makeUnsafe(START);
+    assert.strictEqual(yield* records.failingCheck(driver), undefined);
+    yield* write("thread.created", {
+      ...thread(driver, "agent"),
+      worktreePath: "/work/driver",
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "o/r",
+          number: 7,
+          url: "https://github.com/o/r/pull/7",
+          source: "manual",
+          linkedAt: START,
+          stack: null,
+          snapshot: {
+            state: "open",
+            title: "Tap targets",
+            headBranch: "fix",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: null,
+            syncedAt: START,
+            headSha: "head-a",
+          },
+          watch: {
+            startedAt: START,
+            headSha: "head-a",
+            failedChecks: ["lint"],
+            passed: false,
+            passedChecks: [],
+            remarksThrough: START,
+            remarkIds: [],
+            conflicting: false,
+            wakes: 0,
+          },
+        },
+      ],
+    });
+    assert.strictEqual(yield* records.latestCommit(driver), "3f2a91c Larger tap targets");
+    assert.strictEqual(yield* records.failingCheck(driver), "lint (#7)");
+
+    const requestId = RuntimeRequestId.make("request:card");
+    yield* sink.write({
+      events: [
+        turnItemUpdatedEvent(
+          "event:card",
+          makeTurnItem(driver, TurnItemId.make("item:card"), now, {
+            type: "user_input_request",
+            status: "waiting",
+            requestId,
+            questions: [
+              {
+                id: "q1",
+                header: "Simulator",
+                question: "May we start our own simulator?",
+                options: [
+                  { label: "Now", description: "Start it" },
+                  { label: "Later", description: "Wait" },
+                ],
+              },
+            ],
+          }),
+        ),
+      ],
+    });
+    assert.strictEqual(
+      yield* records.cardQuestion(driver, requestId),
+      "May we start our own simulator?\nOptions: Now; Later\nAnswer it with requestId request:card, answers keyed q1.",
+    );
+  }).pipe(Effect.provide(committedLayer)),
 );
