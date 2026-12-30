@@ -75,7 +75,12 @@ const GrantUse = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   /** The other environment an allowed restart was for. */
   environmentId: Schema.optionalKey(EnvironmentId),
+  /** The raise an allowed spend increase was for. */
+  raise: Schema.optionalKey(
+    Schema.Struct({ run: Schema.String, fromUsd: Schema.Number, toUsd: Schema.Number }),
+  ),
 });
+export type GrantUse = typeof GrantUse.Type;
 
 const RuleFire = Schema.Struct({
   ruleId: RuleId,

@@ -440,6 +440,11 @@ export const orchestratorMcpLaunchWorkFields = {
       description: "true: the person will talk in it. false: a driver.",
     }),
   ),
+  driverBudgetUsd: Schema.optional(
+    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: "Spend limit, helpers included.",
+    }),
+  ),
 };
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({

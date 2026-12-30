@@ -93,7 +93,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
-    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project still exists). To clone: `t3_project_clone` first.",
+    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project stays). To clone: `t3_project_clone` first.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
@@ -187,7 +187,7 @@ const DriverDoneBy = IsoDateTime.annotate({
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Check a launch via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator: set `forPerson`; for Claude, `work` to agreed-plan (Sonnet) or analysis-or-decision (Opus). `modelFromPerson` overrides, quoting them verbatim. RuCode cannot verify it.",
+    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator: set `forPerson`, `driverBudgetUsd` and, for Claude, `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override: `modelFromPerson`, the person's choice verbatim. RuCode cannot verify it.",
   parameters: Schema.Struct({
     ...orchestratorMcpAccountFields,
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -238,11 +238,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     driverDoneBy: Schema.optional(DriverDoneBy),
-    driverBudgetUsd: Schema.optional(
-      Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-        description: "Approved spend limit, helpers included.",
-      }),
-    ),
+
     initiative: Schema.optional(
       Schema.Struct({
         initiativeId: InitiativeId.annotate({
@@ -260,7 +256,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         ),
       }).annotate({
         description:
-          "Initiative driver: records its launcher; filed under the initiative, not your threads. `launchRecord` reports both.",
+          "Initiative driver: records its launcher; filed under the initiative, not your threads.",
       }),
     ),
     // Made optional here: upstream edits the lines around `title` above, so changing it there conflicts.

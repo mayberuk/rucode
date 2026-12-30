@@ -42,7 +42,7 @@ import {
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
-import { listLaunches, type LaunchRecord } from "./launchRecord.ts";
+import { launcherWaits, listLaunches, type LaunchRecord } from "./launchRecord.ts";
 
 const RECHECK_MS = 60_000;
 const SETTLE_QUIET_MS = 10 * 60_000;
@@ -467,7 +467,7 @@ const make = Effect.gen(function* () {
   });
 
   const remember = (driverId: ThreadId, record: LaunchRecord) => {
-    if (record.launcherThreadId === null) {
+    if (record.launcherThreadId === null || !launcherWaits(record)) {
       launches.delete(driverId);
       return;
     }
@@ -552,7 +552,8 @@ const make = Effect.gen(function* () {
     launched: Effect.fn("LauncherTidying.launched")(function* (driverId, record) {
       const previous = launches.get(driverId)?.launcherId;
       remember(driverId, record);
-      if (record.launcherThreadId !== null) yield* check(record.launcherThreadId);
+      if (record.launcherThreadId !== null && launcherWaits(record))
+        yield* check(record.launcherThreadId);
       if (previous !== undefined && previous !== record.launcherThreadId) yield* check(previous);
     }),
   });
