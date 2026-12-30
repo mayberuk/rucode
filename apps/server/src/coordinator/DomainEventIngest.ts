@@ -352,7 +352,16 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
               !(yield* isSideRun(run.threadId, run.id))
             ? "coordinator-run-fresh"
             : null;
-      if (kind !== null) yield* host.emit({ kind, threadId: run.threadId, runId: run.id });
+      if (kind !== null) {
+        yield* host.emit({
+          kind,
+          threadId: run.threadId,
+          runId: run.id,
+          ...(kind === "coordinator-run-fresh" && run.handover === true
+            ? { handoverMessageId: run.userMessageId }
+            : {}),
+        });
+      }
     }
     const continued = run.restartContinuationOfRunId;
     if (continued !== undefined && pendingFailures.delete(continued)) {

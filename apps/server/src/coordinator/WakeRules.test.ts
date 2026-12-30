@@ -1301,6 +1301,29 @@ describe("thread changes", () => {
           waitingOn: fact({ kind: "person", label: "a yes", since: at(-200) }, "status-tool"),
         },
       });
+      // A delivered helper raises nothing on the slower look either.
+      yield* still({ facts: { resultDelivered: true } });
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(-120) });
+      const watch: CoordinatorWatch = {
+        id: WatchId.make("watch_stopped"),
+        label: "Check results",
+        condition: "The import has finished",
+        threadId: worker,
+        createdAt: at(-300),
+        dueAt: at(300),
+        removedAt: null,
+        firedAt: null,
+      };
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+        kind: "watch",
+        id: watch.id,
+        status: "active",
+        threadId: worker,
+        createdAt: watch.createdAt,
+        updatedAt: watch.createdAt,
+        body: watch,
+      });
+      yield* still({});
       yield* sentinel;
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
     }).pipe(Effect.provide(testLayer)),

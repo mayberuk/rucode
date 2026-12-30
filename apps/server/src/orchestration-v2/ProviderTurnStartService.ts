@@ -2004,7 +2004,9 @@ export const layer: Layer.Layer<
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // The fresh session reads who it is before the message that started it.
       const handoverText =
-        run.handover === true ? yield* CoordinatorFreshStart.text(run.threadId) : "";
+        run.handover === true
+          ? yield* CoordinatorFreshStart.text({ threadId: run.threadId, runId: run.id })
+          : "";
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const askedText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)

@@ -2135,8 +2135,8 @@ const make = Effect.gen(function* () {
     answered: Answered,
   ) {
     yield* personOrCoordinator(caller, "An answer");
-    const closed = yield* scheduler.closeQuestions(answered);
-    yield* mutating(registry.endNeed(answered.threadId, closed));
+    const endsNeed = yield* scheduler.closeQuestions(answered);
+    yield* mutating(registry.endNeed(answered.threadId, endsNeed));
   });
 
   const estimate = Effect.fn("CoordinatorService.estimate")(function* (
@@ -2550,18 +2550,27 @@ export const inputsLayer = Layer.effect(
                   .filter((task) => task.childThreadId === threadId)
                   .at(-1);
           const delivery = own?.completionDelivery?.state;
+          const { messages, runs } = yield* projections.getThreadRecords(
+            threadId,
+            ["messages", "runs"],
+            { messageRoles: ["assistant"], recentMessageLimit: 1 },
+          );
+          // A turn since it finished, from a reminder say, ends with nobody told.
+          const finishedAt = own?.completedAt;
+          const worked =
+            finishedAt != null &&
+            runs.some((run) => DateTime.isGreaterThan(run.requestedAt, finishedAt));
+          const resultOwed = (state: string | undefined) =>
+            state === "pending" || state === "claimed";
           const [scheduled] = yield* sql`
             SELECT 1 FROM scheduled_tasks
             WHERE thread_id = ${threadId} AND enabled = 1 AND next_run_at IS NOT NULL
             LIMIT 1
           `;
-          const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
-            messageRoles: ["assistant"],
-            recentMessageLimit: 1,
-          });
           const said = messages.at(-1)?.text.replace(/\s+/g, " ").trim() ?? "";
           return {
             resultDelivered:
+              !worked &&
               own?.status === "completed" &&
               (delivery === "delivered" || delivery === "acknowledged"),
             willBeWoken:
@@ -2569,7 +2578,11 @@ export const inputsLayer = Layer.effect(
               scheduled !== undefined ||
               (thread.openQuestions?.length ?? 0) > 0 ||
               (thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
-              (yield* helpersOf(threadId)).some((task) => isOrchestrationV2WorkActive(task.status)),
+              (yield* helpersOf(threadId)).some(
+                (task) =>
+                  isOrchestrationV2WorkActive(task.status) ||
+                  resultOwed(task.completionDelivery?.state),
+              ),
             lastWords:
               said === ""
                 ? null

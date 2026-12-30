@@ -164,7 +164,7 @@ const harness = (setup: Setup = {}) => {
   const holds: Array<{ caller: CoordinatorService.CoordinatorCaller; input: SetHoldParameters }> =
     [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
-  const closed: Array<boolean> = [];
+  const closed: Array<ThreadId> = [];
   const reads: Array<string> = [];
 
   const wrongScope = (method: string) =>
@@ -191,7 +191,7 @@ const harness = (setup: Setup = {}) => {
       return Effect.void;
     },
     closeQuestions: (_caller, answered) => {
-      closed.push(answered.explicit);
+      closed.push(answered.threadId);
       return Effect.void;
     },
   });
@@ -752,17 +752,17 @@ describe("sendCoordinatorMessage", () => {
       }),
     );
 
-    it.effect("closes questions for the wakes: an answer fully, a directive only as shown", () =>
+    it.effect("closes questions for the wakes after an answer or a directive", () =>
       Effect.gen(function* () {
         const test = harness();
         yield* test.run({ threadId: target, kind: "answer", text: "Use v2." });
         yield* test.run({ threadId: target, kind: "directive", text: "Rebase now." });
         yield* test.run({ threadId: target, kind: "heads-up", text: "The slot is yours." });
-        expect(test.closed).toEqual([true, false]);
+        expect(test.closed).toEqual([target, target]);
 
         const after = harness({ messages: [message("user", AFTER_STATUS)] });
         yield* after.run({ threadId: target, kind: "answer", text: "Use v2." });
-        expect(after.closed).toEqual([false]);
+        expect(after.closed).toEqual([target]);
       }),
     );
 

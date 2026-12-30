@@ -260,7 +260,6 @@ const settlingQuestions = Effect.fn("CoordinatorMessage.settlingQuestions")(func
 /** Sends, then quiets what would only tell the coordinator an answered question again. */
 const closingWakes = Effect.fn("CoordinatorMessage.closingWakes")(function* <A, E, R>(
   threadId: ThreadId,
-  explicit: boolean,
   send: Effect.Effect<A, E, R>,
 ) {
   const sentAt = yield* Clock.currentTimeMillis;
@@ -272,7 +271,6 @@ const closingWakes = Effect.fn("CoordinatorMessage.closingWakes")(function* <A, 
     yield* service.closeQuestions(caller, {
       threadId,
       sentAt,
-      explicit,
       turns: projection.runs.map((run) => DateTime.toEpochMillis(run.requestedAt)),
       pendingCard: projection.runtimeRequests.some(
         (request) => request.kind === "user_input" && request.status === "pending",
@@ -403,14 +401,10 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
       const sending = needs === "nothing" ? send(message, "auto", key) : steerOrStart(message);
       // Questions asked since the report may be the person's to answer, so they stay listed.
       const wrote = yield* personWroteSince(threadId, record.status.observedAt);
-      return yield* closingWakes(
-        threadId,
-        !wrote,
-        wrote ? sending : settlingQuestions(threadId, sending),
-      );
+      return yield* closingWakes(threadId, wrote ? sending : settlingQuestions(threadId, sending));
     }
     case "directive":
-      return yield* closingWakes(threadId, false, steerOrStart(message));
+      return yield* closingWakes(threadId, steerOrStart(message));
     case "heads-up":
       return yield* send(message, "queue", key);
     case "stop": {

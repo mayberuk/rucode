@@ -1860,6 +1860,7 @@ it.effect(
         model: "gpt-5.4",
       } as const;
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const due = yield* Ref.make(true);
       const layer = makeScheduledTaskServiceLayer({
         sql,
         adapters: [makeCapturingCodexAdapter(capturedTurns, { response: "ok", modelSelection })],
@@ -1899,12 +1900,13 @@ it.effect(
         assert.deepInclude(run, { freshContext: true, handover: true });
         // A scheduled fresh run is otherwise a side conversation the thread's own one skips.
         assert.isFalse(isScheduledFreshRun(run, records.turnItems));
-      }).pipe(Effect.provide(layer));
-    }).pipe(
-      Effect.provide(SqlitePersistence.layerMemory),
-      Effect.provideService(CoordinatorFreshStart.CoordinatorFreshStart, {
-        claim: () => Effect.succeed(true),
-        text: () => Effect.succeed("HANDOVER"),
-      }),
-    ),
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(CoordinatorFreshStart.CoordinatorFreshStart, {
+          claim: () => Ref.get(due),
+          pending: () => Ref.get(due),
+          text: () => Ref.set(due, false).pipe(Effect.as("HANDOVER")),
+        }),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

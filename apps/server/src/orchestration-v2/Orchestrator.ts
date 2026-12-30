@@ -4289,6 +4289,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition: null,
         startedAt: null,
         contextHandoffId: activeHandoff?.id ?? null,
+        ...(handover ? { freshContext: true, handover: true } : {}),
         ...wakeWorkStartedAt(
           projection,
           {

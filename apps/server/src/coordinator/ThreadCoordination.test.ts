@@ -46,6 +46,7 @@ import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { makeRun } from "../../testkit/PersistenceFixtures.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
@@ -616,7 +617,7 @@ it.effect("reads what a stopped thread still waits for", () =>
                 : { completionDelivery: { state: delivery, observedByRunId: null } }),
               result: null,
               startedAt: now,
-              completedAt: null,
+              completedAt: status === "completed" ? now : null,
               updatedAt: now,
             },
           },
@@ -632,11 +633,35 @@ it.effect("reads what a stopped thread still waits for", () =>
     ]);
     yield* helper("running", undefined);
     assert.isTrue(yield* stillWaits);
+    // Its result is still on the way to the thread.
     yield* helper("completed", "pending");
-    assert.isFalse(yield* stillWaits);
+    assert.isTrue(yield* stillWaits);
     assert.deepStrictEqual(yield* ofChild, [false, true]);
     yield* helper("completed", "delivered");
     assert.deepStrictEqual(yield* ofChild, [true, true]);
+
+    // A later turn, from a reminder say, stops with nobody told.
+    yield* sink.write({
+      events: [
+        {
+          type: "run.created",
+          id: EventId.make("event:after-delivery"),
+          threadId: child,
+          occurredAt: now,
+          payload: makeRun(
+            child,
+            RunId.make("run:after-delivery"),
+            DateTime.add(now, { hours: 1 }),
+            {
+              ordinal: 1,
+              status: "completed",
+              userMessageId: MessageId.make("message:after-delivery"),
+            },
+          ),
+        },
+      ],
+    });
+    assert.deepStrictEqual(yield* ofChild, [false, true]);
   }).pipe(Effect.provide(realInputsLayer)),
 );
 

@@ -7,6 +7,7 @@ import {
   ProviderThreadId,
   ThreadId,
   RunId,
+  EventId,
   type CacheWindow,
   type Fact,
   type OrchestrationV2ServerCommand,
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,9 +26,20 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import { makeThread } from "../../testkit/PersistenceFixtures.ts";
+import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";
 import { StopSwitch } from "../chief/services.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -222,78 +235,70 @@ const asksBy = (kind: "status-needs" | "question", text: string, seconds: number
     source: kind === "status-needs" ? "status-tool" : "rucode-events",
     observedAt: at(seconds),
   });
-const answeredAt = (seconds: number, explicit: boolean) => ({
+const answeredAt = (seconds: number) => ({
   threadId: worker,
   sentAt: Date.parse(at(seconds)),
-  explicit,
   turns: [Date.parse(at(-60)), Date.parse(at(seconds + 1))],
   pendingCard: false,
 });
 
 describe("answered questions", () => {
-  const reported = asksBy("status-needs", "may I read the slow list, read only?", 0);
-  const closingText = asksBy("question", "Shall I read the slow list?", 7);
+  const shown = asksBy("status-needs", "may I read the slow list, read only?", 0);
+  const changed = (seconds: number) =>
+    asksBy("status-needs", "may I delete the old profiles?", seconds);
 
-  it.effect("withdraws the queued wake that repeats a question the answer was shown", () =>
+  it.effect.each([0, 1, 2])(
+    "quiets only the shown question, in its own words, with %i wakes queued",
+    (queuedWakes) =>
+      Effect.gen(function* () {
+        const { scheduler, rig } = yield* begin;
+        const deliver = Effect.fnUntraced(function* (next: WakeItem) {
+          yield* scheduler.enqueue(next, true);
+          yield* TestClock.adjust("6 seconds");
+          return yield* Queue.take(rig.sent);
+        });
+        yield* deliver(shown);
+        const queued = new Map<MessageId, RunId>();
+        const waiting = [{ ...shown, observedAt: at(6) }, changed(12)];
+        for (const [index, next] of waiting.slice(0, queuedWakes).entries()) {
+          queued.set((yield* deliver(next)).messageId, RunId.make(`run:${index}`));
+          yield* Ref.set(rig.queued, new Map(queued));
+        }
+        const otherWords = asksBy("question", "Shall I read the slow list?", 20);
+        const message = messageOf("may I profile it after 20:40? The import is done.");
+        yield* scheduler.enqueue(changed(22), false);
+        yield* scheduler.enqueue(otherWords, false);
+        yield* scheduler.enqueue(message, false);
+
+        const endsNeed = yield* scheduler.closeQuestions(answeredAt(45));
+
+        assert.deepStrictEqual(yield* scheduler.pending, [changed(22), otherWords, message]);
+        assert.deepStrictEqual(
+          yield* Ref.get(rig.withdrawn),
+          queuedWakes === 0 ? [] : [RunId.make("run:0")],
+        );
+        assert.isTrue(endsNeed(Date.parse(at(0))));
+        assert.isFalse(endsNeed(Date.parse(at(22))));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("drops an unsent repeat in the same words, unless a later turn asked it", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;
-      yield* scheduler.enqueue(reported, true);
+      yield* scheduler.enqueue(shown, true);
       yield* TestClock.adjust("6 seconds");
       yield* Queue.take(rig.sent);
-      yield* scheduler.enqueue(closingText, true);
-      yield* TestClock.adjust("6 seconds");
-      const repeat = yield* Queue.take(rig.sent);
-      yield* Ref.set(rig.queued, new Map([[repeat.messageId, RunId.make("run:repeat")]]));
+      const repeat = { ...shown, observedAt: at(30) };
 
-      const closed = yield* scheduler.closeQuestions(answeredAt(45, false));
-
-      assert.deepStrictEqual(yield* Ref.get(rig.withdrawn), [RunId.make("run:repeat")]);
-      assert.isTrue(closed(Date.parse(at(0))));
-      assert.isFalse(closed(Date.parse(at(50))));
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("an answer drops the waiting question wakes and keeps the message", () =>
-    Effect.gen(function* () {
-      const { scheduler } = yield* begin;
-      const message = messageOf("may I profile it after 20:40? The import is done.");
-      yield* scheduler.enqueue(asksBy("status-needs", "may I run the profile?", 0), false);
-      yield* scheduler.enqueue(message, false);
-      yield* scheduler.enqueue(asksBy("question", "Run the profile tonight?", 5), false);
-
-      yield* scheduler.closeQuestions(answeredAt(80, true));
-
-      assert.deepStrictEqual(yield* scheduler.pending, [message]);
-      const next = asksBy("status-needs", "may I delete the old profiles?", 90);
-      yield* scheduler.enqueue(next, false);
-      assert.deepStrictEqual(yield* scheduler.pending, [next, message]);
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("keeps a question the coordinator was never shown when it sends a directive", () =>
-    Effect.gen(function* () {
-      const { scheduler } = yield* begin;
-      yield* scheduler.enqueue(reported, false);
-      yield* scheduler.closeQuestions(answeredAt(45, false));
-      assert.deepStrictEqual(yield* scheduler.pending, [reported]);
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("keeps a question from a later turn than the one the coordinator was shown", () =>
-    Effect.gen(function* () {
-      const { scheduler, rig } = yield* begin;
-      yield* scheduler.enqueue(reported, true);
-      yield* TestClock.adjust("6 seconds");
-      yield* Queue.take(rig.sent);
-      const later = asksBy("question", "Which of the two tables do you mean?", 40);
-      yield* scheduler.enqueue(later, false);
-
+      yield* scheduler.enqueue(repeat, false);
       yield* scheduler.closeQuestions({
-        ...answeredAt(45, false),
+        ...answeredAt(45),
         turns: [Date.parse(at(-60)), Date.parse(at(20))],
       });
+      assert.deepStrictEqual(yield* scheduler.pending, [repeat]);
 
-      assert.deepStrictEqual(yield* scheduler.pending, [later]);
+      yield* scheduler.closeQuestions(answeredAt(45));
+      assert.deepStrictEqual(yield* scheduler.pending, []);
     }).pipe(Effect.provide(testLayer)),
   );
 });
@@ -954,6 +959,117 @@ describe("the thread delivery", () => {
     }),
   );
 });
+
+const BUSY_STATES = [
+  { state: "idle", busy: false, queued: 0 },
+  { state: "in a running turn", busy: true, queued: 0 },
+  { state: "with one message queued", busy: true, queued: 1 },
+  { state: "with two messages queued", busy: true, queued: 2 },
+] as const;
+
+it.effect.each(BUSY_STATES.flatMap((row) => [false, true].map((due) => ({ ...row, due }))))(
+  "a coordinator $state takes a stopped-chat alert and a wake, fresh start due: $due",
+  ({ busy, queued, due }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const pending = yield* Ref.make(false);
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const release = yield* Deferred.make<void>();
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      } as const;
+      const layer = makeScheduledTaskServiceLayer({
+        sql,
+        adapters: [
+          makeCapturingCodexAdapter(turns, {
+            response: "ok",
+            modelSelection,
+            holdTurn: Deferred.await(release),
+          }),
+        ],
+      });
+
+      yield* Effect.gen(function* () {
+        const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const now = yield* DateTime.now;
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make("event:coordinator"),
+              type: "thread.created",
+              threadId: coordinator,
+              occurredAt: now,
+              payload: makeThread(coordinator, now, { modelSelection }),
+            },
+          ],
+        });
+        const send = (text: string, intoTurn = false) =>
+          Effect.flatMap(WakeDelivery, (delivery) =>
+            delivery.deliver({
+              threadId: coordinator,
+              messageId: MessageId.make(`message:coordinator-wake:${text}`),
+              text,
+              ...(intoTurn ? { intoTurn: true as const } : {}),
+            }),
+          ).pipe(Effect.provide(deliveryLayer));
+
+        if (busy) {
+          yield* send("running");
+          yield* effectWorker.drain();
+          yield* threads
+            .streamStoredEventsFrom({
+              threadId: coordinator,
+              afterSequence: 0,
+              eventType: "provider-turn.updated",
+            })
+            .pipe(Stream.runHead);
+        }
+        for (let index = 0; index < queued; index++) yield* send(`queued-${index}`);
+        yield* Ref.set(pending, due);
+        yield* send("stopped", true);
+        yield* send("wake");
+        yield* Deferred.succeed(release, undefined);
+
+        // The alert joins the running turn unless a fresh start has to come first.
+        const steered = busy && !due;
+        const expected = (busy ? 1 : 0) + queued + (steered ? 1 : 2);
+        yield* effectWorker.drain();
+        yield* threads.streamStoredEventsFrom({ threadId: coordinator, afterSequence: 0 }).pipe(
+          Stream.mapEffect(() =>
+            effectWorker
+              .drain()
+              .pipe(Effect.andThen(threads.getThreadRecords(coordinator, ["runs"]))),
+          ),
+          Stream.filter(({ runs }) => runs.every((run) => run.status === "completed")),
+          Stream.runHead,
+        );
+
+        const { runs, messages } = yield* threads.getThreadRecords(coordinator, [
+          "runs",
+          "messages",
+        ]);
+        const runOf = (text: string) => messages.find((message) => message.text === text)?.runId;
+        assert.strictEqual(runOf("stopped") === runOf("running") && busy, steered);
+        assert.strictEqual(runs.length, expected);
+        const texts = (yield* Ref.get(turns)).map(({ text }) => text);
+        // The first turn after the one already running reads the handover, and no other does.
+        assert.deepStrictEqual(
+          texts.flatMap((text, index) => (text.startsWith("HANDOVER") ? [index] : [])),
+          due ? [busy ? 1 : 0] : [],
+        );
+        assert.strictEqual(runs.filter((run) => run.handover === true).length, due ? 1 : 0);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(CoordinatorFreshStart.CoordinatorFreshStart, {
+          claim: () => Ref.get(pending),
+          pending: () => Ref.get(pending),
+          text: () => Ref.set(pending, false).pipe(Effect.as("HANDOVER")),
+        }),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
 
 it.layer(NodeServices.layer)("the cache window source", (it) => {
   const SESSION = "6e67a33e-c729-44db-9a4b-1d3d611dd8df";

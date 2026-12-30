@@ -59,7 +59,10 @@ const FORCE_PERCENT = 95;
 /** A fresh session rereads its notes, so size alone does not replace one younger than this. */
 const SIZE_SPACING_MS = 30 * 60_000;
 const SENT_FACT = "handoverSentAt";
-/** A fresh start that is due and waits for the next message, so it costs no turn of its own. */
+/**
+ * `true` while a due fresh start waits for the next message, so it costs no turn of its own; the
+ * run's id once that run has read the handover and has not yet reported its session.
+ */
 const PENDING_FACT = "freshStartPending";
 
 export const CoordinatorHandoverInput = Schema.Union([
@@ -287,8 +290,7 @@ export const layer = Layer.effect(
     let boundaryMessageId: MessageId | null = null;
     let lastSentAt: number | null = null;
     let sentAtBefore: number | null = null;
-    let pendingThread: ThreadId | null = null;
-    let claimed: CoordinatorFreshStart.FreshStartClaim | null = null;
+    let memoryMark: { readonly threadId: ThreadId; readonly value: boolean | RunId } | null = null;
     const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
     const timer = yield* FiberHandle.make<void, never>();
     const lock = yield* Semaphore.make(1);
@@ -425,7 +427,8 @@ export const layer = Layer.effect(
     const readRotation: typeof Registry.readRotation = (threadId) =>
       Effect.sync(() => {
         if (owner !== threadId) return Registry.idleRotation;
-        const due = armed !== null || pendingThread === threadId;
+        const due =
+          armed !== null || (memoryMark?.threadId === threadId && memoryMark.value === true);
         return {
           rotation: due ? "armed" : handoverRun !== null ? "sent" : "idle",
           usedTokens,
@@ -466,29 +469,34 @@ export const layer = Layer.effect(
       ),
     );
 
-    const isPending = Effect.fn("CoordinatorHandover.isPending")(
+    const readMark = Effect.fn("CoordinatorHandover.readMark")(
       function* (threadId: ThreadId) {
-        if (Option.isNone(store)) return pendingThread === threadId;
+        if (Option.isNone(store)) {
+          return memoryMark?.threadId === threadId ? memoryMark.value : false;
+        }
         const facts = yield* store.value.getFacts(threadId);
-        const pending = facts.find((fact) => fact.factKey === PENDING_FACT)?.value === true;
-        if (pending) pendingThread = threadId;
-        return pending;
+        const value = facts.find((fact) => fact.factKey === PENDING_FACT)?.value;
+        const mark = value === true ? true : typeof value === "string" ? (value as RunId) : false;
+        memoryMark = { threadId, value: mark };
+        return mark;
       },
       Effect.catch((error) =>
         Effect.logWarning("Could not read whether a coordinator fresh start is due", {
           error,
-        }).pipe(Effect.as(false)),
+        }).pipe(Effect.as(false as const)),
       ),
     );
+    const isPending = (threadId: ThreadId) =>
+      Effect.map(readMark(threadId), (mark) => mark === true);
 
-    const setPending = Effect.fn("CoordinatorHandover.setPending")(
-      function* (threadId: ThreadId, pending: boolean) {
-        pendingThread = pending ? threadId : null;
+    const setMark = Effect.fn("CoordinatorHandover.setMark")(
+      function* (threadId: ThreadId, value: boolean | RunId) {
+        memoryMark = { threadId, value };
         if (Option.isNone(store)) return;
         yield* store.value.putFact({
           threadId,
           factKey: PENDING_FACT,
-          value: pending,
+          value,
           source: "coordinator",
           observedAt: iso(yield* Clock.currentTimeMillis),
           budgetSeconds: null,
@@ -590,7 +598,7 @@ export const layer = Layer.effect(
       const held = { ...state, held: true, own: state.own || force };
       if (!held.own) {
         forget();
-        yield* setPending(state.threadId, true);
+        yield* setMark(state.threadId, true);
         return null;
       }
       armed = held;
@@ -612,8 +620,7 @@ export const layer = Layer.effect(
       forget();
       if (result.success === null) return null;
       // This session start serves any waiting one too.
-      yield* setPending(state.threadId, false);
-      claimed = null;
+      yield* setMark(state.threadId, false);
       handoverRun = result.success.runId ?? null;
       freshRun = handoverRun;
       carriedOverItems = state.carriedOverItems;
@@ -677,7 +684,7 @@ export const layer = Layer.effect(
               ? nowMs
               : ((yield* windowSendAt(service, caller.threadId)) ?? nowMs + LONGEST_WINDOW_MS);
           yield* selectOwner(caller.threadId);
-          yield* setPending(caller.threadId, false);
+          yield* setMark(caller.threadId, false);
           return yield* schedule({
             own: true,
             token: `${nowMs}-${++sequence}`,
@@ -697,7 +704,7 @@ export const layer = Layer.effect(
 
     const cancel = Effect.fn("CoordinatorHandover.cancel")(function* () {
       const caller = yield* requireRole("coordinator");
-      yield* lock.withPermit(disarm.pipe(Effect.andThen(setPending(caller.threadId, false))));
+      yield* lock.withPermit(disarm.pipe(Effect.andThen(setMark(caller.threadId, false))));
       return { armed: false, sendAt: null, sentMessageId: null };
     });
 
@@ -736,7 +743,7 @@ export const layer = Layer.effect(
         return scope;
       });
 
-      const handoverText = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const handoverText = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
         const shell = yield* threads.getThreadShell(threadId);
         if (shell === null) return "";
         const now = yield* Clock.currentTimeMillis;
@@ -751,7 +758,7 @@ export const layer = Layer.effect(
           Effect.orElseSucceed(() => null),
         );
         const scope = yield* scopeFor(threadId, shell.providerInstanceId, now);
-        const exchanges = yield* readExchanges({ scope, threadId }, claimed?.runId).pipe(
+        const exchanges = yield* readExchanges({ scope, threadId }, runId).pipe(
           Effect.orElseSucceed(() => []),
         );
         carriedOverItems = listedItems(note);
@@ -765,17 +772,23 @@ export const layer = Layer.effect(
       });
 
       const freshStart = yield* CoordinatorFreshStart.CoordinatorFreshStart;
-      const before = { claim: freshStart.claim, text: freshStart.text };
+      const before = { ...freshStart };
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          freshStart.claim = Effect.fnUntraced(function* (claim) {
-            if (!(yield* service.isCoordinatorThread(claim.threadId))) return false;
-            if (!(yield* isPending(claim.threadId))) return false;
-            claimed = claim;
-            return true;
+          freshStart.pending = Effect.fnUntraced(function* (threadId) {
+            return (yield* service.isCoordinatorThread(threadId)) && (yield* isPending(threadId));
           });
+          freshStart.claim = ({ threadId }) => freshStart.pending(threadId);
           // A defect, so the caller logs it and the turn still starts.
-          freshStart.text = (threadId) => handoverText(threadId).pipe(Effect.orDie);
+          freshStart.text = ({ threadId, runId }) =>
+            handoverText(threadId, runId).pipe(
+              Effect.tap(() =>
+                Effect.gen(function* () {
+                  if (yield* isPending(threadId)) yield* setMark(threadId, runId);
+                }),
+              ),
+              Effect.orDie,
+            );
         }),
         () => Effect.sync(() => void Object.assign(freshStart, before)),
       );
@@ -825,22 +838,28 @@ export const layer = Layer.effect(
             freshRun = change.runId;
             if (owner === change.threadId && armed?.held && handoverRun !== change.runId)
               yield* disarm;
-            // Any fresh session serves a pending start, whoever asked for it.
-            if (!(yield* isPending(change.threadId))) return;
-            yield* setPending(change.threadId, false);
-            if (claimed?.runId !== change.runId) return;
-            const { messageId } = claimed;
+            const { handoverMessageId } = change;
+            if (handoverMessageId === undefined) {
+              // Any other fresh session serves a waiting start, whoever asked for it.
+              if (yield* isPending(change.threadId)) yield* setMark(change.threadId, false);
+              return;
+            }
             yield* selectOwner(change.threadId);
             handoverRun = change.runId;
-            boundaryMessageId = messageId;
+            boundaryMessageId = handoverMessageId;
             sentAtBefore = lastSentAt;
             yield* saveSentAt(change.threadId, yield* Clock.currentTimeMillis);
             return;
           }
+          // The run that read the handover never got a session, so a later message still has to.
+          if (
+            change.kind === "coordinator-run-stopped" &&
+            (yield* readMark(change.threadId)) === change.runId
+          ) {
+            yield* setMark(change.threadId, true);
+          }
           if (owner !== change.threadId) return;
           if (change.kind === "coordinator-run-stopped" && handoverRun === change.runId) {
-            // It never started a session, so a later message still has to.
-            if (claimed?.runId === change.runId) yield* setPending(change.threadId, true);
             handoverRun = null;
             carriedOverItems = null;
             boundaryMessageId = null;
@@ -858,11 +877,11 @@ export const layer = Layer.effect(
         if (!Number.isFinite(started) || started < startedAt) return;
         if (!(yield* service.isCoordinatorThread(threadId))) return;
         yield* selectOwner(threadId);
+        if ((yield* readMark(threadId)) === change.runId) yield* setMark(threadId, false);
         if (handoverRun !== null) {
           if (change.runId !== handoverRun) return;
           handoverRun = null;
           usedTokens = null;
-          claimed = null;
         }
         if (lastTurn !== null && started < lastTurn) return;
         lastTurn = started;
@@ -881,7 +900,7 @@ export const layer = Layer.effect(
         const belowArm = usedTokens * 100 < capacity * PREPARE_PERCENT;
         if (yield* isPending(threadId)) {
           // A compaction already shrank the session; otherwise the pending start covers it.
-          if (belowArm) yield* setPending(threadId, false);
+          if (belowArm) yield* setMark(threadId, false);
           if (!contextFull) return;
         }
         const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");

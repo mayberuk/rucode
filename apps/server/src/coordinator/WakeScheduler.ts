@@ -39,7 +39,8 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { resolveClaudeInstanceHome } from "../provider/Drivers/ClaudeHome.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { type Answered, answeredBy, isQuestionOf } from "./answeredQuestions.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
+import { type Answered, answeredQuestions } from "./answeredQuestions.ts";
 import { storeFailed } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { readCacheWindow } from "./readers/CacheWindowReader.ts";
@@ -92,7 +93,8 @@ export const deliveryLayer = Layer.effect(
           createdBy: "agent",
           creationSource: "server",
         } as const;
-        if (intoTurn) {
+        // A chat due a fresh start must not work on the wake in its old session.
+        if (intoTurn && !(yield* CoordinatorFreshStart.pending(threadId))) {
           const shell = yield* threads
             .getThreadShell(threadId)
             .pipe(Effect.orElseSucceed(() => null));
@@ -548,12 +550,8 @@ const make = Effect.gen(function* () {
           .filter(
             ({ body }) => body.messageId !== null && !queued.has(MessageId.make(body.messageId)),
           )
-          .flatMap(({ body }) => body.items)
-          .filter((item) => isQuestionOf(answered, item))
-          .map((item) => Date.parse(item.observedAt));
-        const closed = answeredBy(answered, shown);
-        const closes = (item: WakeItem) =>
-          isQuestionOf(answered, item) && closed(Date.parse(item.observedAt));
+          .flatMap(({ body }) => body.items);
+        const { closes, endsNeed } = answeredQuestions(answered, shown);
 
         const kept = pending.filter((item) => !closes(item));
         if (kept.length !== pending.length) {
@@ -594,7 +592,7 @@ const make = Effect.gen(function* () {
               .pipe(Effect.mapError(storeFailed));
           }
         }
-        return closed;
+        return endsNeed;
       }).pipe(Effect.uninterruptible),
     );
   });

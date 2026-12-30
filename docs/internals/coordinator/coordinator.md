@@ -149,8 +149,9 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
 - A chat that stops with nothing recorded that will wake it is reported after two minutes, with its
   last words, because ten minutes of waiting left real standstills idle. A delegated helper whose
   result reached its launcher raises no idle alert: those were most of the false alarms.
-- Answering a chat withdraws the queued wakes that only repeat its question. An urgent wake is queued
-  within seconds, so it would otherwise start a turn about something already answered.
+- Answering a chat withdraws the queued wakes that repeat, in the same words, a question the
+  coordinator was shown. Anything else wakes again: a second wake is cheap, and a question closed
+  unseen stops a chat.
 - Cost, Codex share and machine load are watched by rules, not by a standing instruction to audit
   every thread on each wake. For a week an "efficiency" order had only that instruction behind it
   and nobody acted: the overview is too large to re-read each time, and each overload alarm on its

@@ -431,17 +431,21 @@ const makeHarness = (
     const runChange = (
       kind: "coordinator-run-stopped" | "coordinator-run-ended" | "coordinator-run-fresh",
       runId: RunId,
+      handoverMessageId?: MessageId,
     ) =>
-      PubSub.publish(changes, { kind, threadId: coordinatorThread, runId }).pipe(
-        Effect.andThen(TestClock.adjust(0)),
-      );
+      PubSub.publish(changes, {
+        kind,
+        threadId: coordinatorThread,
+        runId,
+        ...(handoverMessageId === undefined ? {} : { handoverMessageId }),
+      }).pipe(Effect.andThen(TestClock.adjust(0)));
     /** A message starting a turn: its handover, when it is the one to start the fresh session. */
     const nextMessage = (runId: RunId = handoverRun) =>
       Effect.gen(function* () {
         const claim = { threadId: coordinatorThread, messageId: sentMessageId, runId };
         if (!(yield* CoordinatorFreshStart.claim(claim))) return null;
-        const message = yield* CoordinatorFreshStart.text(coordinatorThread);
-        yield* runChange("coordinator-run-fresh", runId);
+        const message = yield* CoordinatorFreshStart.text(claim);
+        yield* runChange("coordinator-run-fresh", runId, sentMessageId);
         return message;
       });
     return {
@@ -1150,7 +1154,7 @@ it.effect("a size-due fresh start sends nothing and goes with the next message, 
   );
 });
 
-it.effect("a waiting fresh start survives a restart", () =>
+it.effect("a waiting fresh start survives restarts and is read by one run", () =>
   Effect.gen(function* () {
     const store = Context.get(
       yield* Layer.build(CoordinatorStore.layer.pipe(Layer.provide(Sqlite.layerMemory))),
@@ -1161,6 +1165,14 @@ it.effect("a waiting fresh start survives a restart", () =>
       Effect.gen(function* () {
         expect(yield* h.nextMessage()).toBe(automaticSend.input.message);
         expect(yield* h.nextMessage(next)).toBeNull();
+      }),
+    );
+    yield* scenario({ store }, (h) =>
+      Effect.gen(function* () {
+        expect(yield* h.nextMessage(next)).toBeNull();
+        // The run that read it never got a session.
+        yield* h.runChange("coordinator-run-stopped", handoverRun);
+        expect(yield* h.nextMessage(next)).toBe(automaticSend.input.message);
       }),
     );
   }),

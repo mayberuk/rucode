@@ -152,6 +152,8 @@ export type RegistryChange =
       readonly kind: "coordinator-run-stopped" | "coordinator-run-ended" | "coordinator-run-fresh";
       readonly threadId: ThreadId;
       readonly runId: RunId;
+      /** The message a fresh run behind a handover answers. */
+      readonly handoverMessageId?: MessageId;
     }
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
