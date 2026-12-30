@@ -102,6 +102,8 @@ export const coordinatorMessageTool = Tool.make("coordinator_message", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false)
+  // Loaded up front with the other tools a fresh coordinator session starts from.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.coordinatorOnly);
 
 const PREFIX = {

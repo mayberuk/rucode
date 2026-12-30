@@ -20,10 +20,13 @@ import {
   type RunId,
   type RuntimeRequestId,
   ThreadId,
+  type EnvironmentId,
   type RemoteThread,
   type PeerReportResult,
   type UnstartedPart,
   type WakeItem,
+  type WakeQuestion,
+  type WakeQuestionFacts,
 } from "@t3tools/contracts";
 import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
@@ -82,6 +85,7 @@ interface ThreadState {
 export interface OpenThreadQuestion {
   readonly runId: RunId;
   readonly text: string;
+  readonly full?: string;
 }
 
 /**
@@ -99,6 +103,16 @@ export class WakeInputs extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<OpenThreadQuestion>>;
     /** The newest request for input the thread's run still waits on. */
     readonly pendingInputRequest: (threadId: ThreadId) => Effect.Effect<RuntimeRequestId | null>;
+    /** Every question on a pending question card with its options, null while unreadable. */
+    readonly requestQuestion: (
+      threadId: ThreadId,
+      requestId: RuntimeRequestId,
+    ) => Effect.Effect<string | null>;
+    /** What RuCode adds under a question; a chat on a linked server names its environment. */
+    readonly questionFacts: (
+      coordinatorThreadId: ThreadId,
+      asker: { readonly threadId: ThreadId; readonly environmentId?: EnvironmentId },
+    ) => Effect.Effect<WakeQuestionFacts>;
     /** Null while the thread cannot be read. */
     readonly threadState: (threadId: ThreadId) => Effect.Effect<ThreadState | null>;
     readonly machine: Effect.Effect<Fact<HostView>>;
@@ -204,6 +218,18 @@ const clock = (iso: string) =>
     onNone: () => iso,
     onSome: (time) => `${DateTime.formatIso(time).slice(11, 16)}Z`,
   });
+/** A linked server sends each pull request's verdict but not the names of its failed checks. */
+function peerFailingCheck(pullRequests: RemoteThread["pullRequests"]) {
+  const open = pullRequests.filter((pullRequest) => pullRequest.state === "open");
+  if (open.length === 0) return undefined;
+  const failing = open.filter((pullRequest) => pullRequest.checks === "failing");
+  if (failing.length > 0) {
+    return `on ${failing.map((pullRequest) => `#${pullRequest.number}`).join(", ")} (names unknown here)`;
+  }
+  return open.every((pullRequest) => pullRequest.checks === "passing") ? "none" : "unknown";
+}
+const hashOf = (text: string) =>
+  NodeCrypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 const sameDir = (left: string, right: string) =>
   left.replace(/\/+$/, "") === right.replace(/\/+$/, "");
 const folderName = (dir: string) => dir.replace(/\/+$/, "").split("/").at(-1) ?? "";
@@ -308,6 +334,7 @@ interface Fire {
   readonly onceKey?: string;
   /** Shown on the panel but never wakes, whatever the rule's effect: the coordinator caused it. */
   readonly panelOnly?: boolean;
+  readonly question?: WakeQuestion;
 }
 
 const onceRecordId = (ruleId: RuleId, onceKey: string) => `fire_once:${ruleId}:${onceKey}`;
@@ -451,6 +478,7 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         threadTitle: input.threadTitle,
         fact: { kind: input.kind, text },
+        ...(input.question === undefined ? {} : { question: input.question }),
         source: input.source,
         observedAt: input.observedAt,
         count: 1,
@@ -469,13 +497,40 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The question with what RuCode can add to it. */
+  const asked = Effect.fnUntraced(function* (
+    question: WakeQuestion,
+    asker: { readonly threadId: ThreadId; readonly environmentId?: EnvironmentId },
+  ) {
+    const coordinator = yield* registry.coordinatorThreadId;
+    if (coordinator === null) return question;
+    const added = yield* inputs.questionFacts(coordinator, asker);
+    return Object.keys(added).length === 0 ? question : { ...question, added };
+  });
+
   const peerReport = Effect.fn("WakeRules.peerReport")(function* (report: RemoteThread) {
     const id = `${report.environmentId}:${report.threadId}`;
+    const question =
+      report.question === null
+        ? undefined
+        : yield* asked(
+            { text: report.question },
+            { threadId: report.threadId, environmentId: report.environmentId },
+          );
+    const failingCheck = peerFailingCheck(report.pullRequests);
     const item: WakeItem = {
       ruleId: "thread-asks-question",
       threadId: ThreadId.make(id),
       threadTitle: `${report.environmentLabel} · ${report.title}`,
       fact: { kind: "question", text: truncate(oneLine(report.question ?? ""), SUMMARY_MAX) },
+      ...(question === undefined
+        ? {}
+        : {
+            question:
+              failingCheck === undefined
+                ? question
+                : { ...question, added: { ...question.added, failingCheck } },
+          }),
       source: "status-tool",
       observedAt: report.reportedAt,
       count: 1,
@@ -593,17 +648,30 @@ const make = Effect.gen(function* () {
   const onThreadAsks = Effect.fnUntraced(function* (
     change: Extract<RegistryChange, { kind: "thread-needs-input" }>,
   ) {
-    const onceId = change.asked?.runId ?? change.requestId;
+    const onceId =
+      change.asked === undefined
+        ? change.requestId
+        : `${change.asked.runId}:${hashOf(change.asked.text)}`;
+    const text =
+      change.asked?.text ??
+      (change.requestId === undefined
+        ? null
+        : yield* inputs.requestQuestion(change.threadId, change.requestId));
     const coordinator = yield* registry.coordinatorThreadId;
     yield* fire({
       ruleId: "thread-asks-question",
       threadId: change.threadId,
       threadTitle: yield* titleOf(change.threadId),
       kind: "question",
-      text:
-        change.asked === undefined
-          ? "is waiting for an answer to its question"
-          : `asks: ${change.asked.text}`,
+      text: text === null ? "is waiting for an answer to its question" : `asks: ${text}`,
+      ...(text === null
+        ? {}
+        : {
+            question: yield* asked(
+              { text: change.asked?.full ?? text },
+              { threadId: change.threadId },
+            ),
+          }),
       source: "rucode-events",
       observedAt: yield* nowIso,
       ...(onceId === undefined ? {} : { onceKey: `${coordinator}:${change.threadId}:${onceId}` }),
@@ -619,13 +687,9 @@ const make = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null) return;
     const open = yield* inputs.openQuestions(threadId, coordinator);
-    const newest = open.at(-1);
-    if (newest === undefined) return;
-    yield* onThreadAsks({
-      kind: "thread-needs-input",
-      threadId,
-      asked: { runId: newest.runId, text: open.map(({ text }) => text).join(" / ") },
-    });
+    for (const asked of open) {
+      yield* onThreadAsks({ kind: "thread-needs-input", threadId, asked });
+    }
   });
 
   const lastChecks = new Map<string, string>();
@@ -647,16 +711,22 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(storeFailed));
         if (Option.isSome(remote) && remote.value.body.releasedAt === null) return;
         const record = yield* recordOf(change.threadId);
-        const detail = record?.waitingOn.value?.label;
+        const detail = change.detail ?? record?.waitingOn.value?.label;
+        const stated = detail === undefined || detail === change.needs ? null : detail;
+        const text =
+          stated === null
+            ? `reported it needs ${change.needs}`
+            : `reported it needs ${change.needs}: ${stated}`;
         return yield* fire({
           ruleId: "thread-asks-question",
           threadId: change.threadId,
           threadTitle: record?.title ?? (yield* titleOf(change.threadId)),
           kind: "status-needs",
-          text:
-            detail === undefined || detail === change.needs
-              ? `reported it needs ${change.needs}`
-              : `reported it needs ${change.needs}: ${detail}`,
+          text,
+          question: yield* asked(
+            { needs: change.needs, text: stated ?? text },
+            { threadId: change.threadId },
+          ),
           source: "status-tool",
           observedAt: yield* nowIso,
         });

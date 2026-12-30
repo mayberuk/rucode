@@ -95,6 +95,8 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
+import { renderLog, UNREADABLE_LOG } from "./coordinatorLog.ts";
+import * as CoordinatorRecords from "./coordinatorRecords.ts";
 import { CoordinatorGrant, nowIso, storeFailed } from "./CoordinatorGrant.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { StopControl } from "./StopSwitch.ts";
@@ -102,8 +104,9 @@ import { RUN_BY_COORDINATOR } from "./CoordinatorRunThreads.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
-import { ownQuestions } from "./DomainEventIngest.ts";
+import { ownQuestions, withWholeText } from "./DomainEventIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
+import { dayTime } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 import {
@@ -183,6 +186,7 @@ export class CoordinatorInputs extends Context.Service<
       readonly dailyBudgetUsd: number;
     }) => Effect.Effect<Fact<CoordinatorSpend>>;
     readonly delegate: (threadId: ThreadId | null) => Effect.Effect<Measured<DelegateRegistration>>;
+    readonly records: CoordinatorRecords.CoordinatorRecords;
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorInputs") {}
 
@@ -209,6 +213,7 @@ class CoordinatorReads extends Context.Service<
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
     readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
     readonly threadState: WakeInputs["Service"]["threadState"];
+    readonly records: CoordinatorRecords.CoordinatorRecords;
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorReads") {}
 
@@ -423,6 +428,10 @@ export class CoordinatorService extends Context.Service<
     readonly handoverContext: (
       caller: CoordinatorCaller,
     ) => Effect.Effect<{ readonly text: string }, CoordinatorError>;
+    /** RuCode's record for a coordinator that has lost its context. Readable at any time. */
+    readonly coordinatorLog: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<{ readonly text: string }, CoordinatorError>;
     readonly turnContextFor: (
       threadId: ThreadId,
       options?: { readonly hasChief: boolean },
@@ -496,6 +505,7 @@ export const unavailable: CoordinatorService["Service"] = {
   gatherEvidence: refuseUnconfigured,
   attachEvidence: refuseUnconfigured,
   handoverContext: refuseUnconfigured,
+  coordinatorLog: refuseUnconfigured,
   turnContextFor: refuseUnconfigured,
   isCoordinatorThread: () => Effect.succeed(false),
   overseerOf: () => Effect.succeed(null),
@@ -612,7 +622,6 @@ const MIX_BUDGET_SECONDS = 600;
 const DEFAULT_CALL_LIMIT = 50;
 const DEFAULT_WAKE_LIMIT = 20;
 const HANDOVER_MAX_BYTES = 8000;
-
 const GROUP_ORDER = ["needs-you", "watching", "on-track", "paused", "done"] as const;
 
 const person: CoordinatorCaller = { kind: "person" };
@@ -931,6 +940,7 @@ const makeReads = Effect.gen(function* () {
     openQuestions: inputs.openQuestions,
     pendingInputRequest: inputs.pendingInputRequest,
     threadState: inputs.threadState,
+    records: inputs.records,
   });
 });
 
@@ -957,6 +967,33 @@ export const wakeInputsLayer = Layer.effect(
       flags: reads.flags,
       modelMix: known(reads.modelMix),
       initiativeParts,
+      requestQuestion: reads.records.cardQuestion,
+      questionFacts: Effect.fn("CoordinatorInputs.questionFacts")(function* (
+        coordinatorThreadId,
+        { threadId, environmentId },
+      ) {
+        const now = yield* DateTime.now;
+        const since = DateTime.formatIso(DateTime.subtract(now, { hours: 48 }));
+        const sent = yield* reads.records.sent(coordinatorThreadId, since);
+        const lastMessage = sent?.find((message) => message.threadId === threadId);
+        // A linked server's chat has its commits and checks over there.
+        const local = environmentId === undefined;
+        const latestCommit = local ? yield* reads.records.latestCommit(threadId) : null;
+        const failingCheck = local ? yield* reads.records.failingCheck(threadId) : undefined;
+        return {
+          ...(lastMessage === undefined
+            ? {}
+            : {
+                lastMessage: {
+                  kind: lastMessage.kind,
+                  at: lastMessage.at,
+                  text: lastMessage.text,
+                },
+              }),
+          ...(latestCommit === null ? {} : { latestCommit }),
+          ...(failingCheck === undefined ? {} : { failingCheck }),
+        };
+      }),
     });
   }),
 );
@@ -1417,19 +1454,28 @@ const make = Effect.gen(function* () {
     yield* personOrCoordinator(caller, "The handover");
     const { snapshot, openThreadCount, closedThreadCount } = yield* build();
     const unfinished = snapshot.threads.filter((thread) => !isRunFinished(thread));
+    const coordinator = yield* registry.coordinatorThreadId;
     const lines = [
       yield* delegateLine,
       `Overseen threads: ${openThreadCount}.`,
       ...(closedThreadCount > 0 ? [`Closed threads not listed: ${closedThreadCount}.`] : []),
       ...unfinished.map((thread) => {
+        // A helper of this chat that stopped is not on track, whatever its record last said.
+        if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
+          const asks = thread.group === "needs-you" ? "needs-you, " : "";
+          return `- ${thread.title} (${thread.threadId}): ${asks}your helper, not running`;
+        }
         const stage = thread.stage.value?.stage;
         // An open run with a done stage has only merged a part, so neither word may say "done".
         const group = thread.group === "done" ? "" : `${thread.group}, `;
         const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
         return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
       }),
+      // A call to review is already decided, so it is counted and not listed.
       `Calls: ${snapshot.calls.counts.waitsForYou} wait for the person, ${snapshot.calls.counts.toReview} to review.`,
-      ...snapshot.calls.open.map((call) => `- ${call.question} (${call.status})`),
+      ...snapshot.calls.open
+        .filter((call) => call.status === "waits-for-you")
+        .map((call) => `- ${call.question} (${call.status})`),
       ...snapshot.standingOrders.map((order) => `Standing order: ${order.text}`),
     ];
     const encoder = new TextEncoder();
@@ -1440,6 +1486,76 @@ const make = Effect.gen(function* () {
       text = next;
     }
     return { text };
+  });
+
+  const coordinatorLog = Effect.fn("CoordinatorService.coordinatorLog")(function* (
+    caller: CoordinatorCaller,
+  ) {
+    yield* personOrCoordinator(caller, "The log");
+    const coordinator = yield* registry.coordinatorThreadId;
+    if (coordinator === null) return yield* notConfigured();
+    const { snapshot } = yield* build();
+    const now = yield* DateTime.now;
+    const nowIsoText = DateTime.formatIso(now);
+    const since = DateTime.formatIso(DateTime.subtract(now, { hours: 24 }));
+    const open = snapshot.threads.filter(
+      (thread) => thread.settledAt == null && !isRunFinished(thread),
+    );
+    const remote = yield* store
+      .listRecords({ kind: "remote-thread", status: "active", limit: -1 })
+      .pipe(Effect.mapError(storeFailed));
+    const chats = new Map<ThreadId, string>([
+      ...remote.map(
+        ({ body }) => [body.threadId, `${body.environmentLabel} · ${body.title}`] as const,
+      ),
+      ...open.map((thread) => [thread.threadId, thread.title] as const),
+    ]);
+    const sent = yield* reads.records.sent(coordinator, since);
+    const answered =
+      sent === null
+        ? null
+        : [...Map.groupBy(sent, (message) => message.threadId)].flatMap(([threadId, [newest]]) => {
+            const chat = chats.get(threadId);
+            return chat === undefined || newest === undefined
+              ? []
+              : [{ at: newest.at, chat: `${chat} (${threadId})`, text: newest.text }];
+          });
+    const allowed = yield* reads.records.allowed(coordinator, since);
+    const waits = yield* store
+      .listRecords({ kind: "piece-wait", limit: -1 })
+      .pipe(Effect.mapError(storeFailed));
+    const running = yield* reads.records.leftRunning(coordinator);
+    const promised = [
+      ...open.flatMap((thread) =>
+        thread.nextExpected.value?.basis === "coordinator"
+          ? [
+              `- expected ${dayTime(thread.nextExpected.value.dueAt)} ${thread.title}: ${thread.nextExpected.value.label}`,
+            ]
+          : [],
+      ),
+      ...waits.flatMap(({ body }) => {
+        const wait = body.waits.at(-1);
+        return wait === undefined ||
+          wait.setBy !== coordinator ||
+          wait.endedAt !== undefined ||
+          wait.until <= nowIsoText
+          ? []
+          : [
+              `- wait until ${dayTime(wait.until)} ${body.initiative}/${body.part}: ${wait.reason}${wait.need === undefined ? "" : `, needs ${wait.need}`}`,
+            ];
+      }),
+      ...open.flatMap((thread) =>
+        thread.hold?.setBy === "coordinator" && thread.hold.until > nowIsoText
+          ? [`- hold until ${dayTime(thread.hold.until)} ${thread.title}: ${thread.hold.reason}`]
+          : [],
+      ),
+      ...(yield* orders.watches)
+        .filter((watch) => watch.removedAt === null && watch.firedAt === null)
+        .toSorted((left, right) => left.dueAt.localeCompare(right.dueAt))
+        // The overview holds each reminder's condition; this only says it is still open.
+        .map((watch) => `- reminder ${dayTime(watch.dueAt)} ${watch.label}`),
+    ];
+    return { text: renderLog({ running, promised, allowed, answered }) };
   });
 
   const remoteOversightOf = Effect.fn("CoordinatorService.remoteOversightOf")(function* (
@@ -1695,13 +1811,20 @@ const make = Effect.gen(function* () {
       }
       const { projectId } = thread;
       const messageId = MessageId.make(yield* randomUuidV4);
+      const log = yield* coordinatorLog(caller).pipe(
+        Effect.map(({ text }) => text),
+        Effect.orElseSucceed(() => UNREADABLE_LOG),
+      );
       yield* threads
         .sendToThread({
           projectId,
           threadId,
           messageId,
           commandId: CommandId.make(`coordinator-fresh:${messageId}`),
-          text: COORDINATOR_ROLE_INSTRUCTIONS,
+          text:
+            log === ""
+              ? COORDINATOR_ROLE_INSTRUCTIONS
+              : `${COORDINATOR_ROLE_INSTRUCTIONS}\n\n${log}`,
           mode: "queue",
           freshContext: true,
           attachments: [],
@@ -2314,6 +2437,7 @@ const make = Effect.gen(function* () {
     gatherEvidence,
     attachEvidence,
     handoverContext,
+    coordinatorLog,
     turnContextFor,
     isCoordinatorThread,
     overseerOf,
@@ -2351,6 +2475,7 @@ export const inputsLayer = Layer.effect(
     const home = yield* HostProcess.HomeDirectory;
     const agentScope = yield* AgentScope.AgentScope;
     const providers = yield* ProviderRegistry;
+    const records = yield* CoordinatorRecords.make;
 
     const provide = <A, E>(
       effect: Effect.Effect<
@@ -2370,6 +2495,7 @@ export const inputsLayer = Layer.effect(
     const readTime = Effect.map(DateTime.nowAsDate, (date) => date.getTime());
 
     return CoordinatorInputs.of({
+      records,
       thread: Effect.fn("CoordinatorInputs.thread")(function* (threadId: ThreadId) {
         const thread = yield* projections
           .findThread(threadId)
@@ -2386,10 +2512,14 @@ export const inputsLayer = Layer.effect(
         function* (threadId: ThreadId, coordinatorThreadId: ThreadId) {
           const thread = yield* projections.findThread(threadId);
           if (thread?.overseenByThreadId !== coordinatorThreadId) return [];
-          const asked = (yield* ownQuestions(projections, thread)).map(({ runId, text }) => ({
-            runId,
-            text,
-          }));
+          const own = yield* ownQuestions(projections, thread);
+          const asked = (yield* withWholeText(projections, threadId, own)).map(
+            ({ runId, text, full }) => ({
+              runId,
+              text,
+              ...(full === undefined ? {} : { full }),
+            }),
+          );
           if (asked.length === 0) return [];
           const request = (yield* projections.getThreadShell(threadId))?.pendingRuntimeRequest;
           return request != null && questionKeyOfRequest(request.id) !== null ? asked : [];
