@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -257,6 +258,7 @@ const setup = Effect.gen(function* () {
     readonly threadId: ThreadId;
     readonly overseenBy: ThreadId | null;
     readonly waiting: ReadonlyArray<string>;
+    readonly followedFrom?: OrchestrationV2AppThread["followedFrom"];
   }>();
   const management = Layer.mock(ThreadManagement.ThreadManagementService)({
     dispatch: (command) =>
@@ -267,12 +269,14 @@ const setup = Effect.gen(function* () {
           ...current,
           overseenByThreadId: command.overseenByThreadId,
           followedByThreadId: command.followedByThreadId,
+          followedFrom: command.followedFrom ?? null,
           openQuestions: command.waitingCalls,
         });
         yield* Queue.offer(synced, {
           threadId: command.threadId,
           overseenBy: command.overseenByThreadId,
           waiting: command.waitingCalls.map(({ text }) => text),
+          ...(command.followedFrom ? { followedFrom: command.followedFrom } : {}),
         });
         return { sequence: events, storedEvents: [] };
       }).pipe(Effect.orDie),
@@ -707,4 +711,105 @@ it.effect("sends nothing while a mark is unchanged, and lifts it on release", ()
     yield* registry.release(driver);
     assert.deepStrictEqual(yield* next, { threadId: driver, overseenBy: null, waiting: [] });
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+const farEnvironment = EnvironmentId.make("environment:far");
+const farFollower = { environmentId: farEnvironment, name: "Far coordinator", runs: true };
+const launchedByFar = (id: ThreadId): OrchestrationV2AppThread => ({
+  ...thread(id, "agent"),
+  launchedFrom: {
+    environmentId: farEnvironment,
+    threadId: ThreadId.make("thread:far-coordinator"),
+    title: "Far coordinator",
+    coordinates: true,
+  },
+});
+const putFarOversight = Effect.fnUntraced(function* (id: ThreadId, releasedAt: string | null) {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  yield* store.putRecord({
+    kind: "remote-oversight",
+    id,
+    threadId: id,
+    status: releasedAt === null ? "active" : "released",
+    createdAt: START,
+    updatedAt: START,
+    body: {
+      environmentId: farEnvironment,
+      coordinatorName: "Far coordinator",
+      matchedBy: "dispatch",
+      createdAt: START,
+      releasedAt,
+    },
+  });
+});
+
+it.effect("carries another environment's follower to a chat and lifts it on release", () =>
+  Effect.gen(function* () {
+    const { registry, addThread, start, next } = yield* setup;
+    yield* addThread(driver, "agent");
+    yield* putFarOversight(driver, null);
+    yield* start;
+    yield* next;
+    assert.deepStrictEqual(yield* next, {
+      threadId: driver,
+      overseenBy: null,
+      waiting: [],
+      followedFrom: farFollower,
+    });
+    yield* registry.release(driver);
+    assert.deepStrictEqual(yield* next, { threadId: driver, overseenBy: null, waiting: [] });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    assert.isNull((yield* projections.getThread(driver)).followedFrom);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("settles followers at a start: one released just before it, one never recorded", () =>
+  Effect.gen(function* () {
+    const { write, start, next } = yield* setup;
+    const launched = ThreadId.make("thread:launched-far");
+    yield* write("thread.created", { ...thread(driver, "agent"), followedFrom: farFollower });
+    yield* putFarOversight(driver, START);
+    yield* write("thread.created", launchedByFar(launched));
+    yield* start;
+    yield* next;
+    assert.sameDeepMembers(
+      [yield* next, yield* next],
+      [
+        { threadId: driver, overseenBy: null, waiting: [] },
+        { threadId: launched, overseenBy: null, waiting: [], followedFrom: farFollower },
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("the orchestrator stores a follower on the shell and drops one nobody backs", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const launched = ThreadId.make("thread:launched-far");
+    yield* write("thread.created", launchedByFar(launched));
+    yield* write("thread.created", { ...thread(driver, "agent"), followedFrom: farFollower });
+    const launchedAfter = yield* sink.latestSequence({ threadId: launched });
+    const driverAfter = yield* sink.latestSequence({ threadId: driver });
+    yield* Layer.build(ThreadCoordination.layer);
+
+    for (const [threadId, afterSequence, followedFrom] of [
+      [launched, launchedAfter, farFollower],
+      [driver, driverAfter, undefined],
+    ] as const) {
+      yield* sink
+        .stream({ threadId, afterSequence, eventType: "thread.metadata-updated" })
+        .pipe(Stream.runHead);
+      assert.deepStrictEqual(
+        (yield* projections.getThreadShell(threadId))?.followedFrom,
+        followedFrom,
+      );
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(orchestratedLayer),
+    // Set before the layers build, or their hourly cleanup replays every hour since 1970.
+    (test) => Effect.andThen(TestClock.setTime(Date.parse(START)), test),
+  ),
 );

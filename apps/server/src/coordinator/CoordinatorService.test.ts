@@ -836,6 +836,45 @@ describe("the snapshot a person sees", () => {
         assert.deepStrictEqual(yield* Ref.get((yield* Rig).reached), []);
       }).pipe(Effect.provide(testLayer)),
   );
+  it.effect("cuts finished remote threads first and says how many there are", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const service = yield* CoordinatorService;
+      const put = Effect.fnUntraced(function* (
+        name: string,
+        createdAt: string,
+        stage: "done" | "building",
+      ) {
+        const threadId = ThreadId.make(`thread:${name}`);
+        yield* store.putRecord({
+          ...remoteRow,
+          id: `box:${threadId}`,
+          threadId,
+          createdAt,
+          body: {
+            ...mergedReport,
+            threadId,
+            stage,
+            waitingOn: null,
+            question: null,
+            reportedAt: at(0),
+          },
+        });
+      });
+      // The open ones are the oldest, so the newest 100 would hold none of them.
+      for (let index = 0; index < 20; index++) yield* put(`open:${index}`, at(-10), "building");
+      for (let index = 0; index < 80; index++) yield* put(`done:${index}`, at(0), "done");
+      const fits = yield* service.snapshot(person);
+      assert.strictEqual(fits.remoteThreads?.length, 100);
+      assert.isUndefined(fits.remoteThreadTotal);
+
+      for (let index = 80; index < 100; index++) yield* put(`done:${index}`, at(0), "done");
+      const cut = yield* service.snapshot(person);
+      assert.strictEqual(cut.remoteThreadTotal, 120);
+      assert.strictEqual(cut.remoteThreads?.length, 100);
+      assert.strictEqual(cut.remoteThreads?.filter(({ stage }) => stage === "building").length, 20);
+    }).pipe(Effect.provide(testLayer)),
+  );
   it.effect("folds a linked server's delegated helper into the thread above it", () =>
     Effect.gen(function* () {
       const store = yield* CoordinatorStore.CoordinatorStore;

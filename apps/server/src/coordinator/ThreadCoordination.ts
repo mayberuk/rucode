@@ -2,6 +2,7 @@ import { CommandId, type OrchestrationV2AppThread, type ThreadId } from "@t3tool
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -69,12 +70,14 @@ const make = Effect.gen(function* () {
     if (thread === null || thread.deletedAt !== null) return;
     const coordinator = yield* registry.coordinatorThreadId;
     const isCoordinator = threadId === coordinator;
-    const { overseenByThreadId, followedByThreadId } = yield* registry.chatOwnership(threadId);
+    const { overseenByThreadId, followedByThreadId, followedFrom } =
+      yield* registry.chatOwnership(threadId);
     // Facts about overseen threads change all day; only a changed mark is worth a command.
     if (
       !isCoordinator &&
       overseenByThreadId === (thread.overseenByThreadId ?? null) &&
       followedByThreadId === (thread.followedByThreadId ?? null) &&
+      Equal.equals(followedFrom, thread.followedFrom ?? null) &&
       !thread.openQuestions?.some(({ runId }) => runId === undefined)
     )
       return;
@@ -87,6 +90,7 @@ const make = Effect.gen(function* () {
       threadId,
       overseenByThreadId,
       followedByThreadId,
+      followedFrom,
       waitingCalls: waiting
         .filter((call) => !call.waitsForChief)
         .map((call) => callQuestion({ ...call, createdAt: DateTime.makeUnsafe(call.createdAt) })),
@@ -128,7 +132,11 @@ const make = Effect.gen(function* () {
       ),
     );
   yield* check(yield* registry.coordinatorThreadId);
-  for (const threadId of new Set([...(yield* registry.overseenThreadIds), ...marked]))
+  for (const threadId of new Set([
+    ...(yield* registry.overseenThreadIds),
+    ...(yield* registry.remoteFollowedThreadIds),
+    ...marked,
+  ]))
     yield* check(threadId);
 });
 

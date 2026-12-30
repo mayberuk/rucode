@@ -2176,8 +2176,16 @@ it.effect.each([
 
 describe("whose chat a followed thread is", () => {
   const chat = ThreadId.make("thread:chat");
-  const followed = { overseenByThreadId: null, followedByThreadId: coordinator };
-  const run = { overseenByThreadId: coordinator, followedByThreadId: coordinator };
+  const followed = {
+    overseenByThreadId: null,
+    followedByThreadId: coordinator,
+    followedFrom: null,
+  };
+  const run = {
+    overseenByThreadId: coordinator,
+    followedByThreadId: coordinator,
+    followedFrom: null,
+  };
 
   const agentChat = Effect.gen(function* () {
     const registry = yield* setup;
@@ -2348,5 +2356,142 @@ describe("whose chat a followed thread is", () => {
       yield* registry.oversee(driverLink);
       assert.deepStrictEqual(yield* registry.chatOwnership(chat), followed);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  const elsewhereFollows = (name: string, runs: boolean) => ({
+    overseenByThreadId: null,
+    followedByThreadId: null,
+    followedFrom: { environmentId: elsewhere, name, runs },
+  });
+  const nobody = { overseenByThreadId: null, followedByThreadId: null, followedFrom: null };
+  const launchedElsewhere = (createdBy: "user" | "agent") =>
+    roleThread(chat, {
+      createdBy,
+      launchedFrom: { ...linkedSender, coordinates: true },
+    });
+  const remoteRecord = {
+    kind: "remote-oversight",
+    id: chat,
+    threadId: chat,
+    status: "active",
+    createdAt: START,
+    updatedAt: START,
+    body: {
+      environmentId: elsewhere,
+      coordinatorName: "Work",
+      matchedBy: "dispatch",
+      createdAt: START,
+      releasedAt: null,
+    },
+  } as const;
+
+  it.effect("names a linked coordinator that launched the chat, without any record", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* (yield* EventSink.EventSinkV2).write({ events: [launchedElsewhere("agent")] });
+      const run = elsewhereFollows("Remote coordinator", true);
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), run);
+      yield* writes("2026-12-13T10:01:00.000Z");
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), run);
+
+      yield* Effect.gen(function* () {
+        const restarted = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(yield* restarted.chatOwnership(chat), run);
+      }).pipe(Effect.provide(registryLayer, { local: true }));
+
+      yield* registry.markPersonChat(chat);
+      assert.deepStrictEqual(
+        yield* registry.chatOwnership(chat),
+        elsewhereFollows("Remote coordinator", false),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("only follows a chat the person started that a linked coordinator launched", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* (yield* EventSink.EventSinkV2).write({ events: [launchedElsewhere("user")] });
+
+      assert.deepStrictEqual(
+        yield* registry.chatOwnership(chat),
+        elsewhereFollows("Remote coordinator", false),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stops naming a linked coordinator once its record is released", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* (yield* EventSink.EventSinkV2).write({ events: [launchedElsewhere("agent")] });
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord(remoteRecord);
+      assert.deepStrictEqual(
+        yield* registry.chatOwnership(chat),
+        elsewhereFollows("Work", true),
+      );
+      assert.deepStrictEqual(yield* registry.remoteFollowedThreadIds, [chat]);
+
+      yield* registry.release(chat);
+
+      assert.deepStrictEqual(yield* registry.chatOwnership(chat), nobody);
+      assert.deepStrictEqual(yield* registry.remoteFollowedThreadIds, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    { wrote: "2026-12-13T09:59:00.000Z", when: "before", runs: false },
+    { wrote: "2026-12-13T10:01:00.000Z", when: "after", runs: true },
+  ])("judges an active remote record at a start: written $when it", ({ wrote, runs }) =>
+    Effect.gen(function* () {
+      yield* agentChat;
+      yield* writes(wrote);
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord(remoteRecord);
+
+      yield* Effect.gen(function* () {
+        const restarted = yield* CoordinatorRegistry;
+        assert.deepStrictEqual(
+          yield* restarted.chatOwnership(chat),
+          elsewhereFollows("Work", runs),
+        );
+      }).pipe(Effect.provide(registryLayer, { local: true }));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("judges a remote record when it is written", () =>
+    Effect.gen(function* () {
+      const registry = yield* agentChat;
+      yield* writes("2026-12-13T09:59:00.000Z");
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord(remoteRecord);
+      // Ending the old record routes the chat again, which writes a new one.
+      yield* registry.endRemoteOversight(chat, elsewhere);
+
+      assert.deepStrictEqual(
+        yield* registry.chatOwnership(chat),
+        elsewhereFollows("Routed", false),
+      );
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provide(
+            Layer.succeed(CoordinatorDirectory.CoordinatorDirectory, {
+              peers: Effect.succeed([]),
+              chiefs: Effect.succeed([]),
+              resolveFor: () =>
+                Effect.succeed({
+                  kind: "peer",
+                  peer: {
+                    environmentId: elsewhere,
+                    environmentLabel: "Elsewhere",
+                    name: "Routed",
+                    scope: { patterns: [], unmatched: false },
+                    reachable: true,
+                    observedAt: START,
+                  },
+                }),
+            }),
+          ),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
   );
 });
