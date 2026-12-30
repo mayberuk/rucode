@@ -254,6 +254,7 @@ const make = Effect.gen(function* () {
           if (
             record.link.overseerThreadId !== id ||
             !RUN_BY_COORDINATOR.has(record.link.reason) ||
+            !(yield* registry.runsChat(record.threadId)) ||
             record.helper ||
             isRunFinished(record) ||
             (record.hold && Date.parse(record.hold.until) > Date.parse(at))

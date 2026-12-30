@@ -32,6 +32,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { markPersonChat } from "../../../coordinator/CoordinatorService.ts";
 import { checkHardRules, HardRulesSlot } from "../../../coordinator/HardRules.ts";
 import { makeLaunchCheck } from "../../../coordinator/StopSwitch.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
@@ -464,6 +465,15 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
+      if (!replaying)
+        yield* OrchestrationMcp.requireLaunchAudience(
+          scope,
+          caller,
+          input.forPerson ??
+            (input.initiative !== undefined || input.driverDoneBy !== undefined
+              ? false
+              : undefined),
+        );
       // Inheriting would spend the caller's model on work nobody picked it for.
       if (!replaying && caller !== undefined && input.modelSelection === undefined)
         return yield* refuseLaunchWithoutModel(caller.modelSelection);
@@ -738,6 +748,15 @@ const launchesThread = McpToolAccess.startsThreads(
         sender !== undefined && scope.client?.senderCoordinates === true
           ? { ...sender, coordinates: true }
           : sender;
+      // Before the launch, so that the link its first event makes already sees the mark.
+      if (input.forPerson === true) {
+        yield* markPersonChat(threadId).pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail }),
+          ),
+        );
+      }
       const result = yield* ThreadMessageIntake.launchThread({
         ...account,
         commandId,
@@ -966,6 +985,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { work, modelFromPerson, ...params } = input;
         const { scope, caller } = yield* loadCaller();
+        yield* OrchestrationMcp.requireLaunchAudience(
+          scope,
+          caller,
+          params.forPerson ??
+            (params.initiative !== undefined || params.driverDoneBy !== undefined
+              ? false
+              : undefined),
+        );
         const selection = params.modelSelection;
         if (
           selection === undefined ||

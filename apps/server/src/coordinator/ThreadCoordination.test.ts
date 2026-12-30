@@ -266,6 +266,7 @@ const setup = Effect.gen(function* () {
         yield* write("thread.metadata-updated", {
           ...current,
           overseenByThreadId: command.overseenByThreadId,
+          followedByThreadId: command.followedByThreadId,
           openQuestions: command.waitingCalls,
         });
         yield* Queue.offer(synced, {
@@ -646,33 +647,43 @@ const RUN_BY_COORDINATOR: ReadonlyArray<OverseenReason> = [
   "dispatch-planner",
 ];
 
-it.effect("marks the agent-made threads a coordinator runs, and no others", () =>
-  Effect.gen(function* () {
-    const { registry, raise, addThread, start, next } = yield* setup;
-    yield* start;
-    yield* next;
-    const oversee = Effect.fnUntraced(function* (
-      reason: OverseenReason,
-      createdBy: "user" | "agent",
-    ) {
-      const threadId = ThreadId.make(`thread:${createdBy}:${reason}`);
-      yield* addThread(threadId, createdBy);
-      yield* registry.oversee({ threadId, reason, createdBy: "coordinator" });
-      return threadId;
-    });
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    for (const reason of RUN_BY_COORDINATOR) {
-      const threadId = yield* oversee(reason, "agent");
-      assert.deepStrictEqual(yield* next, { threadId, overseenBy: coordinator, waiting: [] });
-      const push = yield* projections.getAgentAwarenessSnapshot(threadId);
-      assert.strictEqual(push.threads[0]?.overseenByThreadId, coordinator);
-    }
-    for (const reason of RUN_BY_COORDINATOR) yield* oversee(reason, "user");
-    for (const reason of ["dispatch-pair", "marked-by-person", "evidence-helper"] as const)
-      yield* oversee(reason, "agent");
-    yield* raise("Publish the release now?");
-    assert.strictEqual((yield* next).threadId, coordinator);
-  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+it.effect(
+  "hands an agent's thread to the coordinator that links it, and only follows a person's",
+  () =>
+    Effect.gen(function* () {
+      const { registry, raise, addThread, start, next } = yield* setup;
+      yield* start;
+      yield* next;
+      const oversee = Effect.fnUntraced(function* (
+        reason: OverseenReason,
+        createdBy: "user" | "agent",
+      ) {
+        const threadId = ThreadId.make(`thread:${createdBy}:${reason}`);
+        yield* addThread(threadId, createdBy);
+        yield* registry.oversee({ threadId, reason, createdBy: "coordinator" });
+        return threadId;
+      });
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      for (const reason of RUN_BY_COORDINATOR) {
+        const threadId = yield* oversee(reason, "agent");
+        assert.deepStrictEqual(yield* next, { threadId, overseenBy: coordinator, waiting: [] });
+        const push = yield* projections.getAgentAwarenessSnapshot(threadId);
+        assert.strictEqual(push.threads[0]?.overseenByThreadId, coordinator);
+      }
+      for (const reason of RUN_BY_COORDINATOR) {
+        const threadId = yield* oversee(reason, "user");
+        assert.deepStrictEqual(yield* next, { threadId, overseenBy: null, waiting: [] });
+        const shell = yield* projections.getThreadShell(threadId);
+        assert.strictEqual(shell?.followedByThreadId, coordinator);
+      }
+      // A coordinator can record "marked-by-person" itself, so the reason does not make a chat theirs.
+      for (const reason of ["dispatch-pair", "marked-by-person", "evidence-helper"] as const) {
+        const threadId = yield* oversee(reason, "agent");
+        assert.deepStrictEqual(yield* next, { threadId, overseenBy: coordinator, waiting: [] });
+      }
+      yield* raise("Publish the release now?");
+      assert.strictEqual((yield* next).threadId, coordinator);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 it.effect("sends nothing while a mark is unchanged, and lifts it on release", () =>

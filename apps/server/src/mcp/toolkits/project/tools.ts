@@ -82,7 +82,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
   .annotate(Tool.Destructive, false);
 const ProjectReadTool = Tool.make("t3_project_read", {
   ...shared,
-  description: "Read one project: workspace and saved scripts.",
+  description: "Read a project: workspace and saved scripts.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -93,7 +93,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
-    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project still exists). Clone first with `t3_project_clone` if needed.",
+    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project stays). To clone: `t3_project_clone` first.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
@@ -105,7 +105,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
-  description: "Update one project's settings. Omitted fields are unchanged.",
+  description: "Update a project's settings; omitted fields stay.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -115,7 +115,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,
-  description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
+  description: "Delete a project. Nonempty needs `force: true`. Folder on disk stays.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -130,7 +130,7 @@ const ProjectDeleteTool = Tool.make("t3_project_delete", {
 const ProjectCloneTool = Tool.make("t3_project_clone", {
   ...shared,
   description:
-    "Clone a repository (`destinationPath` new or empty). Register after with `t3_project_create`, with the same `environmentId`.",
+    "Clone a repository into a new or empty `destinationPath`, then `t3_project_create`, same `environmentId`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...SourceControlCloneRepositoryInput.fields,
@@ -170,7 +170,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
 const driverDateTimePattern =
   /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const DriverDoneBy = IsoDateTime.annotate({
-  description: "Approved plan ETA (ISO datetime with zone). Launcher sleeps until then.",
+  description: "Approved ETA (ISO with zone). Agent-only launcher sleeps till then.",
 }).check(
   Schema.makeFilter(
     (value: string) => {
@@ -187,14 +187,14 @@ const DriverDoneBy = IsoDateTime.annotate({
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator: set `driverBudgetUsd` and, for Claude, `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override: `modelFromPerson`, the person's choice verbatim. RuCode cannot verify it.",
+    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`. Chief/coordinator: set `forPerson`, `driverBudgetUsd` and, for Claude, `work`: agreed-plan (Sonnet) or analysis-or-decision (Opus). Override: `modelFromPerson`, the person's choice verbatim. RuCode cannot verify it.",
   parameters: Schema.Struct({
     ...orchestratorMcpAccountFields,
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
     scratch: Schema.optional(
       Schema.Boolean.annotate({
-        description: "New Scratch folder. Excludes `projectId` and `workspaceStrategy`.",
+        description: "New Scratch folder; no `projectId`/`workspaceStrategy`.",
       }),
     ),
     reviewPullRequest: Schema.optional(
@@ -211,7 +211,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: honor baseRef; else independent: default remote/branch, startFromOrigin true (no remote: local default); dependent/unpublished: local base, startFromOrigin false. existing_worktree: worktreePath. root (default): project checkout. Uncommitted edits not copied.",
+          "worktree: honor baseRef; else independent: default remote/branch, startFromOrigin true (no remote: local default); dependent/unpublished: local base, startFromOrigin false. root (default): project checkout. Uncommitted edits not copied.",
       }),
     ),
     message: Schema.optional(
@@ -256,7 +256,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         ),
       }).annotate({
         description:
-          "Initiative driver: records its launcher and files it under the initiative, not your threads.",
+          "Initiative driver: records its launcher; filed under the initiative, not your threads.",
       }),
     ),
     // Made optional here: upstream edits the lines around `title` above, so changing it there conflicts.

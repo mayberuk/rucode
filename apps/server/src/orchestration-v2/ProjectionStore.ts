@@ -107,6 +107,7 @@ import {
   CheckpointId,
   EnvironmentId,
   ThreadId,
+  IsoDateTime,
   TurnItemId,
   NodeId,
   ProjectId,
@@ -1137,6 +1138,12 @@ export interface ProjectionStoreV2Shape {
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
+  /** Whether the person themself wrote in the thread, from an app of theirs, before `before`. */
+  readonly hasPersonMessage: (
+    threadId: ThreadId,
+    /** Only messages sent before this; null is any time. */
+    before: IsoDateTime | null,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** Threads carrying a coordinator's mark or its waiting cards, archived ones included. */
   readonly getCoordinationMarkedThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
@@ -2798,6 +2805,9 @@ export function threadShellFromProjection(
     ...(projection.thread.overseenByThreadId === undefined
       ? {}
       : { overseenByThreadId: projection.thread.overseenByThreadId }),
+    ...(projection.thread.followedByThreadId === undefined
+      ? {}
+      : { followedByThreadId: projection.thread.followedByThreadId }),
     pullRequests: threadPullRequestsOf(projection.thread),
     ...(projection.thread.linkedPullRequest === undefined
       ? {}
@@ -3168,6 +3178,9 @@ function shellFromState(input: {
     ...(input.state.thread.overseenByThreadId === undefined
       ? {}
       : { overseenByThreadId: input.state.thread.overseenByThreadId }),
+    ...(input.state.thread.followedByThreadId === undefined
+      ? {}
+      : { followedByThreadId: input.state.thread.followedByThreadId }),
     pullRequests: threadPullRequestsOf(input.state.thread),
     ...(input.state.thread.linkedPullRequest === undefined
       ? {}
@@ -14812,6 +14825,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ...(state.thread.overseenByThreadId == null
                 ? {}
                 : { overseenByThreadId: state.thread.overseenByThreadId }),
+              ...(state.thread.followedByThreadId == null
+                ? {}
+                : { followedByThreadId: state.thread.followedByThreadId }),
               ...(state.thread.handedOffFrom === undefined
                 ? {}
                 : { handedOffFrom: state.thread.handedOffFrom }),
@@ -15156,6 +15172,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const hasPersonMessage = Effect.fn("ProjectionStore.hasPersonMessage")(function* (
+      threadId: ThreadId,
+      before: IsoDateTime | null,
+    ) {
+      const rows = yield* sql`
+        SELECT 1
+        FROM orchestration_v2_projection_messages
+        WHERE thread_id = ${threadId} AND (${before} IS NULL OR created_at < ${before})
+          AND role = 'user'
+          AND json_extract(payload_json, '$.createdBy') = 'user'
+          AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
+        LIMIT 1
+      `;
+      return rows.length > 0;
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getCoordinationMarkedThreadIds = Effect.fn(
       "ProjectionStore.getCoordinationMarkedThreadIds",
     )(function* () {
@@ -15165,6 +15197,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_threads
         WHERE deleted_at IS NULL AND (
           instr(payload_json, '"overseenByThreadId":"') > 0
+          OR instr(payload_json, '"followedByThreadId":"') > 0
           OR instr(payload_json, ${`"key":"${CALL_KEY}`}) > 0
         )
       `;
@@ -15366,6 +15399,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      hasPersonMessage: readOnReader(hasPersonMessage),
       getCoordinationMarkedThreadIds: readOnReader(getCoordinationMarkedThreadIds),
       getSubagentOpenQuestions: readOnReader(getSubagentOpenQuestions),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
