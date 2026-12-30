@@ -2376,7 +2376,7 @@ export function decodeMergeRequestFileStatsJson(raw: string): Result.Result<
 export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) {
-      state mergeStatusEnum detailedMergeStatus conflicts diffHeadSha
+      state draft mergeStatusEnum detailedMergeStatus conflicts diffHeadSha
       userPermissions { updateMergeRequest }
       headPipeline {
         id status
@@ -2399,6 +2399,7 @@ export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: I
         nodes { lastEditedAt lastEditedBy { username } resolved }
       }
       approvedBy { nodes { username } }
+      activity: notes(filter: ONLY_ACTIVITY, last: 1) { nodes { id } }
     }
   }
 }`;
@@ -2416,6 +2417,7 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
           mergeRequest: Schema.NullOr(
             Schema.Struct({
               state: Schema.String,
+              draft: Schema.optional(Schema.Boolean),
               mergeStatusEnum: Schema.NullOr(Schema.String),
               detailedMergeStatus: Schema.optional(Schema.NullOr(Schema.String)),
               conflicts: Schema.Boolean,
@@ -2469,6 +2471,11 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
                   }),
                 ),
               ),
+              activity: Schema.optional(
+                Schema.Struct({
+                  nodes: Schema.Array(Schema.NullOr(Schema.Struct({ id: Schema.String }))),
+                }),
+              ),
             }),
           ),
         }),
@@ -2520,6 +2527,7 @@ export function decodeMergeRequestWatchFingerprintJson(
   return Result.succeed({
     status: [
       mr.state,
+      mr.draft ?? "",
       mr.mergeStatusEnum ?? "",
       mr.detailedMergeStatus ?? "",
       mr.conflicts,
@@ -2529,10 +2537,12 @@ export function decodeMergeRequestWatchFingerprintJson(
       jobCounts.map((count) => count ?? "").join("/"),
       bridges,
     ].join(" "),
-    // GitLab records an approval as a system note, which the count and the list above leave out.
+    // An approval is a system note, which the count and list above leave out. GitLab can write it
+    // after the approval, so the newest system note has to count as well as the approvers.
     remarks: [
       mr.userNotesCount ?? "",
       newestEdit,
+      ...(mr.activity?.nodes ?? []).flatMap((note) => note?.id ?? []),
       ...(mr.approvedBy?.nodes ?? []).flatMap((user) => user?.username ?? []).toSorted(),
     ].join(" "),
     // GraphQL never asks GitLab to recheck mergeability. The REST detail read does, but only for
