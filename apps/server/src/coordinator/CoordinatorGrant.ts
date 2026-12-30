@@ -484,6 +484,15 @@ const make = Effect.gen(function* () {
         };
       }
       case "raise-spend-ceiling": {
+        const run = yield* projections
+          .getThreadShell(request.run)
+          .pipe(Effect.mapError(unreadable));
+        // Any other name for the run would hide its earlier raises.
+        if (run === null)
+          return yield* new CoordinatorError({
+            reason: "not_found",
+            detail: `no thread ${request.run}; run is the driver's thread id`,
+          });
         const uses = yield* store
           .listRecords({ kind: "grant-use", limit: USES_LIMIT })
           .pipe(Effect.mapError(storeFailed));

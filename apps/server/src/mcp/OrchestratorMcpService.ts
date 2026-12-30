@@ -562,7 +562,7 @@ export const callerChoosesModelByWork = Effect.fn("mcp.callerChoosesModelByWork"
 export const refuseLaunchWithoutLimit = () =>
   failure(
     "invalid_request",
-    "Set driverBudgetUsd: every chat you start needs a spending limit that counts its helpers. No thread was created.",
+    "Set driverBudgetUsd: every chat you start needs a spending limit that counts its helpers.",
   );
 
 // Never fails: the thread already exists, so losing its limit must not look like a failed launch.

@@ -1989,7 +1989,7 @@ const agreedPlanSuffix =
 const missingWork =
   "Say what this chat does: work is agreed-plan when it only carries out a plan the person agreed, analysis-or-decision when it analyses or decides.";
 const missingLimit =
-  "Set driverBudgetUsd: every chat you start needs a spending limit that counts its helpers. No thread was created.";
+  "Set driverBudgetUsd: every chat you start needs a spending limit that counts its helpers.";
 const missingModel =
   'Pass modelSelection. This thread\'s own is {"instanceId":"claudeAgent","model":"claude-opus"}. No thread was created.';
 

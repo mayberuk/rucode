@@ -7,6 +7,7 @@ import {
   type GrantLimits,
   GrantRequest,
   GrantVerdict,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -360,7 +361,7 @@ describe("evaluateGrant: draft pull requests", () => {
 describe("evaluateGrant: spend ceiling", () => {
   const raise = (currentUsd: number, newUsd: number): GrantRequest => ({
     action: "raise-spend-ceiling",
-    run: "thread-1",
+    run: ThreadId.make("driver-1"),
     currentUsd,
     newUsd,
   });

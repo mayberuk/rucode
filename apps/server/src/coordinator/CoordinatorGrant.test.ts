@@ -800,7 +800,7 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("raises a run's spend ceiling by up to a quarter in total and no more", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      const raise = (currentUsd: number, newUsd: number, run = "driver-1"): GrantRequest => ({
+      const raise = (currentUsd: number, newUsd: number, run = launched): GrantRequest => ({
         action: "raise-spend-ceiling",
         run,
         currentUsd,
@@ -816,7 +816,11 @@ describe("CoordinatorGrant verdicts", () => {
       yield* TestClock.adjust("1 minute");
       const over = yield* grant.check(person, raise(24, 26), false);
       assert.isTrue(!over.allowed && over.reason === "limit-exceeded" && over.agreedUsd === 20);
-      assert.isTrue(yield* allowed(raise(24, 26, "driver-2"), false));
+      assert.isTrue(yield* allowed(raise(24, 26, marked), false));
+      const renamed = yield* allowed(raise(24, 26, ThreadId.make("late-fees")), false).pipe(
+        Effect.flip,
+      );
+      assert.include(renamed.message, "run is the driver's thread id");
     }).pipe(Effect.provide(testLayer)),
   );
 

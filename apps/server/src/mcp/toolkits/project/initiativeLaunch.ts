@@ -14,6 +14,7 @@ import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
   initiativeGroupId,
   type LaunchRecord,
+  launcherWaits,
   recordRepeatedLaunch,
 } from "../../../coordinator/launchRecord.ts";
 import type { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -154,7 +155,9 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
           notDone.push("The launching thread is not on this machine, so it will not sleep.");
         else if (doneBy === undefined && record.doneBy == null)
           notDone.push(
-            "The time given has passed, so the launching thread sleeps until this thread has been quiet for a day.",
+            launcherWaits(record)
+              ? "The time given has passed, so the launching thread sleeps until this thread has been quiet for a day."
+              : "The time given has passed, so the launching thread will not sleep.",
           );
       }
       const tidying = yield* Effect.serviceOption(LauncherTidying.LauncherTidying);

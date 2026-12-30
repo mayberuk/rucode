@@ -33,6 +33,7 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
+import type { LaunchRecord } from "./launchRecord.ts";
 import * as LauncherTidying from "./LauncherTidying.ts";
 
 const coordinator = ThreadId.make("coordinator");
@@ -386,7 +387,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
     );
     const publish = (event: OrchestrationV2DomainEvent) =>
       PubSub.publish(domainEvents, event).pipe(Effect.andThen(TestClock.adjust(0)));
-    const launch = (fact: ReturnType<typeof launchFact>) =>
+    const launch = (fact: Fact & { readonly value: LaunchRecord }) =>
       Effect.sync(() => state.facts.push(fact)).pipe(
         Effect.andThen(launched(fact.threadId, fact.value)),
         Effect.andThen(TestClock.adjust(0)),
@@ -1282,6 +1283,19 @@ it.effect("wakes a launcher whose driver is recorded again without a launcher", 
     expect(commands).toEqual([firstSnooze]);
     yield* launch(launchFact(driverA, null));
     expect(commands.slice(0, 2)).toEqual([firstSnooze, launcherUnsnooze]);
+  }),
+);
+
+it.effect("leaves a launcher awake when its new thread only has a spending limit", () =>
+  Effect.gen(function* () {
+    const fact = launchFact(driverB);
+    const limited = { ...fact, value: { ...fact.value, initiativeId: null, budgetUsd: 5 } };
+    const { commands, launch } = yield* launching({
+      facts: [limited],
+      drivers: [[driverB, driverShell(driverB)]],
+    });
+    yield* launch(limited);
+    expect(commands).toEqual([]);
   }),
 );
 

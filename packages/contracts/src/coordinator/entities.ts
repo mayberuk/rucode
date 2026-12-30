@@ -425,7 +425,7 @@ export const GrantRequest = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("raise-spend-ceiling"),
     /** The driver's thread id. Its raises count together. */
-    run: TrimmedNonEmptyString,
+    run: ThreadId,
     currentUsd: Schema.Number,
     newUsd: Schema.Number,
   }),

@@ -90,6 +90,8 @@ import * as Gate from "../coordinator/AgentMessageGate.ts";
 import * as Directory from "../coordinator/CoordinatorDirectory.ts";
 import { SwitchSlot, unavailable } from "../coordinator/StopSwitch.ts";
 import { ThreadRoleSlot } from "../coordinator/ThreadRole.ts";
+import { DriverBudgets } from "../chief/services.ts";
+import * as Budgets from "../coordinator/DriverBudgets.ts";
 import { readLaunch } from "../coordinator/launchRecord.ts";
 import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
@@ -6266,7 +6268,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               .createThreads(scope, { threads: [{ target, driverBudgetUsd: 5 }, { target }] })
               .pipe(Effect.flip);
             assert.equal(refused.code, "invalid_request");
-            assert.match(refused.message, /^Set driverBudgetUsd: .* No thread was created\.$/);
+            assert.match(refused.message, /^Set driverBudgetUsd: /);
             assert.equal(yield* orchestrator.countThreads(), 1);
 
             const { threads } = yield* service.createThreads(scope, {
@@ -6278,6 +6280,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const store = yield* CoordinatorStore.CoordinatorStore;
             const launches = yield* Effect.forEach(threads, ({ threadId }) =>
               readLaunch(store, threadId),
+            );
+            const watched = yield* Effect.forEach(threads, ({ threadId }) =>
+              DriverBudgets.use((budgets) => budgets.planned(threadId)).pipe(
+                Effect.provide(Budgets.layer),
+                Effect.provideService(CoordinatorStore.CoordinatorStore, store),
+              ),
+            );
+            assert.deepEqual(
+              watched.map((budget) => budget?.highUsd),
+              [5, 0],
             );
             assert.deepEqual(
               launches.map((launch) => [launch?.launcherThreadId, launch?.budgetUsd]),
