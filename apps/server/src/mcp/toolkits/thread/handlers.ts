@@ -244,13 +244,13 @@ const takerOf = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
  * may ask it again. The note carries no sender, or it would settle the thread's other questions.
  */
 const dismissWritten = Effect.fnUntraced(function* (input: {
-  threadId?: ThreadId | undefined;
-  question?: string | undefined;
-  reason?: string | undefined;
+  threadId: ThreadId;
+  question: string;
+  reason: string;
 }) {
-  const threadId = yield* required(input.threadId, "threadId");
-  const wanted = words(yield* required(input.question, "question"));
-  const reason = (yield* required(input.reason, "reason")).trim();
+  const { threadId } = input;
+  const wanted = words(input.question);
+  const reason = input.reason.trim();
   const { threads, projection } = yield* readThread(threadId, []);
   const taker = yield* takerOf(projection.thread);
   const written = (projection.thread.openQuestions ?? []).filter(
@@ -562,7 +562,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_pending_request: McpToolAccess.either(
-    (input) => input.action === "list" || input.action === "read",
+    (input) => input.action !== "respond",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
@@ -580,7 +580,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        if (input.action === "dismiss") return yield* dismissWritten(input);
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
         const answeredBy = McpInvocationContext.callerThread(
@@ -721,6 +720,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
+  t3_question_take_over: writesThread(dismissWritten),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
       const { threads, projection, caller } = yield* readThread(input.threadId);

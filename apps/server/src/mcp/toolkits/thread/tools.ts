@@ -157,14 +157,12 @@ const question = Schema.Struct({
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
   description:
-    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request. dismiss: Chief or coordinator takes `question` off the thread, unanswered.",
+    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["list", "read", "respond", "dismiss"]),
+    action: Schema.Literals(["list", "read", "respond"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     requestId: Schema.optional(RuntimeRequestId),
-    question: Schema.optional(Schema.String),
-    reason: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
   }),
   success: Schema.Union([
@@ -175,6 +173,23 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+
+// Its own tool, so an ordinary thread carries nothing about taking questions over.
+const QuestionTakeOverTool = Tool.make("t3_question_take_over", {
+  ...commandTool,
+  description:
+    "Chief, or a thread's coordinator, takes over a question that thread wrote: it leaves the thread as not answered, and the thread is told.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: ThreadId,
+    question: Schema.String.annotate({ description: "Words from the question." }),
+    reason: Schema.String.annotate({ description: "One short line." }),
+  }),
+})
+  .annotate(Tool.Title, "Take over a question")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.chiefOrCoordinatorOnly);
 
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
@@ -299,6 +314,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadOrganizeTool,
   ThreadGroupTool,
   PendingRequestTool,
+  QuestionTakeOverTool,
   QueueTool,
   SubmitOutputTool,
 );

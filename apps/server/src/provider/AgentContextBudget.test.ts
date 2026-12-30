@@ -461,7 +461,8 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
                   enabledWhen !== McpInvocationContext.hiddenFromThreads &&
                   enabledWhen !== McpInvocationContext.linkedCallersOnly &&
                   enabledWhen !== McpInvocationContext.linkedOutsideCallersOnly &&
-                  enabledWhen !== McpInvocationContext.coordinatorOnly
+                  enabledWhen !== McpInvocationContext.coordinatorOnly &&
+                  enabledWhen !== McpInvocationContext.chiefOrCoordinatorOnly
                 );
               })
               .map(({ tool }) => ({

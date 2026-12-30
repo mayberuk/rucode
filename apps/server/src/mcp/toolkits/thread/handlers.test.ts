@@ -412,6 +412,9 @@ const takeOvers = [
   { name: "leaves a coordinator's card to its own closing", question: "paint", dismissed: null },
   { name: "is refused to another thread", question: "seeds", dismissed: null, role: "overseen" },
   { name: "is refused to another coordinator", question: "seeds", dismissed: null, mine: false },
+  { name: "is refused to an ordinary thread", question: "seeds", dismissed: null, ordinary: true },
+  { name: "is refused to a linked agent", question: "seeds", dismissed: null, linked: true },
+  { name: "is Chief's too", question: "seeds", dismissed: "seeds", ordinary: true, chief: true },
 ] as const;
 
 it.effect.each(takeOvers)("a coordinator takes a written question over: it $name", (entry) =>
@@ -449,9 +452,8 @@ it.effect.each(takeOvers)("a coordinator takes a written question over: it $name
     const result = yield* Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
       return yield* server.callTool({
-        name: "t3_pending_request",
+        name: "t3_question_take_over",
         arguments: {
-          action: "dismiss",
           threadId,
           question: entry.question,
           reason: "I ask it on a card",
@@ -468,12 +470,21 @@ it.effect.each(takeOvers)("a coordinator takes a written question over: it $name
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         environmentId,
         requestNamespace: "test-session",
-        thread: { threadId, providerSessionId: "test-session", providerInstanceId: primaryId },
-        coordinatorRole: "role" in entry ? entry.role : "coordinator",
-        client: undefined,
+        client: "linked" in entry ? ({ linked: true } as never) : undefined,
+        ...("chief" in entry ? { chiefThreadId: threadId } : {}),
+        // A linked caller has no thread here; an ordinary one has no coordinator role.
+        thread:
+          "linked" in entry
+            ? undefined
+            : { threadId, providerSessionId: "test-session", providerInstanceId: primaryId },
+        ...("linked" in entry || "ordinary" in entry
+          ? {}
+          : { coordinatorRole: "role" in entry ? entry.role : "coordinator" }),
         issuedAt: 0,
         capabilities: new Set(["orchestration"] as const),
       }),
+      // A caller that is not offered the tool is told there is none.
+      Effect.orElseSucceed(() => ({ isError: true })),
     );
     expect(result.isError).toBe(entry.dismissed === null);
     if (entry.dismissed === null) return expect(sent).toEqual([]);
