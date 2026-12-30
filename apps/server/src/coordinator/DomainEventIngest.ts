@@ -417,14 +417,14 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       const id = `${thread.id}:${key}:${runId}`;
       return seenQuestions.has(id) ? [] : [{ id, runId, text }];
     });
-    const newest = asked.at(-1);
-    if (newest === undefined) return;
-    yield* host.emit({
-      kind: "thread-needs-input",
-      threadId: thread.id,
-      asked: { runId: newest.runId, text: asked.map(({ text }) => text).join(" / ") },
-    });
-    for (const { id } of asked) seenQuestions.add(id);
+    for (const { id, runId, text } of asked) {
+      yield* host.emit({
+        kind: "thread-needs-input",
+        threadId: thread.id,
+        asked: { runId, text },
+      });
+      seenQuestions.add(id);
+    }
   });
 
   const handle = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {

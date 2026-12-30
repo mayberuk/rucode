@@ -338,6 +338,8 @@ const doubles = Layer.unwrap(
           ),
           initiativeParts: (slug) =>
             slug === "refresh" ? Ref.get(rig.initiative) : Effect.succeed(null),
+          requestQuestion: () => Effect.succeed(null),
+          questionFacts: () => Effect.succeed({}),
         }),
       ),
       Layer.succeed(
@@ -619,14 +621,18 @@ describe("holds, snoozes and effects", () => {
       yield* setHold(null);
       yield* publish({ kind: "hold-ended", threadId: worker });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:30Z]",
+        "Question: Keep the old name?",
       ]);
 
       yield* setHold({ ...hold, until: at(45) });
       yield* asks("run:expired", "Drop the flag?");
       yield* ticks(2);
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: asks: Drop the flag? [thread-asks-question; rucode-events at 10:31Z]",
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:31Z]",
+        "Question: Drop the flag?",
       ]);
 
       yield* setHold(null);
@@ -703,7 +709,9 @@ describe("holds, snoozes and effects", () => {
       const asked = { runId: RunId.make("run:asks"), text: "Keep the old name?" };
       yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:30Z]",
+        "Question: Keep the old name?",
       ]);
       yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
       yield* sentinel;
@@ -914,7 +922,9 @@ describe("thread changes", () => {
       const store = yield* CoordinatorStore.CoordinatorStore;
       assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: true });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Ship now?",
       ]);
       const changed = { ...questionReport, reportedAt: at(1), spendUsd: 5 };
       assert.deepStrictEqual(yield* rules.peerReport(changed), { woke: false });
@@ -935,7 +945,9 @@ describe("thread changes", () => {
         { woke: true },
       );
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Wait for CI?",
       ]);
       assert.deepStrictEqual(
         yield* rules.peerReport({ ...changed, question: null, reportedAt: at(3) }),
@@ -946,7 +958,9 @@ describe("thread changes", () => {
         woke: true,
       });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Ship now?",
       ]);
       assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 3);
     }).pipe(Effect.provide(testLayer)),
@@ -979,7 +993,9 @@ describe("thread changes", () => {
       }
       assert.deepStrictEqual(yield* rules.peerReport(next), { woke: true });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Wait for CI?",
       ]);
       assert.deepStrictEqual(
         yield* store.getRecord("remote-thread", released.id),
@@ -1010,6 +1026,7 @@ describe("thread changes", () => {
           source: "status-tool",
           observedAt: at(0),
           count: 1,
+          question: { text: "Ship now?" },
         } as const;
         assert.deepStrictEqual<unknown>(yield* scheduler.pending, [
           { ...item, threadId: "laptop:thread:worker", threadTitle: "Laptop · Publish" },
@@ -1017,9 +1034,13 @@ describe("thread changes", () => {
         ]);
         yield* sentinel;
         assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-          "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
-          "- Box · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
           SENTINEL_LINE(),
+          "",
+          "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+          "Question: Ship now?",
+          "",
+          "Box · Publish (box:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+          "Question: Ship now?",
         ]);
       }).pipe(Effect.provide(testLayer)),
   );
@@ -1086,7 +1107,9 @@ describe("thread changes", () => {
       );
       yield* publish({ kind: "status-reported", threadId: worker, needs: "decision" });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: reported it needs decision: pick a schema [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Fix the sidebar (thread:worker) needs a decision [thread-asks-question; status-tool at 10:30Z]",
+        "Question: pick a schema",
       ]);
       yield* publish({ kind: "status-reported", threadId: parent, needs: "nothing" });
       yield* sentinel;

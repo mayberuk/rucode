@@ -1,0 +1,64 @@
+// The one place that lays out a driver's question. Plain `Label: text` lines and a tab for a
+// continued line: aligned columns cost the reader tokens and say nothing more.
+import type { CoordinatorSentMessage, WakeItem } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+
+const TITLE_MAX = 80;
+const LAST_MESSAGE_MAX = 300;
+
+export const clock = (iso: string) =>
+  Option.match(DateTime.make(iso), {
+    onNone: () => iso,
+    onSome: (time) => `${DateTime.formatIso(time).slice(11, 16)}Z`,
+  });
+
+export const truncate = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const NEEDS = {
+  answer: "needs an answer",
+  decision: "needs a decision",
+  review: "needs a review",
+  unblock: "needs unblocking",
+} as const;
+
+const MESSAGE_LABELS: Record<CoordinatorSentMessage["kind"], string> = {
+  answer: "Your last answer",
+  directive: "Your last directive",
+  "heads-up": "Your last heads-up",
+  message: "Your last message",
+};
+
+// A continued line starts with a tab, so a driver's text cannot pose as a label or another item.
+const field = (label: string, text: string) =>
+  `${label}: ${text
+    .trim()
+    .split(/\r\n|[\r\n\u2028\u2029]/u)
+    .join("\n\t")}`;
+
+/** `item` must carry a question. */
+export function questionBlock(item: WakeItem) {
+  const { question, threadId } = item;
+  if (question === undefined) return "";
+  const title = truncate(oneLine(item.threadTitle ?? threadId ?? "host"), TITLE_MAX);
+  const times = item.count > 1 ? ` (${item.count} times)` : "";
+  const asks = question.needs === undefined ? "asks a question" : NEEDS[question.needs];
+  const { lastMessage, latestCommit, failingCheck } = question.added ?? {};
+  const added = [
+    ...(lastMessage === undefined
+      ? []
+      : [
+          `${MESSAGE_LABELS[lastMessage.kind]} (${clock(lastMessage.at)}): ${truncate(oneLine(lastMessage.text), LAST_MESSAGE_MAX)}`,
+        ]),
+    ...(latestCommit === undefined ? [] : [`Latest commit: ${oneLine(latestCommit)}`]),
+    ...(failingCheck === undefined ? [] : [`Failing check: ${oneLine(failingCheck)}`]),
+  ];
+  return [
+    `${title}${threadId === null ? "" : ` (${oneLine(threadId)})`} ${asks}${times} [${item.ruleId}; ${item.source} at ${clock(item.observedAt)}]`,
+    field("Question", question.text),
+    ...(added.length === 0 ? [] : ["Added by RuCode", ...added]),
+  ].join("\n");
+}

@@ -83,6 +83,7 @@ import { OrchestratorProjectionError, OrchestratorV2 } from "../orchestration-v2
 import * as Folders from "../project/ManagedProjectFolders.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as CoordinatorRecords from "./coordinatorRecords.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProcessRunner } from "../processRunner.ts";
@@ -276,6 +277,7 @@ const inputs = Layer.effect(
       thread: (threadId) =>
         Effect.succeed({ title: `Title of ${threadId}`, parentThreadId: null, worktreePath: null }),
       openQuestions: () => Effect.succeed([]),
+      records: CoordinatorRecords.none,
       pendingInputRequest: () => Effect.succeed(null),
       threadState: () =>
         Effect.succeed({

@@ -103,7 +103,13 @@ export type RegistryChange =
   | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
   | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
-  | { readonly kind: "status-reported"; readonly threadId: ThreadId; readonly needs: StatusNeeds }
+  | {
+      readonly kind: "status-reported";
+      readonly threadId: ThreadId;
+      readonly needs: StatusNeeds;
+      /** What the thread wrote, whole; the stored waiting label is shortened. */
+      readonly detail?: string;
+    }
   | {
       readonly kind: "pull-request-checks";
       readonly threadId: ThreadId;
@@ -2085,7 +2091,12 @@ const make = Effect.gen(function* () {
             }
           }
           yield* syncThreadSegment(threadId);
-          yield* emit({ kind: "status-reported", threadId, needs: report.needs });
+          yield* emit({
+            kind: "status-reported",
+            threadId,
+            needs: report.needs,
+            ...(report.needs === "nothing" ? {} : { detail: report.needsDetail ?? report.update }),
+          });
           yield* emit({ kind: "record-changed", threadId });
           return { stageIgnored };
         }),
