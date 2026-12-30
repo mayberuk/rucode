@@ -229,10 +229,17 @@ it.each([
   "renders %i reconnecting banners in the %s placement, where the page list column owns the page one",
   async (banners, placement) => {
     const { registry } = setup();
-    state.activity = activity([], { _tag: "reconnecting", userId, teamId });
+    state.activity = activity([], {
+      _tag: "reconnecting",
+      userId,
+      teamId,
+      liveUnreachable: true,
+    });
     await using screen = await render(reader(registry, { placement }));
     await expect.element(screen.getByText("Message 4")).toBeVisible();
-    expect(screen.getByText("Live updates paused. Reconnecting…").elements()).toHaveLength(banners);
+    expect(screen.getByText("Only @mentions update", { exact: false }).elements()).toHaveLength(
+      banners,
+    );
   },
 );
 
