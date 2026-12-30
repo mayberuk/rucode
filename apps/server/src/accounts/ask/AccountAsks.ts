@@ -105,8 +105,17 @@ interface Row {
 
 const textOf = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : "");
 
+/** All of what a call would start, so two tasks sharing a title stay two requests. */
+function workOf(args: Readonly<Record<string, unknown>>) {
+  const threads = args.threads;
+  if (Array.isArray(threads) && threads.length !== 1) return null;
+  const one = (Array.isArray(threads) ? threads[0] : args) as Readonly<Record<string, unknown>>;
+  const parts = [one.title, one.task, one.prompt, one.file].map(textOf);
+  return parts.some(Boolean) ? JSON.stringify(parts) : null;
+}
+
 /** What the card says about a tool call, or null when the call would start more than one thing. */
-export function askFacts(args: Readonly<Record<string, unknown>>) {
+function askFacts(args: Readonly<Record<string, unknown>>) {
   const threads = args.threads;
   if (Array.isArray(threads) && threads.length !== 1) return null;
   const one = (Array.isArray(threads) ? threads[0] : args) as Readonly<Record<string, unknown>>;
@@ -119,16 +128,19 @@ export function askFacts(args: Readonly<Record<string, unknown>>) {
   };
 }
 
-/** Drops a runtime mode the asker no longer has, so the start takes the smaller one. */
-export function narrowArgs(
+/** Drops a mode the asker no longer has, so the start takes the smaller one. */
+function narrowArgs(
   args: Readonly<Record<string, unknown>>,
-  current: RuntimeMode,
+  current: Pick<OrchestrationV2AppThread, "runtimeMode" | "interactionMode">,
 ): Readonly<Record<string, unknown>> {
   const narrow = (value: Readonly<Record<string, unknown>>) => {
+    const narrowed = { ...value };
     const asked = value.runtimeMode;
-    if (!isRuntimeMode(asked) || runtimeModeRank(asked) <= runtimeModeRank(current)) return value;
-    const { runtimeMode: _, ...rest } = value;
-    return rest;
+    if (isRuntimeMode(asked) && runtimeModeRank(asked) > runtimeModeRank(current.runtimeMode))
+      delete narrowed.runtimeMode;
+    if (value.interactionMode === "default" && current.interactionMode === "plan")
+      delete narrowed.interactionMode;
+    return narrowed;
   };
   const threads = args.threads;
   return Array.isArray(threads) ? { ...narrow(args), threads: threads.map(narrow) } : narrow(args);
@@ -147,7 +159,10 @@ export class AccountAsks extends Context.Service<
     }) => Effect.Effect<string | null>;
     /** For a session the owner check refused on the account the chat's agent named. */
     readonly fileTurn: NonNullable<(typeof AccountAskSlot)["Service"]["current"]>["fileTurn"];
-    readonly started: (threadId: ThreadId, words: string) => Effect.Effect<void>;
+    readonly started: (
+      threadId: ThreadId,
+      args: Readonly<Record<string, unknown>>,
+    ) => Effect.Effect<void>;
     readonly withdraw: NonNullable<(typeof AccountAskSlot)["Service"]["current"]>["withdraw"];
     readonly open: Effect.Effect<ReadonlyArray<AccountAsk>>;
     /** False when the question is no longer open. */
@@ -201,13 +216,28 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** Never the refused chat itself: a message there starts another turn that is refused. */
+  const listener = Effect.fnUntraced(function* (row: Row) {
+    const request = Option.getOrUndefined(decodeRequest(row.request_json));
+    if (request?._tag !== "turn" || request.targetThreadId !== row.thread_id)
+      return ThreadId.make(row.thread_id);
+    const records = yield* projections
+      .getThreadRecords(request.targetThreadId, ["runs", "messages"])
+      .pipe(Effect.orDie);
+    const run = records.runs.find((candidate) => candidate.id === request.runId);
+    const sender = records.messages.find(({ id }) => id === run?.userMessageId)?.senderThreadId;
+    return sender && (yield* liveThread(sender)) ? sender : null;
+  });
+
   /** Never fails the caller: a note that cannot be sent is logged and tried again after a restart. */
-  const tell = (row: Row, outcome: string, text: string) =>
-    threads
+  const tell = Effect.fnUntraced(function* (row: Row, outcome: string, text: string) {
+    const threadId = yield* listener(row);
+    if (threadId === null) return true;
+    return yield* threads
       .dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`${ACCOUNT_ASK_NOTE}${row.id}:${outcome}`),
-        threadId: ThreadId.make(row.thread_id),
+        threadId,
         messageId: MessageId.make(`${ACCOUNT_ASK_NOTE}${row.id}:${outcome}`),
         text: `[RuCode, about your request to use an account] ${text}\n${REPEAT_OPEN_QUESTIONS}`,
         attachments: [],
@@ -224,6 +254,7 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.as(false)),
         ),
       );
+  });
 
   const close = Effect.fnUntraced(function* (row: Row, from: string, why: string | null) {
     if (!(yield* move(row.id, from, "closed", why))) return;
@@ -270,7 +301,7 @@ const make = Effect.gen(function* () {
     if (replay === null) return;
     const result = yield* replay({
       tool: request.tool,
-      args: narrowArgs(request.args, asker.runtimeMode),
+      args: narrowArgs(request.args, asker),
       scope: {
         environmentId: request.scope.environmentId,
         requestNamespace: request.scope.requestNamespace,
@@ -289,7 +320,7 @@ const make = Effect.gen(function* () {
       row,
       "answered",
       result.failed
-        ? `The person allowed ${name}, but the start failed and nothing was started: ${truncate(result.text, 1000)}`
+        ? `The person allowed ${name}, but the start failed: ${truncate(result.text, 1000)}`
         : `The person allowed ${name}, and your request has started: ${truncate(result.text, 1000)}`,
     );
   });
@@ -329,6 +360,8 @@ const make = Effect.gen(function* () {
             messageId: MessageId.make(id),
             text: message.text,
             attachments: message.attachments,
+            ...(message.senderThreadId && { senderThreadId: message.senderThreadId }),
+            ...(run.outputSchema && { outputSchema: run.outputSchema }),
             dispatchMode: { type: "queue_after_active" },
             createdBy: message.createdBy,
             creationSource: "server",
@@ -341,13 +374,8 @@ const make = Effect.gen(function* () {
       return yield* close(
         row,
         row.state,
-        `The person allowed ${name}, but the start failed and nothing was started: ${sent}`,
+        `The person allowed ${name}, but the start failed: ${sent}`,
       );
-    // The chat's own resend carries the news; a helper's parent is not woken by it.
-    if (target === row.thread_id) {
-      yield* move(row.id, row.state, "done");
-      return yield* changed;
-    }
     yield* settle(
       row,
       "answered",
@@ -408,6 +436,9 @@ const make = Effect.gen(function* () {
     return true;
   });
 
+  const asked = (id: string) =>
+    `The person has been asked, on a card in this chat and on Needs you. Go on with whatever else you can; you will be told the answer. To withdraw, call task_cancel with taskId ${ACCOUNT_ASK_PREFIX}${id}.`;
+
   const insert = Effect.fnUntraced(function* (input: {
     readonly id: string;
     readonly threadId: ThreadId;
@@ -429,7 +460,7 @@ const make = Effect.gen(function* () {
         ${encodeRequest(input.request)}, ${input.words}, ${input.limitUsd}, 'open', ${createdAt})
     `.pipe(Effect.orDie);
     yield* changed;
-    return `The person has been asked, on a card in this chat and on Needs you. Go on with whatever else you can; you will be told the answer. To withdraw, call task_cancel with taskId ${ACCOUNT_ASK_PREFIX}${input.id}.`;
+    return asked(input.id);
   });
 
   const fileTool: AccountAsks["Service"]["fileTool"] = Effect.fn("AccountAsks.fileTool")(
@@ -447,7 +478,7 @@ const make = Effect.gen(function* () {
         id,
         threadId: caller.threadId,
         accountKey,
-        requestKey: `${tool}:${own || facts.words}`,
+        requestKey: `${tool}:${own || workOf(args) || id}`,
         words: facts.words,
         limitUsd: facts.limitUsd,
         request: {
@@ -479,6 +510,11 @@ const make = Effect.gen(function* () {
       const target = yield* liveThread(threadId);
       // A pool that moved the chat here was not the agent's choice, so it is refused as before.
       if (target?.agentAccountPick?.accountKey !== accountKey) return null;
+      // A later message to the refused chat must not take the place of its task.
+      const waiting = (yield* rows("open")).find(
+        (row) => row.request_key === `turn:${threadId}` && row.account_key === accountKey,
+      );
+      if (waiting) return asked(waiting.id);
       const { parentThreadId, relationshipToParent } = target.lineage;
       const parent =
         relationshipToParent === "subagent" && parentThreadId
@@ -558,12 +594,17 @@ const make = Effect.gen(function* () {
 
   const setReplay = (next: ToolReplay) => Effect.sync(() => void (replay = next));
 
-  const started = Effect.fnUntraced(function* (threadId: ThreadId, words: string) {
-    const closed = yield* sql`
-      UPDATE account_asks SET state = 'closed'
-      WHERE thread_id = ${threadId} AND words = ${words} AND state = 'open' RETURNING id
-    `.pipe(Effect.orDie);
-    if (closed.length > 0) yield* changed;
+  const started = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    args: Readonly<Record<string, unknown>>,
+  ) {
+    const work = workOf(args);
+    if (work === null) return;
+    for (const row of yield* rows("open")) {
+      const request = Option.getOrUndefined(decodeRequest(row.request_json));
+      if (row.thread_id !== threadId || request?._tag !== "tool") continue;
+      if (workOf(request.args) === work) yield* close(row, "open", null);
+    }
   });
 
   return AccountAsks.of({

@@ -1555,6 +1555,27 @@ describe("asking the person for an account", () => {
       ),
   );
 
+  it.live("two tasks with one title stay two questions, through another start and an Allow", () =>
+    runAccountCase(refusedAtTool, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const own = { providerInstanceId: askedInstanceId, model: claudeModel };
+        const review = (task: string, target?: typeof own) => ({
+          ...askArgs("delegate_task", target),
+          task,
+          title: "Review",
+        });
+        yield* call("delegate_task", review("Review part A."));
+        yield* call("delegate_task", review("Review part B."));
+        yield* call("delegate_task", review("Review part C.", own));
+        const open = yield* asks.open;
+        expect(open).toHaveLength(2);
+        expect(yield* asks.answer(open[0]!.id, true, null)).toBe(true);
+        expect((yield* asks.open).map((ask) => ask.id)).toEqual([open[1]!.id]);
+      }),
+    ),
+  );
+
   const closers = [
     "withdrawn by the agent",
     "replaced by the agent",
@@ -1625,10 +1646,40 @@ describe("asking the person for an account", () => {
           ]);
           expect(yield* Queue.size(starts)).toBe(0);
           expect(yield* askStates).toEqual(["done"]);
-          if (tool === "delegate_task")
-            expect((yield* parentTexts).join("\n")).toContain("running again in thread");
+          expect((yield* parentTexts).join("\n")).toContain("running again in thread");
         }),
       ),
+  );
+
+  it.live("No on a refused new chat tells whoever asked for it, and asks nothing again", () =>
+    runAccountCase(refusedAtStart, ({ call }) =>
+      Effect.gen(function* () {
+        const asks = yield* AccountAsks.AccountAsks;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* call("create_threads", askArgs("create_threads"));
+        const [childThreadId] = yield* startedThreads;
+        yield* newestRun(childThreadId!, "failed");
+        const ask = yield* onlyAsk;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:again"),
+          threadId: childThreadId!,
+          messageId: MessageId.make("message:again"),
+          text: "Any news?",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* newestRun(childThreadId!, "failed");
+        expect((yield* onlyAsk).id).toBe(ask.id);
+
+        expect(yield* asks.answer(ask.id, false, null)).toBe(true);
+        expect((yield* parentTexts).join("\n")).toContain("said no to");
+        expect((yield* orchestrator.getThreadProjection(childThreadId!)).runs).toHaveLength(2);
+        expect(yield* askStates).toEqual(["done"]);
+      }),
+    ),
   );
 
   it.live("a card goes when its chat has since run another way", () =>

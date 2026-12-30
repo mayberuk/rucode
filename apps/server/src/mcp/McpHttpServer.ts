@@ -1817,9 +1817,10 @@ const withAccountAsks = Effect.fn("McpHttpServer.withAccountAsks")(function* <A,
           const args = payload as Readonly<Record<string, unknown>>;
           if (Option.isNone(scope) || !("isError" in result)) return result;
           if (result.isError !== true) {
-            const facts = AccountAsks.askFacts(args);
             const threadId = scope.value.thread?.threadId;
-            if (facts && threadId) yield* asks.started(threadId, facts.words);
+            // An Allow's own start must not close another card for the same work.
+            if (threadId && (yield* PersonAccountGrant) === null)
+              yield* asks.started(threadId, args);
             return result;
           }
           // A replay that is refused again must not ask again.
