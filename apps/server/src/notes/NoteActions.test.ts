@@ -500,6 +500,33 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
+    it.effect("records an unknown cause when words from no chat restart with another's", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const app = yield* setup();
+        const older = yield* app.add("Fix the gadget").pipe(Effect.flatMap((n) => app.close(n)));
+        const again = yield* app.add("Fix the gadget, again", {
+          source: {
+            threadId: ThreadId.make("reporter"),
+            messageId: null,
+            threadTitle: "Reporter",
+            at: "2026-01-01T00:00:00.000Z",
+            by: "agent",
+          },
+        });
+        yield* app.notes.update(again.key, () => ({
+          repeatOf: { key: older.key, state: "same" },
+        }));
+        yield* app.actions.startRepeat(again.key);
+        const rows = yield* sql<{ readonly cause: string }>`
+          SELECT cause_thread_id AS cause FROM thread_owner_causes
+          WHERE thread_id = ${app.launches.at(-1)!.threadId}
+          ORDER BY cause
+        `;
+        expect(rows.map((row) => row.cause)).toEqual(["owner-unknown", "reporter"]);
+      }),
+    );
+
     it.effect("starts one thread however often it is called", () =>
       Effect.gen(function* () {
         const app = yield* setup();

@@ -66,6 +66,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { addOwnerCauses } from "../accounts/AccountOwnerCheck.ts";
+import { UNKNOWN_CAUSE } from "../accounts/AccountOwnerCheckService.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
@@ -237,10 +238,21 @@ function earlierFixText({ built, thread }: EarlierFix): string {
     : `Thread ${thread.id}: ${limitSection(thread.title, 1_000)}`;
 }
 
+const sourcesOf = (note: Note) => [note.source, ...note.also.map((repeat) => repeat.source)];
+
 const sourceThreads = (note: Note) =>
-  [note.source, ...note.also.map((repeat) => repeat.source)].flatMap((source) =>
-    source === null ? [] : [source.threadId],
-  );
+  sourcesOf(note).flatMap((source) => (source === null ? [] : [source.threadId]));
+
+/** The chats whose words the first message carries, which make them causes of its thread. */
+function causesOfStart(note: Note, earlier: EarlierFix | null, createdBy: OrchestrationV2Actor) {
+  const known = [
+    ...sourceThreads(note),
+    ...(earlier?.built === null && earlier.thread !== null ? [earlier.thread.id] : []),
+  ];
+  // Words from no chat count only as the person's own start of them, with nobody else's added.
+  const unnamed = sourcesOf(note).includes(null) && (createdBy !== "user" || known.length > 0);
+  return unnamed ? [...known, UNKNOWN_CAUSE] : known;
+}
 
 function firstMessage(note: Note, url: string, earlier: EarlierFix | null): string {
   const { writeUp } = note;
@@ -628,10 +640,10 @@ const make = Effect.gen(function* () {
           : null;
       const { url } = yield* issues.linkMetadata({ ...NOTE_TRACKER, projectId, key });
       const commandId = CommandId.make(`note:start:${threadId}`);
-      // The chats whose words the first message carries, so their owner is the new chat's.
-      yield* addOwnerCauses(threadId, sourceThreads(note)).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
+      yield* addOwnerCauses(
+        threadId,
+        causesOfStart(note, input.earlier ?? null, input.createdBy),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
