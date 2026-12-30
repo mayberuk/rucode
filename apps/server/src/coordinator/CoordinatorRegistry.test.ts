@@ -1627,6 +1627,18 @@ describe("a reopened run", () => {
         waitingOn.value?.label ?? null,
         stage.value?.stage ?? null,
       ]);
+      yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
+        pid: 41,
+        openedAt: START,
+        view: dispatchRun({
+          state: "settled",
+          outcome: "part-merged",
+          lastRowAt: DateTime.formatIso(yield* DateTime.now),
+        }),
+      });
+      yield* TestClock.adjust("46 minutes");
+      assert.deepStrictEqual(yield* said, [null, "done"]);
+
       yield* registry.setStage(worker, { stage: "building" });
       for (const stage of ["blocked", "paused"] as const) {
         yield* TestClock.adjust("1 minute");
@@ -1652,18 +1664,6 @@ describe("a reopened run", () => {
         ],
       });
       assert.deepStrictEqual(yield* said, [null, null]);
-
-      yield* (yield* CoordinatorStore.CoordinatorStore).putDispatchRun({
-        pid: 41,
-        openedAt: START,
-        view: dispatchRun({
-          state: "settled",
-          outcome: "part-merged",
-          lastRowAt: DateTime.formatIso(yield* DateTime.now),
-        }),
-      });
-      yield* TestClock.adjust("46 minutes");
-      assert.deepStrictEqual(yield* said, [null, "done"]);
     }).pipe(Effect.provide(testLayer)),
   );
 

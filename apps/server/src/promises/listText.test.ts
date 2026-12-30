@@ -371,7 +371,7 @@ it.each<[string, Partial<CoordinatorThreadRecord>, string]>([
     "waits for Chief: go or no-go on part 2.",
   ],
   [
-    "closed with a request still open",
+    "closed while its record of a request still says open",
     {
       settledAt: local(18, 6),
       pullRequests: fact([
@@ -379,13 +379,27 @@ it.each<[string, Partial<CoordinatorThreadRecord>, string]>([
         { ...merged(at, 2), state: "open", mergedAt: null },
       ]),
     },
-    "its chat is closed, but app#2 is not merged. The coordinator has to act.",
+    "closed 18:06.",
+  ],
+  [
+    "idle since before its hold ended",
+    { idleSince, hold: { until: local(18, 50), reason: "the count", setBy: "coordinator" } },
+    "its hold ended 18:50. The coordinator has to act.",
   ],
   ["at work again after a usage limit", { waitingOn: fact(limit) }, "building."],
   [
     "idle past the end of its usage limit",
-    { idleSince, waitingOn: fact(limit) },
+    { idleSince, health: "failed", waitingOn: fact(limit) },
     "stopped by a usage limit that ended 18:30. The coordinator has to start it again.",
+  ],
+  [
+    "idle once dispatch recorded its merged part",
+    {
+      idleSince,
+      stage: fact({ stage: "done", step: null, stageSource: "dispatch" }, local(18, 6)),
+      pullRequests: fact([merged(local(18, 5))]),
+    },
+    "merged 18:05.",
   ],
   [
     "idle after it merged one part and began the next",
@@ -432,15 +446,15 @@ it("a merge ends a promise only when no other chat linked to it goes on", () => 
 
 it("lists every promise of one chat, and holds the one that was parked", () => {
   const ids = ["Search", "Filters"];
-  const parked = promise("parked", "Later", []);
+  const parked = promise("parked", "Later", ["Asleep"]);
   const list: ListInput = {
     ...input({}),
     view: "all",
     entries: [
-      ...ids.map((name) => promise(name, name, ["Sidebar"])),
+      ...ids.map((name) => promise(name, name, ["Sidebar", "Sidebar"])),
       { ...parked, entry: { ...parked.entry, decisions: entry.decisions } },
     ],
-    work: [answered([job("Sidebar")])],
+    work: [answered([job("Sidebar"), job("Asleep", { idleSince, waitingOn: fact(asks) })])],
   };
   const { text, lines: shown, refs } = listText(list, { lines: 40 });
   expect(shown.map((line) => line.text)).toEqual([

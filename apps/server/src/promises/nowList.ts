@@ -13,6 +13,7 @@ import {
   type PromiseEntry,
   type PromiseLink,
 } from "@t3tools/contracts";
+import { NOBODY_MS } from "../coordinator/budgetWatch.ts";
 import { READING_COUNTS_MS, type JudgedPiece, type JudgeInput } from "./judge.ts";
 import { liveLink } from "./PromiseEntries.ts";
 
@@ -41,7 +42,12 @@ export interface Item extends ListLine {
   /** Finished before the time the list counts from. */
   readonly older?: true;
 }
-type Said = Pick<Item, "group" | "endsSoon"> & { readonly text: string; readonly order: number };
+type Said = Pick<Item, "group" | "endsSoon"> & {
+  readonly text: string;
+  readonly order: number;
+  /** It ended its turn without a question. */
+  readonly answered?: true;
+};
 
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -130,13 +136,10 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       .flatMap(({ mergedAt }) => mergedAt ?? [])
       .sort((a, b) => Date.parse(a) - Date.parse(b))
       .at(-1);
-    if (merged && open.length)
-      return stuck(
-        "its chat is closed, but " + names(open) + " is not merged. The coordinator has to act.",
-        merged,
-      );
-    if (merged) return finished("merged", merged);
-    return saysDone(job) ? finished("done", job.settledAt) : null;
+    if (merged && !open.length) return finished("merged", merged);
+    if (saysDone(job)) return finished("done", job.settledAt);
+    // The requests of a closed chat are no longer kept up to date, so an open one proves nothing.
+    return merged ? finished("closed", job.settledAt) : null;
   }
   if (wait?.kind === "person")
     return {
@@ -178,14 +181,6 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
         )
       : finished(proven ? "done" : "reported done", at);
   }
-  if (job.health === "failed")
-    return stuck("stopped on an error. The coordinator has to restart it.", stage.observedAt);
-  // A chat that runs again after it asked has its answer.
-  if (!working && (wait?.kind === "coordinator" || wait?.kind === "dispatch-decision"))
-    return stuck(
-      sentence("waits for the coordinator: " + shorten(wait.label, DETAIL_MAX)),
-      wait.since,
-    );
   if (!working && wait?.kind === "usage-limit")
     return stuck(
       wait.resetAt && Date.parse(wait.resetAt) <= now
@@ -195,6 +190,14 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
         : "waits for a usage limit" +
             (wait.resetAt ? " that ends " + stamp(wait.resetAt, now) : "") +
             ". Nobody has to act.",
+      wait.since,
+    );
+  if (job.health === "failed")
+    return stuck("stopped on an error. The coordinator has to restart it.", stage.observedAt);
+  // A chat that runs again after it asked has its answer.
+  if (!working && (wait?.kind === "coordinator" || wait?.kind === "dispatch-decision"))
+    return stuck(
+      sentence("waits for the coordinator: " + shorten(wait.label, DETAIL_MAX)),
       wait.since,
     );
   const current = stage.value?.stage;
@@ -220,6 +223,16 @@ function jobState(job: CoordinatorThreadRecord, snapshot: Answer, now: number): 
       "checks failed on " +
         names(failing) +
         " and nobody is fixing them. The coordinator has to act.",
+      idleSince,
+    );
+  if (idleSince != null && hold !== null && Date.parse(hold.until) > Date.parse(idleSince))
+    return stuck(
+      "its hold ended " + stamp(hold.until, now) + ". The coordinator has to act.",
+      hold.until,
+    );
+  if (!alarm && !current && idleSince != null && now - Date.parse(idleSince) >= NOBODY_MS)
+    return stuck(
+      "idle since " + stamp(idleSince, now) + ". The coordinator has to look.",
       idleSince,
     );
   if (alarm)
@@ -315,8 +328,11 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
   const promises = input.entries
     .filter(({ open }) => open)
     .map(({ entry }) => ({ entry, links: entry.links.map((link) => liveLink(link, entry.links)) }));
-  const chatsOf = (links: ReadonlyArray<PromiseLink>) =>
-    links.flatMap((link) => (link.kind === "thread" ? key(link.environmentId, link.id) : []));
+  const chatsOf = (links: ReadonlyArray<PromiseLink>) => [
+    ...new Set(
+      links.flatMap((link) => (link.kind === "thread" ? key(link.environmentId, link.id) : [])),
+    ),
+  ];
   const linked = new Set(promises.flatMap(({ links }) => chatsOf(links)));
   const closed = new Set(
     input.entries.flatMap(({ entry, open }) => (open ? [] : chatsOf(entry.links))),
@@ -392,6 +408,7 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
           : linked.has(key(environmentId, chat.threadId))
             ? {
                 group: "you",
+                answered: true,
                 text: "answered " + stamp(chat.at, now) + ", waits for your reply.",
                 order: Date.parse(chat.at),
               }
@@ -453,32 +470,36 @@ export function liveItems(input: NowInput, pieces: ReadonlyArray<JudgedPiece>): 
     const work = pieces.filter((piece) => links.some((link) => matches(link, piece)));
     const chat = links.find(({ kind }) => kind === "thread");
     const lost = links
-      .map(({ environmentId }) =>
-        gap(
-          input.work.find((login) => login.environmentId === environmentId)?.failedSince ??
+      .map(({ environmentId }) => {
+        const coordinator = input.work.find((login) => login.environmentId === environmentId);
+        if (coordinator?.failedSince && !coordinator.snapshot)
+          return " Can't tell since " + stamp(coordinator.failedSince, now) + ".";
+        return gap(
+          coordinator?.failedSince ??
             input.logins.find((login) => login.environmentId === environmentId)?.kept.failedSince
               .login?.at,
-        ),
-      )
+        );
+      })
       .find((text) => text !== "");
+    const parked = parkedState(entry, now);
     const mine = chatsOf(links).flatMap((id) => chats.get(id) ?? []);
-    const going = mine.filter(({ said }) => said.group !== "finished");
+    const open = mine.filter(({ said }) => said.group !== "finished");
+    // A parked promise speaks for its idle chats. One that runs or asks speaks for itself.
+    const going = open.filter(
+      ({ said }) => !parked || said.group === "running" || (said.group === "you" && !said.answered),
+    );
     // A merge ends the promise only when nothing else linked to it goes on.
     const ended =
-      !going.length && !lost && work.every(over)
+      !open.length && !lost && work.every(over)
         ? mine.toSorted((a, b) => a.said.order - b.said.order).slice(0, 1)
         : [];
     const speakers = going.length ? going : ended;
-    for (const speaker of speakers)
-      named.set(speaker, [
-        ...(named.get(speaker) ?? []),
-        {
-          entry,
-          name: speakers.length > 1 ? entry.name + " (" + speaker.name + ")" : entry.name,
-        },
-      ]);
+    for (const chat of new Set([...open, ...speakers])) {
+      const name = speakers.length > 1 ? entry.name + " (" + chat.name + ")" : entry.name;
+      const others = named.get(chat) ?? [];
+      named.set(chat, speakers.includes(chat) ? [...others, { entry, name }] : others);
+    }
     if (speakers.length) continue;
-    const parked = parkedState(entry, now);
     const said: Said =
       parked ??
       (work.length

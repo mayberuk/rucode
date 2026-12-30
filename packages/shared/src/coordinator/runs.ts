@@ -25,6 +25,7 @@ export const saysDone = ({
 /**
  * When the last request of an idle chat merged, or null while its work goes on. A driver can merge
  * one part and start the next, so a stage or wait it told after that merge outranks the merge.
+ * Dispatch records "done" for a merged part just after the merge, which is no later stage.
  */
 export const mergedWorkAt = (
   record: Pick<CoordinatorThreadRecord, "pullRequests" | "stage" | "stageClaim" | "waitingOn">,
@@ -37,5 +38,6 @@ export const mergedWorkAt = (
   if (last === undefined || requests.some(({ state }) => state === "open")) return null;
   const after = (at: string) => Date.parse(at) > Date.parse(last);
   if (record.waitingOn.value !== null && after(record.waitingOn.observedAt)) return null;
-  return after(record.stage.observedAt) && !saysDone(record) ? null : last;
+  const partDone = record.stage.value?.stage === "done";
+  return after(record.stage.observedAt) && !partDone && !saysDone(record) ? null : last;
 };

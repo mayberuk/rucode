@@ -487,11 +487,12 @@ function resolveStage(
         view.part === gate.part &&
         Date.parse(view.lastRowAt) >= Date.parse(gate.lastRowAt),
     );
-  // A stage the coordinator set never expires, so it would hide a later last word.
+  // A stage the coordinator set never expires, so it would hide a later last word of the chat.
   const outranked =
     fresh !== undefined &&
     fresh.budgetSeconds === null &&
     holdsStage(newest?.value?.stage) &&
+    newest?.value?.stageSource !== "dispatch" &&
     Date.parse(newest!.observedAt) > Date.parse(fresh.observedAt);
   const current = outranked ? undefined : fresh;
   const standing: Fact<StageValue> | undefined =
@@ -751,6 +752,30 @@ const make = Effect.gen(function* () {
     return workdir === null ? [] : runs.filter(({ view }) => sameDir(view.dir, workdir));
   };
 
+  // The shell is a costly read, so callers ask only about a chat whose last word has expired.
+  const isIdleSince = (threadId: ThreadId, statedAt: IsoDateTime) =>
+    Effect.map(
+      projections.getThreadShell(threadId),
+      (shell) =>
+        shell !== null &&
+        shell.activeRunId === null &&
+        (shell.pendingBackgroundTasks ?? []).length === 0 &&
+        (shell.latestRunStartedAt?.epochMilliseconds ?? 0) <= Date.parse(statedAt) + SAME_TURN_MS,
+    );
+
+  /** Blocked and paused outlast their report only until the chat runs again. */
+  const currentStage = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    ...input: Parameters<typeof resolveStage>
+  ) {
+    const resolution = resolveStage(...input);
+    const { stage, outlasted } = resolution;
+    const said = stage.value?.stage;
+    if (!outlasted || (said !== "paused" && said !== "blocked")) return resolution;
+    if (yield* isIdleSince(threadId, stage.observedAt)) return resolution;
+    return { ...resolution, stage: { ...stage, value: null }, stale: true };
+  });
+
   const resolveFor = Effect.fnUntraced(function* (threadId: ThreadId) {
     const facts = yield* factsOf(threadId);
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
@@ -762,13 +787,14 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     return {
       facts,
-      resolution: resolveStage(
+      resolution: yield* currentStage(
+        threadId,
         facts,
         runsFor(link, runs),
         link?.createdAt ?? now.toISOString(),
         now,
         reopened,
-      ),
+      ).pipe(Effect.mapError(unreadable)),
     };
   });
 
@@ -1478,11 +1504,13 @@ const make = Effect.gen(function* () {
     }),
     clearFailure: Effect.fn("CoordinatorRegistry.clearFailure")(function* (threadId) {
       const facts = yield* factsOf(threadId);
-      if (decodeFact("failure", facts.get("failure"))?.value == null) return;
+      const failed = decodeFact("failure", facts.get("failure"))?.value != null;
+      const limited =
+        decodeFact("waitingOn", facts.get("waitingOn"))?.value?.kind === "usage-limit";
+      if (!failed && !limited) return;
       const now = yield* nowIso;
-      yield* putFact(threadId, "failure", null, "rucode-events", null, now);
-      if (decodeFact("waitingOn", facts.get("waitingOn"))?.value?.kind === "usage-limit")
-        yield* putFact(threadId, "waitingOn", null, "rucode-events", null, now);
+      if (failed) yield* putFact(threadId, "failure", null, "rucode-events", null, now);
+      if (limited) yield* putFact(threadId, "waitingOn", null, "rucode-events", null, now);
       yield* emit({ kind: "record-changed", threadId });
     }),
     setLastHeard: (threadId, at) =>
@@ -1535,17 +1563,6 @@ const make = Effect.gen(function* () {
     setHealth: (next) => Ref.set(health, next),
   };
 
-  // The shell is a costly read, so callers ask only about a chat whose wait has expired.
-  const isIdleSince = (threadId: ThreadId, statedAt: IsoDateTime) =>
-    Effect.map(
-      projections.getThreadShell(threadId),
-      (shell) =>
-        shell !== null &&
-        shell.activeRunId === null &&
-        (shell.pendingBackgroundTasks ?? []).length === 0 &&
-        (shell.latestRunStartedAt?.epochMilliseconds ?? 0) <= Date.parse(statedAt) + SAME_TURN_MS,
-    );
-
   const buildRecord = Effect.fnUntraced(function* (input: {
     readonly link: StoredLink;
     readonly thread: OrchestrationV2AppThread;
@@ -1575,16 +1592,14 @@ const make = Effect.gen(function* () {
     };
 
     const reopened = yield* reopenedAt(projections, thread, facts);
-    const {
-      stage: said,
-      stale,
-      outlasted,
-    } = resolveStage(facts, runs, link.createdAt, now, reopened);
-    const ranOn =
-      outlasted &&
-      (said.value?.stage === "paused" || said.value?.stage === "blocked") &&
-      !(yield* isIdleSince(thread.id, said.observedAt));
-    const stage = ranOn ? { ...said, value: null } : said;
+    const { stage, stale } = yield* currentStage(
+      thread.id,
+      facts,
+      runs,
+      link.createdAt,
+      now,
+      reopened,
+    );
     const latestRun = runs[0];
     const runFact: Fact<NonNullable<CoordinatorThreadRecord["run"]["value"]>> =
       latestRun === undefined
