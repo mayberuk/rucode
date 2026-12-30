@@ -10,7 +10,7 @@ import {
   type SlackErrorReason,
   type SlackListTab,
   type SlackMarkSeenInput,
-  type SlackRow,
+  SlackRow,
   type SlackStreamEvent,
   type SlackTeamId,
   SlackChannelId,
@@ -139,6 +139,30 @@ interface ReadPlan {
 
 type Rows = ReadonlyMap<string, Entry>;
 
+interface CatchUpOutcome {
+  readonly done: boolean;
+  readonly retryAfterMs: number;
+}
+
+const SavedActivity = Schema.fromJsonString(
+  Schema.Struct({
+    rows: Schema.Array(
+      Schema.Struct({
+        row: SlackRow,
+        markers: Schema.Struct({
+          latestTs: Schema.optional(SlackTs),
+          slackLastReadTs: Schema.optional(SlackTs),
+          slackCount: Schema.optional(Schema.Number),
+        }),
+      }),
+    ),
+    /** Start of a catch-up search that has not worked yet, in epoch milliseconds. */
+    owedSince: Schema.optional(Schema.Number),
+  }),
+);
+const decodeSaved = Schema.decodeUnknownOption(SavedActivity);
+const encodeSaved = Schema.encodeResult(SavedActivity);
+
 /** Slack's DM count covers the whole conversation, so each of its rows shows the newest row's count. */
 function alignUnreadCounts(
   rows: Map<string, Entry>,
@@ -188,6 +212,8 @@ const TRANSIENT_READ_REASONS: ReadonlySet<SlackErrorReason> = new Set([
   "failed",
 ]);
 const CATCH_UP_LIMIT = 20;
+const CATCH_UP_RETRY_MS = 60_000;
+const CATCH_UP_MAX_RETRY_MS = 900_000;
 const EVENT_BACKLOG = 256;
 const ALL_TABS: ReadonlyArray<SlackListTab> = ["dms", "threads", "channels"];
 const ALL_CHANNEL_TYPES = ["public_channel", "private_channel", "mpim", "im"] as const;
@@ -355,6 +381,38 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
   const loop = yield* Ref.make<Fiber.Fiber<void> | undefined>(undefined);
   const restarts = yield* Semaphore.make(1);
   let confirmed: SlackIdentity | undefined;
+  let owedSince: number | undefined;
+  let catchUpRequests = 0;
+  const saving = yield* Semaphore.make(1);
+
+  const readSaved = localCopy.activity.pipe(
+    Effect.map(Option.flatMap(decodeSaved)),
+    Effect.catch((error) =>
+      Effect.logWarning("Could not read the saved Slack activity.", {
+        operation: error.operation,
+      }).pipe(Effect.as(Option.none())),
+    ),
+  );
+
+  // Nothing is written before an account is confirmed: that would replace the saved rows before
+  // they are loaded.
+  const save = Effect.fn("SlackActivity.save")(function* () {
+    if (confirmed === undefined) return;
+    const encoded = encodeSaved({
+      rows: [...(yield* Ref.get(rows)).values()].map(({ row, markers }) => ({ row, markers })),
+      ...(owedSince === undefined ? {} : { owedSince }),
+    });
+    if (Result.isFailure(encoded)) {
+      return yield* Effect.logWarning("Could not encode the Slack activity.");
+    }
+    yield* localCopy
+      .setActivity(encoded.success)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not save the Slack activity.", { operation: error.operation }),
+        ),
+      );
+  }, saving.withPermits(1));
 
   const publish = (event: SlackStreamEvent) =>
     sequencing.withPermits(1)(
@@ -439,6 +497,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
         ];
       },
     );
+    if (outcome.applied) yield* save();
     for (const key of outcome.dropped) yield* publish({ _tag: "activity-remove", key });
     for (const row of outcome.aligned) yield* publish({ _tag: "activity-upsert", row });
     if (outcome.shown !== undefined)
@@ -454,15 +513,52 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
       next.delete(key);
       return [existing, next];
     });
-    if (removed !== undefined && !removed.dismissed)
-      yield* publish({ _tag: "activity-remove", key });
+    if (removed === undefined) return;
+    yield* save();
+    if (!removed.dismissed) yield* publish({ _tag: "activity-remove", key });
   });
 
   const clearRows = Effect.fnUntraced(function* () {
     const cleared = yield* Ref.getAndSet(rows, new Map());
+    owedSince = undefined;
+    yield* save();
     for (const [key, entry] of cleared) {
       if (!entry.dismissed) yield* publish({ _tag: "activity-remove", key });
     }
+  });
+
+  const loadSaved = Effect.fnUntraced(function* () {
+    const saved = Option.getOrUndefined(yield* readSaved);
+    if (saved === undefined) return;
+    if (saved.owedSince !== undefined) {
+      owedSince = Math.min(owedSince ?? saved.owedSince, saved.owedSince);
+    }
+    const conversations = yield* localCopy
+      .conversations(saved.rows.map(({ row }) => row.ref.channelId))
+      .pipe(Effect.orElseSucceed(() => new Map<string, SlackStoredConversation>()));
+    const now = yield* Clock.currentTimeMillis;
+    const loaded: Array<readonly [string, Entry]> = [];
+    for (const { row, markers } of saved.rows) {
+      // Access revoked since the save: the preview must not come back.
+      if (row.readable && conversations.get(row.ref.channelId)?.readable === false) continue;
+      const entry = yield* withUnread(row, {
+        latestTs: markers.latestTs,
+        slackLastReadTs: markers.slackLastReadTs,
+        slackCount: markers.slackCount,
+      });
+      loaded.push([row.key, { ...entry, dismissed: yield* store.isDismissed(row.key) }]);
+    }
+    const added = yield* Ref.modify(rows, (current): [Array<SlackRow>, Rows] => {
+      const next = new Map(current);
+      const fresh = loaded.filter(([key]) => !next.has(key));
+      for (const [key, entry] of fresh) next.set(key, entry);
+      prune(next, now);
+      return [
+        fresh.flatMap(([key, entry]) => (next.has(key) && !entry.dismissed ? [entry.row] : [])),
+        next,
+      ];
+    });
+    for (const row of added) yield* publish({ _tag: "activity-upsert", row });
   });
 
   const invalidateLists = Effect.fnUntraced(function* (tabs: ReadonlyArray<SlackListTab>) {
@@ -798,7 +894,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     since: number,
     who: SlackIdentity,
     claim: (key: string) => boolean,
-  ) {
+  ): Effect.fn.Return<CatchUpOutcome> {
     const searchOnce = (channelTypes: ReadonlyArray<(typeof ALL_CHANNEL_TYPES)[number]>) =>
       budget.acquire.pipe(
         Effect.andThen(() =>
@@ -830,13 +926,15 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     if (Result.isFailure(response)) {
       const error = response.failure;
       if (error.reason === "rate-limited") {
-        yield* Effect.logInfo("Skipped the Slack catch-up search: Slack search is rate-limited.", {
+        yield* Effect.logInfo("Slack search is rate-limited; the catch-up will be retried.", {
           retryAfterSeconds: error.retryAfterSeconds,
         });
       } else {
-        yield* Effect.logWarning("The Slack catch-up search failed.", { reason: error.reason });
+        yield* Effect.logWarning("The Slack catch-up search failed; it will be retried.", {
+          reason: error.reason,
+        });
       }
-      return;
+      return { done: false, retryAfterMs: (error.retryAfterSeconds ?? 0) * 1_000 };
     }
     const messages = response.success.results?.messages ?? [];
     yield* Effect.forEach(
@@ -849,24 +947,56 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
         ),
       { concurrency: READ_CONCURRENCY, discard: true },
     );
+    return { done: true, retryAfterMs: 0 };
   });
 
   const runLoop = Effect.gen(function* () {
-    const catchUps = yield* FiberSet.make<void>();
     const readers = yield* FiberSet.make<void>();
     const permits = yield* Semaphore.make(READ_CONCURRENCY);
     const fence = makeFence();
     const reading = new Map<string, Set<ReadToken>>();
     let pendingCatchUp: number | undefined;
-    const startCatchUp = Effect.fnUntraced(function* (since: number, who: SlackIdentity) {
-      const ticket = fence.beginCatchUp();
-      yield* FiberSet.run(catchUps)(
-        catchUp(since, who, (key) => fence.claim(key, ticket)).pipe(
-          survive<void>("The Slack catch-up failed.", undefined),
-          Effect.ensuring(Effect.sync(() => fence.endCatchUp())),
-        ),
-      );
+    const catchUpWanted = yield* Queue.sliding<void>(1);
+    const startCatchUp = Effect.fnUntraced(function* (since: number) {
+      const now = yield* Clock.currentTimeMillis;
+      // An empty list has nothing to show for the time before `since`.
+      const from =
+        (yield* Ref.get(rows)).size === 0
+          ? now - SlackLiveEvents.SLACK_CATCH_UP_MAX_WINDOW_MS
+          : since;
+      owedSince = Math.min(owedSince ?? from, from);
+      catchUpRequests++;
+      yield* save();
     });
+    const wakeCatchUp = Effect.suspend(() =>
+      owedSince === undefined ? Effect.void : Queue.offer(catchUpWanted, undefined),
+    );
+    // Runs until the owed search has worked. A request made while one is in flight runs it again.
+    const payCatchUp = Effect.gen(function* () {
+      let delay = CATCH_UP_RETRY_MS;
+      while (owedSince !== undefined && confirmed !== undefined) {
+        const request = catchUpRequests;
+        const now = yield* Clock.currentTimeMillis;
+        const since = Math.max(owedSince, now - SlackLiveEvents.SLACK_CATCH_UP_MAX_WINDOW_MS);
+        const ticket = fence.beginCatchUp();
+        const outcome = yield* catchUp(since, confirmed, (key) => fence.claim(key, ticket)).pipe(
+          survive<CatchUpOutcome>("The Slack catch-up failed.", { done: false, retryAfterMs: 0 }),
+          Effect.ensuring(Effect.sync(() => fence.endCatchUp())),
+        );
+        if (!outcome.done) {
+          yield* Effect.sleep(Math.max(delay, outcome.retryAfterMs));
+          delay = Math.min(delay * 2, CATCH_UP_MAX_RETRY_MS);
+        } else if (request === catchUpRequests) {
+          owedSince = undefined;
+          yield* save();
+        }
+      }
+    });
+    yield* Queue.take(catchUpWanted).pipe(
+      Effect.andThen(payCatchUp),
+      Effect.forever,
+      Effect.forkScoped,
+    );
 
     const pendingRead = (key: string): ReadToken | undefined => {
       let newest: ReadToken | undefined;
@@ -1051,14 +1181,17 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
         yield* clearRows();
         yield* invalidateLists(ALL_TABS);
       }
+      if (previous === undefined) yield* loadSaved();
       yield* setIdentity(who);
     });
 
-    const runPendingCatchUp = Effect.fnUntraced(function* (who: SlackIdentity) {
-      if (pendingCatchUp === undefined) return;
-      const since = pendingCatchUp;
-      pendingCatchUp = undefined;
-      yield* startCatchUp(since, who);
+    const runPendingCatchUp = Effect.gen(function* () {
+      if (pendingCatchUp !== undefined) {
+        const since = pendingCatchUp;
+        pendingCatchUp = undefined;
+        yield* startCatchUp(since);
+      }
+      yield* wakeCatchUp;
     });
 
     const apply = (signal: SlackLiveEvents.SlackLiveSignal): Effect.Effect<void> => {
@@ -1073,7 +1206,8 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
             const current = yield* Ref.get(status);
             const who = yield* SubscriptionRef.get(identity);
             if (current._tag === "connected" && who !== undefined) {
-              return yield* startCatchUp(signal.since, who);
+              yield* startCatchUp(signal.since);
+              return yield* wakeCatchUp;
             }
             pendingCatchUp = Math.min(pendingCatchUp ?? signal.since, signal.since);
           });
@@ -1086,13 +1220,13 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
               userId: signal.userId,
               ...(signal.teamId === undefined ? {} : { teamId: signal.teamId }),
             });
-            yield* runPendingCatchUp(who);
+            yield* runPendingCatchUp;
           });
         case "Identified":
           return Effect.gen(function* () {
             const who = { userId: signal.userId, teamId: signal.teamId };
             yield* identify(who);
-            yield* runPendingCatchUp(who);
+            yield* runPendingCatchUp;
           });
         case "Reconnecting":
           return Effect.gen(function* () {
@@ -1117,8 +1251,9 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
     };
 
     const cursor = yield* store.streamCursor;
+    const saved = Option.getOrUndefined(yield* readSaved);
     yield* SlackLiveEvents.run(cursor, {
-      catchUpOnFirstConnect: (yield* Ref.get(rows)).size === 0,
+      catchUpOnFirstConnect: (yield* Ref.get(rows)).size === 0 && (saved?.rows.length ?? 0) === 0,
     }).pipe(
       Stream.provideService(SlackGateway, gateway),
       Stream.provideService(SlackEventSource, source),
@@ -1212,6 +1347,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
       }
       return [shown, next];
     });
+    if (changed.length > 0) yield* save();
     for (const row of changed) yield* publish({ _tag: "activity-upsert", row });
     const tabs: ReadonlyArray<SlackListTab> =
       ref.threadTs !== undefined
