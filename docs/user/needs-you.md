@@ -12,8 +12,10 @@ A question that is open, meant for you and can be answered now, and a thread tha
 its own chat. A thread with a question on the list is counted once.
 
 **Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
-its questions is on the list above, and also when you snoozed or settled it. Settling a thread sets its own
-questions aside, so a settled one is listed only when something else waits, such as a guest's message.
+its questions is on the list above or you settled it. Settling a thread sets its own questions aside, so
+a settled one is listed only when something else waits, such as a guest's message. A snoozed thread is
+left off until it wakes. A thread a coordinator runs is listed only when it waits for you: an approval, a
+direct request for your input, or a coordinator record that says so.
 Each line says what the thread waits for, or that its question is in the list above. A question can be in both
 places in other words. Choose a line to
 answer in its chat. A thread under a tag you hid is left out.
