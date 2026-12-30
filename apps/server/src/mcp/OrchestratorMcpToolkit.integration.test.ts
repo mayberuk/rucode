@@ -67,6 +67,7 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1198,6 +1199,7 @@ const runAccountCase = <E = never, R = never>(
     const layerAsks = AccountAsks.layer.pipe(Layer.provide(ProjectionStore.layer));
     const layerTest = Layer.mergeAll(
       McpHttpServer.layerOrchestratorToolkit,
+      McpHttpServer.layerProjectRegistration,
       ProviderRuntimeRecovery.layer,
       layerPlanner,
     ).pipe(
@@ -1214,6 +1216,7 @@ const runAccountCase = <E = never, R = never>(
           })),
         ),
       ),
+      Layer.provide(DocumentText.layer),
       Layer.provideMerge(layerSupport),
     );
 
@@ -1576,6 +1579,44 @@ describe("asking the person for an account", () => {
     ),
   );
 
+  it.live.each(["t3_thread_launch", "delegate_task", "create_threads"] as const)(
+    "%s: one title with two tasks asks twice, and the task started elsewhere closes its card",
+    (tool) =>
+      runAccountCase(refusedAtTool, ({ call }) =>
+        Effect.gen(function* () {
+          const asks = yield* AccountAsks.AccountAsks;
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("command:accounts:project"),
+            projectId,
+            title: "Accounts",
+            workspaceRoot: yield* checkpointWorkspace("mcp-account-launch"),
+          });
+          const own = { providerInstanceId: askedInstanceId, model: claudeModel };
+          const review = (task: string, target: typeof own | typeof spareTarget = spareTarget) =>
+            tool === "delegate_task"
+              ? { task, title: "Review", target, mode: "async" }
+              : tool === "create_threads"
+                ? { threads: [{ prompt: task, title: "Review", target }] }
+                : {
+                    title: "Review",
+                    message: task,
+                    modelSelection: { instanceId: target.providerInstanceId, model: target.model },
+                    ...("account" in target && { account: target.account }),
+                  };
+          yield* call(tool, review("Review part A."));
+          const first = yield* onlyAsk;
+          yield* call(tool, review("Review part B."));
+          const open = yield* asks.open;
+          expect(open).toHaveLength(2);
+          const elsewhere = yield* call(tool, review("Review part A.", own));
+          expect(elsewhere.isError).toBe(false);
+          expect((yield* asks.open).map((ask) => ask.id)).toEqual(
+            open.map((ask) => ask.id).filter((id) => id !== first.id),
+          );
+        }),
+      ),
+  );
+
   const closers = [
     "withdrawn by the agent",
     "replaced by the agent",
@@ -1671,7 +1712,8 @@ describe("asking the person for an account", () => {
           attachments: [],
           dispatchMode: { type: "start_immediately" },
         });
-        yield* newestRun(childThreadId!, "failed");
+        const again = yield* newestRun(childThreadId!, "failed");
+        expect(JSON.stringify(again)).toContain("send this one again");
         expect((yield* onlyAsk).id).toBe(ask.id);
 
         expect(yield* asks.answer(ask.id, false, null)).toBe(true);

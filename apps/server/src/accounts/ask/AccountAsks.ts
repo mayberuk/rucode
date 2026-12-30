@@ -12,6 +12,7 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import { truncate } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -105,13 +106,21 @@ interface Row {
 
 const textOf = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : "");
 
-/** All of what a call would start, so two tasks sharing a title stay two requests. */
-function workOf(args: Readonly<Record<string, unknown>>) {
-  const threads = args.threads;
-  if (Array.isArray(threads) && threads.length !== 1) return null;
-  const one = (Array.isArray(threads) ? threads[0] : args) as Readonly<Record<string, unknown>>;
-  const parts = [one.title, one.task, one.prompt, one.file].map(textOf);
-  return parts.some(Boolean) ? JSON.stringify(parts) : null;
+const WHO_RUNS = new Set([
+  "target",
+  "modelSelection",
+  "account",
+  "pool",
+  "clientRequestId",
+  "mode",
+]);
+
+/** Everything a call asked for but who runs it. A field missed above leaves a card open. */
+function workOf(tool: string, args: Readonly<Record<string, unknown>>) {
+  const strip = (value: object) =>
+    Object.fromEntries(Object.entries(value).filter(([key]) => !WHO_RUNS.has(key)));
+  const threads = Array.isArray(args.threads) ? args.threads.map(strip) : args.threads;
+  return `${tool}:${stableStringify(strip({ ...args, threads }))}`;
 }
 
 /** What the card says about a tool call, or null when the call would start more than one thing. */
@@ -161,6 +170,7 @@ export class AccountAsks extends Context.Service<
     readonly fileTurn: NonNullable<(typeof AccountAskSlot)["Service"]["current"]>["fileTurn"];
     readonly started: (
       threadId: ThreadId,
+      tool: string,
       args: Readonly<Record<string, unknown>>,
     ) => Effect.Effect<void>;
     readonly withdraw: NonNullable<(typeof AccountAskSlot)["Service"]["current"]>["withdraw"];
@@ -226,7 +236,8 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orDie);
     const run = records.runs.find((candidate) => candidate.id === request.runId);
     const sender = records.messages.find(({ id }) => id === run?.userMessageId)?.senderThreadId;
-    return sender && (yield* liveThread(sender)) ? sender : null;
+    if (!sender || sender === request.targetThreadId) return null;
+    return (yield* liveThread(sender)) ? sender : null;
   });
 
   /** Never fails the caller: a note that cannot be sent is logged and tried again after a restart. */
@@ -478,7 +489,7 @@ const make = Effect.gen(function* () {
         id,
         threadId: caller.threadId,
         accountKey,
-        requestKey: `${tool}:${own || workOf(args) || id}`,
+        requestKey: own ? `${tool}:${own}` : workOf(tool, args),
         words: facts.words,
         limitUsd: facts.limitUsd,
         request: {
@@ -514,7 +525,8 @@ const make = Effect.gen(function* () {
       const waiting = (yield* rows("open")).find(
         (row) => row.request_key === `turn:${threadId}` && row.account_key === accountKey,
       );
-      if (waiting) return asked(waiting.id);
+      if (waiting)
+        return "The person was already asked about this chat. Allow sends only its first message, so send this one again after that.";
       const { parentThreadId, relationshipToParent } = target.lineage;
       const parent =
         relationshipToParent === "subagent" && parentThreadId
@@ -596,14 +608,14 @@ const make = Effect.gen(function* () {
 
   const started = Effect.fnUntraced(function* (
     threadId: ThreadId,
+    tool: string,
     args: Readonly<Record<string, unknown>>,
   ) {
-    const work = workOf(args);
-    if (work === null) return;
+    const work = workOf(tool, args);
     for (const row of yield* rows("open")) {
       const request = Option.getOrUndefined(decodeRequest(row.request_json));
       if (row.thread_id !== threadId || request?._tag !== "tool") continue;
-      if (workOf(request.args) === work) yield* close(row, "open", null);
+      if (workOf(request.tool, request.args) === work) yield* close(row, "open", null);
     }
   });
 

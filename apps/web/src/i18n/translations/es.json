@@ -8762,6 +8762,7 @@
   "2d287723ff1c491a": ["Se añadió la instancia '", ["instanceId"], "' de ", ["provider"], "."],
   "df0b1926f0b24578": "Añadir proveedor",
   "c269e209043238c5": "Mostrar más",
+  "28c9f409ecdfeaea": "Texto abreviado. El resto está en el chat.",
   "f26ff5861e819ae9": "Más proveedores",
   "b52d5696e3dd83ca": "Introducir manualmente",
   "c3f9fa259cdecbbd": ["Ejecuta un ejecutable ACP instalado en ", ["environment"], "."],

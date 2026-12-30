@@ -1820,7 +1820,7 @@ const withAccountAsks = Effect.fn("McpHttpServer.withAccountAsks")(function* <A,
             const threadId = scope.value.thread?.threadId;
             // An Allow's own start must not close another card for the same work.
             if (threadId && (yield* PersonAccountGrant) === null)
-              yield* asks.started(threadId, args);
+              yield* asks.started(threadId, tool, args);
             return result;
           }
           // A replay that is refused again must not ask again.

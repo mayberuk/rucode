@@ -32,15 +32,19 @@ export function AccountAskDetails({ words, limitUsd }: AccountAskFacts) {
   const locale = useLocale();
   const [all, setAll] = useState(false);
   const short = truncate(words, 200);
+  const most = truncate(words, 600);
   return (
     <span className="block min-w-0 text-foreground wrap-anywhere">
       <span className="block">
-        {gt`The agent wrote:`} <q dir={textDirection(words)}>{all ? words : short}</q>
+        {gt`The agent wrote:`} <q dir={textDirection(words)}>{all ? most : short}</q>
       </span>
-      {short === words ? null : (
+      {short === most ? null : (
         <InlineButton tone="muted" touchTarget="padded" onClick={() => setAll(!all)}>
-          {all ? gt`Show less` : gt`Show all`}
+          {all ? gt`Show less` : gt`Show more`}
         </InlineButton>
+      )}
+      {most === words ? null : (
+        <span className="block">{gt`Shortened. The rest is in the chat.`}</span>
       )}
       <span className="block">
         {limitUsd === null
