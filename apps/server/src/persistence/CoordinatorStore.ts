@@ -408,6 +408,25 @@ export class CoordinatorStore extends Context.Service<
     /** Replaces the fact stored under the same thread and key. */
     readonly putFact: (fact: StoredFact) => Effect.Effect<void, CoordinatorStoreError>;
     readonly listFacts: () => Effect.Effect<ReadonlyArray<StoredFact>, CoordinatorStoreError>;
+    /**
+     * Jobs started with a limit. A deleted job is not one: its helper links are purged, so its
+     * cost would read low.
+     */
+    readonly listLimitedJobs: () => Effect.Effect<
+      ReadonlyArray<{
+        readonly jobThreadId: string;
+        /** Its chat is settled or archived. */
+        readonly finished: boolean;
+        /** The first limit; a later raise is stored elsewhere. */
+        readonly limitUsd: number;
+        readonly startedAt: number;
+        /** The worktree only this job used, or null. */
+        readonly worktreePath: string | null;
+        /** The job's own chat and its helpers', at any depth. */
+        readonly threadIds: ReadonlyArray<string>;
+      }>,
+      CoordinatorStoreError
+    >;
     /** Returns the new segment's id. */
     readonly appendStageSegment: (
       segment: Omit<StageSegment, "id" | "endedAt">,
@@ -824,6 +843,63 @@ const make = Effect.gen(function* () {
         return yield* factRowsFor(null);
       },
       Effect.mapError(sqlOrDecodeError("listCoordinatorFacts")),
+    ),
+    listLimitedJobs: Effect.fn("CoordinatorStore.listLimitedJobs")(
+      function* () {
+        const rows = yield* sql<{
+          readonly jobThreadId: string;
+          readonly limitUsd: number;
+          readonly threadId: string;
+          readonly finished: number;
+          readonly startedAt: string;
+          readonly worktreePath: string | null;
+        }>`
+          WITH RECURSIVE job(root, limit_usd, thread_id) AS (
+            SELECT f.thread_id, json_extract(f.value_json, '$.budgetUsd'), f.thread_id
+            FROM coordinator_facts f
+            JOIN orchestration_v2_projection_threads t ON t.thread_id = f.thread_id
+            WHERE f.fact_key = 'launch' AND json_extract(f.value_json, '$.budgetUsd') > 0
+              AND t.deleted_at IS NULL
+            UNION
+            SELECT job.root, job.limit_usd, s.child_thread_id
+            FROM job
+            JOIN orchestration_v2_projection_subagents s ON s.thread_id = job.thread_id
+            WHERE s.child_thread_id IS NOT NULL
+          )
+          SELECT job.root AS "jobThreadId", job.limit_usd AS "limitUsd",
+            job.thread_id AS "threadId",
+            t.archived_at IS NOT NULL
+              OR json_extract(t.payload_json, '$.settledOverride') IS 'settled' AS "finished",
+            json_extract(t.payload_json, '$.createdAt') AS "startedAt",
+            json_extract(t.payload_json, '$.worktreePath') AS "worktreePath"
+          FROM job
+          JOIN orchestration_v2_projection_threads t ON t.thread_id = job.root
+        `;
+        const paths = [...new Set(rows.flatMap((row) => row.worktreePath ?? []))];
+        const users = yield* sql<{ readonly threadId: string; readonly worktreePath: string }>`
+          SELECT thread_id AS "threadId",
+            json_extract(payload_json, '$.worktreePath') AS "worktreePath"
+          FROM orchestration_v2_projection_threads
+          WHERE json_extract(payload_json, '$.worktreePath')
+            IN ${sql.in(paths)}
+        `;
+        return Object.values(Object.groupBy(rows, (row) => row.jobThreadId)).map((members = []) => {
+          const { jobThreadId, limitUsd, finished, startedAt, worktreePath } = members[0]!;
+          const own = new Set(members.map((member) => member.threadId));
+          const shared = users.some(
+            (user) => user.worktreePath === worktreePath && !own.has(user.threadId),
+          );
+          return {
+            jobThreadId,
+            finished: finished === 1,
+            limitUsd,
+            startedAt: Date.parse(startedAt),
+            worktreePath: shared ? null : worktreePath,
+            threadIds: [...own],
+          };
+        });
+      },
+      Effect.mapError(sqlOrDecodeError("listLimitedJobs")),
     ),
 
     appendStageSegment: Effect.fn("CoordinatorStore.appendStageSegment")(

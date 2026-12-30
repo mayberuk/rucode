@@ -1,0 +1,284 @@
+// oxlint-disable effecttsgo/node-builtin-import -- computes dispatch's folder hashes independently of the code under test
+import * as NodeCrypto from "node:crypto";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerConfig from "../config.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import { jobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
+
+const AT = "2026-11-01T09:00:00.000Z";
+const LATER = "2026-11-01T10:00:00.000Z";
+
+const testLayer = Layer.mergeAll(CoordinatorStore.layer, UsageLedgerStore.layer).pipe(
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-usual-cost-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+  Layer.provideMerge(Layer.succeed(HostProcess.HomeDirectory, "/home/u")),
+);
+
+const fact = (threadId: string, factKey: string, value: unknown) =>
+  Effect.flatMap(CoordinatorStore.CoordinatorStore, (store) =>
+    store.putFact({
+      threadId: ThreadId.make(threadId),
+      factKey,
+      value,
+      source: "rucode-events",
+      observedAt: AT,
+      budgetSeconds: null,
+    }),
+  );
+
+const thread = (
+  threadId: string,
+  {
+    state = "settled",
+    worktreePath = null,
+  }: { state?: "open" | "settled" | "archived"; worktreePath?: string | null } = {},
+) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+        thread_id: threadId,
+        project_id: "project",
+        title: threadId,
+        default_provider: "claude",
+        runtime_mode: "full-access",
+        interaction_mode: "default",
+        created_at: AT,
+        updated_at: AT,
+        archived_at: state === "archived" ? AT : null,
+        payload_json: JSON.stringify({
+          createdAt: AT,
+          worktreePath,
+          settledOverride: state === "settled" ? "settled" : null,
+        }),
+      })}
+    `,
+  );
+
+const helper = (parent: string, child: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+        subagent_id: child,
+        thread_id: parent,
+        parent_node_id: parent,
+        provider: "claude",
+        child_thread_id: child,
+        origin: "app_owned",
+        status: "completed",
+        updated_at: AT,
+        payload_json: "{}",
+      })}
+    `,
+  );
+
+let requests = 0;
+
+/** One usage record: a chat's when it has a thread, otherwise only its folder says whose it is. */
+const record = (
+  usd: number,
+  {
+    threadId = null,
+    folder = null,
+    at = LATER,
+    unpriced = false,
+  }: { threadId?: string | null; folder?: string | null; at?: string; unpriced?: boolean },
+) =>
+  Effect.flatMap(UsageLedgerStore.UsageLedgerStore, (ledger) =>
+    ledger.insertRecords([
+      {
+        provider: "claude",
+        requestId: `request-${++requests}`,
+        at: DateTime.makeUnsafe(at),
+        model: "claude-sonnet-4-5",
+        sessionId: null,
+        accountKey: null,
+        providerAccountHash: null,
+        providerInstanceId: null,
+        environmentId: EnvironmentId.make("env"),
+        origin: "transcript",
+        source: threadId === null ? "dispatch" : "thread",
+        projectId: null,
+        threadId: threadId === null ? null : ThreadId.make(threadId),
+        initiative: null,
+        folder,
+        tokens: {
+          input: 0,
+          cacheWrite5m: 0,
+          cacheWrite1h: 0,
+          cacheRead: 0,
+          output: 0,
+          reasoning: 0,
+        },
+        costUsd: usd,
+        costSource: unpriced ? "unpriced" : "modelPriced",
+        rateModel: null,
+        speed: "standard",
+      },
+    ]),
+  );
+
+const job = (
+  threadId: string,
+  limitUsd: number,
+  usd: number,
+  options: Parameters<typeof thread>[1] = {},
+) =>
+  Effect.all([
+    thread(threadId, options),
+    fact(threadId, "launch", { budgetUsd: limitUsd }),
+    record(usd, { threadId }),
+  ]);
+
+/** Nine jobs that cost $1 to $9, with limits from half of $30 to double it. */
+const nineJobs = Effect.all([
+  job("a", 15, 1, { state: "archived" }),
+  job("b", 60, 2),
+  ...[3, 4, 5, 6, 7, 8, 9].map((usd) => job(`job-${usd}`, 30, usd)),
+]);
+
+const ask = (threadId: string, limitUsd: number) =>
+  usualCostAtStart(ThreadId.make(threadId), limitUsd);
+
+const savedFor = (threadId: string) =>
+  Effect.flatMap(CoordinatorStore.CoordinatorStore, (store) =>
+    store.getFacts(ThreadId.make(threadId)),
+  ).pipe(
+    Effect.map((facts) => facts.find((entry) => entry.factKey === USUAL_COST_FACT_KEY)?.value),
+  );
+
+it.effect("states what finished jobs cost, helpers included, and how many are still open", () =>
+  Effect.gen(function* () {
+    yield* nineJobs;
+    // $2 of the job's own, $3 by a helper and $5 by that helper's helper.
+    yield* job("j10", 30, 2);
+    yield* helper("j10", "child");
+    yield* record(3, { threadId: "child" });
+    yield* helper("child", "grandchild");
+    yield* record(5, { threadId: "grandchild" });
+    // Started at $30 and raised to $300 later.
+    yield* job("j11", 30, 11);
+    yield* fact("j11", "plannedBudget", { highMinutes: null, highUsd: 300, finishBy: null });
+    yield* job("unfinished", 30, 900, { state: "open" });
+    yield* job("open-under", 30, 1, { state: "open" });
+    // The job being started is in the history too, and is not one of the others.
+    yield* thread("new", { state: "open" });
+    yield* fact("new", "launch", { budgetUsd: 30 });
+    yield* job("limit-too-small", 14, 900);
+    yield* job("limit-too-large", 61, 900);
+
+    // $1 to $11: the median is $6, the 10th and 90th percentiles $2 and $10. None of the jobs
+    // has a worktree.
+    const line =
+      "Finished jobs with a similar limit ($15 to $60) usually cost $6; 8 in 10 cost $2 to $10, helpers included (11 jobs). 11 had no worktree of their own, so their shell helpers are not counted. 2 more are still open and not counted, 1 of them already over the limit they started with.";
+    expect(yield* ask("new", 30)).toBe(line);
+    expect(yield* savedFor("new")).toMatchObject({ limitUsd: 30, jobs: 11 });
+    // A repeated launch call shows what the first showed, though history has moved on.
+    yield* job("later", 30, 900);
+    expect(yield* ask("new", 30)).toBe(line);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("gives no number with fewer than ten priced jobs, and says what it left out", () =>
+  Effect.gen(function* () {
+    yield* nineJobs;
+    yield* job("part-priced", 30, 4);
+    yield* record(0, { threadId: "part-priced", unpriced: true });
+    yield* job("running", 30, 40, { state: "open" });
+    expect(yield* ask("new", 30)).toBe(
+      "Too few finished jobs with a similar limit to say what they usually cost (9 of the 10 needed). 1 more is left out: no full price on record. 1 more is still open and not counted, already over the limit it started with.",
+    );
+  }).pipe(Effect.provide(testLayer)),
+);
+
+// Dispatch names a copy of a checkout after its folder and a hash of its whole path.
+const childTree = (checkout: string) =>
+  `~/.local/state/dispatch/child-trees/${checkout.split("/").at(-1)}-${NodeCrypto.createHash(
+    "sha256",
+  )
+    .update(checkout)
+    .digest("hex")
+    .slice(0, 8)}/1`;
+
+it.effect("adds the records with no chat from the job's own worktree and copies of it", () =>
+  Effect.gen(function* () {
+    yield* job("job", 30, 1, { worktreePath: "/home/u/w/job" });
+    // A chat's record from the same folder counts once.
+    yield* record(2, { threadId: "job", folder: "~/w/job" });
+    yield* record(4, { folder: "~/w/job" });
+    yield* record(8, { folder: "~/w/job/nested" });
+    yield* record(16, { folder: childTree("/home/u/w/job") });
+    // codex-exec's copy: 12 hex of `git hash-object` over the path and its default work folder.
+    yield* record(32, { folder: "~/.local/state/dispatch/child-trees/job-f087dd14af31/step--1" });
+    yield* record(900, { folder: "~/w/job-2" });
+    yield* record(900, { folder: childTree("/home/u/w/job-2") });
+    // Another repository's worktree of the same name.
+    yield* record(900, { folder: childTree("/home/u/other/job") });
+    yield* record(900, { folder: "~/w/job", at: "2026-11-01T08:00:00.000Z" });
+
+    expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 63, ownWorktree: true }]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("counts only the chats of a job that shared its checkout", () =>
+  Effect.gen(function* () {
+    yield* job("job", 30, 1, { worktreePath: "/home/u/w/shared" });
+    yield* thread("someone-else", { state: "open", worktreePath: "/home/u/w/shared" });
+    yield* record(900, { folder: "~/w/shared" });
+
+    expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 1, ownWorktree: false }]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("saves no forecast for a repeat that is not the one shown at the start", () =>
+  Effect.gen(function* () {
+    yield* nineJobs;
+    yield* record(4, { threadId: "running" });
+    expect(yield* ask("running", 30)).toBeUndefined();
+    expect(yield* savedFor("running")).toBeUndefined();
+    // The job's first limit counts, not the one a repeated call asks for.
+    yield* fact("waiting", "launch", {
+      initiativeId: null,
+      launcherThreadId: null,
+      orchestratorSession: null,
+      providerInstance: null,
+      recordedAt: AT,
+      budgetUsd: 30,
+    });
+    yield* ask("waiting", 500);
+    expect(yield* savedFor("waiting")).toMatchObject({ limitUsd: 30 });
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("leaves the line out when the ledger cannot be read", () =>
+  Effect.gen(function* () {
+    yield* nineJobs;
+    const ledger = yield* UsageLedgerStore.UsageLedgerStore;
+    const unreadable = UsageLedgerStore.UsageLedgerStore.of({
+      ...ledger,
+      threadCosts: () =>
+        Effect.fail(new UsageLedgerStore.UsageLedgerUnavailableError({ reason: "openFailed" })),
+    });
+    expect(
+      yield* ask("new", 30).pipe(
+        Effect.provideService(UsageLedgerStore.UsageLedgerStore, unreadable),
+      ),
+    ).toBeUndefined();
+  }).pipe(Effect.provide(testLayer)),
+);

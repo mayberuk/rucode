@@ -276,6 +276,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     accountNotice: Schema.optional(Schema.String),
     modelReason: Schema.optional(Schema.String),
     modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
+    usualCost: Schema.optional(Schema.String),
     launchRecord: Schema.optional(
       Schema.Struct({
         initiativeId: Schema.NullOr(Schema.String),
