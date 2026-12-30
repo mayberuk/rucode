@@ -18,7 +18,13 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { MAP_CARDS } from "./cards";
 import { MapCardsContext, MapSince, MapTitle } from "./ChatMapCard";
-import { liveMapView, mapFilterAtom, needsYouCountAtom, serverMissingAtom } from "./liveMapAtoms";
+import {
+  liveMapView,
+  mapFilterAtom,
+  mapOpenChatCountAtom,
+  needsYouCountAtom,
+  serverMissingAtom,
+} from "./liveMapAtoms";
 import { type MapFooterServer, mapFooterAtom } from "./liveMapState";
 import { MapCanvas } from "./MapCanvas";
 
@@ -65,12 +71,11 @@ function ServerNote({ server }: { readonly server: MapFooterServer }) {
 function MapFooterBar() {
   const gt = useGT();
   const footer = useAtomValue(mapFooterAtom);
+  const open = useAtomValue(mapOpenChatCountAtom);
   const finished = footer.finishedToday.length;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 py-1">
-      <span className="tabular-nums">
-        {footer.open === 1 ? gt`1 chat` : gt`${{ count: footer.open }} chats`}
-      </span>
+      <span className="tabular-nums">{open === 1 ? gt`1 chat` : gt`${{ count: open }} chats`}</span>
       {finished > 0 ? (
         <Popover>
           {/* Not a Button: every size is heavier or larger than the counts beside it. */}
