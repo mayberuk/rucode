@@ -1267,6 +1267,7 @@ export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
 export const SlackSettings = Schema.Struct({
   command: makeBinaryPathSetting(SLACK_DEFAULT_COMMAND),
+  checkOnTimer: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type SlackSettings = typeof SlackSettings.Type;
 
@@ -2734,7 +2735,12 @@ export const ServerSettingsPatch = Schema.Struct({
       otlpLogsUrl: Schema.optionalKey(TrimmedString),
     }),
   ),
-  slack: Schema.optionalKey(Schema.Struct({ command: Schema.optionalKey(TrimmedString) })),
+  slack: Schema.optionalKey(
+    Schema.Struct({
+      command: Schema.optionalKey(TrimmedString),
+      checkOnTimer: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   jarvis: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),

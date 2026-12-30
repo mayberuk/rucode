@@ -276,6 +276,8 @@ export function isAutoSettlementCandidate(
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
+  // Settling stops a command a start-over kept, which only a person should.
+  if (pendingTasks.some((task) => task.outlivesSession)) return false;
   return !threadHasQueuedTurnStart(thread, nowMs);
 }
 

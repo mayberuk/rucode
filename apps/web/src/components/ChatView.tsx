@@ -451,6 +451,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
+import { useAccountAskBanners } from "./accountAsk/useAccountAskBanners";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { planModeBannerItem } from "./chat/ComposerPlanModeBanner";
@@ -3274,6 +3275,7 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const accountAskItems = useAccountAskBanners(environmentId, activeThreadId);
   const shortenBeforeMove = useStableCallback((message: "/compact") => {
     if (!compactDisabled) void sendStandaloneCommand(message, gt`Failed to compact context.`);
   });
@@ -3468,6 +3470,7 @@ export default function ChatView(props: ChatViewProps) {
         ...handoffItems,
         ...cliSessionItems,
         ...longChatItems,
+        ...accountAskItems,
       ];
     }
     return [
@@ -3499,6 +3502,7 @@ export default function ChatView(props: ChatViewProps) {
         messages,
       ),
       ...longChatItems,
+      ...accountAskItems,
     ];
   })() as ComposerBannerStackItem[];
 

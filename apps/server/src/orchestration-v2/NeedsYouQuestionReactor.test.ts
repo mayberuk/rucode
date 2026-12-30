@@ -266,32 +266,34 @@ it.effect("keeps the person's questions through an agent's run, until the overse
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("keeps a question marked through the run a server note starts", () =>
-  Effect.gen(function* () {
-    yield* setup;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const asked = yield* completeRun(1, decision);
-    const note = { createdBy: "agent" as const, id: MessageId.make("question-taken-over:sample") };
-    yield* writeRun(2, "Understood.", "completed", note);
-    // What the reactor sends for that run, so the test need not wait on a record that changes nothing.
-    yield* orchestrator.dispatch({
-      type: "thread.questions.record",
-      commandId: CommandId.make("record:note-run"),
-      threadId,
-      runId: completion(2).id,
-      completedAt: DateTime.formatIso(completion(2).completedAt),
-      questions: [],
-      possibleQuestion: false,
-    });
+it.effect.each(["question-taken-over:sample", "account-ask-note:sample:answered"])(
+  "keeps a question marked through the run a server note starts (%s)",
+  (noteId) =>
+    Effect.gen(function* () {
+      yield* setup;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const asked = yield* completeRun(1, decision);
+      const note = { createdBy: "agent" as const, id: MessageId.make(noteId) };
+      yield* writeRun(2, "Understood.", "completed", note);
+      // What the reactor sends for that run, so the test need not wait on a record that changes nothing.
+      yield* orchestrator.dispatch({
+        type: "thread.questions.record",
+        commandId: CommandId.make("record:note-run"),
+        threadId,
+        runId: completion(2).id,
+        completedAt: DateTime.formatIso(completion(2).completedAt),
+        questions: [],
+        possibleQuestion: false,
+      });
 
-    expect((yield* readThread("read after the note")).openQuestions).toEqual(asked.openQuestions);
-    const shell = yield* projections.getThreadShell(threadId);
-    expect(shell?.openQuestions?.map(({ summary }) => summary)).toEqual([
-      "Keep the existing name?",
-    ]);
-    expect(shell?.pendingRuntimeRequest).toMatchObject({ kind: "user_input" });
-  }).pipe(Effect.provide(layerTest)),
+      expect((yield* readThread("read after the note")).openQuestions).toEqual(asked.openQuestions);
+      const shell = yield* projections.getThreadShell(threadId);
+      expect(shell?.openQuestions?.map(({ summary }) => summary)).toEqual([
+        "Keep the existing name?",
+      ]);
+      expect(shell?.pendingRuntimeRequest).toMatchObject({ kind: "user_input" });
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("keeps a question a note's reply asked through a silent run that carries it", () =>

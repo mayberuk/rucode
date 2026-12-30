@@ -6,6 +6,8 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
+  RunId,
+  EventId,
   type CacheWindow,
   type Fact,
   type OrchestrationV2ServerCommand,
@@ -14,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -23,9 +26,20 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import { makeThread } from "../../testkit/PersistenceFixtures.ts";
+import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";
 import { StopSwitch } from "../chief/services.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -64,6 +78,8 @@ class Rig extends Context.Service<
     readonly failures: Ref.Ref<number>;
     readonly attempts: Queue.Queue<Sent>;
     readonly sent: Queue.Queue<Sent>;
+    readonly queued: Ref.Ref<ReadonlyMap<MessageId, RunId>>;
+    readonly withdrawn: Ref.Ref<ReadonlyArray<RunId>>;
   }
 >()("t3/coordinator/WakeScheduler.test/Rig") {}
 
@@ -82,6 +98,8 @@ const rigLayer = Layer.effect(
       failures: yield* Ref.make(0),
       attempts: yield* Queue.unbounded<Sent>(),
       sent: yield* Queue.unbounded<Sent>(),
+      queued: yield* Ref.make<ReadonlyMap<MessageId, RunId>>(new Map()),
+      withdrawn: yield* Ref.make<ReadonlyArray<RunId>>([]),
     });
   }),
 );
@@ -121,6 +139,8 @@ const doubles = Layer.unwrap(
               }
               yield* Queue.offer(rig.sent, input);
             }),
+          queued: () => Ref.get(rig.queued),
+          withdraw: (_threadId, runId) => Ref.update(rig.withdrawn, (runs) => [...runs, runId]),
         }),
       ),
     );
@@ -206,6 +226,82 @@ const expectSent = (sent: Sent, wakeId: string, lines: ReadonlyArray<string>) =>
     text: lines.join("\n"),
   });
 };
+
+const asksBy = (kind: "status-needs" | "question", text: string, seconds: number) =>
+  item({
+    ruleId: "thread-asks-question",
+    fact: { kind, text },
+    question: { text },
+    source: kind === "status-needs" ? "status-tool" : "rucode-events",
+    observedAt: at(seconds),
+  });
+const answeredAt = (seconds: number) => ({
+  threadId: worker,
+  sentAt: Date.parse(at(seconds)),
+  turns: [Date.parse(at(-60)), Date.parse(at(seconds + 1))],
+  pendingCard: false,
+});
+
+describe("answered questions", () => {
+  const shown = asksBy("status-needs", "may I read the slow list, read only?", 0);
+  const changed = (seconds: number) =>
+    asksBy("status-needs", "may I delete the old profiles?", seconds);
+
+  it.effect.each([0, 1, 2])(
+    "quiets only the shown question, in its own words, with %i wakes queued",
+    (queuedWakes) =>
+      Effect.gen(function* () {
+        const { scheduler, rig } = yield* begin;
+        const deliver = Effect.fnUntraced(function* (next: WakeItem) {
+          yield* scheduler.enqueue(next, true);
+          yield* TestClock.adjust("6 seconds");
+          return yield* Queue.take(rig.sent);
+        });
+        yield* deliver(shown);
+        const queued = new Map<MessageId, RunId>();
+        const waiting = [{ ...shown, observedAt: at(6) }, changed(12)];
+        for (const [index, next] of waiting.slice(0, queuedWakes).entries()) {
+          queued.set((yield* deliver(next)).messageId, RunId.make(`run:${index}`));
+          yield* Ref.set(rig.queued, new Map(queued));
+        }
+        const otherWords = asksBy("question", "Shall I read the slow list?", 20);
+        const message = messageOf("may I profile it after 20:40? The import is done.");
+        yield* scheduler.enqueue(changed(22), false);
+        yield* scheduler.enqueue(otherWords, false);
+        yield* scheduler.enqueue(message, false);
+
+        const endsNeed = yield* scheduler.closeQuestions(answeredAt(45));
+
+        assert.deepStrictEqual(yield* scheduler.pending, [changed(22), otherWords, message]);
+        assert.deepStrictEqual(
+          yield* Ref.get(rig.withdrawn),
+          queuedWakes === 0 ? [] : [RunId.make("run:0")],
+        );
+        assert.isTrue(endsNeed(Date.parse(at(0))));
+        assert.isFalse(endsNeed(Date.parse(at(22))));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("drops an unsent repeat in the same words, unless a later turn asked it", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(shown, true);
+      yield* TestClock.adjust("6 seconds");
+      yield* Queue.take(rig.sent);
+      const repeat = { ...shown, observedAt: at(30) };
+
+      yield* scheduler.enqueue(repeat, false);
+      yield* scheduler.closeQuestions({
+        ...answeredAt(45),
+        turns: [Date.parse(at(-60)), Date.parse(at(20))],
+      });
+      assert.deepStrictEqual(yield* scheduler.pending, [repeat]);
+
+      yield* scheduler.closeQuestions(answeredAt(45));
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
 
 describe("pacing a batch to the cache window", () => {
   it.effect("keeps a planned wake pending while stopping or stopped, then delivers it once", () =>
@@ -773,6 +869,7 @@ describe("the thread delivery", () => {
   const capture = Effect.gen(function* () {
     const commands = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
     const failing = yield* Ref.make(false);
+    const activeRunId = yield* Ref.make<RunId | null>(null);
     const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
       dispatch: (command) =>
         Effect.gen(function* () {
@@ -784,10 +881,15 @@ describe("the thread delivery", () => {
               detail: "the store is closed",
             });
           }
-          return yield* Effect.die("the dispatch result is not read");
+          return {} as never;
         }),
+      getThreadShell: () =>
+        Effect.map(
+          Ref.get(activeRunId),
+          (runId) => ({ activeRunId: runId }) as unknown as OrchestrationV2ThreadShell,
+        ),
     });
-    return { commands, failing, layer: deliveryLayer.pipe(Layer.provide(threads)) };
+    return { commands, failing, activeRunId, layer: deliveryLayer.pipe(Layer.provide(threads)) };
   });
 
   it.effect("queues one server-created message after any active turn", () =>
@@ -811,6 +913,34 @@ describe("the thread delivery", () => {
     }),
   );
 
+  it.effect("puts a stopped-chat wake into the turn that is running, and queues it otherwise", () =>
+    Effect.gen(function* () {
+      const { commands, failing, activeRunId, layer } = yield* capture;
+      const deliver = Effect.flatMap(WakeDelivery, (delivery) =>
+        delivery.deliver({
+          threadId: coordinator,
+          messageId: MessageId.make("message:coordinator-wake:wake_3"),
+          text: "digest",
+          intoTurn: true,
+        }),
+      ).pipe(Effect.provide(layer), Effect.exit);
+      const modes = Effect.map(Queue.clear(commands), (sent) =>
+        sent.map((command) => (command.type === "message.dispatch" ? command.dispatchMode : null)),
+      );
+      const steer = { type: "steer_active", targetRunId: RunId.make("run:busy") } as const;
+      const queue = { type: "queue_after_active" } as const;
+
+      yield* deliver;
+      assert.deepStrictEqual(yield* modes, [queue]);
+      yield* Ref.set(activeRunId, RunId.make("run:busy"));
+      yield* deliver;
+      assert.deepStrictEqual(yield* modes, [steer]);
+      yield* Ref.set(failing, true);
+      yield* deliver;
+      assert.deepStrictEqual(yield* modes, [steer, queue]);
+    }),
+  );
+
   it.effect("reports a refused dispatch as a delivery failure", () =>
     Effect.gen(function* () {
       const { failing, layer } = yield* capture;
@@ -829,6 +959,117 @@ describe("the thread delivery", () => {
     }),
   );
 });
+
+const BUSY_STATES = [
+  { state: "idle", busy: false, queued: 0 },
+  { state: "in a running turn", busy: true, queued: 0 },
+  { state: "with one message queued", busy: true, queued: 1 },
+  { state: "with two messages queued", busy: true, queued: 2 },
+] as const;
+
+it.effect.each(BUSY_STATES.flatMap((row) => [false, true].map((due) => ({ ...row, due }))))(
+  "a coordinator $state takes a stopped-chat alert and a wake, fresh start due: $due",
+  ({ busy, queued, due }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const pending = yield* Ref.make(false);
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const release = yield* Deferred.make<void>();
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      } as const;
+      const layer = makeScheduledTaskServiceLayer({
+        sql,
+        adapters: [
+          makeCapturingCodexAdapter(turns, {
+            response: "ok",
+            modelSelection,
+            holdTurn: Deferred.await(release),
+          }),
+        ],
+      });
+
+      yield* Effect.gen(function* () {
+        const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const now = yield* DateTime.now;
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make("event:coordinator"),
+              type: "thread.created",
+              threadId: coordinator,
+              occurredAt: now,
+              payload: makeThread(coordinator, now, { modelSelection }),
+            },
+          ],
+        });
+        const send = (text: string, intoTurn = false) =>
+          Effect.flatMap(WakeDelivery, (delivery) =>
+            delivery.deliver({
+              threadId: coordinator,
+              messageId: MessageId.make(`message:coordinator-wake:${text}`),
+              text,
+              ...(intoTurn ? { intoTurn: true as const } : {}),
+            }),
+          ).pipe(Effect.provide(deliveryLayer));
+
+        if (busy) {
+          yield* send("running");
+          yield* effectWorker.drain();
+          yield* threads
+            .streamStoredEventsFrom({
+              threadId: coordinator,
+              afterSequence: 0,
+              eventType: "provider-turn.updated",
+            })
+            .pipe(Stream.runHead);
+        }
+        for (let index = 0; index < queued; index++) yield* send(`queued-${index}`);
+        yield* Ref.set(pending, due);
+        yield* send("stopped", true);
+        yield* send("wake");
+        yield* Deferred.succeed(release, undefined);
+
+        // The alert joins the running turn unless a fresh start has to come first.
+        const steered = busy && !due;
+        const expected = (busy ? 1 : 0) + queued + (steered ? 1 : 2);
+        yield* effectWorker.drain();
+        yield* threads.streamStoredEventsFrom({ threadId: coordinator, afterSequence: 0 }).pipe(
+          Stream.mapEffect(() =>
+            effectWorker
+              .drain()
+              .pipe(Effect.andThen(threads.getThreadRecords(coordinator, ["runs"]))),
+          ),
+          Stream.filter(({ runs }) => runs.every((run) => run.status === "completed")),
+          Stream.runHead,
+        );
+
+        const { runs, messages } = yield* threads.getThreadRecords(coordinator, [
+          "runs",
+          "messages",
+        ]);
+        const runOf = (text: string) => messages.find((message) => message.text === text)?.runId;
+        assert.strictEqual(runOf("stopped") === runOf("running") && busy, steered);
+        assert.strictEqual(runs.length, expected);
+        const texts = (yield* Ref.get(turns)).map(({ text }) => text);
+        // The first turn after the one already running reads the handover, and no other does.
+        assert.deepStrictEqual(
+          texts.flatMap((text, index) => (text.startsWith("HANDOVER") ? [index] : [])),
+          due ? [busy ? 1 : 0] : [],
+        );
+        assert.strictEqual(runs.filter((run) => run.handover === true).length, due ? 1 : 0);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(CoordinatorFreshStart.CoordinatorFreshStart, {
+          claim: () => Ref.get(pending),
+          pending: () => Ref.get(pending),
+          text: () => Ref.set(pending, false).pipe(Effect.as("HANDOVER")),
+        }),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
 
 it.layer(NodeServices.layer)("the cache window source", (it) => {
   const SESSION = "6e67a33e-c729-44db-9a4b-1d3d611dd8df";

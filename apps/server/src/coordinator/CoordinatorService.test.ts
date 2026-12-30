@@ -281,6 +281,7 @@ const inputs = Layer.effect(
         Effect.succeed({ title: `Title of ${threadId}`, parentThreadId: null, worktreePath: null }),
       openQuestions: () => Effect.succeed([]),
       records: CoordinatorRecords.none,
+      stopFacts: () => Effect.succeed(null),
       pendingInputRequest: () => Effect.succeed(null),
       threadState: () =>
         Effect.succeed({

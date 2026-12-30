@@ -263,6 +263,25 @@ const groupRow = {
 };
 
 describe("SlackReads.listConversations from the local copy", () => {
+  test("reads further when one direct message fills the first search page", () =>
+    Effect.gen(function* () {
+      const { reads, argsOf } = yield* setup({
+        ...directoryHandlers,
+        slack_search: ({ cursor }) =>
+          Effect.succeed(
+            cursor === undefined
+              ? {
+                  results: { messages: [adaLunch, adaMorning] },
+                  response_metadata: { next_cursor: "older" },
+                }
+              : { results: { messages: [groupPlanning] } },
+          ),
+      });
+      const listed = yield* reads.listConversations({ tab: "dms" });
+      expect(listed.rows.map((row) => row.key)).toStrictEqual([adaRow.key, groupRow.key]);
+      expect(argsOf("slack_search")).toHaveLength(2);
+    }));
+
   test("waits for Slack on a never-fetched tab, then serves stored rows after a restart without waiting", ({
     refreshFailed,
   }) =>

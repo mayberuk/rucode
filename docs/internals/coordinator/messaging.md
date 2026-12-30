@@ -118,10 +118,15 @@ and treated as no entries so it can never stop a turn from starting.
 - A swap that size alone makes due waits until 30 minutes after the last one sent, because every
   fresh session reads its notes again. The 95% line, a swap the coordinator asks for and the one at
   the cache lapse do not wait. The send time is saved, so a restart keeps it.
-- A due swap, a requested `now` included, is held until the thread has no running or waiting turn.
+- A swap that size alone makes due is not sent by itself. It waits for the next message that starts a
+  turn, and that turn opens the fresh session behind the handover, because a swap sent as its own
+  message paid for a turn that did nothing else.
+- A swap the coordinator asks for, `now` included, or one forced at 95% is its own message. It is
+  held until the thread has no running or waiting turn.
   A message written during a turn misses what the turn says next, and a fresh run queued behind a
-  turn ends the session's background work. A message the person sent meanwhile runs first in the old
-  session.
+  turn ends the session's subagents, though
+  [its commands go on](../07_server-updates.md#recovering-interrupted-threads). A message the person
+  sent meanwhile runs first in the old session.
 - The dispatch itself checks again, under the thread's lock, that the thread is idle and that no turn
   has ended since the message was written. It refuses instead of queueing, because a queued fresh run
   skips the background-work check when it starts. It first waits for the last turn's checkpoint
@@ -156,8 +161,8 @@ and treated as no entries so it can never stop a turn from starting.
   ([coordinatorLog.ts](../../../apps/server/src/coordinator/coordinatorLog.ts)). It holds recorded
   facts only: a model's summary would cost a turn on the full old context and could be wrong. What
   cannot be read is named unknown, never left looking like nothing.
-- The armed or held handover lives in memory: a server restart drops it. The next turn that reports usage
-  past a threshold arms it again.
+- A swap waiting for the next message is saved. An armed or held one lives in memory: a server
+  restart drops it, and the next turn that reports usage past a threshold arms it again.
 
 ## Choosing a model for a new chat
 

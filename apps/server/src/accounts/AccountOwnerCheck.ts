@@ -1,4 +1,5 @@
 import {
+  AccountKey,
   type ServerSettingsError,
   type AccountOwnerCheckSettings,
   type AccountRegistrySnapshot,
@@ -417,6 +418,7 @@ export const layer = Layer.effect(
         return yield* new ProviderAccountOwnerRefusedError({
           threadId: input.threadId,
           detail: `"${thread.title}" can't start on ${refused.name}: ${why}`,
+          ...(refused.key !== null && { accountKey: AccountKey.make(refused.key) }),
         });
       }
       if (refused) {

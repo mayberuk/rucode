@@ -180,6 +180,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import { remoteQuestionMessagePrefix } from "../peer/remoteQuestion.ts";
 import {
   isCheckpointRestoreIsolated,
@@ -290,6 +291,7 @@ import {
   type TurnStartInput,
   type TurnStartDecision,
 } from "../accounts/switching/AccountTurnPlanner.ts";
+import { PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
 import { CoordinatorThread } from "./IdleCompaction.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -2551,6 +2553,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return false;
   });
 
+  /** Whether this message's turn opens the coordinator's due fresh session. */
+  const claimFreshStart = Effect.fnUntraced(function* (
+    projection: OrchestrationV2ThreadProjection,
+    message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "creationSource"> & {
+      readonly messageId: MessageId;
+    },
+    runId: RunId,
+  ) {
+    if (
+      // A buffered provider wake is output the old session already produced.
+      message.creationSource === "provider" ||
+      isSlashCommand(message) ||
+      parseGoalCommand(message) !== null ||
+      projection.runs.some(isActiveRun) ||
+      pendingMergeBackTransfersForThread(projection).length > 0
+    ) {
+      return false;
+    }
+    const { messageId } = message;
+    const threadId = projection.thread.id;
+    if (!(yield* CoordinatorFreshStart.claim({ threadId, messageId, runId }))) return false;
+    // The fresh start would end the old session's background work, so it waits for that.
+    for (const session of projection.providerSessions) {
+      if (session.status === "stopped" || session.status === "error") continue;
+      if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) return false;
+    }
+    return true;
+  });
+
   // A delegate can deliver its result while a silent command still runs in the provider.
   // Allow one idle interval after the provider drops the wait. A command blocked on
   // stdin may never exit, so settlement sweeps must not renew the deadline.
@@ -3819,10 +3850,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
       const followsCurrent = followsCurrentConversation(queuedMessage);
-      const freshContext = queuedRun.freshContext === true;
+      const handover =
+        queuedRun.handover === true ||
+        (queuedRun.freshContext !== true &&
+          queuedRun.restartContinuationOfRunId === undefined &&
+          queuedRun.manualContinuationOfRunId === undefined &&
+          queuedRun.usageLimitContinuationOfRunId === undefined &&
+          (yield* claimFreshStart(
+            projection,
+            { ...queuedMessage, messageId: queuedMessage.id },
+            queuedRun.id,
+          )));
+      const freshContext = queuedRun.freshContext === true || handover;
       // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
       const supersededForkTransfer =
-        freshContext && queuedMessage.scheduledTaskId === undefined
+        freshContext && (handover || queuedMessage.scheduledTaskId === undefined)
           ? pendingForkTransferForThread(projection)
           : undefined;
       const activeProviderThread = dispatchProviderThread(
@@ -3979,7 +4021,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       // A busy session left behind by a user's fresh run would wake on its background work and
       // take turns outside the new conversation, so it ends. Nothing reports the work that ends with it.
-      const endsBusySessions = freshContext && queuedMessage.scheduledTaskId === undefined;
+      const endsBusySessions =
+        freshContext && (handover || queuedMessage.scheduledTaskId === undefined);
       const busySessionIds = new Set<ProviderSessionId>();
       for (const session of endsBusySessions ? [] : releasableSessions) {
         if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) {
@@ -4279,6 +4322,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition: null,
         startedAt: null,
         contextHandoffId: activeHandoff?.id ?? null,
+        ...(handover ? { freshContext: true, handover: true } : {}),
         ...wakeWorkStartedAt(
           projection,
           {
@@ -4326,6 +4370,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { idleCompaction: queuedMessage.idleCompaction }),
         }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(handover ? { handover: true } : {}),
         providerThreadId: queuedProviderThread.id,
         inputIntent: "queued_turn",
         status: "completed",
@@ -4611,6 +4656,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach" as const,
               providerSessionId: session.id,
               detail: detachReason,
+              ...(freshContext ? { startOver: true as const } : {}),
               ...(canResumeAcrossInstances && activeProviderThread.providerSessionId === session.id
                 ? { handoffProviderThread: activeProviderThread, handoffRunId: queuedRun.id }
                 : {}),
@@ -5648,7 +5694,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause,
       });
+    const grant = yield* PersonAccountGrant;
+    const allowed = choice?._tag === "picked" && choice.accountKey === grant?.accountKey;
     if (
+      !allowed &&
       command.createdBy !== undefined &&
       command.createdBy !== "user" &&
       (crossings.length > 0 || (choice?._tag === "picked" && choice.spendKept) || personChose)
@@ -5682,7 +5731,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...fields,
       ...agentAccountPick(command, choice, poolId, thread?.agentAccountPick),
       ...personAccountPick(
-        command,
+        allowed ? { threadId: command.threadId, createdBy: "user" } : command,
         command.choice ?? (command.type === "thread.create" ? command.accountMode : undefined),
         poolId,
       ),
@@ -5728,6 +5777,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return { modelSelection: input.modelSelection, launchInstanceId: input.launchInstanceId };
     }
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const grant = yield* PersonAccountGrant;
     const instanceId = input.modelSelection.instanceId;
     const driver: string = settings.providerInstances[instanceId]?.driver ?? instanceId;
     const projectPoolId =
@@ -5739,8 +5789,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...input,
         projectPoolId,
         person:
-          command.createdBy === "user" &&
-          !(command.type === "thread.create" && command.initialMessage?.scheduledTaskId),
+          (command.createdBy === "user" &&
+            !(command.type === "thread.create" && command.initialMessage?.scheduledTaskId)) ||
+          (grant !== null &&
+            input.accountChoice?._tag === "picked" &&
+            input.accountChoice.accountKey === grant.accountKey),
         isInstanceDisabled: (id) => instanceDisabledForProject(settings, input.projectId, id),
       })
       .pipe(
@@ -10598,7 +10651,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    const freshContext = command.freshContext === true;
+    const handover =
+      command.freshContext !== true &&
+      command.restartContinuationOfRunId === undefined &&
+      command.manualContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      askingProviderThreadId === undefined &&
+      !projection.runs.some((run) => run.status === "queued") &&
+      (yield* claimFreshStart(
+        projection,
+        command,
+        idAllocator.derive.run({
+          threadId: command.threadId,
+          ordinal: nextRunOrdinal(projection),
+        }),
+      ));
+    const freshContext = command.freshContext === true || handover;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
     // A run that continues one cut short still owes that run's result.
     const continuedRunId =
@@ -11418,6 +11486,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(handover ? { handover: true } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -11635,7 +11704,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-    const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
+    const supersedesForkTransfer =
+      freshContext && (handover || command.scheduledTaskId === undefined);
     const pendingForkTransfer = supersedesForkTransfer
       ? undefined
       : pendingForkTransferForThread(projection);
@@ -11718,7 +11788,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     for (const detaching of releasableSessions) {
       if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
-        if (freshContext && command.scheduledTaskId !== undefined) continue;
+        if (freshContext && !handover && command.scheduledTaskId !== undefined) continue;
         // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
         if (!freshContext && providerSwitchPlan?.transition.type !== "restart_and_resume") {
           continue;
@@ -11863,6 +11933,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(handover ? { handover: true } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -12113,6 +12184,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach",
               providerSessionId: session.id,
               detail: FRESH_CONTEXT_DETACH_REASON,
+              startOver: true,
             },
           } satisfies PendingOrchestrationEffectV2,
         ]);
@@ -13145,7 +13217,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       if (
         parentRun === undefined ||
-        !(isActiveRun(parentRun) || (yield* backgroundSubagentOutlivesRun(parentRun)))
+        !(
+          isActiveRun(parentRun) ||
+          // An allowed request may join the turn that asked, after that turn ended.
+          parentRun.id === (yield* PersonAccountGrant)?.askedRunId ||
+          (yield* backgroundSubagentOutlivesRun(parentRun))
+        )
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -13183,10 +13260,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const accountChoice =
         command.accountChoice ??
         (command.poolId === undefined ? undefined : { _tag: "automatic" as const });
+      const grant = yield* PersonAccountGrant;
+      const allowed =
+        accountChoice?._tag === "picked" && accountChoice.accountKey === grant?.accountKey;
+      const crossings = allowed ? grant.crossings : [];
       if (
         accountChoice &&
         (command.accountChoice?.spendKept ||
-          (command.createdBy !== "user" && pinRefusesDelegatedChoice(parentThread, sameProvider)))
+          (!allowed &&
+            command.createdBy !== "user" &&
+            pinRefusesDelegatedChoice(parentThread, sameProvider)))
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -13201,6 +13284,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         accountChoice,
         poolId: command.poolId,
         parentPoolId: sameProvider ? parentThread.accountPool?.poolId : undefined,
+        ...(crossings.length > 0 && { crossings }),
         launchInstanceId:
           command.modelSelection.instanceId === parentThread.providerInstanceId
             ? parentThread.launchInstanceId
@@ -13259,6 +13343,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...agentAccountPick(command, accountChoice, command.poolId, parentThread.agentAccountPick),
         ...(command.poolId && { accountPool: { poolId: command.poolId, from: "thread" as const } }),
         ...planned.account,
+        ...(allowed && {
+          personAccountPick: { accountKey: grant.accountKey, threadId: childThreadId },
+          ...(crossings.length > 0 && {
+            acceptedCrossings: crossings.map((answer) => ({ ...answer, at: now })),
+          }),
+        }),
         launchInstanceId,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
@@ -17248,7 +17338,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     for (const providerThread of input.projection.providerThreads) {
-      if ((providerThread.pendingBackgroundTasks?.length ?? 0) === 0) continue;
+      const roster = providerThread.pendingBackgroundTasks ?? [];
+      // A kept command's watcher removes its entry, and only for a person's Stop.
+      const kept = roster.filter((task) => task.outlivesSession);
+      if (kept.length === roster.length) continue;
       if (providerThread.id === input.stoppedProviderThreadId) {
         // A refused newer start can take ownership and reject the stopped
         // turn's roster clear. Reconcile it without hiding surviving work.
@@ -17261,6 +17354,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: input.command.threadId,
         driver: providerThread.driver,
         providerInstanceId: providerThread.providerInstanceId,
+        cleanup: true,
         occurredAt: input.now,
         payload: {
           ...providerThread,
@@ -17270,7 +17364,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThread.lastRunOrdinal <= input.throughRunOrdinal
               ? "idle"
               : providerThread.status,
-          pendingBackgroundTasks: [],
+          pendingBackgroundTasks: kept,
           updatedAt: input.now,
         },
       });

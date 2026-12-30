@@ -15,6 +15,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { useQuestionText } from "../accountAsk/AccountAskCard";
 import { InboxItem, Receipt, RowMeta } from "./InboxItem";
 import { QuestionDetail } from "./QuestionDetail";
 import { type AnswerListener, useQuestionAnswer } from "./useQuestionAnswer";
@@ -82,12 +83,18 @@ export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: str
   const { question, optionKey } = props;
   const gt = useGT();
   const navigate = useNavigate();
+  const questionText = useQuestionText();
   const thread = question.threadCount === 1 ? question.threads[0] : undefined;
   const option = question.options.find(({ key }) => key === optionKey);
-  const label = option?.shortLabel ?? option?.label;
+  const label =
+    question.accountAsk && option
+      ? option.key === "allow"
+        ? gt`Allow`
+        : gt`No`
+      : (option?.shortLabel ?? option?.label);
   return (
     <Receipt
-      title={splitQuestion(question.question).headline}
+      title={splitQuestion(questionText(question)).headline}
       dropped={optionKey === null}
       action={
         thread ? (
@@ -132,7 +139,8 @@ export function QuestionRow(props: {
   const gt = useGT();
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const answer = useQuestionAnswer(question, props.onAnswer);
-  const { headline, rest } = splitQuestion(question.question);
+  const questionText = useQuestionText();
+  const { headline, rest } = splitQuestion(questionText(question));
   if (question.pending !== null || answer.recording) {
     return <Answered headline={headline} question={question} answer={answer} />;
   }

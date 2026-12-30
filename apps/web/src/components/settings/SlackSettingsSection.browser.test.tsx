@@ -58,6 +58,7 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
   useScopedSettings: ((select: (settings: unknown) => unknown) =>
     select({
       slack: {
+        checkOnTimer: true,
         command: useSyncExternalStore(
           (listener) => {
             state.commandListeners.add(listener);
@@ -180,6 +181,17 @@ describe("SlackSettingsSection", () => {
     await expect.element(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByText("Couldn't check the Slack connection").query()).toBeNull();
     await expect.element(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
+  });
+
+  it("switches the timer off from the Slack settings", async () => {
+    setup({ _tag: "connected", userId: "U123" as never });
+    await using screen = await render(section());
+
+    // Browser tests load no styles, so the switch has no size to click.
+    (
+      screen.getByRole("switch", { name: "Check Slack on a timer" }).element() as HTMLElement
+    ).click();
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ slack: { checkOnTimer: false } });
   });
 
   it("writes the trimmed command on commit and the default on reset", async () => {

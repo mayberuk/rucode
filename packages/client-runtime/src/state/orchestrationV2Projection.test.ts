@@ -1021,6 +1021,18 @@ describe("provider-thread.updated", () => {
     expect(next?.thread.activeProviderThreadId).toBe(ProviderThreadId.make("provider-thread-next"));
   });
 
+  it("does not switch back for bookkeeping on a replaced provider thread", () => {
+    const next = applyOrchestrationV2ProjectionEvent(apply(providerThread("current")), {
+      id: "event-replaced-thread",
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: now,
+      cleanup: true,
+      payload: providerThread("replaced"),
+    } as OrchestrationV2DomainEvent);
+    expect(next?.thread.activeProviderThreadId).toBe(ProviderThreadId.make("current"));
+  });
+
   it("keeps the active provider thread for queued placeholders and other threads", () => {
     const queued = apply(
       providerThread("provider-thread-queued", {

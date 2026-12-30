@@ -11,6 +11,8 @@ import {
 const QuestionText = Schema.String.check(Schema.isMaxLength(2000));
 const AnswerLabel = Schema.String.check(Schema.isMaxLength(120));
 const Fact = Schema.String.check(Schema.isMaxLength(500));
+/** 2,000 characters of an agent's task, each up to two UTF-16 units, and "...". */
+const AgentWords = Schema.String.check(Schema.isMaxLength(4_003));
 const CopyName = Schema.String.check(Schema.isMaxLength(60));
 const QuestionId = TrimmedNonEmptyString;
 
@@ -50,6 +52,14 @@ export const QuestionInboxItem = Schema.Struct({
   final: Schema.optionalKey(Schema.Boolean),
   /** Nothing can close it but an answer. */
   cannotClose: Schema.optionalKey(Schema.Literal(true)),
+  /** An agent wants an account only the user may choose. `words` are the agent's own. */
+  accountAsk: Schema.optionalKey(
+    Schema.Struct({
+      accountName: AnswerLabel,
+      words: AgentWords,
+      limitUsd: Schema.NullOr(Schema.Finite),
+    }),
+  ),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,
@@ -168,6 +178,8 @@ export type ReadyOlderResult = typeof ReadyOlderResult.Type;
 export const QuestionAnswerInput = Schema.Struct({
   id: QuestionId,
   optionKey: TrimmedNonEmptyString,
+  /** The user's reason for saying no to an account. */
+  note: Schema.optionalKey(Fact),
 });
 export type QuestionAnswerInput = typeof QuestionAnswerInput.Type;
 
