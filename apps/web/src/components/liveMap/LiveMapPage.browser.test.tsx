@@ -25,6 +25,7 @@ await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { chatCard } = await import("./ChatMapCard");
+const { liveMapView } = await import("./liveMapAtoms");
 
 const LAPTOP = EnvironmentId.make("environment-laptop");
 
@@ -106,6 +107,12 @@ describe("the live map", () => {
       expect(card(LAPTOP, "far:0").textContent).toContain("Working");
     });
 
+    // The lists of ids and lines the canvas draws from, which neither change below may touch.
+    const reshaped = vi.fn();
+    onTestFinished(appAtomRegistry.subscribe(liveMapView.columns, reshaped));
+    onTestFinished(appAtomRegistry.subscribe(liveMapView.links, reshaped));
+    onTestFinished(appAtomRegistry.subscribe(liveMapView.shown("talk"), reshaped));
+
     {
       using map = watchMap();
       rendered.mockClear();
@@ -116,6 +123,7 @@ describe("the live map", () => {
       expect(drawn()).toEqual([`chat:${ENVIRONMENT_ID}:near:7`]);
       const target = card(ENVIRONMENT_ID, "near:7");
       expect(map.changed().filter((element) => !target.contains(element))).toEqual([]);
+      expect(reshaped).not.toHaveBeenCalled();
     }
 
     {
@@ -138,6 +146,7 @@ describe("the live map", () => {
       expect(
         map.changed().filter((element) => !target.contains(element) && !count.contains(element)),
       ).toEqual([]);
+      expect(reshaped).not.toHaveBeenCalled();
     }
 
     laptop.drop();
