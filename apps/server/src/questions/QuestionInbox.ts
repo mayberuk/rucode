@@ -358,7 +358,14 @@ const make = Effect.gen(function* () {
   const initiativesRoot = yield* dispatchInitiativesRoot;
   const askStillNeeded = yield* StillNeeded.make;
   const readOrphanDecisions = yield* OrphanDecisions.make;
-  let orphans: ReadonlyArray<OrphanDecisions.OrphanDecision> = [];
+  let orphans: ReadonlyArray<OrphanDecisions.OrphanDecision> | undefined;
+  const orphanReads = yield* Semaphore.make(1);
+  const refreshOrphans = Effect.fnUntraced(function* () {
+    const found = yield* readOrphanDecisions();
+    if (found === undefined) return false;
+    orphans = found;
+    return true;
+  }, orphanReads.withPermit);
   const openFolder = path.join(initiativesRoot, ".questions", "open");
   const watcher = yield* makeDirectoryWatcher({ debounce: FOLDER_DEBOUNCE });
   const pendingEnd = yield* FiberHandle.make<void>();
@@ -478,7 +485,7 @@ const make = Effect.gen(function* () {
         dispatchDecision === null ? [] : [decisionKey(dispatchDecision)],
       ),
     ]);
-    const unlisted = orphans.filter(({ record }) => !spokenFor.has(decisionKey(record)));
+    const unlisted = (orphans ?? []).filter(({ record }) => !spokenFor.has(decisionKey(record)));
     const coordinator = yield* registry.coordinatorThreadId;
     const { chiefThreadId } = yield* settings.getSettings;
     const localChief =
@@ -715,7 +722,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => ({ hidden: new Set<string>() })),
       );
     }
-    orphans = yield* readOrphanDecisions();
+    yield* refreshOrphans();
     if (result.kind !== "ok") return yield* update;
     const before = openInDp;
     const readable = new Set(result.value.map((question) => question.id));
@@ -814,6 +821,14 @@ const make = Effect.gen(function* () {
     ),
   );
   yield* forkParked(Effect.repeat(request, Schedule.spaced(LIST_INTERVAL)));
+  yield* forkParked(
+    Effect.gen(function* () {
+      yield* Deferred.await(firstRead);
+      if (orphans !== undefined) return;
+      yield* Effect.sleep("1 second");
+      if (orphans === undefined && (yield* refreshOrphans())) yield* update;
+    }),
+  );
 
   const showRefusals = Effect.fn("QuestionInbox.showRefusals")(function (
     lastRefusal: Effect.Effect<QuestionInboxState["lastRefusal"]>,

@@ -1682,7 +1682,8 @@ const make = Effect.gen(function* () {
       };
     }
     const statedWait = factOf("waitingOn", "rucode-events");
-    const freshWait = fresh(statedWait);
+    const freshWait =
+      statedWait.value === null ? { ...statedWait, budgetSeconds: null } : fresh(statedWait);
     const waitingOn =
       freshWait.value === null &&
       statedWait.value !== null &&
