@@ -880,6 +880,7 @@ export const IDLE_COMPACTION_TEXT = "/compact";
  * missing reason means a person stopped the run. Clients show these defaults translated.
  */
 export const RUN_STOPPED_BY_USER_REASON = "Stopped by user";
+export const RUN_FORCE_STOPPED_BY_USER_REASON = "Force stopped by user";
 export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 interface CompactionMessageFields {
@@ -1510,6 +1511,8 @@ const PendingBackgroundTaskFields = {
   needsUserAction: Schema.optional(Schema.Literal(true)),
   /** When `needsUserAction` was last turned on, stamped by the projection. */
   needsUserActionAt: Schema.optional(IsoDateTime),
+  /** The chat started over and this work was left running; it stays listed on its old provider thread. */
+  outlivesSession: Schema.optional(Schema.Literal(true)),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(

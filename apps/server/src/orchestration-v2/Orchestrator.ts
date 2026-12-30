@@ -4624,6 +4624,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach" as const,
               providerSessionId: session.id,
               detail: detachReason,
+              ...(freshContext ? { startOver: true as const } : {}),
               ...(canResumeAcrossInstances && activeProviderThread.providerSessionId === session.id
                 ? { handoffProviderThread: activeProviderThread, handoffRunId: queuedRun.id }
                 : {}),
@@ -12136,6 +12137,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach",
               providerSessionId: session.id,
               detail: FRESH_CONTEXT_DETACH_REASON,
+              startOver: true,
             },
           } satisfies PendingOrchestrationEffectV2,
         ]);
@@ -17289,7 +17291,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     for (const providerThread of input.projection.providerThreads) {
-      if ((providerThread.pendingBackgroundTasks?.length ?? 0) === 0) continue;
+      const roster = providerThread.pendingBackgroundTasks ?? [];
+      // A kept command's watcher removes its entry, and only for a person's Stop.
+      const kept = roster.filter((task) => task.outlivesSession);
+      if (kept.length === roster.length) continue;
       if (providerThread.id === input.stoppedProviderThreadId) {
         // A refused newer start can take ownership and reject the stopped
         // turn's roster clear. Reconcile it without hiding surviving work.
@@ -17302,6 +17307,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: input.command.threadId,
         driver: providerThread.driver,
         providerInstanceId: providerThread.providerInstanceId,
+        cleanup: true,
         occurredAt: input.now,
         payload: {
           ...providerThread,
@@ -17311,7 +17317,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThread.lastRunOrdinal <= input.throughRunOrdinal
               ? "idle"
               : providerThread.status,
-          pendingBackgroundTasks: [],
+          pendingBackgroundTasks: kept,
           updatedAt: input.now,
         },
       });

@@ -144,9 +144,18 @@ function isAppOwnedDelegationItem(
   return item.type === "subagent" && isAppOwnedDelegation(item);
 }
 
-const survivorKey = (sessionId: string, taskId: string) => `${sessionId}\u0000${taskId}`;
+export const survivorKey = (sessionId: string, taskId: string) => `${sessionId}\u0000${taskId}`;
 
-function rosterTaskOwnsItem(
+/**
+ * A chat's own session that a later one replaced. Work it still lists outlived it, even when the
+ * server died before a start-over stored that mark.
+ */
+const wasReplaced = (
+  providerThread: OrchestrationV2ThreadProjection["providerThreads"][number],
+  thread: OrchestrationV2ThreadProjection["thread"],
+) => providerThread.ownerNodeId === null && providerThread.id !== thread.activeProviderThreadId;
+
+export function rosterTaskOwnsItem(
   task: NonNullable<
     OrchestrationV2ThreadProjection["providerThreads"][number]["pendingBackgroundTasks"]
   >[number],
@@ -160,7 +169,7 @@ function rosterTaskOwnsItem(
   );
 }
 
-const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors")(function* (
+export const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors")(function* (
   projection: ProjectionStore.ProjectionRuntimeRecoveryState,
   survivors: ReadonlyMap<string, ReadonlyArray<ClaudeTaskProcess>>,
   completedOutput: AdoptedBackgroundWork.TaskProcessFinderShape["completedOutput"],
@@ -202,6 +211,9 @@ const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors"
         description: task.description,
         awaited: task.awaited === true,
         startedAt,
+        ...((task.outlivesSession || wasReplaced(providerThread, projection.thread)) && {
+          startOver: true as const,
+        }),
         itemIds: items.map((item) => item.id),
         outputPath,
         processes,
@@ -1247,9 +1259,13 @@ export const make = Effect.gen(function* () {
             task.providerThreadId === providerThread.id ? [task.taskId] : [],
           ),
         );
-        const keptRoster = roster.filter((task) => keptTaskIds.has(task.taskId));
+        const replaced = wasReplaced(providerThread, projection.thread);
+        const keptRoster = roster
+          .filter((task) => keptTaskIds.has(task.taskId))
+          .map((task) => (replaced ? { ...task, outlivesSession: true as const } : task));
         const needsRosterClear = keptRoster.length < roster.length;
-        if (!needsIdle && !needsRosterClear) {
+        const needsMark = replaced && keptRoster.length > 0;
+        if (!needsIdle && !needsRosterClear && !needsMark) {
           continue;
         }
         if (providerThread.ownerNodeId === null) {

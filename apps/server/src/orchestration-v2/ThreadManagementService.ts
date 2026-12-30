@@ -10,6 +10,7 @@ import type {
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
 import {
+  RUN_FORCE_STOPPED_BY_USER_REASON,
   canonicalJsonDigest,
   type ChatAttachment,
   CommandId,
@@ -708,7 +709,6 @@ function latestSteerableRun(
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 /** Starts the command id of a thread that settles after its own agent asked for it. */
 export const SETTLE_AFTER_RUN_COMMAND_PREFIX = "server:settle-after-run:";
-const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
@@ -2016,7 +2016,7 @@ const make = Effect.gen(function* () {
                 commandId,
                 threadId: input.threadId,
                 runId: run.id,
-                reason: FORCE_STOP_REASON,
+                reason: RUN_FORCE_STOPPED_BY_USER_REASON,
                 allowAlreadySettled: true,
               })
             : orchestrator.dispatch({
@@ -2025,7 +2025,7 @@ const make = Effect.gen(function* () {
                 threadId: input.threadId,
                 providerThreadId: providerTurn.providerThreadId,
                 providerTurnId: providerTurn.id,
-                reason: FORCE_STOP_REASON,
+                reason: RUN_FORCE_STOPPED_BY_USER_REASON,
               });
       }
       const ownProviderThreadIds = providerThreads.flatMap((providerThread) =>
@@ -2059,7 +2059,11 @@ const make = Effect.gen(function* () {
           );
       const detach = (providerSessionId: ProviderSessionId) =>
         sessions
-          .detach({ providerSessionId, threadId: input.threadId, detail: FORCE_STOP_REASON })
+          .detach({
+            providerSessionId,
+            threadId: input.threadId,
+            detail: RUN_FORCE_STOPPED_BY_USER_REASON,
+          })
           .pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("orchestration-v2.force-stop-detach-failed", {
@@ -2098,7 +2102,7 @@ const make = Effect.gen(function* () {
             // A promoted follow-up may not have marked its turn busy yet.
             keepIf: laterRunActive(providerSessionId),
             reason: "manual_shutdown",
-            detail: FORCE_STOP_REASON,
+            detail: RUN_FORCE_STOPPED_BY_USER_REASON,
           })
           .pipe(Effect.forkIn(layerScope));
         releases.push({ providerSessionId, fiber });
