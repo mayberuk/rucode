@@ -14,6 +14,8 @@ describe("ledger activity", () => {
       lastEventAt: null,
       closure: null,
       specs: new Map(),
+      merged: new Map(),
+      started: new Map(),
     });
   });
 
@@ -28,6 +30,8 @@ describe("ledger activity", () => {
       lastEventAt: "2026-11-03T10:00:00.000Z",
       closure: null,
       specs: new Map(),
+      merged: new Map(),
+      started: new Map(),
     });
   });
 
@@ -50,6 +54,8 @@ describe("ledger activity", () => {
       lastEventAt: null,
       closure: null,
       specs: new Map(),
+      merged: new Map(),
+      started: new Map(),
     });
   });
 
@@ -68,6 +74,8 @@ describe("ledger activity", () => {
       lastEventAt: "2026-11-04T00:00:00.000Z",
       closure: null,
       specs: new Map(),
+      merged: new Map(),
+      started: new Map(),
     });
   });
 

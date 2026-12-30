@@ -311,6 +311,8 @@ export const ScheduledTask = Schema.Struct({
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Shell command run before each scheduled run; the run starts only if it exits 0. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
+  /** A `gateScript` set by an agent: an exit other than 0 or 1 starts the run and reports it. */
+  gateReportsBroken: Schema.optional(Schema.Literal(true)),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
@@ -364,6 +366,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Omitted: keep the stored meaning while the command stays the same. */
+  gateReportsBroken: Schema.optional(Schema.Boolean),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** Kept from the save that creates the task; later saves do not change it. */

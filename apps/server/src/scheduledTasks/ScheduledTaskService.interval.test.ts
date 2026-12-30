@@ -319,13 +319,37 @@ it.effect.each([
   { worktreePath: "/worktree", expected: "/worktree" },
   { worktreePath: null, expected: "/project" },
   { worktreePath: "/cleaned-up", expected: "/project" },
+  // The task still says full-access; only the chat it wakes was lowered since.
+  {
+    worktreePath: null,
+    expected: "no directory (chat lost access)",
+    chatMode: "approval-required" as const,
+  },
+  {
+    worktreePath: null,
+    expected: "no directory (administrator ceiling)",
+    chatMode: "full-access" as const,
+    ceiling: true,
+  },
 ])(
   "checks a bound thread's gate script in $expected when its worktree is $worktreePath",
-  ({ worktreePath, expected }) =>
+  ({ worktreePath, expected, chatMode, ceiling }) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
       const gateCwds = yield* Queue.unbounded<string | undefined>();
+      const prompts = yield* Queue.unbounded<string>();
+      const limited = {
+        schemaVersion: 1 as const,
+        organization: "Example Corp",
+        limits: { maxRuntimeMode: "auto-accept-edits" as const },
+      };
       const gatedLayer = makeScheduledTaskServiceLayer({
+        ...(ceiling ? { policy: limited } : {}),
+        decorateThreadManagement: (real) => ({
+          ...real,
+          sendToThread: (send) =>
+            Queue.offer(prompts, send.text).pipe(Effect.andThen(real.sendToThread(send))),
+        }),
         decorateLaunch: (real) => ({
           ...real,
           isNonGitProject: () => Effect.succeed(false),
@@ -370,7 +394,7 @@ it.effect.each([
                 title: "Gated thread",
                 providerInstanceId: ProviderInstanceId.make("codex"),
                 modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-                runtimeMode: "full-access",
+                runtimeMode: chatMode ?? "full-access",
                 interactionMode: "default",
                 branch: null,
                 worktreePath,
@@ -400,13 +424,102 @@ it.effect.each([
             ...input,
             threadId: "thread-gated",
             gateScript: "test -f ready",
+            ...(chatMode === undefined ? {} : { gateReportsBroken: true }),
             schedule: { type: "interval", everyMs: 60_000 },
           }),
         );
         yield* TestClock.adjust("66 seconds");
-        expect(yield* Queue.take(gateCwds)).toBe(expected);
+        if (chatMode === undefined) {
+          expect(yield* Queue.take(gateCwds)).toBe(expected);
+        } else {
+          expect(yield* Queue.take(prompts)).toMatch(/not run: the chat no longer has full access/);
+          expect(yield* Queue.size(gateCwds)).toBe(0);
+        }
       }).pipe(Effect.provide(gatedLayer));
     }),
+);
+
+it.effect.each([
+  { name: "exit 0 wakes", code: 0, timedOut: false, agent: true, sent: /^Check the build$/ },
+  { name: "exit 1 stays quiet", code: 1, timedOut: false, agent: true, sent: null },
+  {
+    name: "another exit wakes and says so",
+    code: 127,
+    timedOut: false,
+    agent: true,
+    sent: /broken[^]*exited 127[^]*\n\nCheck the build$/,
+  },
+  {
+    name: "a timeout wakes and says so",
+    code: 0,
+    timedOut: true,
+    agent: true,
+    sent: /broken[^]*timed out/,
+  },
+  { name: "a saved command stays quiet", code: 127, timedOut: false, agent: false, sent: null },
+  {
+    name: "a chat without full access is not run",
+    code: 1,
+    timedOut: false,
+    agent: true,
+    runtimeMode: "approval-required",
+    sent: /not run: the chat no longer has full access/,
+  },
+])("$name for an agent's or a saved check", ({ code, timedOut, agent, sent, runtimeMode }) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
+    const prompts = yield* Queue.unbounded<string>();
+    const gatedLayer = makeScheduledTaskServiceLayer({
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: (launch) =>
+          Queue.offer(prompts, launch.initialMessage?.text ?? "").pipe(
+            Effect.andThen(Effect.die("synthetic")),
+          ),
+        isNonGitProject: () => Effect.succeed(false),
+      }),
+      processRunner: {
+        run: () => Effect.succeed({ ...processRunOutput(code), timedOut }),
+      },
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert(
+        yield* decodeInput({
+          ...input,
+          prompt: "Check the build",
+          gateScript: "test -f ready",
+          ...(agent ? { gateReportsBroken: true } : {}),
+          ...(runtimeMode === undefined ? {} : { runtimeMode }),
+          workspaceStrategy: { type: "existing_worktree", worktreePath: "/repo" },
+          schedule: { type: "interval", everyMs: 60_000 },
+        }),
+      );
+      // Settings sends the command back unchanged, which keeps what it means.
+      const { gateReportsBroken } = (yield* service.upsert(
+        yield* decodeInput({
+          ...input,
+          id: task.id,
+          prompt: "Check the build",
+          gateScript: "test -f ready",
+          ...(runtimeMode === undefined ? {} : { runtimeMode }),
+          workspaceStrategy: { type: "existing_worktree", worktreePath: "/repo" },
+          schedule: { type: "interval", everyMs: 60_000 },
+        }),
+      )).task;
+      expect(gateReportsBroken).toBe(agent ? true : undefined);
+      yield* TestClock.adjust("66 seconds");
+      if (sent !== null) {
+        expect(yield* Queue.take(prompts)).toMatch(sent);
+        return;
+      }
+      yield* service.subscribeList().pipe(
+        Stream.filter(({ tasks }) => tasks[0]?.nextRunAt !== task.nextRunAt),
+        Stream.runHead,
+      );
+      expect(yield* Queue.size(prompts)).toBe(0);
+    }).pipe(Effect.provide(gatedLayer));
+  }),
 );
 
 it.effect("a gate that fails after the clock steps back does not reopen its slot", () =>

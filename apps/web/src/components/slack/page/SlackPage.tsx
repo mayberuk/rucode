@@ -283,6 +283,7 @@ export function SlackPage() {
               activityRows={rows}
               activityCount={slackUnseenCount(state ?? undefined)}
               reconnecting={status?._tag === "reconnecting"}
+              liveUnreachable={status?._tag === "reconnecting" && status.liveUnreachable === true}
               selectedConversationKey={selectedKey}
               onOpenRow={openRow}
               onNavigate={updateSearch}

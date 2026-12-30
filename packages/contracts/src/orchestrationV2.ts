@@ -4126,6 +4126,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     questionKey: Schema.String,
+    /** Someone else asks it now, not answered: the thread may ask it again. */
+    takenOver: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.unsnooze"),

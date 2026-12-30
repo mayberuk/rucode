@@ -289,6 +289,7 @@ interface ScheduledTaskRow {
   readonly pending_outcome_message_id: MessageId | null;
   readonly run_count: number;
   readonly gate_script: string | null;
+  readonly gate_reports_broken: number;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -528,6 +529,7 @@ const decodeRow = Effect.fnUntraced(
         : { lastRunInProgress: true }),
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
+      ...(row.gate_reports_broken === 1 ? { gateReportsBroken: true as const } : {}),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -703,6 +705,7 @@ export const layer = Layer.effect(
         pending_outcome_message_id,
         run_count,
         gate_script,
+        gate_reports_broken,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -750,6 +753,7 @@ export const layer = Layer.effect(
         pending_outcome_message_id,
         run_count,
         gate_script,
+        gate_reports_broken,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -860,6 +864,7 @@ export const layer = Layer.effect(
           last_run_error,
           run_count,
           gate_script,
+          gate_reports_broken,
           webhook_token,
           webhook_secret
         )
@@ -889,6 +894,7 @@ export const layer = Layer.effect(
           ${task.lastRunError},
           ${task.runCount},
           ${task.gateScript ?? null},
+          ${task.gateReportsBroken ? 1 : 0},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -926,6 +932,7 @@ export const layer = Layer.effect(
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
+          gate_reports_broken = excluded.gate_reports_broken,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -1480,7 +1487,7 @@ export const layer = Layer.effect(
         Effect.asVoid,
       );
 
-    // Passed: exit 0. Skipped: any other exit. A string: the command could not finish.
+    // Passed: exit 0. Skipped: exit 1, and for a saved command any other. A string: it is broken.
     const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
       task: ScheduledTask,
       script: string,
@@ -1495,6 +1502,16 @@ export const layer = Layer.effect(
               .pipe(Effect.orElseSucceed(() => null));
       if (task.threadId !== null && thread === null) {
         return "Could not find the thread for the gate script.";
+      }
+      // An agent's script runs without a sandbox, so it needs the access it was saved with.
+      if (
+        task.gateReportsBroken &&
+        (managedRuntimeModeDenial(managedPolicy.summary, "full-access") !== undefined ||
+          [task.runtimeMode, thread?.runtimeMode].some(
+            (mode) => mode !== undefined && mode !== "full-access",
+          ))
+      ) {
+        return "Gate script was not run: the chat no longer has full access.";
       }
       const [project] = yield* sql<{ readonly workspace_root: string }>`
         SELECT workspace_root FROM projection_projects
@@ -1536,7 +1553,11 @@ export const layer = Layer.effect(
       );
       if (Result.isFailure(result)) return `Gate script could not run: ${result.failure.message}`;
       if (result.success.timedOut) return `Gate script timed out after ${GATE_TIMEOUT}.`;
-      return result.success.code === 0 ? "passed" : "skipped";
+      const { code, stdout, stderr } = result.success;
+      if (code === 0) return "passed";
+      if (code === 1 || !task.gateReportsBroken) return "skipped";
+      const said = `${stderr}\n${stdout}`.trim().slice(0, 500);
+      return `Gate script exited ${code}${said === "" ? "." : `: ${said}`}`;
     });
 
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
@@ -1703,9 +1724,12 @@ export const layer = Layer.effect(
           }
         }
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
+        let brokenCheck: string | undefined;
         if (trigger === "scheduled" && active.gateScript !== undefined) {
           const gate = yield* checkGate(active, active.gateScript);
-          if (gate !== "passed") {
+          if (gate !== "passed" && gate !== "skipped" && active.gateReportsBroken) {
+            brokenCheck = gate;
+          } else if (gate !== "passed") {
             yield* rescheduleMissedRun(
               active,
               // A clock step back during the gate must not offer the skipped slot again.
@@ -1765,7 +1789,10 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt =
+          brokenCheck === undefined
+            ? (webhook?.prompt ?? active.prompt)
+            : `The check that decides whether this task wakes you is broken. ${brokenCheck}\nFix or remove it with schedule_task (scheduledTaskId ${active.id}), or ask the user if that is refused.\n\n${active.prompt}`;
         const threadMode = scheduledTaskThreadMode(active);
         const handlerDispatch =
           registration === undefined || trigger === "webhook"
@@ -2474,6 +2501,9 @@ export const layer = Layer.effect(
       }
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
+      const gateReportsBroken =
+        input.gateReportsBroken ??
+        (gateScript === existingTask?.gateScript && existingTask?.gateReportsBroken === true);
       const { createdFrom } = existingTask ?? initial ?? input;
       const task: ScheduledTask = {
         id,
@@ -2505,6 +2535,7 @@ export const layer = Layer.effect(
         ...(existingTask?.lastRunInProgress === true ? { lastRunInProgress: true } : {}),
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
+        ...(gateScript != null && gateReportsBroken ? { gateReportsBroken: true as const } : {}),
       };
       yield* saveTask(
         task,

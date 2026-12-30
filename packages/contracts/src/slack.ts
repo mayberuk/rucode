@@ -193,6 +193,8 @@ export const SlackConnectionStatus = Schema.Union([
     userId: Schema.optional(SlackUserId),
     teamId: Schema.optional(SlackTeamId),
     retryAt: Schema.optional(IsoDateTime),
+    /** The live feed has failed to open twice running; the list updates only by catch-up search. */
+    liveUnreachable: Schema.optional(Schema.Boolean),
   }),
 ]);
 export type SlackConnectionStatus = typeof SlackConnectionStatus.Type;

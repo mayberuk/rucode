@@ -1,8 +1,18 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ProviderInstanceId,
+  type RuntimeMode,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -40,6 +50,87 @@ const fixture = Effect.gen(function* () {
   });
   return { schedules, id: task.id };
 });
+
+const chatScope = (runtimeMode: RuntimeMode) =>
+  Effect.gen(function* () {
+    const events = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`chat-${runtimeMode}`);
+    const now = yield* DateTime.now;
+    yield* events.write({
+      events: [
+        {
+          id: EventId.make(`seed:${threadId}`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: threadId,
+            projectId: ProjectId.make("project"),
+            title: "Chat",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+            runtimeMode,
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+            forkedFrom: null,
+            createdBy: "user",
+            creationSource: "web",
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        },
+      ],
+    });
+    return {
+      ...client,
+      requestNamespace: `chat:${threadId}`,
+      client: undefined,
+      thread: {
+        threadId,
+        providerSessionId: `session:${threadId}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    } satisfies McpInvocationScope;
+  });
+
+it.effect("only a full-access chat can give a scheduled task a check", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    // Below full access itself, so a supervised chat is not refused for the task's own modes.
+    const [saved] = (yield* schedules.list()).tasks;
+    yield* schedules.upsert({ ...saved!, runtimeMode: "approval-required" });
+    const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
+    const set = (scope: McpInvocationScope, checkScript: string | null) =>
+      mcp
+        .updateScheduledTask(scope, { scheduledTaskId: id, checkScript })
+        .pipe(Effect.result, Effect.map(Result.isSuccess));
+    const check = Effect.map(schedules.list(), ({ tasks }) => ({
+      script: tasks[0]?.gateScript,
+      reportsBroken: tasks[0]?.gateReportsBroken,
+    }));
+
+    expect(yield* set(client, "exit 1")).toBe(false);
+    const supervised = yield* chatScope("auto-accept-edits");
+    expect(yield* set(supervised, "exit 1")).toBe(false);
+    expect(yield* check).toEqual({ script: undefined, reportsBroken: undefined });
+    const full = yield* chatScope("full-access");
+    // The task still runs supervised, so a check saved now would be refused on every run.
+    expect(yield* set(full, "exit 1")).toBe(false);
+    yield* schedules.upsert({ ...saved!, runtimeMode: "full-access" });
+    expect(yield* set(full, "exit 1")).toBe(true);
+    expect(yield* check).toEqual({ script: "exit 1", reportsBroken: true });
+    expect(yield* set(full, null)).toBe(true);
+    expect(yield* check).toEqual({ script: undefined, reportsBroken: undefined });
+  }).pipe(Effect.provide(layerCore)),
+);
 
 it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
   Effect.gen(function* () {

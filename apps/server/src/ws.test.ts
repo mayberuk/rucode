@@ -6573,6 +6573,7 @@ const makeQuestionHarness = Effect.fnUntraced(function* (
     Layer.mock(PluginThreadIndex.PluginThreadIndex)({
       claudeTranscript: (threadId) =>
         Effect.succeed(threadId === ASKER ? { sessionId: "session-kite", transcriptPath } : null),
+      checkouts: Effect.succeed([]),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
       getThreadShell: () =>
