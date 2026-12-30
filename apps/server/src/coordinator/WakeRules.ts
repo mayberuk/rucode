@@ -1625,7 +1625,17 @@ const make = Effect.gen(function* () {
       const keys = Array.isArray(previous)
         ? previous.filter((key): key is string => typeof key === "string")
         : [];
-      const keyOf = (what: string) => paceKey(record, threadId, link.createdAt, what);
+      // Going over on money is news even after the alert for going over on time.
+      const overMoney =
+        record.budget?.highUsd != null && record.budget.spentUsd > record.budget.highUsd;
+      const keyOf = (what: string) =>
+        paceKey(
+          record,
+          threadId,
+          link.createdAt,
+          what,
+          ...(what === "past-plan" && overMoney ? ["money"] : []),
+        );
       const kept = keys.filter((key) => changes.some(({ what }) => keyOf(what) === key));
       const now = yield* nowIso;
       const save = () =>

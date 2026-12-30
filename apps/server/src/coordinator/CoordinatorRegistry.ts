@@ -1224,7 +1224,7 @@ const make = Effect.gen(function* () {
   const limitSince = (facts: ReadonlyMap<string, StoredFact>): string | undefined => {
     const planFact = facts.get(DriverBudgets.factKey);
     const plan = decodeFact(DriverBudgets.factKey, planFact)?.value;
-    if (plan != null && plan.highUsd !== null) return plan.since ?? planFact!.observedAt;
+    if (plan != null) return plan.since ?? planFact!.observedAt;
     const launch = decodeFact("launch", facts.get("launch"))?.value;
     if (launch?.budgetUsd !== undefined) return launch.recordedAt;
     return decodeFact("spendCeiling", facts.get("spendCeiling"))?.value?.since;
@@ -1244,14 +1244,14 @@ const make = Effect.gen(function* () {
     let unpricedTurns = 0;
     let activeMs = 0;
     for (const turn of providerTurns) {
+      if (from > 0 && (turn.startedAt === null || turn.startedAt.epochMilliseconds < from)) {
+        continue;
+      }
       if (turn.startedAt !== null && turn.completedAt !== null) {
         activeMs += Math.max(
           0,
           turn.completedAt.epochMilliseconds - turn.startedAt.epochMilliseconds,
         );
-      }
-      if (from > 0 && (turn.startedAt === null || turn.startedAt.epochMilliseconds < from)) {
-        continue;
       }
       const run = turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId);
       const input = turnPricingInput(turn, run);
@@ -1272,17 +1272,24 @@ const make = Effect.gen(function* () {
    * read: the spend priced from turns then stands alone.
    */
   const ledgerSpend = Effect.fn("CoordinatorRegistry.ledgerSpend")(
-    function* (starts: ReadonlyMap<string, string | undefined>, openOnly: boolean) {
-      const listed = yield* store.listJobs([...starts.keys()]);
-      const jobs = (openOnly ? listed.filter((job) => !job.finished) : listed).map((job) => {
-        const since = starts.get(job.jobThreadId);
-        return since === undefined ? job : { ...job, since: Date.parse(since) };
-      });
+    function* (threadIds: ReadonlyArray<ThreadId>, openOnly: boolean) {
+      const listed = yield* store.listJobs(threadIds);
+      const jobs = yield* Effect.forEach(
+        openOnly ? listed.filter((job) => !job.finished) : listed,
+        (job) =>
+          Effect.map(factsOf(ThreadId.make(job.jobThreadId)), (facts) => {
+            const start = limitSince(facts);
+            return { ...job, start, ...(start === undefined ? {} : { since: Date.parse(start) }) };
+          }),
+      );
       const costs = yield* ledgerCosts(jobs);
       return new Map(
         jobs.map((job, index) => {
           const { usd, ownUsd, unpriced } = costs[index]!;
-          return [job.jobThreadId, { driverUsd: ownUsd, helpersUsd: usd - ownUsd, unpriced }];
+          return [
+            job.jobThreadId,
+            { driverUsd: ownUsd, helpersUsd: usd - ownUsd, unpriced, since: job.start },
+          ];
         }),
       );
     },
@@ -1313,7 +1320,7 @@ const make = Effect.gen(function* () {
       unpricedTurns += child.unpricedTurns;
     }
     // Never below what the turns say: the ledger takes up to a minute to read the latest one.
-    const read = (yield* ledgerSpend(new Map([[threadId, since]]), false)).get(threadId);
+    const read = (yield* ledgerSpend([threadId], false)).get(threadId);
     const driverUsd = Math.max(driver.usd, read?.driverUsd ?? 0);
     helpersUsd = Math.max(helpersUsd, read?.helpersUsd ?? 0);
     unpricedTurns = Math.max(unpricedTurns, read?.unpriced ?? 0);
@@ -1354,13 +1361,11 @@ const make = Effect.gen(function* () {
     const watched = [...links.values()].flatMap(({ threadId, releasedAt }) =>
       releasedAt === null ? [threadId] : [],
     );
-    const starts = new Map<ThreadId, string | undefined>();
-    for (const threadId of watched) starts.set(threadId, limitSince(yield* factsOf(threadId)));
-    const read = yield* ledgerSpend(starts, true);
+    const read = yield* ledgerSpend(watched, true);
     for (const threadId of watched) {
       const cost = read.get(threadId);
       if (cost === undefined) continue;
-      const since = starts.get(threadId);
+      const { since } = cost;
       const held = decodeFact("spend", (yield* factsOf(threadId)).get("spend"))?.value;
       // A limit that began since the sums were stored: start them again from its turns too.
       if (held != null && held.since !== since) {
@@ -1768,17 +1773,25 @@ const make = Effect.gen(function* () {
     const stored = factOf("spend", "usage-pricing");
     const since = limitSince(facts);
     // Sums stored before this job's limit began say nothing about it until they are read again.
+    const lastJobs =
+      stored.value !== null &&
+      since !== undefined &&
+      stored.value.since !== since &&
+      Date.parse(stored.observedAt) < Date.parse(since);
     const spendFact =
-      stored.value === null ||
-      since === undefined ||
-      stored.value.since === since ||
-      Date.parse(stored.observedAt) >= Date.parse(since)
+      stored.value === null || !lastJobs
         ? stored
         : {
             ...stored,
             value: { ...stored.value, usd: 0, driverUsd: 0, helpersUsd: 0, since },
           };
-    const ceiling = decodeFact("spendCeiling", facts.get("spendCeiling"))?.value ?? null;
+    // A ceiling reported before this job began was the last job's.
+    const reported = decodeFact("spendCeiling", facts.get("spendCeiling"));
+    const ceiling =
+      reported === undefined ||
+      (since !== undefined && Date.parse(reported.observedAt) < Date.parse(since))
+        ? null
+        : reported.value;
     const spend =
       spendFact.value === null || ceiling === null
         ? spendFact
@@ -1807,7 +1820,9 @@ const make = Effect.gen(function* () {
           ? yield* input.readParts(initiative, link.workdir === null ? [] : [link.workdir])
           : null;
       partsKnown = parts.length > 0 || (planned?.ids.length ?? 0) > 0;
-      let activeMinutes = decodeFact("activeMinutes", facts.get("activeMinutes"))?.value ?? 0;
+      let activeMinutes = lastJobs
+        ? 0
+        : (decodeFact("activeMinutes", facts.get("activeMinutes"))?.value ?? 0);
       if (plan?.highMinutes != null) {
         const { providerTurns } = yield* projections.getThreadRecords(
           thread.id,
@@ -1815,7 +1830,10 @@ const make = Effect.gen(function* () {
           { runningProviderTurnsOnly: true },
         );
         for (const { startedAt } of providerTurns) {
-          if (startedAt !== null)
+          if (
+            startedAt !== null &&
+            (since === undefined || startedAt.epochMilliseconds >= Date.parse(since))
+          )
             activeMinutes += Math.max(0, now.getTime() - startedAt.epochMilliseconds) / 60_000;
         }
       }
