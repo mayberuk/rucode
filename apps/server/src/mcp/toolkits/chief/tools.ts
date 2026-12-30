@@ -117,7 +117,7 @@ export const chiefTools = [
     Tool.make("chief_ask", {
       ...shared,
       description:
-        "Ask the person a question with two to four choices and a reason. Each option shows its `means` under it, so say there what choosing it leads to. Irreversible actions must wait for an answer. Asking a question a chat wrote? Then take it off that chat with t3_pending_request action dismiss.",
+        "Ask the person a question with two to four choices and a reason. Each option shows its `means` under it, so say there what choosing it leads to. Irreversible actions must wait for an answer. Asking a question a chat wrote? Then take it off that chat with t3_pending_request action dismiss (`question`: words from it; `reason`: one line).",
       parameters: ChiefAskParameters,
       success: ChiefAskResult,
     }),
