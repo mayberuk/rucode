@@ -390,7 +390,8 @@ it.effect.each<Case>([
       projectPool: extra?.projectPool,
       ...(extra?.settings ? { settings: extra.settings } : {}),
     });
-    assert.include(result, "counts as personal");
+    const noSignIn = extra?.on === unbound || extra?.on === cursor;
+    assert.include(result, noSignIn ? "couldn't confirm" : "counts as personal");
   }),
 );
 
@@ -461,6 +462,16 @@ it.effect.each([
       settings: { mode },
     });
     assert.deepStrictEqual([outcome(unplanned), outcome(unstored)], [expected, expected]);
+  }),
+);
+
+it.effect("still refuses when the file says refuse and the mode can't be stored", () =>
+  Effect.gen(function* () {
+    const seed = Effect.gen(function* () {
+      yield* (yield* SqlClient.SqlClient)`DROP TABLE thread_owner_mode`;
+    });
+    const [result] = yield* run({ chats, steps: [{ subject: "mine", on: company }], seed });
+    assert.include(result, "counts as personal");
   }),
 );
 

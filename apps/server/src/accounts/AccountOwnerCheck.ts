@@ -1,6 +1,7 @@
 import {
   type ServerSettingsError,
   type AccountOwnerCheckSettings,
+  type AccountRegistrySnapshot,
   DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS,
   type OrchestrationV2AppThread,
   ProjectId,
@@ -10,6 +11,8 @@ import {
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -59,6 +62,19 @@ const decodeEditors = Schema.decodeUnknownEffect(
 /** Plan names that are a person's own; any other, or none, may be a company's. */
 const PERSONAL_PLANS = new Set(["free", "go", "plus", "pro", "prolite", "max"]);
 
+/** A Codex login check took 1.3-1.8s here (Claude 0.03s); the probe itself gives up at 20s. */
+const CHECK_WAIT = "10 seconds";
+
+/** The account this server last saw signed in here; a registered binding alone proves nothing. */
+function observedKey(registry: AccountRegistrySnapshot, instanceId: ProviderInstanceId) {
+  const signIn = registry.signIns.find((signIn) => signIn.instanceId === instanceId);
+  return signIn?.status === "signedIn" ||
+    signIn?.status === "expiring" ||
+    signIn?.status === "mismatch"
+    ? signIn.observedAccountKey
+    : null;
+}
+
 /** Anything not provably the company's counts as personal. */
 function companyUnlessPersonal(chat: Facts, personChatsAreWork: boolean): Owner {
   const company =
@@ -73,10 +89,10 @@ function companyUnlessPersonal(chat: Facts, personChatsAreWork: boolean): Owner 
  * the pool book can be merged in from another machine.
  */
 function usedAccount(snapshot: AccountSwitchingSnapshot, instanceId: ProviderInstanceId) {
-  const signIn = snapshot.registry.signIns.find((signIn) => signIn.instanceId === instanceId);
-  const key =
-    (signIn?.status === "mismatch" ? signIn.observedAccountKey : signIn?.accountKey) ?? null;
-  const entry = snapshot.registry.accounts.find((entry) => entry.key === key);
+  const { signIns, accounts } = snapshot.registry;
+  const key = observedKey(snapshot.registry, instanceId);
+  const entry = accounts.find((entry) => entry.key === key);
+  const registered = signIns.find((signIn) => signIn.instanceId === instanceId)?.accountKey;
   return {
     key,
     personal: entry?.plan != null && PERSONAL_PLANS.has(entry.plan),
@@ -84,6 +100,7 @@ function usedAccount(snapshot: AccountSwitchingSnapshot, instanceId: ProviderIns
     codex: entry?.provider === "codex",
     name:
       entry?.label ??
+      accounts.find((entry) => entry.key === registered)?.label ??
       snapshot.providers.find((provider) => provider.instanceId === instanceId)?.displayName ??
       instanceId,
   };
@@ -105,30 +122,59 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const planner = yield* AccountTurnPlannerSlot;
-    const settingsFile = yield* Effect.context<
-      ServerConfig.ServerConfig | FileSystem.FileSystem | ManagedPolicy.ManagedPolicy
-    >();
+    const files = yield* Effect.context<ServerConfig.ServerConfig | FileSystem.FileSystem>();
+    // Optional so a server without one, as in tests, never loads the platform's policy here.
+    const policy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
     /** The account each live session opened on. */
     const openedOn = new Map<string, ReturnType<typeof usedAccount>>();
 
     /** A file the server can't read says nothing about the mode, so the last one read stands. */
     const checkSettings = Effect.gen(function* () {
       const read = yield* serverSettings.getSettings.pipe(Effect.option);
-      const failure = yield* ServerSettings.readServerSettingsFileFailure.pipe(
-        Effect.provideContext(settingsFile),
-      );
-      const stored = yield* sql<{ readonly mode: AccountOwnerCheckSettings["mode"] }>`
+      const failure = yield* Option.match(policy, {
+        onNone: () => Effect.succeedNone,
+        onSome: (policy) =>
+          ServerSettings.readServerSettingsFileFailure.pipe(
+            Effect.provideService(ManagedPolicy.ManagedPolicy, policy),
+            Effect.provideContext(files),
+          ),
+      });
+      const storedMode = sql<{ readonly mode: AccountOwnerCheckSettings["mode"] }>`
         SELECT mode FROM thread_owner_mode
       `;
       if (Option.isSome(read) && Option.isNone(failure)) {
         const settings = read.value.accountOwnerCheck;
-        if (stored[0]?.mode !== settings.mode) {
-          yield* sql`INSERT OR REPLACE INTO thread_owner_mode (id, mode) VALUES (1, ${settings.mode})`;
-        }
+        yield* Effect.gen(function* () {
+          if ((yield* storedMode)[0]?.mode !== settings.mode) {
+            yield* sql`INSERT OR REPLACE INTO thread_owner_mode (id, mode) VALUES (1, ${settings.mode})`;
+          }
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("The account owner check's mode could not be stored", { cause }),
+          ),
+        );
         return settings;
       }
+      const stored = yield* storedMode;
       return { ...DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS, mode: stored[0]?.mode ?? "count" };
     });
+    const readSettings = checkSettings.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("The account owner check's settings could not be read", { cause }).pipe(
+          Effect.as(DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS),
+        ),
+      ),
+    );
+
+    /** One login check per sign-in at a time, shared by everything waiting for it. */
+    const checking = yield* FiberMap.make<ProviderInstanceId>();
+    const checkOnce = (instanceId: ProviderInstanceId, check: Effect.Effect<void>) =>
+      Effect.suspend(() => {
+        const running = FiberMap.getUnsafe(checking, instanceId);
+        return Option.isSome(running)
+          ? Effect.succeed(running.value)
+          : FiberMap.run(checking, instanceId, check);
+      });
 
     /** What the server recorded when the chat was made. */
     const creationOf = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -273,7 +319,9 @@ export const layer = Layer.effect(
       input: Parameters<AccountOwnerCheck["Service"]["check"]>[0],
       settings: AccountOwnerCheckSettings,
     ) {
-      const snapshot = planner.current?.waitSnapshot && (yield* planner.current.waitSnapshot);
+      const cached = planner.current?.waitSnapshot && (yield* planner.current.waitSnapshot);
+      const registry = planner.current?.currentSignIns && (yield* planner.current.currentSignIns);
+      const snapshot = cached && registry ? { ...cached, registry } : cached;
       const thread = yield* projections.findThread(input.threadId);
       if (!snapshot || thread === null) {
         return yield* Effect.die(new Error("The accounts or the chat could not be read"));
@@ -292,13 +340,13 @@ export const layer = Layer.effect(
           !(pick?.threadId === thread.id && pick.accountKey === account.key),
       );
       if (refused && settings.mode === "refuse") {
-        const remedy =
+        const why =
           refused.key === null
-            ? "Choose another account for this chat."
-            : `In this chat, pick ${refused.name} as its account (picking a pool doesn't count), or choose a personal account.`;
+            ? "RuCode couldn't confirm which account it is signed in to. Check that it is signed in with a subscription login and try again, or choose another account for this chat."
+            : `it is a company account and this chat counts as personal. In this chat, pick ${refused.name} as its account (picking a pool doesn't count), or choose a personal account.`;
         return yield* new ProviderAccountOwnerRefusedError({
           threadId: input.threadId,
-          detail: `"${thread.title}" can't start on ${refused.name}: it is a company account and this chat counts as personal. ${remedy}`,
+          detail: `"${thread.title}" can't start on ${refused.name}: ${why}`,
         });
       }
       if (refused) {
@@ -307,7 +355,9 @@ export const layer = Layer.effect(
           accountKey: refused.key,
         });
       }
-      if (!input.session.live) openedOn.set(input.session.id, accounts[0]!);
+      if (!input.session.live && accounts[0]!.key !== null) {
+        openedOn.set(input.session.id, accounts[0]!);
+      }
       // Kept only once a session may start, so a refused account never becomes the chat's own.
       yield* sql`
         INSERT OR IGNORE INTO thread_owner_facts (thread_id, facts_json)
@@ -315,15 +365,36 @@ export const layer = Layer.effect(
       `;
     });
 
+    const confirmSignIns = Effect.fnUntraced(function* (
+      input: Parameters<AccountOwnerCheck["Service"]["confirm"]>[0],
+    ) {
+      const current = planner.current;
+      if (!current?.currentSignIns || !current.checkSignIn) return;
+      const settings = yield* readSettings;
+      const created = yield* creationOf(input.threadId);
+      const registry = yield* current.currentSignIns;
+      // The instance the chat was made on decides whose it is, so it needs observing too.
+      const unobserved = [
+        ...new Set([...input.instanceIds, ...(created ? [created.modelSelection.instanceId] : [])]),
+      ].filter((instanceId) => observedKey(registry, instanceId) === null);
+      const checks = yield* Effect.forEach(unobserved, (instanceId) =>
+        checkOnce(instanceId, current.checkSignIn!(instanceId)),
+      );
+      if (settings.mode === "count") return;
+      yield* Effect.forEach(checks, Fiber.await, { discard: true }).pipe(
+        Effect.timeoutOption(CHECK_WAIT),
+      );
+    });
+
     return AccountOwnerCheck.of({
+      confirm: Effect.fn("AccountOwnerCheck.confirm")(function* (input) {
+        const failed = (cause: unknown) =>
+          Effect.logWarning("A sign-in could not be checked before a session", { cause });
+        // `check` decides what an unconfirmed sign-in means; this must never stop a session.
+        yield* confirmSignIns(input).pipe(Effect.catch(failed), Effect.catchDefect(failed));
+      }),
       check: Effect.fn("AccountOwnerCheck.check")(function* (input) {
-        const settings = yield* checkSettings.pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("The account owner check's settings could not be read", {
-              cause,
-            }).pipe(Effect.as(DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS)),
-          ),
-        );
+        const settings = yield* readSettings;
         yield* judge(input, settings).pipe(
           Effect.catchCause((cause) => {
             const refusal = Cause.findErrorOption(cause).pipe(

@@ -19,6 +19,14 @@ export class ProviderAccountOwnerRefusedError extends Schema.TaggedError<Provide
 export class AccountOwnerCheck extends Context.Service<
   AccountOwnerCheck,
   {
+    /**
+     * Runs the login check for sign-ins not yet observed. Waits for it only when this login is set
+     * to refuse. Call before `check`, holding nothing other sessions need.
+     */
+    readonly confirm: (input: {
+      readonly threadId: ThreadId;
+      readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
+    }) => Effect.Effect<void>;
     /** Fails only when this login is set to refuse. */
     readonly check: (input: {
       readonly threadId: ThreadId;

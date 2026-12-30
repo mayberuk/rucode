@@ -119,6 +119,8 @@ By default RuCode only logs the sessions it would stop. To stop them, add this t
 - `sharedCodexAccount`: the id of one Codex account that any chat may use.
 - `personChatsAreWork`: `true` on a machine used only for work, so every chat a person starts there is a work chat.
 
+With `refuse` on, RuCode first confirms which account a sign-in is using, which can add a few seconds after a restart. If it can't confirm it, as with an API key sign-in, a personal chat doesn't start there.
+
 With `refuse` on, a personal chat does not move to a work account in **Backup**, and a helper that keeps your pin does not start on a pinned work account. It stops and names the chat and the account. In that chat, pick the account, or choose another one. If RuCode can't read `settings.json`, the last mode it read stays.
 
 The check does not cover titles and summaries, or a message sent to a chat that already belongs to another owner. An agent with a shell on your machine can act as you.

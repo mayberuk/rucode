@@ -46,6 +46,7 @@ import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
 import * as ClaudePoolMemory from "../accounts/pools/ClaudePoolMemory.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
@@ -906,7 +907,11 @@ interface AccountCase {
   readonly notice: string | undefined;
 }
 
-const accountSnapshot = (entry: AccountCase, environmentId: EnvironmentId) => {
+const accountSnapshot = (
+  entry: AccountCase,
+  environmentId: EnvironmentId,
+  checked?: ReadonlySet<ProviderInstanceId>,
+) => {
   const at = DateTime.makeUnsafe("2026-12-27T00:00:00.000Z");
   const resetsAt = DateTime.makeUnsafe("2099-01-01T00:00:00.000Z");
   const stamp = { at: 0, by: environmentId };
@@ -974,7 +979,7 @@ const accountSnapshot = (entry: AccountCase, environmentId: EnvironmentId) => {
         origin: "addAccount" as const,
         status: statusOf(instanceId),
         mismatchKind: null,
-        observedAccountKey: null,
+        observedAccountKey: checked?.has(instanceId) ? key : null,
         loginExpiresAt: null,
         boundaryOverride: false,
         eligibleForAutomatic: statusOf(instanceId) === "signedIn",
@@ -1090,6 +1095,8 @@ const runAccountCase = (
       Layer.provide(FetchHttpClient.layer),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
+    // As after a restart: a sign-in is observed only once its login check has run.
+    const checked = new Set<ProviderInstanceId>();
     const layerPlanner = entry.withoutPlanner
       ? Layer.empty
       : AccountTurnPlanner.layerWithServices.pipe(
@@ -1107,6 +1114,16 @@ const runAccountCase = (
               }),
               ServerSettings.layerTest(settings),
               SecureRandom.layerWebCrypto,
+              entry.refuses
+                ? Layer.succeed(AccountRegistry.AccountRegistry, {
+                    subscribe: () =>
+                      Stream.sync(() => accountSnapshot(live, environmentId, checked).registry),
+                    recheck: ({ instanceId }: { readonly instanceId?: ProviderInstanceId }) =>
+                      Effect.sync(() => {
+                        if (instanceId) checked.add(instanceId);
+                      }),
+                  } as unknown as AccountRegistry.AccountRegistry["Service"])
+                : Layer.empty,
             ).pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
           ),
         );

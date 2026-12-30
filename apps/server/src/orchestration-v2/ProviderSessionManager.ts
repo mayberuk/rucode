@@ -3901,8 +3901,21 @@ export const layerWithOptions = (
           const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
           yield* checkDriver(input, live?.runtime.driver ?? (yield* lookupAdapter(input)).driver);
         }),
-        open: (input) =>
-          sessionOpen.withLock(
+        open: Effect.fnUntraced(function* (input) {
+          // Before the session's lock: waiting on a login check must not hold up its other chats.
+          if (Option.isSome(ownerCheck)) {
+            const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
+            yield* ownerCheck.value.confirm({
+              threadId: input.threadId,
+              instanceIds: [
+                ...new Set([
+                  input.modelSelection.instanceId,
+                  ...(live ? [live.runtime.instanceId] : []),
+                ]),
+              ],
+            });
+          }
+          return yield* sessionOpen.withLock(
             input.providerSessionId,
             Effect.gen(function* () {
               const cwd = input.runtimePolicy.cwd;
@@ -4244,7 +4257,8 @@ export const layerWithOptions = (
                 entry.internetAddressByThread.set(input.threadId, yield* internetAddress);
               return exposedRuntime;
             }),
-          ),
+          );
+        }),
         isLive: (providerSessionId) =>
           Ref.get(sessions).pipe(
             Effect.map((current) => current.has(sessionKey(providerSessionId))),
