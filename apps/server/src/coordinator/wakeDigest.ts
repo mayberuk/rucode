@@ -122,7 +122,7 @@ export function renderWaiting(items: ReadonlyArray<WakeItem>) {
   const newest = merged.toSorted((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
   const header = `Waiting for your next wake, which brings them in full: ${merged.length} items, newest first.`;
   // The caller cuts this by line, which would cut a question, so one that does not fit is only named.
-  let room = COORDINATOR_CONTEXT_MAX_BYTES - byteLength(header);
+  let room = COORDINATOR_CONTEXT_MAX_BYTES - sentLength(header);
   const lines = newest.map((item) => {
     const line =
       item.message !== undefined
