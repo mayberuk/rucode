@@ -975,7 +975,9 @@ it("lists each coordinator tool only to the role that uses it", () => {
   const coordinatorTools = (names: ReadonlyArray<string>) =>
     names.filter((name) => name.startsWith("coordinator_")).toSorted();
   const withoutCoordinator = (names: ReadonlyArray<string>) =>
-    names.filter((name) => !name.startsWith("coordinator_"));
+    names.filter((name) => !name.startsWith("coordinator_") && name !== "t3_question_take_over");
+  const takesOver = (role?: "coordinator" | "overseen") =>
+    listed(role).includes("t3_question_take_over");
 
   assert.deepEqual(coordinatorTools(listed()), ANY_THREAD_TOOLS);
   assert.deepEqual(
@@ -985,6 +987,10 @@ it("lists each coordinator tool only to the role that uses it", () => {
   assert.deepEqual(
     coordinatorTools(listed("overseen")),
     [...ANY_THREAD_TOOLS, ...OVERSEEN_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
+  );
+  assert.deepEqual(
+    [takesOver(), takesOver("coordinator"), takesOver("overseen")],
+    [false, true, false],
   );
   // A role adds the coordinator tools and takes nothing else away.
   assert.deepEqual(withoutCoordinator(listed("coordinator")), withoutCoordinator(listed()));

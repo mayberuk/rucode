@@ -39,7 +39,12 @@ import * as Services from "../chief/services.ts";
 import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import * as PluginCards from "../pluginCards/core/PluginCards.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
+import {
+  type DispatchDecisionRecord,
+  listDecisionRecords,
+} from "../pluginCards/dispatch/decisionRecord.ts";
 import { callQuestion, detectAsks, recordAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -272,6 +277,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   }> = [];
   /** Folders a chat or a project is in. */
   const checkouts: Array<string> = [];
+  const unowned: Array<DispatchDecisionRecord> = [];
   const runs = { active: 0, mostAtOnce: 0 };
   const runStarted = yield* Queue.unbounded<void>();
 
@@ -321,6 +327,10 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
           PluginThreadIndex["Service"],
           "checkouts"
         > as unknown as PluginThreadIndex["Service"]),
+        Layer.succeed(PluginCards.PluginCards, {
+          ...PluginCards.unavailable,
+          unownedDecisions: Effect.sync(() => [...unowned]),
+        }),
         Layer.succeed(WakeScheduler.WakeDelivery, {
           deliver: ({ threadId, messageId, text }) =>
             options.refuseWake !== undefined && messageId.endsWith(options.refuseWake)
@@ -417,6 +427,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     dispatched,
     asks,
     checkouts,
+    unowned,
     root,
     runs,
     runStarted,
@@ -1735,8 +1746,6 @@ it.effect("lists a decision that waits on the person in a folder no chat is in",
     yield* putInitiative(h.root, "garden", "2027-01-30T12:00:00Z", {
       shed: [
         decision("orphaned", "2027-01-30T09:00:00Z"),
-        // Raised before any screen showed these.
-        decision("held", "2026-12-11T09:00:00Z"),
         decision("timed", "2027-01-30T09:00:00Z", {
           needsPerson: false,
           default: "done",
@@ -1764,6 +1773,41 @@ it.effect("lists a decision that waits on the person in a folder no chat is in",
     ]);
     expect(state.questions).toHaveLength(1);
     expect(h.asks).toEqual([]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("lists a decision in a project folder that no chat owns", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* h.nextState;
+    const path = yield* Path.Path;
+    const plot = path.join(h.root, "plot");
+    yield* putInitiative(h.root, "quiet", "2027-01-01T12:00:00Z", {
+      plot: [
+        decision("forgotten", "2027-01-01T09:00:00Z"),
+        decision("owned", "2027-01-30T09:00:00Z"),
+      ],
+    });
+    h.checkouts.push(plot);
+    const fs = yield* FileSystem.FileSystem;
+    const write = (id: string, overrides: Record<string, unknown>) =>
+      fs.writeFileString(
+        path.join(plot, ".claude", "work", "decisions", `${id}.json`),
+        encodeSample(decision(id, "2027-01-01T09:00:00Z", overrides)),
+      );
+    yield* write("unrecorded", { initiative: "unrecorded" });
+    yield* write("answered-since", {});
+    const records = yield* listDecisionRecords(plot);
+    h.unowned.push(...records.filter(({ id }) => id !== "owned"));
+    // The scan behind `unowned` still calls this one open.
+    yield* write("answered-since", { state: "answered" });
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions.map((item) => item.decision)).toEqual([{ dir: plot, id: "unrecorded" }]);
+    expect(h.asks).toHaveLength(1);
+    expect(h.asks[0]!.text).toContain("Dig the sample bed forgotten?");
   }).pipe(Effect.provide(services)),
 );
 

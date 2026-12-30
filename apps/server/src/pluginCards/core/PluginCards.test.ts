@@ -554,6 +554,7 @@ const makeDecisionSource = Effect.fnUntraced(function* (mapped: ReadonlyArray<Pl
     changes,
     progressChanges: Stream.empty,
     live: Effect.sync(() => state.live),
+    unowned: Effect.succeed([]),
     findDecision: () => Effect.succeed(null),
     setProgress: () => Effect.void,
   };
