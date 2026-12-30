@@ -94,20 +94,19 @@ export const make = Effect.gen(function* () {
   const registry = yield* CoordinatorRegistry;
   const root = yield* dispatchInitiativesRoot;
   const asked = new Set<string>();
-  let last: ReadonlyArray<OrphanDecision> = [];
 
   return Effect.fn("QuestionInbox.readOrphanDecisions")(function* () {
     if (index === undefined) return [];
     const known = yield* index.checkouts;
     // No folders at all is also what a failed read looks like, and would make every decision one.
-    if (known.length === 0) return last;
+    if (known.length === 0) return undefined;
     const found = yield* listOrphanDecisions(root, known);
     const coordinator = yield* registry.coordinatorThreadId;
     const state =
       control === undefined
         ? "on"
         : yield* control.state.pipe(Effect.orElseSucceed(() => "off" as const));
-    if (coordinator === null || wake === undefined || state !== "on") return (last = found);
+    if (coordinator === null || wake === undefined || state !== "on") return found;
     // Keyed by the coordinator too, so one that takes over is asked again.
     const keyOf = ({ record }: OrphanDecision) => `${coordinator}:${decisionItemId(record)}`;
     for (const orphan of found) {
@@ -129,6 +128,6 @@ export const make = Effect.gen(function* () {
           ),
         );
     }
-    return (last = found.filter((orphan) => !orphan.stale || !asked.has(keyOf(orphan))));
+    return found.filter((orphan) => !orphan.stale || !asked.has(keyOf(orphan)));
   });
 });
