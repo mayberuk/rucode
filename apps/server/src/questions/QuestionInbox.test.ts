@@ -1776,6 +1776,21 @@ it.effect("lists a decision that waits on the person in a folder no chat is in",
   }).pipe(Effect.provide(services)),
 );
 
+it.effect("reads the decisions again a second after a first read that found no folders", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    expect((yield* h.nextState).questions).toEqual([]);
+    const path = yield* Path.Path;
+    yield* putInitiative(h.root, "garden", "2027-01-30T12:00:00Z", {
+      shed: [decision("orphaned", "2027-01-30T09:00:00Z")],
+    });
+    h.checkouts.push(path.join(h.root, "plot"));
+    yield* TestClock.adjust("1 second");
+
+    expect((yield* h.nextState).questions.map((item) => item.decision?.id)).toEqual(["orphaned"]);
+  }).pipe(Effect.provide(services)),
+);
+
 it.effect("lists a decision in a project folder that no chat owns", () =>
   Effect.gen(function* () {
     const h = yield* harness();

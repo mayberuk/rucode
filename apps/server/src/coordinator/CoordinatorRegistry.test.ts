@@ -1675,6 +1675,8 @@ describe("a reopened run", () => {
         yield* registry.reportStatus(worker, { ...report("testing"), stage });
         yield* TestClock.adjust("46 minutes");
         assert.deepStrictEqual(yield* said, [null, stage]);
+        // With an age limit, "needs nothing" grows too old to tell and the chat is listed again.
+        assert.isNull((yield* registry.record(worker)).waitingOn.budgetSeconds);
       }
       yield* registry.reportStatus(worker, {
         ...report("testing"),
