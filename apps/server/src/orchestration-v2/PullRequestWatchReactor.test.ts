@@ -404,6 +404,63 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
+  it.effect("watches a chat's own pull request unasked, and never again once stopped", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-own-pull-request-watch");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("own-watch-create"),
+        threadId,
+        projectId: ProjectId.make("own-watch-project"),
+        title: "Own watch",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      let commands = 0;
+      const next = () => CommandId.make(`own-watch-${++commands}`);
+      const key = (number: number) => ({
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number,
+      });
+      const link = (number: number, source: "agent" | "manual") =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.link",
+          commandId: next(),
+          ...key(number),
+          url: `https://github.com/pingdotgg/t3code/pull/${number}`,
+          source,
+        });
+      const watched = Effect.map(orchestrator.getThreadShell(threadId), (thread) =>
+        (thread?.pullRequests ?? [])
+          .filter((entry) => entry.watch !== undefined)
+          .map((entry) => entry.number)
+          .toSorted((left, right) => left - right),
+      );
+
+      yield* link(61, "manual");
+      assert.deepEqual(yield* watched, []);
+      yield* link(62, "agent");
+      yield* link(61, "agent");
+      assert.deepEqual(yield* watched, [61, 62]);
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: next(),
+        ...key(62),
+        watching: false,
+      });
+      yield* link(62, "agent");
+      assert.deepEqual(yield* watched, [61]);
+    }),
+  );
+
   it.effect("archiving ends watches, and an archived thread cannot start one", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
