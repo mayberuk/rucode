@@ -2708,6 +2708,8 @@ export const layer: Layer.Layer<
                 ...(yield* McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId)),
                 ...(yield* ThreadFacts.forProvider(serverSettings, input.appThread)),
                 ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId, {
+                  text: input.message.text,
+                  creationSource: input.message.creationSource,
                   resumes: input.resume === true,
                 })),
               ];

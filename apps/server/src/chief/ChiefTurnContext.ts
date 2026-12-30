@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { singleLine } from "../coordinator/StandingOrders.ts";
+import type { ProviderAdapterTurnMessage } from "../orchestration-v2/ProviderAdapter.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Store from "../persistence/CoordinatorStore.ts";
 import { PromiseList } from "../promises/PromiseList.ts";
@@ -94,6 +95,14 @@ export function chiefStateText(input: {
 }
 
 /** Null on a server that runs without Chief's services. */
+/** What is sent to the provider: resuming a command that never left sends that command again. */
+export interface TurnPrompt {
+  readonly text: string;
+  readonly creationSource: ProviderAdapterTurnMessage["creationSource"];
+  /** The provider goes on by itself and is sent no context. */
+  readonly resumes: boolean;
+}
+
 export const make = Effect.gen(function* () {
   const chief = Option.getOrNull(yield* Effect.serviceOption(Services.ChiefService));
   const directory = Option.getOrNull(yield* Effect.serviceOption(Services.ChiefDirectory));
@@ -172,17 +181,13 @@ export const make = Effect.gen(function* () {
 
   const gate = yield* AgentMessageGate;
   const mail = Effect.fn("ChiefTurnContext.mail")(
-    function* (threadId: ThreadId, runId: RunId | null, resumes: boolean) {
+    function* (threadId: ThreadId, runId: RunId | null, prompt: TurnPrompt) {
       if (!runId || !store || !threads || !gate.chief) return [];
       const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       const run = runs[0];
       if (!run) return [];
-      const prompt = (yield* threads.getMessagesById(threadId, [run.userMessageId])).get(
-        run.userMessageId,
-      );
       // Neither a slash command nor Claude's own wake sends the model any context.
       if (
-        !prompt ||
         prompt.creationSource === "provider" ||
         SLASH_COMMAND_PATTERN.test(trimMessageText(prompt.text))
       )
@@ -192,7 +197,7 @@ export const make = Effect.gen(function* () {
         threadId,
         runId,
         forPerson: cause === "person",
-        onlyAgain: resumes,
+        onlyAgain: prompt.resumes,
       });
     },
     Effect.catchCause((cause) =>
@@ -219,7 +224,7 @@ export const make = Effect.gen(function* () {
 
   /** Null for every chat but a Chief that is on, and when Chief cannot be read. */
   const entriesFor = Effect.fn("ChiefTurnContext.entriesFor")(
-    function* (threadId: ThreadId, resumes = false) {
+    function* (threadId: ThreadId, prompt?: TurnPrompt) {
       const current = yield* chief.current;
       if (current === null || !current.on || current.threadId !== threadId) return null;
       const here = yield* directory.here;
@@ -246,9 +251,10 @@ export const make = Effect.gen(function* () {
         mode === "on" && typeof home !== "string"
           ? listEntry(home === null && listText !== undefined ? yield* listText : listUnreadable)
           : null;
-      const messages = CARRIES_CONTEXT.includes(driver ?? providerInstanceId)
-        ? yield* mail(threadId, here.thread.activeRunId, resumes)
-        : [];
+      const messages =
+        prompt && CARRIES_CONTEXT.includes(driver ?? providerInstanceId)
+          ? yield* mail(threadId, here.thread.activeRunId, prompt)
+          : [];
       return [
         { key: "rucode_chief", text: role },
         ...(text === null ? [] : [{ key: "rucode_chief_state", text }]),

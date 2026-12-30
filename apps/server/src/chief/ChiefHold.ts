@@ -589,7 +589,11 @@ const install = Effect.gen(function* () {
         for (const id of earlier.body.messageIds) {
           const row = Option.getOrNull(yield* store.getRecord("chief-held", id));
           const fitted = row && (yield* textFor(row));
-          if (fitted) entries.push(fitted.entry);
+          if (!fitted) continue;
+          entries.push(fitted.entry);
+          // A sender that has stopped since can push text into a detail that was not kept before.
+          const at = DateTime.formatIso(yield* DateTime.now);
+          for (const detail of fitted.kept) yield* keepDetail(detail, row.body.messageId, at);
         }
         return entries;
       }
