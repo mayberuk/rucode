@@ -401,6 +401,15 @@ describe("dismissQuestion", () => {
       possibleQuestionAt: earlier,
     });
   });
+
+  it("lets a question someone took over be asked again", () => {
+    const taken = dismissQuestion(previous, deploy.key, { mayAskAgain: true })!;
+    const asks = { questions: [deploy], possibleQuestion: false };
+    const run = { runId: nextRun, completedAt: later, answered: false };
+
+    expect(taken.openQuestions).toStrictEqual([openPreview]);
+    expect(recordAsks(taken, asks, run).openQuestions.map(({ key }) => key)).toContain(deploy.key);
+  });
 });
 
 describe("call cards", () => {

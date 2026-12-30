@@ -2,7 +2,7 @@ import { ThreadId, type WakeItem } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { mergeWakeItems, renderDigest } from "./wakeDigest.ts";
+import { mergeWakeItems, renderDigest, renderWaiting } from "./wakeDigest.ts";
 
 const sidebar = ThreadId.make("thread:sidebar");
 const docs = ThreadId.make("thread:docs");
@@ -129,6 +129,52 @@ describe("renderDigest", () => {
     assert.strictEqual(shown.length + Number(left![1]), 20);
     assert.deepStrictEqual(delivered, items.slice(0, shown.length));
     assert.deepStrictEqual(remaining, items.slice(shown.length));
+  });
+});
+
+describe("questions", () => {
+  const asks = (threadId: typeof sidebar, text: string) =>
+    item({
+      ruleId: "thread-asks-question",
+      threadId,
+      threadTitle: threadId,
+      fact: { kind: "question", text: "asks a question" },
+      question: { text },
+    });
+
+  it("keeps them whole and leaves the ones without room for the next wake", () => {
+    const first = asks(sidebar, `${"a".repeat(5000)} first?`);
+    const second = asks(docs, `${"b".repeat(5000)} second?`);
+    const rules = [item(), item({ threadId: docs, threadTitle: "Docs" })];
+    const { text, delivered, remaining } = renderDigest(
+      [first, ...rules, second],
+      first.observedAt,
+      "urgent",
+    );
+    assert.include(text, `Question: ${"a".repeat(5000)} first?`);
+    assert.notInclude(text, "bbbb");
+    assert.include(text, "1 more items in the next wake");
+    assert.deepEqual(delivered, [...rules, first]);
+    assert.deepEqual(remaining, [second]);
+  });
+
+  it("shortens one only past the digest's own limit, and says where to read it", () => {
+    const { text } = renderDigest(
+      [asks(sidebar, "c".repeat(20_000))],
+      "2026-12-13T10:20:30.000Z",
+      "urgent",
+    );
+    assert.isAtMost(text.length, 16_000);
+    assert.match(text, /\n\[\d+ more characters, read the chat with t3_thread_read\]$/);
+  });
+
+  it("names a question the turn context has no room for, without cutting it", () => {
+    const short = asks(docs, "Ship now?");
+    const long = asks(sidebar, "d".repeat(4000));
+    const text = renderWaiting([long, short]);
+    assert.include(text, "Question: Ship now?");
+    assert.include(text, `- ${sidebar}: asks a question, in full in the next wake`);
+    assert.notInclude(text, "dddd");
   });
 });
 

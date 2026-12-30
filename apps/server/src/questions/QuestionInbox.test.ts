@@ -38,6 +38,8 @@ import * as Chief from "../chief/ChiefService.ts";
 import * as Services from "../chief/services.ts";
 import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
+import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
+import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { callQuestion, detectAsks, recordAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -204,6 +206,9 @@ interface Options {
   /** Folders under the scratch home that exist before the server starts. */
   readonly folder?: string;
   readonly refuseDismissIn?: ThreadId;
+  /** A wake whose message id ends with this is refused. */
+  readonly refuseWake?: string;
+  readonly coordinatorSwitch?: "on" | "off";
   /** Holds the first dp call. */
   readonly gate?: Deferred.Deferred<void>;
 }
@@ -260,6 +265,13 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   const registryChanges = yield* PubSub.unbounded<RegistryChange>();
   const answerChanges = yield* PubSub.unbounded<void>();
   const dispatched: Array<OrchestrationV2Command> = [];
+  const asks: Array<{
+    readonly threadId: ThreadId;
+    readonly messageId: string;
+    readonly text: string;
+  }> = [];
+  /** Folders a chat or a project is in. */
+  const checkouts: Array<string> = [];
   const runs = { active: 0, mostAtOnce: 0 };
   const runStarted = yield* Queue.unbounded<void>();
 
@@ -300,6 +312,21 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             )
           : Layer.empty,
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+        Layer.succeed(Services.StopSwitch, {
+          state: Effect.succeed(options.coordinatorSwitch ?? "on"),
+        } as unknown as Services.StopSwitch["Service"]),
+        Layer.succeed(PluginThreadIndex, {
+          checkouts: Effect.sync(() => [...checkouts]),
+        } satisfies Pick<
+          PluginThreadIndex["Service"],
+          "checkouts"
+        > as unknown as PluginThreadIndex["Service"]),
+        Layer.succeed(WakeScheduler.WakeDelivery, {
+          deliver: ({ threadId, messageId, text }) =>
+            options.refuseWake !== undefined && messageId.endsWith(options.refuseWake)
+              ? Effect.fail(new WakeScheduler.WakeDeliveryError({ detail: "refused" }))
+              : Effect.sync(() => void asks.push({ threadId, messageId, text })),
+        }),
         Layer.succeed(ThreadManagementService.ThreadManagementService, {
           dispatch: (command: OrchestrationV2Command) =>
             Effect.suspend(() => {
@@ -388,6 +415,9 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     list,
     putThread,
     dispatched,
+    asks,
+    checkouts,
+    root,
     runs,
     runStarted,
     openFolder,
@@ -1540,3 +1570,243 @@ it("is wired into the composed server", () => {
     >
   >().not.toBeNever();
 });
+
+const askedIds = (h: Harness) => h.asks.map(({ threadId }) => threadId);
+const parked = { parkedAt: after(-MINUTE) };
+
+it.effect("asks the chat once whether a question whose time ran out is still needed", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1, parked), question(Q2)] });
+    expect(idsOf(yield* h.inbox.state)).toEqual([Q2, Q1]);
+    yield* h.reread;
+
+    // Only the one that ran out, once, and both stay listed until the work closes one.
+    expect(askedIds(h)).toEqual([KITE]);
+    expect(h.asks[0]?.text).toContain(`dp question not-needed ${Q1}`);
+    // A restart sends the same id, which the server takes once.
+    expect(h.asks[0]?.messageId).toBe(`question-still-needed:${Q1}`);
+    expect(idsOf(yield* h.inbox.state)).toEqual([Q2, Q1]);
+  }),
+);
+
+it.effect("asks about a question whose part started or merged after it was asked, not before", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const h = yield* harness();
+    const folder = path.join(h.root, "initiatives", "kites");
+    yield* fs.makeDirectory(folder, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(folder, "ledger.jsonl"),
+      [
+        { type: "merged", at: "2026-03-09T10:00:00Z", part: "frame" },
+        { type: "merged", at: "2026-03-09T11:30:00Z", part: "tail" },
+        { type: "brief-issued", at: "2026-03-09T11:30:00Z", part: "line" },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
+    );
+    yield* h.list(
+      question(Q1, { initiative: "kites", part: "frame" }),
+      question(Q2, { initiative: "kites", part: "tail" }),
+      question("333333333333-3", { initiative: "kites", part: "line" }),
+    );
+    yield* h.reread;
+
+    expect(h.asks.map(({ messageId }) => messageId.split(":")[1]).toSorted()).toEqual([
+      Q2,
+      "333333333333-3",
+    ]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("asks about the next question when one chat refuses the message", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, parked), question(Q2, parked)],
+      refuseWake: Q1,
+    });
+    yield* h.inbox.state;
+    yield* h.reread;
+
+    expect(h.asks.map(({ messageId }) => messageId)).toEqual([`question-still-needed:${Q2}`]);
+  }),
+);
+
+it.effect("asks the coordinator once the asking chat is finished", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, parked)],
+      threads: [appThread(KITE, { settledOverride: "settled" }), appThread(COORDINATOR)],
+    });
+    yield* h.inbox.state;
+    yield* h.reread;
+
+    expect(askedIds(h)).toEqual([COORDINATOR]);
+  }),
+);
+
+it.effect("does not wake a chat that waits for the person in its own words", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, parked)],
+      threads: [appThread(KITE, { openQuestions: askedInThread("Which tail?") })],
+    });
+    yield* h.inbox.state;
+    yield* h.reread;
+
+    expect(h.asks).toEqual([]);
+  }),
+);
+
+const decision = (id: string, raisedAt: string, overrides: Record<string, unknown> = {}) => ({
+  schema: "decision/1",
+  id,
+  kind: "person-step",
+  part: "beds",
+  wave: 1,
+  phase: "p1",
+  question: `Dig the sample bed ${id}?`,
+  options: [{ key: "done", label: "Done", command: "" }],
+  default: "",
+  defaultReason: "",
+  raisedAt,
+  applyAfter: "0001-01-01T00:00:00Z",
+  state: "open",
+  choice: "",
+  chosenBy: "",
+  resolvedAt: "",
+  needsPerson: true,
+  ...overrides,
+});
+
+const encodeSample = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+/** A dispatch registry entry, and the decisions recorded in each of its folders. */
+const putInitiative = Effect.fnUntraced(function* (
+  root: string,
+  slug: string,
+  touched: string,
+  folders: Readonly<Record<string, ReadonlyArray<ReturnType<typeof decision>>>>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const live = path.join(root, "initiatives", ".live");
+  yield* fs.makeDirectory(live, { recursive: true });
+  yield* fs.writeFileString(
+    path.join(live, `${slug}.json`),
+    encodeSample({
+      slug,
+      closed: false,
+      totalWave: 1,
+      totalRunning: 0,
+      totalSettled: 0,
+      totalCostUsd: 0,
+      started: touched,
+      touched,
+      liveUntil: touched,
+      repos: [
+        {
+          root: path.join(root, slug),
+          worktrees: Object.keys(folders).map((folder) => path.join(root, folder)),
+        },
+      ],
+    }),
+  );
+  for (const [folder, records] of Object.entries(folders)) {
+    const directory = path.join(root, folder, ".claude", "work", "decisions");
+    yield* fs.makeDirectory(directory, { recursive: true });
+    for (const record of records) {
+      yield* fs.writeFileString(
+        path.join(directory, `${record.id}.json`),
+        encodeSample({ ...record, initiative: slug }),
+      );
+    }
+  }
+});
+
+const LATER = Date.parse("2027-02-01T12:00:00Z");
+
+it.effect("lists a decision that waits on the person in a folder no chat is in", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* h.nextState;
+    const path = yield* Path.Path;
+    yield* putInitiative(h.root, "garden", "2027-01-30T12:00:00Z", {
+      shed: [
+        decision("orphaned", "2027-01-30T09:00:00Z"),
+        // Raised before any screen showed these.
+        decision("held", "2026-12-11T09:00:00Z"),
+        decision("timed", "2027-01-30T09:00:00Z", {
+          needsPerson: false,
+          default: "done",
+          applyAfter: "2027-02-02T09:00:00Z",
+        }),
+        decision("answered", "2027-01-30T09:00:00Z", { state: "answered" }),
+      ],
+      plot: [decision("in-a-chat", "2027-01-30T09:00:00Z")],
+    });
+    h.checkouts.push(path.join(h.root, "plot"));
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions).toMatchObject([
+      {
+        source: "question",
+        decision: { dir: path.join(h.root, "shed"), id: "orphaned" },
+        question: "Dig the sample bed orphaned?",
+        options: [{ key: "done", label: "Done" }],
+        final: true,
+        cannotClose: true,
+        threadCount: 0,
+      },
+    ]);
+    expect(state.questions).toHaveLength(1);
+    expect(h.asks).toEqual([]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("asks the coordinator about an old decision only when its work has not moved", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* h.nextState;
+    yield* putInitiative(h.root, "quiet", "2027-01-01T12:00:00Z", {
+      shed: [decision("forgotten", "2027-01-01T09:00:00Z")],
+    });
+    yield* putInitiative(h.root, "busy", "2027-01-30T12:00:00Z", {
+      barn: [decision("still-live", "2027-01-01T09:00:00Z")],
+    });
+    const path = yield* Path.Path;
+    h.checkouts.push(path.join(h.root, "plot"));
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions.map((item) => item.decision?.id)).toEqual(["still-live"]);
+    expect(h.asks).toMatchObject([{ threadId: COORDINATOR }]);
+    expect(h.asks[0]!.text).toContain("Dig the sample bed forgotten?");
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each([
+  { name: "the coordinator is off", options: { coordinatorSwitch: "off" } },
+  { name: "the coordinator could not be told", options: { refuseWake: "#forgotten" } },
+] as const)("lists an old decision while $name", ({ options }) =>
+  Effect.gen(function* () {
+    const h = yield* harness(options);
+    yield* h.nextState;
+    const path = yield* Path.Path;
+    yield* putInitiative(h.root, "quiet", "2027-01-01T12:00:00Z", {
+      shed: [decision("forgotten", "2027-01-01T09:00:00Z")],
+    });
+    h.checkouts.push(path.join(h.root, "plot"));
+    yield* TestClock.setTime(LATER);
+    yield* h.inbox.refresh;
+
+    const state = yield* h.inbox.state;
+    expect(state.questions.map((item) => item.decision?.id)).toEqual(["forgotten"]);
+    expect(h.asks).toEqual([]);
+  }).pipe(Effect.provide(services)),
+);

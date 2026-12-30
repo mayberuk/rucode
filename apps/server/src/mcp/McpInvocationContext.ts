@@ -365,6 +365,17 @@ const hasCoordinatorRole = (...roles: ReadonlyArray<"coordinator" | "overseen">)
 /** `McpSchema.EnabledWhen` for tools only the coordinator thread uses. Discovery only: handlers re-check the role. */
 export const coordinatorOnly = (): boolean => hasCoordinatorRole("coordinator");
 
+/**
+ * `McpSchema.EnabledWhen` for what Chief and coordinators do to other threads, here or over a link.
+ * Discovery only: handlers re-check the role.
+ */
+export const chiefOrCoordinatorOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  if (!scope) return false;
+  return scope.client?.linked === true || isChief(scope, scope.chiefThreadId) || coordinatorOnly();
+};
+
 /** `McpSchema.EnabledWhen` for tools only a thread the coordinator oversees uses. */
 export const overseenOnly = (): boolean => hasCoordinatorRole("overseen");
 

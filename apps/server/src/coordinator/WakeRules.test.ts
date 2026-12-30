@@ -21,6 +21,7 @@ import {
   type ModelMix,
   type SourceHealth,
   RuleId,
+  type WakeQuestionFacts,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -202,6 +203,9 @@ class Rig extends Context.Service<
     readonly window: Ref.Ref<CacheWindow>;
     /** What the initiative "refresh" reads as. */
     readonly initiative: Ref.Ref<InitiativeParts | null>;
+    /** What RuCode records beside a driver's question, and what a question card holds. */
+    readonly facts: Ref.Ref<WakeQuestionFacts>;
+    readonly cardText: Ref.Ref<string | null>;
     /** One entry for each urgent item the scheduler has taken in. */
     readonly urgent: Queue.Queue<void>;
     readonly sent: Queue.Queue<{ readonly messageId: MessageId; readonly text: string }>;
@@ -231,6 +235,8 @@ const rigLayer = Layer.effect(
       flags: yield* Ref.make<ReadonlyArray<FrictionFlag> | null>(null),
       mix: yield* Ref.make<ModelMix | null>(null),
       initiative: yield* Ref.make<InitiativeParts | null>(null),
+      facts: yield* Ref.make<WakeQuestionFacts>({}),
+      cardText: yield* Ref.make<string | null>(null),
       window: yield* Ref.make<CacheWindow>({
         windowSeconds: 3600,
         lastModelCallAt: at(-600),
@@ -338,6 +344,8 @@ const doubles = Layer.unwrap(
           ),
           initiativeParts: (slug) =>
             slug === "refresh" ? Ref.get(rig.initiative) : Effect.succeed(null),
+          requestQuestion: () => Ref.get(rig.cardText),
+          questionFacts: () => Ref.get(rig.facts),
         }),
       ),
       Layer.succeed(
@@ -619,14 +627,18 @@ describe("holds, snoozes and effects", () => {
       yield* setHold(null);
       yield* publish({ kind: "hold-ended", threadId: worker });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:30Z]",
+        "Question: Keep the old name?",
       ]);
 
       yield* setHold({ ...hold, until: at(45) });
       yield* asks("run:expired", "Drop the flag?");
       yield* ticks(2);
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: asks: Drop the flag? [thread-asks-question; rucode-events at 10:31Z]",
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:31Z]",
+        "Question: Drop the flag?",
       ]);
 
       yield* setHold(null);
@@ -703,7 +715,9 @@ describe("holds, snoozes and effects", () => {
       const asked = { runId: RunId.make("run:asks"), text: "Keep the old name?" };
       yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:30Z]",
+        "Question: Keep the old name?",
       ]);
       yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
       yield* sentinel;
@@ -908,13 +922,78 @@ const questionReport = {
   reportedAt: at(0),
 } as const;
 describe("thread changes", () => {
+  // Past the 160 characters a question was cut to.
+  const long = (end: string) => `May we start our own simulator? ${"context ".repeat(40)}${end}`;
+
+  it.effect("puts a whole question in the wake, with what RuCode records beside it", () =>
+    Effect.gen(function* () {
+      const { rules, rig } = yield* begin;
+      yield* Ref.set(rig.facts, {
+        lastMessage: { kind: "answer", at: at(0), text: "Assume no until a yes arrives." },
+        latestCommit: "3f2a91c Larger tap targets",
+        failingCheck: "none",
+      });
+      const added = [
+        "Added by RuCode",
+        "Your last answer (12-13 10:30Z): Assume no until a yes arrives.",
+        "Latest commit: 3f2a91c Larger tap targets",
+        "Failing check: none",
+      ];
+
+      yield* publish({
+        kind: "status-reported",
+        threadId: worker,
+        needs: "decision",
+        detail: `${long("Or wait?")}\nWe lose a day if we wait.`,
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "",
+        "Fix the sidebar (thread:worker) needs a decision [thread-asks-question; status-tool at 10:30Z]",
+        `Question: ${long("Or wait?")}`,
+        "\tWe lose a day if we wait.",
+        ...added,
+      ]);
+
+      // As long as a linked server's report can be.
+      const peer = `May we go on? ${"context ".repeat(32)}Yes or no?`;
+      assert.deepStrictEqual(yield* rules.peerReport({ ...questionReport, question: peer }), {
+        woke: true,
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        `Question: ${peer}`,
+        ...added,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("puts the text of a question card in the wake", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const requestId = RuntimeRequestId.make("request:card");
+      yield* Ref.set(rig.workerRequest, requestId);
+      yield* Ref.set(rig.cardText, "Which database?\nOption A: Postgres\nOption B: SQLite");
+      yield* publish({ kind: "thread-needs-input", threadId: worker, requestId });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "",
+        "Fix the sidebar (thread:worker) asks a question [thread-asks-question; rucode-events at 10:30Z]",
+        "Question: Which database?",
+        "\tOption A: Postgres",
+        "\tOption B: SQLite",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("upserts a remote status and wakes now once per new non-null question", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;
       const store = yield* CoordinatorStore.CoordinatorStore;
       assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: true });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Ship now?",
       ]);
       const changed = { ...questionReport, reportedAt: at(1), spendUsd: 5 };
       assert.deepStrictEqual(yield* rules.peerReport(changed), { woke: false });
@@ -935,7 +1014,9 @@ describe("thread changes", () => {
         { woke: true },
       );
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Wait for CI?",
       ]);
       assert.deepStrictEqual(
         yield* rules.peerReport({ ...changed, question: null, reportedAt: at(3) }),
@@ -946,7 +1027,9 @@ describe("thread changes", () => {
         woke: true,
       });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Ship now?",
       ]);
       assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 3);
     }).pipe(Effect.provide(testLayer)),
@@ -979,7 +1062,9 @@ describe("thread changes", () => {
       }
       assert.deepStrictEqual(yield* rules.peerReport(next), { woke: true });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+        "Question: Wait for CI?",
       ]);
       assert.deepStrictEqual(
         yield* store.getRecord("remote-thread", released.id),
@@ -1010,6 +1095,7 @@ describe("thread changes", () => {
           source: "status-tool",
           observedAt: at(0),
           count: 1,
+          question: { text: "Ship now?" },
         } as const;
         assert.deepStrictEqual<unknown>(yield* scheduler.pending, [
           { ...item, threadId: "laptop:thread:worker", threadTitle: "Laptop · Publish" },
@@ -1017,9 +1103,13 @@ describe("thread changes", () => {
         ]);
         yield* sentinel;
         assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-          "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
-          "- Box · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
           SENTINEL_LINE(),
+          "",
+          "Laptop · Publish (laptop:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+          "Question: Ship now?",
+          "",
+          "Box · Publish (box:thread:worker) asks a question [thread-asks-question; status-tool at 10:30Z]",
+          "Question: Ship now?",
         ]);
       }).pipe(Effect.provide(testLayer)),
   );
@@ -1086,7 +1176,9 @@ describe("thread changes", () => {
       );
       yield* publish({ kind: "status-reported", threadId: worker, needs: "decision" });
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- Fix the sidebar: reported it needs decision: pick a schema [thread-asks-question; status-tool at 10:30Z]",
+        "",
+        "Fix the sidebar (thread:worker) needs a decision [thread-asks-question; status-tool at 10:30Z]",
+        "Question: pick a schema",
       ]);
       yield* publish({ kind: "status-reported", threadId: parent, needs: "nothing" });
       yield* sentinel;

@@ -83,6 +83,7 @@ import { OrchestratorProjectionError, OrchestratorV2 } from "../orchestration-v2
 import * as Folders from "../project/ManagedProjectFolders.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as CoordinatorRecords from "./coordinatorRecords.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProcessRunner } from "../processRunner.ts";
@@ -115,7 +116,8 @@ import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { StandingOrders, layer as realOrders } from "./StandingOrders.ts";
 import { STANDING_ORDER_SEED } from "./grantSeed.ts";
-import { WakeRules, layer as realRules } from "./WakeRules.ts";
+import { WakeInputs, WakeRules, layer as realRules } from "./WakeRules.ts";
+import { renderLog } from "./coordinatorLog.ts";
 import {
   WakeScheduler,
   CacheWindowSource,
@@ -211,6 +213,8 @@ const legacyProfile = {
 interface Lifecycle {
   created: ThreadId[];
   sent: string[];
+  /** What a fresh start sends, when RuCode has something on record. */
+  freshText?: string;
   operations: string[];
   settles: CommandId[];
   active: boolean;
@@ -276,6 +280,7 @@ const inputs = Layer.effect(
       thread: (threadId) =>
         Effect.succeed({ title: `Title of ${threadId}`, parentThreadId: null, worktreePath: null }),
       openQuestions: () => Effect.succeed([]),
+      records: CoordinatorRecords.none,
       pendingInputRequest: () => Effect.succeed(null),
       threadState: () =>
         Effect.succeed({
@@ -446,7 +451,7 @@ const threadLayers = (state: Lifecycle) => {
           assert.deepStrictEqual(send, {
             projectId: scratch,
             threadId: current(),
-            text: COORDINATOR_ROLE_INSTRUCTIONS,
+            text: state.freshText ?? COORDINATOR_ROLE_INSTRUCTIONS,
             freshContext: true,
             mode: "queue",
             attachments: [],
@@ -1277,6 +1282,186 @@ describe("who may change what", () => {
       const service = yield* CoordinatorService;
       assert.strictEqual(yield* refusalOf(service.flags(person, {})), "source_unreadable");
     }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("what RuCode recorded", () => {
+  const gone = ThreadId.make("thread:gone");
+  const answer = (threadId: ThreadId, text: string) => ({
+    threadId,
+    kind: "answer" as const,
+    at: at(0),
+    text,
+  });
+  const recordedInputs = Layer.effect(
+    CoordinatorInputs,
+    Effect.map(CoordinatorInputs, (base) => ({
+      ...base,
+      records: {
+        ...CoordinatorRecords.none,
+        // Newest first, as the real reading is.
+        sent: () =>
+          Effect.succeed([
+            answer(worker, "Assume no."),
+            answer(worker, "An older answer."),
+            answer(gone, "For a closed chat."),
+          ]),
+        allowed: () => Effect.succeed([{ at: at(0), what: "merge o/r #7" }]),
+        leftRunning: () =>
+          Effect.succeed([
+            {
+              kind: "shell",
+              label: "Run checks (id b1)",
+              command: {
+                text: "cd /srv/app && API_TOKEN=abc123 timeout 600 ./check --password hunter2",
+                outputFile: "/tmp/b1.output",
+              },
+            },
+          ]),
+        latestCommit: () => Effect.succeed("3f2a91c Larger tap targets"),
+        failingCheck: () => Effect.succeed("lint (#7)"),
+      },
+    })),
+  );
+  const stacked = serviceLayer.pipe(
+    Layer.provideMerge(wakeInputsLayer),
+    Layer.provide(Layer.merge(NodeServices.layer, Layer.mock(ProcessRunner)({}))),
+    Layer.provideMerge(readsLayer),
+    Layer.provideMerge(recordedInputs),
+    Layer.provideMerge(Layer.mergeAll(doubles, inputs, CoordinatorStore.layer)),
+    Layer.provideMerge(rigLayer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  );
+  const recordedStack = Layer.unwrap(TestClock.setTime(START).pipe(Effect.as(stacked)));
+
+  it.effect("is one log of what was answered, allowed, promised and left running", () =>
+    Effect.gen(function* () {
+      const service = yield* CoordinatorService;
+      yield* Ref.set((yield* Rig).records, [
+        record(worker, {
+          nextExpected: fact(
+            { dueAt: at(3600), label: "PR ready", basis: "coordinator" },
+            "coordinator",
+          ),
+          hold: { until: at(7200), reason: "waiting on review", setBy: "coordinator" },
+        }),
+      ]);
+      assert.deepStrictEqual((yield* service.coordinatorLog(person)).text.split("\n"), [
+        "## RuCode's record of the last 24 hours",
+        "Left running:",
+        "- shell: Run checks (id b1)",
+        "\tCommand: cd /srv/app && API_TOKEN=… timeout 600 ./check --password …",
+        "\tFolder: /srv/app",
+        "\tTime limit: 600 s",
+        "\tOutput: /tmp/b1.output",
+        "Promised, still open:",
+        "- expected 12-13 11:30Z Title of thread:worker: PR ready",
+        "- hold until 12-13 12:30Z Title of thread:worker: waiting on review",
+        "Allowed by the grant:",
+        "- 12-13 10:30Z merge o/r #7",
+        "Your last message to each open chat:",
+        "- 12-13 10:30Z Title of thread:worker (thread:worker): Assume no.",
+      ]);
+    }).pipe(Effect.provide(recordedStack)),
+  );
+
+  it("lets no long section of the log leave another one empty", () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => index);
+    const text = renderLog({
+      running: [],
+      promised: many(40).map((index) => `- reminder ${index} ${"x".repeat(200)}`),
+      allowed: many(80).map((index) => ({ at: at(0), what: `merge o/r #${index}` })),
+      answered: [{ at: at(0), chat: "Driver (thread:worker)", text: "Assume no." }],
+    });
+    assert.include(text, "- reminder 0 ");
+    assert.include(text, "merge o/r #0\n");
+    assert.include(text, "Driver (thread:worker): Assume no.");
+    assert.isBelow(new TextEncoder().encode(text).length, 4700);
+  });
+
+  it("keeps secrets out of every part of the record", () => {
+    const secrets = [
+      `curl -d '{"password":"s3cret-json"}' https://example.test`,
+      `curl -H "X-Figma-Token: s3cret-header" https://example.test`,
+      "sshpass -p s3cret-ssh ssh host",
+      "printf '%s' s3cret-sudo | sudo -S -p '' true",
+      "DB_PASS=s3cret-env ./migrate",
+      "publish --with npm_s3cretnpmtoken",
+      "pay sk_live_s3cretstripekey",
+      'curl -u "bob:s3cret-quoted" https://example.test',
+      "curl --user=bob:s3cret-equals https://example.test",
+      "mysql -uroot -ps3cret-mysql db",
+      "docker login -u bob -p s3cret-docker registry.test",
+      "echo s3cret-stdin | docker login -u bob --password-stdin",
+      "sudo -S true <<< s3cret-here",
+      "JWT=s3cret-jwt ./run",
+      "post https://hooks.slack.com/services/T0/B0/s3cret-hook",
+      "printf '-----BEGIN RSA PRIVATE KEY-----\\ns3cret-pem\\n-----END RSA PRIVATE KEY-----' > key",
+    ];
+    const text = renderLog({
+      running: [
+        ...secrets.map((command, index) => ({
+          kind: "shell" as const,
+          label: `job ${index}`,
+          command: { text: command, outputFile: null },
+        })),
+        { kind: "subagent" as const, label: "Log in with API_TOKEN=s3cret-label" },
+      ],
+      promised: ["- expected 12-13 11:30Z Deploy with API_TOKEN=s3cret-promise"],
+      allowed: [],
+      answered: [
+        { at: at(0), chat: "Driver", text: "Use PASSWORD=s3cret-answer" },
+        { at: at(0), chat: "Other", text: "The password: s3cret-prose" },
+      ],
+    });
+    assert.notInclude(text, "s3cret");
+  });
+
+  it("names a time limit only where the command runs under one", () => {
+    const limitOf = (text: string) =>
+      /Time limit: (.*)/.exec(
+        renderLog({
+          running: [{ kind: "shell", label: "job", command: { text, outputFile: null } }],
+          promised: [],
+          allowed: [],
+          answered: [],
+        }),
+      )?.[1];
+    assert.strictEqual(limitOf("mytool --timeout 60000 run"), "unknown");
+    assert.strictEqual(limitOf("cd /srv && timeout -k 5 600 ./check"), "600 s");
+    assert.strictEqual(limitOf("timeout --kill-after=60 7000 bash wait.sh"), "7000 s");
+  });
+
+  it("still lists what runs when one helper's label is a whole prompt", () => {
+    const text = renderLog({
+      running: [
+        { kind: "subagent", label: "Read every file. ".repeat(600) },
+        { kind: "shell", label: "Run checks" },
+      ],
+      promised: [],
+      allowed: [],
+      answered: [],
+    });
+    assert.include(text, "- shell: Run checks");
+  });
+
+  it.effect("goes under a driver's question, without commits or checks for a linked server", () =>
+    Effect.gen(function* () {
+      const wakeInputs = yield* WakeInputs;
+      const lastMessage = { kind: "answer" as const, at: at(0), text: "Assume no." };
+      assert.deepStrictEqual(yield* wakeInputs.questionFacts(coordinator, { threadId: worker }), {
+        lastMessage,
+        latestCommit: "3f2a91c Larger tap targets",
+        failingCheck: "lint (#7)",
+      });
+      assert.deepStrictEqual(
+        yield* wakeInputs.questionFacts(coordinator, {
+          threadId: worker,
+          environmentId: EnvironmentId.make("laptop"),
+        }),
+        { lastMessage },
+      );
+    }).pipe(Effect.provide(recordedStack)),
   );
 });
 
@@ -2413,6 +2598,46 @@ describe("coordinator profiles", () => {
       assert.strictEqual(new Set(state.sent).size, 2);
       assert.deepStrictEqual(state.created, [threadId]);
       assert.deepStrictEqual(yield* service.profile, createdProfile);
+    }).pipe(Effect.provide(profileLayer)),
+  );
+
+  it.effect("sends RuCode's record with a fresh start", () =>
+    Effect.gen(function* () {
+      const service = yield* startService;
+      const { threadId } = yield* service.create(person, createInput);
+      const rig = yield* Rig;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putRecord({
+        kind: "piece-wait",
+        id: "refresh/web",
+        status: null,
+        threadId: null,
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: {
+          initiative: "refresh",
+          part: "web",
+          firstSetAt: at(0),
+          waits: [
+            {
+              reason: "machine-slot",
+              need: "a slot",
+              until: at(3600),
+              setAt: at(0),
+              setBy: threadId,
+            },
+          ],
+        },
+      });
+      rig.lifecycle.freshText = [
+        COORDINATOR_ROLE_INSTRUCTIONS,
+        "",
+        "## RuCode's record of the last 24 hours",
+        "Promised, still open:",
+        "- wait until 12-13 11:30Z refresh/web: machine-slot, needs a slot",
+      ].join("\n");
+      assert.deepStrictEqual(yield* service.startFresh(person), { threadId });
+      assert.strictEqual(rig.lifecycle.sent.length, 1);
     }).pipe(Effect.provide(profileLayer)),
   );
 

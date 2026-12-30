@@ -31,8 +31,11 @@ import { locateDp } from "../pluginCards/runs/dpCommand.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ChiefCards, ChiefService } from "../chief/services.ts";
 import { answerCard, isChiefCard } from "./chiefQuestions.ts";
+import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
+import { DECISION_PREFIX, decisionItemId, listOrphanDecisions } from "./orphanDecisions.ts";
 import {
   answerByButton,
+  answerDecisionByButton,
   answerQuestion,
   type DpQuestion,
   listQuestions,
@@ -188,6 +191,7 @@ const make = Effect.gen(function* () {
     ),
   );
   const fs = Context.get(services, FileSystem.FileSystem);
+  const initiativesRoot = yield* dispatchInitiativesRoot.pipe(Effect.provideContext(services));
 
   const changes = yield* PubSub.unbounded<void>();
   let progress: ReadonlyMap<string, QuestionAnswerProgress> = new Map();
@@ -500,8 +504,37 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(callFailure(decision)));
   });
 
+  /** The folder comes from the registry, never from the id the client sent. */
+  const answerOrphan = Effect.fnUntraced(function* (id: string, optionKey: string) {
+    const known = yield* index.checkouts;
+    const orphans = yield* listOrphanDecisions(initiativesRoot, known);
+    const found = orphans.find(({ record }) => decisionItemId(record) === id);
+    if (found === undefined) return yield* new QuestionInboxError({ reason: "closed" });
+    const option = found.record.options.find((candidate) => candidate.key === optionKey);
+    if (option === undefined) return yield* new QuestionInboxError({ reason: "not-found" });
+    yield* setProgress(id, {
+      status: "recording",
+      label: option.label,
+      detail: null,
+      reason: null,
+    });
+    yield* answerDecisionByButton(found.record, optionKey).pipe(
+      Effect.mapError((error) =>
+        GONE_CODES.has(error.code)
+          ? new QuestionInboxError({ reason: "closed" })
+          : commandFailure(error),
+      ),
+      Effect.ensuring(setProgress(id, null)),
+    );
+  });
+
   const answer = Effect.fn("QuestionAnswers.answer")(function* (id: string, optionKey: string) {
     if (isChiefCard(id)) return yield* answerCard(cards, id, optionKey);
+    if (id.startsWith(DECISION_PREFIX)) {
+      return yield* once(id, () =>
+        answerOrphan(id, optionKey).pipe(Effect.provideContext(services)),
+      );
+    }
     if (id.startsWith(CALL_ID_PREFIX)) {
       return yield* once(id, () => decideCall(id, { action: "approve", option: optionKey }));
     }
