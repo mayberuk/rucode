@@ -64,7 +64,12 @@ function jobOfFolder(
  * job's own chat spent.
  */
 export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
-  jobs: Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>,
+  jobs: ReadonlyArray<
+    Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>[number] & {
+      /** Only what was spent from here on counts. */
+      readonly since?: number;
+    }
+  >,
 ) {
   const ledger = yield* UsageLedgerStore;
   const path = yield* Path.Path;
@@ -76,19 +81,13 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
   };
 
   // A helper that is a job of its own still counts toward the job above it.
-  const jobsOfThread = new Map<string, Array<number>>();
-  jobs.forEach(({ threadIds }, job) => {
-    for (const threadId of threadIds) {
-      const of = jobsOfThread.get(threadId);
-      if (of === undefined) jobsOfThread.set(threadId, [job]);
-      else of.push(job);
-    }
-  });
-  for (const cost of yield* ledger.threadCosts([...jobsOfThread.keys()])) {
-    for (const job of jobsOfThread.get(cost.threadId)!) {
-      add(job, cost);
-      if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
-    }
+  const chats = jobs.flatMap(({ threadIds, since = 0 }, job) =>
+    threadIds.map((threadId) => ({ key: String(job), threadId, since })),
+  );
+  for (const cost of yield* ledger.threadCosts(chats)) {
+    const job = Number(cost.key);
+    add(job, cost);
+    if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
   }
 
   const worktrees = new Map<string, string>();
@@ -105,7 +104,9 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
     );
     const wanted = (yield* ledger.looseFolders(earliest)).flatMap((folder) => {
       const key = jobOfFolder(folder, worktrees, childTrees);
-      return key === undefined ? [] : [{ key, folder, since: jobs[Number(key)]!.startedAt }];
+      if (key === undefined) return [];
+      const job = jobs[Number(key)]!;
+      return [{ key, folder, since: Math.max(job.startedAt, job.since ?? 0) }];
     });
     for (const cost of yield* ledger.looseCosts(wanted)) add(Number(cost.key), cost);
   }
@@ -218,7 +219,7 @@ const forecastAndSave = Effect.fnUntraced(function* (threadId: ThreadId, asked: 
   // A repeated launch call shows what the first one showed.
   const saved = Option.getOrUndefined(decodeForecast(valueOf(USUAL_COST_FACT_KEY)));
   if (saved !== undefined) return saved;
-  if ((yield* ledger.threadCosts([threadId])).length > 0) return undefined;
+  if ((yield* ledger.threadCosts([{ key: "", threadId, since: 0 }])).length > 0) return undefined;
   // A repeated call may ask for another limit than the job started with.
   const limitUsd = Option.match(decodeLaunch(valueOf("launch")), {
     onNone: () => asked,

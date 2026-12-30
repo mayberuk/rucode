@@ -82,7 +82,11 @@ describe("driver budget changes", () => {
   it("reports both overruns in one notice and ignores continued overruns", () => {
     const over = record({ budget: { ...budget, activeMinutes: 70, spentUsd: 22.5 } });
     expect(changes(over, record({ budget }))).toEqual([
-      { threadId: driver, what: "past-plan", detail: "over plan by 10 min and $2.50" },
+      {
+        threadId: driver,
+        what: "past-plan",
+        detail: "over plan by 10 min and $2.50 ($22.50 spent since the chat began)",
+      },
     ]);
     expect(changes(record({ budget: { ...over.budget!, activeMinutes: 90 } }), over)).toEqual([]);
     expect(changes(record())).toEqual([]);

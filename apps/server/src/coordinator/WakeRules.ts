@@ -59,6 +59,7 @@ import {
   NOBODY_MS,
   repeatedChecks,
   type BudgetRecord,
+  stillRunning,
 } from "./budgetWatch.ts";
 import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
@@ -1478,7 +1479,7 @@ const make = Effect.gen(function* () {
   const checkSpend = Effect.fnUntraced(function* (record: CoordinatorThreadRecord) {
     const spend = record.spend.value;
     if (spend === null || record.group === "done") return;
-    const { usd, helpersUsd, ceilingUsd } = spend;
+    const { usd, helpersUsd, ceilingUsd, since } = spend;
     const doublings = Math.floor(Math.log2(usd / FIRST_SPEND_MARK_USD));
     const mark = usd < FIRST_SPEND_MARK_USD ? null : FIRST_SPEND_MARK_USD * 2 ** doublings;
     const ceiling =
@@ -1488,7 +1489,10 @@ const make = Effect.gen(function* () {
           ? "near"
           : "over";
     const model = record.provider.value?.model ?? record.provider.value?.providerKind;
-    const spent = `$${Math.round(usd)} spent, $${Math.round(helpersUsd)} of it by helpers${model === undefined ? "" : `, on ${model}`}`;
+    const counted =
+      since !== undefined ? " on this job" : ceilingUsd === null ? "" : " since the chat began";
+    const spent = `$${Math.round(usd)} spent${counted}, $${Math.round(helpersUsd)} of it by helpers${model === undefined ? "" : `, on ${model}`}`;
+    const running = stillRunning(record);
     const crossed = [
       ...(mark === null ? [] : [{ key: `${mark}`, text: `${spent}; passed $${mark}` }]),
       ...(ceiling === null
@@ -1506,10 +1510,10 @@ const make = Effect.gen(function* () {
         threadId: record.threadId,
         threadTitle: record.title,
         kind: "spend",
-        text,
+        text: `${text}${running}`,
         source: record.spend.source,
         observedAt: record.spend.observedAt,
-        onceKey: `${record.threadId}:${key}`,
+        onceKey: `${record.threadId}:${since === undefined ? "" : `${since}:`}${key}`,
       });
     }
   });
@@ -1621,7 +1625,17 @@ const make = Effect.gen(function* () {
       const keys = Array.isArray(previous)
         ? previous.filter((key): key is string => typeof key === "string")
         : [];
-      const keyOf = (what: string) => paceKey(record, threadId, link.createdAt, what);
+      // Going over on money is news even after the alert for going over on time.
+      const overMoney =
+        record.budget?.highUsd != null && record.budget.spentUsd > record.budget.highUsd;
+      const keyOf = (what: string) =>
+        paceKey(
+          record,
+          threadId,
+          link.createdAt,
+          what,
+          ...(what === "past-plan" && overMoney ? ["money"] : []),
+        );
       const kept = keys.filter((key) => changes.some(({ what }) => keyOf(what) === key));
       const now = yield* nowIso;
       const save = () =>
