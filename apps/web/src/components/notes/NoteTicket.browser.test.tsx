@@ -3,6 +3,7 @@ import {
   ThreadId,
   WS_METHODS,
   type AssetCreateUrlInput,
+  type IssueUpdateInput,
   type Note,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { confirmDialogsFor } from "~/confirmDialog";
 import "~/index.css";
 
 import {
@@ -239,7 +241,7 @@ describe("NoteTicket", () => {
     expect(actions.openSource).toHaveBeenCalledTimes(2);
   });
 
-  it("shows his images from the note that keeps each one, with no way to remove them", async () => {
+  it("shows his images from the note that keeps each one, and only shows them when read-only", async () => {
     await using _screen = await mount(
       ticket(
         makeNote({
@@ -249,6 +251,7 @@ describe("NoteTicket", () => {
           ],
         }),
         makeActions(),
+        { readOnly: true },
       ),
     );
     await expect
@@ -258,6 +261,153 @@ describe("NoteTicket", () => {
       .element(page.getByRole("img", { name: "two.png" }))
       .toHaveAttribute("src", expect.stringContaining("?r1/two.png"));
     expect(button("Remove one.png").elements()).toHaveLength(0);
+    expect(button("Attach file").elements()).toHaveLength(0);
+
+    await button("Preview two.png").click();
+    await expect
+      .element(page.getByRole("dialog").getByRole("img", { name: "two.png" }))
+      .toBeVisible();
+  });
+
+  const report = { key: "r1", name: "report.pdf", mimeType: "application/pdf", sizeBytes: 2048 };
+  const noteRef = {
+    projectId: PROJECT_ID,
+    tracker: "notes",
+    host: "notes",
+    scope: "notes",
+  };
+
+  /** The server's upload slot, and the bytes arriving at it. */
+  function takeUploads() {
+    const requested = vi.fn();
+    const slot = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, ({ name }: { name: string }) => {
+      requested(name);
+      return Effect.succeed({
+        attachmentId: "pending-file-1",
+        relativeUrl: "/api/attachments/upload/token",
+        expiresAt: 4_102_444_800_000,
+      });
+    });
+    const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
+      this: XMLHttpRequest,
+    ) {
+      Object.defineProperty(this, "status", { value: 204 });
+      this.dispatchEvent(new ProgressEvent("load"));
+    });
+    return {
+      requested,
+      [Symbol.dispose]: () => {
+        send.mockRestore();
+        slot[Symbol.dispose]();
+      },
+    };
+  }
+
+  function recordUpdates() {
+    const update = vi.fn();
+    const disposable = answerRpc(WS_METHODS.issuesUpdate, (input: IssueUpdateInput) => {
+      update(input);
+      return Effect.void;
+    });
+    return { update, [Symbol.dispose]: () => disposable[Symbol.dispose]() };
+  }
+
+  it.each(["paste", "drop", "picker"] as const)(
+    "saves a file added by %s to the note at once",
+    async (via) => {
+      using _uploads = takeUploads();
+      await using screen = await mount(ticket(makeNote(), makeActions()));
+      using updates = recordUpdates();
+      await expect.element(button("Attach file")).toBeVisible();
+      const data = new DataTransfer();
+      data.items.add(new File(["boom"], "crash.log", { type: "text/plain" }));
+      const title = screen.container.querySelector("h2")!;
+
+      await act(() => {
+        if (via === "picker") {
+          const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+          expect(input.accept).toBe("");
+          input.files = data.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          return;
+        }
+        title.dispatchEvent(
+          via === "paste"
+            ? new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+            : new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+        );
+      });
+
+      await expect
+        .poll(() => updates.update.mock.calls)
+        .toEqual([
+          [
+            {
+              ...noteRef,
+              key: "note-1",
+              addAttachmentIds: ["pending-file-1"],
+              addAttachmentNames: ["crash.log"],
+            },
+          ],
+        ]);
+    },
+  );
+
+  it("offers a file for download, and removes it only once confirmed", async () => {
+    const confirmDialogs = confirmDialogsFor(window);
+    using _host = { [Symbol.dispose]: confirmDialogs.subscribe(() => {}) };
+    await using _screen = await mount(ticket(makeNote({ attachments: [report] }), makeActions()));
+    using updates = recordUpdates();
+    const link = page.getByRole("link", { name: /report\.pdf/ });
+    await expect.element(link).toHaveAttribute("href", expect.stringContaining("?r1/report.pdf"));
+    await expect.element(link).toHaveAttribute("download", "report.pdf");
+
+    await button("Remove report.pdf").click();
+    await act(() => confirmDialogs.respond(confirmDialogs.read(), false));
+    expect(updates.update).not.toHaveBeenCalled();
+    await act(() => confirmDialogs.completeClose(confirmDialogs.read()));
+
+    await button("Remove report.pdf").click();
+    expect(confirmDialogs.read()).toMatchObject({ variant: "destructive" });
+    await act(() => confirmDialogs.respond(confirmDialogs.read(), true));
+    await expect
+      .poll(() => updates.update.mock.calls)
+      .toEqual([[{ ...noteRef, key: "r1", removeAttachmentNames: ["report.pdf"] }]]);
+  });
+
+  it.each([
+    { name: "closed", note: makeNote({ status: "closed", attachments: [report] }) },
+    { name: "joined to another", note: makeNote({ joined: "note-2", attachments: [report] }) },
+  ])("lists the files of a $name note with no way to change them", async ({ note }) => {
+    await using _screen = await mount(ticket(note, makeActions()));
+    await expect.element(page.getByRole("link", { name: /report\.pdf/ })).toBeVisible();
+    expect(button("Remove report.pdf").elements()).toHaveLength(0);
+    expect(button("Attach file").elements()).toHaveLength(0);
+  });
+
+  it("leaves a paste meant for another field alone", async () => {
+    using uploads = takeUploads();
+    await using _screen = await mount(
+      <>
+        {ticket(makeNote(), makeActions())}
+        <input aria-label="Elsewhere" />
+      </>,
+    );
+    await expect.element(button("Attach file")).toBeVisible();
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "shot.png", { type: "image/png" }));
+    const event = new ClipboardEvent("paste", {
+      clipboardData: data,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await act(() =>
+      page.getByRole("textbox", { name: "Elsewhere" }).element().dispatchEvent(event),
+    );
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(uploads.requested).not.toHaveBeenCalled();
   });
 
   it.each([

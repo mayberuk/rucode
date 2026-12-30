@@ -1,13 +1,9 @@
 import {
-  clampFileAttachmentUploadBytes,
-  fileAttachmentTooLargeMessage,
-} from "@t3tools/client-runtime/state/attachments";
-import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, type Note } from "@t3tools/contracts";
+import type { Note } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
@@ -23,21 +19,17 @@ import {
   useAttachmentUploadStore,
 } from "~/lib/attachmentUploadQueue";
 import { attachmentUploadFailureText } from "~/lib/attachmentUploadState";
-import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
-import type { ComposerFileAttachment } from "~/composerDraftStore";
-import { useProjects, useServerConfigs } from "~/state/entities";
+import { cn, isMacPlatform } from "~/lib/utils";
+import { useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { refreshIssueLists } from "~/state/issues";
 import { noteEnvironment } from "~/state/notes";
-import { readEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { makeWorkspaceFileDropHandlers, splitTransferredFiles } from "../chat/workspaceFileDrop";
-import {
-  composerFileAttachmentMimeType,
-  fileAttachmentStagingLimit,
-} from "../chat/composerAttachmentFiles";
 import { NoteBodyField } from "../notes/NoteBodyField";
+import { NoteFileRows } from "../notes/NoteFileRows";
+import { type StagedNoteFile, useStageNoteFiles } from "../notes/noteFiles";
 import { NoteImageStrip } from "../notes/NoteImageStrip";
 import { noteLinkOptions } from "../notes/notesSearch.logic";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
@@ -56,7 +48,6 @@ import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
-  NOTE_MAX_FILES,
   hasUnsavedNoteContent,
   noteFileStatus,
   noteSaveBlock,
@@ -194,9 +185,7 @@ function NoteCaptureUnavailable({ environmentLabel }: { environmentLabel: string
   );
 }
 
-type CaptureFile = ComposerFileAttachment & { readonly previewUrl: string | null };
-
-function releaseCaptureFile(file: CaptureFile) {
+function releaseCaptureFile(file: StagedNoteFile) {
   if (file.previewUrl !== null) URL.revokeObjectURL(file.previewUrl);
   releaseAttachmentUpload(file.id);
 }
@@ -207,18 +196,18 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
   const navigate = useNavigate();
   const { environmentId, projectId } = target;
   const [body, setBody] = useState("");
-  const [files, setFiles] = useState<ReadonlyArray<CaptureFile>>([]);
+  const [files, setFiles] = useState<ReadonlyArray<StagedNoteFile>>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const saveInFlight = useRef(false);
   const confirmingDiscard = useRef(false);
-  const stagedFiles = useRef(new Map<string, CaptureFile>());
+  const stagedFiles = useRef(new Map<string, StagedNoteFile>());
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyContainer = useRef<HTMLDivElement>(null);
   const uploads = useAttachmentUploadStore((state) => state.uploadsByImageId);
-  const serverConfig = useServerConfigs().get(environmentId);
+  const stageFiles = useStageNoteFiles(environmentId);
   const addNote = useAtomCommand(noteEnvironment.add, { reportFailure: false });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases staged object URLs held until unmount
@@ -231,56 +220,28 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
   }, []);
 
   const summary = summarizeNoteUploads(files, uploads, environmentId);
+  const items = files.map((file) => ({
+    id: file.id,
+    name: file.name,
+    sizeBytes: file.sizeBytes,
+    src: file.previewUrl,
+    href: file.previewUrl,
+    status: noteFileStatus(uploads[file.id], environmentId),
+    removable: true,
+  }));
+  const retryFile = (id: string) => {
+    const image = stagedFiles.current.get(id);
+    if (image && !saveInFlight.current) retryAttachmentUpload({ environmentId, image });
+  };
   const block = noteSaveBlock({
     said: body,
     fileCount: files.length,
     saving,
     uploads: summary,
   });
-  const fileLimit = fileAttachmentStagingLimit({
-    attachmentUploadsCapabilityKnown: serverConfig !== undefined,
-    supportsAttachmentUploads: serverConfig !== undefined,
-    maxFileAttachmentBytes:
-      serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes === undefined
-        ? null
-        : clampFileAttachmentUploadBytes(
-            serverConfig.environment.capabilities.fileAttachments.maxUploadBytes,
-          ),
-  });
-
   const addFiles = (incoming: ReadonlyArray<File>) => {
     if (saveInFlight.current || incoming.length === 0) return;
-    const accepted: CaptureFile[] = [];
-    let error: string | null = null;
-    for (const file of incoming) {
-      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-        error = gt`This connection cannot upload attachments.`;
-      } else if (fileLimit === null) {
-        error = gt`This server does not support file attachments.`;
-      } else if (stagedFiles.current.size + accepted.length >= NOTE_MAX_FILES) {
-        error = gt`A note can have up to ${{ max: NOTE_MAX_FILES }} images.`;
-      } else if (!composerFileAttachmentMimeType(file).startsWith("image/")) {
-        error = gt`Only images can be added to a note.`;
-      } else if (file.size <= 0) {
-        error = gt`'${{ name: file.name }}' is empty or could not be read.`;
-      } else if (file.size > fileLimit) {
-        error = fileAttachmentTooLargeMessage(file.name, fileLimit, messages);
-      } else {
-        const mimeType = composerFileAttachmentMimeType(file);
-        accepted.push({
-          type: "file",
-          id: randomUUID(),
-          name: file.name || "file",
-          mimeType,
-          sizeBytes: file.size,
-          previewUrl: URL.createObjectURL(file),
-          file:
-            file.type === mimeType
-              ? file
-              : new File([file], file.name, { type: mimeType, lastModified: file.lastModified }),
-        });
-      }
-    }
+    const { accepted, error } = stageFiles(incoming, stagedFiles.current.size);
     setFileError(error);
     if (accepted.length === 0) return;
     setFiles((current) => [...current, ...accepted]);
@@ -353,7 +314,7 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
       return;
     }
     const confirmation = requestConfirmDialog(
-      gt`Discard this note?\nWhat you wrote and any attached images will be lost.`,
+      gt`Discard this note?\nWhat you wrote and any attached files will be lost.`,
       { variant: "destructive" },
     );
     if (!confirmation) {
@@ -425,19 +386,14 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
                 </div>
                 <div className="flex flex-col gap-2 empty:hidden">
                   <NoteImageStrip
-                    items={files.map((file) => ({
-                      id: file.id,
-                      name: file.name,
-                      src: file.previewUrl,
-                      status: noteFileStatus(uploads[file.id], environmentId),
-                    }))}
+                    items={items.filter((item) => item.src !== null)}
                     onRemove={removeFile}
-                    onRetry={(id) => {
-                      const image = stagedFiles.current.get(id);
-                      if (image && !saveInFlight.current) {
-                        retryAttachmentUpload({ environmentId, image });
-                      }
-                    }}
+                    onRetry={retryFile}
+                  />
+                  <NoteFileRows
+                    items={items.filter((item) => item.src === null)}
+                    onRemove={removeFile}
+                    onRetry={retryFile}
                   />
                   {files.map((file) => {
                     const upload = uploads[file.id];
@@ -476,16 +432,15 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
-                  aria-label={gt`Attach images`}
+                  size="sm"
                   onClick={() => fileInput.current?.click()}
                 >
                   <PaperclipIcon aria-hidden />
+                  {gt`Attach file`}
                 </Button>
                 <input
                   ref={fileInput}
                   type="file"
-                  accept="image/*"
                   multiple
                   hidden
                   onChange={(event) => {

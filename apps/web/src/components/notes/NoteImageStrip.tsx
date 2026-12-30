@@ -11,6 +11,8 @@ export interface NoteImageItem {
   readonly name: string;
   readonly src: string | null;
   readonly status: "ready" | "uploading" | "failed";
+  /** False while it cannot be taken back. */
+  readonly removable?: boolean;
 }
 
 export function NoteImageStrip(props: {
@@ -18,6 +20,8 @@ export function NoteImageStrip(props: {
   /** Left out where the images can only be looked at. */
   readonly onRemove?: (id: string) => void;
   readonly onRetry?: (id: string) => void;
+  /** Enlarges a picture. */
+  readonly onOpen?: (id: string) => void;
 }) {
   const gt = useGT();
   if (props.items.length === 0) return <></>;
@@ -36,8 +40,22 @@ export function NoteImageStrip(props: {
               <FileIcon aria-hidden className="size-5 shrink-0" />
               <span className="max-w-full truncate text-xs">{item.name}</span>
             </div>
-          ) : (
+          ) : props.onOpen === undefined ? (
             <img src={item.src} alt={item.name} loading="lazy" className="size-full object-cover" />
+          ) : (
+            <button
+              type="button"
+              className="size-full cursor-zoom-in focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              aria-label={gt`Preview ${{ name: item.name }}`}
+              onClick={() => props.onOpen?.(item.id)}
+            >
+              <img
+                src={item.src}
+                alt={item.name}
+                loading="lazy"
+                className="size-full object-cover"
+              />
+            </button>
           )}
           {item.status === "uploading" ? (
             <span
@@ -51,6 +69,7 @@ export function NoteImageStrip(props: {
           {item.status === "failed" && props.onRetry !== undefined ? (
             <span className="absolute bottom-1 left-1 flex">
               <Button
+                type="button"
                 variant="overlay"
                 size="icon-xs"
                 aria-label={gt`Retry upload for ${{ name: item.name }}`}
@@ -60,9 +79,10 @@ export function NoteImageStrip(props: {
               </Button>
             </span>
           ) : null}
-          {props.onRemove === undefined ? null : (
+          {props.onRemove === undefined || item.removable === false ? null : (
             <span className="absolute right-1 top-1 flex">
               <Button
+                type="button"
                 variant="media-close"
                 size="icon-xs"
                 aria-label={gt`Remove ${{ name: item.name }}`}

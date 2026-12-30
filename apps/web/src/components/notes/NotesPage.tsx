@@ -307,6 +307,7 @@ export function NotesPage() {
       ref={main}
       {...workspaceAreaProps("notes", 1)}
       data-page="notes"
+      data-note-files-scope
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       {search.five ? (
@@ -752,6 +753,7 @@ function OpenTicket(props: {
         {editor.draft ? (
           <NoteEditForm
             editor={editor}
+            environmentId={environmentId}
             pending={step.pending !== null}
             error={step.error}
             onCancel={() => void cancel()}

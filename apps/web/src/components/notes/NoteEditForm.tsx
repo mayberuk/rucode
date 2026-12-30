@@ -1,4 +1,9 @@
-import { NOTE_TITLE_MAX_LENGTH, type Note, type NoteEditInput } from "@t3tools/contracts";
+import {
+  NOTE_TITLE_MAX_LENGTH,
+  type EnvironmentId,
+  type Note,
+  type NoteEditInput,
+} from "@t3tools/contracts";
 import { useBlocker } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -8,6 +13,7 @@ import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { isConfirmDialogActive, requestConfirmDialog } from "~/confirmDialog";
+import { NoteAttachments } from "./NoteAttachments";
 import { NoteHistory, useNoteDate } from "./NoteTicket";
 import { notesSearchFromUrl, openNoteOf } from "./notesSearch.logic";
 import { noteId } from "./useNotes";
@@ -78,6 +84,7 @@ export type NoteEditor = ReturnType<typeof useNoteEditor>;
 
 export function NoteEditForm(props: {
   editor: NoteEditor;
+  environmentId: EnvironmentId;
   pending: boolean;
   error: string | null;
   onSave: (input: NoteEditInput) => void;
@@ -106,6 +113,8 @@ export function NoteEditForm(props: {
   return (
     <form
       ref={form}
+      data-note-files-scope
+      data-note-files-fields
       className="flex h-full min-h-0 flex-col text-foreground"
       style={{ paddingBottom: inset }}
       onSubmit={(event) => {
@@ -154,6 +163,9 @@ export function NoteEditForm(props: {
             onChange={(event) => change({ said: event.currentTarget.value })}
           />
         </label>
+        <div className="mt-2 empty:hidden">
+          <NoteAttachments note={original} environmentId={props.environmentId} />
+        </div>
         <div className="mt-2 text-muted-foreground text-xs">
           {formatDate(original.source?.at ?? original.created)}
         </div>

@@ -268,13 +268,13 @@ describe("NoteCaptureDialog", () => {
     );
   });
 
-  it("opens an image file picker from the attachment button", async () => {
+  it("opens a file picker for any file from the attachment button", async () => {
     await using _screen = await openDialog();
     const fileInput = dialog().element().querySelector<HTMLInputElement>('input[type="file"]')!;
     using open = vi.spyOn(fileInput, "click").mockImplementation(() => {});
-    expect(fileInput.accept).toBe("image/*");
+    expect(fileInput.accept).toBe("");
 
-    await dialog().getByRole("button", { name: "Attach images" }).click();
+    await dialog().getByRole("button", { name: "Attach file" }).click();
 
     expect(open).toHaveBeenCalledOnce();
     await act(() => {
@@ -286,7 +286,7 @@ describe("NoteCaptureDialog", () => {
   });
 
   it.each([
-    { name: "a.txt", type: "text/plain", bytes: 1, error: "Only images can be added to a note." },
+    { name: "a.txt", type: "text/plain", bytes: 1, error: null },
     { name: "a.png", type: "image/png", bytes: 0, error: "'a.png' is empty or could not be read." },
     { name: "a.png", type: "image/png", bytes: 1_024, error: null },
     {
@@ -305,6 +305,25 @@ describe("NoteCaptureDialog", () => {
     else await expect.element(dialog().getByRole("alert")).toHaveTextContent(error);
   });
 
+  it("lists a file that is not an image by its name and saves it with the note", async () => {
+    await using _screen = await openDialog();
+    calls.startUpload.mockImplementation(acceptUpload);
+    await addFiles("paste", [new File(["boom"], "crash.log", { type: "text/plain" })]);
+
+    await expect.element(dialog().getByText("crash.log")).toBeVisible();
+    expect(dialog().getByRole("img", { name: "crash.log" }).query()).toBeNull();
+    await saveButton().click();
+
+    expect(calls.add).toHaveBeenCalledExactlyOnceWith(
+      ...request({
+        said: "",
+        flag: false,
+        attachmentIds: ["pending-image-1"],
+        attachmentNames: ["crash.log"],
+      }),
+    );
+  });
+
   it("keeps twenty images and refuses a twenty-first", async () => {
     await using _screen = await openDialog();
 
@@ -320,7 +339,7 @@ describe("NoteCaptureDialog", () => {
     expect(dialog().getByRole("button", { name: "Remove shot-21.png" }).query()).toBeNull();
     await expect
       .element(dialog().getByRole("alert"))
-      .toHaveTextContent("A note can have up to 20 images.");
+      .toHaveTextContent("A note can have up to 20 files.");
   });
 
   it("blocks saving while an upload has failed, until it is retried", async () => {
@@ -449,7 +468,7 @@ describe("NoteCaptureDialog", () => {
       expect(confirmDialogs.read()).toMatchObject({
         status: "confirming",
         variant: "destructive",
-        message: "Discard this note?\nWhat you wrote and any attached images will be lost.",
+        message: "Discard this note?\nWhat you wrote and any attached files will be lost.",
       });
       await act(() => {
         confirmDialogs.respond(confirmDialogs.read(), false);
