@@ -5,7 +5,6 @@ import {
   MessageId,
   ProviderInstanceId,
   RunId,
-  type OrchestrationV2PendingBackgroundTask,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -155,17 +154,6 @@ const automaticNote =
   "Overseen threads: 2.\n- A (a): on-track, building\n- B (b): on-track, testing\nCalls: 1 wait for the person, 1 to review.\n- Proceed? (waits-for-you)\nStanding order: Check tests.";
 type Usage = Extract<Registry.RegistryChange, { kind: "coordinator-context" }>;
 
-const nativeAgent = (title: string, fields: object = {}) => ({
-  origin: "provider_native",
-  status: "running",
-  runId: "run:active",
-  providerThreadId: "provider-thread-child",
-  nativeTaskRef: { nativeId: title },
-  title,
-  prompt: "A long prompt",
-  ...fields,
-});
-
 const makeHarness = (
   options: {
     readonly window?: Window | null;
@@ -202,11 +190,18 @@ const makeHarness = (
         readonly freshContext?: true;
         readonly userMessageId?: string;
       }>,
-      tasks: [] as ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
-      subagents: [] as ReadonlyArray<ReturnType<typeof nativeAgent>>,
+      log: "",
+      failLog: false,
     };
     const refusedRequests = new Set<string | undefined>();
     const coordinator = {
+      coordinatorLog: (caller: CoordinatorService.CoordinatorCaller) =>
+        Effect.gen(function* () {
+          expect(caller).toEqual({ kind: "thread", threadId: coordinatorThread });
+          if (current.failLog)
+            return yield* new CoordinatorError({ reason: "source_unreadable", detail: "offline" });
+          return { text: current.log };
+        }),
       handoverContext: (caller: CoordinatorService.CoordinatorCaller) =>
         Effect.gen(function* () {
           expect(caller).toEqual({ kind: "thread", threadId: coordinatorThread });
@@ -358,23 +353,7 @@ const makeHarness = (
             ["message:schedule", { scheduledTaskId: "task:daily" }],
           ]),
         ),
-      getThreadRecords: (_: ThreadId, fields: ReadonlyArray<string>) =>
-        Effect.succeed({
-          runs: fields.includes("subagents")
-            ? [
-                { id: "run:old", providerThreadId: "provider-thread-old" },
-                { id: "run:active", providerThreadId: "provider-thread-active" },
-              ]
-            : current.queuedRuns,
-          subagents: current.subagents,
-          providerThreads: [
-            {
-              id: "provider-thread-old",
-              pendingBackgroundTasks: [{ taskId: "old", kind: "command" }],
-            },
-            { id: "provider-thread-active", pendingBackgroundTasks: current.tasks },
-          ],
-        }),
+      getThreadRecords: () => Effect.succeed({ runs: current.queuedRuns }),
     };
     const projects = {
       getById: () =>
@@ -1179,30 +1158,16 @@ it.effect.each(["started", "queued"] as const)("waits for the end of a %s next r
   ),
 );
 
-const runningTasks = Array.from({ length: 12 }, (_, index) => ({
-  taskId: `task-${index + 1}`,
-  kind: "command" as const,
-  description: "Run checks",
-}));
+const recorded = "## RuCode's record of the last 24 hours\nLeft running:\n- shell: Run checks";
 
 it.effect.each(["95% of the limit", "60 minutes"] as const)(
-  "sends in the middle of a turn at %s and names the work that was running",
+  "sends in the middle of a turn at %s with RuCode's record after the note",
   (cause) =>
     scenario({}, (h) =>
       Effect.gen(function* () {
         const limits = { maxTokens: 240000 };
         h.current.activeRunId = turn;
-        h.current.tasks = [
-          { taskId: "Listed agent", kind: "subagent", description: "Listed agent" },
-          ...runningTasks,
-        ];
-        h.current.subagents = [
-          nativeAgent("Audit the release"),
-          nativeAgent("Listed agent"),
-          nativeAgent("Old session", { runId: "run:old" }),
-          nativeAgent("Finished", { status: "completed" }),
-          nativeAgent("Delegated", { origin: "app_owned" }),
-        ];
+        h.current.log = recorded;
         yield* h.usage(204000, limits);
         yield* TestClock.adjust(30 * MINUTE);
         yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
@@ -1219,17 +1184,28 @@ it.effect.each(["95% of the limit", "60 minutes"] as const)(
         expect(message).toContain(
           "The last turn may have said more; read this thread's latest messages.",
         );
-        expect(message).toContain("was running when this was written");
-        expect(message.match(/^- (?:subagent|shell|and).*$/gm)).toEqual([
-          "- subagent: Audit the release",
-          "- subagent: Listed agent (id Listed agent)",
-          ...Array.from({ length: 8 }, (_, index) => `- shell: Run checks (id task-${index + 1})`),
-          "- and 4 more",
-        ]);
-        expect(message).not.toContain("(id old)");
+        expect(message).toContain(`## Your handover note\nGo now.\n\n${recorded}`);
 
         yield* h.usage(228001, limits);
         expect(h.delivered).toHaveLength(1);
+      }),
+    ),
+);
+
+it.effect.each(["read", "unreadable"] as const)(
+  "a handover at rest carries the record, and says so when it is %s",
+  (state) =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        h.current.log = recorded;
+        h.current.failLog = state === "unreadable";
+        yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
+        yield* Queue.take(h.attempts);
+        expect(sentText(h.delivered[0])).toContain(
+          state === "read"
+            ? recorded
+            : "## RuCode's record of the last 24 hours\nunknown: it could not be read",
+        );
       }),
     ),
 );
@@ -1602,7 +1578,7 @@ const automaticSend = {
     freshContext: true,
     clientRequestId: expect.stringMatching(/^coordinator-handover-.+/),
     message:
-      "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\nCall coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n\n## Your handover note\n" +
+      "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\nCall coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\nThe old session's end stops its background work, so check what is listed as left running and restart what you still need.\n\n## Your handover note\n" +
       automaticNote,
   },
 };
