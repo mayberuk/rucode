@@ -24,7 +24,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -419,12 +418,11 @@ const make = Effect.gen(function* () {
 
   /**
    * Ends a card whose linked work ended, and marks one that may no longer stand. `source` is who is
-   * acting: "confirm" clears the mark, "answer" records nothing because the answer settles it, and
-   * "reopen" is the person asking again, which an answered request does not end.
+   * acting: "confirm" clears the mark, and "answer" records nothing because the answer settles it.
    */
   const refresh = Effect.fn("ChiefCards.refresh")(function* (
     card: Stored,
-    source?: "confirm" | "reopen" | "answer" | "time" | WorkChange,
+    source?: "confirm" | "answer" | "time" | WorkChange,
   ) {
     if (!active(card) || !card.refs.length) return card;
     const change = typeof source === "object" ? source : undefined;
@@ -434,8 +432,6 @@ const make = Effect.gen(function* () {
     const states = observation
       ? [observation.state]
       : yield* work.read(change ? [change] : card.refs);
-    const stands = source === "confirm" || source === "reopen";
-    let answered = false;
     let unclear = false;
     const unreached = new Set(card.unreached);
     const fingerprints = card.refs.map((ref, i) => {
@@ -458,15 +454,14 @@ const make = Effect.gen(function* () {
         return state.fingerprint;
       }
       const [asked, seen] = before;
-      const wrote = wroteAt > seen;
-      const gone = asked !== "" && request !== asked;
-      // Writing in the chat answers a written question; without that, one only leaves with progress.
-      const written = questionKeyOfRequest(asked) !== null;
-      if (gone && (written ? wrote : state.answered?.includes(asked))) answered = true;
-      if (wrote || (gone && !written)) unclear = true;
-      return threadFingerprint([stands ? request : gone ? "" : asked, wrote ? wroteAt : seen]);
+      // A request can leave unanswered, or behind a newer one, so its going ends no question.
+      if (wroteAt > seen || (asked && request !== asked)) unclear = true;
+      return threadFingerprint([
+        source === "confirm" ? request : asked && request,
+        wroteAt > seen ? wroteAt : seen,
+      ]);
     });
-    if ((answered && source !== "reopen") || states.some((s) => s.known && s.ended)) {
+    if (states.some((s) => s.known && s.ended)) {
       const next = { ...card, status: "overtaken" as const, laterUntil: null };
       yield* save(next);
       return next;
@@ -481,11 +476,12 @@ const make = Effect.gen(function* () {
       ...card,
       fingerprints,
       unreached: [...unreached],
-      confirmAsked: !stands && (unclear || card.confirmAsked === true || card.status === "hidden"),
+      confirmAsked:
+        source !== "confirm" && (unclear || card.confirmAsked === true || card.status === "hidden"),
       // Only an earlier version hid cards, as unclear ones, so a restored one comes back marked.
       status: card.status !== "hidden" ? card.status : card.laterUntil ? "later" : "open",
     };
-    if (stands) return next;
+    if (source === "confirm") return next;
     const tell = unclear && !card.confirmAsked;
     if (
       tell ||
@@ -819,7 +815,7 @@ const make = Effect.gen(function* () {
       if (!card.answer || card.draft || (card.status !== "answered" && card.status !== "acted"))
         return yield* invalid("There is no answer to change.");
       yield* checkRoom(card);
-      const checked = yield* refresh({ ...card, status: "open" }, "reopen");
+      const checked = yield* refresh({ ...card, status: "open" }, "confirm");
       if (checked.status === "overtaken") return toCard(checked);
       return yield* save(
         {

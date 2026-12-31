@@ -1,3 +1,4 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside a pure mapping.
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -45,7 +46,7 @@ export const workKey = (ref: ChiefWorkRef) =>
     ref.kind === "pull-request" ? (ref.url ?? ref.id) : ref.id,
   ]);
 
-/** A chat's fingerprint: its pending request and when the person last wrote in it, both "" when none. */
+/** A chat's fingerprint: `requestMark` and when the person last wrote in it, both "" when none. */
 const ThreadReading = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
 const decodeReading = Schema.decodeUnknownOption(ThreadReading);
 export const threadFingerprint = Schema.encodeSync(ThreadReading);
@@ -53,14 +54,14 @@ export const threadFingerprint = Schema.encodeSync(ThreadReading);
 export const threadReading = (fingerprint: string | null) =>
   Option.getOrNull(decodeReading(fingerprint));
 
-/** Request ids can be longer than a fingerprint may be. A written question's is short and kept. */
-const requestMark = (id: string) =>
-  questionKeyOfRequest(id) === null
-    ? NodeCrypto.createHash("sha256").update(id).digest("hex").slice(0, 16)
-    : id;
-const ANSWERED_KEPT = 10;
-const resolvedMs = ({ resolvedAt }: { readonly resolvedAt: DateTime.Utc | null }) =>
-  resolvedAt ? DateTime.toEpochMillis(resolvedAt) : 0;
+/**
+ * Names the pending request, hashed because ids can be longer than a fingerprint may be. A question
+ * written in a reply is left out: Chief takes it over and later replies drop it, both as progress.
+ */
+const requestMark = (id: string | undefined) =>
+  id === undefined || questionKeyOfRequest(id) !== null
+    ? ""
+    : NodeCrypto.createHash("sha256").update(id).digest("hex").slice(0, 16);
 
 const unknown = (ref: ChiefWorkRef): State => ({ ref, known: false, ended: null, fingerprint: "" });
 const known = (ref: ChiefWorkRef, fingerprint: string, ended: State["ended"] = null): State => ({
@@ -114,31 +115,18 @@ const make = Effect.gen(function* () {
           break;
         }
         const wroteAt = shell.latestUserAuthoredMessageAt;
-        const pending = shell.pendingRuntimeRequest;
-        const { runtimeRequests } = yield* projections.getThreadRecords(
-          shell.id,
-          ["runtimeRequests"],
-          { runtimeRequestStatuses: ["resolved"] },
+        return known(
+          ref,
+          threadFingerprint([
+            requestMark(shell.pendingRuntimeRequest?.id),
+            wroteAt ? DateTime.formatIso(wroteAt) : "",
+          ]),
+          shell.deletedAt !== null
+            ? "dropped"
+            : shell.archivedAt !== null || shell.settledOverride === "settled"
+              ? "closed"
+              : null,
         );
-        const answered = runtimeRequests
-          .toSorted((a, b) => resolvedMs(b) - resolvedMs(a))
-          .slice(0, ANSWERED_KEPT)
-          .map(({ id }) => requestMark(id));
-        return {
-          ...known(
-            ref,
-            threadFingerprint([
-              pending ? requestMark(pending.id) : "",
-              wroteAt ? DateTime.formatIso(wroteAt) : "",
-            ]),
-            shell.deletedAt !== null
-              ? "dropped"
-              : shell.archivedAt !== null || shell.settledOverride === "settled"
-                ? "closed"
-                : null,
-          ),
-          ...(answered.length ? { answered } : {}),
-        };
       }
       case "pull-request": {
         const latest = (yield* pulls)
@@ -203,9 +191,9 @@ const make = Effect.gen(function* () {
     const entries = result ? [result, ...(result.more ?? [])] : [];
     return refs.map((item, index) => {
       const entry = entries[index];
-      if (!entry?.fingerprint) return unknown(item);
-      const state = known(item, entry.fingerprint, entry.ended ?? null);
-      return entry.answered ? { ...state, answered: entry.answered } : state;
+      return entry?.fingerprint
+        ? known(item, entry.fingerprint, entry.ended ?? null)
+        : unknown(item);
     });
   });
 

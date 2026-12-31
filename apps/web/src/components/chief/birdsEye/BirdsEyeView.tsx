@@ -23,7 +23,10 @@ import { useThreadShell } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { environmentSummaries } from "../../../state/presentation";
 import { ThreadDetailsControl } from "../../chat/ThreadDetailsControl";
-import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW } from "../../chat/threadDetailsPanelStyles";
+import {
+  THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW,
+  THREAD_DETAILS_PANEL_TEXT_CLASS as TEXT,
+} from "../../chat/threadDetailsPanelStyles";
 import { PROFILE_ICONS } from "../../sidebar/profiles/profileLook";
 import { sidebarProfilesAtom } from "../../sidebar/profiles/useSidebarProfiles";
 import { Button } from "../../ui/button";
@@ -78,7 +81,7 @@ function QuestionLine({
       variant="ghost"
       multiline
       onClick={() => (ref ? onOpenChat(scopedThreadKey(ref)) : onAnswer(card.id))}
-      className="items-start gap-2 text-left pointer-coarse:min-h-11"
+      className="items-start pointer-coarse:min-h-11"
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="min-w-0 flex-1 whitespace-normal">
@@ -119,7 +122,7 @@ function WorkLine({
       variant="ghost"
       multiline
       onClick={onOpen}
-      className="items-start gap-2 text-left pointer-coarse:min-h-11"
+      className="items-start pointer-coarse:min-h-11"
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
@@ -372,7 +375,7 @@ export function BirdsEyeView({
         );
         if (item.kind === "reminder") {
           return (
-            <div key={item.id} className={`flex items-center gap-2 ${ROW}`}>
+            <div key={item.id} className={`flex items-center ${ROW}`}>
               <span className="min-w-0 flex-1 truncate font-normal text-foreground/90">
                 {item.title}
               </span>
@@ -393,7 +396,7 @@ export function BirdsEyeView({
                 ? answerHere(item.cardId)
                 : status.openWork(item.id)
             }
-            className="gap-2 text-left pointer-coarse:min-h-11"
+            className="pointer-coarse:min-h-11"
           >
             <span dir="auto" className="min-w-0 flex-1 truncate font-normal text-foreground/90">
               {item.title}
@@ -441,7 +444,7 @@ export function BirdsEyeView({
           />
         ))}
         {newestDone.length > 0 ? (
-          <ul className="flex list-none flex-col">
+          <ul className={`flex list-none flex-col ${TEXT}`}>
             {newestDone.map((line) =>
               "act" in line ? (
                 doneRow(line.act, clock(line.at))
@@ -457,7 +460,7 @@ export function BirdsEyeView({
                         ),
                       )
                     }
-                    className="gap-2 text-left pointer-coarse:min-h-11"
+                    className="pointer-coarse:min-h-11"
                   >
                     <span
                       dir="auto"
@@ -507,7 +510,7 @@ export function BirdsEyeView({
           );
         })}
         {view.waiting.more ? (
-          <p className="px-2.5 py-1 ps-8.5 text-xs text-muted-foreground">{gt`More after these`}</p>
+          <p className="px-2.5 py-1 ps-9.25 text-xs text-muted-foreground">{gt`More after these`}</p>
         ) : null}
       </BirdsEyeSection>
       {notMoving}

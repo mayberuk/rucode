@@ -16,6 +16,7 @@ import { ClaudeAI, OpenAI } from "../../Icons";
 import { accountDisplayLabel } from "../../settings/addAccountDialog.logic";
 import { PROFILE_ICONS } from "../../sidebar/profiles/profileLook";
 import { sidebarProfilesAtom } from "../../sidebar/profiles/useSidebarProfiles";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { signInKey, timeOrDay } from "../usageLimits.logic";
 import { useRefreshedReadings } from "../UsageLimits";
 import { type UsageBarLine, usageLines } from "./birdsEye.logic";
@@ -39,11 +40,8 @@ function Bar({ line, label }: { line: UsageBarLine | null; label: string }) {
     line.staleAt === null
       ? undefined
       : gt`at ${{ time: timeOrDay(line.staleAt, now, format, locale) }}`;
-  return (
-    <span
-      title={readAt}
-      className={cn("flex min-w-0 items-center gap-2", readAt !== undefined && "opacity-60")}
-    >
+  const bar = (
+    <>
       <span aria-hidden className="relative h-1.5 min-w-0 flex-1 rounded-full bg-foreground/10">
         <span
           className={cn(
@@ -66,7 +64,30 @@ function Bar({ line, label }: { line: UsageBarLine | null; label: string }) {
       >
         {left}%
       </span>
-    </span>
+    </>
+  );
+  const className = "flex min-w-0 items-center gap-2";
+  return readAt === undefined ? (
+    <span className={className}>{bar}</span>
+  ) : (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            role="group"
+            aria-description={readAt}
+            className={cn(
+              className,
+              "rounded-sm opacity-60 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            )}
+          />
+        }
+      >
+        {bar}
+      </TooltipTrigger>
+      <TooltipPopup>{readAt}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -170,7 +191,7 @@ export function BirdsEyeUsage({
         <div
           role="row"
           key={account.key}
-          className={cn(COLUMNS, "min-h-6 max-@sm/birds-eye:pb-1.5")}
+          className={cn(COLUMNS, "min-h-6 pb-1.5 @sm/birds-eye:pb-0")}
         >
           <span
             role="rowheader"

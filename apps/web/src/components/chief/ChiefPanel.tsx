@@ -188,9 +188,7 @@ export function useDoneRows({
         className="flex min-w-0 items-start gap-2 border border-transparent py-1.5 ps-2.5 pe-1"
       >
         <span className="min-w-0 flex-1">
-          <span className="block wrap-anywhere text-[13px] leading-4.5 text-foreground/90">
-            {item.title}
-          </span>
+          <span className="block wrap-anywhere leading-4.5 text-foreground/90">{item.title}</span>
           <span className="block text-pretty text-xs leading-4 text-muted-foreground tabular-nums">
             {when}
             {" · "}
@@ -389,7 +387,7 @@ export function ChiefPanel({
         ) : null}
         {doneNewest.length ? (
           <ChiefFold title={gt`Done for you`} count={doneNewest.length}>
-            <ul className="flex list-none flex-col">
+            <ul className="flex list-none flex-col text-sm">
               {doneNewest
                 .slice(0, allDone ? undefined : DONE_SHOWN)
                 .map((item) => doneRow(item, when(item.at)))}

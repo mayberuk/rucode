@@ -41,7 +41,6 @@ function Cover({
       ":scope > [data-chat-composer-overlay]",
     );
     if (!composer) return;
-    setBottom(composer.offsetHeight);
     return observeResize(composer, () => setBottom(composer.offsetHeight));
   }, [element]);
 
@@ -65,7 +64,7 @@ function Cover({
       role="region"
       aria-label={gt`Bird's-eye view`}
       data-birds-eye-large
-      className="absolute inset-x-0 top-0 z-10 overflow-y-auto"
+      className="absolute inset-x-0 top-0 z-10 scrollbar-gutter-both overflow-y-auto"
       style={{ bottom }}
     >
       <div className="chat-composer-lane">

@@ -12,10 +12,10 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { type Locator, page, userEvent } from "vite-plus/test/browser";
-import { act } from "react";
 
 import "~/index.css";
 
+import { act } from "../../../../test/render";
 import {
   addSecondEnvironment,
   answerRpc,

@@ -70,6 +70,8 @@ const services = (
             Layer.provide(
               Layer.succeed(Wake.WakeDelivery, {
                 deliver: ({ text }) => Queue.offer(toChief, text).pipe(Effect.asVoid),
+                queued: () => Effect.succeed(new Map()),
+                withdraw: () => Effect.void,
               }),
             ),
           )
@@ -105,17 +107,16 @@ const workState = Effect.fn("test.workState")(function* (
 ) {
   const { ref, more = [] } = yield* decodeWork(request.arguments).pipe(Effect.orDie);
   const [first, ...rest] = (yield* work.read([ref, ...more]).pipe(Effect.orDie)).map(
-    ({ known, fingerprint, ended, answered }) => ({
+    ({ known, fingerprint, ended }) => ({
       fingerprint: known ? fingerprint : null,
       ...(known && ended !== null ? { ended } : {}),
-      ...(answered ? { answered } : {}),
     }),
   );
   return yield* decodeAnswer(request.success, { ...first!, more: rest });
 });
 
 const source = { kind: "repo" as const, ref: "notes", label: "notes" };
-const decision: typeof RaiseCallParameters.Type = {
+const decision: RaiseCallParameters = {
   class: "direction",
   threadId: null,
   question,
@@ -400,39 +401,12 @@ it.effect.each(["merged", "closed"] as const)(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect(
-  "removes a question within ten seconds of the chat's own request being answered, on either login",
-  () =>
-    Effect.gen(function* () {
-      const logins = yield* twoLogins;
-      for (const context of [logins.here, logins.there])
-        yield* askForApproval("pending").pipe(Effect.provideContext(context));
-      const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
-      yield* cards.ask(askAbout(chatRef(desk)));
-      yield* cards.ask(askAbout(chatRef(box)));
-      yield* TestClock.adjust("10 seconds");
-      expect((yield* cards.open).map(({ checking }) => checking)).toEqual([undefined, undefined]);
-      for (const [context, left] of [
-        [logins.here, 1],
-        [logins.there, 0],
-      ] as const) {
-        const over = yield* nextCard(cards, ended);
-        yield* askForApproval("resolved").pipe(Effect.provideContext(context));
-        yield* TestClock.adjust("10 seconds");
-        yield* Fiber.join(over);
-        expect(yield* cards.open).toHaveLength(left);
-      }
-      expect(yield* Queue.size(logins.toChief)).toBe(0);
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
 it.effect.each(
-  [desk, box].flatMap((environmentId) => [
-    { environmentId, status: "expired" as const },
-    { environmentId, status: "cancelled" as const },
-  ]),
+  [desk, box].flatMap((environmentId) =>
+    (["resolved", "expired", "cancelled"] as const).map((status) => ({ environmentId, status })),
+  ),
 )(
-  "marks a question whose chat request was $status without an answer, on $environmentId",
+  "marks a question within ten seconds of its chat's request being $status, on $environmentId",
   ({ environmentId, status }) =>
     Effect.gen(function* () {
       const logins = yield* twoLogins;
@@ -441,6 +415,7 @@ it.effect.each(
       const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
       yield* cards.ask(askAbout(chatRef(environmentId)));
       yield* TestClock.adjust("10 seconds");
+      expect((yield* cards.open)[0]?.checking).toBeUndefined();
       const saved = yield* nextCard(cards, () => true);
       yield* askForApproval(status).pipe(Effect.provideContext(context));
       yield* TestClock.adjust("10 seconds");
@@ -491,13 +466,13 @@ const takeOver = Effect.gen(function* () {
 });
 
 it.effect.each([
-  { name: "Chief taking over", environmentId: desk, leave: takeOver },
-  { name: "Chief taking over", environmentId: box, leave: takeOver },
-  { name: "a later reply dropping", environmentId: desk, leave: reply(false) },
-  { name: "a later reply dropping", environmentId: box, leave: reply(false) },
+  { name: "Chief taking over", environmentId: desk },
+  { name: "Chief taking over", environmentId: box },
+  { name: "a later reply dropping", environmentId: desk },
+  { name: "a later reply dropping", environmentId: box },
 ])(
   "keeps a question unmarked and Chief asleep after $name the chat's written one, on $environmentId",
-  ({ environmentId, leave }) =>
+  ({ environmentId, name }) =>
     Effect.gen(function* () {
       const logins = yield* twoLogins;
       const context = environmentId === desk ? logins.here : logins.there;
@@ -508,31 +483,15 @@ it.effect.each([
       expect((yield* pending)?.id).toContain(writtenKey);
       const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
       yield* cards.ask(askAbout(chatRef(environmentId)));
-      const saved = yield* nextCard(cards, () => true);
-      yield* leave.pipe(Effect.provideContext(context));
+      yield* Effect.gen(function* () {
+        if (name === "Chief taking over") yield* takeOver;
+        else yield* reply(false);
+      }).pipe(Effect.provideContext(context));
       expect(yield* pending).toBeNull();
       yield* TestClock.adjust("10 seconds");
-      yield* Fiber.join(saved);
       const open = yield* cards.open;
       expect(open.map(({ status, checking }) => [status, checking])).toEqual([["open", undefined]]);
       expect(yield* Queue.size(logins.toChief)).toBe(0);
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect.each([desk, box])(
-  "removes a question when the person writes back to the chat's written one, on %s",
-  (environmentId) =>
-    Effect.gen(function* () {
-      const logins = yield* twoLogins;
-      const context = environmentId === desk ? logins.here : logins.there;
-      yield* reply(true).pipe(Effect.provideContext(context));
-      const cards = yield* ChiefCards.pipe(Effect.provideContext(logins.here));
-      yield* cards.ask(askAbout(chatRef(environmentId)));
-      const over = yield* nextCard(cards, ended);
-      yield* message(build, "user").pipe(Effect.provideContext(context));
-      yield* TestClock.adjust("10 seconds");
-      yield* Fiber.join(over);
-      expect(yield* cards.open).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 

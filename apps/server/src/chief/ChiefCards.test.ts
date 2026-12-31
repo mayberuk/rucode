@@ -93,7 +93,6 @@ const fixture = Effect.gen(function* () {
     known: boolean;
     fingerprint: string;
     ended: "merged" | "closed" | "answered" | "dropped" | null;
-    answered?: ReadonlyArray<string>;
   } = { known: true, fingerprint: quiet, ended: null };
   const build = (interrupt = false) =>
     ChiefCards.layer.pipe(
@@ -594,7 +593,6 @@ it.effect(
           checking: true,
         });
         f.state.fingerprint = threadFingerprint(["", ""]);
-        f.state.answered = ["request-2"];
         yield* Queue.offer(f.changes, ref);
         yield* TestClock.adjust("1 second");
         expect(yield* cards.open).toMatchObject([{ status: "open", checking: true }]);

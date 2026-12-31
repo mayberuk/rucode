@@ -198,7 +198,6 @@ export const ChiefWorkStateParameters = Schema.Struct({
 const WorkStateEntry = Schema.Struct({
   fingerprint: Schema.NullOr(Schema.String.check(Schema.isBetweenLength(1, 256))),
   ended: Schema.optionalKey(Schema.Literals(["merged", "closed", "answered", "dropped"])),
-  answered: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export const ChiefWorkStateResult = Schema.Struct({
   ...WorkStateEntry.fields,

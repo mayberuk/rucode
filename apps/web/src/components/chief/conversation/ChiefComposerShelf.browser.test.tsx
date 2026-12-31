@@ -462,12 +462,12 @@ describe("Chief's message box", () => {
   });
 
   it("switches after the summary ends, and keeps the model when it fails", async () => {
-    const chief = threadWithHistory(CHIEF, 1);
+    const runs = [...threadWithHistory(CHIEF, 1).runs];
     await using _chat = await openChat(
       CHIEF,
       {},
       {
-        chief: { runs: chief.runs, providerThreads: [longContext] },
+        chief: { runs, providerThreads: [longContext] },
         providers: [{ ...CODEX_PROVIDER, slashCommands: [{ name: "compact" }] }],
       },
     );
@@ -485,10 +485,10 @@ describe("Chief's message box", () => {
     // The server's answer to the last `/compact`, read again on reconnect.
     const end = async (status: "completed" | "failed") => {
       const command = dispatchedCommands().findLast(({ type }) => type === "message.dispatch");
-      chief.runs.push({
-        ...chief.runs[0]!,
+      runs.push({
+        ...runs[0]!,
         id: RunId.make(`compact-${status}`),
-        ordinal: chief.runs.length + 1,
+        ordinal: runs.length + 1,
         userMessageId: (command as { messageId: MessageId }).messageId,
         status,
       });

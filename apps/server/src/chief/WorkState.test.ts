@@ -51,7 +51,7 @@ const base = Layer.merge(
 ).pipe(Layer.provide(Sqlite.layerMemory));
 
 it.effect(
-  "reads a chat's pending question and a pull request's state, and neither its runs nor its commits",
+  "reads a pull request's state, and neither its commits nor the questions written in the chat",
   () =>
     Effect.gen(function* () {
       const layer = WorkState.layer.pipe(
@@ -124,7 +124,7 @@ it.effect(
         });
         yield* sync("open", "b");
         const after = yield* work.read([thread, pr]);
-        expect(after[0]?.fingerprint).not.toBe(before[0]?.fingerprint);
+        expect(after[0]).toEqual(before[0]);
         expect(after[1]).toEqual(before[1]);
         expect(after[1]).toMatchObject({ known: true, ended: null });
         for (const state of ["closed", "merged"] as const) {
