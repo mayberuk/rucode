@@ -12,7 +12,6 @@ import {
 } from "./GuestProtocol.ts";
 import "./PickPreload.ts";
 
-
 const ipcListeners = vi.hoisted(() => new Map<string, Array<(...args: unknown[]) => void>>());
 const ipcSend = vi.hoisted(() => ({ calls: [] as unknown[][] }));
 const windowKeydownListeners = vi.hoisted(() => {
@@ -47,15 +46,13 @@ vi.mock("electron", () => ({
 
 vi.mock("./PageWorldBridge.ts", () => ({ pageWorld: { elementContext: pageElementContext } }));
 
-<<<<<<< ours
 const startAnnotation = (
-  options: { readonly mode?: "chat" | "iter8"; readonly sendEnabled?: boolean } = {},
+  options: {
+    readonly mode?: "chat" | "iter8";
+    readonly sendEnabled?: boolean;
+    readonly voice?: DesktopPreviewAnnotationVoiceConfig;
+  } = {},
 ): ShadowRoot => {
-||||||| base
-const startAnnotation = (): ShadowRoot => {
-=======
-const startAnnotation = (voice?: DesktopPreviewAnnotationVoiceConfig): ShadowRoot => {
->>>>>>> theirs
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -74,13 +71,7 @@ const startAnnotation = (voice?: DesktopPreviewAnnotationVoiceConfig): ShadowRoo
   }
   using attachShadow = vi.spyOn(Element.prototype, "attachShadow");
   for (const listener of ipcListeners.get(START_PICK_CHANNEL) ?? [])
-<<<<<<< ours
-    listener({}, undefined, options.sendEnabled ?? false, undefined, options.mode);
-||||||| base
-  for (const listener of ipcListeners.get(START_PICK_CHANNEL) ?? []) listener({}, undefined, false);
-=======
-    listener({}, undefined, false, voice);
->>>>>>> theirs
+    listener({}, undefined, options.sendEnabled ?? false, options.voice, options.mode);
   const shadowRoot = attachShadow.mock.results[0]?.value;
   if (!(shadowRoot instanceof ShadowRoot)) throw new Error("annotation overlay did not start");
   return shadowRoot;
@@ -452,7 +443,7 @@ it("ignores tool shortcuts and Escape that are modified or owned by the input me
 it("cancels dictation once on a held Escape and keeps the annotation open", () => {
   using _getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   using listeners = vi.spyOn(window, "addEventListener");
-  startAnnotation({ sessionId: "voice-1", shortcuts: [] });
+  startAnnotation({ voice: { sessionId: "voice-1", shortcuts: [] } });
   const onKeyDown = listeners.mock.calls.find(([type]) => type === "keydown")?.[1];
   if (typeof onKeyDown !== "function") throw new Error("keydown listener not found");
   const setDictating = (dictating: boolean) => {

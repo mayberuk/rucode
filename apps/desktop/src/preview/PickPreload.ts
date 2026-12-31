@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- This isolated Electron preload does not run inside an Effect runtime.
 import { ipcRenderer } from "electron";
-import { matchesKeybindingShortcut, resolveEventKeys, loneModifierPress } from "@t3tools/shared/keybindingMatching";
+import {
+  matchesKeybindingShortcut,
+  resolveEventKeys,
+  loneModifierPress,
+} from "@t3tools/shared/keybindingMatching";
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewAnnotationVoiceConfig,
@@ -2025,14 +2029,8 @@ function startAnnotation(
       if (!event.repeat) teardown(true);
       return;
     }
-<<<<<<< ours
     if (iter8 || shadowRoot.activeElement?.matches("input, textarea, select")) return;
-||||||| base
-    if (shadowRoot.activeElement?.matches("input, textarea, select")) return;
-=======
-    if (shadowRoot.activeElement?.matches("input, textarea, select")) return;
     if (isComposing || hasModifier) return;
->>>>>>> theirs
     // Only a letter falls back to its physical key; Dvorak's "." on KeyE is not E.
     const keys = /^\p{L}$/u.test(event.key) ? resolveEventKeys(event) : new Set<string>();
     if (keys.has("v")) tool = "select";
@@ -2140,13 +2138,7 @@ function startAnnotation(
         : null;
     if (!submission) return;
     event.preventDefault();
-<<<<<<< ours
-    submitAnnotation(iter8 ? "attach" : submission);
-||||||| base
-    submitAnnotation(submission);
-=======
-    if (!event.repeat) submitAnnotation(submission);
->>>>>>> theirs
+    if (!event.repeat) submitAnnotation(iter8 ? "attach" : submission);
   };
 
   window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });

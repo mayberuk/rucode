@@ -18,7 +18,6 @@ import {
 } from "./check-changed.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
-
 describe("check:changed", () => {
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
@@ -113,6 +112,7 @@ describe("check:changed", () => {
       "@t3tools/issue-tracker-notes",
       "@t3tools/provider-acp",
       "@t3tools/provider-acp-registry",
+      "@t3tools/provider-copilot",
       "@t3tools/provider-core",
       "@t3tools/provider-cursor",
       "@t3tools/provider-fx",
@@ -125,6 +125,7 @@ describe("check:changed", () => {
       "@t3tools/secret-provider-onepassword",
       "@t3tools/source-control-azure-devops",
       "@t3tools/source-control-bitbucket",
+      "@t3tools/source-control-bitbucket-data-center",
       "@t3tools/source-control-core",
       "@t3tools/source-control-cursor-origin",
       "@t3tools/source-control-forgejo",
@@ -483,13 +484,7 @@ it("reports a failing exec step with its output", () => {
     "packages/example/package.json",
     JSON.stringify({ name: "example", version: "1.0.1" }),
   );
-<<<<<<< ours
-  const result = project.run(step, ["--full"]);
-||||||| base
-  const result = project.run(step);
-=======
-  const result = project.run("exec");
->>>>>>> theirs
+  const result = project.run("exec", ["--full"]);
   expect(result.status, result.stdout + result.stderr).toBe(1);
   const install = project.calls().find(({ args }) => args[0] === "install");
   expect(install?.args, result.stdout + result.stderr).toEqual([

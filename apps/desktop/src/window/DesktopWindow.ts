@@ -26,7 +26,15 @@ import { getDesktopOrigin, getDesktopUrl } from "../electron/ElectronProtocol.ts
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { MENU_ACTION_CHANNEL, QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL, TRACKPAD_SCROLL_BEGIN_CHANNEL, TRACKPAD_SCROLL_END_CHANNEL, WINDOW_FULLSCREEN_STATE_CHANNEL, WINDOW_HIDDEN_STATE_CHANNEL } from "../ipc/channels.ts";
+import {
+  MENU_ACTION_CHANNEL,
+  QUIT_SHORTCUT_CHANNEL,
+  SNAP_SHOT_EVENT_CHANNEL,
+  TRACKPAD_SCROLL_BEGIN_CHANNEL,
+  TRACKPAD_SCROLL_END_CHANNEL,
+  WINDOW_FULLSCREEN_STATE_CHANNEL,
+  WINDOW_HIDDEN_STATE_CHANNEL,
+} from "../ipc/channels.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -51,9 +59,6 @@ import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
-
-
-
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
@@ -1154,40 +1159,11 @@ export const make = Effect.gen(function* () {
       for (const popout of threadPopouts.values()) popout.destroy();
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
-<<<<<<< ours
     window.webContents.on("did-navigate", () => {
       closeThreadPopouts();
       // The new page has not asked to stay open.
       keepOpenForNotices(window, false);
     });
-    const altMenuTap =
-      environment.platform === "darwin"
-        ? undefined
-        : makeAltMenuTap(() => {
-            if (window.isDestroyed()) return;
-            Electron.Menu.getApplicationMenu()?.popup({
-              window,
-              x: 0,
-              y:
-                environment.platform === "win32"
-                  ? WINDOWS_TITLEBAR_HEIGHT
-                  : WORKSPACE_TOPBAR_HEIGHT,
-||||||| base
-    window.webContents.on("did-navigate", closeThreadPopouts);
-    const altMenuTap =
-      environment.platform === "darwin"
-        ? undefined
-        : makeAltMenuTap(() => {
-            if (window.isDestroyed()) return;
-            Electron.Menu.getApplicationMenu()?.popup({
-              window,
-              x: 0,
-              y:
-                environment.platform === "win32"
-                  ? WINDOWS_TITLEBAR_HEIGHT
-                  : WORKSPACE_TOPBAR_HEIGHT,
-=======
-    window.webContents.on("did-navigate", closeThreadPopouts);
     function installWindowInputHandlers(targetWindow: Electron.BrowserWindow) {
       const altMenuTap =
         environment.platform === "darwin"
@@ -1202,7 +1178,6 @@ export const make = Effect.gen(function* () {
                     ? WINDOWS_TITLEBAR_HEIGHT
                     : WORKSPACE_TOPBAR_HEIGHT,
               });
->>>>>>> theirs
             });
       if (altMenuTap) {
         targetWindow.on("blur", altMenuTap.reset);
@@ -1292,11 +1267,7 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-<<<<<<< ours
     let hiddenForNotices = false;
-||||||| base
-    window.on("close", () => {
-=======
     const shouldHideOnClose = Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return false;
       return yield* Ref.get(desktopState.closeToTray);
@@ -1307,34 +1278,22 @@ export const make = Effect.gen(function* () {
       sessionEnding = true;
     });
     let trayHostCheck: "none" | "pending" | "missing" = "none";
->>>>>>> theirs
     window.on("close", (event) => {
       runFork(flushBoundsPersist);
-<<<<<<< ours
-      if (
-        environment.platform !== "darwin" ||
-        !isKeptOpenForNotices(window) ||
-        runSync(Ref.get(desktopState.quitting))
-      ) {
+      if (environment.platform === "darwin" && isKeptOpenForNotices(window)) {
+        if (runSync(Ref.get(desktopState.quitting))) return;
+        event.preventDefault();
+        hiddenForNotices = true;
+        holdBackgroundThrottlingOff(window.webContents, "notices", true);
+        if (window.isFullScreen()) {
+          // Hiding a full screen window on macOS leaves an empty black Space behind.
+          window.once("leave-full-screen", () => window.hide());
+          window.setFullScreen(false);
+        } else {
+          window.hide();
+        }
         return;
       }
-      event.preventDefault();
-      hiddenForNotices = true;
-      holdBackgroundThrottlingOff(window.webContents, "notices", true);
-      if (window.isFullScreen()) {
-        // Hiding a full screen window on macOS leaves an empty black Space behind.
-        window.once("leave-full-screen", () => window.hide());
-        window.setFullScreen(false);
-      } else {
-        window.hide();
-      }
-    });
-    window.on("show", () => {
-      if (!hiddenForNotices) return;
-      hiddenForNotices = false;
-      holdBackgroundThrottlingOff(window.webContents, "notices", false);
-||||||| base
-=======
       if (sessionEnding || trayHostCheck === "missing" || !runSync(shouldHideOnClose)) return;
       event.preventDefault();
       if (environment.platform !== "linux") {
@@ -1358,7 +1317,11 @@ export const make = Effect.gen(function* () {
           window.close();
         }),
       );
->>>>>>> theirs
+    });
+    window.on("show", () => {
+      if (!hiddenForNotices) return;
+      hiddenForNotices = false;
+      holdBackgroundThrottlingOff(window.webContents, "notices", false);
     });
     // While a pop-out holds throttling off, this page reads as visible even when minimized or hidden.
     const sendHiddenState = () => {
@@ -1709,35 +1672,26 @@ export const make = Effect.gen(function* () {
     const existingWindow = yield* electronWindow.main;
     if (Option.isNone(existingWindow) && (!reveal || (yield* waitingForBackend))) return;
     const window = Option.isSome(existingWindow) ? existingWindow : yield* ensureMain;
-<<<<<<< ours
-    if (Option.isNone(window)) return;
-||||||| base
     if (Option.isNone(window) || window.value.isDestroyed()) return;
     const targetWindow = window.value;
-    const send = Effect.sync(() => {
-      if (!targetWindow.isDestroyed()) targetWindow.webContents.send(channel, payload);
-    });
-=======
-    if (Option.isNone(window) || window.value.isDestroyed()) return;
-    const targetWindow = window.value;
-    const send = Effect.sync(() => {
-      if (targetWindow.isDestroyed()) return;
-      if (Option.isNone(existingWindow) && payload === "open-settings") {
-        // A new window starts listening only after this load, so its address carries the request.
-        const url = `${getDesktopUrl(environment.isDevelopment)}#/settings`;
+    // Send before best-effort reveal; another process may refuse to yield foreground focus.
+    const afterSend = reveal ? revealMain(targetWindow).pipe(Effect.ignoreCause) : Effect.void;
+    if (Option.isNone(existingWindow) && payload === "open-settings") {
+      // A new window starts listening only after this load, so its address carries the request.
+      const url = `${getDesktopUrl(environment.isDevelopment)}#/settings`;
+      const open = Effect.suspend(() => {
+        if (targetWindow.isDestroyed()) return Effect.void;
         void targetWindow.loadURL(url).catch(() => undefined);
+        return afterSend;
+      });
+      if (targetWindow.webContents.isLoadingMainFrame()) {
+        targetWindow.webContents.once("did-finish-load", () => void runPromise(open));
         return;
       }
-      targetWindow.webContents.send(channel, payload);
-    });
->>>>>>> theirs
-    // Send before best-effort reveal; another process may refuse to yield foreground focus.
-    yield* sendRendererEvent(
-      window.value,
-      channel,
-      payload,
-      reveal ? revealMain(window.value).pipe(Effect.ignoreCause) : Effect.void,
-    );
+      yield* open;
+      return;
+    }
+    yield* sendRendererEvent(targetWindow, channel, payload, afterSend);
   });
 
   const activate = Effect.gen(function* () {

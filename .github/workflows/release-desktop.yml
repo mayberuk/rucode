@@ -132,18 +132,10 @@ jobs:
     name: Build ${{ inputs.label }}
     runs-on: ${{ inputs.runner }}
     # Windows waits for the Linux CLI archive inside its own budget (see
-<<<<<<< ours
     # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 60.
     timeout-minutes: ${{ inputs.platform == 'win' && 100 || 60 }}
-||||||| base
-    # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 30.
-    timeout-minutes: ${{ inputs.platform == 'win' && 70 || 30 }}
-=======
-    # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 30.
-    timeout-minutes: ${{ inputs.platform == 'win' && 70 || 30 }}
     outputs:
       windows_signed: ${{ steps.build_desktop.outputs.windows_signed }}
->>>>>>> theirs
     env:
       T3CODE_CLERK_PUBLISHABLE_KEY: ${{ inputs.clerk_publishable_key }}
       T3CODE_CLERK_JWT_TEMPLATE: ${{ inputs.clerk_jwt_template }}

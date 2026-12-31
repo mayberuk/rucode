@@ -7,7 +7,6 @@ import * as Option from "effect/Option";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 
-
 const defaultInput = {
   dirname: "/repo/apps/desktop/dist-electron",
   homeDirectory: "/Users/alice",
@@ -74,7 +73,6 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
-<<<<<<< ours
   describe("packaged Dev build", () => {
     const devVersion = `0.0.22-dev.${"a".repeat(40)}`;
     const packaged = { isPackaged: true, appVersion: devVersion };
@@ -155,8 +153,7 @@ describe("DesktopEnvironment", () => {
       }),
     );
   });
-||||||| base
-=======
+
   // regression: #67749
   it.effect("expands a home-relative T3CODE_HOME the way the server does", () =>
     Effect.gen(function* () {
@@ -180,5 +177,4 @@ describe("DesktopEnvironment", () => {
       assert.equal(environment.appDataDirectory, "/home/alice/.config");
     }),
   );
->>>>>>> theirs
 });

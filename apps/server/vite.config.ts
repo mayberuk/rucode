@@ -23,28 +23,6 @@ import {
 export { shouldBundleCliDependency };
 
 const sourceDir = NodePath.join(import.meta.dirname, "src");
-<<<<<<< ours
-// The task runner records listed folders, so listing src in a stored test makes any new file miss.
-const rawAssetFiles =
-  process.env.T3_CACHED_TEST_INCLUDE === "1"
-    ? []
-    : NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir }).sort();
-const serverAssets = Object.fromEntries(
-  rawAssetFiles.map((file) => [
-    file.replaceAll("\\", "/"),
-    NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-  ]),
-);
-||||||| base
-const serverAssets = Object.fromEntries(
-  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
-    .sort()
-    .map((file) => [
-      file.replaceAll("\\", "/"),
-      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-    ]),
-);
-=======
 // Vitest also loads this config. Walking src here makes every cached test task
 // depend on unrelated files. Read the embedded assets only when packing the CLI.
 const readServerAssets = () =>
@@ -56,7 +34,6 @@ const readServerAssets = () =>
         NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
       ]),
   );
->>>>>>> theirs
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");

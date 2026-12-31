@@ -584,7 +584,6 @@ export default defineConfig(({ command, mode }) => {
     },
     worker: { format: "es", plugins: () => [wholeCjkFontsOnlyPlugin()] },
     test: {
-<<<<<<< ours
       reporters: [
         ...configDefaults.reporters,
         ...(process.env.CI ? [stuckBrowserFileReporter()] : []),
@@ -598,10 +597,7 @@ export default defineConfig(({ command, mode }) => {
             ]
           : []),
       ],
-||||||| base
-=======
       ...testWorkerLimit(),
->>>>>>> theirs
       projects: [
         ...(namesUnitTest === false ? [] : [defineProject(unitTestProject)]),
         ...(namesBrowserTest === false ? [] : [defineProject(browserTestProject)]),

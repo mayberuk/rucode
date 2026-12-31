@@ -25,7 +25,12 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL, NOTICE_EVENT_CHANNEL, SHOW_NOTICE_CHANNEL } from "../ipc/channels.ts";
+import {
+  QUIT_SHORTCUT_CHANNEL,
+  SNAP_SHOT_EVENT_CHANNEL,
+  NOTICE_EVENT_CHANNEL,
+  SHOW_NOTICE_CHANNEL,
+} from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
@@ -38,7 +43,6 @@ import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { installNotices, keepOpenForNotices } from "../ipc/methods/notices.ts";
-
 
 const noticeListeners = vi.hoisted(() => new Map<string, (details?: unknown) => void>());
 
@@ -74,7 +78,6 @@ vi.mock("./LinuxTrayHost.ts", async () => {
   const { sync } = await import("effect/Effect");
   return { linuxTrayHostAvailable: sync(() => trayHost.available) };
 });
-
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -164,7 +167,6 @@ function makeFakeBrowserWindow() {
     setTitle: vi.fn(),
     setTitleBarOverlay: vi.fn(),
     setWindowButtonPosition: vi.fn(),
-    hide: vi.fn(),
     show: vi.fn(),
     unmaximize: vi.fn(),
     webContents,
@@ -174,12 +176,8 @@ function makeFakeBrowserWindow() {
     window: window as unknown as Electron.BrowserWindow,
     getBounds: window.getBounds,
     getNormalBounds: window.getNormalBounds,
-<<<<<<< ours
     isLoadingMainFrame: webContents.isLoadingMainFrame,
-||||||| base
-=======
     close: window.close,
->>>>>>> theirs
     hide: window.hide,
     isDestroyed: window.isDestroyed,
     isFullScreen: window.isFullScreen,

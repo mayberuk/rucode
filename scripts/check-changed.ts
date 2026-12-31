@@ -432,26 +432,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     const needsPatch =
       trailing !== "" ||
       records.length % 2 !== 0 ||
-<<<<<<< ours
-      records.some((value, i) => (i % 2 ? value.includes("\uFFFD") : !regular.test(value)));
-    const trackedFiles = needsPatch ? yield* changedFiles : paths;
-||||||| base
-      records.some((value, i) => (i % 2 ? value.includes("\uFFFD") : !regular.test(value)));
-=======
       modes.includes(undefined) ||
       paths.some((file) => file.includes("\uFFFD"));
->>>>>>> theirs
+    const trackedFiles = needsPatch ? yield* changedFiles : paths;
     const tracked = needsPatch
-<<<<<<< ours
       ? yield* hashFiles(trackedFiles, yield* git(root, ["diff", "--binary", ...flags]))
-      : yield* hashFiles(trackedFiles, raw);
-||||||| base
-      ? yield* hashFiles(yield* changedFiles, yield* git(root, ["diff", "--binary", ...flags]))
-      : yield* hashFiles(paths, raw);
-=======
-      ? yield* hashFiles(yield* changedFiles, yield* git(root, ["diff", "--binary", ...flags]))
-      : yield* hashFiles(paths, Buffer.from(modes.join("\0")));
->>>>>>> theirs
+      : yield* hashFiles(trackedFiles, Buffer.from(modes.join("\0")));
     const ignored = yield* ignoredCheckInputs(root);
     const untracked = yield* untrackedFiles;
     const byCategory = {

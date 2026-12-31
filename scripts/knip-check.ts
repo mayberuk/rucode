@@ -63,30 +63,10 @@ const EXPORT_WORKSPACES = [
 const RESOLUTION_FILE =
   /(^|\/)(package\.json|tsconfig[^/]*\.json|knip\.jsonc?|\.gitignore|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^patches\//;
 
-<<<<<<< ours
-// Knip's cache and the schema verdicts each trust the contents of the files
-// they read, so neither notices an unchanged import resolving elsewhere.
-// A symlinked install can change resolution even with identical lockfiles.
-const fingerprint = Effect.fn("knipCheck.fingerprint")(function* (
-  cwd: string,
-  scripts: ReadonlyArray<string>,
-) {
-||||||| base
-// Knip's cache and the schema verdicts each trust the contents of the files
-// they read, so neither notices an unchanged import resolving elsewhere. Both
-// are kept only while this is unchanged: the file list, manifests, tsconfigs,
-// installed packages and these scripts. None (git failed) runs uncached.
-const fingerprint = Effect.fn("knipCheck.fingerprint")(function* (
-  cwd: string,
-  scripts: ReadonlyArray<string>,
-) {
-=======
-// Knip's cache trusts the contents of the files it read, so it does not notice
-// an unchanged import resolving elsewhere. It is kept only while this is
-// unchanged: the file list, manifests, tsconfigs, installed packages and this
-// script. None (git failed) runs uncached.
+// Knip's cache misses an unchanged import resolving elsewhere (a symlinked install can do that),
+// so it is kept only while the file list, manifests, tsconfigs, installed packages and this
+// script are unchanged. None (git failed) runs uncached.
 const fingerprint = Effect.fn("knipCheck.fingerprint")(function* (cwd: string, script: string) {
->>>>>>> theirs
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;

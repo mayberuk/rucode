@@ -106,19 +106,14 @@ import {
 import { installNotices } from "./methods/notices.ts";
 import { installSshLinkRouteIpc } from "../sshLinkRoutes/ipc.ts";
 
-
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
-<<<<<<< ours
   yield* installNotices();
-||||||| base
-=======
   yield* (yield* DesktopThreadNotifications.DesktopThreadNotifications).register;
   yield* ipc.handle(ThreadNotificationsIpc.show);
   yield* ipc.handle(ThreadNotificationsIpc.close);
   yield* ipc.handle(ThreadNotificationsIpc.setReady);
->>>>>>> theirs
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);

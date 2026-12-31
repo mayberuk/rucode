@@ -51,7 +51,6 @@ import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 
-
 const DEFAULT_DESKTOP_BACKEND_PORT = 3773;
 const MAX_TCP_PORT = 65_535;
 const SSH_TUNNEL_CLOSE_TIMEOUT = "5 seconds";
@@ -502,7 +501,6 @@ const scopedProgram = Effect.scoped(
     const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
 
     yield* Effect.addFinalizer(() =>
-<<<<<<< ours
       // Quit can outrun layer finalizers; stop pooled backends and SSH tunnels here so their
       // processes are signalled before OS teardown. A slow remote stop must not hold the quit.
       Effect.all(
@@ -520,15 +518,7 @@ const scopedProgram = Effect.scoped(
         ],
         { concurrency: "unbounded" },
       ).pipe(
-        Effect.asVoid,
-||||||| base
-      // Quit can outrun layer finalizers; stop pooled backends here so they receive SIGTERM before OS teardown.
-      stopAllPoolInstances().pipe(
-=======
-      // Quit can outrun layer finalizers; stop pooled backends here so they receive SIGTERM before OS teardown.
-      stopAllPoolInstances().pipe(
         Effect.andThen(serverExposure.disableRetiredTailscaleServe),
->>>>>>> theirs
         Effect.ensuring(rendererHistory.shutdown),
         Effect.ensuring(shutdown.markComplete),
         Effect.withSpan("desktop.app.shutdown"),

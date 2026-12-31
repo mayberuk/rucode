@@ -1,10 +1,19 @@
-import type { DesktopBridge, DesktopPreviewAnnotationVoiceEvent, DesktopPreviewFindResultEvent, DesktopPreviewOpenLinkEvent, DesktopPreviewPointerEvent, DesktopPreviewRecordingInputEvent, DesktopPreviewTabState, DesktopSnapShotEvent, DesktopNoticeEvent } from "@t3tools/contracts/ipc";
+import type {
+  DesktopBridge,
+  DesktopPreviewAnnotationVoiceEvent,
+  DesktopPreviewFindResultEvent,
+  DesktopPreviewOpenLinkEvent,
+  DesktopPreviewPointerEvent,
+  DesktopPreviewRecordingInputEvent,
+  DesktopPreviewTabState,
+  DesktopSnapShotEvent,
+  DesktopNoticeEvent,
+} from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 import { makeSshLinkRoutesBridge } from "./sshLinkRoutes/preloadBridge.ts";
-
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
@@ -141,22 +150,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
-<<<<<<< ours
-  showNotice: (input) => ipcRenderer.invoke(IpcChannels.SHOW_NOTICE_CHANNEL, input),
-  removeNotice: (id) => ipcRenderer.invoke(IpcChannels.REMOVE_NOTICE_CHANNEL, id),
-  onNoticeEvent: (listener) => {
-    const handler = (notice: DesktopNoticeEvent) => listener(notice);
-    noticeListeners.add(handler);
-    for (const notice of pendingNotices.splice(0)) handler(notice);
-    return () => {
-      noticeListeners.delete(handler);
-    };
-||||||| base
-  onSystemResume: (listener) => {
-    const handler = () => listener();
-    ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
-    return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
-=======
   threadNotifications: {
     show: (notification) =>
       ipcRenderer.invoke(IpcChannels.SHOW_THREAD_NOTIFICATION_CHANNEL, notification),
@@ -170,11 +163,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         ipcRenderer.removeListener(IpcChannels.THREAD_NOTIFICATION_EVENT_CHANNEL, handler);
     },
   },
-  onSystemResume: (listener) => {
-    const handler = () => listener();
-    ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
-    return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
->>>>>>> theirs
+  showNotice: (input) => ipcRenderer.invoke(IpcChannels.SHOW_NOTICE_CHANNEL, input),
+  removeNotice: (id) => ipcRenderer.invoke(IpcChannels.REMOVE_NOTICE_CHANNEL, id),
+  onNoticeEvent: (listener) => {
+    const handler = (notice: DesktopNoticeEvent) => listener(notice);
+    noticeListeners.add(handler);
+    for (const notice of pendingNotices.splice(0)) handler(notice);
+    return () => {
+      noticeListeners.delete(handler);
+    };
   },
   keepOpenForNotices: (on) => ipcRenderer.invoke(IpcChannels.KEEP_OPEN_FOR_NOTICES_CHANNEL, on),
   onTrackpadScrollBegin: (listener) => {
