@@ -3,22 +3,23 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  ClaudeSettings,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  RUN_STOPPED_BY_USER_REASON,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  RUN_STOPPED_BY_USER_REASON,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1032,9 +1033,11 @@ const recoverWithSurvivors = (input: {
       }),
       Effect.provide(
         Layer.mergeAll(
+          SqlitePersistence.layerMemory,
           ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getRecoveryThreadIds: () => Effect.succeed([adoptionThreadId]),
+            endDeletedThreadProviderWork: Effect.void,
             getRuntimeRecoveryProjection: () => Effect.succeed(input.projection),
             getTurnItem: ({ itemId }) =>
               Effect.succeed(input.projection.turnItems.find((item) => item.id === itemId) ?? null),

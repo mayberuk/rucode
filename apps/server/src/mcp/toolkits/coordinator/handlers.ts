@@ -1,10 +1,10 @@
 import {
   CoordinatorError,
   type OverviewParameters,
-  type PieceWaitParameters,
   type ReportStatusParameters,
   type ReportStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { PieceWaitParameters } from "@t3tools/contracts/promises";
 import { DRIVER_START_CHECK } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

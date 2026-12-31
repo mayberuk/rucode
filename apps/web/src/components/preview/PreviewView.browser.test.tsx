@@ -1,21 +1,28 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts/browserProfile";
+import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-
 import "~/index.css";
 import { render } from "../../../test/render";
-
-import type { ExternalPageRoute } from "~/browser/browserTargetResolver";
 import type { PreviewableServer } from "./useDiscoveredLocalServers";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { useBrowserPointerStore } from "~/browser/browserPointerStore";
+import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
+import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
+import { PreviewView } from "./PreviewView";
+import { ToastProvider } from "~/components/ui/toast";
+import { ComposerHandleContext } from "~/composerHandleContext";
+import type { ChatComposerHandle } from "../chat/ChatComposer";
+import type { ExternalPageRoute } from "~/browser/browserTargetResolver";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(async (_tabId: string, _url: string): Promise<void> => undefined),
@@ -35,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   idleDesktopTab: false,
   idleDesktopOverlay: false,
   loading: false,
+  unreachableDesktopOverlay: false,
   nativeServerTab: false,
   streamedServerTab: false,
   serverEpoch: null as string | null,
@@ -127,7 +135,15 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
         hasWebContents: true,
         navStatus: mocks.idleDesktopOverlay
           ? { _tag: "Idle" }
-          : { _tag: "Success", url: mocks.desktopUrl, title: "Example" },
+          : mocks.unreachableDesktopOverlay
+            ? {
+                _tag: "LoadFailed",
+                url: "http://example.com/",
+                title: "",
+                code: -2,
+                description: "ERR_FAILED",
+              }
+            : { _tag: "Success", url: mocks.desktopUrl, title: "Example" },
         canGoBack: false,
         canGoForward: false,
         loading: mocks.loading,
@@ -248,15 +264,6 @@ vi.mock(import("~/browser/ServerBrowserSurface"), async (original) => ({
   )) as never,
 }));
 
-import { useComposerDraftStore } from "~/composerDraftStore";
-import { useBrowserPointerStore } from "~/browser/browserPointerStore";
-import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
-import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
-import { PreviewView } from "./PreviewView";
-import { ToastProvider } from "~/components/ui/toast";
-import { ComposerHandleContext } from "~/composerHandleContext";
-import type { ChatComposerHandle } from "../chat/ChatComposer";
-
 const TEST_THREAD_REF = {
   environmentId: EnvironmentId.make("environment-1"),
   threadId: ThreadId.make("thread-1"),
@@ -287,6 +294,7 @@ function setup() {
   mocks.idleDesktopTab = false;
   mocks.idleDesktopOverlay = false;
   mocks.loading = false;
+  mocks.unreachableDesktopOverlay = false;
   mocks.nativeServerTab = false;
   mocks.streamedServerTab = false;
   mocks.serverEpoch = null;
@@ -447,5 +455,15 @@ describe("PreviewView", () => {
     await expect
       .element(page.getByRole("button", { name: "Float preview over chat" }))
       .toBeEnabled();
+  });
+
+  it("keeps Stop recording enabled when the recorded page fails", async () => {
+    setup();
+    mocks.unreachableDesktopOverlay = true;
+    mocks.recordingRuntimeTabId = TEST_RUNTIME_TAB_ID;
+    mocks.recordingTabIds = new Set([TEST_RUNTIME_TAB_ID]);
+    await using _screen = await render(view());
+
+    await expect.element(page.getByRole("button", { name: "Stop recording" })).toBeEnabled();
   });
 });

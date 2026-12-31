@@ -1,16 +1,16 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { useMessages, msg } from "gt-react";
-
-import { useComposerDraftStore } from "../composerDraftStore";
-import { readThreadRouteTarget } from "./useThreadRouteTarget";
-import { releaseProjectDraftUploads } from "../lib/composerDraftUploads";
+import { DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
+import { draftHasUnsentWork } from "../lib/moveDraftToProject";
 import { waitForProjectRemoval } from "../state/entities";
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { readThreadRouteTarget } from "./useThreadRouteTarget";
 
 export function useRemoveClonedProject() {
   const m = useMessages();
@@ -38,16 +38,23 @@ export function useRemoveClonedProject() {
     await waitForProjectRemoval(projectRef);
     // Re-read the route after deletion; the user may have left this project.
     const routeTarget = readThreadRouteTarget(router);
-    const viewingDraft =
-      routeTarget?.kind === "draft" ? draftStore.getDraftSession(routeTarget.draftId) : null;
-    const viewingThisProject =
-      viewingDraft?.environmentId === projectRef.environmentId &&
-      viewingDraft.projectId === projectRef.projectId;
-    releaseProjectDraftUploads(projectRef);
-    const projectDraft = draftStore.getDraftThreadByProjectRef(projectRef);
-    if (projectDraft) draftStore.clearDraftThread(projectDraft.draftId);
-    draftStore.clearProjectDraftThreadId(projectRef);
-    if (viewingThisProject) void router.navigate({ to: "/", replace: true });
+    let clearedOpenDraft = false;
+    const drafts = Object.entries(useComposerDraftStore.getState().draftThreadsByThreadKey);
+    for (const [key, draft] of drafts) {
+      if (
+        draft.environmentId !== projectRef.environmentId ||
+        draft.projectId !== projectRef.projectId
+      ) {
+        continue;
+      }
+      const draftId = DraftId.make(key);
+      // A draft without its project asks for another one before it can be sent.
+      if (draft.promotedTo == null && draftHasUnsentWork(draftId)) continue;
+      releaseComposerDraftUploads(draftId);
+      draftStore.clearDraftThread(draftId);
+      if (routeTarget?.kind === "draft" && routeTarget.draftId === draftId) clearedOpenDraft = true;
+    }
+    if (clearedOpenDraft) void router.navigate({ to: "/", replace: true });
     return true;
   };
 }

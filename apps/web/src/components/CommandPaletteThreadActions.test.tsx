@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ContextMenuItem } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { OrbitIcon, ScrollTextIcon } from "lucide-react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

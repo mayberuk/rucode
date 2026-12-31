@@ -2,7 +2,7 @@ import type { ProjectGroupingSettings } from "@t3tools/client-runtime/state/proj
 import {
   DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE,
   type SidebarProjectGroupingMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import type { Preferences } from "../persistence/mobile-preferences";
 

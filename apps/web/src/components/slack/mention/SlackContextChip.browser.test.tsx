@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { SlackChannelId } from "@t3tools/contracts";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../../test/render";

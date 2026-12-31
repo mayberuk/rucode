@@ -1,13 +1,10 @@
+import { IsoDateTime, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import {
-  CoordinatorError,
-  IsoDateTime,
-  MessageId,
-  ProviderInstanceId,
   OrchestratorMcpFailure,
-  type OrchestratorMcpThreadTimelineItem,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+  type OrchestratorMcpThreadReadItem,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -23,7 +20,8 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { McpSchema, Tool } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 
 import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
@@ -182,7 +180,7 @@ export function renderHandoverMessage(parts: {
   return sections.join("\n\n");
 }
 
-const groupExchanges = (items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>) => {
+const groupExchanges = (items: ReadonlyArray<OrchestratorMcpThreadReadItem>) => {
   const exchanges: Array<{ at: string; person: string; replies: Array<string> }> = [];
   let current: (typeof exchanges)[number] | null = null;
   for (const item of items.toSorted((left, right) => left.position - right.position)) {
@@ -400,7 +398,7 @@ export const layer = Layer.effect(
       state: Pick<Armed, "scope" | "threadId">,
       startingRunId?: RunId,
     ) {
-      const items = new Map<number, OrchestratorMcpThreadTimelineItem>();
+      const items = new Map<number, OrchestratorMcpThreadReadItem>();
       let before: number | undefined;
       for (let page = 0; page < THREAD_MAX_PAGES; page++) {
         const read = yield* orchestrator.readThread(state.scope, {
@@ -412,7 +410,7 @@ export const layer = Layer.effect(
         });
         for (const item of read.items) {
           // The message that starts the fresh session follows the handover itself.
-          if (item.sourceThreadId !== state.threadId) continue;
+          if ((item.sourceThreadId ?? state.threadId) !== state.threadId) continue;
           if (startingRunId === undefined || item.runId !== startingRunId) {
             items.set(item.position, item);
           }

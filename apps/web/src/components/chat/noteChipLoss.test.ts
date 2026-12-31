@@ -2,11 +2,8 @@ import {
   collectInlineContextIds,
   formatInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import {
-  EnvironmentId,
-  ProjectId,
-  type ComposerContextClipboardFragment,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,

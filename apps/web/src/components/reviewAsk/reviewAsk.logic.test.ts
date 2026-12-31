@@ -1,14 +1,11 @@
-import {
-  ComposerContextId,
-  SlackChannelId,
-  SlackTs,
-  SlackUserId,
-  ThreadId,
-  type SlackContextRecord,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-  type ThreadPullRequestWatch,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId, type SlackContextRecord } from "@t3tools/contracts/composerContext";
+import { SlackChannelId, SlackTs, SlackUserId } from "@t3tools/contracts/slack";
+import type {
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+  ThreadPullRequestWatch,
+} from "@t3tools/contracts/threadPullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

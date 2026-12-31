@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { type PluginInitiativeAgents, type PluginLiveChild, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginInitiativeAgents, PluginLiveChild } from "@t3tools/contracts/pluginCards";
 import * as DateTime from "effect/DateTime";
 
 import type { DispatchInitiativeState } from "../dispatch/initiativeState.ts";

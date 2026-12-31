@@ -4,9 +4,9 @@
 import {
   AuthRequestsAnswerScope,
   AuthStandardClientScopes,
-  EnvironmentId,
   type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { GTProvider } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";

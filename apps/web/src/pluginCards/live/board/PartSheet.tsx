@@ -3,15 +3,15 @@ import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { getBrowseParentPath } from "@t3tools/client-runtime/state/projects";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
 import type {
-  EditorId,
-  EnvironmentId,
   PluginInitiativeBoard,
   PluginInitiativeGate,
   PluginInitiativePart,
   PluginInitiativePhase,
   PluginInitiativeWave,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState, type JSX } from "react";

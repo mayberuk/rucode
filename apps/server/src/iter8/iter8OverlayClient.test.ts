@@ -2,7 +2,7 @@
 import * as NodeHttp from "node:http";
 
 import { expect, it } from "@effect/vitest";
-import { Iter8ReviewError } from "@t3tools/contracts";
+import { Iter8ReviewError } from "@t3tools/contracts/iter8";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";

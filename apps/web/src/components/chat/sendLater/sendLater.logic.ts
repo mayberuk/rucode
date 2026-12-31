@@ -1,4 +1,4 @@
-import type { SendLaterMessage } from "@t3tools/contracts";
+import type { SendLaterMessage } from "@t3tools/contracts/sendLater";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";

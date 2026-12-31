@@ -1,6 +1,7 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, Note, NoteSource } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { Note, NoteSource } from "@t3tools/contracts/note";
 import { useBlocker } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";

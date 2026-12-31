@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { LaterWork } from "@t3tools/client-runtime/state/question-inbox-view";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { plural, part, useGT } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";

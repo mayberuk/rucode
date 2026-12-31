@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  PluginCard,
-  PluginCardKind,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PluginCard, PluginCardKind } from "@t3tools/contracts/pluginCards";
 import type { ComponentType } from "react";
 
 export type PluginCardRendererProps<K extends PluginCardKind> = {

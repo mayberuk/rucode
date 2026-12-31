@@ -1,4 +1,4 @@
-import type { BootServiceStatus } from "@t3tools/contracts";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

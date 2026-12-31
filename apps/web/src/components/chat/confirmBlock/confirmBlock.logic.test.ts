@@ -1,4 +1,8 @@
-import { type OrchestrationV2Run, type OrchestrationV2TurnItem, RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {

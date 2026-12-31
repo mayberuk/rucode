@@ -1,21 +1,23 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  ChiefReceiveAnswerParameters,
-  ChiefReceiveQuestionParameters,
-  ChiefWorkStateParameters,
   CommandId,
   EnvironmentId,
   EventId,
   MessageId,
-  OrchestratorMcpFailure,
   RunId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ChiefReceiveAnswerParameters,
+  ChiefReceiveQuestionParameters,
+  ChiefWorkStateParameters,
   type ChiefAskParameters,
   type ChiefCard,
   type ChiefWorkRef,
-  type RaiseCallParameters,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import type { RaiseCallParameters } from "@t3tools/contracts/coordinator";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

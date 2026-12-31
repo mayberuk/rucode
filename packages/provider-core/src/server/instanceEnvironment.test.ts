@@ -1,17 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { SecretProviderId } from "@t3tools/contracts";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
-import * as Redacted from "effect/Redacted";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-
+import { setWindowsPath } from "@t3tools/shared/shell";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "./instanceEnvironment.ts";
+import * as Redacted from "effect/Redacted";
 import { runtimePolicyEnvironment } from "./ProviderAdapter.ts";
 
 // Effect's spawner extends the real process.env, so these cases set it and return what was there.
@@ -226,6 +226,24 @@ it("keeps workspace variables from overriding the provider's session marker", ()
       },
     }),
   ).toEqual({ PATH: "/bin" });
+});
+
+describe("mergeProviderInstanceEnvironment on Windows", () => {
+  it.effect.each([
+    { label: "follows the host's PATH", name: "GITLAB_HOST", expected: "C:\\Windows;C:\\glab" },
+    { label: "keeps the instance's own PATH", name: "Path", expected: "configured" },
+  ])("$label when a CLI is installed on Windows after launch", ({ name, expected }) =>
+    Effect.gen(function* () {
+      const host: NodeJS.ProcessEnv = { Path: "C:\\Windows" };
+      const merged = yield* mergeProviderInstanceEnvironment(
+        [{ name, value: "configured", sensitive: false }],
+        host,
+      );
+      setWindowsPath(host, "C:\\Windows;C:\\glab");
+      const paths = Object.entries({ ...merged }).filter(([key]) => key.toUpperCase() === "PATH");
+      expect(paths.map(([, value]) => value)).toEqual([expected]);
+    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+  );
 });
 
 describe("withVendorCliInstallPath", () => {

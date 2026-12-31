@@ -5,7 +5,8 @@ import {
   selectableProviderOptionChoices,
   serviceTierSpeed,
 } from "@t3tools/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
@@ -13,6 +14,7 @@ import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -153,13 +155,16 @@ export function describeComposerEffort(
     suffix: (
       <span
         className={cn(
-          "flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
+          "flex shrink-0 items-center gap-1.5 text-muted-foreground @max-[9rem]/composer-controls:hidden group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
           // A word space after the model name: the regular trigger's gap is wider than one.
           size === "sm" && "-ms-0.5",
         )}
       >
         {word ? (
-          <span data-composer-control-label className="max-w-24 truncate">
+          <span
+            data-composer-control-label
+            className="max-w-24 truncate @max-[12rem]/composer-controls:hidden"
+          >
             {word}
           </span>
         ) : glyph ? (
@@ -261,11 +266,14 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
     event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
   );
   const index = rows.findIndex((row) => row === event.currentTarget.ownerDocument.activeElement);
+  const nextLevel = (key: string) =>
+    [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
+      row.dataset.effortLevel?.toLowerCase().startsWith(key.toLowerCase()),
+    );
+  // The typed letter goes first, so a translated level is found by its own first letter.
   const next = arrow
     ? rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))]
-    : [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
-        row.dataset.effortLevel?.toLowerCase().startsWith(event.key.toLowerCase()),
-      );
+    : (nextLevel(event.key) ?? nextLevel(surfaceShortcutKey(event.nativeEvent) ?? event.key));
   if (!next) return;
   event.preventDefault();
   event.stopPropagation();

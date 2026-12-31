@@ -4,7 +4,7 @@ import type {
   UsageLedgerGroup,
   UsageLedgerResult,
   UsageTotals,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageLedger";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { cacheHitRate } from "@t3tools/shared/usageInsights";
 import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";

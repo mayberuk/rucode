@@ -1,4 +1,5 @@
-import { AccountKey, type UsageAccountReading } from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

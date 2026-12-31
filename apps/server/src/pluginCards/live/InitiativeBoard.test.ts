@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { PluginInitiativeBoard } from "@t3tools/contracts";
+import type { PluginInitiativeBoard } from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

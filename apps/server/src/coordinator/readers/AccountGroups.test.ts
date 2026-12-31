@@ -1,14 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AccountKey,
-  EnvironmentId,
-  AccountPoolKey,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type HostView,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { HostView } from "@t3tools/contracts/coordinator";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

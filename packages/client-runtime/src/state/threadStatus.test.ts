@@ -1,4 +1,5 @@
-import { ProviderInstanceId, type AccountRunWait } from "@t3tools/contracts";
+import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { resolveThreadListStatus, type ThreadListStatusInput } from "./threadStatus.ts";

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AccountKey, type AccountPoolSnapshot, type AccountRunWait } from "@t3tools/contracts";
+import type { AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
+import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
+import { AccountKey } from "@t3tools/contracts/accounts";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import type { PoolCandidate } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";

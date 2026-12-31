@@ -1,14 +1,11 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatFileAttachment,
   type ChatImageAttachment,
-  type EnvironmentId,
-  type IssueSnapshotResult,
-  type IssueSnapshotSkippedFile,
-  type ProjectId,
-  type ThreadContextRecord,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
+import type { IssueSnapshotResult, IssueSnapshotSkippedFile } from "@t3tools/contracts/issue";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { mSource, msg, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";

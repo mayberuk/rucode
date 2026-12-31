@@ -1,8 +1,6 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { loneModifierPress } from "@t3tools/shared/keybindings";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { useEffect, useRef, type RefObject } from "react";
-
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import {
   ESCAPE_LAYER_SELECTOR,
@@ -14,8 +12,9 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings"
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
-import { watchKeydowns } from "../shortcuts/keydownWatchers";
 import { backgroundVoiceInput } from "./voiceInputSession";
+import { loneModifierPress } from "@t3tools/shared/keybindings";
+import { watchKeydowns } from "../shortcuts/keydownWatchers";
 
 const HOLD_THRESHOLD_MS = 300;
 /** Another key or a click this soon after a lone modifier means a chord, such as Cmd+click. */
@@ -45,7 +44,7 @@ type ShortcutInput = {
   speech: SpeechActions;
   disabled: boolean;
   terminalOpen: boolean;
-  modelPickerOpen: boolean;
+  isModelPickerOpen?: () => boolean;
   /** Typing goes on while this editor dictates; other editors lock, which would eat a chord's key. */
   editsWhileDictating?: boolean;
   menuOpen?: boolean;
@@ -97,7 +96,7 @@ function inOtherShortcutTarget(targets: ShortcutTargets, id: symbol, event: Even
     .filter(([other]) => other !== id)
     .map(([, read]) => read().targetRef?.current)
     .filter((field): field is HTMLElement => !!field?.getClientRects().length);
-  if (openLayerOutside(target, own, input?.modelPickerOpen ?? false)) return true;
+  if (openLayerOutside(target, own, input?.isModelPickerOpen?.() ?? false)) return true;
   for (const scope of [(field?: HTMLElement | null) => field, targetScope]) {
     if (scope(own)?.contains(target)) return false;
     if (others.some((field) => scope(field)?.contains(target))) return true;
@@ -297,7 +296,7 @@ export function useDictationShortcut(input: ShortcutInput) {
         cancelHold();
         return;
       }
-      const { keybindings, terminalOpen, modelPickerOpen, disabled, editsWhileDictating } =
+      const { keybindings, terminalOpen, isModelPickerOpen, disabled, editsWhileDictating } =
         current.current;
       const previewFocus = current.current.previewFocus ?? false;
       const lone = loneModifierPress(event, view.navigator.platform);
@@ -307,7 +306,7 @@ export function useDictationShortcut(input: ShortcutInput) {
         readContext: () => ({
           terminalFocus: getTerminalFocusOwner(view.document) !== null,
           terminalOpen,
-          modelPickerOpen,
+          modelPickerOpen: isModelPickerOpen?.() ?? false,
           previewFocus,
           previewOpen: previewFocus,
           ...(previewFocus ? { editableFocus: true } : {}),

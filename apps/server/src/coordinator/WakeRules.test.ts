@@ -1,13 +1,15 @@
 import {
-  CoordinatorCallId,
   EnvironmentId,
-  CoordinatorError,
-  GrantEntryId,
   MessageId,
   ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorCallId,
+  CoordinatorError,
+  GrantEntryId,
   WatchId,
   type CacheWindow,
   type CoordinatorCall,
@@ -22,7 +24,7 @@ import {
   type SourceHealth,
   RuleId,
   type WakeQuestionFacts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

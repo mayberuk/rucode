@@ -1,4 +1,4 @@
-import { VcsProcessExitError } from "@t3tools/contracts";
+import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import type { ProviderRepositoryRef } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as Channel from "effect/Channel";
@@ -12,7 +12,8 @@ import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as GitLabCli from "../GitLabCli.ts";

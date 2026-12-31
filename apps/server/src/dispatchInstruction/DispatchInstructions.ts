@@ -1,16 +1,16 @@
-import {
-  type DispatchInstruction,
-  type DispatchInstructionEntry,
-  type DispatchInstructionGiveInput,
-  type DispatchInstructionGiveResult,
-  type DispatchInstructionList,
-  type DispatchInstructionPreview,
-  type DispatchInstructionPreviewInput,
-  type DispatchInstructionRpcError,
-  type DispatchInstructionSubscribeInput,
-  type ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchInstruction,
+  DispatchInstructionEntry,
+  DispatchInstructionGiveInput,
+  DispatchInstructionGiveResult,
+  DispatchInstructionList,
+  DispatchInstructionPreview,
+  DispatchInstructionPreviewInput,
+  DispatchInstructionRpcError,
+  DispatchInstructionSubscribeInput,
+} from "@t3tools/contracts/dispatchInstruction";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

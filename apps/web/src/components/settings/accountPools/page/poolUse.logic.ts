@@ -1,12 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
 import type {
   AccountKey,
-  AccountPoolBook,
   AccountPoolKey,
   AccountProvider,
   AccountRegistrySnapshot,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { resolveThreadPool } from "@t3tools/shared/accountPools";
 

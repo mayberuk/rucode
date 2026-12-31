@@ -1,6 +1,6 @@
+import { NonNegativeInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
-  NonNegativeInt,
-  OrchestratorMcpFailure,
   SlackChannelId,
   type SlackConnectionStatus,
   SlackConversationRef,
@@ -10,10 +10,11 @@ import {
   SlackMessage,
   SlackPerson,
   SlackTs,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as SlackService from "../../../slack/SlackService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

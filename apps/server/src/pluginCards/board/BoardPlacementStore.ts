@@ -1,16 +1,14 @@
+import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
-  IsoDateTime,
-  NonNegativeInt,
   PLUGIN_BOARD_LANES,
   PluginBoardColumn,
   PluginCardError,
-  TrimmedNonEmptyString,
   type PluginBoardCard,
   type PluginBoardEdit,
   type PluginBoardMoveInput,
   type PluginBoardMoveResult,
   type PluginBoardPlacement,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

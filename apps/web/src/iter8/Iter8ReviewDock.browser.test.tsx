@@ -1,11 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  type Iter8Note,
-  type Iter8Page,
-  type Iter8ReviewSnapshot,
-} from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { Iter8Note, Iter8Page, Iter8ReviewSnapshot } from "@t3tools/contracts/iter8";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { ComponentProps, ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page as browserPage, userEvent } from "vite-plus/test/browser";

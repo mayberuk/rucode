@@ -3,7 +3,7 @@ import type {
   ChiefListResult,
   ListLine,
   PromiseEntry,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import { judge, READING_COUNTS_MS, type JudgeInput, type JudgedPiece } from "./judge.ts";
 import {
   clean,

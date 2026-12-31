@@ -1,4 +1,4 @@
-import type { PieceFacts } from "@t3tools/contracts";
+import type { PieceFacts } from "@t3tools/contracts/promises";
 
 import type { DispatchInitiativeState } from "../pluginCards/dispatch/initiativeState.ts";
 import { buildMark, finalGate, mergedMark, repositoryName } from "./marks.ts";

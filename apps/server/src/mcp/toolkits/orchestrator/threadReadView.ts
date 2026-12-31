@@ -1,8 +1,9 @@
 import type {
   OrchestratorMcpThreadReadField,
   OrchestratorMcpThreadReadInput,
+  OrchestratorMcpThreadReadPage,
   OrchestratorMcpThreadReadView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
 
@@ -30,8 +31,8 @@ function threadHeader(
     threadId: thread.threadId,
     title: thread.title,
     link: thread.link,
-    status: thread.status,
-    itemCount: thread.itemCount,
+    ...(thread.status === undefined ? {} : { status: thread.status }),
+    ...(thread.itemCount === undefined ? {} : { itemCount: thread.itemCount }),
     ...(thread.readOnly === undefined ? {} : { readOnly: thread.readOnly }),
     ...(thread.movedTo === undefined ? {} : { movedTo: thread.movedTo }),
     ...(thread.group === undefined ? {} : { group: thread.group }),
@@ -55,10 +56,16 @@ function messageLine(
     ...(item.createdBy == null ? {} : { createdBy: item.createdBy }),
     ...(item.senderThreadId === undefined ? {} : { senderThreadId: item.senderThreadId }),
     ...(item.subagentId === undefined ? {} : { subagentId: item.subagentId }),
-    ...(item.status === "completed" ? {} : { status: item.status }),
+    ...(item.status === undefined || item.status === "completed" ? {} : { status: item.status }),
     ...(item.fileOperation === undefined ? {} : { fileOperation: item.fileOperation }),
     ...(item.title == null ? {} : { title: item.title }),
-    ...(item.text == null ? {} : { text: item.text }),
+    // An agent's command item carries its text only in these fields.
+    ...(item.text == null
+      ? {
+          ...(item.commandInput ? { commandInput: item.commandInput } : {}),
+          ...(item.commandOutput ? { commandOutput: item.commandOutput } : {}),
+        }
+      : { text: item.text }),
     ...(item.textTruncated
       ? { itemId: item.itemId, textTruncated: true, nextTextOffset: item.nextTextOffset }
       : {}),
@@ -69,7 +76,7 @@ function messageLine(
 export function threadReadView(
   scope: Pick<McpInvocationScope, "thread">,
   input: ReadFields,
-  read: OrchestratorMcpThreadReadView,
+  read: OrchestratorMcpThreadReadView | OrchestratorMcpThreadReadPage,
 ): OrchestratorMcpThreadReadView {
   const { thread, recentRuns, items, ...page } = read;
   return {

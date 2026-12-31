@@ -1,8 +1,5 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type PluginLiveCliSession,
-} from "@t3tools/contracts";
+import type { PluginLiveCliSession } from "@t3tools/contracts/cliSessions";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cliSessionTakeOver, isClaudeThread } from "./cliSession.logic";

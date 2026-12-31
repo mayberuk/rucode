@@ -11,7 +11,6 @@ import { type Browser, chromium } from "playwright";
 
 const distDir = NodeURL.fileURLToPath(new URL("../dist/", import.meta.url));
 const origin = "http://t3-boot.test";
-// With no server, the client retries its session for about 15s before it renders.
 const timeoutMs = 60_000;
 
 if (!NodeFS.existsSync(NodePath.join(distDir, "index.html"))) {
@@ -78,7 +77,8 @@ try {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const file = distFile(url.pathname);
-    return file === undefined ? route.fulfill({ status: 503 }) : route.fulfill({ path: file });
+    // A 503 makes the client retry for 15 seconds. This fixture never has a server.
+    return file === undefined ? route.fulfill({ status: 500 }) : route.fulfill({ path: file });
   });
 
   await page.goto(`${origin}/`);

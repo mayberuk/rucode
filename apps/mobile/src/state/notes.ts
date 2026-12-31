@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { createNoteEnvironmentAtoms } from "@t3tools/client-runtime/state/notes";
-import { ISSUE_CREATE_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { ISSUE_CREATE_MAX_ATTACHMENTS } from "@t3tools/contracts/issue";
 import { msg } from "gt-react-native";
 
 import { connectionAtomRuntime } from "../connection/runtime";

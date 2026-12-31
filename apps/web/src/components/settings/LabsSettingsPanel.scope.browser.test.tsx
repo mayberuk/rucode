@@ -1,17 +1,14 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  ProjectId,
-  ServerConfig,
-  type ServerSettings,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ServerConfig } from "@t3tools/contracts/server";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

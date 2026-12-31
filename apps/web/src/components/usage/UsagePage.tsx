@@ -3,28 +3,25 @@ import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useNavigate } from "@tanstack/react-router";
-import { AccountKey, type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
-import { ChevronDownIcon, CircleAlertIcon, SlidersHorizontalIcon } from "lucide-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
+import { CircleAlertIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
-import * as DateTime from "effect/DateTime";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-
+import { cn } from "../../lib/utils";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
   useSetEnvironmentPinned,
 } from "../../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
-import { environmentCatalog } from "../../connection/catalog";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
-import { cn } from "../../lib/utils";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -32,12 +29,11 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 import { useUsage } from "../../state/usage";
-import { environmentSession } from "../../state/session";
-import { refreshAccountReads, refreshUsageRead, useUsageLedger } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeShort, formatDayShort, makeWindow } from "@t3tools/shared/usageFormat";
 import { Button, InlineButton } from "../ui/button";
 import { ProjectPinButton } from "../ProjectPinButton";
+import { isLayerOpenAboveAppModal } from "../chat/composerFocusRedirect";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   Menu,
@@ -58,13 +54,26 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
+import { UsageAccessQuestion } from "./UsageAccessDialog";
+import { UsagePriceOverrides } from "./UsagePriceOverrides";
+import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
+import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
+import {
+  readUsagePagePreferences,
+  saveUsagePagePreferences,
+  type UsagePagePreferences,
+} from "./usagePagePreferences";
+import { useNavigate } from "@tanstack/react-router";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import * as DateTime from "effect/DateTime";
+import { environmentCatalog } from "../../connection/catalog";
+import { environmentSession } from "../../state/session";
+import { refreshAccountReads, refreshUsageRead, useUsageLedger } from "../../state/usageInsights";
 import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
 import { UsageAccountsView, type AccountsFrame } from "./UsageAccountsView";
 import { UsageAccountSwitches } from "./UsageRecentSwitches";
-import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { parseUsageItemRef, type UsageView } from "./usageSearch";
-import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
 import {
   fixedWindowQueries,
   ledgerQuery,
@@ -78,12 +87,6 @@ import {
   useUsageSearch,
   type SpendFrame,
 } from "./UsageSpendView";
-import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
-import {
-  readUsagePagePreferences,
-  saveUsagePagePreferences,
-  type UsagePagePreferences,
-} from "./usagePagePreferences";
 
 function isUsageView(value: string | null | undefined): value is UsageView {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -311,6 +314,7 @@ export function UsagePage() {
       return;
 
     const command = resolveUsageShortcut(event, keybindings);
+    if (command === null || isLayerOpenAboveAppModal()) return;
     if (command === "usage.open") {
       event.preventDefault();
       event.stopPropagation();
@@ -319,7 +323,7 @@ export function UsagePage() {
     }
     const viewOption = METRIC_OPTIONS.find((option) => option.command === command);
     const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
-    if (!viewOption && !periodOption) return;
+    if (!viewOption && (!periodOption || showingLimits)) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -389,6 +393,16 @@ export function UsagePage() {
         (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
 
+  // Copilot has no entry until someone signs in to it.
+  const copilotSignedIn = [...presentationsWithProviders].some(([, presentation]) =>
+    (presentation.serverConfig?.providers ?? []).some(
+      (provider) => provider.driver === "githubCopilot" && provider.auth.status === "authenticated",
+    ),
+  );
+  const offeredProviders = PROVIDER_ORDER.filter(
+    (provider) => provider !== "githubCopilot" || copilotSignedIn,
+  );
+
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const viewOptionLabel = METRIC_OPTIONS.find((option) => option.value === view)?.label;
   const refreshButton = (
@@ -415,6 +429,7 @@ export function UsagePage() {
   );
   const providerFilter = (
     <UsageProviderFilter
+      offeredProviders={offeredProviders}
       hiddenProviders={hiddenProviders}
       onChange={(next) => updatePreferences({ hiddenProviders: next })}
     />
@@ -798,16 +813,18 @@ function UsageEnvironmentFilter({
 }
 
 function UsageProviderFilter({
+  offeredProviders,
   hiddenProviders,
   onChange,
 }: {
+  readonly offeredProviders: readonly UsageProviderKind[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly onChange: (hiddenProviders: readonly UsageProviderKind[]) => void;
 }) {
   const gt = useGT();
-  const visible = PROVIDER_ORDER.filter((provider) => !hiddenProviders.has(provider));
+  const visible = offeredProviders.filter((provider) => !hiddenProviders.has(provider));
   const label =
-    visible.length === PROVIDER_ORDER.length
+    visible.length === offeredProviders.length
       ? gt`All providers`
       : visible.length === 0
         ? gt`No providers`
@@ -839,7 +856,7 @@ function UsageProviderFilter({
           <T>All providers</T>
         </MenuCheckboxItem>
         <MenuSeparator />
-        {PROVIDER_ORDER.map((provider) => (
+        {offeredProviders.map((provider) => (
           <MenuCheckboxItem
             key={provider}
             checked={!hiddenProviders.has(provider)}

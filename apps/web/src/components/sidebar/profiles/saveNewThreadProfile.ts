@@ -1,5 +1,6 @@
 import { profileTag } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
-import type { EnvironmentId, SidebarProfile, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 
 export interface SaveNewThreadProfileInput {
   readonly environmentId: EnvironmentId;

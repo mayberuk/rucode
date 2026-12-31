@@ -1,15 +1,17 @@
+import { threadAccountChoice } from "@t3tools/contracts/accountSwitching";
 import {
   CommandId,
   type EnvironmentId,
   MessageId,
+  type ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadFreshHandoffInput,
   type OrchestratorMcpThreadFreshHandoffResult,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  threadAccountChoice,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { freshHandoffStartPrompt, HANDOFF_FILE_CHAR_LIMIT } from "@t3tools/shared/threadHandoff";
 import * as Digest from "effect/crypto/Digest";

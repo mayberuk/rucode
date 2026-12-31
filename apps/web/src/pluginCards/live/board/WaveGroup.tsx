@@ -1,4 +1,4 @@
-import type { PluginInitiativeWave } from "@t3tools/contracts";
+import type { PluginInitiativeWave } from "@t3tools/contracts/pluginCards";
 import { useGT, plural, part } from "gt-react";
 import { useState } from "react";
 

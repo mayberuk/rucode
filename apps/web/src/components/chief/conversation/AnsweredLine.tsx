@@ -1,4 +1,4 @@
-import type { ChiefCard } from "@t3tools/contracts";
+import type { ChiefCard } from "@t3tools/contracts/chief";
 import { useGT } from "gt-react";
 
 import { Button } from "~/components/ui/button";

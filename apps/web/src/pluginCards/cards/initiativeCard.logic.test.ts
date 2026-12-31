@@ -4,7 +4,7 @@ import type {
   PluginInitiativePart,
   PluginInitiativeStage,
   PluginInitiativeWave,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { mSource } from "gt-react";
 import { assert, describe, expect, it } from "vite-plus/test";
 

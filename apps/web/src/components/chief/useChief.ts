@@ -7,9 +7,10 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { resolveChief, type ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { type ChiefRow, chiefRow } from "@t3tools/client-runtime/state/chief/view";
-import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts";
+import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";

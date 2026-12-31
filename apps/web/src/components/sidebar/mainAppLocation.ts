@@ -1,13 +1,12 @@
-import { PENDING_PANEL_PATH } from "@t3tools/contracts";
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
-
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
+import type { ThreadRouteTarget } from "../../threadRoutes";
+import { PENDING_PANEL_PATH } from "@t3tools/contracts/pendingRequestInbox";
 import {
   readThreadRouteTarget,
   subscribeThreadRouteTarget,
 } from "../../hooks/useThreadRouteTarget";
-import type { ThreadRouteTarget } from "../../threadRoutes";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -22,7 +21,7 @@ export function isAppModalPage(pathname: string) {
 export function isSidebarUtilityPage(pathname: string) {
   return (
     pathname.startsWith("/projects/") ||
-    /^\/(pull-requests|issues|notes|workflows|slack|board)\/?$/.test(pathname)
+    /^\/(pull-requests|issues|notes|workflows|slack|board|wrapped)\/?$/.test(pathname)
   );
 }
 

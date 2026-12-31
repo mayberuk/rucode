@@ -1,13 +1,13 @@
-import {
-  ChiefError,
-  type ChiefTrackResult,
-  type Decision,
-  type IsoDateTime,
-  type PersonMessage,
-  type PieceRef,
-  type PromiseEntry,
-  type PromiseLink,
-} from "@t3tools/contracts";
+import type { IsoDateTime } from "@t3tools/contracts/baseSchemas";
+import { ChiefError } from "@t3tools/contracts/chief";
+import type {
+  ChiefTrackResult,
+  Decision,
+  PersonMessage,
+  PieceRef,
+  PromiseEntry,
+  PromiseLink,
+} from "@t3tools/contracts/promises";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

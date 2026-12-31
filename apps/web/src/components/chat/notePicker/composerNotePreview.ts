@@ -3,7 +3,7 @@ import {
   type IssueAttachmentFile,
   type IssueDetail,
   type IssueRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 
 import { noteIssueState, type NoteChipRef } from "~/lib/noteContext";
 import type { NotePreviewData } from "../notePreview/notePreviewData";

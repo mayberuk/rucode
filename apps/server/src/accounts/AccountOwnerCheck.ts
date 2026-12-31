@@ -1,14 +1,12 @@
 import {
-  AccountKey,
-  type ServerSettingsError,
   type AccountOwnerCheckSettings,
-  type AccountRegistrySnapshot,
   DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS,
-  type OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import { AccountKey, type AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -20,7 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -147,7 +145,8 @@ export const layer = Layer.effect(
       const failure = yield* Option.match(policy, {
         onNone: () => Effect.succeedNone,
         onSome: (policy) =>
-          ServerSettings.readServerSettingsFileFailure.pipe(
+          ServerSettings.readServerSettingsFileReport.pipe(
+            Effect.map(Option.filter((report) => report._tag !== "SkippedProviderInstances")),
             Effect.provideService(ManagedPolicy.ManagedPolicy, policy),
             Effect.provideContext(files),
           ),
@@ -320,7 +319,10 @@ export const layer = Layer.effect(
       seen: ReadonlySet<ThreadId>,
     ): Effect.Effect<
       Facts,
-      SqlError | Schema.SchemaError | ProjectionStore.ProjectionStoreV2Error | ServerSettingsError
+      | SqlError.SqlError
+      | Schema.SchemaError
+      | ProjectionStore.ProjectionStoreV2Error
+      | ServerSettingsError
     > => Effect.suspend(() => deriveFacts(snapshot, threadId, opening, seen));
     const deriveFacts = Effect.fn("AccountOwnerCheck.deriveFacts")(function* (
       snapshot: AccountSwitchingSnapshot,
@@ -361,7 +363,7 @@ export const layer = Layer.effect(
       seen: Set<ThreadId>,
     ): Effect.Effect<
       ReadonlyArray<ProviderInstanceId>,
-      SqlError | Schema.SchemaError | ProjectionStore.ProjectionStoreV2Error
+      SqlError.SqlError | Schema.SchemaError | ProjectionStore.ProjectionStoreV2Error
     > => Effect.suspend(() => deriveJudgedOn(environmentId, threadId, seen));
     const deriveJudgedOn = Effect.fn("AccountOwnerCheck.judgedOn")(function* (
       environmentId: string,

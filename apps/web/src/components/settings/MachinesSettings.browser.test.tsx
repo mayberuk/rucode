@@ -1,21 +1,21 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  PeerLinkError,
-  type AuthMcpClientAccess,
-  type AuthPairingCredentialResult,
-  type AuthRevokePairingLinkInput,
-  type PeerLinkSummary,
-  type SameMachineServer,
-} from "@t3tools/contracts";
+import type {
+  AuthMcpClientAccess,
+  AuthPairingCredentialResult,
+  AuthRevokePairingLinkInput,
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SameMachineServer } from "@t3tools/contracts/environment";
+import { PeerLinkError, type PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

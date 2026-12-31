@@ -1,9 +1,6 @@
-import type {
-  OrchestrationV2AppThread,
-  OverseenLink,
-  OverseenReason,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OverseenLink, OverseenReason } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 
 /** The link reasons that mean an agent is doing a run: the stop switch and daily budget count these. */

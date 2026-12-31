@@ -3,8 +3,8 @@ import type {
   AccountProvider,
   AccountRegistrySnapshot,
   AccountScope,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   effectivePoolKey,
   poolScopeOf,
@@ -13,7 +13,7 @@ import {
   type AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

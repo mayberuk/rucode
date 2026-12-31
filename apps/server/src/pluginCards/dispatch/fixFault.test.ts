@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { DispatchFixFaultKind } from "@t3tools/contracts";
+import type { DispatchFixFaultKind } from "@t3tools/contracts/pluginCards";
 
 import { fixFaultKind, type TaskReviews } from "./fixFault.ts";
 

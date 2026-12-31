@@ -1,4 +1,5 @@
-import { type AgentReport, OrchestratorMcpFailure } from "@t3tools/contracts";
+import type { AgentReport } from "@t3tools/contracts/chief";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { renderReport, textWithoutReport } from "@t3tools/shared/chief/mail";
 import * as Effect from "effect/Effect";
 

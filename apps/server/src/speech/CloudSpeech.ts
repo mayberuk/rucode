@@ -5,30 +5,29 @@ import {
   type SpeechSynthesisRequest,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisWord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/readAloud";
+import type { SecretReference } from "@t3tools/contracts/secretReference";
+import type { ServerSettingsError } from "@t3tools/contracts/settings";
+import { SettingsSecretValue, isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import {
   CloudSpeechApiKey,
   CloudSpeechError,
   CloudSpeechModel,
   CloudSpeechModelId,
-  SettingsSecretValue,
-  isSecretReference,
-  type SecretReference,
-  type ServerSettingsError,
+  EnvironmentSpeechTranscriptionResult,
   type CloudSpeechKeys,
   type CloudSpeechProvider,
-  type LiveCloudSpeechProvider,
-  EnvironmentSpeechTranscriptionResult,
   type SpeechAudioEncoding,
   type SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
+  type LiveCloudSpeechProvider,
+} from "@t3tools/contracts/speech";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { splitReadAloudSpans } from "@t3tools/shared/read-aloud";
 import {
   cloudSpeechLanguages,
   effectiveSpeechLanguage,
-  encodeSpeechPcm16,
   encodeSpeechWav,
+  encodeSpeechPcm16,
 } from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as ByteSize from "effect/ByteSize";
@@ -38,15 +37,16 @@ import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import { isEncodableFormat, MAX_SYNTHESIS_BYTES, streamingMp3Encoder } from "./synthesisAudio.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
-import { openElevenLabsLive, type ElevenLabsLiveError } from "./elevenLabsLive.ts";
 import {
   decodeSpeechPcm,
   SpeechInvalidAudioError,
@@ -54,6 +54,8 @@ import {
   type SpeechStreamWire,
 } from "./SpeechService.ts";
 import { alignedWords, mp3Duration, type CharacterAlignment } from "./synthesisTimings.ts";
+import type * as Scope from "effect/Scope";
+import { openElevenLabsLive, type ElevenLabsLiveError } from "./elevenLabsLive.ts";
 
 const isSynthesisError = Schema.is(SpeechSynthesisError);
 

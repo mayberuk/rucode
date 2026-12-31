@@ -1,14 +1,13 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { AssetAttachmentNotFoundError, type AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import {
-  AssetAttachmentNotFoundError,
   IssueOperationError,
   IssueTrackerKind,
-  WS_METHODS,
-  type AssetCreateUrlInput,
   type IssueDetail,
   type IssueRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -238,11 +237,11 @@ it("renders every note image in a note-only draft in order, with a badge and no 
     await vi.waitFor(() =>
       expect(tile(name).element().querySelector("img")?.naturalWidth).toBe(32),
     );
-    expect(assets).toHaveBeenCalledWith({
+    expect(assets.mock.calls.map(([input]) => input)).toContainEqual({
       resource: { ...issueRef, _tag: "issue-attachment", name },
     });
   }
-  expect(readDetail.mock.calls).toEqual([[issueRef]]);
+  expect(readDetail.mock.calls.map(([input]) => input)).toEqual([issueRef]);
 
   using _timers = fakeTimers();
   await hoverChip();

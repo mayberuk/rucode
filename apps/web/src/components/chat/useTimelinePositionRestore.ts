@@ -1,5 +1,5 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import { isChiefMailId } from "@t3tools/contracts";
+import { isChiefMailId } from "@t3tools/contracts/chief";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
 import { observeResize } from "~/lib/observeResize";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";

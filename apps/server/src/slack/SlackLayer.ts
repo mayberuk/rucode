@@ -1,4 +1,4 @@
-import { SLACK_DEFAULT_COMMAND } from "@t3tools/contracts";
+import { SLACK_DEFAULT_COMMAND } from "@t3tools/contracts/slack";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -8,7 +8,7 @@ import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { HttpClient } from "effect/http";
+import type * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerConfig from "../config.ts";
 import type * as ProcessRunner from "../processRunner.ts";

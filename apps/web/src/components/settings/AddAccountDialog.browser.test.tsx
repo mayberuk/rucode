@@ -4,17 +4,18 @@ import {
   AccountKey,
   AccountPoolKey,
   AccountRegistryError,
-  EnvironmentId,
-  ProviderInstanceId,
   type AccountReadBack,
   type AccountRegistryEntry,
   type AccountSignIn,
-  type ProviderAuthState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { StrictMode, useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";

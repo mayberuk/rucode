@@ -1,21 +1,21 @@
 import {
-  CoordinatorError,
   IsoDateTime,
-  OrchestratorMcpFailure,
-  ProviderUserInputAnswers,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
-  type CoordinatorThreadRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, type CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 
 import { lastAskedQuestions } from "../../../orchestration-v2/needsYouQuestions.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -364,7 +364,11 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
       })
       .pipe(
         Effect.map((sent) =>
-          result(sent.delivery === "restarted" ? "started" : sent.delivery, sent.runId ?? null),
+          result(
+            sent.delivery === "restarted" ? "started" : sent.delivery,
+            sent.runId ?? null,
+            mode === "steer" && (sent.delivery === "started" || sent.delivery === "queued"),
+          ),
         ),
       );
 
@@ -372,7 +376,7 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
     prefixed: Extract<Message, { readonly text: string }>,
   ) {
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    // OrchestratorMcpService reports an idle thread and an archived one with the same code.
+    // OrchestratorMcpService reports an open question and an archived thread with the same code.
     return yield* send(prefixed, "steer", key).pipe(
       Effect.catchIf(
         (failure) => failure.code === "thread_not_sendable",

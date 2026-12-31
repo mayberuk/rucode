@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
@@ -128,6 +128,12 @@ it("advertises instanceId as a required string wherever an agent picks a model",
       model: "gpt-6-astra",
     });
   }
+});
+
+it("tells agents which attachment ids t3_thread_launch accepts", () => {
+  expect(advertisedOptions(ProjectToolkit.tools.t3_thread_launch, ["attachments"])).toMatchObject({
+    description: expect.stringContaining("t3_attachment_prepare_upload"),
+  });
 });
 
 it("advertises null for t3_queue beforeRunId, which moves a queued message to the end", () => {

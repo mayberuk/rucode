@@ -1,4 +1,5 @@
-import type { ProjectId, ProjectScript } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectScript } from "@t3tools/contracts/project";
 
 import type { ProjectScriptActionResult } from "./ProjectScriptsControl";
 

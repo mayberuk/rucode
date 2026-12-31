@@ -1,5 +1,6 @@
-import { type ChiefDone, EnvironmentId } from "@t3tools/contracts";
-import { RpcClientError } from "effect/rpc";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefDone } from "@t3tools/contracts/chief";
+import * as RpcClientError from "effect/rpc/RpcClientError";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { ComponentProps } from "react";

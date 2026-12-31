@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import type { ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

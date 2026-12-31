@@ -5,9 +5,11 @@ import {
   visibleThreadSearch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentId, NoteMatch } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { NoteMatch } from "@t3tools/contracts/note";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext, useEffect, useState } from "react";
 
 import { useEnvironments } from "./environments";

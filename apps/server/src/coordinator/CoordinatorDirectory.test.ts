@@ -1,12 +1,8 @@
 import { assert, it } from "@effect/vitest";
-import {
-  CoordinatorDirectoryResult,
-  EnvironmentId,
-  OrchestratorMcpFailure,
-  PeerLinkError,
-  ThreadId,
-  type PeerLinkSummary,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorDirectoryResult } from "@t3tools/contracts/coordinator";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PeerLinkError, type PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

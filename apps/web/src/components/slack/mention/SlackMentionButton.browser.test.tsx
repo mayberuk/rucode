@@ -17,11 +17,12 @@ import {
   ProjectId,
   RunId,
   RuntimeRequestId,
-  SlackChannelId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { DEFAULT_CLIENT_SETTINGS, type SidebarThreadSortOrder } from "@t3tools/contracts/settings";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

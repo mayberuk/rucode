@@ -1,5 +1,5 @@
 import { createQuestionInboxEnvironmentAtoms } from "@t3tools/client-runtime/state/question-inbox";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { readQuestionInboxes } from "../features/needsYou/needsYouRows.ts";

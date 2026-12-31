@@ -1,24 +1,26 @@
 import { assert, it } from "@effect/vitest";
+import { AccountPoolError } from "@t3tools/contracts/accountPools";
+import type {
+  AccountSwitchRecord,
+  ThreadAccountChoice,
+  ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import {
-  AccountKey,
-  AccountPoolError,
   MessageId,
-  AccountPoolKey,
-  type AccountSwitchRecord,
   CommandId,
   EnvironmentId,
   EventId,
-  OrchestrationV2Command,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
-  type ModelSelection,
-  type OrchestrationV2Run,
-  type ThreadAccountChoice,
-  type ThreadAccountMode,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  OrchestrationV2Command,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

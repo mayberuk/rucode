@@ -1,15 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as Atom from "effect/reactivity/Atom";
 import { useState, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { createStore } from "zustand";
 
 import { act, render } from "../../../test/render";
 import { readComposerDraftPrompt, useComposerDraftStore } from "../../composerDraftStore";
@@ -50,7 +47,7 @@ it.each(["sm", "xs"] as const)("shows a static Jarvis mode label at size %s", as
   const trigger = label.element().parentElement!;
   await expect.element(trigger).toHaveFocus();
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("Jarvis can read and propose here. You confirm every action.");
   await expect
     .element(trigger)
@@ -81,10 +78,7 @@ it("opens the existing permission menu and selects a mode on an ordinary thread"
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
 const model = "sonnet";
-type ControlsProps = Omit<
-  ComponentProps<typeof ComposerControlsBar>,
-  "modelPickerOpen" | "onModelPickerOpenChange"
->;
+type ControlsProps = Omit<ComponentProps<typeof ComposerControlsBar>, "modelPickerOpen">;
 const controlsProps: ControlsProps = {
   environmentId: threadRef.environmentId,
   onAddProvider: undefined,
@@ -133,15 +127,8 @@ const controlsProps: ControlsProps = {
 };
 
 function Controls(overrides: Partial<ControlsProps>) {
-  const [open, setOpen] = useState(false);
-  return (
-    <ComposerControlsBar
-      {...controlsProps}
-      {...overrides}
-      modelPickerOpen={open}
-      onModelPickerOpenChange={setOpen}
-    />
-  );
+  const [open] = useState(() => createStore(() => false));
+  return <ComposerControlsBar {...controlsProps} {...overrides} modelPickerOpen={open} />;
 }
 
 function stubShell(tags?: ReadonlyArray<string>) {

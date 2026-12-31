@@ -1,12 +1,12 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   UsageCostByType,
   UsageLedgerGroup,
   UsageLedgerResult,
   UsageLedgerStatus,
   UsageTotals,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageLedger";
 import { cacheHitRate } from "@t3tools/shared/usageInsights";
 import {
   formatCount,

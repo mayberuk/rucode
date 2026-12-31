@@ -1,14 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  type AccountOwnerCheckSettings,
-  EventId,
-  type OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AccountOwnerCheckSettings } from "@t3tools/contracts/accountSwitching";
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -21,7 +17,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import Rejudge from "../persistence/Migrations/181_ThreadAccountOwnerRejudge.ts";
+import Rejudge from "../persistence/ForkSchema/rejudgeThreadOwners.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -599,6 +595,8 @@ it.effect("judges again what counting stored too early, keeping what was right",
       yield* stored("right", "personal");
       yield* stored("work", "company");
       yield* stored("helper", "personal", true);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT OR REPLACE INTO effect_sql_migrations (migration_id, name) VALUES (180, 'ThreadAccountOwner')`;
       yield* Rejudge;
     });
     const results = yield* run({

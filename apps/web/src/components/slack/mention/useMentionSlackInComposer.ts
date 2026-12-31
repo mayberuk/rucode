@@ -2,11 +2,8 @@ import { RegistryContext } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type {
-  EnvironmentId,
-  SlackConversationRef,
-  SlackConversationSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SlackConversationRef, SlackConversationSummary } from "@t3tools/contracts/slack";
 import { useGT } from "gt-react";
 import { useContext } from "react";
 

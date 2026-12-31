@@ -1,4 +1,5 @@
-import { MAX_SCRIPT_ID_LENGTH, ProjectScriptIcon, type ProjectScript } from "@t3tools/contracts";
+import { MAX_SCRIPT_ID_LENGTH } from "@t3tools/contracts/keybindings";
+import { ProjectScriptIcon, type ProjectScript } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 
 export interface ProjectActionCandidate {

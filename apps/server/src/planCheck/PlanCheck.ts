@@ -1,12 +1,10 @@
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError } from "@t3tools/contracts/chief";
 import {
-  ChiefError,
-  CommandId,
-  MessageId,
   PlanEstimate,
   type PlanCheckState,
   type PlanStartInput,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/planCheck";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { PLAN_CHECK_TIMEOUT } from "@t3tools/provider-core/server/textGenerationOperations";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";

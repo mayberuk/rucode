@@ -1,13 +1,9 @@
-import type { ChiefCard } from "@t3tools/contracts";
-import {
-  CoordinatorError,
-  EnvironmentAuthorizationError,
-  MessageId,
-  type QuestionInboxState,
-  RuntimeRequestId,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";

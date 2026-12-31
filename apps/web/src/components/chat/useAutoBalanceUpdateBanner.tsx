@@ -1,13 +1,10 @@
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { refusedUpdateReason, type ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import { useState } from "react";
-
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
-import { environmentSessionStatesAtom } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
 import {
   buildVersionMismatchDismissalKey,
   dismissServerUpdateFailure,
@@ -19,16 +16,19 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import {
-  canUpdateServer,
   ServerUpdateAction,
+  ServerUpdateErrorText,
   ServerUpdateProgress,
   ServerUpdatesAction,
+  canUpdateServer,
   ServerUpdateWaiting,
 } from "../ServerUpdateAction";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
+import { environmentSessionStatesAtom } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
 
 export function useAutoBalanceUpdateBanner(
   environments: readonly EnvironmentPresentation[],
@@ -64,6 +64,7 @@ export function useAutoBalanceUpdateBanner(
       return [];
     const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
     const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
+    const targetVersion = state.status === "idle" ? mismatch!.clientVersion : state.targetVersion;
     return [
       {
         environmentId: environment.environmentId,
@@ -71,7 +72,8 @@ export function useAutoBalanceUpdateBanner(
         selfUpdate,
         installation: environment.serverConfig?.environment.capabilities.serverInstallation,
         desktopAppUpdate,
-        targetVersion: state.status === "idle" ? mismatch!.clientVersion : state.targetVersion,
+        targetVersion,
+        refusal: refusedUpdateReason(environment.serverConfig, targetVersion),
         connected: environment.connection.phase === "connected",
         remoteUpdate: selfUpdate !== null && (selfUpdate !== "desktop-managed" || desktopAppUpdate),
         state,
@@ -90,6 +92,7 @@ export function useAutoBalanceUpdateBanner(
     (machine) =>
       machine.connected &&
       machine.remoteUpdate &&
+      machine.refusal === null &&
       machine.state.status !== "running" &&
       machine.state.status !== "waiting",
   );
@@ -156,6 +159,10 @@ export function useAutoBalanceUpdateBanner(
                     </div>
                     <ServerUpdateAction {...machine} />
                   </>
+                ) : machine.refusal !== null ? (
+                  <div className="text-muted-foreground">
+                    <ServerUpdateErrorText message={machine.refusal} />
+                  </div>
                 ) : (
                   <div className="text-muted-foreground">
                     {machine.connected

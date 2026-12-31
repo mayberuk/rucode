@@ -3,59 +3,42 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  AccountKey,
-  AccountPoolKey,
-  type AccountPoolBook,
-  type AccountSignInStatus,
   CommandId,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
-  EventId,
-  isProviderNativeSubagentThread,
   MessageId,
-  type ModelSelection,
-  OrchestratorMcpCreateThreadsResult,
+  ProjectId,
+  ThreadId,
+  EventId,
+  ProviderThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
+  OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpThreadReadView,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  type ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   decodeProviderReplayNdjson,
   materializeReplayTranscriptWorkspace,
 } from "@t3tools/provider-testing/replayTranscript";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
-import { McpSchema, McpServer } from "effect/ai";
-
-import * as AccountAsks from "../accounts/ask/AccountAsks.ts";
-import { AccountAskSlot } from "../accounts/ask/accountGrant.ts";
-import * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
-import * as AccountRegistry from "../accounts/AccountRegistry.ts";
-import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
-import * as ClaudePoolMemory from "../accounts/pools/ClaudePoolMemory.ts";
-import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -63,16 +46,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
-import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
-import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
@@ -80,9 +55,33 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { freshHandoff } from "./threadFreshHandoff.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey, type AccountSignInStatus } from "@t3tools/contracts/accounts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as AccountAsks from "../accounts/ask/AccountAsks.ts";
+import { AccountAskSlot } from "../accounts/ask/accountGrant.ts";
+import * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
+import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
+import * as ClaudePoolMemory from "../accounts/pools/ClaudePoolMemory.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { freshHandoff } from "./threadFreshHandoff.ts";
 
 /** A task delegated here always has a local child thread. */
 const localChild = (childThreadId: ThreadId | null): ThreadId => {
@@ -260,7 +259,7 @@ describe("orchestrator MCP toolkit", () => {
       const layerAdapterRegistry = CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
         transcript,
       ).pipe(Layer.provide(McpProviderSessions.layer));
-      const layerTest = Layer.merge(
+      const layerTest = Layer.mergeAll(
         McpHttpServer.layerOrchestratorToolkit,
         McpHttpServer.layerThreadToolkit,
       ).pipe(
@@ -481,6 +480,27 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ).toBe(true);
 
+        const beforeSelfRead = threadRecordReads.length;
+        yield* invoke("t3_thread_read", { threadId: parentThreadId, limit: 1 });
+        expect(
+          threadRecordReads
+            .slice(beforeSelfRead)
+            .some(({ fields }) => fields.includes("subagents")),
+        ).toBe(false);
+
+        const beforeProgress = threadRecordReads.length;
+        const progress = yield* invoke("t3_thread_read", {
+          threadId: delegated.childThreadId,
+          limit: 1,
+          include: ["ids"],
+        });
+        const progressPage = yield* decodeThreadRead(progress.structuredContent);
+        expect(progressPage.items.map((item) => item.runId)).toEqual([runningFollowup.runId]);
+        expect(
+          threadRecordReads
+            .slice(beforeProgress)
+            .some(({ fields }) => fields.includes("turnItems")),
+        ).toBe(false);
         const recordReadCountBefore = threadRecordReads.length;
         const pendingStatusCall = yield* invoke("task_status", {
           taskId: delegated.taskId,
@@ -751,7 +771,10 @@ describe("orchestrator MCP toolkit", () => {
             textOffset: result.length,
           });
         } else {
-          expect(read.structuredContent).toEqual(parentlessRead.structuredContent);
+          const parentlessPage = yield* decodeThreadRead(parentlessRead.structuredContent);
+          expect(firstPage.items.map((item) => [item.itemId, item.text])).toEqual(
+            parentlessPage.items.map((item) => [item.itemId, item.text]),
+          );
         }
         const readWith = (args: object, as = invocation) =>
           invoke(
@@ -788,8 +811,20 @@ describe("orchestrator MCP toolkit", () => {
           updatedAt: fullItem.updatedAt,
         });
 
+        // An agent's items leave out unset fields and defaults, which toEqual treats as undefined.
+        const agentItems = items.map((item) => ({
+          ...item,
+          visibility: undefined,
+          sourceThreadId: undefined,
+          status: item.status === "completed" ? undefined : item.status,
+          title: item.title ?? undefined,
+          messageId: item.messageId ?? undefined,
+          createdBy: item.createdBy ?? undefined,
+          creationSource: item.creationSource ?? undefined,
+          textTruncated: item.textTruncated || undefined,
+        }));
         const short = { ...page, thread: shortThread, items: firstPage.items };
-        expect(yield* readWith({ include: ["ids"] })).toEqual({ ...short, items });
+        expect(yield* readWith({ include: ["ids"] })).toEqual({ ...short, items: agentItems });
         expect(yield* readWith({ include: ["thread", "runs"] })).toEqual({
           ...short,
           thread,
@@ -805,7 +840,7 @@ describe("orchestrator MCP toolkit", () => {
           ...page,
           thread,
           recentRuns,
-          items,
+          items: agentItems,
         });
         let text = finalItem!.text ?? "";
         let nextTextOffset = finalItem?.nextTextOffset ?? null;
@@ -888,6 +923,12 @@ describe("orchestrator MCP toolkit", () => {
             SELECT cause_thread_id FROM thread_owner_causes WHERE thread_id = ${targetThreadId}
           `,
         ).toEqual([{ cause_thread_id: parentThreadId }]);
+        // Archiving detaches the provider session, so it must not land under the caller's own turn.
+        const beforeSelfArchive = yield* orchestrator.getThreadProjection(parentThreadId);
+        expect(beforeSelfArchive.runs.map((run) => run.status)).toContain("running");
+        yield* invoke("t3_thread_organize", { action: "archive" });
+        const afterSelfArchive = yield* orchestrator.getThreadProjection(parentThreadId);
+        expect(afterSelfArchive.thread.archivedAt).toBeNull();
       }).pipe(Effect.provide(layerTest));
     }),
   );

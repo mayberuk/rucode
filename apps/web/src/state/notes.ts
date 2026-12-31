@@ -1,11 +1,7 @@
-import {
-  IssueTrackerKind,
-  WS_METHODS,
-  type EnvironmentId,
-  type IssueSnapshotResult,
-  type Note,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueSnapshotResult } from "@t3tools/contracts/issue";
+import type { Note } from "@t3tools/contracts/note";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { createNoteEnvironmentAtoms } from "@t3tools/client-runtime/state/notes";
 import {
   createEnvironmentRpcCommand,
@@ -14,7 +10,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { NoteText } from "../components/chat/composerSend.logic";

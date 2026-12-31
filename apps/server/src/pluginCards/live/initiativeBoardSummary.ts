@@ -10,7 +10,7 @@ import {
   type PluginInitiativePhase,
   PluginInitiativeStageState,
   type PluginInitiativeWave,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

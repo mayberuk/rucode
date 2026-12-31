@@ -1,16 +1,15 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type PluginBoardCard,
-  type PluginBoardLane,
-  type PluginBoardMoveInput,
-  type PluginBoardState,
-  type PluginInitiativeBoard,
-  type PluginInitiativePart,
-  type PluginInitiativeWave,
-  type PluginLiveInitiative,
-  type PluginLiveState,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PluginBoardCard,
+  PluginBoardLane,
+  PluginBoardMoveInput,
+  PluginBoardState,
+  PluginInitiativeBoard,
+  PluginInitiativePart,
+  PluginInitiativeWave,
+  PluginLiveInitiative,
+  PluginLiveState,
+} from "@t3tools/contracts/pluginCards";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -19,7 +18,8 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createContext } from "react";
 import { vi } from "vite-plus/test";
 import { ToastProvider } from "~/components/ui/toast";

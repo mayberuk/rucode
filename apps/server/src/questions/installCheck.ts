@@ -1,4 +1,5 @@
-import type { InstalledCopy, ReadyToTryReport } from "@t3tools/contracts";
+import type { ReadyToTryReport } from "@t3tools/contracts/coordinator";
+import type { InstalledCopy } from "@t3tools/contracts/questionInbox";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";

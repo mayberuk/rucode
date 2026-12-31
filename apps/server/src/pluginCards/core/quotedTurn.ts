@@ -1,4 +1,4 @@
-import { PluginCardError } from "@t3tools/contracts";
+import { PluginCardError } from "@t3tools/contracts/pluginCards";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -1,4 +1,4 @@
-import type { ReadyToTryItem } from "@t3tools/contracts";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";

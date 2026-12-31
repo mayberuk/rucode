@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EditorId,
-  EnvironmentId,
-  PluginInitiativePhase,
-  PluginStepState,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { PluginInitiativePhase, PluginStepState } from "@t3tools/contracts/pluginCards";
 import { part, plural, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,

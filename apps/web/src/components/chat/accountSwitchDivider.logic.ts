@@ -1,10 +1,6 @@
-import type {
-  AccountKey,
-  AccountPoolKey,
-  AccountSwitchRecord,
-  OrchestrationV2ProjectedTurnItem,
-  ThreadAccountMode,
-} from "@t3tools/contracts";
+import type { AccountSwitchRecord, ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import type { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { poolScopeOf, type AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, select } from "gt-react";

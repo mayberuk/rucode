@@ -1,11 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ThreadId,
-  type LoginReading,
-  type PieceFacts,
-  type PieceWaitParameters,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { LoginReading, PieceFacts, PieceWaitParameters } from "@t3tools/contracts/promises";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

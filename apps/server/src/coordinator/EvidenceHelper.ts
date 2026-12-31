@@ -1,15 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Ids are minted with node:crypto's synchronous randomUUID.
+import { CommandId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   CoordinatorError,
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
   type CoordinatorCall,
   type CoordinatorCallId,
   type EvidenceSource,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "node:crypto";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

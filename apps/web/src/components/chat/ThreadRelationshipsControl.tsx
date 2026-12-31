@@ -24,28 +24,24 @@ import {
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
-import {
-  isPreferredRemoteSubagent,
-  partitionProjectionSubagents,
-} from "@t3tools/client-runtime/state/thread-subagents";
+import { isPreferredRemoteSubagent } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
+import { NodeId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  canStopNativeSubagent,
   isProviderNativeSubagentThread,
-  NodeId,
-  type EnvironmentId,
-  type OrchestrationV2HandoffLink,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
-  type ScopedThreadRef,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+  type OrchestrationV2HandoffLink,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
-import { groupBy } from "effect/Array";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -53,7 +49,6 @@ import {
   BotIcon,
   ChevronDownIcon,
   CornerLeftUpIcon,
-  OrbitIcon,
   GitForkIcon,
   MessagesSquareIcon,
   MoreHorizontalIcon,
@@ -61,25 +56,27 @@ import {
   PlusIcon,
   SquareIcon,
   UnplugIcon,
+  OrbitIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
-
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
-import { useLinkedThreadOpener } from "../../state/linkedThreadView";
+import { readLinkedThreadOpen, useLinkedThreadOpener } from "../../state/linkedThreadView";
 import {
   useProjects,
   useQuietThreadProjection,
-  useQuietThreadShell,
   useQuietThreadShellSelector,
+  useThreadOutline,
   useThreadRelationshipShells,
   useReopenedRemoteTasks,
   useHiddenThreadKeys,
   useAnyEnvironmentHiding,
+  useExcludedSubagentIds,
   useThreadHasSubagents,
+  useQuietThreadShell,
 } from "../../state/entities";
 import {
   useEnvironmentConnected,
@@ -111,7 +108,6 @@ import {
   useRightPanelStore,
   withoutConversationSurfaces,
 } from "../../rightPanelStore";
-
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -417,7 +413,11 @@ function RemoteSubagentRow(props: {
             <span className="shrink-0 tabular-nums">
               ·{" "}
               {showElapsed ? (
-                <AgentElapsed agent={timing} compact />
+                <AgentElapsed
+                  environmentId={props.parentRef.environmentId}
+                  agent={timing}
+                  compact
+                />
               ) : (
                 threadRelationshipStatusLabel(status, m)
               )}
@@ -525,6 +525,16 @@ function LinkedRelationshipRow(props: {
       params: buildThreadRouteParams(linkedRef),
     });
   };
+  // Being delegated here took no link from here, so without one this client has to connect there.
+  const openUnconnected = async () => {
+    const location = router.latestLocation;
+    const open = await readLinkedThreadOpen(props.childRef.environmentId, linkedRef.environmentId);
+    if (router.latestLocation !== location) return;
+    if (open === "linked") opener?.open("main");
+    else {
+      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(linkedRef) });
+    }
+  };
   return (
     <li className="group relative flex h-8 items-center rounded-lg">
       <Tooltip>
@@ -538,7 +548,7 @@ function LinkedRelationshipRow(props: {
               aria-disabled={unavailable || undefined}
               onClick={() => {
                 if (unavailable) return;
-                if (opener?.mode === "linked") opener.open("main");
+                if (opener?.mode === "linked") void openUnconnected();
                 else void openLinkedThread();
               }}
             />
@@ -668,11 +678,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const gt = useGT();
   const m = useMessages();
   const ref = scopeThreadRef(props.environmentId, props.threadId);
-  const projection = useQuietThreadProjection(ref)?.projection ?? null;
+  const projection = useThreadOutline(ref)?.projection ?? null;
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const relationshipShells = useThreadRelationshipShells(ref);
   const threadHasSubagents = useThreadHasSubagents(ref);
+  const excludedChildIds = useExcludedSubagentIds(ref);
   const hiddenKeys = useHiddenThreadKeys();
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
@@ -829,11 +840,22 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         : { ...row, edge: { ...row.edge, status: workflowGroup.workflow.status } };
     });
   const canMerge = mergeTargetThreadId !== null && latestMergeBackRun !== null;
+  // The parent keeps a record of an agent whose thread is gone; the title lookup below tells a
+  // deleted thread from one archived since the archived snapshot was read.
+  const isAgentWithoutThread = ({ threadId, edge }: ThreadRelationshipWalkRow) =>
+    excludedChildIds?.has(threadId) === true &&
+    edge.kind === "subagent" &&
+    !isParentThreadRelationship(edge, props.threadId) &&
+    isFinishedAgentStatus(edge.status) &&
+    graph.nodes.get(threadId)?.missing === true;
+  const liveShellIds = new Set(liveShells.map((thread) => thread.id));
   const unlistedThreadIds = relationshipRows
     .filter(
-      ({ threadId, edge }) =>
-        !liveShells.some((thread) => thread.id === threadId) &&
-        (edge.kind !== "subagent" || !subagentsByThreadId.get(threadId)?.title),
+      (row) =>
+        !liveShellIds.has(row.threadId) &&
+        (row.edge.kind !== "subagent" ||
+          isAgentWithoutThread(row) ||
+          !subagentsByThreadId.get(row.threadId)?.title),
     )
     .map(({ threadId }) => threadId);
   const threadTitles = useEnvironmentQuery(
@@ -846,16 +868,18 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   );
   const resolvedThreadTitles = threadTitles.data ?? {};
   // Transfers can outlive their endpoints, so wait for the lookup before rendering a transfer-only row.
-  const visibleRelationships = relationshipRows.filter(
-    ({ threadId, edge }) =>
-      edge.kind === "subagent" ||
+  const visibleRelationships = relationshipRows.filter((row) => {
+    const { threadId, edge } = row;
+    return (
+      (edge.kind === "subagent" && !isAgentWithoutThread(row)) ||
       !unlistedThreadIds.includes(threadId) ||
       Object.hasOwn(resolvedThreadTitles, threadId) ||
       ((!threadTitles.isSuccess || threadTitles.isPending) &&
         (edge.kind !== "transfer" ||
           graph.nodes.get(threadId)?.missing !== true ||
-          threadTitles.error !== null)),
-  );
+          threadTitles.error !== null))
+    );
+  });
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
 
   const {
@@ -863,7 +887,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     active = [],
     previous = [],
     sideChats = [],
-  } = groupBy(visibleRelationships, ({ threadId, edge }) => {
+  } = Arr.groupBy(visibleRelationships, ({ threadId, edge }) => {
     if (edge.kind === "handoff") return "related";
     const isParent = isParentThreadRelationship(edge, props.threadId);
     if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.sideChat === true)
@@ -871,7 +895,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     if (edge.kind !== "subagent" || isParent) return "related";
     return isFinishedAgentStatus(edge.status) ? "previous" : "active";
   });
-  const liveShellIds = new Set(relationshipShells.map((thread) => thread.id));
   const hasOmittedAppOwnedChild = (rows: ReadonlyArray<ThreadRelationshipWalkRow>) =>
     rows.some(({ threadId, edge }) => {
       if (edge.kind !== "subagent" || isParentThreadRelationship(edge, props.threadId)) {
@@ -912,7 +935,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       remoteByChild.set(key, remote);
     }
   }
-  const { remoteActive = [], remotePrevious = [] } = groupBy(
+  const { remoteActive = [], remotePrevious = [] } = Arr.groupBy(
     [...remoteByChild.values()].map((remote) => ({ remote })),
     ({ remote }) => (isFinishedAgentStatus(remote.status) ? "remotePrevious" : "remoteActive"),
   );
@@ -958,7 +981,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const hasSeparateRelationships = delegatedFrom !== undefined || separateHandoffLinks.length > 0;
   const overseenBy = currentThread?.overseenByThreadId ?? null;
   const overseerId = overseenBy !== null && !isHiddenRelation(overseenBy) ? overseenBy : null;
-  const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.length > 0;
 
   const lineageVisible =
     props.showLineage &&
@@ -968,7 +990,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       runningCount > 0 ||
       remoteActive.length > 0 ||
       remotePrevious.length > 0 ||
-      hasProjectionSubagents ||
+      threadHasSubagents ||
       hasSeparateRelationships ||
       overseerId !== null ||
       // Disconnect lives in this heading, so a thread with only side chats still shows it.
@@ -1129,11 +1151,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     const canStop =
       agent &&
       (agent.origin === "app_owned" ||
-        (agent.origin === "provider_native" &&
-          agent.driver === "claudeAgent" &&
-          agent.runId != null &&
-          agent.nativeTaskRef?.strength === "strong" &&
-          agent.nativeTaskRef.nativeId !== null &&
+        (canStopNativeSubagent(agent) &&
           ["pending", "running", "waiting"].includes(agent.nativeStatus))) &&
       agent.startedAt &&
       ["pending", "running", "waiting"].includes(agent.status);
@@ -1181,7 +1199,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         modelSelection={agent.modelSelection}
         providers={providers}
         driver={providerDriver}
-        elapsed={<AgentElapsed agent={agent} />}
+        elapsed={<AgentElapsed environmentId={props.environmentId} agent={agent} />}
         status={parked ? "waiting" : agent.status}
         result={agent.result}
         progress={agent.progress}
@@ -1216,7 +1234,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           <span
             className={`shrink-0 text-2xs font-normal tabular-nums text-muted-foreground ${canStopWorkflow ? "min-w-6 text-end" : ""} ${trailingVisibilityClass}`}
           >
-            <AgentElapsed agent={agent} compact />
+            <AgentElapsed environmentId={props.environmentId} agent={agent} compact />
           </span>
         ) : !isMergeTarget ? (
           <span
@@ -1253,6 +1271,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       return (
         <ThreadLineageWorkflowRow
           key={threadId}
+          environmentId={props.environmentId}
           group={workflowGroup}
           providerInstanceId={agent.providerInstanceId}
           provider={provider}

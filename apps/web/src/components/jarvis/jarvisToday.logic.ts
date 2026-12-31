@@ -1,4 +1,5 @@
-import type { EnvironmentId, JarvisToday, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisToday } from "@t3tools/contracts/jarvis";
 
 type JarvisTodayView =
   | { kind: "no-environment" }

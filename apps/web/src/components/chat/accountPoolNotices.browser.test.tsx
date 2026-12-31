@@ -1,5 +1,6 @@
 import "~/index.css";
-import { AccountKey, AccountPoolKey, type AccountRunWait } from "@t3tools/contracts";
+import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

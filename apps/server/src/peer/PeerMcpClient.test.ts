@@ -1,6 +1,5 @@
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -8,15 +7,16 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -24,6 +24,8 @@ import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Logger from "effect/Logger";
 
 const Result = Schema.Struct({ modes: Schema.String });
 const toolkit = Toolkit.make(
@@ -331,7 +333,7 @@ it.effect("bounds the session handshake, not a tool call that waits longer", () 
       yield* TestClock.adjust(Duration.seconds(10));
       expect(yield* Fiber.join(stalled)).toMatchObject({
         code: "orchestration_error",
-        message: PeerMcpClient.transportFailure.sessionNotStarted.message,
+        message: expect.stringMatching(/did not start a session.*Retry once in a moment/),
       });
     }
 
@@ -368,6 +370,16 @@ const answering = (answers: ReadonlyArray<number | "drop">) => {
 
 it.effect.each([
   {
+    name: "a peer no address answers as",
+    answers: [],
+    silent: true,
+    says: [
+      /^Box did not answer at https:\/\/peer\.example, https:\/\/box\.example\. /,
+      /the call did not run there/,
+      /Retrying right away rarely helps/,
+    ],
+  },
+  {
     name: "a session that never starts",
     answers: ["drop"],
     says: [/did not start a session/, /The call did not run there/, /Retry once/],
@@ -392,11 +404,26 @@ it.effect.each([
     const outcomes: Array<Outcome> = [];
     const probe = yield* probeThrough(answering(failure.answers), {
       recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome)),
+      ...("silent" in failure
+        ? {
+            resolve: () =>
+              Effect.fail(
+                PeerLinks.LinkedPeerSilent.at({
+                  label: "Box",
+                  urls: ["https://peer.example", "https://box.example"],
+                }),
+              ),
+          }
+        : {}),
     });
     const failed = yield* Effect.flip(probe);
     // Still the code RemoteDelegation follows again, unlike a revoked or expired link.
     expect(failed.code).toBe("orchestration_error");
     for (const said of failure.says) expect(failed.message).toMatch(said);
+    // A user is shown the same failure without the last pattern, the advice to the agent.
+    const diagnosis = PeerMcpClient.isPeerTransportFailure(failed) ? failed.diagnosis : "";
+    for (const said of failure.says.slice(0, -1)) expect(diagnosis).toMatch(said);
+    expect(diagnosis).not.toMatch(failure.says.at(-1)!);
     // A lost transport says nothing lasting about the link, so the listing stays clean.
     expect(outcomes).toEqual([{ error: failed.message, reason: "offline", transient: true }]);
   }),

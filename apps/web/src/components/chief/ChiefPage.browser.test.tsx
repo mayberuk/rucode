@@ -1,19 +1,12 @@
-import {
-  type AccountPoolBook,
-  AccountPoolKey,
-  type AccountPoolSnapshot,
-  ChiefError,
-  EnvironmentId,
-  ThreadId,
-  WS_METHODS,
-  type ChiefCard,
-  type ChiefSnapshot,
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
-  ProviderInstanceId,
-  type QuestionInboxState,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import type { AccountPoolBook, AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
+import { AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError, type ChiefCard, type ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { CoordinatorSnapshot, CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";

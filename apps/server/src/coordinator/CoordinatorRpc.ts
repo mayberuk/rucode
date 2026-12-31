@@ -1,25 +1,25 @@
-import {
-  type CoordinatorAskWhyInput,
-  type CoordinatorCreateInput,
-  type CoordinatorUpdateInput,
-  type CoordinatorDecideCallInput,
-  type CoordinatorGetBoardInput,
-  type CoordinatorListCallsInput,
-  type CoordinatorListWakesInput,
-  type CoordinatorMarkDeadLetterReadInput,
-  type CoordinatorRemoveWatchInput,
-  type CoordinatorRetireGrantEntryInput,
-  type CoordinatorRetireStandingOrderInput,
-  type CoordinatorSetFlagStatusInput,
-  type CoordinatorSetHoldInput,
-  type CoordinatorSetRuleEffectInput,
-  type CoordinatorSetSettingsInput,
-  type CoordinatorSnoozeRuleInput,
-  type CoordinatorThreadInput,
-  type CoordinatorUpsertGrantEntryInput,
-  type CoordinatorUpsertStandingOrderInput,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type {
+  CoordinatorAskWhyInput,
+  CoordinatorCreateInput,
+  CoordinatorUpdateInput,
+  CoordinatorDecideCallInput,
+  CoordinatorGetBoardInput,
+  CoordinatorListCallsInput,
+  CoordinatorListWakesInput,
+  CoordinatorMarkDeadLetterReadInput,
+  CoordinatorRemoveWatchInput,
+  CoordinatorRetireGrantEntryInput,
+  CoordinatorRetireStandingOrderInput,
+  CoordinatorSetFlagStatusInput,
+  CoordinatorSetHoldInput,
+  CoordinatorSetRuleEffectInput,
+  CoordinatorSetSettingsInput,
+  CoordinatorSnoozeRuleInput,
+  CoordinatorThreadInput,
+  CoordinatorUpsertGrantEntryInput,
+  CoordinatorUpsertStandingOrderInput,
+} from "@t3tools/contracts/coordinator";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 
 import type { CoordinatorCaller, CoordinatorService } from "./CoordinatorService.ts";

@@ -1,8 +1,8 @@
 import {
   ExecutionEnvironmentDescriptor,
-  PeerLinkError,
   type SameMachineServer,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

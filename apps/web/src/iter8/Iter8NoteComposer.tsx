@@ -1,4 +1,4 @@
-import type { Iter8Intent } from "@t3tools/contracts";
+import type { Iter8Intent } from "@t3tools/contracts/iter8";
 import { useGT } from "gt-react";
 import { type KeyboardEvent, useState } from "react";
 

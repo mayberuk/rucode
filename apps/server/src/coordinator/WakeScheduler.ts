@@ -3,20 +3,21 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   CommandId,
+  MessageId,
+  type RunId,
+  type IsoDateTime,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   CoordinatorError,
   coordinatorWakeMessageId,
-  MessageId,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type RunId,
   WakeId,
   type CacheWindow,
   type Fact,
-  type IsoDateTime,
-  type ThreadId,
   type WakeDigest,
   type WakeItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { nextFlushAt } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

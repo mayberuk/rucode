@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { isStreamSchema } from "effect/rpc/RpcSchema";
-
+import {
+  AssetCreateUrlInput,
+  AssetCreateUrlResult,
+  AttachmentCreateUploadUrlResult,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "./assets.ts";
+import { ThreadId } from "./baseSchemas.ts";
+import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
+import { WS_METHODS, WsRpcGroup, PeerLinksLinkInput } from "./rpc.ts";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 import { AccountPoolSnapshot } from "./accountPools.ts";
 import { AccountReadBack, AccountRegistryEntry, AccountRegistrySnapshot } from "./accounts.ts";
 import { AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts";
-import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { AuthSourceControlWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { IssueSnapshotInput, IssueSnapshotResult } from "./issue.ts";
-import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import {
   PluginBoardMoveInput,
   PluginBoardMoveResult,
@@ -30,7 +36,6 @@ import {
   ReviewAskThreadInput,
   ReviewerSuggestions,
 } from "./reviewAsk.ts";
-import { PeerLinksLinkInput, WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 const decodeSearchPeopleSuccess = Schema.decodeSync(
   WsRpcGroup.requests.get("reviewAsk.searchPeople")!.successSchema,
@@ -38,7 +43,7 @@ const decodeSearchPeopleSuccess = Schema.decodeSync(
 const subscribeAccountsRpc = WsRpcGroup.requests.get("accounts.subscribe")!;
 const decodeSubscribeAccountsPayload = Schema.decodeSync(subscribeAccountsRpc.payloadSchema);
 const accountStreamSchema = subscribeAccountsRpc.successSchema;
-const accountStream = isStreamSchema(accountStreamSchema)
+const accountStream = RpcSchema.isStreamSchema(accountStreamSchema)
   ? {
       success: accountStreamSchema.success,
       decodeError: Schema.decodeUnknownSync(accountStreamSchema.error),
@@ -63,6 +68,8 @@ if (threadRecapRpc === undefined) throw new Error(`${threadRecapMethod} is not r
 const decodeThreadRecapPayload = Schema.decodeUnknownSync(threadRecapRpc.payloadSchema);
 const decodeThreadRecapSuccess = Schema.decodeSync(threadRecapRpc.successSchema);
 const decodeThreadRecapError = Schema.decodeUnknownSync(threadRecapRpc.errorSchema);
+const decodeAssetInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
+const decodeAssetResult = Schema.decodeSync(AssetCreateUrlResult);
 
 describe("WebSocket RPC contracts", () => {
   describe("accounts", () => {
@@ -95,7 +102,7 @@ describe("WebSocket RPC contracts", () => {
       expect(WS_METHODS.accountsPoolsSubscribe).toBe("accounts.poolsSubscribe");
       const rpc = WsRpcGroup.requests.get("accounts.poolsSubscribe")!;
       expect(decodePoolPayload.get("accounts.poolsSubscribe")!({})).toStrictEqual({});
-      if (!isStreamSchema(rpc.successSchema)) throw new Error("Expected a pool stream");
+      if (!RpcSchema.isStreamSchema(rpc.successSchema)) throw new Error("Expected a pool stream");
       expect(rpc.successSchema.success).toBe(AccountPoolSnapshot);
     });
 
@@ -306,7 +313,7 @@ describe("WebSocket RPC contracts", () => {
       const decodePayload = Schema.decodeUnknownSync(rpc.payloadSchema);
       expect(decodePayload({ threadId: "thread-1" })).toStrictEqual({ threadId: "thread-1" });
       expect(() => decodePayload({})).toThrow(/threadId/);
-      if (!isStreamSchema(rpc.successSchema))
+      if (!RpcSchema.isStreamSchema(rpc.successSchema))
         throw new Error("reviewAsk.subscribe is not a stream");
       expect(rpc.successSchema.success).toBe(ReviewAskRecord);
       const decodeError = Schema.decodeUnknownSync(rpc.successSchema.error);
@@ -403,6 +410,33 @@ describe("WebSocket RPC contracts", () => {
         Exit.isFailure(decodeUpload({ relativeUrl, expiresAt, attachmentId: "attachment" })),
       ).toBe(true);
     }
+  });
+
+  it("keeps edge spaces in asset paths and workspaces", () => {
+    const threadId = ThreadId.make("thread-1");
+
+    for (const resource of [
+      { _tag: "workspace-file", threadId, path: " report.png" },
+      { _tag: "media-file", threadId, path: "/tmp/project/report.png " },
+      { _tag: "draft-workspace-file", cwd: "/tmp/project ", path: " dir /report.png" },
+      { _tag: "project-favicon", cwd: "/tmp/project ", path: " icon.png" },
+      { _tag: "native-app-icon", app: { _tag: "app-path", path: "/Applications/My.app " } },
+      {
+        _tag: SOURCE_CONTROL_MEDIA_ASSET,
+        cwd: "/tmp/project ",
+        url: "https://raw.githubusercontent.com/owner/repo/main/shot.png",
+      },
+    ]) {
+      expect(decodeAssetInput({ resource }).resource).toEqual(resource);
+    }
+
+    expect(
+      decodeAssetResult({
+        relativeUrl: "/api/assets/token.sig/%20icon.png",
+        expiresAt: 10_000,
+        sourcePath: " icon.png",
+      }).sourcePath,
+    ).toBe(" icon.png");
   });
 
   it("rejects server-internal commands sent to dispatchCommand", () => {

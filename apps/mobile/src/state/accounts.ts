@@ -12,23 +12,21 @@ import {
   createUsageInsightsAtoms,
 } from "@t3tools/client-runtime/state/usage-insights";
 import {
-  AuthSettingsWriteScope,
-  type AccountRegistryError,
-  type AccountRegistrySnapshot,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  EnvironmentId,
-  isManagedSettingPath,
-  WS_METHODS,
   type AccountSwitchingSettings,
   type ThreadAccountMode,
-  type ThreadId,
-  type UsageFleetRead,
-  type UsageMachine,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import type { AccountRegistryError, AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { UsageFleetRead, UsageMachine } from "@t3tools/contracts/usageLedger";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { use, useContext } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -324,10 +322,17 @@ export function useSetAutomaticSwitching(): (automatic: boolean) => void {
         writable.map((target) => target.presentation),
         null,
       ),
-      writable.map((target) => ({
-        environmentId: target.environmentId,
-        patch: { accountSwitching: { ...target.settings, automatic } },
-      })),
+      (current) =>
+        current.map(({ environment }) => ({
+          environmentId: environment.environmentId,
+          patch: {
+            accountSwitching: {
+              ...(environment.serverConfig.settings.accountSwitching ??
+                DEFAULT_ACCOUNT_SWITCHING_SETTINGS),
+              automatic,
+            },
+          },
+        })),
     );
   };
 }

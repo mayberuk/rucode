@@ -227,15 +227,21 @@ describe("UsageAggregator", () => {
     const keyed = (outputTokens: number) =>
       record({ dedupeKey: "msg_1:req_1", totals: { ...record().totals, outputTokens } });
     const late = { timestampMs: Date.parse("2026-09-15T00:00:00Z") };
-    aggregator.add(keyed(3), "dir", "first.jsonl");
-    aggregator.add(keyed(50), "dir", "second.jsonl");
+    aggregator.add(keyed(3), "dir", undefined, "first.jsonl");
+    aggregator.add(keyed(50), "dir", undefined, "second.jsonl");
     aggregator.add(
       record({ totals: { ...record().totals, outputTokens: 10 } }),
       "dir",
+      undefined,
       "plain.jsonl",
     );
-    aggregator.add(record({ ...late, dedupeKey: "msg_2:req_2" }), "dir", "late-keyed.jsonl");
-    aggregator.add(record(late), "dir", "late.jsonl");
+    aggregator.add(
+      record({ ...late, dedupeKey: "msg_2:req_2" }),
+      "dir",
+      undefined,
+      "late-keyed.jsonl",
+    );
+    aggregator.add(record(late), "dir", undefined, "late.jsonl");
     aggregator.finish();
 
     // 100 input, 1000 cache-read, 10 cache-write tokens cost $0.002125; output is $5e-5 each.
@@ -287,4 +293,20 @@ describe("makeUsageDayFormatter", () => {
     expect(toDay(Date.parse("2010-11-07T02:00:00Z"))).toBe("2010-11-06");
     expect(toDay(Date.parse("2010-11-07T02:30:30Z"))).toBe("2010-11-07");
   });
+});
+
+it("counts a forked session's shared usage once, as RuCode's when it ran either fork", () => {
+  const aggregator = new UsageAggregator({
+    timeZone: "UTC",
+    sinceDay: "2026-08-01",
+    untilDay: "2026-08-31",
+    rates,
+    t3Sessions: new Set(["t3-fork"]),
+  });
+  aggregator.add(record({ sessionId: "original", dedupeKey: "shared" }));
+  aggregator.add(record({ sessionId: "t3-fork", dedupeKey: "shared" }));
+  aggregator.add(record({ sessionId: "elsewhere", dedupeKey: "own" }));
+  const [bucket] = aggregator.finish().buckets;
+  expect(bucket?.records).toBe(2);
+  expect(bucket?.t3CostUsd).toBeCloseTo(bucket!.costUsd / 2);
 });

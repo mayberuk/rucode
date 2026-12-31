@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ChiefSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefSnapshot } from "@t3tools/contracts/chief";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveChief, type ChiefServer } from "./resolve.ts";

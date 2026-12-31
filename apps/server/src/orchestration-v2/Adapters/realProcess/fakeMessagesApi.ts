@@ -7,7 +7,9 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as NodeHttp from "node:http";
 
 export interface FakeMessagesRequest {

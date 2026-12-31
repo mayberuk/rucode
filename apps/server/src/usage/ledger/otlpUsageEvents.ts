@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest is effectful; this mapper is synchronous.
 import * as NodeCrypto from "node:crypto";
 
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   UsageRecordSource,
-  type EnvironmentId,
   type UsageRecord,
   type UsageRecordSource as UsageRecordSourceType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

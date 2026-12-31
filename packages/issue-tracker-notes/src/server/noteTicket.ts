@@ -17,7 +17,7 @@ import {
   NoteTitle,
   type NoteSource,
   type NoteStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
 
 import {
   firstHeading,

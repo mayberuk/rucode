@@ -3,6 +3,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DispatchInstructionFailure,
   type DispatchInstructionEntry,
@@ -11,8 +12,7 @@ import {
   type DispatchInstructionKind,
   type DispatchInstructionPreview,
   type DispatchInstructionPreviewInput,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dispatchInstruction";
 import * as Schema from "effect/Schema";
 
 import { randomUUID } from "~/lib/utils";

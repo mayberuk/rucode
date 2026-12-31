@@ -5,15 +5,16 @@ import {
   EnvironmentId,
   EventId,
   ProjectId,
-  ProviderInstanceId,
-  PullRequestOperationError,
   ThreadId,
-  type Note,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2StoredEvent,
-  type PullRequestSummary,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { Note } from "@t3tools/contracts/note";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { PullRequestOperationError, type PullRequestSummary } from "@t3tools/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

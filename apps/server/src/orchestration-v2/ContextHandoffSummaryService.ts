@@ -1,15 +1,14 @@
-import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  type ModelSelection,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
-  type ProviderDriverKind,
-  type RunId,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2ContextHandoff,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { historyCost, selectHistory } from "@t3tools/provider-core/server/handoffBudget";
 import {
   attributeAnswers,
@@ -35,13 +34,18 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import { awaitsDelivery } from "./ContextHandoffDelivery.ts";
-import { providerHandoffMessage, readInheritedHandoffItems } from "./ContextHandoffService.ts";
+import {
+  attachedContext,
+  providerHandoffMessage,
+  readInheritedHandoffItems,
+} from "./ContextHandoffService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const DEADLINE = "60 seconds";
@@ -52,6 +56,7 @@ const MAX_SUMMARY_BYTES = 40_000;
 const MAX_USER_BYTES = 80_000;
 const MAX_EXCHANGE_BYTES = 24_000;
 const MAX_FACTS_BYTES = 12_000;
+const MAX_EXCERPT_CHARS = 8_000;
 /** Coverage, omitted item IDs and the heading on each message. */
 const FRAMING_BYTES = 4_000;
 const MAX_WORDS = 1_500;
@@ -189,6 +194,7 @@ function summaryModel(
 }
 
 const make = Effect.gen(function* () {
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
@@ -270,6 +276,7 @@ const make = Effect.gen(function* () {
   const readHistory = Effect.fn("ContextHandoffSummaryService.readHistory")(function* (
     handoff: HandoffWithHistory,
     input: HandoffSummaryInput<unknown>,
+    budget: number,
   ) {
     const { thread, runs, turnItems } = yield* projectionStore.getThreadRecords(
       input.threadId,
@@ -354,12 +361,22 @@ const make = Effect.gen(function* () {
     const extracted = new Map(
       handoff.history.messages.map((message) => [message.itemId, message.text]),
     );
+    const excerptChars = Math.min(MAX_EXCERPT_CHARS, Math.floor(budget / 8));
     const candidates = items.flatMap((item): HandoffHistoryCandidate[] => {
-      const message = providerHandoffMessage(item, runsById);
+      const message = providerHandoffMessage(item, runsById, attachmentsDir);
       if (message === null) return [];
       // The extract may hold this text with its references resolved for the new session.
       const text = isStoredAnswer(item) ? undefined : extracted.get(item.id);
-      return [{ item, message: { ...message, text: text ?? message.text } }];
+      return [
+        {
+          item,
+          message: {
+            ...message,
+            text: text ?? message.text,
+            ...attachedContext(item, excerptChars),
+          },
+        },
+      ];
     });
     return {
       thread,
@@ -377,7 +394,7 @@ const make = Effect.gen(function* () {
     input: HandoffSummaryInput<unknown>,
     budget: number,
   ) {
-    const history = yield* readHistory(handoff, input);
+    const history = yield* readHistory(handoff, input, budget);
     const providers = Option.isNone(providerRegistry)
       ? []
       : yield* providerRegistry.value.getProviders;
@@ -502,7 +519,12 @@ const make = Effect.gen(function* () {
     const budgetFor = yield* input.budget;
     const pending = input.handoffs.flatMap((candidate) => candidate.history ?? []);
     const extract = selectHistory({
-      messages: pending.flatMap((history) => history.messages),
+      // Delivery adds attached context only where room is left, so it never decides this.
+      messages: pending.flatMap((history) =>
+        history.messages.map(
+          ({ attachedComments: _, attachedExcerpts: __, ...message }) => message,
+        ),
+      ),
       coverage: pending.map((history) => history.coverage).join("\n"),
       budget: budgetFor(false),
     });

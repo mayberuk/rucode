@@ -2,23 +2,22 @@ import {
   CommandId,
   NodeId,
   EnvironmentId,
-  CoordinatorCallId,
-  CoordinatorError,
-  GrantEntryId,
   MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  type CoordinatorCall,
-  type OrchestrationV2ThreadShell,
-  StandingOrderId,
-  WatchId,
   EventId,
   ProjectId,
   RunId,
   RunAttemptId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorCallId,
+  CoordinatorError,
+  GrantEntryId,
+  type CoordinatorCall,
+  StandingOrderId,
+  WatchId,
   type CallDraft,
   type CoordinatorThreadRecord,
   type DelegateRegistration,
@@ -32,7 +31,9 @@ import {
   type SourceHealth,
   type WakeItem,
   type StandingOrder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -477,11 +478,15 @@ const threadLayers = (state: Lifecycle) => {
           state.active = state.failure === "timeout";
           return { threadId: current(), run: null, timedOut: state.active };
         }),
-      settleThread: ({ commandId, ...input }) =>
+      closeThread: ({ commandId, ...input }) =>
         Effect.gen(function* () {
           assert.notInclude(state.settles, commandId);
           state.settles.push(commandId);
-          assert.deepStrictEqual(input, { threadId: current(), byOwnAgent: false });
+          assert.deepStrictEqual(input, {
+            action: "settle",
+            threadId: current(),
+            byOwnAgent: false,
+          });
           state.operations.push("settle");
           if (state.failure === "settle" || state.active) return yield* disabled;
           return { sequence: 1 };
@@ -3401,7 +3406,9 @@ describe("removing a coordinator through the real orchestrator", () => {
       yield* TestClock.setTime(START);
       const { service, store, threads, threadId } = yield* orchestrated;
       const commandId = CommandId.make("coordinator-settle:refused");
-      yield* Effect.flip(threads.settleThread({ threadId, commandId, byOwnAgent: false }));
+      yield* Effect.flip(
+        threads.closeThread({ action: "settle", threadId, commandId, byOwnAgent: false }),
+      );
       yield* service.setCoordinatorThread(person, null);
       yield* threads.dispatch({
         type: "thread.stop",

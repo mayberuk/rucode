@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Ids are minted with node:crypto's synchronous randomUUID.
+import type { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
   StandingOrderId,
@@ -7,11 +8,9 @@ import {
   type CoordinatorCall,
   type CoordinatorPeer,
   type GrantEntry,
-  type IsoDateTime,
   type StandingOrder,
-  type ThreadId,
   type TurnContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import {
   COORDINATOR_CONTEXT_MAX_BYTES,
   RUCODE_FLAG_INSTRUCTION,

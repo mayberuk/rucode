@@ -1,4 +1,4 @@
-import type { ThreadAccountMode } from "@t3tools/contracts";
+import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { T, useMessages } from "gt-react";

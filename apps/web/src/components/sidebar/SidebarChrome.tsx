@@ -1,28 +1,24 @@
-import { Atom } from "effect/reactivity";
-import * as Schema from "effect/Schema";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  BotIcon,
   ChartNoAxesColumnIcon,
+  SettingsIcon,
+  GiftIcon,
+  BotIcon,
   CircleHelpIcon,
   EllipsisIcon,
   LayoutDashboardIcon,
   NotebookTextIcon,
   ServerIcon,
-  SettingsIcon,
   SlackIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT, plural, part } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import { useStableCallback } from "../../hooks/useStableCallback";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -32,15 +28,14 @@ import {
 } from "../../navigationHistory";
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
-import { useUnthreadedDispatchDecisionTotal } from "../../pluginCards/live/liveAtoms";
 import {
-  useConnectedEnvironmentIds,
-  useEnvironmentIdentities,
   useIssuesSupported,
   usePullRequestsSupported,
+  useConnectedEnvironmentIds,
+  useEnvironmentIdentities,
 } from "../../state/environments";
-import { slackEnvironment } from "../../state/slack";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -50,7 +45,6 @@ import {
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -62,18 +56,25 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { notesSearchFromUrl } from "../notes/notesSearch.logic";
-import { useSlackPageEnvironmentId } from "../slack/page/useSlackPageEnvironmentId";
-import { useJarvisEnabled } from "../jarvis/useJarvisToday";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
-import { SidebarMachineLines, useSidebarMachines } from "./SidebarMachineLines";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useUnthreadedDispatchDecisionTotal } from "../../pluginCards/live/liveAtoms";
+import { slackEnvironment } from "../../state/slack";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { notesSearchFromUrl } from "../notes/notesSearch.logic";
+import { useSlackPageEnvironmentId } from "../slack/page/useSlackPageEnvironmentId";
+import { useJarvisEnabled } from "../jarvis/useJarvisToday";
+import { SidebarMachineLines, useSidebarMachines } from "./SidebarMachineLines";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -257,7 +258,8 @@ function SidebarUtilityItem({
   expanded?: boolean;
 }) {
   return (
-    <SidebarMenuItem className="-me-1 shrink-0">
+    // Shrinks only when the footer row runs out of room.
+    <SidebarMenuItem className="-me-1 min-w-0 *:max-w-full">
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton
@@ -383,10 +385,20 @@ const SidebarJarvisItem = memo(function SidebarJarvisItem({
   );
 });
 
+function WrappedUnopenedDot() {
+  return (
+    <span
+      aria-hidden
+      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+    />
+  );
+}
+
 const SidebarMoreMenu = memo(function SidebarMoreMenu({
   pullRequestsVisible,
   issuesVisible,
   usageVisible,
+  wrapped,
   onNeedsYou,
   onPullRequests,
   onIssues,
@@ -395,6 +407,8 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
   pullRequestsVisible: boolean;
   issuesVisible: boolean;
   usageVisible: boolean;
+  /** Set when the row has no room for Wrapped. */
+  wrapped: { readonly unopened: boolean; readonly onOpen: () => void } | null;
   onNeedsYou: () => void;
   onPullRequests: () => void;
   onIssues: () => void;
@@ -416,6 +430,7 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
           }
         >
           <EllipsisIcon />
+          {wrapped?.unopened ? <WrappedUnopenedDot /> : null}
         </SharedTooltipTrigger>
         <MenuPopup side="top" align="end">
           <MenuItem onClick={onNeedsYou}>
@@ -438,6 +453,15 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
             <MenuItem onClick={onUsage}>
               <ChartNoAxesColumnIcon />
               {gt`Usage`}
+            </MenuItem>
+          ) : null}
+          {wrapped ? (
+            <MenuItem onClick={wrapped.onOpen}>
+              <GiftIcon />
+              {gt`Wrapped 2026`}
+              {wrapped.unopened ? (
+                <span aria-hidden className="ms-auto size-2 rounded-full bg-primary" />
+              ) : null}
             </MenuItem>
           ) : null}
         </MenuPopup>
@@ -464,6 +488,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+  const isWrappedUnopened = useWrappedUnopened();
+  // Eight items and a Slack count do not fit one row at the default sidebar width.
+  const wrappedInMore = useJarvisEnabled();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -501,6 +528,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     void navigate({ to: "/usage" });
   };
 
+  const handleWrappedClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/wrapped" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -508,7 +540,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
 
   return (
     // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="shrink-0 flex-row flex-wrap items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+    <SidebarMenu className="shrink-0 flex-row flex-wrap items-center @min-[10.5rem]:@max-[12.5rem]:[&_[data-size=icon-compact]]:max-w-6">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -552,6 +584,18 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             }
             onClick={onToggleMachines}
           />
+          {wrappedInMore ? null : (
+            <SidebarUtilityItem
+              icon={
+                <>
+                  <GiftIcon />
+                  {isWrappedUnopened ? <WrappedUnopenedDot /> : null}
+                </>
+              }
+              label={gt`Wrapped 2026`}
+              onClick={handleWrappedClick}
+            />
+          )}
           <SidebarJarvisItem closeMobileSidebar={closeMobileSidebar} />
           <SidebarBoardItem
             closeMobileSidebar={closeMobileSidebar}
@@ -561,6 +605,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             pullRequestsVisible={pullRequestsSupported && !hiddenEntries.includes("pullRequests")}
             issuesVisible={issuesSupported && !hiddenEntries.includes("issues")}
             usageVisible={!hiddenEntries.includes("usage")}
+            wrapped={
+              wrappedInMore ? { unopened: isWrappedUnopened, onOpen: handleWrappedClick } : null
+            }
             onNeedsYou={handleNeedsYouClick}
             onPullRequests={handlePullRequestsClick}
             onIssues={handleIssuesClick}
@@ -569,8 +616,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
         </>
       )}
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });

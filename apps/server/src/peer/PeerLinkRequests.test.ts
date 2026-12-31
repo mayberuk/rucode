@@ -1,4 +1,4 @@
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -6,35 +6,33 @@ import {
   EventId,
   MessageId,
   NodeId,
-  OrchestratorMcpFailure,
-  PeerLinkError,
-  PeerLinkRequestAnswerInput,
-  type PeerLinksLinkInput,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
-  type RuntimeMode,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Ref from "effect/Ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../config.ts";
@@ -61,6 +59,9 @@ import {
   servePeer,
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
+import { PeerLinkError, PeerLinkRequestAnswerInput } from "@t3tools/contracts/peerLink";
+import type { PeerLinksLinkInput } from "@t3tools/contracts/rpc";
+import * as Ref from "effect/Ref";
 
 // The laptop's agent asks the user to link the box. The laptop is its real
 // orchestrator and toolkit; the box is its real descriptor and MCP OAuth on a
@@ -487,7 +488,18 @@ it.effect("a link answer holds only the follow-up that requested it", () =>
         timeoutMs: 1_000,
       });
     const earlier = yield* wait(runId).pipe(Effect.forkChild);
-    const owner = yield* wait(askingRun.id).pipe(Effect.forkChild);
+    // The wait's timeout starts after its first read, so the clock moves only once it is set.
+    const clock = yield* Clock.Clock;
+    const timeoutSet = yield* Deferred.make<void>();
+    const owner = yield* wait(askingRun.id).pipe(
+      Effect.provideService(Clock.Clock, {
+        ...clock,
+        sleep: (duration) =>
+          Deferred.succeed(timeoutSet, undefined).pipe(Effect.andThen(clock.sleep(duration))),
+      }),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(timeoutSet);
     yield* TestClock.adjust("1 second");
     expect(yield* Fiber.join(earlier)).toMatchObject({
       timedOut: false,
@@ -921,6 +933,14 @@ it.effect("naming a machine that is already linked returns the link at once, wit
         access: "auto",
       });
       expect(yield* cardOf(a)).toBeUndefined();
+      const same = yield* a.call({ environmentId: box.environmentId, requestedAccess: "auto" });
+      expect(same.structuredContent).toMatchObject({ status: "linked" });
+      // More access than the link allows asks the user.
+      const more = yield* a.call({
+        environmentId: box.environmentId,
+        requestedAccess: "full-access",
+      });
+      expect(more.structuredContent).toMatchObject({ status: "pending" });
 
       // Not both: the address could name another machine than the id.
       const both = yield* a.call({ environmentId: box.environmentId, url: b.url });

@@ -1,4 +1,4 @@
-import type { LivecheckResultCardData } from "@t3tools/contracts";
+import type { LivecheckResultCardData } from "@t3tools/contracts/pluginCards";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

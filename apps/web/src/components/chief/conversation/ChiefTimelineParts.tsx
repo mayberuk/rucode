@@ -6,12 +6,9 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
-import {
-  isCoordinatorWakeMessageId,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorWakeMessageId } from "@t3tools/contracts/coordinator";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
@@ -21,7 +18,7 @@ import { AfterTimelineMessageCtx } from "~/components/chat/timelineRowContext";
 import { runStageLabel, STAGE_LABELS } from "~/components/coordinator/coordinatorView.logic";
 import { useCoordinatorHomes } from "~/components/coordinator/useCoordinator";
 import { sidebarProfilesAtom } from "~/components/sidebar/profiles/useSidebarProfiles";
-import { useThreadShell } from "~/state/entities";
+import { useQuietThreadVisibleTurnItems, useThreadShell } from "~/state/entities";
 
 import { BirdsEyeLarge } from "../birdsEye/BirdsEyeLarge";
 import { useChiefWork } from "../useChiefWork";
@@ -65,7 +62,7 @@ function timelineMessages(
 export function ChiefTimelineParts({
   chief,
   threadRef,
-  items,
+  detailRef,
   hasMoreHistory,
   timestampFormat,
   onOpenThread,
@@ -73,7 +70,8 @@ export function ChiefTimelineParts({
 }: {
   chief: ChiefConversation | null;
   threadRef: ScopedThreadRef;
-  items: ReadonlyArray<ThreadStructureVisibleTurnItem>;
+  /** Null until the thread's rows may be read. */
+  detailRef: ScopedThreadRef | null;
   hasMoreHistory: boolean;
   timestampFormat: TimestampFormat;
   onOpenThread: (threadId: ThreadId, environmentId: EnvironmentId) => void;
@@ -81,6 +79,8 @@ export function ChiefTimelineParts({
 }) {
   const threadKey = scopedThreadKey(threadRef);
   const shell = useThreadShell(chief ? threadRef : null);
+  // Read here, not in ChatView: every tool call replaces these rows.
+  const items = useQuietThreadVisibleTurnItems(chief ? detailRef : null);
   // Being here moves the server's own mark, so the one from before this visit is kept.
   const [visit, setVisit] = useState<{ threadKey: string; since: string | null } | null>(null);
   if (shell !== null && visit?.threadKey !== threadKey) {

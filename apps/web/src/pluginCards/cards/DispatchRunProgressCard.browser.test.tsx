@@ -1,10 +1,9 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type DispatchRunChild,
-  type DispatchRunProgressCardData,
-  type PluginCard,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchRunChild,
+  DispatchRunProgressCardData,
+  PluginCard,
+} from "@t3tools/contracts/pluginCards";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -236,7 +235,7 @@ describe("DispatchRunProgressCard children", () => {
     expect(row.textContent).not.toContain("Running the type check");
     expect(row.textContent).not.toContain("7 turns");
     await userEvent.hover(row);
-    const tooltip = page.getByRole("tooltip");
+    const tooltip = page.getByRole("tooltip", { includeHidden: true });
     await expect.element(tooltip.getByText("Running the type check")).toBeVisible();
     await expect.element(tooltip.getByText("7 turns")).toBeVisible();
   });

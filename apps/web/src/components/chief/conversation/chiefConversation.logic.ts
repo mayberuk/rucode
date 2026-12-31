@@ -1,4 +1,5 @@
 import { finishedByDay } from "@t3tools/client-runtime/state/chief/view";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
   isQuiet,
   type ChiefAnswerInput,
@@ -8,8 +9,7 @@ import {
   type ChiefRide,
   type ChiefSnapshot,
   type ChiefWakeClass,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 
 /** Keeps a key already on its way down off a question, or a confirmation, that only just appeared. */

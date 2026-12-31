@@ -1,6 +1,10 @@
 // The one place that lays out a driver's question. Plain `Label: text` lines and a tab for a
 // continued line: aligned columns cost the reader tokens and say nothing more.
-import type { CoordinatorSentMessage, ReportStatusParameters, WakeItem } from "@t3tools/contracts";
+import type {
+  CoordinatorSentMessage,
+  ReportStatusParameters,
+  WakeItem,
+} from "@t3tools/contracts/coordinator";
 import { parseClosingQuestions } from "@t3tools/shared/closingQuestions";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

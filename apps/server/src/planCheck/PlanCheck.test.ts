@@ -2,16 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  MessageId,
-  RunId,
-  type OrchestrationV2ServerCommand,
-  ProviderInstanceId,
-  TextGenerationError,
-  ThreadId,
-  TurnItemId,
-  type PlanCheckState,
-} from "@t3tools/contracts";
+import { MessageId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import type { PlanCheckState } from "@t3tools/contracts/planCheck";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -22,7 +17,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { DriverBudgets } from "../chief/services.ts";
 import * as Budgets from "../coordinator/DriverBudgets.ts";
@@ -204,7 +199,7 @@ const setup = Effect.fn("test.planCheck")(function* (initial: readonly ThreadCom
               return {
                 stdout: output,
                 stderr: "",
-                code: ExitCode(code),
+                code: ChildProcessSpawner.ExitCode(code),
                 timedOut: false,
                 stdoutTruncated: false,
                 stderrTruncated: false,

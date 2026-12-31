@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import type { NoteTab } from "@t3tools/shared/noteList";
 

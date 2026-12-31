@@ -1,19 +1,20 @@
+import type { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
-  type CoordinatorError,
-  type EnvironmentAuthorizationError,
   EnvironmentId,
-  type OrchestrationV2Command,
   ProjectId,
   RunId,
   RuntimeRequestId,
-  type SidebarProfile,
   ThreadId,
-  type ThreadPullRequestLink,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  CoordinatorError,
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ClientSettings, SidebarProfile } from "@t3tools/contracts/settings";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

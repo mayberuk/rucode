@@ -1,11 +1,9 @@
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  MessageId,
   PluginCardError,
   type PluginDecisionAnswerInput,
   type PluginDecisionAnswerResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

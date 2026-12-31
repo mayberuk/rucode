@@ -1,10 +1,6 @@
-import type {
-  ChiefError,
-  PlanCheckState,
-  PlanStartInput,
-  PlanStopInput,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefError } from "@t3tools/contracts/chief";
+import type { PlanCheckState, PlanStartInput, PlanStopInput } from "@t3tools/contracts/planCheck";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";

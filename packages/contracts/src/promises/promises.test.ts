@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
+import { EnvironmentId } from "../baseSchemas.ts";
 import {
   ChiefListParameters,
   ChiefListResult,
@@ -8,14 +9,13 @@ import {
   ChiefTrackResult,
   ChiefWorkReadingResult,
   Decision,
-  EnvironmentId,
   ListEvent,
   PieceWaitParameters,
   PieceWaitResult,
   PieceWaits,
   PromiseEntry,
   listRunsOn,
-} from "../index.ts";
+} from "./index.ts";
 
 const at = "2026-12-29T16:00:00.000Z";
 const earlier = "2026-12-29T15:00:00.000Z";

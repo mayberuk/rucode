@@ -1,4 +1,5 @@
-import { ThreadId, type PluginLiveDecision } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginLiveDecision } from "@t3tools/contracts/pluginCards";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveDispatchAttention, EMPTY_DISPATCH_ATTENTION } from "./dispatchAttention";

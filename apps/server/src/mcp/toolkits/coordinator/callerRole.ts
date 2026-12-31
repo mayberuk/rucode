@@ -1,4 +1,4 @@
-import { CoordinatorError } from "@t3tools/contracts";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

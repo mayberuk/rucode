@@ -1,12 +1,5 @@
-import {
-  EnvironmentId,
-  MessageId,
-  RunId,
-  ThreadId,
-  type ChiefCard,
-  type ChiefProfile,
-  type ChiefSnapshot,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefProfile, ChiefSnapshot } from "@t3tools/contracts/chief";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

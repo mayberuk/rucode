@@ -1,11 +1,9 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
-  type Fact,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  Fact,
+} from "@t3tools/contracts/coordinator";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CoordinatorFeed, SettledFeed } from "../coordinator/coordinatorView.logic";

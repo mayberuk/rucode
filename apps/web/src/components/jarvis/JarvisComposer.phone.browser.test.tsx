@@ -1,5 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import type * as Context from "effect/Context";
@@ -98,18 +98,20 @@ it("keeps the model name and the read-only lock readable in a phone-width Jarvis
 
   await userEvent.click(page.getByText("Ask anything..."));
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
-  const modelName = page.getByText("Opus 5.5", { exact: true });
+  // The closed model picker is mounted ahead of opening and holds the same names.
+  const modelButton = page.getByRole("button", { name: /^Claude Opus 5\.5, Medium/ });
+  const modelName = modelButton.getByText("Opus 5.5", { exact: true });
   await vi.waitFor(() => {
     expect(fitsWithoutTruncation(modelName.element())).toBe(true);
     expect(readOnly.element().getBoundingClientRect().width).toBeLessThanOrEqual(1);
   });
-  await expect.element(page.getByText("Medium", { exact: true })).toBeVisible();
+  await expect.element(modelButton.getByText("Medium", { exact: true })).toBeVisible();
   const lockChip = readOnly.element().parentElement!;
   expect(lockChip.querySelector("svg.lucide-lock")).not.toBeNull();
   await expect.element(lockChip).toHaveTextContent("Read and propose");
 
   await userEvent.hover(lockChip);
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("Jarvis can read and propose here. You confirm every action.");
 });

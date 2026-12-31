@@ -1,23 +1,27 @@
 import type {
-  CoordinatorError,
-  CoordinatorPullRequest,
   IsoDateTime,
-  OrchestrationV2AppThread,
-  OrchestrationV2ThreadWait,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderFailureClass,
-  OrchestrationV2Run,
-  OrchestrationV2StoredEvent,
-  OverseenLink,
-  OverseenReason,
   RunId,
   RuntimeRequestId,
-  SourceHealth,
   ThreadId,
-  ThreadPullRequestLink,
   MessageId,
-} from "@t3tools/contracts";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorError,
+  CoordinatorPullRequest,
+  OverseenLink,
+  OverseenReason,
+  SourceHealth,
+} from "@t3tools/contracts/coordinator";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ThreadWait,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2Run,
+  type OrchestrationV2StoredEvent,
+  isOrchestrationV2WorkActive,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";

@@ -6,9 +6,11 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";

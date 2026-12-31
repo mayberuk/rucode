@@ -1,9 +1,6 @@
-import {
-  CoordinatorDirectoryResult,
-  type CoordinatorPeer,
-  type EnvironmentId,
-  type PeerLinkSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorDirectoryResult, type CoordinatorPeer } from "@t3tools/contracts/coordinator";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { pickCoordinatorForSubject } from "@t3tools/shared/coordinator";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -4,14 +4,14 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError } from "@t3tools/contracts/chief";
 import {
-  ChiefError,
   CoordinatorError,
   CoordinatorScope,
   type CoordinatorProfile,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { CircleAlertIcon, FolderGit2Icon, HashIcon, XIcon } from "lucide-react";

@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthOrchestrationOperateScope,
-  type AccountSwitchRecord,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 

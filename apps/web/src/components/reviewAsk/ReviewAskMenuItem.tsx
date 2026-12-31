@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { PullRequestRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { MessageSquareShareIcon } from "lucide-react";

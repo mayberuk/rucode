@@ -1,6 +1,6 @@
 import * as NodeOS from "node:os";
 
-import type { Fact, HostJob, HostView, SourceHealth } from "@t3tools/contracts";
+import type { Fact, HostJob, HostView, SourceHealth } from "@t3tools/contracts/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

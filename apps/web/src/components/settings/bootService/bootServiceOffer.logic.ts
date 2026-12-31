@@ -1,4 +1,4 @@
-import type { BootServiceStartTrigger } from "@t3tools/contracts";
+import type { BootServiceStartTrigger } from "@t3tools/contracts/bootService";
 
 import type { BootServiceView } from "./bootServiceState";
 

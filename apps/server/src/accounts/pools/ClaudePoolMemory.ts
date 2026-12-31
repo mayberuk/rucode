@@ -1,15 +1,15 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's file info omits ctime and rounds mtime to milliseconds.
 import * as NodeFSP from "node:fs/promises";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import { AccountPoolKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AccountPoolKey,
-  ClaudeSettings,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceConfigMap,
-  type AccountPoolBook,
-  type EnvironmentId,
   type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
@@ -37,7 +37,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
-import { readClaudeLaunchArgSettings } from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { readClaudeLaunchArgSettings } from "../../provider/Drivers/ClaudeSkills.ts";
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { resolveClaudeSdkExecutablePath } from "../../provider/Drivers/ClaudeExecutable.ts";
 import { resolveClaudeHomePath } from "../../provider/Drivers/ClaudeHome.ts";

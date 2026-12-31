@@ -1,6 +1,7 @@
 import { createKeptSummaryStore } from "@t3tools/client-runtime/state/question-inbox";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KeptSummaryInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { KeptSummaryInput } from "@t3tools/contracts/questionInbox";
 import { msg } from "gt-i18n";
 import { useSyncExternalStore } from "react";
 import { useRoute } from "nitro-ui-navigation";

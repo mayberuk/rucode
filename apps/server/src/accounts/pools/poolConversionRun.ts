@@ -1,4 +1,4 @@
-import { AccountPoolError, PoolConversionNotice } from "@t3tools/contracts";
+import { AccountPoolError, PoolConversionNotice } from "@t3tools/contracts/accountPools";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

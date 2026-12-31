@@ -1,4 +1,4 @@
-import type { MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import type { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 

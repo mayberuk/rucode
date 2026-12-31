@@ -41,7 +41,6 @@ import {
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
-import { SameMachineServer } from "./environment.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -76,7 +75,6 @@ import {
   ProviderSetupError,
   ProviderSetupInput,
 } from "./providerSetup.ts";
-
 import {
   AcpRegistryAcceptUrlAuthInput,
   AcpRegistryAcceptUrlAuthResult,
@@ -109,11 +107,6 @@ import {
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
-import {
-  BootServiceControlError,
-  BootServiceSetEnabledInput,
-  BootServiceStatus,
-} from "./bootService.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -224,30 +217,6 @@ import {
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
 } from "./provider.ts";
-import {
-  AccountColor,
-  AccountIconName,
-  AccountKey,
-  AccountLabel,
-  AccountPoolKey,
-  AccountProvider,
-  AccountReadBack,
-  AccountRegistryEntry,
-  AccountRegistryError,
-  AccountRegistrySnapshot,
-  MachineAccountScope,
-} from "./accounts.ts";
-import {
-  AccountPoolBook,
-  AccountPoolEdit,
-  AccountPoolError,
-  AccountPoolSnapshot,
-} from "./accountPools.ts";
-import {
-  AccountSwitchingError,
-  AccountSwitchList,
-  AccountSwitchListInput,
-} from "./accountSwitching.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
   IssueCandidates,
@@ -266,8 +235,6 @@ import {
   IssueReactionInput,
   IssueScopeRef,
   IssueSetStateInput,
-  IssueSnapshotInput,
-  IssueSnapshotResult,
   IssueSummariesInput,
   IssueSummary,
   IssueTemplateList,
@@ -279,75 +246,14 @@ import {
   IssueUnavailableError,
   IssueUpdateInput,
   ThreadIssueKey,
+  IssueSnapshotInput,
+  IssueSnapshotResult,
 } from "./issue.ts";
-import {
-  Note,
-  NoteAddInput,
-  NoteAnswerInput,
-  NoteChanged,
-  NoteComesBackInput,
-  NoteEditInput,
-  NoteError,
-  NoteKeyInput,
-  NoteLaterInput,
-  NoteSetStatusInput,
-  NoteStartInput,
-  NoteUndoInput,
-  NotesFiveInput,
-  NotesListInput,
-  NotesListResult,
-  NotesSearchInput,
-  NotesSearchResult,
-} from "./note.ts";
-import {
-  KeptSummaryInput,
-  KeptSummaryResult,
-  QuestionAnswerInput,
-  QuestionIdInput,
-  QuestionInboxError,
-  QuestionInboxState,
-  ReadyOlderResult,
-  ReadyThreadInput,
-} from "./questionInbox.ts";
-import {
-  SendLaterError,
-  SendLaterList,
-  SendLaterMessageInput,
-  SendLaterScheduleInput,
-  SendLaterSubscribeInput,
-  SendLaterUpdateInput,
-} from "./sendLater.ts";
-import {
-  SlackActivityKeyInput,
-  SlackConnectionStatus,
-  SlackConversation,
-  SlackConversationList,
-  SlackConversationRef,
-  SlackError,
-  SlackListInput,
-  SlackMarkSeenInput,
-  SlackReadInput,
-  SlackSearchInput,
-  SlackSearchResult,
-  SlackSendMessageInput,
-  SlackSendMessageResult,
-  SlackSendUnconfirmed,
-  SlackStreamEvent,
-} from "./slack.ts";
-import {
-  ReviewAskError,
-  ReviewAskRecord,
-  ReviewAskSearchPeopleInput,
-  ReviewAskSendInput,
-  ReviewAskSuggestInput,
-  ReviewAskThreadInput,
-  ReviewerSuggestions,
-  SlackPerson,
-} from "./reviewAsk.ts";
 import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
+  GuestShareListResult,
 } from "./guestShare.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
@@ -469,6 +375,7 @@ import {
   PreviewStopLocalServerError,
   PreviewStopLocalServerInput,
   PreviewOpenInput,
+  PreviewReportOffscreenInput,
   PreviewReportStatusInput,
   PreviewResizeInput,
   PreviewAdjustInput,
@@ -519,8 +426,6 @@ import {
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
-  ServerUpdateWait,
-  ServerUpdateWhenIdleInput,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -533,8 +438,9 @@ import {
   TelemetryLockedError,
   ServerUpsertKeybindingInput,
   ServerUpsertKeybindingResult,
+  ServerUpdateWait,
+  ServerUpdateWhenIdleInput,
 } from "./server.ts";
-import { RefereeStatus } from "./referee.ts";
 import {
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
@@ -548,7 +454,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
-import { UsageFleetRead, UsageReach, UsageReadRequest } from "./usageLedger.ts";
+import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -613,6 +519,131 @@ import {
 } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
+  ProjectCloneActionInput,
+  ProjectCloneActionResult,
+  ProjectCloneListEvent,
+  ProjectCloneStartInput,
+  ProjectCloneStartResult,
+  ProjectCloneSubscribeInput,
+} from "./projectClone.ts";
+import {
+  SourceControlCloneRepositoryInput,
+  SourceControlCloneRepositoryResult,
+  SourceControlDiscoveryResult,
+  SourceControlPublishHostInput,
+  SourceControlPublishHostResult,
+  SourceControlPublishRepositoryInput,
+  SourceControlPublishRepositoryResult,
+  SourceControlRepositoryError,
+  SourceControlRepositoryInfo,
+  SourceControlRepositoryLookupInput,
+  SourceControlAppAccess,
+  SourceControlAppAccessInput,
+  SourceControlStarredInput,
+  SourceControlSignInError,
+  SourceControlSignInInput,
+  SourceControlSignInPrompt,
+  SourceControlSignInResult,
+} from "./sourceControl.ts";
+import { VcsError } from "./vcs.ts";
+import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import { SameMachineServer } from "./environment.ts";
+import {
+  BootServiceControlError,
+  BootServiceSetEnabledInput,
+  BootServiceStatus,
+} from "./bootService.ts";
+import {
+  AccountColor,
+  AccountIconName,
+  AccountKey,
+  AccountLabel,
+  AccountPoolKey,
+  AccountProvider,
+  AccountReadBack,
+  AccountRegistryEntry,
+  AccountRegistryError,
+  AccountRegistrySnapshot,
+  MachineAccountScope,
+} from "./accounts.ts";
+import {
+  AccountPoolBook,
+  AccountPoolEdit,
+  AccountPoolError,
+  AccountPoolSnapshot,
+} from "./accountPools.ts";
+import {
+  AccountSwitchingError,
+  AccountSwitchList,
+  AccountSwitchListInput,
+} from "./accountSwitching.ts";
+import {
+  Note,
+  NoteAddInput,
+  NoteAnswerInput,
+  NoteChanged,
+  NoteComesBackInput,
+  NoteEditInput,
+  NoteError,
+  NoteKeyInput,
+  NoteLaterInput,
+  NoteSetStatusInput,
+  NoteStartInput,
+  NoteUndoInput,
+  NotesFiveInput,
+  NotesListInput,
+  NotesListResult,
+  NotesSearchInput,
+  NotesSearchResult,
+} from "./note.ts";
+import {
+  KeptSummaryInput,
+  KeptSummaryResult,
+  QuestionAnswerInput,
+  QuestionIdInput,
+  QuestionInboxError,
+  QuestionInboxState,
+  ReadyOlderResult,
+  ReadyThreadInput,
+} from "./questionInbox.ts";
+import {
+  SendLaterError,
+  SendLaterList,
+  SendLaterMessageInput,
+  SendLaterScheduleInput,
+  SendLaterSubscribeInput,
+  SendLaterUpdateInput,
+} from "./sendLater.ts";
+import {
+  SlackActivityKeyInput,
+  SlackConnectionStatus,
+  SlackConversation,
+  SlackConversationList,
+  SlackConversationRef,
+  SlackError,
+  SlackListInput,
+  SlackMarkSeenInput,
+  SlackReadInput,
+  SlackSearchInput,
+  SlackSearchResult,
+  SlackSendMessageInput,
+  SlackSendMessageResult,
+  SlackSendUnconfirmed,
+  SlackStreamEvent,
+} from "./slack.ts";
+import {
+  ReviewAskError,
+  ReviewAskRecord,
+  ReviewAskSearchPeopleInput,
+  ReviewAskSendInput,
+  ReviewAskSuggestInput,
+  ReviewAskThreadInput,
+  ReviewerSuggestions,
+  SlackPerson,
+} from "./reviewAsk.ts";
+import { RefereeStatus } from "./referee.ts";
+import { UsageFleetRead, UsageReach, UsageReadRequest } from "./usageLedger.ts";
+import {
   PluginBranchPlan,
   PluginBranchPlanInput,
   PluginCardActionInput,
@@ -664,35 +695,6 @@ import {
   CliSessionError,
   CliSessionTakeOverInput,
 } from "./cliSessions.ts";
-import {
-  ProjectCloneActionInput,
-  ProjectCloneActionResult,
-  ProjectCloneListEvent,
-  ProjectCloneStartInput,
-  ProjectCloneStartResult,
-  ProjectCloneSubscribeInput,
-} from "./projectClone.ts";
-import {
-  SourceControlCloneRepositoryInput,
-  SourceControlCloneRepositoryResult,
-  SourceControlDiscoveryResult,
-  SourceControlPublishHostInput,
-  SourceControlPublishHostResult,
-  SourceControlPublishRepositoryInput,
-  SourceControlPublishRepositoryResult,
-  SourceControlRepositoryError,
-  SourceControlRepositoryInfo,
-  SourceControlRepositoryLookupInput,
-  SourceControlAppAccess,
-  SourceControlAppAccessInput,
-  SourceControlStarredInput,
-  SourceControlSignInError,
-  SourceControlSignInInput,
-  SourceControlSignInPrompt,
-  SourceControlSignInResult,
-} from "./sourceControl.ts";
-import { VcsError } from "./vcs.ts";
-import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   ProjectActionsSuggestError,
   ProjectActionsSuggestInput,
@@ -876,6 +878,7 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
   usageRead: "usage.read",
   switchingListSwitches: "switching.listSwitches",
+  serverGetWrappedHistory: "server.getWrappedHistory",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -926,6 +929,7 @@ export const WS_METHODS = {
   secretsStorePasted: "secrets.storePasted",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
+  guestShareList: "guestShare.list",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1694,6 +1698,12 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
   payload: Schema.Struct({}),
   success: UsagePricing,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
+  payload: Schema.Struct({}),
+  success: WrappedHistory,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -2996,7 +3006,7 @@ const WsPreviewReportProfilesRpc = Rpc.make(WS_METHODS.previewReportProfiles, {
 });
 
 const WsPreviewReportStatusRpc = Rpc.make(WS_METHODS.previewReportStatus, {
-  payload: PreviewReportStatusInput,
+  payload: Schema.Union([PreviewReportStatusInput, PreviewReportOffscreenInput]),
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 
@@ -3467,6 +3477,12 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
 });
 
+const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
+  payload: Schema.Struct({}),
+  success: GuestShareListResult,
+  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -3760,6 +3776,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewAskStopRpc,
   WsReviewAskSubscribeRpc,
   WsGuestShareCreateRpc,
+  WsGuestShareListRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
@@ -3842,6 +3859,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsUsageReadRpc,
   WsSwitchingListSwitchesRpc,
   WsServerRefreshUsageRatesRpc,
+  WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

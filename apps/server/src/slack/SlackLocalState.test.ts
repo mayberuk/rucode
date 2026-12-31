@@ -1,4 +1,4 @@
-import { SlackTs } from "@t3tools/contracts";
+import { SlackTs } from "@t3tools/contracts/slack";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

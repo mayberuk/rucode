@@ -1,17 +1,19 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Ids are minted with node:crypto's synchronous randomUUID.
 import * as NodeCrypto from "node:crypto";
 
+import { AccountKey } from "@t3tools/contracts/accounts";
 import {
-  AccountKey,
   CommandId,
   EnvironmentId,
   MessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
   RunId,
-  RuntimeMode,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { truncate } from "@t3tools/shared/String";
 import * as Context from "effect/Context";

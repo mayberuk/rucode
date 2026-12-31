@@ -1,4 +1,4 @@
-import { isChiefMailId } from "@t3tools/contracts";
+import { isChiefMailId } from "@t3tools/contracts/chief";
 import { type Mail, parseMails } from "@t3tools/shared/chief/mail";
 
 import { markdownPlainText } from "~/components/chat/timelineMinimapItems";

@@ -1,12 +1,8 @@
-import {
-  AccountKey,
-  EnvironmentId,
-  UsageReadError,
-  WS_METHODS,
-  type UsageFleetRead,
-  type UsageReach,
-  type UsageReadRequest,
-} from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { UsageReadError } from "@t3tools/contracts/usage";
+import type { UsageFleetRead, UsageReach, UsageReadRequest } from "@t3tools/contracts/usageLedger";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,7 +10,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { vi } from "vite-plus/test";
 
 import {
@@ -175,6 +173,7 @@ const makeHarness = Effect.fn("UsageInsightsTest.makeHarness")(function* (
       client,
       initialConfig: Effect.never,
       subscribeServerConfig: () => Stream.never,
+      socketOpened: Effect.void,
       ready: Effect.void,
       probe: Effect.void,
       inboundFrames: Effect.succeed(0),

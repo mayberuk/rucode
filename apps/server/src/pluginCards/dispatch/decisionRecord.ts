@@ -1,4 +1,7 @@
-import type { DispatchDecisionCardData, PluginDecisionAnswerProgress } from "@t3tools/contracts";
+import type {
+  DispatchDecisionCardData,
+  PluginDecisionAnswerProgress,
+} from "@t3tools/contracts/pluginCards";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

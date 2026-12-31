@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
-import type { PullRequestActor } from "@t3tools/contracts";
+import type { PullRequestActor } from "@t3tools/contracts/pullRequest";
 
 import { act, render } from "../../../test/render";
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";

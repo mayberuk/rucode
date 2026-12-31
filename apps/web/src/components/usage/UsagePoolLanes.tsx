@@ -1,4 +1,4 @@
-import type { AccountIconName, AccountKey } from "@t3tools/contracts";
+import type { AccountIconName, AccountKey } from "@t3tools/contracts/accounts";
 import { USAGE_LANES_HOURS, type PoolLane } from "@t3tools/shared/usageInsights";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useLocale } from "gt-react";

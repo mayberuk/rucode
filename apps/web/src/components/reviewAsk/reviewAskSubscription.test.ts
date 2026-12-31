@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, SlackChannelId, SlackUserId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SlackChannelId, SlackUserId } from "@t3tools/contracts/slack";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";

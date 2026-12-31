@@ -2,14 +2,9 @@ import { RegistryContext } from "@effect/atom-react";
 import { RelayConnectionTarget } from "@t3tools/client-runtime/connection";
 import { scopeThreadShell } from "@t3tools/client-runtime/state/models";
 import { EMPTY_SHELL_STATE } from "@t3tools/client-runtime/state/shell";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type SidebarProfile } from "@t3tools/contracts/settings";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -21,7 +16,9 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, AtomRegistry, type Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as Atom from "effect/reactivity/Atom";
 import { useLayoutEffect, useRef } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

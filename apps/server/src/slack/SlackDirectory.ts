@@ -7,7 +7,7 @@ import {
   slackUnlabelledMentionIds,
   SlackTs,
   SlackUserId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

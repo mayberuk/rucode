@@ -1,12 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  MessageId,
   type AssistantCitation,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { useGT } from "gt-react";
-import { MessageSquareTextIcon, MessagesSquareIcon, Volume2Icon } from "lucide-react";
+} from "@t3tools/contracts/assistantCitations";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
@@ -16,31 +14,37 @@ import {
 } from "~/lib/assistantTextSelection";
 import { isEditableFocused } from "~/lib/editableFocus";
 import {
+  intersectSelectionRects,
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
-  type SelectionPoint,
+  selectionClipRects,
 } from "~/lib/selectionActions";
-import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
+import { useOwnerWindow, isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { Button } from "../ui/button";
-import { Kbd } from "../ui/kbd";
+import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import { MessageSquareTextIcon } from "lucide-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { Kbd } from "../ui/kbd";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useGT } from "gt-react";
+import { Button } from "../ui/button";
 
 export interface AssistantCommentSelection {
   citation: AssistantCitation;
   sourceAnchor: AssistantCitationSourceAnchor;
 }
 
+type SelectedPassage = AssistantCommentSelection & { sourceAnchor: { range: Range } };
+
 type ToolbarSelection = {
-  passage: AssistantCommentSelection | null;
+  passage: SelectedPassage | null;
   placement: Pick<
     Parameters<typeof resolveSelectionToolbarPosition>[0],
-    "bounds" | "selection" | "anchorLeft" | "release"
+    "bounds" | "selection" | "anchorLeft" | "releaseX"
   >;
 };
 
@@ -172,7 +176,6 @@ export function AssistantSelectionToolbar({
     toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport })}px`;
     const position = resolveSelectionToolbarPosition({
       ...selection.placement,
-      release: onComment ? (selection.placement.release ?? null) : null,
       size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
       viewport,
     });
@@ -189,7 +192,7 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    const update = (release: SelectionPoint | null) => {
+    const update = (releaseX: number | null) => {
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -228,26 +231,7 @@ export function AssistantSelectionToolbar({
         if (!fragment.toString().trim()) continue;
         const lines = Array.from(fragment.getClientRects());
         if (!lines.some((line) => isSelectionRectVisible(line, [viewportRect]))) continue;
-        const clips: Pick<DOMRect, "left" | "right" | "top" | "bottom">[] = [viewportRect];
-        for (
-          let element = node.parentElement;
-          element && element !== viewport;
-          element = element.parentElement
-        ) {
-          const style = view.getComputedStyle(element);
-          const clipX = style.overflowX !== "visible";
-          const clipY = style.overflowY !== "visible";
-          if (!clipX && !clipY) continue;
-          const bounds = element.getBoundingClientRect();
-          const left = bounds.left + element.clientLeft;
-          const top = bounds.top + element.clientTop;
-          clips.push({
-            left: clipX ? left : -Infinity,
-            right: clipX ? left + element.clientWidth : Infinity,
-            top: clipY ? top : -Infinity,
-            bottom: clipY ? top + element.clientHeight : Infinity,
-          });
-        }
+        const clips = [viewportRect, ...selectionClipRects(node.parentElement, viewport)];
         visible = lines.some((line) => isSelectionRectVisible(line, clips));
       }
       if (!visible) {
@@ -268,11 +252,24 @@ export function AssistantSelectionToolbar({
               }
             : null,
         placement: {
-          bounds: viewportRect,
-          selection: rect,
+          // The toolbar may cover the composer to stay below text at the end of the timeline.
+          bounds: {
+            left: viewportRect.left,
+            top: viewportRect.top,
+            right: viewportRect.right,
+            bottom: view.innerHeight,
+          },
+          // Text scrolled out of a code block must not push the toolbar away from the rest.
+          selection: intersectSelectionRects(rect, [
+            viewportRect,
+            ...selectionClipRects(
+              common.nodeType === Node.ELEMENT_NODE ? (common as Element) : common.parentElement,
+              viewport,
+            ),
+          ]),
           // The message's own edge, so selections without a release point share one column.
           anchorLeft: captured?.source.getBoundingClientRect().left ?? rect.left,
-          release,
+          releaseX,
         },
       });
     };
@@ -327,28 +324,17 @@ export function AssistantSelectionToolbar({
     </Button>
   );
   return createPortal(
-    <div
+    <AssistantSelectionMenu
       ref={toolbarRef}
       role="group"
-      aria-label={gt`Selected text`}
-      className="fixed z-50 flex flex-wrap gap-0.5 dropdown-glass rounded-lg p-1 text-popover-foreground shadow-lg motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:starting:scale-98 motion-safe:starting:opacity-0"
-      onPointerDown={(event) => event.preventDefault()}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          dismiss();
-        }
-      }}
-    >
-      {!passage ? (
-        <span className="flex min-h-7 items-center gap-1.5 px-2 text-xs text-muted-foreground">
-          <MessageSquareTextIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          {gt`Select within one reply to comment`}
-        </span>
-      ) : null}
-      {passage && onComment ? (
-        tooLong ? (
+      label={gt`Selected text`}
+      leading={
+        !passage ? (
+          <span className="flex min-h-7 items-center gap-1.5 px-2 text-xs text-muted-foreground">
+            <MessageSquareTextIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            {gt`Select within one reply to comment`}
+          </span>
+        ) : !onComment ? null : tooLong ? (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -368,20 +354,13 @@ export function AssistantSelectionToolbar({
         ) : (
           commentButton
         )
-      ) : null}
-      {passage && onAskInSideChat ? (
-        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
-          <MessagesSquareIcon aria-hidden="true" />
-          {gt`Ask in side chat`}
-        </Button>
-      ) : null}
-      {readable ? (
-        <Button type="button" size="sm" variant="ghost" onClick={read}>
-          <Volume2Icon aria-hidden="true" />
-          {gt`Read from here`}
-        </Button>
-      ) : null}
-    </div>,
+      }
+      tooLong={tooLong}
+      onCite={undefined}
+      onAskInSideChat={passage && onAskInSideChat ? askInSideChat : undefined}
+      onRead={readable ? read : undefined}
+      dismiss={dismiss}
+    />,
     portalContainer ?? view.document.body,
   );
 }

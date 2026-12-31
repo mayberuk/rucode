@@ -2,7 +2,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, QuestionInboxError } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { QuestionInboxError } from "@t3tools/contracts/questionInbox";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useState } from "react";

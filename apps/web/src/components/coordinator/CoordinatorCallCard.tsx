@@ -2,14 +2,14 @@ import {
   isAtomCommandOutcomeUnknown,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
   type CallDecision,
   type CoordinatorCall,
   type CoordinatorCallId,
-  type EnvironmentId,
   type EvidenceSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";

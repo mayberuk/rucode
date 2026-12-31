@@ -1,9 +1,9 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   PluginInitiativeAgents,
   PluginLiveChild,
   PluginLiveInitiative,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

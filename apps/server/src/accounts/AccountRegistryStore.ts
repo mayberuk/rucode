@@ -7,8 +7,8 @@ import {
   AccountRegistryError,
   AccountSignInOrigin,
   MachineAccountScope,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";

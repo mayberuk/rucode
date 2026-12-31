@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
-
 import type { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import type {
   OrchestrationV2AppThreadLineage,
@@ -78,6 +77,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   handoffLeftOut: "keep",
   workflowRun: "keep",
   handoff: "keep",
+  movedFrom: "keep",
   latestRunId: "null",
   latestRunRequestedAt: "null",
   latestRunStartedAt: "null",
@@ -86,6 +86,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunBackgroundWake: { default: false },
   latestRunQuietWake: { default: false },
   latestRunQuiet: { default: false },
+  latestRunPermissionDenied: { default: false },
   activeRunId: "null",
   activityRunStartedAt: "null",
   activityRunStatus: "null",
@@ -139,6 +140,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   accountPool: "keep",
   acceptedCrossings: "keep",
   accountWait: "keep",
+  lastResultAt: "null",
   lastVisitedAt: "null",
   opens: "null",
   titleRegeneration: "null",

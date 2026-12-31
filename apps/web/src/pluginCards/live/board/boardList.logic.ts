@@ -1,7 +1,7 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PLUGIN_BOARD_DEFAULT_COLUMN,
   PLUGIN_BOARD_LANES,
-  type EnvironmentId,
   type PluginAgentRun,
   type PluginBoardCard,
   type PluginBoardColumn,
@@ -12,8 +12,7 @@ import {
   type PluginLiveInitiative,
   type PluginLiveState,
   type PluginSpendState,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 
 import type { BoardEnvironmentLive } from "../liveAtoms";
 

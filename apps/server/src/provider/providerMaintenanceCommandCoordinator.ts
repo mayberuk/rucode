@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-
 import type {
   Installation,
   InstallingMarker,
@@ -39,19 +38,12 @@ const hash = (value: string) =>
 
 const machineLockFile = (lockKey: string) => NodePath.join(lockDirectory(), hash(lockKey));
 
-// This login's other RuCode servers can run the same installation's updater; one replacing its own
-// files makes the other's spawn or capability check fail. Without a usable lock directory, run anyway.
-const withMachineLock = <A, E, R>(
-  lockKey: string,
-  run: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => {
-  const directory = lockDirectory();
-  const file = machineLockFile(lockKey);
-  const acquire = Effect.acquireRelease(
+const acquireMachineLock = (lockKey: string) =>
+  Effect.acquireRelease(
     Effect.tryPromise({
       try: async () => {
-        await NodeFSP.mkdir(directory, { recursive: true });
-        return await lock(file, {
+        await NodeFSP.mkdir(lockDirectory(), { recursive: true });
+        return await lock(machineLockFile(lockKey), {
           realpath: false,
           stale: 60_000,
           update: 10_000,
@@ -66,18 +58,46 @@ const withMachineLock = <A, E, R>(
     }),
     // A compromised lease rejects on release; the update has already finished by then.
     (release) => Effect.promise(() => release().catch(() => undefined)),
-  ).pipe(
-    // oxlint-disable-next-line t3code/no-unbounded-retry -- lock wait: retries only while another server holds the update lock; ends when it is released or its lease goes stale
+  );
+
+const warnMachineLockUnusable = (lockKey: string, error: MachineLockError) =>
+  Effect.logWarning("Could not lock provider update across servers", {
+    lockKey,
+    cause: String(error.cause),
+  });
+
+// This login's other RuCode servers can run the same installation's updater; one replacing its own
+// files makes the other's spawn or capability check fail. Without a usable lock directory, run anyway.
+const withMachineLock = <A, E, R>(
+  lockKey: string,
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => {
+  const acquire = acquireMachineLock(lockKey).pipe(
+    // oxlint-disable-next-line t3code/no-unbounded-retry -- lock wait: retries only while another server or an update check holds the update lock; ends when it is released or its lease goes stale
     Effect.retry({ while: (error) => error.held, schedule: Schedule.spaced("1 second") }),
-    Effect.catch((error) =>
-      Effect.logWarning("Could not lock provider update across servers", {
-        lockKey,
-        cause: String(error.cause),
-      }),
-    ),
+    Effect.catch((error) => warnMachineLockUnusable(lockKey, error)),
   );
   return Effect.scoped(acquire.pipe(Effect.andThen(run)));
 };
+
+/**
+ * Holds off provider updates that take `lockKey` while `run` works, and skips `run` while the lock
+ * is held: an update check would otherwise wait for the whole installer. Returns whether it ran.
+ */
+export const runUnlessUpdating = <E, R>(
+  lockKey: string,
+  run: Effect.Effect<void, E, R>,
+): Effect.Effect<boolean, E, R> =>
+  acquireMachineLock(lockKey).pipe(
+    Effect.as(true),
+    Effect.catch((error) =>
+      error.held
+        ? Effect.succeed(false)
+        : warnMachineLockUnusable(lockKey, error).pipe(Effect.as(true)),
+    ),
+    Effect.tap((available) => (available ? run : Effect.void)),
+    Effect.scoped,
+  );
 
 const WORK_LEASE_PREFIX = "work-";
 const WORK_LEASE_STALE_MS = 60_000;

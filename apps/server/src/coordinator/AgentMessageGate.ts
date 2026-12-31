@@ -1,12 +1,12 @@
 import type {
-  AgentReport,
-  CoordinatorError,
   EnvironmentId,
   MessageId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { AgentReport } from "@t3tools/contracts/chief";
+import type { CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

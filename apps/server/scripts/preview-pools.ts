@@ -2,6 +2,7 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { AccountPoolBook, PoolBookMembership } from "@t3tools/contracts/accountPools";
 import {
   AccountKey,
   AccountLabel,
@@ -9,13 +10,11 @@ import {
   AccountProvider,
   AccountRegistryEntry,
   AccountSignInOrigin,
-  EnvironmentId,
   MachineAccountScope,
-  ProviderInstanceId,
-  ServerSettings,
-  type AccountPoolBook,
-  type PoolBookMembership,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerSettings } from "@t3tools/contracts/settings";
 import { emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Array from "effect/Array";
@@ -27,7 +26,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
-import { CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliConfig from "effect/cli/CliConfig";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import { convertToPools, type PoolConversionInput } from "../src/accounts/pools/poolConversion.ts";
 

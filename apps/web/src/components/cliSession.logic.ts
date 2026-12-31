@@ -2,8 +2,8 @@ import {
   CliSessionError,
   type CliSessionErrorReason,
   type PluginLiveCliSession,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/cliSessions";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

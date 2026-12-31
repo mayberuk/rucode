@@ -3,7 +3,7 @@ import {
   PendingInboxAnswered,
   PendingInboxList,
   type PendingInboxItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
 import * as Schema from "effect/Schema";
 
 import type { PanelAnswerOutcome, PanelListResult } from "./pendingPanel.logic";

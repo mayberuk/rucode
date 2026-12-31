@@ -1,4 +1,5 @@
-import type { EnvironmentId, RemoteThread, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RemoteThread } from "@t3tools/contracts/coordinator";
 
 import type { EnvironmentThreadShell } from "../models.ts";
 

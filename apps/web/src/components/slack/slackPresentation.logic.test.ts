@@ -6,7 +6,7 @@ import {
   type SlackMessage,
   type SlackRow,
   SlackTs,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

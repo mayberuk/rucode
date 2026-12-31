@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId, type NoteStatus } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { NoteStatus } from "@t3tools/contracts/note";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { describe, expect, it } from "vite-plus/test";
 

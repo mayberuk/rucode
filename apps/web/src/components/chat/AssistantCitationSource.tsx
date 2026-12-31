@@ -1,5 +1,7 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import type { AssistantCitation, MessageId, ScopedThreadRef } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type M, useMessages, msg } from "gt-react";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import {
@@ -13,8 +15,11 @@ import {
   ASSISTANT_CITATION_HIGHLIGHT,
   retainAssistantCitationRange,
 } from "~/lib/assistantCitationHighlights";
-import { TranscriptMarkers, type TranscriptCommentMarker } from "./comments/TranscriptMarkers";
-import type { TranscriptMarkerActions } from "./comments/TranscriptMarkers";
+import {
+  TranscriptMarkers,
+  type TranscriptCommentMarker,
+  type TranscriptMarkerActions,
+} from "./comments/TranscriptMarkers";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -26,14 +31,18 @@ const CITATION_HIGHLIGHT_PEAK = 1;
 
 export function observeAssistantCitationCommentSource({
   anchor,
+  anchorName,
   citation,
   onUnavailable,
 }: {
   anchor: AssistantCitationSourceAnchor;
+  /** Set for a popup placed by CSS anchor positioning. */
+  anchorName?: string;
   citation: AssistantCitation;
   onUnavailable: () => void;
 }): () => void {
-  const { source, range, viewport } = anchor;
+  const { source, viewport } = anchor;
+  const range = "frame" in anchor.range ? null : anchor.range;
   let releaseHighlight: (() => void) | undefined;
   let stopped = false;
   const observer = new MutationObserver((records) => {
@@ -45,6 +54,10 @@ export function observeAssistantCitationCommentSource({
     if (stopped) return;
     stopped = true;
     observer.disconnect();
+    // Another citation of this message may have opened its comment box since.
+    if (anchorName && source.style.getPropertyValue("anchor-name") === anchorName) {
+      source.style.removeProperty("anchor-name");
+    }
     releaseHighlight?.();
   };
   const unavailable = () => {
@@ -57,6 +70,7 @@ export function observeAssistantCitationCommentSource({
       unavailable();
       return false;
     }
+    if (!range) return true;
     if (
       sourceChanged ||
       range.collapsed ||
@@ -81,11 +95,14 @@ export function observeAssistantCitationCommentSource({
   };
 
   if (!validate(false)) return dispose;
-  releaseHighlight ??= retainAssistantCitationRange(
-    source.ownerDocument,
-    ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
-    range,
-  );
+  if (anchorName) source.style.setProperty("anchor-name", anchorName);
+  if (range) {
+    releaseHighlight ??= retainAssistantCitationRange(
+      source.ownerDocument,
+      ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
+      range,
+    );
+  }
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
 }
@@ -112,11 +129,13 @@ function observeAssistantCitationSource(
     itemKey,
     request,
     list,
+    textInFrame,
   }: {
     root: HTMLElement;
     itemKey: string;
     request: AssistantCitationTarget;
     list: LegendListRef;
+    textInFrame: boolean;
   },
   m: M,
 ) {
@@ -222,7 +241,7 @@ function observeAssistantCitationSource(
       ) {
         root.focus({ preventScroll: true });
       }
-      if (!range) {
+      if (!range && !textInFrame) {
         toastManager.add({
           type: "warning",
           title: m(msg("The quoted text has changed")),
@@ -367,6 +386,7 @@ export function AssistantCitationSource({
   listRef,
   commentMarkers,
   markerActions,
+  textInFrame = false,
   children,
 }: {
   messageId: MessageId;
@@ -376,6 +396,8 @@ export function AssistantCitationSource({
   listRef: RefObject<LegendListRef | null>;
   commentMarkers?: ReadonlyArray<TranscriptCommentMarker> | undefined;
   markerActions?: TranscriptMarkerActions | undefined;
+  /** The text sits in a sandboxed frame, where a quote can be neither found nor called changed. */
+  textInFrame?: boolean;
   children: ReactNode;
 }) {
   const m = useMessages();
@@ -385,8 +407,8 @@ export function AssistantCitationSource({
     const root = rootRef.current;
     const list = listRef.current;
     if (!root || !list || !request || request.citation.messageId !== messageId) return;
-    return observeAssistantCitationSource({ root, itemKey, request, list }, m);
-  }, [itemKey, listRef, messageId, request, m]);
+    return observeAssistantCitationSource({ root, itemKey, request, list, textInFrame }, m);
+  }, [itemKey, listRef, messageId, request, textInFrame, m]);
 
   const hasSentMarkers = commentMarkers?.some((marker) => marker.state !== "held");
 

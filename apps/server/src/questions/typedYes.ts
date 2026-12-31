@@ -1,10 +1,9 @@
+import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   idleCompactionOf,
-  type MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -1,15 +1,13 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   NodeId,
-  NoteError,
   ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-  type Note,
-  type NoteAddInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { NoteError, type Note, type NoteAddInput } from "@t3tools/contracts/note";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";

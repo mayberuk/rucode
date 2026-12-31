@@ -1,4 +1,5 @@
-import { EnvironmentId, type PluginDispatchSummary } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginDispatchSummary } from "@t3tools/contracts/pluginCards";
 import { expect, it } from "vite-plus/test";
 
 import { pickSummary, summaryView } from "./summary.logic";

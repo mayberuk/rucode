@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import {
   PLUGIN_BOARD_LANES,
-  type EnvironmentMachineKind,
   type PluginBoardLane,
   type PluginBoardState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon } from "lucide-react";

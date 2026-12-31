@@ -1,11 +1,11 @@
-import {
-  EnvironmentId,
-  type PluginAgentRun,
-  type PluginBoardEdit,
-  type PluginBoardLane,
-  type PluginBoardState,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PluginAgentRun,
+  PluginBoardEdit,
+  PluginBoardLane,
+  PluginBoardState,
+} from "@t3tools/contracts/pluginCards";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser";
 

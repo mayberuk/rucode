@@ -1,4 +1,5 @@
-import type { AccountKey, EnvironmentId } from "@t3tools/contracts";
+import type { AccountKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import {
   initialAccountSignInStep,

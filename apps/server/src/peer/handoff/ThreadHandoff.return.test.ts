@@ -1,17 +1,17 @@
 import { expect, it } from "@effect/vitest";
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import {
-  type AuthMcpClientAccess,
   CommandId,
   EnvironmentId,
   MessageId,
-  OrchestrationV2TurnItem,
   ProjectId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -208,24 +208,26 @@ it.live(
           .getThreadProjection(threadId)
           .pipe(Effect.map((projection) => projection.thread.handoff?.state ?? null));
         // The agent only asks, with a card in its turn; the user answers it in a client.
-        const askToMove = a.handoff.propose(
-          {
-            environmentId: laptop.environmentId,
-            requestNamespace: "test",
-            thread: {
-              threadId,
-              providerSessionId: "session",
-              providerInstanceId: modelSelection.instanceId,
+        const propose = (input: Parameters<typeof a.handoff.propose>[1]) =>
+          a.handoff.propose(
+            {
+              environmentId: laptop.environmentId,
+              requestNamespace: "test",
+              thread: {
+                threadId,
+                providerSessionId: "session",
+                providerInstanceId: modelSelection.instanceId,
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration"]),
+              issuedAt: 0,
             },
-            client: undefined,
-            capabilities: new Set(["orchestration"]),
-            issuedAt: 0,
-          },
-          {
-            environmentId: EnvironmentId.make("unlinked-suggestion"),
-            continuationPrompt: "SELF_HANDOFF_CONTINUE: run the e2e suite there.",
-          },
-        );
+            input,
+          );
+        const askToMove = propose({
+          environmentId: EnvironmentId.make("unlinked-suggestion"),
+          continuationPrompt: "SELF_HANDOFF_CONTINUE: run the e2e suite there.",
+        });
         const cards = a.orchestrator
           .getThreadProjection(threadId)
           .pipe(
@@ -262,6 +264,16 @@ it.live(
 
         // Mid-turn, the agent asks to move: nothing moves yet.
         yield* runTurn("turn-1", "Wrap up and move this to the box.");
+        // A project here is not a move between machines: no card, and the agent hears why.
+        for (const input of [
+          { projectId: ProjectId.make("project:laptop") },
+          { environmentId: laptop.environmentId },
+        ]) {
+          const refused = yield* propose(input).pipe(Effect.flip);
+          expect(refused).toMatchObject({ reason: "refused" });
+          expect(refused.message).toContain("Move to project");
+        }
+        expect(yield* cards).toEqual([]);
         expect(yield* askToMove).toMatchObject({ environmentId: "unlinked-suggestion" });
         expect(yield* handoffState).toBe(null);
         expect((yield* accept).state).toBe("pending");

@@ -1,17 +1,19 @@
 import {
   CommandId,
-  isProviderNativeSubagentThread,
   MessageId,
+  ProviderThreadId,
+  ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  isProviderNativeSubagentThread,
   OrchestrationV2Notification,
   type OrchestrationV2PendingBackgroundTask,
-  ProviderThreadId,
   RUN_FORCE_STOPPED_BY_USER_REASON,
   RUN_STOPPED_BY_USER_REASON,
-  ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import * as HostProcess from "@t3tools/shared/HostProcess";

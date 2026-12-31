@@ -8,7 +8,7 @@ import {
   slackConversationKey,
   SlackTs,
   slackUnseenCount,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

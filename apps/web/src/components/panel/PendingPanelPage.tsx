@@ -1,4 +1,4 @@
-import type { PendingInboxAnswer, PendingInboxItem } from "@t3tools/contracts";
+import type { PendingInboxAnswer, PendingInboxItem } from "@t3tools/contracts/pendingRequestInbox";
 import { T, Var } from "gt-react";
 import { InboxIcon, KeyRoundIcon, ShieldOffIcon, WifiOffIcon } from "lucide-react";
 import {

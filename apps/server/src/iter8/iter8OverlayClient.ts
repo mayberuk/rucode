@@ -7,7 +7,7 @@ import {
   Iter8ReviewError,
   Iter8SendRefusal,
   type Iter8SendRoundResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,12 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
-import {
-  CHIEF_NOTICES_PER_DAY,
-  CHIEF_NOTICE_MAX_CHARS,
-  ThreadId,
-  chiefTellKey,
-  isQuiet,
-} from "../index.ts";
+import { ThreadId } from "../baseSchemas.ts";
+import { CHIEF_NOTICES_PER_DAY, CHIEF_NOTICE_MAX_CHARS, chiefTellKey, isQuiet } from "./index.ts";
 
 const threadId = ThreadId.make("thread:chief");
 

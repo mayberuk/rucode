@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { DesktopNoticeEvent } from "@t3tools/contracts";
+import type { DesktopNoticeEvent } from "@t3tools/contracts/ipc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";

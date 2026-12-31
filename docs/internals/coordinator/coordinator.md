@@ -63,7 +63,7 @@ reports. Streaming one server's events to another was rejected as a second sync 
 
 A restart that cuts a run short starts a continuation of it. The continuation names the cut run in
 `restartContinuationOfRunId`; the coordinator follows that link instead of reporting a failure
-([recovery rules](../07_server-updates.md#recovering-interrupted-threads)).
+([recovery rules](../07_server-updates.md#interrupted-work)).
 
 - A cut run is held for 90 seconds before it is reported as failed. Startup recovery can be slow to
   create the continuation, so the window has to cover that. If the continuation appears in time,

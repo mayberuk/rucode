@@ -1,4 +1,6 @@
-import { ThreadId, type JarvisCard, type PluginCard } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisCard } from "@t3tools/contracts/jarvis";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

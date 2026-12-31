@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type PluginCard } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { TimelineRowCtx } from "~/components/chat/timelineRowContext";

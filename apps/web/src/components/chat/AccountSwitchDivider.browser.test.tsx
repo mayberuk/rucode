@@ -1,25 +1,25 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountSwitchRecord,
+  type ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
+import {
   AccountKey,
   AccountPoolKey,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  TurnItemId,
   type AccountPool,
   type AccountRegistryEntry,
-  type AccountSwitchRecord,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2TurnItem,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type TimestampFormat, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

@@ -81,8 +81,8 @@ In Chief, **Ready to try** offers at most three things, each with its first step
 - No thread settles by itself while a question for you names it.
 - A thread a coordinator oversees settles on merge only after it reports ready to try. If it never
   reports, it still settles after idling.
-- Other threads [settle](./thread-sidebar.md#settlement-rules-and-hooks) as usual.
+- Other threads [settle](./thread-sidebar.md#settle-snooze-and-archive) as usual.
 
 ## Quiet hours
 
-Change **Quiet hours** in **Settings → Chief**, or **Quiet hours on the phone** in **Settings → Notifications**. See [Mobile notifications](./mobile-notifications.md) for the iPhone setup and native app settings.
+Change **Quiet hours** in **Settings → Chief**, or **Quiet hours on the phone** in **Settings → Notifications**. See [Mobile notifications](./remote-access.md#mobile-notifications) for the iPhone setup and native app settings.

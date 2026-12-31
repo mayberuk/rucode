@@ -1,9 +1,6 @@
-import type {
-  ClientSettings,
-  OrchestrationV2ConversationMessage,
-  PullRequestChecksState,
-  PullRequestState,
-} from "@t3tools/contracts";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { PullRequestChecksState, PullRequestState } from "@t3tools/contracts/pullRequest";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 
 import {

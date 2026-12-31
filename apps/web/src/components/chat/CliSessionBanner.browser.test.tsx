@@ -1,16 +1,14 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { UpdateProjectInput } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type PluginLiveCliSession,
-  type PluginLiveState,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginLiveCliSession } from "@t3tools/contracts/cliSessions";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PluginLiveState } from "@t3tools/contracts/pluginCards";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 import * as pluginCardsRpc from "~/rpc/pluginCards";

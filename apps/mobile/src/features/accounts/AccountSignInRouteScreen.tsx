@@ -18,11 +18,11 @@ import {
 import {
   AccountKey,
   AccountRegistryError,
-  EnvironmentId,
-  ProviderInstanceId,
   type AccountProvider,
-  type ProviderAuthInteraction,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthInteraction } from "@t3tools/contracts/providerSetup";
 import { suggestAccountLabelOrdinal } from "@t3tools/shared/accountRegistry";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Schema from "effect/Schema";

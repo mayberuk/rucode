@@ -1,16 +1,15 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationReadScope,
   EnvironmentId,
   ProjectId,
   RuntimeRequestId,
   ThreadId,
-  type QuestionInboxState,
-  type SidebarProfile,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { DEFAULT_CLIENT_SETTINGS, type SidebarProfile } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";

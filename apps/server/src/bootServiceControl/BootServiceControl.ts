@@ -2,7 +2,7 @@ import {
   BootServiceControlError,
   type BootServiceSetEnabledInput,
   type BootServiceStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bootService";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Cause from "effect/Cause";

@@ -27,12 +27,12 @@ See [Install RuCode](./install.md#command-line) for installation (`curl -fsSL ht
 
 ## Threads, projects, and workflows
 
-| Command                           | Description                                                                                                                                                                                                                |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t3 thread`                       | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `t3 thread handoff --file <path>` | Start a fresh thread from a handoff file and print its ID. Add `--environment <id> --project <id>` to start on a linked machine. See [For scripts, dp and dispatch](./thread-handoff.md#for-scripts-dp-and-dispatch).      |
-| `t3 project`                      | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                               |
-| `t3 workflow`                     | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                     |
+| Command                           | Description                                                                                                                                                                                                                                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t3 thread`                       | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
+| `t3 thread handoff --file <path>` | Start a fresh thread from a handoff file and print its ID. Add `--environment <id> --project <id>` to start on a linked machine. See [For scripts, dp and dispatch](./thread-handoff.md#for-scripts-dp-and-dispatch).                                       |
+| `t3 project`                      | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                                                                |
+| `t3 workflow`                     | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                      |
 
 ## Environments, auth, themes, and policy
 
@@ -51,5 +51,5 @@ See [Install RuCode](./install.md#command-line) for installation (`curl -fsSL ht
 | `t3 browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
 | `t3 browser open`  | Open a URL in the thread's built-in browser or the default browser; Linux terminals use it as `BROWSER`.   |
 | `t3 trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
-| `t3 triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |
+| `t3 triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the RuCode triage playbook.                |
 | `t3 feedback`      | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |

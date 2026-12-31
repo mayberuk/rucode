@@ -1,4 +1,5 @@
-import type { ChiefProfile, ChiefSnapshot, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefProfile, ChiefSnapshot } from "@t3tools/contracts/chief";
 
 export interface ChiefServer {
   readonly environmentId: EnvironmentId;

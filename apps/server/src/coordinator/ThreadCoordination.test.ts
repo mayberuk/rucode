@@ -6,18 +6,19 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type CoordinatorCallId,
-  type OrchestrationV2AppThread,
-  type OverseenReason,
-  type RaiseCallParameters,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorCallId,
+  OverseenReason,
+  RaiseCallParameters,
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

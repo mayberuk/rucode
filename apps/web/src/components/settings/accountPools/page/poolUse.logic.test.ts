@@ -1,9 +1,6 @@
-import {
-  ProjectId,
-  ProviderInstanceId,
-  type AccountPoolBook,
-  type PoolBookInstance,
-} from "@t3tools/contracts";
+import type { AccountPoolBook, PoolBookInstance } from "@t3tools/contracts/accountPools";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { book, laptop, main, office, personal, spare, stamp, studio, team } from "../testkit/pools";

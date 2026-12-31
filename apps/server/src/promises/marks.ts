@@ -1,4 +1,4 @@
-import type { PieceFacts } from "@t3tools/contracts";
+import type { PieceFacts } from "@t3tools/contracts/promises";
 import { CLI_RELEASE_REPOSITORY } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
 

@@ -1,4 +1,4 @@
-import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
+import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react";
 import { LayersIcon } from "lucide-react";
 

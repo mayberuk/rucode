@@ -1,8 +1,8 @@
-import {
-  ThreadId,
-  type DispatchDecisionCard,
-  type DispatchDecisionCardData,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchDecisionCard,
+  DispatchDecisionCardData,
+} from "@t3tools/contracts/pluginCards";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -4,7 +4,7 @@ import {
   SlackUserId,
   type SlackMessage,
   type SlackPerson,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

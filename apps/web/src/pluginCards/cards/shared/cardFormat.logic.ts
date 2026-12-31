@@ -1,4 +1,4 @@
-import type { PluginCardAction } from "@t3tools/contracts";
+import type { PluginCardAction } from "@t3tools/contracts/pluginCards";
 
 import { parseTimestampDate } from "~/timestampFormat";
 

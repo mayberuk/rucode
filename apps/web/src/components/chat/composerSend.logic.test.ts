@@ -1,11 +1,7 @@
-import {
-  ComposerContextId,
-  EnvironmentId,
-  ProjectId,
-  SlackChannelId,
-  ThreadId,
-  type IssueSnapshotResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import type { IssueSnapshotResult } from "@t3tools/contracts/issue";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import {

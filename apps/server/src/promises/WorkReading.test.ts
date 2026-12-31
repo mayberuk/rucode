@@ -2,19 +2,17 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  type CoordinatorCall,
-  CoordinatorCallId,
   EnvironmentId,
   EventId,
-  type LoginReading,
   MessageId,
-  type OrchestrationV2AppThread,
-  type PieceFacts,
   ProviderThreadId,
   RunId,
   ThreadId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type CoordinatorCall, CoordinatorCallId } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type { LoginReading, PieceFacts } from "@t3tools/contracts/promises";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

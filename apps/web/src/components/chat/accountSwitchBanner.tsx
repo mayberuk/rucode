@@ -1,4 +1,4 @@
-import type { ThreadAccountMode } from "@t3tools/contracts";
+import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
 import { mSource, msg } from "gt-react";
 import { GaugeIcon, TriangleAlertIcon } from "lucide-react";
 

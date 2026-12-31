@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, ServerSettings } from "@t3tools/contracts";
+import { ClientSettingsSchema, ServerSettings } from "@t3tools/contracts/settings";
 import { expect, it } from "vite-plus/test";
 
 import { holdsSecret, isDeviceSetting, SETTING_CLASSES, settingClass } from "./settingsRegistry.ts";

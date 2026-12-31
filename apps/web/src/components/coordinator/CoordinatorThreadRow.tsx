@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
-import type { CoordinatorSnapshot, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";

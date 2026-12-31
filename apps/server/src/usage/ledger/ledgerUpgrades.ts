@@ -1,13 +1,13 @@
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 /** Raise only by appending a step to `USAGE_LEDGER_UPGRADES`; never edit a released step. */
 export const USAGE_LEDGER_FORMAT_VERSION = 1;
 
 export interface UsageLedgerUpgrade {
   readonly version: number;
-  readonly apply: (sql: SqlClient.SqlClient) => Effect.Effect<void, SqlError>;
+  readonly apply: (sql: SqlClient.SqlClient) => Effect.Effect<void, SqlError.SqlError>;
 }
 
 export const USAGE_LEDGER_UPGRADES: ReadonlyArray<UsageLedgerUpgrade> = [

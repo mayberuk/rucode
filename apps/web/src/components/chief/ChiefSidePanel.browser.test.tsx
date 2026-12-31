@@ -1,4 +1,6 @@
-import { MessageId, ThreadId, WS_METHODS, type ChiefSnapshot } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefSnapshot } from "@t3tools/contracts/chief";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";

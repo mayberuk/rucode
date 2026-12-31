@@ -1,4 +1,4 @@
-import { LaunchFenceHeldError } from "@t3tools/contracts";
+import { LaunchFenceHeldError } from "@t3tools/contracts/launchFence";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

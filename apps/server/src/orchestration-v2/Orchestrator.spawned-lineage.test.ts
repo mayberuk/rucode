@@ -1,13 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  OrchestrationV2Command,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -36,6 +30,16 @@ const layerTest = ProviderReplayHarness.layerWithRegistry(
   { name: "spawned-lineage" },
   ProviderAdapterRegistry.layerFromAdapters([adapter]),
   { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+);
+
+const groupedLayerTest = ProviderReplayHarness.layerWithRegistry(
+  { name: "spawned-lineage-groups" },
+  ProviderAdapterRegistry.layerFromAdapters([adapter]),
+  {
+    databaseLayer: SqlitePersistence.layerMemory,
+    runEffectWorker: false,
+    threadGroupsEnabled: true,
+  },
 );
 
 const create = (threadId: ThreadId, project = projectId) =>
@@ -452,4 +456,26 @@ it.effect.each([
     }).pipe(Effect.flip);
     assert.include(error.message, '["parentThreadId"]');
   }),
+);
+
+it.effect("groups a launcher with its launched thread unless the launch opts out", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const launch = { ...create(childId), launchedFrom: { threadId: rootId } };
+    const readGroups = Effect.all([
+      orchestrator.getThreadShell(rootId),
+      orchestrator.getThreadShell(childId),
+      orchestrator.getThreadShell(nestedId),
+    ]).pipe(Effect.map((shells) => shells.map((shell) => shell?.group ?? null)));
+    yield* orchestrator.dispatch(create(rootId));
+
+    yield* orchestrator.dispatch({ ...launch, joinLauncherGroup: false });
+    assert.deepEqual(yield* readGroups, [null, null, null]);
+
+    yield* orchestrator.dispatch({ ...create(nestedId), launchedFrom: { threadId: rootId } });
+    const [launcherGroup, optedOutGroup, joinedGroup] = yield* readGroups;
+    assert.isNotNull(launcherGroup);
+    assert.isNull(optedOutGroup);
+    assert.deepEqual(joinedGroup, launcherGroup);
+  }).pipe(Effect.provide(groupedLayerTest)),
 );

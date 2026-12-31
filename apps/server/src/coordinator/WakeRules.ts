@@ -2,6 +2,14 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  type IsoDateTime,
+  type MessageId,
+  type RunId,
+  type RuntimeRequestId,
+  ThreadId,
+  type EnvironmentId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   CoordinatorError,
   RuleId,
   type CoordinatorRuleState,
@@ -13,21 +21,15 @@ import {
   type Fact,
   type FrictionFlag,
   type HostView,
-  type IsoDateTime,
-  type MessageId,
   type ModelMix,
   type RuleEffect,
-  type RunId,
-  type RuntimeRequestId,
-  ThreadId,
-  type EnvironmentId,
   type RemoteThread,
   type PeerReportResult,
   type UnstartedPart,
   type WakeItem,
   type WakeQuestion,
   type WakeQuestionFacts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

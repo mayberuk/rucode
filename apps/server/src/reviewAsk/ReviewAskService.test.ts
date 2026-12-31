@@ -1,18 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ProjectId,
-  ProviderInstanceId,
   PullRequestOperationError,
+  type PullRequestActionInput,
+} from "@t3tools/contracts/pullRequest";
+import {
   SlackChannelId,
   SlackError,
   type SlackConnectionStatus,
   SlackTeamId,
   SlackTs,
   SlackUserId,
-  ThreadId,
-  type PullRequestActionInput,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

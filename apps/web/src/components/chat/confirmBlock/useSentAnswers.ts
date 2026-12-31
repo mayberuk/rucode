@@ -1,13 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type {
-  MessageId,
-  OrchestrationV2TurnItem,
-  RunId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadDetails } from "../../../state/threads";
 import {

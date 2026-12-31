@@ -1,13 +1,13 @@
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   CoordinatorThreadRecord,
   DispatchRunView,
-  PluginLiveInitiative,
   SourceHealth,
   Spend,
-  ThreadPullRequestLink,
   WaitingOn,
-} from "@t3tools/contracts";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { PluginLiveInitiative } from "@t3tools/contracts/pluginCards";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

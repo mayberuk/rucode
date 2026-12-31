@@ -1,11 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_SERVER_SETTINGS,
   VcsProcessExitError,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
@@ -36,6 +36,12 @@ function gateway(answers: Record<string, Answer>, options: { readonly stderr?: s
         : typeof scripted === "function"
           ? scripted(parseArgs(input))
           : scripted;
+    if (typeof answer === "object" && "timedOut" in answer) {
+      const { operation, command, cwd } = input;
+      return Effect.fail(
+        new VcsProcessTimeoutError({ operation, command, cwd, timeoutMs: 60_000 }),
+      );
+    }
     if (typeof answer === "object" && "exit" in answer) {
       const stderr = options.stderr ?? "";
       return Effect.fail(
@@ -290,7 +296,7 @@ describe("GitLabGatewayReads calls", () => {
     },
     {
       name: "a call that ran out of time",
-      tag: "GitLabCliCommandError",
+      tag: "GitLabCliTimeoutError",
       failure: (input: Run) =>
         new VcsProcessTimeoutError({
           operation: input.operation,
@@ -1246,6 +1252,7 @@ describe("GitLabGatewayReads diff", () => {
 
   it.effect.each([
     { name: "a failed call", jobs: { exit: 1 }, tag: "GitLabCliCommandError" },
+    { name: "a call that timed out", jobs: { timedOut: true }, tag: "GitLabCliTimeoutError" },
     { name: "an answer that cannot be read", jobs: "nope", tag: "GitLabMergeRequestReadError" },
   ])("logs why the pipeline's jobs are left out after $name", ({ jobs, tag }) => {
     const warnings: Array<unknown> = [];
@@ -1360,7 +1367,9 @@ describe("GitLabGatewayReads logs", () => {
             ? { trace: framed("one\ntwo\nthree\n") }
             : id === 13
               ? { trace: "" }
-              : { exit: 1 },
+              : id === 14
+                ? { exit: 1 }
+                : { timedOut: true },
     });
     const check = (name: string, nativeId?: string) => ({
       name,
@@ -1378,6 +1387,7 @@ describe("GitLabGatewayReads logs", () => {
             check("whole", "42/12"),
             check("empty", "42/13"),
             check("refused", "42/14"),
+            check("slow", "42/15"),
             check("external"),
           ],
         }),
@@ -1399,6 +1409,13 @@ describe("GitLabGatewayReads logs", () => {
           detail: "GitLab gateway command failed.",
         },
         {
+          name: "slow",
+          url: null,
+          log: null,
+          truncated: false,
+          detail: "GitLab CLI command timed out after 60000ms.",
+        },
+        {
           name: "external",
           url: null,
           log: null,
@@ -1407,7 +1424,7 @@ describe("GitLabGatewayReads logs", () => {
         },
       ]);
       expect(runs.map(parseArgs)).toEqual(
-        [11, 12, 13, 14].map((job_id) => ({ project_id: "42", job_id, tail_lines: 2 })),
+        [11, 12, 13, 14, 15].map((job_id) => ({ project_id: "42", job_id, tail_lines: 2 })),
       );
     }).pipe(Effect.provide(layer));
   });

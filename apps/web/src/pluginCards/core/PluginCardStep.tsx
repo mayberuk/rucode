@@ -1,4 +1,4 @@
-import type { PluginStepState } from "@t3tools/contracts";
+import type { PluginStepState } from "@t3tools/contracts/pluginCards";
 import { CheckIcon, CircleAlertIcon, CircleDashedIcon, CircleIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 

@@ -1,6 +1,6 @@
 import { accountStateText } from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
-import type { AccountPoolError } from "@t3tools/contracts";
+import type { AccountPoolError } from "@t3tools/contracts/accountPools";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, PlusIcon, TriangleAlertIcon, UsersRoundIcon, XIcon } from "lucide-react";

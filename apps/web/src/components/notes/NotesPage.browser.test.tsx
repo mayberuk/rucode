@@ -1,9 +1,6 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   NoteError,
-  ORCHESTRATION_V2_WS_METHODS,
-  ThreadId,
-  WS_METHODS,
   type Note,
   type NoteAddInput,
   type NoteChanged,
@@ -15,8 +12,10 @@ import {
   type NotesListInput,
   type NoteStartInput,
   type NoteUndoInput,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { isByAuthor, noteTab } from "@t3tools/shared/noteList";
 import * as Effect from "effect/Effect";
@@ -394,10 +393,16 @@ const row = (key: string) =>
   document.querySelector<HTMLElement>(
     `[data-note-row="${noteId({ environmentId: ENVIRONMENT_ID, key })}"]`,
   );
+// The moving shine draws the words a second time, hidden from screen readers.
+const spokenText = (node: Element) => {
+  const copy = node.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll("[aria-hidden]")) hidden.remove();
+  return copy.textContent;
+};
 const rowTexts = () =>
   [...document.querySelectorAll("[data-note-row]")].map((node) => [
     node.querySelector("[data-note-title]")!.textContent,
-    [...node.querySelectorAll("[data-note-part]")].map((part) => part.textContent).join(" · "),
+    [...node.querySelectorAll("[data-note-part]")].map(spokenText).join(" · "),
   ]);
 const title = (key: string) => page.getByText(`Title of ${key}`, { exact: true });
 const ticket = () => page.getByRole("article");

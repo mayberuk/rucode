@@ -1,9 +1,9 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DispatchRunProgressCardData,
   DispatchVerifyCardData,
   PluginCard,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";

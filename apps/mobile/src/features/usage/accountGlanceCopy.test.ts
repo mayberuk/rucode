@@ -5,7 +5,9 @@ import type {
   GlancePool,
   GlanceWindow,
 } from "@t3tools/client-runtime/state/account-glance";
-import { AccountKey, AccountPoolKey, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

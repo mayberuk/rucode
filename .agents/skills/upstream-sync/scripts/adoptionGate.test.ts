@@ -184,6 +184,104 @@ function adoption(
 const STALE_DETAIL =
   'adoption row "Adopted" was not updated and no exception names a behavior check';
 
+describe("adoptionGate migrations item", () => {
+  const PERSISTENCE = "apps/server/src/persistence";
+  const manifest = (...entries: readonly string[]) =>
+    ["const migrationEntries = [", ...entries, "] as const;", ""].join("\n");
+  const FIRST = '  [1, "First", () => import("./Migrations/001_First.ts")],';
+  const FORK_STEP = '  [2, "ForkStep", () => import("./Migrations/002_ForkStep.ts")],';
+  const FORK_TABLE = "yield* sql`CREATE TABLE fork_things (id TEXT)`;\n";
+  const OWNED = registerText({
+    extra: "| Database | Reason | `apps/**` | - | keep ours | 2026-11-28 | - |",
+  });
+
+  function createServerFixture() {
+    const repo = createRepo();
+    try {
+      const upstreamPin = repo.commit({
+        [`${PERSISTENCE}/Migrations.ts`]: manifest(FIRST),
+        [`${PERSISTENCE}/Migrations/001_First.ts`]: "sql`CREATE TABLE first (id TEXT)`;\n",
+      });
+      repo.git("switch", "-c", "fork");
+      const base = repo.commit({ [REGISTER]: OWNED });
+      return { ...repo, upstreamPin, base };
+    } catch (error) {
+      repo[Symbol.dispose]();
+      throw error;
+    }
+  }
+
+  const migrations = (fixture: Fixture, exit: 0 | 3) =>
+    report(fixture, exit).items.find((item) => item.id === "migrations");
+
+  it("passes for tables in ForkSchema, the separate usage database and tests", () => {
+    using fixture = createServerFixture();
+    fixture.commit({
+      [`${PERSISTENCE}/ForkSchema/things.ts`]: FORK_TABLE,
+      [`${PERSISTENCE}/things.test.ts`]: FORK_TABLE,
+      "apps/server/src/usage/ledger/ledgerUpgrades.ts": FORK_TABLE,
+    });
+    expect(migrations(fixture, 0)).toMatchObject({ status: "pass" });
+  });
+
+  it("passes for steps that upstream itself added in the merged range", () => {
+    using fixture = createServerFixture();
+    fixture.git("switch", "upstream");
+    fixture.commit({
+      [`${PERSISTENCE}/Migrations.ts`]: manifest(FIRST, FORK_STEP),
+      [`${PERSISTENCE}/Migrations/002_ForkStep.ts`]: FORK_TABLE,
+    });
+    fixture.git("switch", "fork");
+    fixture.git("merge", "--no-edit", "upstream");
+    expect(migrations(fixture, 0)).toMatchObject({ status: "pass" });
+  });
+
+  it.each([
+    [
+      "a new numbered step",
+      {
+        [`${PERSISTENCE}/Migrations.ts`]: manifest(FIRST, FORK_STEP),
+        [`${PERSISTENCE}/Migrations/002_ForkStep.ts`]: FORK_TABLE,
+      },
+      ["2_ForkStep is not upstream's", "Migrations/002_ForkStep.ts is not upstream's"],
+    ],
+    [
+      "an upstream step dropped from the list",
+      { [`${PERSISTENCE}/Migrations.ts`]: manifest('  [1, "Renamed", () => load()],') },
+      ["1_Renamed is not upstream's", "upstream's 1_First is missing from the list"],
+    ],
+    [
+      "a table added inside an upstream step",
+      { [`${PERSISTENCE}/Migrations/001_First.ts`]: FORK_TABLE },
+      ["Migrations/001_First.ts changes the database schema itself"],
+    ],
+    [
+      "a column added by a service",
+      { "apps/server/src/things/Store.ts": "sql`ALTER TABLE first ADD COLUMN mine TEXT`;\n" },
+      ["things/Store.ts changes the database schema itself"],
+    ],
+    [
+      "a second migration ledger",
+      { "apps/server/src/things/upgrade.ts": "SqliteMigrator.run({ table: 'fork_steps' });\n" },
+      ["things/upgrade.ts changes the database schema itself"],
+    ],
+    [
+      "a hand-written ledger row",
+      {
+        "apps/server/src/things/mark.ts":
+          "sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (2, 'x')`;\n",
+      },
+      ["things/mark.ts changes the database schema itself"],
+    ],
+  ])("fails for %s", (_name, files, expected) => {
+    using fixture = createServerFixture();
+    fixture.commit(files);
+    const item = migrations(fixture, 3);
+    expect(item?.status).toBe("fail");
+    for (const text of expected) expect(item?.detail).toContain(text);
+  });
+});
+
 describe("adoptionGate adoption items", () => {
   it.each([
     ["modified", "adopted/a.txt", { "adopted/a.txt": EDIT }],

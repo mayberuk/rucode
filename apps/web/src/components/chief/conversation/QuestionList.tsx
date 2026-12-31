@@ -1,5 +1,5 @@
-import type { ChiefCard, ChiefComingUp, SidebarProfile } from "@t3tools/contracts";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
+import type { ChiefCard, ChiefComingUp } from "@t3tools/contracts/chief";
+import type { TimestampFormat, SidebarProfile } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react";
 import { ClockIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent } from "react";

@@ -1,6 +1,11 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
-
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts/ipc";
+import type { ReactNode } from "react";
 import { useThreadPopoutStore } from "./threadPopoutStore";
+
+type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
+  /** Scrolls between the question and the buttons. */
+  readonly details?: ReactNode;
+};
 
 type Confirmation = {
   readonly message: string;
@@ -8,6 +13,7 @@ type Confirmation = {
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly confirmLabel: ConfirmDialogOptions["confirmLabel"];
   readonly otherLabel?: string | undefined;
+  readonly details: ReactNode;
 };
 
 /** `"other"` is the destructive second choice of `requestChoiceDialog`. */
@@ -50,7 +56,10 @@ function createConfirmDialogQueue() {
         if (listeners.delete(listener) && listeners.size === 0) reset();
       };
     },
-    request(message: string, options?: ConfirmDialogOptions & { readonly otherLabel?: string }) {
+    request(
+      message: string,
+      options?: ConfirmDialogRequestOptions & { readonly otherLabel?: string },
+    ) {
       if (listeners.size === 0) return undefined;
       return new Promise<ConfirmDialogAnswer>((resolve) => {
         pending.push({
@@ -59,6 +68,7 @@ function createConfirmDialogQueue() {
           initialFocus: options?.initialFocus,
           confirmLabel: options?.confirmLabel,
           otherLabel: options?.otherLabel,
+          details: options?.details,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -99,7 +109,7 @@ function workingWindow() {
 /** Undefined means no themed host is available. */
 export function requestConfirmDialog(
   message: string,
-  options?: ConfirmDialogOptions,
+  options?: ConfirmDialogRequestOptions,
   view = workingWindow(),
 ): Promise<boolean> | undefined {
   if (view?.closed) return undefined;

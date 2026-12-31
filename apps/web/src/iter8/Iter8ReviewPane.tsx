@@ -1,4 +1,5 @@
-import type { EnvironmentId, Iter8Note, Iter8ReviewSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { Iter8Note, Iter8ReviewSnapshot } from "@t3tools/contracts/iter8";
 import { useGT } from "gt-react";
 import { FileIcon, TriangleAlertIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";

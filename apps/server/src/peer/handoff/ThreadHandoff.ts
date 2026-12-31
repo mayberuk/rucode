@@ -1,32 +1,32 @@
 import {
   CommandId,
+  MessageId,
+  TurnItemId,
   type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
+import {
+  isCompactionCommandMessage,
   isMovedThreadId,
   linkOriginIsFenced,
-  MessageId,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
-  OrchestratorMcpFailure,
-  type OrchestratorMcpThreadImportInput,
-  PEER_LINK_USAGE_READ_ROUTE,
-  threadAccountChoice,
-  threadMoveMessageId,
-  UsageMachineAnswer,
-  ThreadHandoffError,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadHandoff,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
+  OrchestratorMcpFailure,
   type OrchestratorMcpImportedMessage,
-  type ProjectId,
-  type RuntimeMode,
-  type ThreadGroup,
-  type ThreadHandoffOption,
-  type ThreadHandoffProjectChoice,
-  type ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { poolResolver } from "@t3tools/shared/accountPoolBook";
-import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
-import * as Schema from "effect/Schema";
+  type OrchestratorMcpImportedSender,
+  type OrchestratorMcpThreadImportInput,
+  threadMoveMessageId,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ThreadHandoffError, PEER_LINK_USAGE_READ_ROUTE } from "@t3tools/contracts/peerLink";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ThreadHandoffOption, ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -41,25 +41,24 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-
-import * as AccountPoolStore from "../../accounts/pools/AccountPoolStore.ts";
+import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
+import { trimToCodeUnits } from "@t3tools/shared/String";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
-import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
+import { type ProjectListRow, ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
+import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import {
+  importedThreadId,
   DEFAULT_CONTINUATION,
   DEFAULT_CONVERSATION_CONTINUATION,
-  importedThreadId,
   REFUSED_BEFORE_WRITE,
 } from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import { dispatchInitiativesRoot } from "../../pluginCards/dispatch/liveRegistry.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
@@ -68,10 +67,20 @@ import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
-import { liveDispatchRunIn } from "./checkoutInUse.ts";
+import { isPeerTransportFailure } from "../PeerMcpClient.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import { UPLOAD_OWNER_REFUSAL } from "./HandoffImport.ts";
 import * as HandoffScratch from "./HandoffScratch.ts";
+import { threadAccountChoice } from "@t3tools/contracts/accountSwitching";
+import { UsageMachineAnswer } from "@t3tools/contracts/usageLedger";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { poolResolver } from "@t3tools/shared/accountPoolBook";
+import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
+import * as Schema from "effect/Schema";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as AccountPoolStore from "../../accounts/pools/AccountPoolStore.ts";
+import { dispatchInitiativesRoot } from "../../pluginCards/dispatch/liveRegistry.ts";
+import { liveDispatchRunIn } from "./checkoutInUse.ts";
 
 const LFS_DOWNLOAD_GUIDANCE =
   "Tell the user the files are still pointers. Download only from an LFS endpoint already trusted on this machine. If the endpoint is unverified, ask the user to approve it first. A moved .lfsconfig is not a trusted source.";
@@ -145,8 +154,10 @@ export class ThreadHandoff extends Context.Service<
   }
 >()("t3/peer/handoff/ThreadHandoff") {}
 
-const STILL_FENCED =
-  "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on.";
+const stillFenced = (threadId: ThreadId) =>
+  isMovedThreadId(threadId)
+    ? "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on."
+    : "This thread was started over a limited link, so it cannot move to another machine.";
 
 const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
@@ -155,6 +166,14 @@ const MAX_SUBAGENTS_CARRIED = 500;
 const MAX_SUBAGENT_REPORT_CHARS = 8_000;
 const MAX_SUBAGENT_REPORTS_CHARS = 150_000;
 const MAX_SUBAGENT_LISTING_CHARS = 190_000;
+
+const CONTEXT_LEFT_NOTICE =
+  " Context attached to earlier messages, such as review comments and terminal excerpts, did not arrive because RuCode on this machine is older. Ask the user for it if you need it.";
+
+const importTitle = (title: string): string =>
+  trimToCodeUnits(title, ORCHESTRATOR_MCP_TITLE_MAX_LENGTH) ||
+  // One grapheme can exceed the limit, and the import refuses an empty title.
+  title.trim().slice(0, ORCHESTRATOR_MCP_TITLE_MAX_LENGTH).toWellFormed().trimEnd();
 
 /** A branch name there for a subagent's work, distinct per move and per subagent checkout. */
 const movedBranch = (handoffId: string, index: number, from: string | null) => {
@@ -165,7 +184,7 @@ const movedBranch = (handoffId: string, index: number, from: string | null) => {
   return `${HandoffGit.MOVED_BRANCH_PREFIX}${handoffId.slice(0, 8)}/${index + 1}-${slug || "subagent"}`;
 };
 
-// An older peer can omit the group, but must not silently lose the branches.
+// An older peer can omit the group, pin or message context, but must not silently lose the branches.
 const refusesArgument = (failure: OrchestratorMcpFailure, name: string) =>
   failure.code === "invalid_request" &&
   /^Invalid parameters for tool 't3_thread_import': Unknown arguments? (.+?)\. Accepted arguments: /
@@ -211,9 +230,16 @@ const fromRemote = (cause: OrchestratorMcpFailure) =>
         ? "Update RuCode on the other machine before moving a thread with subagent branches."
         : refusesArgument(cause, "news")
           ? "Update RuCode on the other machine before moving a thread with pending news."
-          : cause.message,
+          : // A lost transport's message ends in retry advice for an agent; a user reads this one.
+            isPeerTransportFailure(cause)
+            ? cause.diagnosis
+            : cause.message,
     cause,
   });
+
+/** The error as an agent hears it: a lost transport also says whether to retry. */
+const messageForAgent = ({ message, cause }: ThreadHandoffError) =>
+  isPeerTransportFailure(cause) ? cause.message : message;
 
 const checkoutReport = (moved: HandoffGit.HandoffExtra | undefined) => {
   if (moved === undefined) return undefined;
@@ -246,6 +272,8 @@ const reportMessages = (summary: string, sections: ReadonlyArray<string>) => {
   }
   return reports;
 };
+
+type MoveDestination = Pick<OrchestrationV2ThreadHandoff, "environmentId" | "label">;
 
 const make = Effect.gen(function* () {
   const handoffs = yield* Scope.Scope;
@@ -408,11 +436,13 @@ const make = Effect.gen(function* () {
   /**
    * Ends a move as failed. An agent whose request the user accepted ended its turn to wait for
    * the move, so it is woken with the reason, as a link request's answer wakes its agent.
+   * `agentError` is that reason when it says more than the stored one, which clients show the user.
    */
   const failMove = Effect.fnUntraced(function* (
     threadId: ThreadId,
     expected: HandoffState,
     failed: Extract<OrchestrationV2ThreadHandoff, { readonly state: "failed" }>,
+    agentError = failed.lastError,
   ) {
     yield* setHandoff(threadId, expected, failed, "failed");
     yield* Effect.gen(function* () {
@@ -434,7 +464,7 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(`command:handoff:${threadId}:${failed.handoffId}:tell-agent`),
         threadId,
         messageId: MessageId.make(`message:handoff-failed:${failed.handoffId}`),
-        text: `The user accepted moving this thread to ${failed.label}, but the move failed: ${failed.lastError} The thread stays here.`,
+        text: `The user accepted moving this thread to ${failed.label}, but the move failed: ${agentError} The thread stays here.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "failed",
@@ -475,47 +505,41 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
     // The project's own identity reads blank while its cache is cold.
-    const key =
+    const identity =
       here === undefined
-        ? undefined
-        : (yield* repositoryIdentities
+        ? null
+        : yield* repositoryIdentities
             .resolve(here.workspaceRoot)
-            .pipe(Effect.orElseSucceed(() => null)))?.canonicalKey;
-    if (key === undefined) {
+            .pipe(Effect.orElseSucceed(() => null));
+    if (identity === null) {
       return {
         projectId: null,
         projectSelectionRequired: true,
         reason: "Choose the destination project for this thread.",
       } as const;
     }
-    const matchesById = new Map<ProjectId, ThreadHandoffProjectChoice>();
+    const rowsById = new Map<ProjectId, ProjectListRow>();
     let cursor: number | null = 0;
     while (cursor !== null) {
       const page: {
-        readonly projects: ReadonlyArray<
-          ThreadHandoffProjectChoice & {
-            readonly repositoryIdentity?: { readonly canonicalKey: string } | null | undefined;
-          }
-        >;
+        readonly projects: ReadonlyArray<ProjectListRow>;
         readonly nextCursor: number | null;
       } = yield* forwarding
         .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 100, cursor })
         .pipe(Effect.mapError(fromRemote));
-      for (const { id, title, workspaceRoot, repositoryIdentity } of page.projects) {
-        if (repositoryIdentity?.canonicalKey === key) {
-          matchesById.set(id, { id, title, workspaceRoot });
-        }
-      }
+      for (const row of page.projects) rowsById.set(row.id, row);
       cursor = page.nextCursor;
     }
-    const matches = [...matchesById.values()];
+    const matches = projectsWithRepository([...rowsById.values()], identity).map(
+      ({ id, title, workspaceRoot }): ThreadHandoffProjectChoice => ({ id, title, workspaceRoot }),
+    );
     if (matches.length === 1) return { projectId: matches[0]!.id, reason: null } as const;
     return {
       projectId: null,
       projectSelectionRequired: true,
       reason:
         matches.length === 0
-          ? `No project there has this repository (${key}). Add it there first.`
+          ? `No project there has this repository (${repositoryGroupingKeyOf(identity)}). Add it there first.`
           : `Several projects there have this repository; pick one: ${matches.map((p) => p.title).join(", ")}.`,
       ...(matches.length > 1 ? { projectChoices: matches } : {}),
     } as const;
@@ -640,63 +664,149 @@ const make = Effect.gen(function* () {
     return reportMessages(summary, [...sections, ...missing, ...inventory]);
   };
 
-  const conversation = (threadId: ThreadId, reports: ReadonlyArray<string>) =>
-    threads
-      .getThreadRecords(threadId, ["messages"], {
-        messageRoles: ["user", "assistant"],
-        recentMessageLimit: 2_000,
-      })
-      .pipe(
-        Effect.flatMap((records) =>
-          DateTime.now.pipe(
-            Effect.map((now) => {
-              const chunks: Array<OrchestratorMcpImportedMessage> = reports.map((text) => ({
-                role: "assistant",
-                text,
-                createdAt: DateTime.formatIso(now),
-              }));
-              const messages: Array<OrchestratorMcpImportedMessage> = [];
-              let bytes = chunks.reduce(
-                (sum, message) => sum + Buffer.byteLength(JSON.stringify(message)) + 1,
-                0,
-              );
-              for (const message of records.messages.toReversed()) {
-                if (messages.length + chunks.length === 2_000) break;
-                if (
-                  message.streaming ||
-                  message.notification !== undefined ||
-                  message.delegatedCompletion !== undefined ||
-                  message.text.trim() === ""
-                )
-                  continue;
-                const imported = {
-                  role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-                  text: message.text.slice(0, 200_000),
-                  createdAt: DateTime.formatIso(message.createdAt),
-                };
-                bytes += Buffer.byteLength(JSON.stringify(imported)) + 1;
-                if (bytes > 4 * 1024 * 1024) break;
-                messages.push(imported);
-              }
-              if (chunks.length > 0) {
-                // Both import budgets favor recent messages. Keep the last exchange after the reports.
-                const user = messages.findIndex((message) => message.role === "user");
-                const assistant = messages.findIndex((message) => message.role === "assistant");
-                messages.splice(Math.max(user, assistant) + 1, 0, ...chunks);
-              }
-              return messages.reverse();
-            }),
-          ),
-        ),
-        Effect.mapError(
-          (cause) =>
-            new ThreadHandoffError({
-              reason: "failed",
-              message: "The conversation could not be read.",
-              cause,
-            }),
-        ),
-      );
+  /** Who sent a prompt the user did not type, as `destination` can name them. */
+  const senderFor = Effect.fnUntraced(function* (
+    item: Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }>,
+    destination: MoveDestination,
+    titles: Map<ThreadId, string>,
+  ) {
+    const { createdBy, creationSource, scheduledTaskId, senderThreadId } = item;
+    if (createdBy === "user" && scheduledTaskId === undefined) return undefined;
+    let from = item.linkedSender;
+    if (from === undefined && senderThreadId !== undefined) {
+      let title = titles.get(senderThreadId);
+      if (title === undefined) {
+        // Only a label: clients show a generic name without it.
+        const shell = yield* threads
+          .getThreadShell(senderThreadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        title = shell?.title ?? "";
+        titles.set(senderThreadId, title);
+      }
+      from = { environmentId: hereId, threadId: senderThreadId, title };
+    }
+    const sender: OrchestratorMcpImportedSender = {
+      createdBy,
+      creationSource,
+      ...(scheduledTaskId === undefined ? {} : { scheduledTaskId }),
+      ...(from === undefined
+        ? {}
+        : from.environmentId === destination.environmentId
+          ? { senderThreadId: from.threadId }
+          : { linkedSender: { ...from, receiverLabel: destination.label } }),
+    };
+    return sender;
+  });
+
+  /** The conversation the thread shows: with what a fork inherits, without what was rewound. */
+  const shownMessages = Effect.fn("ThreadHandoff.shownMessages")(function* (
+    threadId: ThreadId,
+    destination: MoveDestination,
+  ) {
+    const newestFirst: Array<OrchestratorMcpImportedMessage> = [];
+    const titles = new Map<ThreadId, string>();
+    let beforePosition = Number.POSITIVE_INFINITY;
+    while (newestFirst.length < 2_000) {
+      const page = yield* threads.getTimelinePage(threadId, {
+        view: "messages",
+        beforePosition,
+        limit: 2_000,
+      });
+      for (const { item } of page.items.toReversed()) {
+        if (
+          (item.type !== "user_message" && item.type !== "assistant_message") ||
+          (item.type === "assistant_message" && item.streaming) ||
+          item.text.trim() === ""
+        )
+          continue;
+        const context = item.type === "user_message" ? importableContext(item.context) : undefined;
+        const sender =
+          item.type === "user_message" ? yield* senderFor(item, destination, titles) : undefined;
+        newestFirst.push({
+          role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
+          text: item.text.slice(0, 200_000),
+          createdAt: DateTime.formatIso(item.startedAt ?? item.updatedAt),
+          ...(context ? { context } : {}),
+          ...(sender ? { sender } : {}),
+        });
+      }
+      if (!page.hasEarlier) break;
+      beforePosition = page.items[0]!.position;
+    }
+    return newestFirst;
+  });
+
+  /** Picks the messages a move carries. Without context, its room goes to older messages. */
+  const conversation = (
+    threadId: ThreadId,
+    destination: MoveDestination,
+    reports: ReadonlyArray<string>,
+  ) =>
+    shownMessages(threadId, destination).pipe(
+      Effect.zipWith(DateTime.now, (items, now) => (withContext: boolean) => {
+        const chunks: Array<OrchestratorMcpImportedMessage> = reports.map((text) => ({
+          role: "assistant",
+          text,
+          createdAt: DateTime.formatIso(now),
+        }));
+        const sizeOf = (message: OrchestratorMcpImportedMessage) =>
+          Buffer.byteLength(JSON.stringify(message)) + 1;
+        let room = 4 * 1024 * 1024 - chunks.reduce((sum, message) => sum + sizeOf(message), 0);
+        // Automated prompts can fill a move by themselves. Hold room for the instructions the
+        // agent's history protects there: the first and the last the user typed.
+        const held = new Set<OrchestratorMcpImportedMessage>();
+        if (items.some((item) => item.sender !== undefined)) {
+          const typed = (item: OrchestratorMcpImportedMessage) =>
+            item.role === "user" && item.sender === undefined && !isCompactionCommandMessage(item);
+          for (const item of [items.find(typed), items.findLast(typed)]) {
+            if (item === undefined || held.has(item)) continue;
+            held.add(item);
+            const { context: _context, ...textOnly } = item;
+            room -= sizeOf(textOnly);
+          }
+        }
+        let slots = 2_000 - chunks.length - held.size;
+        let full = false;
+        // Newest first, so recent context outlasts old messages. The cap keeps it from
+        // taking the whole conversation's place.
+        let contextRoom = 2 * 1024 * 1024;
+        const messages: Array<OrchestratorMcpImportedMessage> = [];
+        for (const item of items) {
+          if (full && !held.has(item)) continue;
+          const { context, ...textOnly } = item;
+          const textBytes = sizeOf(textOnly);
+          if (!held.has(item)) {
+            full = slots === 0 || textBytes > room;
+            if (full) continue;
+            slots -= 1;
+            room -= textBytes;
+          }
+          const contextBytes = context === undefined ? 0 : sizeOf(item) - textBytes;
+          if (!withContext || contextBytes > Math.min(room, contextRoom)) {
+            messages.push(textOnly);
+            continue;
+          }
+          room -= contextBytes;
+          contextRoom -= contextBytes;
+          messages.push(item);
+        }
+        if (chunks.length > 0) {
+          // Both import budgets favor recent messages. Keep the last exchange after the reports.
+          const user = messages.findIndex((message) => message.role === "user");
+          const assistant = messages.findIndex((message) => message.role === "assistant");
+          messages.splice(Math.max(user, assistant) + 1, 0, ...chunks);
+        }
+        return messages.reverse();
+      }),
+      Effect.mapError(
+        (cause) =>
+          new ThreadHandoffError({
+            reason: "failed",
+            message: "The conversation could not be read.",
+            cause,
+          }),
+      ),
+    );
 
   /** Uploads the bundle there through its signed upload route. */
   const upload = Effect.fn("ThreadHandoff.upload")(function* (
@@ -859,13 +969,15 @@ const make = Effect.gen(function* () {
       if (recovering.get(threadId) === recovery) recovering.delete(threadId);
     };
     let uncertain = handoff.confirmingImport === true;
+    // An earlier send got no answer, so the thread may already be there.
+    let mayHaveLanded = uncertain;
     if (uncertain) recovering.set(threadId, recovery);
     const scope = scopeFor(thread);
     let replaceBundle = false;
     const source = { environmentId: hereId, threadId, handoffId: handoff.handoffId };
     const attempt = Effect.gen(function* () {
       const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
-      const continuationPrompt = (scratch: Departing["sentScratch"]) => {
+      const continuationPrompt = (scratch: Departing["sentScratch"], notice = "") => {
         const continuation =
           handoff.continuationPrompt ??
           (!saved && !recovery.upload && scratch === undefined
@@ -878,7 +990,8 @@ const make = Effect.gen(function* () {
             : recovery.upload?.extras.some((extra) => extra.commit !== null && extra.lfs)
               ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
               : "";
-        return continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice;
+        const notices = lfsNotice + notice;
+        return continuation.slice(0, 120_000 - notices.length) + notices;
       };
       const lookup =
         handoff.confirmingImport && !handoff.sentAccount && !replaceBundle
@@ -901,7 +1014,7 @@ const make = Effect.gen(function* () {
                   },
                 }
               : { scratch: "confirm-only" }),
-            title: thread.title,
+            title: importTitle(thread.title),
             modelSelection: thread.modelSelection,
             runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
             interactionMode: thread.interactionMode,
@@ -1097,22 +1210,34 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const messagesToMove = yield* conversation(
+        threadId,
+        handoff,
+        subagentReports(subagents, extras),
+      );
       const importArgs = {
         ...(news && { news }),
         ...(account && { account }),
         source,
         ...(scratch === undefined ? { projectId } : {}),
-        title: thread.title,
+        title: importTitle(thread.title),
         modelSelection: thread.modelSelection,
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
-        messages: yield* conversation(threadId, subagentReports(subagents, extras)),
+        messages: messagesToMove(true),
         continuationPrompt: continuationPrompt(scratch),
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
       const missCode = account ? "handoff_not_imported" : "thread_not_found";
-      const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
+      const optional: Pick<OrchestratorMcpThreadImportInput, "group" | "pin" | "messageContext"> = {
+        ...(thread.group ? { group: thread.group } : {}),
+        ...(thread.pinnedAt
+          ? { pin: { pinnedAt: thread.pinnedAt, orderKey: thread.pinOrderKey ?? null } }
+          : {}),
+        ...(importArgs.messages.some((message) => message.context) ? { messageContext: true } : {}),
+      };
+      const importWith = (args: typeof importArgs & typeof optional) =>
         Effect.suspend(() =>
           forwarding
             .call(
@@ -1124,21 +1249,30 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError((failure) => (account ? failure : provenMiss(failure)))),
         );
       const sendImport = Effect.gen(function* () {
-        const args: typeof importArgs & { group?: ThreadGroup } = {
+        const args: typeof importArgs & {
+          -readonly [K in keyof typeof optional]: (typeof optional)[K];
+        } = {
           ...importArgs,
-          ...(thread.group && { group: thread.group }),
+          ...optional,
         };
         while (true) {
           const reply = yield* Effect.result(importWith(args));
           if (reply._tag === "Success") return reply.success;
           const error = reply.failure;
-          if (refusesArgument(error, "subagentBranches")) return yield* error;
-          const omitGroup = args.group && refusesArgument(error, "group");
-          const omitNews = args.news && refusesArgument(error, "news");
-          if ((!omitGroup && !omitNews) || (omitNews && args.news?.waiting.length))
+          const refused = (["group", "pin", "messageContext", "news"] as const).filter(
+            (name) => args[name] !== undefined && refusesArgument(error, name),
+          );
+          if (
+            refused.length === 0 ||
+            refusesArgument(error, "subagentBranches") ||
+            (refused.includes("news") && args.news?.waiting.length)
+          )
             return yield* error;
-          if (omitGroup) delete args.group;
-          if (omitNews) delete args.news;
+          for (const name of refused) delete args[name];
+          if (refused.includes("messageContext")) {
+            args.messages = messagesToMove(false);
+            args.continuationPrompt = continuationPrompt(scratch, CONTEXT_LEFT_NOTICE);
+          }
         }
       });
       // Older importers treated a failed shell lookup as absence. Their workspace
@@ -1147,7 +1281,7 @@ const make = Effect.gen(function* () {
         Effect.catchIf(
           (failure) =>
             account === undefined &&
-            handoff.confirmingImport === true &&
+            mayHaveLanded &&
             failure.code === "invalid_request" &&
             !ALREADY_IMPORTED_REFUSAL.test(failure.message),
           (failure) =>
@@ -1203,7 +1337,16 @@ const make = Effect.gen(function* () {
           Effect.uninterruptible,
         );
       }
-      let reply = yield* Effect.result(importThere);
+      const sendOrResend = Effect.gen(function* () {
+        const first = yield* Effect.result(importThere);
+        if (first._tag === "Success" || first.failure.code !== "orchestration_error") return first;
+        mayHaveLanded = true;
+        const second = yield* Effect.result(importThere);
+        return second._tag === "Failure" && second.failure.code === "orchestration_error"
+          ? first
+          : second;
+      });
+      let reply = yield* sendOrResend;
       // The receiver forgets pending upload owners on restart. A lost reply alone
       // must still confirm the saved upload, even when the source folder is gone.
       if (
@@ -1232,11 +1375,11 @@ const make = Effect.gen(function* () {
         }
         const replacement = yield* Effect.result(uploadScratch);
         if (replacement._tag === "Failure") {
-          uncertain = handoff.confirmingImport === true && !missing;
+          uncertain = mayHaveLanded && !missing;
           return yield* replacement.failure;
         }
         scratch = replacement.success;
-        reply = yield* Effect.result(importThere);
+        reply = yield* sendOrResend;
       }
       if (reply._tag === "Success") return reply.success;
       if (
@@ -1255,21 +1398,11 @@ const make = Effect.gen(function* () {
         replaceBundle = true;
         return yield* fromRemote(reply.failure);
       }
-      if (reply.failure.code !== "orchestration_error") {
-        // On retry even a peer's invalid_request can precede the import lookup.
-        uncertain =
-          ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
-          (handoff.confirmingImport === true && reply.failure.code !== missCode);
-        return yield* fromRemote(reply.failure);
-      }
-      uncertain = true;
-      return yield* importThere.pipe(
-        Effect.mapError((retry) => {
-          if (retry.code !== "handoff_not_imported") return fromRemote(reply.failure);
-          uncertain = false;
-          return fromRemote(retry);
-        }),
-      );
+      // On retry even a peer's invalid_request can precede the import lookup.
+      uncertain =
+        ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
+        (mayHaveLanded && reply.failure.code !== missCode);
+      return yield* fromRemote(reply.failure);
     }).pipe(Effect.scoped, Effect.result);
     let result = yield* attempt;
     // Replace once per sweep. On the initial send the next sweep must read the persisted fence.
@@ -1278,13 +1411,18 @@ const make = Effect.gen(function* () {
     }
     if (result._tag === "Failure") {
       if (uncertain) return yield* result.failure;
-      yield* failMove(threadId, "departing", {
-        state: "failed",
-        handoffId: handoff.handoffId,
-        environmentId: handoff.environmentId,
-        label: handoff.label,
-        lastError: result.failure.message,
-      });
+      yield* failMove(
+        threadId,
+        "departing",
+        {
+          state: "failed",
+          handoffId: handoff.handoffId,
+          environmentId: handoff.environmentId,
+          label: handoff.label,
+          lastError: result.failure.message,
+        },
+        messageForAgent(result.failure),
+      );
       stopRecovering();
       yield* forgetDeparture(thread, handoff.handoffId);
       return yield* result.failure;
@@ -1542,9 +1680,19 @@ const make = Effect.gen(function* () {
           message: "Only an agent running in a RuCode thread can ask to move it.",
         });
       }
+      if (
+        input.environmentId === hereId ||
+        (input.environmentId === undefined && input.projectId !== undefined)
+      ) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message:
+            "This tool only moves threads to another machine; projectId needs that machine's environmentId. To change the project on this machine, tell the user to choose Move to project… from the thread's menu once your turn ends. Side chats and subagents cannot change projects.",
+        });
+      }
       const threadId = scope.thread.threadId;
       const records = yield* threads
-        .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
+        .getThreadRecords(threadId, ["runs"], { runStatuses: ThreadManagement.ACTIVE_RUN_STATUSES })
         .pipe(Effect.mapError(notFound));
       const thread = records.thread;
       if (thread.archivedAt !== null) {
@@ -1555,7 +1703,10 @@ const make = Effect.gen(function* () {
       }
       // Moving on over a broader link would shed the limit this thread arrived with.
       if (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {
-        return yield* new ThreadHandoffError({ reason: "refused", message: STILL_FENCED });
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: stillFenced(thread.id),
+        });
       }
       const current = thread.handoff?.state ?? null;
       if (current === "pending" || current === "departing" || current === "departed") {
@@ -1623,7 +1774,10 @@ const make = Effect.gen(function* () {
       }
       // Moving on over a broader link would shed the limit this thread arrived with.
       if (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {
-        return yield* new ThreadHandoffError({ reason: "refused", message: STILL_FENCED });
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: stillFenced(thread.id),
+        });
       }
       const current = thread.handoff?.state ?? null;
       if (current === "pending" || current === "departing" || current === "departed") {

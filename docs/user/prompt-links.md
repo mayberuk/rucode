@@ -30,7 +30,7 @@ From the web app, **Copy thread** and **Copy prompt link** use the address you o
 
 To copy links that open on your own address instead, set **Settings → Sharing & access → Link address**, for example to your machine's Tailscale address. It belongs to the machine, so set it once and the web app, on a computer or a phone, and the desktop app all use it for that machine's threads. The address must be one your other devices can open. The iOS and Android apps keep copying `app.t3.codes` links.
 
-`app.t3.codes` links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again.
+`app.t3.codes` links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again. Reloading the page or going back to it doesn't open the app a second time; use the button on the page.
 
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).

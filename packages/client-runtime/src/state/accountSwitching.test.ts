@@ -1,17 +1,13 @@
 import {
-  AccountKey,
-  AccountPoolKey,
   AccountSwitchingError,
   type AccountSwitchListInput,
-  AuthOrchestrationReadScope,
-  EnvironmentAuthorizationError,
   type AccountSwitchRecord,
-  EnvironmentId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +16,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { SWITCH_LOG_RETENTION_DAYS } from "@t3tools/shared/accountSwitching";
 
 import {
@@ -180,6 +178,7 @@ const listThrough = Effect.fn("AccountSwitchingTest.listThrough")(function* (
     client,
     initialConfig: Effect.never,
     subscribeServerConfig: () => Stream.never,
+    socketOpened: Effect.void,
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),

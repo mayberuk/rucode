@@ -1,14 +1,9 @@
 import "~/index.css";
-import {
-  AccountKey,
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  RunId,
-  type AccountSwitchRecord,
-  type AccountPoolBook,
-} from "@t3tools/contracts";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import type { AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { it, expect } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

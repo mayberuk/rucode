@@ -1,4 +1,6 @@
-import { AccountKey, type ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

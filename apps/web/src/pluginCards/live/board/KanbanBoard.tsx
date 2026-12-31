@@ -12,15 +12,15 @@ import {
   type Over,
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, type SortableData } from "@dnd-kit/sortable";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import {
   PLUGIN_BOARD_DONE_DAYS,
   PLUGIN_BOARD_LANES,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
   type PluginBoardEdit,
   type PluginBoardLane,
   type PluginBoardState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 

@@ -1,4 +1,4 @@
-import { plainNoteWords as plain, type NoteFilledRepository } from "@t3tools/contracts";
+import { plainNoteWords as plain, type NoteFilledRepository } from "@t3tools/contracts/note";
 
 const shortName = (repository: string) => repository.slice(repository.lastIndexOf("/") + 1);
 

@@ -17,7 +17,6 @@ function setup(items: ReadonlyArray<SettingsSearchItem> = [THEME_ITEM]) {
 vi.mock("./useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => settingsSearch.items,
   useHasSecretProvidersEnvironment: () => false,
-  useHasMcpGatewayEnvironment: () => false,
 }));
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 
@@ -209,6 +208,7 @@ it("lists Accounts under Agents after Providers and opens it", async () => {
   expect(sections).toEqual([
     ["/settings/providers", "Providers"],
     ["/settings/accounts", "Accounts"],
+    ["/settings/tools", "Tools"],
     ["/settings/threads", "Threads"],
     ["/settings/browser", "Browser"],
     ["/settings/devices", "Devices"],

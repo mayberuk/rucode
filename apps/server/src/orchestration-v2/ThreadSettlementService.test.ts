@@ -1,27 +1,31 @@
 import { CoordinatorThread } from "./IdleCompaction.ts";
-import { SourceControlProviderKind } from "@t3tools/contracts";
-import { assert, describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import {
   CommandId,
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
-  GitManagerError,
   ProjectId,
   EventId,
-  ProviderInstanceId,
   RuntimeRequestId,
   RunId,
   ThreadId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadShell,
-  type PullRequestSummary,
+} from "@t3tools/contracts/baseSchemas";
+import { GitManagerError } from "@t3tools/contracts/git";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { PullRequestSummary } from "@t3tools/contracts/pullRequest";
+import {
+  DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ContractServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { assert, describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,7 +38,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as GitManager from "../git/GitManager.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -218,6 +222,38 @@ describe("resolveAutoSettlementAt", () => {
       autoSettleOnMerge: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
+
+    const upper = {
+      ...link,
+      number: 43,
+      url: "https://example.test/owner/repository/pull/43",
+      snapshot: {
+        ...link.snapshot!,
+        baseBranch: "feature",
+        headBranch: "follow-up",
+        mergedAt: DateTime.formatIso(at(-500)),
+      },
+    };
+    const optedOut = {
+      ...thread,
+      pullRequests: [link, upper],
+      settleOnMerge: { "example.test/owner/repository#42": false },
+    };
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({ ...input, thread: optedOut }),
+    ).toBeNull();
+
+    const requested = { ...thread, settleOnMerge: { "example.test/owner/repository#42": true } };
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({ ...input, thread: requested }),
+    ).toEqual(thread.latestRunCompletedAt);
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...input,
+        thread: requested,
+        autoSettleOnMerge: false,
+      }),
+    ).toBeNull();
 
     const review = { ...link, reviewTarget: true };
     const worktree = {

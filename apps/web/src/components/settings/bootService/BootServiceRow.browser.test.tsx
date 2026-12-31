@@ -1,12 +1,13 @@
 import { buildFleetGraph } from "@t3tools/client-runtime/environments-map";
-import { type BootServiceStatus, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
 import * as DateTime from "effect/DateTime";
 import type * as EffectModule from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, fakeTimers, render } from "../../../../test/render";

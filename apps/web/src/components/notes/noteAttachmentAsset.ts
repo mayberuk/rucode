@@ -1,4 +1,6 @@
-import type { AssetResource, EnvironmentId, IssueRef } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { IssueRef } from "@t3tools/contracts/issue";
 
 import { useAssetUrls } from "~/assets/assetUrls";
 

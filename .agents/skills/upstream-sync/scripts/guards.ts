@@ -260,6 +260,15 @@ function sourceReader(read: (file: string) => string | undefined) {
   };
 }
 
+/** A new case with a condition of its own, such as "not on Windows", hides no guarded case. */
+function conditionsOfNewCases(base: TestSource | undefined, target: TestSource | undefined) {
+  if (!base || !target) return 0;
+  return [...target.cases]
+    .filter(([title]) => !base.cases.has(title))
+    .flatMap(([, testCase]) => testCase.modifiers)
+    .filter((modifier) => /^\.(?:skipIf|runIf)\(/.test(modifier)).length;
+}
+
 function locateGuard(guard: GuardEntry, source: TestSource | undefined): TestCase | GuardFinding {
   if (!source) return { guard, problem: "file-missing", detail: "test file is missing" };
   const testCase = source.cases.get(guard.title);
@@ -299,7 +308,7 @@ export function evaluateGuards(input: {
     const baseline = base?.cases.get(guard.title)?.modifiers ?? [];
     const added = found.modifiers.find((modifier) => !baseline.includes(modifier));
     const baseCount = base?.skipCount ?? 0;
-    const targetCount = target?.skipCount ?? 0;
+    const targetCount = (target?.skipCount ?? 0) - conditionsOfNewCases(base, target);
     const baseOnlyCount = base?.onlyCount ?? 0;
     const targetOnlyCount = target?.onlyCount ?? 0;
     if (added !== undefined) {

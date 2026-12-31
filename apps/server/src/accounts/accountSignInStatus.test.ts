@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { AccountKey } from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
 import * as DateTime from "effect/DateTime";
 
 import { signInStatusFor } from "./accountSignInStatus.ts";

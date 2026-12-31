@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PluginInitiativeBoard,
   PluginInitiativeHeadline,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { useGT, useMessages, part as gtPart, plural } from "gt-react";
 import { CloudOffIcon } from "lucide-react";
 

@@ -1,4 +1,4 @@
-import { ComposerContextId } from "@t3tools/contracts";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { describe, expect, it } from "vite-plus/test";
 
 import { contextChipAccent, contextChipPresentation } from "./composerChipPresentation";
@@ -7,14 +7,15 @@ import { getMobileThemeVariables } from "./mobileTheme";
 
 describe("contextChipAccent", () => {
   it("uses the highest-contrast foreground for Slack on a surface capped below 5:1", () => {
-    const theme = getMobileThemeVariables("t3-code", "light", {
+    const theme = {
+      ...getMobileThemeVariables("t3-code", "light"),
       "--color-user-bubble": "#777777",
       "--color-thread-canvas": "#777777",
       "--color-composer-surface": "#777777",
       "--color-user-bubble-foreground": "#000000",
       "--color-md-body": "#000000",
       "--color-foreground": "#000000",
-    });
+    };
     const { accent } = contextChipPresentation("slack");
     expect(contextChipAccent(accent, theme, "#000000")).toBe("#000000");
   });

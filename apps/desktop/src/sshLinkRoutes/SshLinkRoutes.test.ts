@@ -3,9 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
-  SshLinkRoute,
-  SshLinkRoutesState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import type { SshLinkRoute, SshLinkRoutesState } from "@t3tools/contracts/sshLinkRoutes";
 import * as NetService from "@t3tools/shared/Net";
 import { targetConnectionKey } from "@t3tools/ssh/command";
 import * as Clock from "effect/Clock";
@@ -25,9 +24,11 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as TestClock from "effect/testing/TestClock";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";

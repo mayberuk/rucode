@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { NoteAuthorFilter } from "@t3tools/contracts";
+import type { NoteAuthorFilter } from "@t3tools/contracts/note";
 import { isAgentNote, isByAuthor, type NoteTab } from "@t3tools/shared/noteList";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";

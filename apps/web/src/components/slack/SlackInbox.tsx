@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   slackConversationKey,
-  type EnvironmentId,
   type SlackConversationRef,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ExternalLinkIcon, InboxIcon, MoreHorizontalIcon, SettingsIcon } from "lucide-react";

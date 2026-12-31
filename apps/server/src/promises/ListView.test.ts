@@ -2,22 +2,18 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  ChiefError,
   CommandId,
   EnvironmentId,
   EventId,
-  INDEFINITE_SNOOZE_UNTIL,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
-  type ListEvent,
-  type ListLine,
-  type LoginReading,
-  type OrchestrationV2ServerCommand,
-  type PieceFacts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ChiefError } from "@t3tools/contracts/chief";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import type { ListEvent, ListLine, LoginReading, PieceFacts } from "@t3tools/contracts/promises";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Clock from "effect/Clock";

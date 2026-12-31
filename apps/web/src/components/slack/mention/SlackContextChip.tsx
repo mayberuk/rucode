@@ -1,4 +1,4 @@
-import type { SlackContextRecord } from "@t3tools/contracts";
+import type { SlackContextRecord } from "@t3tools/contracts/composerContext";
 import { useGT } from "gt-react";
 import { Slack } from "lucide-react";
 import type { JSX } from "react";

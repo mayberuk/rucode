@@ -2,7 +2,8 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { type OrchestrationV2ProviderRef, ProviderDriverKind } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderRef } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { systemError } from "effect/PlatformError";
+import * as PlatformError from "effect/PlatformError";
 import { vi } from "vite-plus/test";
 
 import * as ProviderSessionKeepAlive from "../orchestration-v2/ProviderSessionKeepAlive.ts";
@@ -221,7 +222,11 @@ it.layer(NodeServices.layer)("iter8 session keep-alive", (it) => {
         exists: (dbPath: string) =>
           dbPath === primary
             ? Effect.fail(
-                systemError({ _tag: "PermissionDenied", module: "FileSystem", method: "exists" }),
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "exists",
+                }),
               )
             : fs.exists(dbPath),
       };

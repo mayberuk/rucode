@@ -2,14 +2,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  ChiefError,
-  type EnvironmentId,
-  type PlanCheckState,
-  type PlanEstimate,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError } from "@t3tools/contracts/chief";
+import type { PlanCheckState, PlanEstimate } from "@t3tools/contracts/planCheck";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronDownIcon, TriangleAlertIcon } from "lucide-react";

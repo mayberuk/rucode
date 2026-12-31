@@ -1,4 +1,4 @@
-import type { PluginInitiativePart } from "@t3tools/contracts";
+import type { PluginInitiativePart } from "@t3tools/contracts/pluginCards";
 import { useGT, plural, part as gtPart } from "gt-react";
 import { useState } from "react";
 

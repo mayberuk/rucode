@@ -1,13 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  type ChiefSnapshot,
-  type CoordinatorSnapshot,
-  EnvironmentId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";

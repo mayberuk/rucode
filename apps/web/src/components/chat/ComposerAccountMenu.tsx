@@ -7,12 +7,8 @@ import {
   type AccountPoolWords,
   type ThreadWaitText,
 } from "@t3tools/client-runtime/state/accountPoolText";
-import {
-  type AccountKey,
-  type AccountPoolKey,
-  type AccountRunWait,
-  type ThreadAccountChoice,
-} from "@t3tools/contracts";
+import type { AccountRunWait, ThreadAccountChoice } from "@t3tools/contracts/accountSwitching";
+import type { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import { planPoolTurn } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";

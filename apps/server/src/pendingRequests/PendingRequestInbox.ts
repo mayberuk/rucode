@@ -1,18 +1,18 @@
+import { CommandId, type RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2RuntimeRequest,
+} from "@t3tools/contracts/orchestrationV2";
 import {
-  CommandId,
   PendingInboxAlreadyAnsweredError,
   PendingInboxNotAnswerableError,
   PendingInboxNotFoundError,
-  type OrchestrationV2Command,
-  type OrchestrationV2RuntimeRequest,
   type PendingInboxAnswer,
   type PendingInboxAnswered,
   type PendingInboxItem,
   type PendingInboxList,
   type PendingInboxPrompt,
-  type RuntimeRequestId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

@@ -4,8 +4,6 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -13,19 +11,25 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2Command,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestWatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ThreadPullRequestLink,
+  ThreadPullRequestWatch,
+} from "@t3tools/contracts/threadPullRequest";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -185,6 +189,26 @@ it("counts a prompted mid-turn or chained continuation as delivering the note", 
       lost,
     );
   }
+
+  // Cut after its agent acted on the note: only the work this run itself lost is still owed.
+  const command = [{ kind: "shell" as const, id: "command", label: "sleep 900" }];
+  const cutAgain = {
+    ...unstarted,
+    restartCancelledBackgroundWork: command,
+    restartNoteRead: true as const,
+  };
+  const cutTurns = [cutTurn, { ...turnFor(cutAgain), status: "cancelled" as const }];
+  assert.deepEqual(restartContinuationNote(cutAgain, [cut, cutAgain], cutTurns, []).work, command);
+  assert.deepEqual(
+    pendingRestartCancelledBackgroundWork({
+      runs: [cut, cutAgain, later],
+      providerTurns: cutTurns,
+      compactionMessageIds: () => new Set(),
+      run: later,
+      attempts: [],
+    }),
+    command,
+  );
 
   const steered = { ...unstarted, activeAttemptId: RunAttemptId.make("attempt:replacement") };
   const attempts = [{ id: unstarted.activeAttemptId!, runId: steered.id }];
@@ -981,9 +1005,11 @@ it.effect("keeps a waiting native subagent resumable through graceful shutdown",
       Effect.provide(
         Layer.mergeAll(
           settings,
+          SqlitePersistence.layerMemory,
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getRecoveryThreadIds: () => Effect.succeed([threadId]),
             getRuntimeRecoveryProjection: () => Effect.succeed(projection),
+            endDeletedThreadProviderWork: Effect.void,
           }),
           Layer.mock(EventSink.EventSinkV2)({
             writeWithEffects: ({ effects }) =>

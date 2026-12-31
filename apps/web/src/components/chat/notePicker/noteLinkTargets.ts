@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   IssueTrackerKind,
   threadIssueKeysEqual,
-  type EnvironmentId,
   type ThreadIssueLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 
 import { isNoteIssueLink, type SentNote } from "~/lib/noteContext";
 import type { NoteLinkTarget } from "../../notes/notesSearch.logic";

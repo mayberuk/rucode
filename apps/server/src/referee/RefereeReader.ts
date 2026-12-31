@@ -1,12 +1,7 @@
 import * as NodeOS from "node:os";
 
-import {
-  NonNegativeInt,
-  PositiveInt,
-  RefereeBlocking,
-  refereeModeKind,
-  type RefereeStatus,
-} from "@t3tools/contracts";
+import { NonNegativeInt, PositiveInt } from "@t3tools/contracts/baseSchemas";
+import { RefereeBlocking, refereeModeKind, type RefereeStatus } from "@t3tools/contracts/referee";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";

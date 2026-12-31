@@ -1,4 +1,4 @@
-import type { WakeDigest, WakeItem } from "@t3tools/contracts";
+import type { WakeDigest, WakeItem } from "@t3tools/contracts/coordinator";
 import { COORDINATOR_CONTEXT_MAX_BYTES } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { clock, oneLine, questionBlock, truncate } from "./questionBlock.ts";

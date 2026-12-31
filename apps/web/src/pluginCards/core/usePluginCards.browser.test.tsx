@@ -1,13 +1,14 @@
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardError,
-  ThreadId,
   type PluginLiveState,
   type PluginThreadCards,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 import * as pluginCardsRpc from "~/rpc/pluginCards";

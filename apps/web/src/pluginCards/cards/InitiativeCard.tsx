@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, PluginInitiativeBoard } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginInitiativeBoard } from "@t3tools/contracts/pluginCards";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, CircleAlertIcon, LayersIcon, LayoutDashboardIcon } from "lucide-react";

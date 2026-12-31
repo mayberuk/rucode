@@ -1,7 +1,8 @@
-import { MessageId, NoteError, ThreadId } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { NoteError } from "@t3tools/contracts/note";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { m } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
 

@@ -3,7 +3,7 @@ import {
   type ChiefComingUp,
   type ChiefMemory,
   type ChiefOpenDetailsResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
 import { renderMail, renderMails } from "@t3tools/shared/chief/mail";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

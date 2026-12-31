@@ -1,14 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
-import {
-  AuthSettingsWriteScope,
-  type ChiefProfile,
-  type ChiefSnapshot,
-  type PromiseMode,
-  type ServerSettings,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { ChiefProfile, ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { PromiseMode } from "@t3tools/contracts/promises";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CircleAlertIcon, ConciergeBellIcon } from "lucide-react";

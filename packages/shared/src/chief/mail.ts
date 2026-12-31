@@ -1,4 +1,4 @@
-import type { AgentReport, ChiefMailDetail } from "@t3tools/contracts";
+import type { AgentReport, ChiefMailDetail } from "@t3tools/contracts/chief";
 
 import { expandAssistantCitationsForProvider } from "../assistantCitations.ts";
 

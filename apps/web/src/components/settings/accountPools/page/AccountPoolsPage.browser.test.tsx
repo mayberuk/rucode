@@ -3,12 +3,9 @@ import {
   type AccountPoolSelection,
 } from "@t3tools/client-runtime/state/accountPoolPage";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
-import {
-  AccountPoolKey,
-  ProviderInstanceId,
-  type AccountPoolBook,
-  type AccountPoolEdit,
-} from "@t3tools/contracts";
+import type { AccountPoolBook, AccountPoolEdit } from "@t3tools/contracts/accountPools";
+import { AccountPoolKey } from "@t3tools/contracts/accounts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { useState, type ComponentProps } from "react";

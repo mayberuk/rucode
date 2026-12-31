@@ -3,7 +3,7 @@ import type {
   PluginInitiativeBoard,
   PluginInitiativePart,
   PluginInitiativeWave,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { mSource, msg, part as gtPart, plural } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

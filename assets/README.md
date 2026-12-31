@@ -9,6 +9,15 @@ The Android exports below mix RuCode production art with T3 `dev` and `nightly` 
 `prod/logo.svg` is still the T3 glyph and nothing references it.
 Never hand-edit the generated PNG and ICO files.
 
+The desktop app also ships `nightly/Assets.car` or `prod/Assets.car`, which macOS 26 and newer use instead of the `.icns`. After changing an Icon Composer project, recompile its catalog with Xcode 26 or newer (shown for `nightly`):
+
+```sh
+xcrun actool assets/nightly/app-icon.icon --compile assets/nightly --app-icon app-icon \
+  --output-partial-info-plist /dev/null --target-device mac --platform macosx \
+  --minimum-deployment-target 26.0
+rm assets/nightly/app-icon.icns
+```
+
 ## Android launcher artwork
 
 Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be

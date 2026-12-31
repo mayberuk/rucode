@@ -2,7 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { PluginCardError } from "@t3tools/contracts";
+import { PluginCardError } from "@t3tools/contracts/pluginCards";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import {

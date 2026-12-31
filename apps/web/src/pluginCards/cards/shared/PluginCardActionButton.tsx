@@ -1,4 +1,5 @@
-import type { PluginCard, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 

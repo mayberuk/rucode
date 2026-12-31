@@ -1,11 +1,7 @@
-import {
-  AccountKey,
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import type { PoolTurnInput } from "@t3tools/shared/accountPools";
 import { useState } from "react";
@@ -67,7 +63,7 @@ function Picker({
             ],
           ])
         }
-        triggerAriaLabel="Choose model"
+        settingLabel="Fallback model"
         onInstanceModelChange={(_, selected) => setModel(selected)}
       />
     </>
@@ -146,7 +142,7 @@ it("names the account that can run the model and prevents keyboard selection whe
     midTurnLimit: null,
   };
   await using screen = await render(<Picker accountInput={facts} />);
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
   const target = page.getByRole("option", { name: /Target model/ });
   await expect.element(target.getByText("runs on Spare", { exact: true })).toBeVisible();
   await screen.rerender(
@@ -174,7 +170,7 @@ it("names the account that can run the model and prevents keyboard selection whe
 
 it("keeps composition keys out of model selection and dismissal", async () => {
   await using screen = await render(<Picker />);
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
   const search = page.getByPlaceholder("Search models...");
   await search.fill("Target");
   await expect.element(page.getByRole("option", { name: /Target model/ })).toBeVisible();
@@ -201,7 +197,7 @@ it("keeps composition keys out of model selection and dismissal", async () => {
   await expect
     .element(screen.getByRole("status", { name: "Selected model" }))
     .toHaveTextContent("target");
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Fallback model: Target model" }).click();
   await expect.element(search).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
@@ -224,7 +220,7 @@ it("locks background scroll on the owning pop-out window instead of the main win
   );
 
   const trigger = popout.document.querySelector<HTMLButtonElement>(
-    'button[aria-label="Choose model"]',
+    'button[aria-label="Fallback model: Original model"]',
   );
   if (trigger === null) throw new Error("expected model picker trigger in pop-out");
   await act(() => trigger.click());

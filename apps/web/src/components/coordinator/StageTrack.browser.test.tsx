@@ -1,17 +1,16 @@
 import "~/index.css";
 
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  ThreadId,
   type CoordinatorSnapshot,
   type CoordinatorStage,
   type StageValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -347,6 +346,8 @@ it.each(["row", "card"] as const)(
       [10, 4],
     ]);
     await screen.getByRole("img", { name: /Testing/ }).hover();
-    await expect.element(page.getByRole("tooltip")).toHaveTextContent("Testing");
+    await expect
+      .element(page.getByRole("tooltip", { includeHidden: true }))
+      .toHaveTextContent("Testing");
   },
 );

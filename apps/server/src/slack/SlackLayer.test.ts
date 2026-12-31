@@ -1,15 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   applySlackStreamEvent,
   SlackChannelId,
   SlackError,
   type SlackSendUnconfirmed,
   SlackTs,
-  type ServerSettings,
-  type ServerSettingsPatch,
   type SlackActivityState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -21,7 +20,8 @@ import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";

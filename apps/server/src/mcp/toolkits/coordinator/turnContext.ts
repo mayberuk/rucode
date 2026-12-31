@@ -1,4 +1,5 @@
-import type { CoordinatorError, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorError } from "@t3tools/contracts/coordinator";
 import {
   COORDINATOR_APP_CONTEXT_KEY,
   COORDINATOR_MANDATE_CONTEXT_KEY,

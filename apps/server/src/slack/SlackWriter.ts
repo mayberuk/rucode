@@ -1,4 +1,4 @@
-import { SlackChannelId, SlackError, SlackTs, SlackUserId } from "@t3tools/contracts";
+import { SlackChannelId, SlackError, SlackTs, SlackUserId } from "@t3tools/contracts/slack";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

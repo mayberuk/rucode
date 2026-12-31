@@ -1,13 +1,12 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisCard } from "@t3tools/contracts/jarvis";
 import {
-  EnvironmentId,
   PluginCardError,
-  ThreadId,
-  type JarvisCard,
   type PluginCard,
   type PluginThreadCards,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

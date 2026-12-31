@@ -1,13 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
-  type EnvironmentId,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
-  type Project,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
 import * as DateTime from "effect/DateTime";
-
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -221,7 +219,8 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
-  if (!isListedThreadLineage(thread.lineage)) return null;
+  const sideChat = thread.lineage.sideChat === true;
+  if (!sideChat && !isListedThreadLineage(thread.lineage)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
   if (thread.overseenByThreadId != null && subagentRequest === null && !waitsForPerson(thread)) {
     return null;
@@ -230,6 +229,8 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
+  // A side chat only announces its result; its waits reach the user through its parent.
+  if (sideChat && phase !== "completed" && phase !== "failed") return null;
   // A stopped run, a coordinator's quiet wake, or a scheduled check that said nothing, has no result to announce.
   if (
     phase === "completed" &&

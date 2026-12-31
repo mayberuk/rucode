@@ -4,16 +4,13 @@ import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
-  type JarvisErrorReason,
-  type JarvisToday as JarvisTodayValue,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ScheduledTask,
   ScheduledTaskId,
-  type ScheduledTaskUpsertInput,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { JarvisErrorReason, JarvisToday as JarvisTodayValue } from "@t3tools/contracts/jarvis";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";

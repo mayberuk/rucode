@@ -1,25 +1,23 @@
 import { afterEach, assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import type { AccountSwitchRecord, ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import {
-  AccountKey,
-  AccountPoolKey,
-  type AccountSwitchRecord,
   CommandId,
   EnvironmentId,
   EventId,
   MessageId,
-  type ModelSelection,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -35,6 +33,7 @@ import {
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { lastQueuePosition } from "./QueuedRunOrder.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -258,6 +257,7 @@ const withPlanner =
       | EffectOutbox.EffectOutboxV2
       | EventSink.EventSinkV2
       | ProviderSessionManager.ProviderSessionManagerV2
+      | Scope.Scope
     >,
   ) =>
     effect.pipe(
@@ -1008,7 +1008,7 @@ it.effect.each([
     assert.deepEqual(projection.thread.modelSelection, mainSelection);
     assert.deepEqual(projection.thread.accountMode, dueReturn);
     assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
-  }).pipe(withPlanner(planner, layerSharedHistory));
+  }).pipe(Effect.scoped, withPlanner(planner, layerSharedHistory));
 });
 
 it.effect(
@@ -1061,7 +1061,7 @@ it.effect(
         switchItem.type === "account_switch" && switchItem.switch.method,
         "summaryHandoff",
       );
-    }).pipe(withPlanner(planner, layerSharedHistory));
+    }).pipe(Effect.scoped, withPlanner(planner, layerSharedHistory));
   },
 );
 
@@ -1121,7 +1121,7 @@ it.effect.each([
         runItems.map((item) => item.type),
         ["handoff", "user_message"],
       );
-    }).pipe(withPlanner(planner, layerSharedHistory));
+    }).pipe(Effect.scoped, withPlanner(planner, layerSharedHistory));
   },
 );
 
@@ -1292,6 +1292,73 @@ it.effect("a failure too old to continue does not reserve the next available acc
   );
 });
 
+it.effect.each([
+  { account: "none", decision: { _tag: "stay" }, status: "queued", held: true, settledAfter: true },
+  { account: "spare", decision: moveToSpare, status: "starting", held: false, settledAfter: false },
+] as const)(
+  "a delegated result on a settled, limited thread with account $account is $status",
+  ({ decision, status, held, settledAfter }) => {
+    let current: TurnStartDecision = { _tag: "stay" };
+    const planner: AccountTurnPlanner["Service"] = {
+      ...stubPlanner({}).service,
+      planTurnStart: () => Effect.succeed(current),
+    };
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch(create());
+      yield* orchestrator.dispatch(send);
+      const failed = yield* failWithUsageLimit;
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle:limited"),
+        threadId,
+      });
+      current = decision;
+      const messageId = MessageId.make("message:delegated-result");
+      const events = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("event:delegated-result:open"),
+            type: "run.updated",
+            threadId,
+            runId: failed.id,
+            occurredAt: now,
+            payload: {
+              ...failed,
+              status: "failed",
+              completedAt: now,
+              delegatedCompletion: {
+                disposition: "open",
+                nextGeneration: 2,
+                delivery: { generation: 1, messageId, taskIds: [] },
+              },
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        ...send,
+        commandId: CommandId.make("send:delegated-result"),
+        messageId,
+        createdBy: "agent",
+        creationSource: "server",
+        dispatchMode: { type: "queue_after_active" },
+        delegatedCompletion: { parentRunId: failed.id, generation: 1, taskIds: [] },
+      });
+      const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+      const run = runs.find((candidate) => candidate.userMessageId === messageId);
+      assert.strictEqual(run?.status, status);
+      assert.strictEqual(run?.queueHeld === true, held);
+      assert.strictEqual(thread.settledOverride === "settled", settledAfter);
+    }).pipe(
+      Effect.provide(layerTest),
+      Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
+    );
+  },
+);
+
 it.effect("a limited turn waits and continues ahead of an already queued message", () => {
   const wait = {
     reason: "limit",
@@ -1344,7 +1411,7 @@ it.effect("a limited turn waits and continues ahead of an already queued message
       waiting.runs.map((run) => [run.id, run.status, run.queuePosition]),
       [
         [failed.id, "failed", null],
-        [queued.id, "queued", 2],
+        [queued.id, "queued", lastQueuePosition(2)],
         [continuation.id, "queued", 1],
       ],
     );

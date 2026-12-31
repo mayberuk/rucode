@@ -254,6 +254,8 @@
   "src/launcherWatch.test.ts": 0,
   "src/mcp/AcpMcpStdioBridge.test.ts": 0.1,
   "src/mcp/AgentMcpServers.test.ts": 0.1,
+  "src/mcp/CommandRelay.test.ts": 1.7,
+  "src/mcp/LaunchNotices.test.ts": 2.6,
   "src/mcp/McpClientOAuth.test.ts": 0.8,
   "src/mcp/McpDeviceToolkit.test.ts": 3,
   "src/mcp/McpGateway.test.ts": 2.1,

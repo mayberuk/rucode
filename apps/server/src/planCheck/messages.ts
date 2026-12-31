@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-em-dash-copy -- Dispatch parses em dashes as field separators in this protocol.
-import type { PlanCheckState, PlanEstimate } from "@t3tools/contracts";
+import type { PlanCheckState, PlanEstimate } from "@t3tools/contracts/planCheck";
 import type { PlanCheckGenerationResult } from "../textGeneration/TextGeneration.ts";
 
 const line = (text: string) => text.replace(/\s+/gu, " ").trim();

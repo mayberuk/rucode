@@ -1,11 +1,7 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ChiefCard,
-  type CoordinatorThreadRecord,
-  type ReadyToTryItem,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ResolvedChief } from "./resolve.ts";

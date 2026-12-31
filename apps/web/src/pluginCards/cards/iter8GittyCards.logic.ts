@@ -1,9 +1,9 @@
-import {
-  parseIter8OpenCardKey,
-  type GittyPushCardData,
-  type Iter8RoundCardData,
-  type PluginCard,
-} from "@t3tools/contracts";
+import { parseIter8OpenCardKey } from "@t3tools/contracts/iter8";
+import type {
+  GittyPushCardData,
+  Iter8RoundCardData,
+  PluginCard,
+} from "@t3tools/contracts/pluginCards";
 import { mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

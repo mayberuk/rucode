@@ -1,5 +1,5 @@
 import { leavePlanMode } from "@t3tools/client-runtime/state/plan-mode";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { mSource, msg, useMessages } from "gt-react";
 import { ClipboardListIcon } from "lucide-react";
 

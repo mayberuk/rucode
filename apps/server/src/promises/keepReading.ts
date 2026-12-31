@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   KeptReading,
   LoginReading,
   PieceFacts,
   WorkInitiative,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 
 export type ReadingAnswer = { readonly environmentId: EnvironmentId } & (

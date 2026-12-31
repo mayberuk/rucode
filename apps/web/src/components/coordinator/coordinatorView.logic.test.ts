@@ -1,7 +1,6 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
-  EnvironmentId,
-  ThreadId,
   type CoordinatorPullRequest,
   type CoordinatorSnapshot,
   type CoordinatorStage,
@@ -12,9 +11,9 @@ import {
   type SourceHealth,
   type Spend,
   type StageValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
-import { RpcClientError } from "effect/rpc";
+import * as RpcClientError from "effect/rpc/RpcClientError";
 import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

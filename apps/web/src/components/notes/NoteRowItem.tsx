@@ -4,6 +4,7 @@ import { BotIcon } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { encodeNoteDragPayload } from "~/components/chat/composerMentionDrag";
+import { ActivityShimmerOverlay } from "~/components/chat/TimelineRowParts";
 import { NoteTitleText } from "~/components/issue/NoteTitleText";
 import { CheckboxMark } from "~/components/ui/checkbox";
 import { useLongPress } from "~/hooks/useLongPress";
@@ -89,8 +90,9 @@ export function NoteRowItem(props: {
       return {
         id: "filling",
         text: (
-          <span ref={observeVisibleAnimation} className="live-tool-shine">
+          <span ref={observeVisibleAnimation} className="live-tool-shine relative">
             {gt`Filling in`}
+            <ActivityShimmerOverlay>{gt`Filling in`}</ActivityShimmerOverlay>
           </span>
         ),
       };

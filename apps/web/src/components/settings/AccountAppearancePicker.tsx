@@ -1,4 +1,8 @@
-import { ACCOUNT_ICON_NAMES, type AccountColor, type AccountIconName } from "@t3tools/contracts";
+import {
+  ACCOUNT_ICON_NAMES,
+  type AccountColor,
+  type AccountIconName,
+} from "@t3tools/contracts/accounts";
 import { ACCOUNT_COLORS } from "@t3tools/shared/accountRegistry";
 import { msg, useGT, useMessages } from "gt-react";
 import { createElement } from "react";

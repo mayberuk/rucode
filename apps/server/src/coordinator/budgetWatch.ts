@@ -1,4 +1,5 @@
-import type { CoordinatorThreadRecord, DispatchRunView, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord, DispatchRunView } from "@t3tools/contracts/coordinator";
 import { budgetState } from "@t3tools/shared/chief/budget";
 import { isRunFinished, mergedWorkAt, saysDone } from "@t3tools/shared/coordinator";
 

@@ -1,23 +1,27 @@
-import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
   NodeId,
-  linkOriginIsFenced,
   MessageId,
-  type Project,
-  type TaskFolder,
+  PlanId,
   ProjectId,
+  ScheduledTaskId,
   ThreadId,
-} from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { linkOriginIsFenced, type OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
+import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-
-import type { CapturedTurn } from "../../../testkit/CapturingCodexAdapter.ts";
+import { type CapturedTurn } from "../../../testkit/CapturingCodexAdapter.ts";
 import {
   makeThreadHandoffHarness,
   movedNews,
@@ -55,6 +59,42 @@ const {
   workOnLaptop,
 } = makeThreadHandoffHarness();
 
+it.live("picks the active clone of the fork over its upstream and an archived clone", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo, origin, forgeUrl } = yield* makeRepos;
+      const oldRepo = path.join(root, "old");
+      yield* git(root, ["clone", "--quiet", origin, oldRepo]);
+      yield* git(oldRepo, ["remote", "set-url", "origin", forgeUrl]);
+      const upstream = path.join(root, "upstream");
+      const upstreamUrl = "https://github.com/company/handoff-app.git";
+      yield* git(laptopRepo, ["remote", "add", "upstream", upstreamUrl]);
+      yield* git(root, ["clone", "--quiet", origin, upstream]);
+      yield* git(upstream, ["remote", "set-url", "origin", upstreamUrl]);
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const active = projectAt("project:box", boxRepo);
+      const b = yield* makeEnvironment(box, {
+        root,
+        repo: boxRepo,
+        captured: turns,
+        projects: [
+          projectAt("project:upstream", upstream),
+          active,
+          { ...projectAt("project:old", oldRepo), title: "old", archivedAt: active.updatedAt },
+        ],
+      });
+      const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured: turns });
+      yield* link(a, b, "full-access");
+      yield* createThread(a, laptopRepo);
+
+      expect((yield* a.handoff.options(threadId)).options).toMatchObject([
+        { environmentId: box.environmentId, projectId: active.id, reason: null },
+      ]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live.each([
   { lost: 0, checkoutRemoved: false },
   { lost: 2, checkoutRemoved: false },
@@ -79,6 +119,77 @@ it.live.each([
         });
         yield* link(a, b, "full-access");
         yield* seedThread(a, laptopRepo);
+        yield* a.orchestrator.dispatch({
+          type: "thread.pin",
+          commandId: CommandId.make("command:pin:laptop-login"),
+          threadId,
+          orderKey: "gm",
+        });
+        const reviewComment = {
+          version: 1,
+          kind: "review-comment",
+          contextId: ComposerContextId.make("comment"),
+          label: "cart.js L2",
+          sectionId: "section",
+          sectionTitle: "Changes",
+          filePath: "cart.js",
+          startIndex: 1,
+          endIndex: 1,
+          rangeLabel: "L2",
+          text: "Rename this to grandTotal73.",
+          diff: "+const total = 0;".padEnd(30_000),
+        } as const;
+        const context = { version: 1 as const, records: [reviewComment] };
+        const seeded = yield* a.orchestrator.getThreadProjection(threadId);
+        const asked = seeded.turnItems.find((item) => item.type === "user_message")!;
+        const lastOrdinal = Math.max(...seeded.turnItems.map((item) => item.ordinal));
+        const now = yield* DateTime.now;
+        yield* a.sink.write({
+          events: [
+            // More text than a move carries; what is left over is smaller than the comment.
+            ...(lost === 0
+              ? Array.from({ length: 220 }, () => ({ text: "OLD_HISTORY ".padEnd(20_000, "a") }))
+              : []),
+            {
+              text: "Fix [cart.js L2](t3-context://v1/review-comment/comment)",
+              context,
+            },
+            ...(lost === 0
+              ? [
+                  {
+                    text: "OVERSIZED_CONTEXT",
+                    context: {
+                      version: 1 as const,
+                      records: Array.from({ length: 64 }, (_, index) => ({
+                        version: 1 as const,
+                        kind: "terminal" as const,
+                        contextId: ComposerContextId.make(`terminal-${index}`),
+                        label: "Terminal",
+                        terminalId: "terminal",
+                        terminalLabel: "Terminal",
+                        lineStart: 1,
+                        lineEnd: 1,
+                        text: "x".repeat(64_000),
+                      })),
+                    },
+                  },
+                ]
+              : []),
+          ].map((message, index) => ({
+            type: "turn-item.updated" as const,
+            id: EventId.make(`event:context:${index}`),
+            threadId,
+            occurredAt: now,
+            payload: {
+              ...asked,
+              ...message,
+              id: TurnItemId.make(`turn-item:context:${index}`),
+              messageId: MessageId.make(`message:context:${index}`),
+              ordinal: lastOrdinal + index + 1,
+            },
+          })),
+        });
+        const { pinnedAt } = (yield* a.orchestrator.getThreadProjection(threadId)).thread;
 
         yield* addNews(a.sql, threadId, [], movedNews(true));
 
@@ -132,11 +243,30 @@ it.live.each([
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);
         expect(there.thread.historyOrigin).toBe("v1_import");
+        expect(pinnedAt).toBeDefined();
+        expect(there.thread).toMatchObject({ pinnedAt, pinOrderKey: "gm" });
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
-          true,
+          lost > 0,
         );
+        expect(there.messages.find(({ text }) => text.includes("cart.js"))?.context).toEqual(
+          context,
+        );
+        expect(
+          there.turnItems.find(
+            (item) => item.type === "user_message" && item.text.includes("cart.js"),
+          ),
+        ).toMatchObject({ context });
+        if (lost === 0) {
+          expect(
+            there.messages.filter(({ text }) => text.startsWith("OLD_HISTORY ")).length,
+          ).toBeGreaterThan(200);
+          const oversized = there.messages.find(({ text }) => text === "OVERSIZED_CONTEXT");
+          expect(oversized).toBeDefined();
+          expect(oversized?.context).toBeUndefined();
+        }
         const [firstTurn] = yield* Ref.get(boxTurns);
-        expect(firstTurn?.text).toContain("LAPTOP_QUESTION");
+        if (lost > 0) expect(firstTurn?.text).toContain("LAPTOP_QUESTION");
+        expect(firstTurn?.text).toContain("grandTotal73");
         expect(firstTurn?.text).toContain("Continue where it left off.");
         // ...in a new worktree on the branch, with the commit and the edits.
         const worktree = there.thread.worktreePath!;
@@ -168,6 +298,246 @@ it.live.each([
         expect(refused.message).toBe("This thread moved to Box. Continue it there.");
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a move to an older machine leaves the context behind, not the messages", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: boxTurns });
+      const a = yield* makeEnvironment(laptop, {
+        root,
+        repo: laptopRepo,
+        captured: laptopTurns,
+        unknownImportArgument: "messageContext",
+      });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      const seeded = yield* a.orchestrator.getThreadProjection(threadId);
+      const asked = seeded.turnItems.find((item) => item.type === "user_message")!;
+      const lastOrdinal = Math.max(...seeded.turnItems.map((item) => item.ordinal));
+      const now = yield* DateTime.now;
+      // All of the text fits in a move, but not together with the excerpt.
+      const messages = [
+        ...Array.from({ length: 207 }, (_, index) => ({
+          text: `HISTORY_${index} `.padEnd(20_000, "a"),
+        })),
+        {
+          text: "Explain [Terminal](t3-context://v1/terminal/excerpt)",
+          context: {
+            version: 1 as const,
+            records: [
+              {
+                version: 1 as const,
+                kind: "terminal" as const,
+                contextId: ComposerContextId.make("excerpt"),
+                label: "Terminal",
+                terminalId: "terminal",
+                terminalLabel: "Terminal",
+                lineStart: 1,
+                lineEnd: 1,
+                text: "x".repeat(64_000),
+              },
+            ],
+          },
+        },
+      ];
+      yield* a.sink.write({
+        events: messages.map((message, index) => ({
+          type: "turn-item.updated" as const,
+          id: EventId.make(`event:older:${index}`),
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...asked,
+            ...message,
+            id: TurnItemId.make(`turn-item:older:${index}`),
+            messageId: MessageId.make(`message:older:${index}`),
+            ordinal: lastOrdinal + index + 1,
+          },
+        })),
+      });
+
+      const moved = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+      if (moved.state !== "departed") return yield* Effect.die("the thread did not move");
+      const there = yield* idle(b.orchestrator, moved.threadId);
+      const arrived = new Set(there.messages.map(({ text }) => text));
+      expect(messages.filter(({ text }) => !arrived.has(text))).toEqual([]);
+      const [firstTurn] = yield* Ref.get(boxTurns);
+      expect(firstTurn?.text).toContain("RuCode on this machine is older");
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a thread moves with the conversation it shows, across forks and rewinds", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: turns });
+      const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured: turns });
+      yield* link(a, b, "full-access");
+      const forkId = ThreadId.make("thread:laptop-login:fork");
+      const send = Effect.fnUntraced(function* (id: ThreadId, text: string) {
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`command:send:${text}`),
+          threadId: id,
+          messageId: MessageId.make(`message:${text}`),
+          text,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        return (yield* idle(a.orchestrator, id)).runs.at(-1)!;
+      });
+      // What "Edit from here" records for each turn it takes back.
+      const rewind = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+        const now = yield* DateTime.now;
+        yield* a.sink.write({
+          events: [
+            {
+              type: "run.updated",
+              id: EventId.make(`event:rewind:${run.id}`),
+              threadId: run.threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "rolled_back", completedAt: now },
+            },
+          ],
+        });
+      });
+      const moved = Effect.fnUntraced(function* (id: ThreadId) {
+        const handoff = yield* a.handoff.start({ threadId: id, environmentId: box.environmentId });
+        if (handoff.state !== "departed") return yield* Effect.die("the thread did not move");
+        const { messages } = yield* idle(b.orchestrator, handoff.threadId);
+        return messages.flatMap((message) =>
+          message.runId === null ? [`${message.role}: ${message.text}`] : [],
+        );
+      });
+
+      yield* createThread(a, laptopRepo);
+      yield* send(threadId, "BEFORE_FORK");
+      const later = yield* send(threadId, "REWOUND_AFTER_FORK");
+      yield* a.orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("command:fork:laptop-login"),
+        sourceThreadId: threadId,
+        targetThreadId: forkId,
+        sourcePoint: { type: "run", runId: later.id },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* rewind(later);
+      yield* send(forkId, "IN_FORK");
+      const planTime = yield* DateTime.now;
+      const projection = yield* a.orchestrator.getThreadProjection(forkId);
+      const replied = projection.turnItems.find((item) => item.type === "assistant_message")!;
+      const lastOrdinal = Math.max(...projection.turnItems.map((item) => item.ordinal));
+      yield* a.sink.write({
+        events: Array.from({ length: 1_995 }, (_, index) => ({
+          type: "turn-item.updated" as const,
+          id: EventId.make(`event:plan:${index}`),
+          threadId: forkId,
+          occurredAt: planTime,
+          payload: {
+            ...replied,
+            id: TurnItemId.make(`turn-item:plan:${index}`),
+            nativeItemRef: null,
+            ordinal: lastOrdinal + index + 1,
+            type: "proposed_plan" as const,
+            planId: PlanId.make(`plan:${index}`),
+            markdown: "A plan that is not part of the conversation.",
+            streaming: false,
+            startedAt: planTime,
+            completedAt: planTime,
+            updatedAt: planTime,
+          },
+        })),
+      });
+      yield* rewind(yield* send(forkId, "REWOUND_IN_FORK"));
+
+      const reply = "assistant: laptop replied.";
+      // A fork keeps showing a turn its source rewound later, so that turn moves too.
+      expect(yield* moved(forkId)).toEqual([
+        "user: BEFORE_FORK",
+        reply,
+        "user: REWOUND_AFTER_FORK",
+        reply,
+        "user: IN_FORK",
+        reply,
+      ]);
+      expect(yield* moved(threadId)).toEqual(["user: BEFORE_FORK", reply]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  // More than the history handed to a new session holds.
+  { limit: "session history", count: 40, length: 3_000 },
+  // More than a move carries.
+  { limit: "move", count: 215, length: 20_000 },
+])("a moved thread keeps the user's instructions ahead of automated prompts: $limit", (automated) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: boxTurns });
+      const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured: laptopTurns });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      const seeded = yield* a.orchestrator.getThreadProjection(threadId);
+      const asked = seeded.turnItems.find((item) => item.type === "user_message")!;
+      const lastOrdinal = Math.max(...seeded.turnItems.map((item) => item.ordinal));
+      const now = yield* DateTime.now;
+      const scheduled = { scheduledTaskId: ScheduledTaskId.make("scheduled-task:nightly") };
+      const fromAgent = {
+        createdBy: "agent" as const,
+        senderThreadId: ThreadId.make("thread:laptop-reviewer"),
+      };
+      const messages = [
+        { text: "SCHEDULED_BRIEF", ...scheduled },
+        // As long as the others, so it cannot slip into room they leave over.
+        { text: "USER_CORRECTION: edit only the new migration ".padEnd(3_000, "a") },
+        ...Array.from({ length: automated.count }, (_, index) => ({
+          text: `AUTOMATED_${index} `.padEnd(automated.length, "a"),
+          ...(index % 2 === 0 ? scheduled : fromAgent),
+        })),
+      ];
+      yield* a.sink.write({
+        events: messages.map((message, index) => ({
+          type: "turn-item.updated" as const,
+          id: EventId.make(`event:automated:${index}`),
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...asked,
+            ...message,
+            id: TurnItemId.make(`turn-item:automated:${index}`),
+            messageId: MessageId.make(`message:automated:${index}`),
+            ordinal: lastOrdinal + index + 1,
+          },
+        })),
+      });
+
+      const moved = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+      if (moved.state !== "departed") return yield* Effect.die("the thread did not move");
+      yield* idle(b.orchestrator, moved.threadId);
+      const [firstTurn] = yield* Ref.get(boxTurns);
+      // The history was cut, and what was cut is not what the user typed first or last.
+      expect(firstTurn?.text).not.toContain("AUTOMATED_0 ");
+      expect(firstTurn?.text).toContain("LAPTOP_QUESTION");
+      expect(firstTurn?.text).toContain("USER_CORRECTION");
+      expect(firstTurn?.text).toContain('scheduled task "scheduled-task:nightly" sent this prompt');
+      expect(firstTurn?.text).toContain(
+        'the agent in RuCode thread "thread:laptop-reviewer" on linked environment "environment-laptop" sent this message, not the user. You are running on "Box"',
+      );
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a thread whose subagents were stopped moves with their task and their work", () =>
@@ -247,6 +617,10 @@ it.live("a thread whose subagents were stopped moves with their task and their w
       const [stopped] = (yield* until(a.orchestrator, threadId, (projection) =>
         ["cancelled", "interrupted"].includes(projection.subagents[0]?.status ?? ""),
       )).subagents;
+      const answer = "LAPTOP_ANSWER: retry race. " + "trace ".repeat(1000);
+      const replied = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.find(
+        (item) => item.type === "assistant_message",
+      )!;
       // The newest result alone exceeds one report chunk. Older reports exhaust both budgets.
       const newest = "結果".repeat(3900) + " NEWEST_RESULT";
       yield* a.sink.write({
@@ -263,13 +637,27 @@ it.live("a thread whose subagents were stopped moves with their task and their w
               runId: asked.id,
               nodeId: asked.rootNodeId,
               role: "assistant",
-              text: "LAPTOP_ANSWER: retry race. " + "trace ".repeat(1000),
+              text: answer,
               attachments: [],
               streaming: false,
               createdBy: "agent",
               creationSource: "provider",
               createdAt: stopped!.updatedAt,
               updatedAt: stopped!.updatedAt,
+            },
+          },
+          {
+            type: "turn-item.updated",
+            threadId,
+            runId: asked.id,
+            id: EventId.make("event:laptop:answer:item"),
+            occurredAt: stopped!.updatedAt,
+            payload: {
+              ...replied,
+              id: TurnItemId.make("turn-item:laptop:answer"),
+              messageId: MessageId.make("message:laptop:answer"),
+              text: answer,
+              ordinal: replied.ordinal + 1,
             },
           },
           {
@@ -660,7 +1048,7 @@ it.live("a thread still held to a limited link cannot be moved on until it is ad
       const refused = yield* a.handoff
         .start({ threadId, environmentId: box.environmentId })
         .pipe(Effect.flip);
-      expect(refused.message).toContain("limited link");
+      expect(refused.message).toContain("started over a limited link");
       expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
 
       yield* a.orchestrator.dispatch({
@@ -997,6 +1385,32 @@ it.live("a move with nothing left out leaves the moved thread without a left-out
       const shell = yield* shellOf(b.environment, moved.threadId);
       expect(shell).toBeDefined();
       expect(shell?.handoffLeftOut).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("moves a thread whose title is longer than the import accepts", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: turns });
+      const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured: turns });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:rename:long-title"),
+        threadId,
+        // The flag straddles the limit.
+        title: `${"a".repeat(509)} 🇺🇸 tail`,
+      });
+
+      const moved = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+      expect(moved.state).toBe("departed");
+      if (moved.state !== "departed") return;
+      const there = yield* idle(b.orchestrator, moved.threadId);
+      expect(there.thread.title).toBe("a".repeat(509));
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

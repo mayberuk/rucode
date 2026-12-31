@@ -1,9 +1,7 @@
-import {
-  ProviderDriverKind,
-  ThreadId,
-  type HostView,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { HostView } from "@t3tools/contracts/coordinator";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";

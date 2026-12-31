@@ -9,13 +9,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  MessageId,
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftRightIcon } from "lucide-react";

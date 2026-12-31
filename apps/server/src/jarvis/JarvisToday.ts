@@ -1,8 +1,12 @@
 import {
   CommandId,
-  DEFAULT_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
   EnvironmentId,
+  MessageId,
+  ProjectId,
+  ScheduledTaskId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   isJarvisThread,
   JARVIS_THREAD_TAG,
   JarvisError,
@@ -12,15 +16,14 @@ import {
   type JarvisStartTodayResult,
   jarvisDayOf,
   jarvisDayTag,
-  MessageId,
-  type ModelSelection,
-  ProjectId,
+} from "@t3tools/contracts/jarvis";
+import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type ScheduledTask,
-  ScheduledTaskError,
-  ScheduledTaskId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type ScheduledTask, ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";

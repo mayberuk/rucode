@@ -1,13 +1,11 @@
+import { DEFAULT_KEEP, type PoolBookAccount } from "@t3tools/contracts/accountPools";
 import {
-  AccountPoolKey,
-  DEFAULT_KEEP,
   threadAccountChoice,
-  type AccountKey,
   type CrossingAnswer,
   type CrossingTarget,
-  type PoolBookAccount,
   type ThreadAccountChoice,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import { AccountPoolKey, type AccountKey } from "@t3tools/contracts/accounts";
 import {
   crossingAccepted,
   orderPool,

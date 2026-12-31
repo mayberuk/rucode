@@ -1,4 +1,4 @@
-import type { ComposerContextRecord } from "@t3tools/contracts";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 
 import { decodeSentNote, noteIssueState } from "~/lib/noteContext";
 import type { ChatImageAttachment } from "~/types";

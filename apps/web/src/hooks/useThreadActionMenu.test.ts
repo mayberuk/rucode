@@ -1,15 +1,12 @@
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  EnvironmentId,
-  ThreadId,
-  type ContextMenuItem,
-} from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
 import type { ThreadActionMenuId } from "../components/threadActionMenu.logic";
+import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
+import { useThreadActionMenu } from "./useThreadActionMenu";
+import * as Cause from "effect/Cause";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -251,9 +248,6 @@ vi.mock("./useThreadActions", () => ({
     ),
 }));
 
-import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
-import { useThreadActionMenu } from "./useThreadActionMenu";
-
 const target = {
   environmentId: EnvironmentId.make("secondary"),
   threadId: ThreadId.make("thread"),
@@ -292,7 +286,7 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
+  it.each(["delete"] as const)("%s rechecks after the menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();
     state.show.mockReturnValue(choice.promise);

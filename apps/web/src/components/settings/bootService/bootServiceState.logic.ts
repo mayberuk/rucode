@@ -1,5 +1,6 @@
 import { isTransportConnectionErrorMessage } from "@t3tools/client-runtime/errors";
-import type { BootServiceStatus, ExecutionEnvironmentPlatformOs } from "@t3tools/contracts";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../../i18n/messages";

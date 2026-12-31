@@ -1,4 +1,4 @@
-import type { Iter8ReviewSnapshot } from "@t3tools/contracts";
+import type { Iter8ReviewSnapshot } from "@t3tools/contracts/iter8";
 import { useGT, plural, part } from "gt-react";
 import {
   ActivityIcon,

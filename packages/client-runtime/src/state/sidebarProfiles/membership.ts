@@ -1,9 +1,5 @@
-import {
-  SIDEBAR_PROFILE_TAG_PREFIX,
-  type EnvironmentId,
-  type SidebarProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SIDEBAR_PROFILE_TAG_PREFIX, type SidebarProfile } from "@t3tools/contracts/settings";
 
 import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "../models.ts";

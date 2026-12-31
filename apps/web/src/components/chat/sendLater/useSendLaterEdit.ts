@@ -1,21 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  SendLaterError,
   type ChatAttachment,
-  type EnvironmentId,
-  type ModelSelection,
-  type OrchestrationMessageContext,
-  type ScopedThreadRef,
-  type SendLaterMessage,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationMessageContext,
+  ResponseContextRecord,
+} from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { SendLaterError, type SendLaterMessage } from "@t3tools/contracts/sendLater";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react";
 import { useEffect, type RefObject } from "react";
 
@@ -33,7 +34,11 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import type { ChatComposerHandle } from "../ChatComposer";
 import { composerDraftContentChanged } from "../composerSend.logic";
-import { discardQueuedEditDraft } from "../queuedMessageEdit";
+import {
+  backfillResumedQueuedEditDraft,
+  discardQueuedEditDraft,
+  type HydratedQueuedEditContext,
+} from "../queuedMessageEdit";
 import {
   buildEditedMessage,
   fillEditDraft,
@@ -54,6 +59,8 @@ interface EditingMessage {
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
+  readonly originalReplyContextId?: ResponseContextRecord["contextId"] | undefined;
+  readonly originalPreviewAnnotations: HydratedQueuedEditContext["originalPreviewAnnotations"];
 }
 
 // Keyed by the route thread, so an edit survives navigating away and back.
@@ -173,21 +180,25 @@ export function useSendLaterEdit(input: {
     queuedEdit.cancelEdit();
     if (editing !== null && editing.messageId !== message.messageId) cancelEdit();
     const editTarget = draftIdOf(routeThreadRef, message.messageId);
-    const restored = readEditedMessage(message.text, message.context);
+    const hydrated = readEditedMessage(message.threadId, message.text, message.context);
     // A draft of this edit that outlived a reload keeps what it holds.
-    if (
-      !composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(editTarget))
-    ) {
-      fillEditDraft(editTarget, restored, message.modelSelection);
-    }
+    const resume = composerDraftHasUserContent(
+      useComposerDraftStore.getState().getComposerDraft(editTarget),
+    );
+    if (resume) backfillResumedQueuedEditDraft(editTarget, hydrated);
+    else fillEditDraft(editTarget, hydrated, message.modelSelection);
+    // Loading a record can relabel its chip, so the untouched edit is what the draft now holds.
+    const loaded = resume ? null : useComposerDraftStore.getState().getComposerDraft(editTarget);
     setEntry(editsAtom, editKey, {
       threadId: message.threadId,
       messageId: message.messageId,
-      originalText: restored.text,
+      originalText: loaded?.prompt ?? hydrated.text,
       originalModelSelection: message.modelSelection,
       originalAttachments: message.attachments,
       existingAttachments: message.attachments,
       context: message.context,
+      originalReplyContextId: hydrated.reply?.contextId,
+      originalPreviewAnnotations: hydrated.originalPreviewAnnotations,
     });
     focusComposerSoon();
   });

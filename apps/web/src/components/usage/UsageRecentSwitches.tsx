@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import type { AccountKey, AccountSwitchRecord, EnvironmentId } from "@t3tools/contracts";
+import type { AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import type { AccountKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { T, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ArrowRightLeftIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";

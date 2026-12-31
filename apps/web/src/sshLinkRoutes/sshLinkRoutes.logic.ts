@@ -1,12 +1,9 @@
 import { sshTargetKey } from "@t3tools/client-runtime/connection";
-import type {
-  AuthMcpClientAccess,
-  DesktopSshEnvironmentTarget,
-  EnvironmentId,
-  PeerLinkSummary,
-  SshLinkRoute,
-  SshLinkRouteReason,
-} from "@t3tools/contracts";
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
+import type { SshLinkRoute, SshLinkRouteReason } from "@t3tools/contracts/sshLinkRoutes";
 
 type SshLinkPlanEnvironment = {
   readonly environmentId: EnvironmentId;

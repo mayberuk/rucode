@@ -6,8 +6,11 @@ import type {
   EnvironmentRpcSuccess,
 } from "@t3tools/client-runtime/rpc";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
-import type { ScopedThreadRef, ThreadPullRequestLink, WS_METHODS } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CircleCheckIcon, EyeIcon, MessageSquareIcon } from "lucide-react";
 

@@ -1,4 +1,5 @@
-import type { EnvironmentId, SlackConnectionStatus } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SlackConnectionStatus } from "@t3tools/contracts/slack";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CloudOffIcon, SlackIcon } from "lucide-react";

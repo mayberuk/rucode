@@ -1,4 +1,4 @@
-import type { ChiefWakeCause, ChiefWakeClass } from "@t3tools/contracts";
+import type { ChiefWakeCause, ChiefWakeClass } from "@t3tools/contracts/chief";
 import { writtenQuestions } from "@t3tools/shared/closingQuestions";
 
 export interface ChiefTextFacts {

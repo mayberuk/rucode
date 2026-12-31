@@ -1,8 +1,8 @@
 import { createAccountEnvironmentAtoms } from "@t3tools/client-runtime/state/accounts";
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   fleetLoad,

@@ -11,11 +11,9 @@ import {
   ChiefRpcs,
   ChiefSnapshot,
   ChiefUpdateInput,
-  PLAN_RPC_SCOPES,
-  PLAN_WS_METHODS,
-  PlanRpcs,
-  promiseModeOf,
-} from "../index.ts";
+} from "./index.ts";
+import { PLAN_RPC_SCOPES, PLAN_WS_METHODS, PlanRpcs } from "../planCheck.ts";
+import { promiseModeOf } from "../promises/index.ts";
 
 const at = "2026-12-27T16:00:00.000Z";
 const decodeChiefUpdate = Schema.decodeSync(ChiefUpdateInput);

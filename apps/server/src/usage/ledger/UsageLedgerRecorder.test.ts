@@ -3,12 +3,10 @@ import * as NodeChildProcess from "node:child_process";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AccountKey,
-  EnvironmentId,
-  ProviderInstanceId,
-  type UsageTokenSplit,
-} from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageTokenSplit } from "@t3tools/contracts/usageLedger";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -49,6 +47,7 @@ const start = Effect.fn("start")(function* (
           Layer.succeed(UsageService.UsageService, {
             readSummary: () => Effect.die("unexpected readSummary"),
             refreshRates: Effect.die("unexpected refreshRates"),
+            readRates: Effect.die("unexpected readRates"),
             priceTokens: (input) =>
               Effect.sync(() => {
                 priced.push(input);

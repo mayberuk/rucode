@@ -1,4 +1,4 @@
-import type { ComposerContextRecord } from "@t3tools/contracts";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 
 export function slackChipUrl(record: ComposerContextRecord): string | null {
   if (record.kind !== "slack" || !("permalink" in record)) return null;

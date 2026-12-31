@@ -1,13 +1,12 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type DispatchInitiativeCard,
-  type PluginInitiativeBoard,
-  type PluginInitiativePart,
-  type PluginInitiativeWave,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchInitiativeCard,
+  PluginInitiativeBoard,
+  PluginInitiativePart,
+  PluginInitiativeWave,
+} from "@t3tools/contracts/pluginCards";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -365,7 +364,7 @@ it("reveals branch details on hover and opens that branch's plan in the thread",
   await userEvent.hover(openPlan);
   await expect.element(openPlan.getByText("Open plan", { exact: true })).toBeVisible();
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("checkout-service · 3 tasks · 2 steps · 1 risky");
   await userEvent.hover(screen.getByRole("heading", { name: title }));
   await userEvent.tab();

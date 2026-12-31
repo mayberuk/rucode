@@ -2,7 +2,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   type ClientSettings,
   type SidebarProjectGroupingMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

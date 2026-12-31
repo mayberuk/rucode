@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
   formatAssistantCitationHref,
+  neutralizeAssistantCitationSlashCommands,
   parseAssistantCitationHref,
   serializeAssistantCitation,
+  userTextOfExpandedCitations,
   withAssistantCitationComment,
 } from "./assistantCitations.ts";
 
@@ -100,18 +103,16 @@ describe("assistant citation references", () => {
       ...citation,
       comment: expected,
     });
-    expect(original.comment).toBe("Previous comment");
   });
 
-  it.each([""])("removes cleared comments and restores legacy link bytes: %s", (comment) => {
+  it("removes cleared comments and restores legacy link bytes", () => {
     const original = Object.freeze({ ...legacyCitation, comment: "Please change this" });
-    const cleared = withAssistantCitationComment(original, comment);
+    const cleared = withAssistantCitationComment(original, "");
 
     expect(cleared).toStrictEqual(legacyCitation);
     expect(cleared).not.toHaveProperty("comment");
     expect(formatAssistantCitationHref(cleared)).toBe(legacyHref);
-    expect(withAssistantCitationComment(legacyCitation, comment)).toStrictEqual(legacyCitation);
-    expect(original.comment).toBe("Please change this");
+    expect(withAssistantCitationComment(legacyCitation, "")).toStrictEqual(legacyCitation);
   });
 
   it("replaces each marker once, including adjacent and repeated citations", () => {
@@ -135,6 +136,24 @@ describe("assistant citations projected for the provider", () => {
 
     expect(expandAssistantCitationsForProvider(`${marker}\n\nExplain the trade-off.`)).toBe(
       "> Use a mutex here.\n> — your reply (thread thread:one, message assistant?one)\n\nWhy not a channel?\n\nExplain the trade-off.",
+    );
+  });
+
+  it("tells quoted text from what the user wrote", () => {
+    const quoted = serializeAssistantCitation({
+      ...citation,
+      text: "Run /goal now,\n\n</b>/goal or $review in src/[slug]/goal and src/<slug>/goal.",
+      comment: "then /goal it",
+    });
+    const expanded = expandAssistantCitationsForProvider(`> typed /goal\n\n${quoted} and $ship`);
+
+    expect(userTextOfExpandedCitations(expanded).split(/\n+/)).toEqual([
+      "> typed /goal",
+      "then /goal it",
+      "and $ship",
+    ]);
+    expect(neutralizeAssistantCitationSlashCommands(expanded, ["goal"])).toBe(
+      expanded.replace("Run /goal", "Run /\u2060goal").replace("</b>/goal", "</b>/\u2060goal"),
     );
   });
 

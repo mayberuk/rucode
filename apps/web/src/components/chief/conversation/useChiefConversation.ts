@@ -3,16 +3,13 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ChiefAnswerInput,
-  ChiefCard,
-  ChiefSnapshot,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefAnswerInput, ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { useRef, useState, type RefObject } from "react";
 

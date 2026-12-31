@@ -1,20 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ServerProviderUsageWindow,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageWindow,
-  type ThreadId,
-  type UsageLimitSourceSnapshots,
-  type UsageSummary,
-} from "@t3tools/contracts";
-import { toServerClock } from "@t3tools/client-runtime/clock";
-import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
-import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-import { signInsOutsideScope, startedThreadPool } from "@t3tools/shared/accountPools";
-import {
-  collectProviderUsageLimits,
   type LimitPace,
   type LimitPoolMember,
   type LimitPoolWindow,
@@ -22,28 +15,18 @@ import {
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
+  collectProviderUsageLimits,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { makeWindow } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
-import { groupBy } from "effect/Array";
-import { AsyncResult, Atom } from "effect/reactivity";
-import * as DateTime from "effect/DateTime";
+import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
-import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react";
+import { msg, part, plural, useGT, useMessages, useLocale } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
-import { useId, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
-
-import { draftLaunchAccount, useComposerDraftStore, type DraftId } from "../../composerDraftStore";
+import { useRef, useState, type ReactNode, type RefObject, useId, type JSX } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
-import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { accountPools } from "../../state/accountPools";
-import { accountPoolCopy } from "../../state/accountPoolCopy";
-import { useAccountFleet } from "../../state/accounts";
-import { useAccountFleetWithReadings } from "../../state/accountSwitching";
-import { useQuietThreadShell } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -51,22 +34,15 @@ import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
-import { useThreadInitiative } from "../../pluginCards/live/liveAtoms";
-import { useEnvironment } from "../../state/environments";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { formatAccountTime, formatUpcomingTimestamp } from "../../timestampFormat";
-import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
+import { formatUpcomingTimestamp, formatAccountTime } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { PaceIcon } from "../usage/UsageLimits";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
-import { AccountSummary } from "./ComposerUsageLimits";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
@@ -81,6 +57,29 @@ import {
   type UsageEstimateSegment,
   type UsageWindowSplit,
 } from "./ThreadDetailsUsage.logic";
+import type { UsageSummary } from "@t3tools/contracts/usage";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
+import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { signInsOutsideScope, startedThreadPool } from "@t3tools/shared/accountPools";
+import { makeWindow } from "@t3tools/shared/usageFormat";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as DateTime from "effect/DateTime";
+import { draftLaunchAccount, useComposerDraftStore, type DraftId } from "../../composerDraftStore";
+import { useDeadlinePassed } from "../../hooks/useDeadline";
+import { accountPools } from "../../state/accountPools";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { useAccountFleet } from "../../state/accounts";
+import { useAccountFleetWithReadings } from "../../state/accountSwitching";
+import { useQuietThreadShell } from "../../state/entities";
+import { useThreadInitiative } from "../../pluginCards/live/liveAtoms";
+import { useEnvironment } from "../../state/environments";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
+import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { PaceIcon } from "../usage/UsageLimits";
+import { AccountSummary } from "./ComposerUsageLimits";
 import { usageMeterModel, type UsageMeterWindow } from "./usageMeter.logic";
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
@@ -863,7 +862,7 @@ export function ThreadDetailsUsage({
     ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
   ];
   const groups = Object.entries(
-    groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
+    Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
     const limits = group.map(({ key, window }) => ({
       key,
@@ -1104,6 +1103,28 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   const m = useMessages();
   const locale = useFormattingLocale();
   const usedTokens = formatContextWindowTokens(usage.usedTokens, locale);
+  // NVDA splits browse mode lines at 100 characters, so the spoken details stay shorter than the tooltip.
+  const description = [
+    maxTokens !== null
+      ? gt`${{ used: usedTokens }} of ${{ max: formatContextWindowTokens(maxTokens, locale) }} tokens`
+      : null,
+    inputTokens !== null
+      ? gt`Input: ${{ tokens: formatContextWindowTokens(inputTokens, locale) }}`
+      : null,
+    inputTokens !== null && cachedInputTokens !== null && cachedInputTokens > 0
+      ? gt({
+          context: "input tokens read from the cache",
+        })`Cached: ${{ tokens: formatContextWindowTokens(cachedInputTokens, locale) }}`
+      : null,
+    outputTokens !== null
+      ? gt`Output: ${{ tokens: formatContextWindowTokens(outputTokens, locale) }}`
+      : null,
+    threshold !== null && threshold > 0
+      ? gt({
+          context: "token count at which the context is compacted automatically",
+        })`Compacts at ${{ tokens: formatContextWindowTokens(threshold, locale) }}`
+      : null,
+  ].filter((detail) => detail !== null);
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
@@ -1124,6 +1145,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
               : usedTokens
           }
           ariaValue={used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used`}
+          description={description}
           tooltip={
             <>
               <span className="text-foreground">
@@ -1317,7 +1339,7 @@ function LimitRow({
           {ariaValue}
         </span>
       </TooltipTrigger>
-      <TooltipPopup anchor={anchor} side="left" sideOffset={16}>
+      <TooltipPopup anchor={anchor} side="left" sideOffset={16} describesTrigger={false}>
         <div className="flex flex-col gap-0.5 text-muted-foreground">
           <span className="text-foreground">{title}</span>
           {details.map((detail) => (
@@ -1375,7 +1397,8 @@ export function UsageRow({
           opensUsage ? (
             <Link to="/usage" onClick={openUsageLimits} {...rowProps} />
           ) : (
-            <div tabIndex={0} {...rowProps} />
+            // Without a role, NVDA browse mode ignores the label and reads the visible text.
+            <div role="img" tabIndex={0} {...rowProps} />
           )
         }
       >
@@ -1427,7 +1450,7 @@ export function UsageRow({
         </span>
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
-      <TooltipPopup side="left" sideOffset={16}>
+      <TooltipPopup side="left" sideOffset={16} describesTrigger={description.length === 0}>
         <div className="flex flex-col gap-0.5">
           {tooltip}
           {opensUsage ? <span className="text-muted-foreground">{gt`Open usage`}</span> : null}

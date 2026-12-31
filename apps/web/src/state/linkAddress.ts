@@ -4,7 +4,7 @@ import {
   environmentLinkAddress,
   type LinkAddressConfigs,
 } from "@t3tools/client-runtime/link-address";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { registerThreadLinkAddresses } from "@t3tools/shared/threadLinks";
 
 import { configuredHostedAppUrl } from "../hostedPairing";

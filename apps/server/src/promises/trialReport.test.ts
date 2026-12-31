@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ListEvent } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ListEvent } from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import { trialReport } from "./trialReport.ts";

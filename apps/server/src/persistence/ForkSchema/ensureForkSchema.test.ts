@@ -123,7 +123,65 @@ const COORDINATOR_TABLES = {
   ],
 } as const;
 
-const FORK_TABLES = { ...SLACK_TABLES, ...COORDINATOR_TABLES };
+const LATER_TABLES = {
+  scheduled_task_checks: [
+    "message_id",
+    "task_id",
+    "started_at",
+    "duration_ms",
+    "mode",
+    "status",
+    "error",
+    "items_json",
+    "wake_keys_json",
+    "delivered_at",
+  ],
+  thread_owner_facts: ["thread_id", "facts_json"],
+  thread_owner_causes: ["thread_id", "cause_thread_id"],
+  thread_owner_mode: ["id", "mode"],
+  thread_owner_unjudged: ["thread_id"],
+  account_asks: [
+    "id",
+    "thread_id",
+    "account_key",
+    "request_key",
+    "request_json",
+    "words",
+    "limit_usd",
+    "state",
+    "reason",
+    "created_at",
+  ],
+  send_later_messages: [
+    "message_id",
+    "thread_id",
+    "send_at",
+    "created_at",
+    "message_json",
+    "hold_reason",
+    "hold_detail",
+    "attempt",
+  ],
+  thread_news: [
+    "id",
+    "thread_id",
+    "source",
+    "subject",
+    "happening_key",
+    "sentence",
+    "link",
+    "happened_at",
+    "detail_json",
+    "state",
+    "command_id",
+    "message_id",
+    "tries",
+    "next_try",
+    "uncertain",
+    "finished_at",
+  ],
+} as const;
+const FORK_TABLES = { ...SLACK_TABLES, ...COORDINATOR_TABLES, ...LATER_TABLES };
 
 const FORK_INDEXES = {
   slack_messages_thread: ["channel_id", "thread_ts", "ts_key"],
@@ -132,6 +190,10 @@ const FORK_INDEXES = {
   coordinator_stage_segments_open: ["thread_id"],
   coordinator_phase_durations_part_time: ["part", "settled_at"],
   coordinator_records_kind_status_time: ["kind", "status", "created_at"],
+  send_later_messages_thread: ["thread_id", "send_at"],
+  scheduled_task_checks_recent_deliveries: ["task_id", "mode", "delivered_at"],
+  thread_news_open: ["thread_id", "next_try"],
+  thread_news_expiry: ["finished_at"],
 } as const;
 
 const SLACK_OBJECT_NAMES = [
@@ -147,6 +209,19 @@ const COORDINATOR_OBJECT_NAMES = [
   "coordinator_records_kind_status_time",
 ];
 
+const LATER_OBJECT_NAMES = [
+  ...Object.keys(LATER_TABLES),
+  "send_later_messages_thread",
+  "scheduled_task_checks_recent_deliveries",
+  "thread_news_open",
+  "thread_news_expiry",
+];
+const ADDED_COLUMNS = [
+  "scheduled_tasks.prompt_editors_json",
+  "scheduled_tasks.gate_reports_broken",
+  "scheduled_tasks.check_mode",
+];
+
 const sorted = (names: ReadonlyArray<string>) => names.toSorted();
 
 const forkObjectNames = Effect.gen(function* () {
@@ -154,7 +229,8 @@ const forkObjectNames = Effect.gen(function* () {
   const rows = yield* sql<{ name: string }>`
     SELECT name FROM sqlite_master
     WHERE type IN ('table', 'index')
-      AND (name LIKE 'slack\\_%' ESCAPE '\\' OR name LIKE 'coordinator\\_%' ESCAPE '\\')
+      AND (name LIKE 'slack\\_%' ESCAPE '\\' OR name LIKE 'coordinator\\_%' ESCAPE '\\'
+        OR name IN ${sql.in(LATER_OBJECT_NAMES)})
   `;
   return sorted(rows.map((row) => row.name));
 });
@@ -239,9 +315,17 @@ describe("ensureForkSchema", () => {
 
         assert.deepEqual(
           sorted(created),
-          sorted([...SLACK_OBJECT_NAMES, ...COORDINATOR_OBJECT_NAMES]),
+          sorted([
+            ...SLACK_OBJECT_NAMES,
+            ...COORDINATOR_OBJECT_NAMES,
+            ...LATER_OBJECT_NAMES,
+            ...ADDED_COLUMNS,
+          ]),
         );
-        assert.deepEqual(yield* forkObjectNames, sorted(created));
+        assert.deepEqual(
+          yield* forkObjectNames,
+          sorted(created.filter((name) => !ADDED_COLUMNS.includes(name))),
+        );
         assert.deepEqual(yield* ledger, ledgerBefore);
         assert.deepEqual(yield* ensureForkSchema(), []);
         assert.deepEqual(yield* ledger, ledgerBefore);
@@ -249,7 +333,7 @@ describe("ensureForkSchema", () => {
   );
 
   it.effect(
-    "creates only the coordinator objects when the Slack tables exist, keeps their rows, and allows extra columns",
+    "creates every object but the Slack ones when the Slack tables exist, keeps their rows, and allows extra columns",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -262,10 +346,13 @@ describe("ensureForkSchema", () => {
 
         const created = yield* ensureForkSchema();
 
-        assert.deepEqual(sorted(created), sorted(COORDINATOR_OBJECT_NAMES));
+        assert.deepEqual(
+          sorted(created),
+          sorted([...COORDINATOR_OBJECT_NAMES, ...LATER_OBJECT_NAMES, ...ADDED_COLUMNS]),
+        );
         assert.deepEqual(
           yield* forkObjectNames,
-          sorted([...SLACK_OBJECT_NAMES, ...COORDINATOR_OBJECT_NAMES]),
+          sorted([...SLACK_OBJECT_NAMES, ...COORDINATOR_OBJECT_NAMES, ...LATER_OBJECT_NAMES]),
         );
         assert.deepEqual(yield* slackRows, slackBefore);
       }).pipe(Effect.provide(database())),

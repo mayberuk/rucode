@@ -1,14 +1,10 @@
-import {
-  ComposerContextId,
-  MessageId,
-  NoteError,
-  type NoteAddInput,
-  ThreadId,
-} from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { NoteError, type NoteAddInput } from "@t3tools/contracts/note";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { newestMessageId, readNoteCommand, saveNote } from "./noteCommand";

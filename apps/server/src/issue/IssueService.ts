@@ -7,22 +7,16 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
 import * as Hash from "effect/Hash";
 import * as Layer from "effect/Layer";
-import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   IssueOperationError,
   IssueTrackerKind,
   IssueUnavailableError,
-  isProviderSendTurnSupportedImageMimeType,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES,
+  issueTrackerBindingScopes,
   type IssueTrackerAccountId,
-  SourceControlProviderKind,
   type IssueCandidates,
   type IssueCandidatesInput,
   type IssueCommentInput,
@@ -41,26 +35,19 @@ import {
   type IssueRef,
   type IssueScopeRef,
   type IssueSetStateInput,
-  type IssueSnapshotAttachment,
-  type IssueSnapshotInput,
-  type IssueSnapshotResult,
-  type IssueSnapshotSkippedFile,
   type IssueSummariesInput,
   type IssueSummary,
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
-  issueTrackerBindingScopes,
   type IssueUpdateInput,
-  type OrchestrationProjectShell,
-  type ProjectId,
-} from "@t3tools/contracts";
-import {
-  isGeneratedNoteKey,
-  NOTES_HOST,
-  NOTES_SCOPE,
-  NOTES_TRACKER_KIND,
-} from "@t3tools/issue-tracker-notes/server/driver";
+  type IssueSnapshotAttachment,
+  type IssueSnapshotInput,
+  type IssueSnapshotResult,
+  type IssueSnapshotSkippedFile,
+} from "@t3tools/contracts/issue";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
   IssueTrackerError,
@@ -69,12 +56,36 @@ import {
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
   type TrackerIssueDetail,
-  type TrackerAttachmentFile,
   type TrackerIssueLink,
+  type TrackerAttachmentFile,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import { asIssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
 import { parseUrl } from "@t3tools/shared/url";
-
+import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
+import {
+  type ListSlice,
+  mergeListSlices,
+  parseResumePoint,
+} from "../sourceControl/mergedListPage.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Mime from "effect/http/Mime";
+import * as Path from "effect/Path";
+import {
+  isProviderSendTurnSupportedImageMimeType,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES,
+} from "@t3tools/contracts/chatAttachment";
+import {
+  isGeneratedNoteKey,
+  NOTES_HOST,
+  NOTES_SCOPE,
+  NOTES_TRACKER_KIND,
+} from "@t3tools/issue-tracker-notes/server/driver";
 import {
   attachmentFileExtension,
   createPendingAttachmentId,
@@ -85,11 +96,6 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { inferImageExtension, SAFE_IMAGE_FILE_EXTENSIONS } from "../imageMime.ts";
-import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
-import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
 const DEFAULT_LIST_LIMIT = 50;
 const SCOPE_CONCURRENCY = 4;
@@ -114,9 +120,10 @@ class DetailRead implements Equal.Equal {
 }
 
 /** One issue as one tracker account sees it; the host's credential is the server's own. */
-function detailCacheKey(project: ProjectTrackerBinding, key: string): string {
-  return [project.tracker, project.host, project.accountId ?? "", project.scope, key]
+function detailCacheKey(project: ProjectTrackerBinding, key: string, brief: boolean): string {
+  return [project.tracker, project.requestHost, project.accountId ?? "", project.scope, key]
     .map((part) => part.toLowerCase())
+    .concat(brief ? "brief" : [])
     .join(" ");
 }
 
@@ -139,6 +146,8 @@ export function trackerDetail(error: IssueTrackerError): string {
 interface ProjectTrackerBinding {
   readonly tracker: IssueTrackerKind;
   readonly host: string;
+  /** The host[:port] sent to the tracker driver; differs from `host` when an HTTP remote names a port. */
+  readonly requestHost: string;
   readonly scope: string;
   /** The standalone tracker account the scope is read with; null for git hosts and first accounts. */
   readonly accountId: IssueTrackerAccountId | null;
@@ -150,6 +159,14 @@ interface SupportedProject extends ProjectTrackerBinding {
   readonly api: IssueTrackerApi;
 }
 
+/** An HTTP remote or web URL names its server's web host, port included. */
+function httpRemoteHost(value: string | undefined): string | null {
+  const url = value === undefined ? null : parseUrl(value);
+  return url !== null && (url.protocol === "http:" || url.protocol === "https:")
+    ? url.host.toLowerCase()
+    : null;
+}
+
 /**
  * The git-host path of resolution: the tracker is the host's own, named like the remote's
  * provider kind. A fork reads its upstream and its own repository.
@@ -157,8 +174,13 @@ interface SupportedProject extends ProjectTrackerBinding {
 function resolveGitHostBindings(
   project: OrchestrationProjectShell,
 ): ReadonlyArray<ProjectTrackerBinding> {
+  const remoteHost =
+    httpRemoteHost(project.repositoryIdentity?.webUrl) ??
+    httpRemoteHost(project.repositoryIdentity?.locator.remoteUrl);
   return sourceControlDefinitions.issueBindings(project.repositoryIdentity).map((binding) => ({
     ...binding,
+    requestHost:
+      remoteHost !== null && remoteHost.startsWith(`${binding.host}:`) ? remoteHost : binding.host,
     tracker: IssueTrackerKind.make(binding.tracker),
     accountId: null,
   }));
@@ -174,16 +196,21 @@ function findStandaloneIssueUrl(trackers: ReadonlyArray<StandaloneIssueTrackerAp
   return null;
 }
 
+function bindingQualifier(project: ProjectTrackerBinding): ReadonlyArray<string> {
+  return [
+    ...(project.requestHost === project.host ? [] : [project.requestHost]),
+    ...(project.accountId === null ? [] : [project.accountId]),
+  ];
+}
+
 /** Lower case, so a scope keeps its cursor whichever project's spelling is read. Clients group by the leading host. */
 function listCursorKey(project: ProjectTrackerBinding): string {
-  const scope = project.scope.toLowerCase();
-  return project.accountId === null
-    ? `${project.host} ${scope}`
-    : `${project.host} ${project.accountId}/${scope}`;
+  return `${project.host} ${[...bindingQualifier(project), project.scope.toLowerCase()].join("/")}`;
 }
 
 function viewerKey(project: ProjectTrackerBinding): string {
-  return project.accountId === null ? project.host : `${project.host} ${project.accountId}`;
+  const qualifier = bindingQualifier(project).join("/");
+  return qualifier.length === 0 ? project.host : `${project.host} ${qualifier}`;
 }
 
 function isTrackerUnusable(error: IssueTrackerError): boolean {
@@ -284,11 +311,29 @@ const unsupported = (operation: string, what: string) =>
 export class IssueService extends Context.Service<
   IssueService,
   {
-    readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    readonly list: (
+      input: IssueListInput & {
+        /** Holds the merged list to `limit`, which otherwise bounds each scope. */
+        readonly cutToLimit?: boolean;
+      },
+    ) => Effect.Effect<
+      IssueListResult & {
+        /** Scopes with more rows that `nextCursors` cannot reach. */
+        readonly ended?: ReadonlyArray<{
+          readonly projectId: ProjectId;
+          readonly host: string;
+          readonly scope: string;
+        }>;
+      },
+      IssueError
+    >;
     readonly summaries: (
       input: IssueSummariesInput,
     ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
-    readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
+    /** A `brief` detail may lack reactions, events and permissions, for a faster answer. */
+    readonly detail: (
+      input: IssueDetailInput & { readonly brief?: boolean },
+    ) => Effect.Effect<IssueDetail, IssueError>;
     readonly attachmentFile: (ref: IssueRef, name: string) => Effect.Effect<string, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
@@ -352,7 +397,15 @@ const make = Effect.gen(function* () {
   });
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
-    Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
+    Effect.forEach(
+      [false, true],
+      (brief) =>
+        Cache.invalidate(
+          details,
+          new DetailRead(detailCacheKey(project, key, brief), Effect.never),
+        ),
+      { discard: true },
+    );
 
   const resolveStandaloneBindings = Effect.fn("IssueService.resolveStandaloneBindings")(function* (
     binding: IssueTrackerProjectBinding | undefined,
@@ -365,6 +418,7 @@ const make = Effect.gen(function* () {
     return issueTrackerBindingScopes(binding).map((scope) => ({
       tracker: binding.tracker,
       host,
+      requestHost: host,
       scope,
       accountId,
     }));
@@ -374,7 +428,15 @@ const make = Effect.gen(function* () {
   const notesBinding: ReadonlyArray<ProjectTrackerBinding> =
     (yield* registry.get(NOTES_KIND)) === null
       ? []
-      : [{ tracker: NOTES_KIND, host: NOTES_HOST, scope: NOTES_SCOPE, accountId: null }];
+      : [
+          {
+            tracker: NOTES_KIND,
+            host: NOTES_HOST,
+            requestHost: NOTES_HOST,
+            scope: NOTES_SCOPE,
+            accountId: null,
+          },
+        ];
 
   /**
    * Where a project's issues live: its bound standalone tracker, its git host's, or both, then
@@ -509,6 +571,7 @@ const make = Effect.gen(function* () {
               accountId: null,
               tracker: ref.tracker,
               host: api.standalone.host,
+              requestHost: api.standalone.host,
               scope: ref.scope.trim(),
               writable: true,
             }),
@@ -536,7 +599,8 @@ const make = Effect.gen(function* () {
             return yield* requireStandaloneProject(ref, api);
           }
           const onHost = onTracker.filter(
-            (candidate) => host === undefined || candidate.host === host,
+            (candidate) =>
+              host === undefined || candidate.host === host || candidate.requestHost === host,
           );
           const scope = ref.scope.trim();
           const own = onHost.find(
@@ -560,6 +624,12 @@ const make = Effect.gen(function* () {
     );
 
   const list: IssueService["Service"]["list"] = Effect.fn("IssueService.list")(function* (input) {
+    if (Object.values(input.cursors ?? {}).some((cursor) => parseResumePoint(cursor) === null)) {
+      return yield* new IssueOperationError({
+        operation: "list",
+        detail: "The list could not be carried on from where it left off.",
+      });
+    }
     // Trackers name every host so a client narrowed to one can switch to another; only the
     // narrowed host's scopes are read.
     const { supported, unimplemented } = yield* listProjects({
@@ -579,7 +649,7 @@ const make = Effect.gen(function* () {
     const continuing = input.cursors;
     const viewers = new Map<string, string>();
     const trackers = new Map<string, IssueTrackerSummary>();
-    const entries: IssueListEntry[] = [];
+    const slices: ListSlice<IssueListEntry>[] = [];
     const errors: IssueListProjectError[] = [];
     const nextCursors: Record<string, string> = {};
 
@@ -592,7 +662,7 @@ const make = Effect.gen(function* () {
       if (viewerRequests.has(key)) continue;
       const request = yield* Effect.cached(
         project.api
-          .getViewer({ cwd: project.project.workspaceRoot, host: project.host })
+          .getViewer({ cwd: project.project.workspaceRoot, host: project.requestHost })
           .pipe(Effect.tap((viewer) => Effect.sync(() => viewers.set(key, viewer)))),
       );
       viewerRequests.set(key, request);
@@ -640,7 +710,7 @@ const make = Effect.gen(function* () {
           const key = listCursorKey(project);
           // A continuation names the scopes it wants; one not named has nothing to add.
           if (continuing !== undefined && continuing[key] === undefined) return;
-          const cursor = continuing?.[key];
+          const from = parseResumePoint(continuing?.[key])!;
           const filter: Effect.Effect<IssueInvolvementFilter, IssueTrackerError> =
             involvement === "all"
               ? Effect.succeed({ involvement })
@@ -652,7 +722,7 @@ const make = Effect.gen(function* () {
               project.api.listIssues({
                 ...filter,
                 cwd: project.project.workspaceRoot,
-                host: project.host,
+                host: project.requestHost,
                 scope: project.scope,
                 state: input.state,
                 limit,
@@ -660,14 +730,14 @@ const make = Effect.gen(function* () {
                 labels: input.labels,
                 assignee: input.assignee,
                 sort,
-                cursor,
+                cursor: from.cursor,
                 refresh: input.refresh,
               }),
             ),
             Effect.result,
           );
           if (page._tag === "Failure") {
-            if (cursor !== undefined) nextCursors[key] = cursor;
+            if (continuing?.[key] !== undefined) nextCursors[key] = continuing[key];
             recordFailure(project, page.failure);
             // A fork or a multi-team binding reads several scopes; the failure names its own.
             const forked = supported.some(
@@ -683,17 +753,19 @@ const make = Effect.gen(function* () {
             return;
           }
           usable.add(project.host);
-          for (const item of page.success.items) {
-            entries.push({
+          slices.push({
+            key,
+            from,
+            rows: page.success.items.map((item) => ({
               ...item,
               tracker: project.tracker,
               host: project.host,
               scope: project.scope,
               projectId: project.project.id,
               projectTitle: project.project.title,
-            });
-          }
-          if (page.success.nextCursor !== null) nextCursors[key] = page.success.nextCursor;
+            })),
+            nextCursor: page.success.nextCursor,
+          });
         }),
       { concurrency: SCOPE_CONCURRENCY, discard: true },
     );
@@ -719,16 +791,21 @@ const make = Effect.gen(function* () {
       const time = Date.parse(iso);
       return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
     };
-    entries.sort((a, b) => {
-      const aTime = parseSortTime(a[sortField]);
-      const bTime = parseSortTime(b[sortField]);
-      if (aTime !== bTime) return bTime > aTime ? 1 : -1;
-      return b[sortField].localeCompare(a[sortField]);
+    const merged = mergeListSlices(slices, {
+      limit: input.cutToLimit === true ? limit : undefined,
+      idOf: (entry) => entry.key,
+      compare: (a, b) => {
+        const aTime = parseSortTime(a[sortField]);
+        const bTime = parseSortTime(b[sortField]);
+        if (aTime !== bTime) return bTime > aTime ? 1 : -1;
+        return b[sortField].localeCompare(a[sortField]);
+      },
     });
+    Object.assign(nextCursors, merged.nextCursors);
     return {
       viewers: Object.fromEntries(viewers),
       trackers: [...trackers.values()],
-      entries,
+      entries: merged.rows,
       errors,
       nextCursors,
       scopes: [...scopes.values()].map((project) => ({
@@ -737,6 +814,14 @@ const make = Effect.gen(function* () {
         host: project.host,
         scope: project.scope,
       })),
+      ...(merged.ended.length === 0
+        ? {}
+        : {
+            ended: merged.ended.map((key) => {
+              const { project, host, scope } = scopes.get(key)!;
+              return { projectId: project.id, host, scope };
+            }),
+          }),
     };
   });
 
@@ -776,10 +861,10 @@ const make = Effect.gen(function* () {
     const project = yield* requireProject(input);
     const read = project.api.getIssueSummaries;
     if (!read) return yield* unsupported("summaries", "reading linked issues together");
-    const { tracker, host, scope } = project;
+    const { tracker, host, requestHost, scope } = project;
     const items = yield* read({
       cwd: project.project.workspaceRoot,
-      host,
+      host: requestHost,
       scope,
       keys: input.keys,
     }).pipe(Effect.mapError(toIssueError("summaries")));
@@ -792,19 +877,33 @@ const make = Effect.gen(function* () {
         input.refresh === true ? invalidateDetail(project, input.key) : Effect.void,
       ),
       Effect.flatMap((project) => {
+        const read = (brief: boolean) =>
+          new DetailRead(
+            detailCacheKey(project, input.key, brief),
+            project.api
+              .getIssue({
+                cwd: project.project.workspaceRoot,
+                host: project.requestHost,
+                scope: project.scope,
+                key: input.key,
+                brief,
+              })
+              .pipe(Effect.mapError(toIssueError("detail"))),
+          );
+        const whole = read(false);
+        // A whole detail already here serves a brief one too.
+        const cached = (
+          input.brief === true ? Cache.has(details, whole) : Effect.succeed(true)
+        ).pipe(Effect.flatMap((useWhole) => Cache.get(details, useWhole ? whole : read(true))));
         const target = {
           cwd: project.project.workspaceRoot,
-          host: project.host,
+          host: project.requestHost,
           scope: project.scope,
           key: input.key,
         };
-        const read = project.api.getIssue(target).pipe(Effect.mapError(toIssueError("detail")));
         // A note is edited outside the app and a save writes the whole body back, so a cached read
         // would overwrite that edit with older text.
-        const issue =
-          project.tracker === NOTES_KIND
-            ? read
-            : Cache.get(details, new DetailRead(detailCacheKey(project, input.key), read));
+        const issue = project.tracker === NOTES_KIND ? whole.lookup : cached;
         return issue.pipe(
           Effect.zipWith(listFiles(project, target), (found, attachments) => ({
             ...toDetail(project, found),
@@ -824,7 +923,7 @@ const make = Effect.gen(function* () {
     }
     const target = {
       cwd: project.project.workspaceRoot,
-      host: project.host,
+      host: project.requestHost,
       scope: project.scope,
       key: ref.key,
     };
@@ -840,7 +939,7 @@ const make = Effect.gen(function* () {
         const read = project.api.getIssueLink ?? project.api.getIssue;
         return read({
           cwd: project.project.workspaceRoot,
-          host: project.host,
+          host: project.requestHost,
           scope: project.scope,
           key: input.key,
         }).pipe(
@@ -856,7 +955,7 @@ const make = Effect.gen(function* () {
         project.api
           .getComments({
             cwd: project.project.workspaceRoot,
-            host: project.host,
+            host: project.requestHost,
             scope: project.scope,
             key: input.key,
             cursor: input.cursor,
@@ -873,7 +972,7 @@ const make = Effect.gen(function* () {
           : project.api
               .listTemplates({
                 cwd: project.project.workspaceRoot,
-                host: project.host,
+                host: project.requestHost,
                 scope: project.scope,
               })
               .pipe(Effect.mapError(toIssueError("templates"))),
@@ -889,7 +988,7 @@ const make = Effect.gen(function* () {
           : project.api
               .listCandidates({
                 cwd: project.project.workspaceRoot,
-                host: project.host,
+                host: project.requestHost,
                 scope: project.scope,
                 ...(input.query?.trim() ? { query: input.query.trim() } : {}),
               })
@@ -952,7 +1051,7 @@ const make = Effect.gen(function* () {
           Effect.flatMap((attachments) =>
             createInTracker({
               cwd: project.project.workspaceRoot,
-              host: project.host,
+              host: project.requestHost,
               scope: project.scope,
               title: input.title,
               body: input.body,
@@ -975,7 +1074,7 @@ const make = Effect.gen(function* () {
       }
       const target = {
         cwd: project.project.workspaceRoot,
-        host: project.host,
+        host: project.requestHost,
         scope: project.scope,
         key: input.key,
       };
@@ -1057,7 +1156,7 @@ const make = Effect.gen(function* () {
           : project.api
               .comment({
                 cwd: project.project.workspaceRoot,
-                host: project.host,
+                host: project.requestHost,
                 scope: project.scope,
                 key: input.key,
                 body: input.body,
@@ -1113,7 +1212,7 @@ const make = Effect.gen(function* () {
       yield* project.api
         .update({
           cwd: project.project.workspaceRoot,
-          host: project.host,
+          host: project.requestHost,
           scope: project.scope,
           key: input.key,
           title: input.title,
@@ -1138,7 +1237,7 @@ const make = Effect.gen(function* () {
         return project.api
           .setState({
             cwd: project.project.workspaceRoot,
-            host: project.host,
+            host: project.requestHost,
             scope: project.scope,
             key: input.key,
             state: input.state,
@@ -1158,7 +1257,7 @@ const make = Effect.gen(function* () {
           : project.api
               .setReaction({
                 cwd: project.project.workspaceRoot,
-                host: project.host,
+                host: project.requestHost,
                 scope: project.scope,
                 key: input.key,
                 subjectId: input.subjectId,
@@ -1297,7 +1396,7 @@ const make = Effect.gen(function* () {
       const authority = new URL(url).host.toLowerCase();
       const { supported } = yield* listProjects({ host: link.host, authority });
       const onHost = supported.filter((project) => project.tracker === tracker);
-      const onAuthority = onHost.filter((project) => project.host === authority);
+      const onAuthority = onHost.filter((project) => project.requestHost === authority);
       const onTracker = onAuthority.length > 0 ? onAuthority : onHost;
       const preferFirst = (projects: ReadonlyArray<SupportedProject>) =>
         projects.find((project) => project.project.id === preferredProjectId) ?? projects[0];

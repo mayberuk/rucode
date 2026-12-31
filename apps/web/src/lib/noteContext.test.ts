@@ -1,12 +1,11 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { UnknownContextRecord } from "@t3tools/contracts/composerContext";
 import {
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
-  UnknownContextRecord,
   type IssueSnapshotAttachment,
   type IssueSnapshotResult,
   type ThreadIssueLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";

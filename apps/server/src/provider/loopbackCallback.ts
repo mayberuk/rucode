@@ -1,4 +1,5 @@
-import { type ProviderInstanceId, ProviderSetupError } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import * as NodeDns from "node:dns";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";

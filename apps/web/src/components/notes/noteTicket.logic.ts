@@ -1,4 +1,5 @@
-import type { EnvironmentId, Note, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { Note } from "@t3tools/contracts/note";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 
 export type NoteButton = "start" | "close" | "openThread" | "stop" | "openBuilt" | "reopen";

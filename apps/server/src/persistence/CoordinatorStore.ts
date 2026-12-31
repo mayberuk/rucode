@@ -1,4 +1,12 @@
 import {
+  ProjectId,
+  CommandId,
+  EnvironmentId,
+  IsoDateTime,
+  ThreadId,
+  isNonBlank,
+} from "@t3tools/contracts/baseSchemas";
+import {
   ChiefAwaited,
   ChiefCard,
   ChiefCardAnswer,
@@ -19,9 +27,8 @@ import {
   ChiefRideRecord,
   ChiefWake,
   ChiefWakeCause,
-  PlanCheckState,
-  ProjectId,
-  CommandId,
+} from "@t3tools/contracts/chief";
+import {
   CoordinatorCall,
   CoordinatorProfile,
   CoordinatorRuleState,
@@ -33,27 +40,26 @@ import {
   FrictionFlag,
   GrantAction,
   GrantEntry,
-  EnvironmentId,
   GrantEntryId,
-  IsoDateTime,
-  KeptReading,
-  ListEvent,
   OverseenLink,
-  PieceWaits,
-  PromiseChiefs,
-  PromiseEntry,
-  PromiseMode,
-  PromiseView,
   RemoteOversight,
   RemoteThread,
   RoutingTarget,
   RuleId,
   StandingOrder,
-  ThreadId,
   WakeDigest,
   BoardSegment,
-  isNonBlank,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { PlanCheckState } from "@t3tools/contracts/planCheck";
+import {
+  KeptReading,
+  ListEvent,
+  PieceWaits,
+  PromiseChiefs,
+  PromiseEntry,
+  PromiseMode,
+  PromiseView,
+} from "@t3tools/contracts/promises";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

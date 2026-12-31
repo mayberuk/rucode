@@ -2,11 +2,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  PluginCardError,
-  type PluginInitiativeReopenInput,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PluginCardError, type PluginInitiativeReopenInput } from "@t3tools/contracts/pluginCards";
 import * as Schema from "effect/Schema";
 import { createContext } from "react";
 

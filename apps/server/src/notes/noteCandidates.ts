@@ -1,4 +1,4 @@
-import type { Note } from "@t3tools/contracts";
+import type { Note } from "@t3tools/contracts/note";
 
 const DEFAULT_LIMIT = 20;
 /** Far past where a note names its subject; scoring every word of thousands of logs would stall the server. */

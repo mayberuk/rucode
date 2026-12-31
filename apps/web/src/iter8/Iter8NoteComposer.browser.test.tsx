@@ -1,4 +1,4 @@
-import type { Iter8Intent } from "@t3tools/contracts";
+import type { Iter8Intent } from "@t3tools/contracts/iter8";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

@@ -1,4 +1,5 @@
-import { EnvironmentId, type SshLinkRoute, type SshLinkRoutesState } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SshLinkRoute, SshLinkRoutesState } from "@t3tools/contracts/sshLinkRoutes";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

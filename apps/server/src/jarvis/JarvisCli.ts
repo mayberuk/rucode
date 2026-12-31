@@ -1,5 +1,7 @@
 import * as NodePath from "@effect/platform-node/NodePath";
-import type { JarvisCard, JarvisSettings, JarvisStatus, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisCard, JarvisStatus } from "@t3tools/contracts/jarvis";
+import type { JarvisSettings } from "@t3tools/contracts/settings";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";

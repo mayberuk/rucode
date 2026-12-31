@@ -1,6 +1,7 @@
 import "~/index.css";
 
-import { DEFAULT_SERVER_SETTINGS, WS_METHODS, type ServerSettingsPatch } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";

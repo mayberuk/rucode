@@ -3,7 +3,7 @@ import type {
   PluginAgentRun,
   PluginAgentRunsSoFar,
   PluginInitiativeBoard,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { useGT, useMessages, part as gtPart, plural } from "gt-react";
 import { SignpostIcon } from "lucide-react";
 import { useId, useState } from "react";

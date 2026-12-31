@@ -1,16 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
-import {
-  EventId,
-  type OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  type QuestionInboxError,
-  type ReadyToTryReport,
-  ThreadId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ReadyToTryReport } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { QuestionInboxError } from "@t3tools/contracts/questionInbox";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

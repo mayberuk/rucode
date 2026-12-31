@@ -1,4 +1,5 @@
-import type { EnvironmentId, IssueState, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { IssueState } from "@t3tools/contracts/issue";
 
 import type { NoteChipRef } from "~/lib/noteContext";
 

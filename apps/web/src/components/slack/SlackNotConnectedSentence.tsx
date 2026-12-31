@@ -1,4 +1,4 @@
-import type { SlackNotConnectedReason } from "@t3tools/contracts";
+import type { SlackNotConnectedReason } from "@t3tools/contracts/slack";
 import { useGT } from "gt-react";
 
 const COMMAND_SLOT = "\uE000";

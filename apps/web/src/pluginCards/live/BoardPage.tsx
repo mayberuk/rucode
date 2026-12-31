@@ -2,14 +2,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   PLUGIN_BOARD_LANES,
-  type EnvironmentId,
   type PluginBoardEdit,
   type PluginBoardState,
   type PluginInitiativeCloseInput,
   type PluginLiveState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, plural, part } from "gt-react";
 import {

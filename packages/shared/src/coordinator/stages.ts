@@ -4,7 +4,7 @@ import type {
   CoordinatorThreadRecord,
   DispatchRunView,
   StageValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 
 import { readFact } from "./freshness.ts";
 

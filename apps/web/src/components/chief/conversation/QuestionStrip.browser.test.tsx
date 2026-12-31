@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import type { ChiefCard } from "@t3tools/contracts";
+import type { ChiefCard } from "@t3tools/contracts/chief";
 
 import { useRef, useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -362,8 +362,8 @@ describe("QuestionStrip", () => {
     await screen.getByRole("button", { name: "Later" }).click();
     await page.getByRole("menuitem", { name: "Pick a date" }).click();
     const picker = page.getByRole("dialog", { name: "Pick a date" });
-    await expect.element(picker.getByRole("button", { name: /January 2nd/ })).toBeDisabled();
-    await picker.getByRole("button", { name: /January 5th/ }).click();
+    await expect.element(picker.getByRole("button", { name: /January 2, 2026/ })).toBeDisabled();
+    await picker.getByRole("button", { name: /January 5, 2026/ }).click();
 
     expect(onLater).toHaveBeenCalledExactlyOnceWith(new Date(2026, 0, 5, 8).toISOString());
     await expect.element(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();

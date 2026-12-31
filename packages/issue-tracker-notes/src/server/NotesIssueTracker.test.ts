@@ -13,7 +13,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
-import { isRepositoryByHand, ThreadId, type Note } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isRepositoryByHand, type Note } from "@t3tools/contracts/note";
 import type { IssueTrackerApi } from "@t3tools/source-control-core/server/IssueTracker";
 
 import * as NotesIssueTracker from "./NotesIssueTracker.ts";

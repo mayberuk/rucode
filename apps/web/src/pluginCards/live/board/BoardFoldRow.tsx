@@ -1,4 +1,4 @@
-import type { PluginBoardLane } from "@t3tools/contracts";
+import type { PluginBoardLane } from "@t3tools/contracts/pluginCards";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment } from "react";

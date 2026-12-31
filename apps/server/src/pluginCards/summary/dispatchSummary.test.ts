@@ -12,7 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../../processRunner.ts";
@@ -219,7 +219,7 @@ const setup = Effect.fn("DispatchSummaryTest.setup")(function* (
         return {
           stdout: result.stdout,
           stderr: result.stderr,
-          code: result.status === null ? null : ExitCode(result.status),
+          code: result.status === null ? null : ChildProcessSpawner.ExitCode(result.status),
           timedOut: false,
           stdoutTruncated: false,
           stderrTruncated: false,

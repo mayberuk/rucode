@@ -1,29 +1,35 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  CoordinatorError,
   EnvironmentId,
   MessageId,
   NodeId,
-  OrchestratorMcpFailure,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
-  SetHoldParameters,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorError,
+  SetHoldParameters,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
   type Fact,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2OpenQuestion,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2ServerCommand,
+  type StatusNeeds,
+} from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2OpenQuestion,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestratorMcpFailure,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
-  type StatusNeeds,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -149,6 +155,8 @@ interface Setup {
   readonly scope?: McpInvocationContext.McpInvocationScope;
   readonly records?: ReadonlyArray<CoordinatorThreadRecord>;
   readonly targetArchived?: boolean;
+  /** The target has no running turn, so a steer starts one. */
+  readonly targetIdle?: boolean;
   readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest>;
   readonly messages?: ReadonlyArray<OrchestrationV2ConversationMessage>;
   readonly openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion>;
@@ -213,7 +221,7 @@ const harness = (setup: Setup = {}) => {
         runId: RunId.make(`run:${input.mode}`),
         status: "running" as const,
         delivery:
-          input.mode === "steer"
+          input.mode === "steer" && setup.targetIdle !== true
             ? ("steered" as const)
             : input.mode === "queue"
               ? ("queued" as const)
@@ -324,12 +332,25 @@ describe("sendCoordinatorMessage", () => {
       }),
     );
 
-    it.effect("starts a turn with auto and reports the fallback when nothing can be steered", () =>
+    it.effect("reports the fallback when the steer starts a turn on an idle thread", () =>
+      Effect.gen(function* () {
+        const test = harness({ targetIdle: true });
+        const call = { threadId: target, kind: "directive", text: "Rebase now." } as const;
+        const result = yield* test.run(call);
+        expect(result).toMatchObject({ delivery: "started", steerFellBack: true });
+        expect(test.sends.map((send) => send.mode)).toEqual(["steer"]);
+      }),
+    );
+
+    it.effect("sends with auto and reports the fallback when a steer is refused", () =>
       Effect.gen(function* () {
         const test = harness({
           failSend: (input) =>
             input.mode === "steer"
-              ? new OrchestratorMcpFailure({ code: "thread_not_sendable", message: "idle" })
+              ? new OrchestratorMcpFailure({
+                  code: "thread_not_sendable",
+                  message: "open question",
+                })
               : undefined,
         });
         const result = yield* test.run({
@@ -357,7 +378,10 @@ describe("sendCoordinatorMessage", () => {
         const test = harness({
           failSend: (input) =>
             input.mode === "steer"
-              ? new OrchestratorMcpFailure({ code: "thread_not_sendable", message: "idle" })
+              ? new OrchestratorMcpFailure({
+                  code: "thread_not_sendable",
+                  message: "open question",
+                })
               : undefined,
         });
         const call = { threadId: target, kind: "directive", text: "Rebase now." } as const;
@@ -720,7 +744,10 @@ describe("sendCoordinatorMessage", () => {
           records: [record({ needs: "decision" })],
           failSend: (input) =>
             input.mode === "steer"
-              ? new OrchestratorMcpFailure({ code: "thread_not_sendable", message: "idle" })
+              ? new OrchestratorMcpFailure({
+                  code: "thread_not_sendable",
+                  message: "open question",
+                })
               : undefined,
         });
         expect(yield* idle.run(call)).toMatchObject({ delivery: "started", steerFellBack: true });

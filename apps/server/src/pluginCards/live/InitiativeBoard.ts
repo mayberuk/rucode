@@ -1,4 +1,4 @@
-import { PluginCardError, type PluginInitiativeBoard } from "@t3tools/contracts";
+import { PluginCardError, type PluginInitiativeBoard } from "@t3tools/contracts/pluginCards";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

@@ -1,14 +1,13 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   QuestionInboxError,
-  ThreadId,
   type QuestionInboxItem,
   type QuestionInboxState,
   type ReadyToTryItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/questionInbox";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 

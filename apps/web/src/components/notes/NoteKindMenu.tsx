@@ -1,4 +1,4 @@
-import type { NoteKind } from "@t3tools/contracts";
+import type { NoteKind } from "@t3tools/contracts/note";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";

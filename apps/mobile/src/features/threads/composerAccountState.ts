@@ -2,8 +2,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   type AccountSwitchingSettings,
-  type UsageAccountReading,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import {
   threadAccountChipData,

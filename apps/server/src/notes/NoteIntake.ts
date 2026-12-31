@@ -1,3 +1,5 @@
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
   isRepositoryByHand,
   type Note,
@@ -5,11 +7,8 @@ import {
   type NoteEditInput,
   NoteError,
   type NoteSource,
-  type OrchestrationV2ConversationMessage,
-  type ProjectId,
-  TextGenerationError,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import type { NotePatch } from "@t3tools/issue-tracker-notes/server/driver";
 import type { NoteWriteUpGenerationResult } from "@t3tools/provider-core/server/textGeneration";
 import { limitTitleMessage, TRUNCATED } from "@t3tools/provider-core/server/threadTitleContext";

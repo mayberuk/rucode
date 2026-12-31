@@ -1,13 +1,12 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   BoardSegment,
   CoordinatorBoard as CoordinatorBoardData,
   CoordinatorThreadGroup,
-  EnvironmentId,
   Spend,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, FlagIcon, ListTreeIcon, SignalZeroIcon } from "lucide-react";

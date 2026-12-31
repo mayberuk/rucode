@@ -1,16 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginLiveCliSession } from "@t3tools/contracts/cliSessions";
 import type {
-  EnvironmentId,
   PluginInitiativeBoard,
-  PluginLiveCliSession,
   PluginLiveInitiative,
   PluginLiveState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { pluginInitiativeBoardAtomFamily, pluginLiveStateAtomFamily } from "~/rpc/pluginCards";

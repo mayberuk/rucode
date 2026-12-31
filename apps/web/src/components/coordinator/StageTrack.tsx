@@ -1,4 +1,4 @@
-import type { StageValue } from "@t3tools/contracts";
+import type { StageValue } from "@t3tools/contracts/coordinator";
 import { stageTrackPosition } from "@t3tools/shared/coordinator";
 import { useGT, useMessages, type Msg } from "gt-react";
 

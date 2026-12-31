@@ -1,24 +1,30 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountSwitchingSettings,
+} from "@t3tools/contracts/accountSwitching";
+import {
   AccountKey,
   AccountPoolKey,
   AccountRegistryError,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
   type AccountRegistryEntry,
   type AccountRegistrySnapshot,
   type AccountSignIn,
-  type AccountSwitchingSettings,
-  type UsageAccountReading,
-  type UsageFleetRead,
-  type UsageMachine,
-  type UsageWindowForecast,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type {
+  UsageAccountReading,
+  UsageFleetRead,
+  UsageMachine,
+  UsageWindowForecast,
+} from "@t3tools/contracts/usageLedger";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -217,11 +223,11 @@ vi.mock("../settings/useSettingsWriter", () => ({
     () =>
     async (
       targets: ReadonlyArray<{ readonly environment: { readonly environmentId: string } }>,
-      writes: Write["writes"],
+      plan: (current: typeof targets) => Write["writes"],
     ) => {
       fake.writes.push({
         targets: targets.map((target) => target.environment.environmentId),
-        writes,
+        writes: plan(targets),
       });
     },
 }));

@@ -1,12 +1,11 @@
-import {
-  AuthSettingsWriteScope,
-  isManagedSettingPath,
-  type EnvironmentId,
-  type ServerSettings,
-  type ServerSettingsPatch,
-  type ThreadId,
-  type WatcherCheckMode,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type {
+  ServerSettings,
+  ServerSettingsPatch,
+  WatcherCheckMode,
+} from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { ScanLineIcon } from "lucide-react";
 

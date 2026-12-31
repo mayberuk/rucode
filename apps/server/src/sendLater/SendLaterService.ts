@@ -1,8 +1,7 @@
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
-  CommandId,
-  MessageId,
   SendLaterContent,
-  type ChatAttachment,
   type SendLaterHoldReason,
   SendLaterError,
   type SendLaterList,
@@ -11,8 +10,7 @@ import {
   type SendLaterScheduleInput,
   type SendLaterSubscribeInput,
   type SendLaterUpdateInput,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sendLater";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Cause from "effect/Cause";

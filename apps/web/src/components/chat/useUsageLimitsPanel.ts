@@ -1,29 +1,26 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
-import { msg, useGT, useMessages } from "gt-react";
-
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ScopedThreadRef,
-  ServerProvider,
-  UsageLimitSourceSnapshots,
-} from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import { msg, useMessages, useGT } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { collectProviderUsageLimits, hasProviderUsageLimits } from "@t3tools/shared/usageLimits";
+import { useState, useSyncExternalStore } from "react";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
+import { toastManager } from "../ui/toast";
+import { usageLimitsBannerItem, usageNearLimitBannerItem } from "./ComposerUsageLimits";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
-import { useState, useSyncExternalStore } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useStableCallback } from "../../hooks/useStableCallback";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironment } from "../../state/environments";
-import { serverEnvironment } from "../../state/server";
 import { providerClients } from "../settings/providerDriverMeta";
-import { toastManager } from "../ui/toast";
-import { usageLimitsBannerItem, usageNearLimitBannerItem } from "./ComposerUsageLimits";
 import { resolveThreadDetailsVisibility } from "./threadDetailsItems";
 import {
   composerUsageFallback,

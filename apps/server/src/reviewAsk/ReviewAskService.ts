@@ -1,13 +1,12 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS, type WsRpcGroup } from "@t3tools/contracts/rpc";
 import {
   compareSlackTs,
   SLACK_DEFAULT_COMMAND,
   type SlackError,
   SlackTs,
   slackWebUrl,
-  type ThreadId,
-  WS_METHODS,
-  type WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

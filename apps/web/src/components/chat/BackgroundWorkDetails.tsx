@@ -3,14 +3,8 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import {
-  ProviderDriverKind,
-  type EnvironmentId,
-  type OrchestrationV2PendingBackgroundTask,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
-import { codexRunThreadId, parseCodexExecCommand } from "@t3tools/shared/codexExecRun";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -18,7 +12,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useState, type ComponentProps } from "react";
-
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -28,13 +21,15 @@ import { useEnvironmentQuery } from "../../state/query";
 import { InlineButton } from "../ui/button";
 import { BackgroundWorkStatus } from "./AgentElapsed";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
-import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useThreadNowDisclosure } from "./ThreadNow";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { SubagentTurnItemLink } from "./V2LifecycleRow";
 import { WatchedPullRequests } from "./WatchedPullRequests";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { codexRunThreadId, parseCodexExecCommand } from "@t3tools/shared/codexExecRun";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
@@ -238,6 +233,7 @@ function BackgroundTaskRow({
   const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
   const status = (
     <BackgroundWorkStatus
+      environmentId={environmentId}
       label={
         waiting
           ? gt({ context: "status of background work" })`Waiting`

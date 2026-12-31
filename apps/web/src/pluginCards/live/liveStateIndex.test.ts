@@ -1,14 +1,14 @@
-import {
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type PluginAgentRun,
-  type PluginInitiativeBoard,
-  type PluginInitiativeDecision,
-  type PluginLiveChild,
-  type PluginLiveDecision,
-  type PluginLiveInitiative,
-  type PluginLiveState,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type {
+  PluginAgentRun,
+  PluginInitiativeBoard,
+  PluginInitiativeDecision,
+  PluginLiveChild,
+  PluginLiveDecision,
+  PluginLiveInitiative,
+  PluginLiveState,
+} from "@t3tools/contracts/pluginCards";
 import * as DateTime from "effect/DateTime";
 import { mSource } from "gt-react";
 import { expect, it } from "vite-plus/test";

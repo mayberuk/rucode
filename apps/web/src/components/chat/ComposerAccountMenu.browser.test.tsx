@@ -1,17 +1,17 @@
+import type {
+  AccountPoolBook,
+  PoolBookAccount,
+  PoolBookMembership,
+} from "@t3tools/contracts/accountPools";
 import {
   AccountKey,
   AccountPoolKey,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  ProviderInstanceId,
-  type AccountPoolBook,
   type AccountSignIn,
   type MachineAccountScope,
-  type PoolBookAccount,
-  type PoolBookMembership,
-  type UsageAccountReading,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import "~/index.css";
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import { it, expect, onTestFinished, vi } from "vite-plus/test";
 import { mSource } from "gt-react";
 import { page, userEvent } from "vite-plus/test/browser";
+import { createStore } from "zustand";
 import { render } from "../../../test/render";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
 import * as Cause from "effect/Cause";
@@ -32,7 +33,9 @@ import {
 import { DraftId, useComposerDraftStore, type DraftAccount } from "../../composerDraftStore";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { RegistryContext } from "@effect/atom-react";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { accountEnvironment } from "../../state/accounts";
 import { accountPools } from "../../state/accountPools";
 import { environmentPresentations } from "../../state/presentation";
@@ -1166,8 +1169,7 @@ it.each([
       composerControlsHidden={expected.hidden}
       providerInstanceEntries={entries}
       account={menu}
-      modelPickerOpen={false}
-      onModelPickerOpenChange={() => {}}
+      modelPickerOpen={createStore(() => false)}
     />,
   );
   await expect

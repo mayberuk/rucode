@@ -2,7 +2,8 @@
 import "~/components/ChatView";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { PluginCardError, type PluginLiveState, WS_METHODS } from "@t3tools/contracts";
+import { PluginCardError, type PluginLiveState } from "@t3tools/contracts/pluginCards";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";

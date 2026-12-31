@@ -111,6 +111,23 @@ describe("decodeMergeRequestDetailJson", () => {
     }
   });
 
+  it("tells a merge request blocked by an unresolved thread from one that can merge", () => {
+    const decode = (detailed_merge_status: string) =>
+      expectSuccess(
+        decodeMergeRequestDetailJson(
+          detailJson({
+            merge_status: "can_be_merged",
+            detailed_merge_status,
+            has_conflicts: false,
+          }),
+        ),
+      );
+
+    const { rebaseRequired: _blocked, ...blocked } = decode("discussions_not_resolved");
+    const { rebaseRequired: _ready, ...ready } = decode("mergeable");
+    expect(blocked).not.toEqual(ready);
+  });
+
   it("reads the description, file count and pipeline", () => {
     const detail = expectSuccess(
       decodeMergeRequestDetailJson(
@@ -646,6 +663,14 @@ describe("decodeMergeRequestGraphqlListJson", () => {
                           username: "julius",
                           mergeRequestInteraction: { reviewState: "REQUESTED_CHANGES" },
                         },
+                        {
+                          username: "theo",
+                          mergeRequestInteraction: { reviewState: "APPROVED" },
+                        },
+                        {
+                          username: "sam",
+                          mergeRequestInteraction: { reviewState: "UNREVIEWED" },
+                        },
                       ],
                     },
                     headPipeline: { status: "FAILED" },
@@ -670,12 +695,19 @@ describe("decodeMergeRequestGraphqlListJson", () => {
         state: "open",
         isDraft: true,
         mergeability: "conflicting",
-        reviewRequestLogins: ["julius"],
+        reviewRequestLogins: ["julius", "theo", "sam"],
         labels: [{ name: "bug", color: "#E24329", description: null }],
       }),
     ]);
     expect([...page.states]).toEqual([
-      [7, { reviewDecision: "changes-requested", checksState: "failing" }],
+      [
+        7,
+        {
+          reviewDecision: "changes-requested",
+          checksState: "failing",
+          reviewedLogins: ["julius", "theo"],
+        },
+      ],
     ]);
     expect(page).toMatchObject({ rawCount: 2, hasNextPage: true, endCursor: "eyJpZCI6IjcifQ" });
   });
@@ -784,5 +816,13 @@ describe("decodeMergeRequestWatchFingerprintJson", () => {
     expect(MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY).toMatch(/\bdraft\b/);
     // A target branch moving on leaves merge_status at can_be_merged on fast-forward projects.
     expect(read({ detailedMergeStatus: "NEED_REBASE" })?.status).not.toBe(base?.status);
+  });
+
+  // GitLab leaves approvals out of userNotesCount and ONLY_COMMENTS notes, but activity reports them.
+  it("moves remarks when a reviewer approves or withdraws an approval", () => {
+    const approvedBy = (...usernames: ReadonlyArray<string>) =>
+      read({ approvedBy: { nodes: usernames.map((username) => ({ username })) } });
+
+    expect(approvedBy("reviewer")?.remarks).not.toBe(approvedBy()?.remarks);
   });
 });

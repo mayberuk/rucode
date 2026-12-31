@@ -1,4 +1,5 @@
-import type { AuthMcpClientAccess, EnvironmentId } from "@t3tools/contracts";
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { SshLinkAction } from "./sshLinkRoutes.logic";
 

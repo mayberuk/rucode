@@ -1,4 +1,3 @@
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -7,18 +6,13 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-
-import {
-  type ClaudeSettings,
-  type ProviderInstanceId,
-  TextGenerationError,
-} from "@t3tools/contracts";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type { ClaudeSettings } from "@t3tools/contracts/settings";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
-
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -40,18 +34,21 @@ import {
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
 import {
-  claudeLocalSettingsDirectory,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
+  claudeLocalSettingsDirectory,
 } from "../provider/Drivers/ClaudeHome.ts";
 import {
+  readClaudeLaunchArgSettings,
   readClaudeUserSettings,
   resolveClaudeConfigDirPath,
 } from "../provider/Drivers/ClaudeSkills.ts";
-import { loginSettingInText, usesCloudLogin } from "../provider/launchSettings.ts";
-import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as DateTime from "effect/DateTime";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import { loginSettingInText, usesCloudLogin } from "../provider/launchSettings.ts";
 import * as NoFileRun from "../usage/ledger/noFileRun.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;

@@ -1,13 +1,12 @@
+import type { AccountKey } from "@t3tools/contracts/accounts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   UsageRecordSource,
-  type AccountKey,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ThreadId,
   type UsageConsumer,
   type UsageRecord,
   type UsageRecordOrigin,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageLedger";
 import * as Schema from "effect/Schema";
 
 import type { InitiativeAttribution } from "../usageInitiativeAttribution.ts";

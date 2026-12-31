@@ -1,14 +1,12 @@
+import type { ThreadId, MessageId, CommandId } from "@t3tools/contracts/baseSchemas";
 import {
   isDeliveredProviderTurn,
   RUN_FORCE_STOPPED_BY_USER_REASON,
   RUN_STOPPED_BY_USER_REASON,
   ThreadNewsItem,
-  type ThreadPullRequestLink,
-  type ThreadId,
   type ThreadNewsTransfer,
-  type MessageId,
-  type CommandId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -103,7 +101,9 @@ export function relevance(item: ThreadNewsItem, links: readonly ThreadPullReques
       candidate.source !== "stack-dismissed" && threadPullRequestKeyOf(candidate) === item.subject,
   );
   const watch = link?.watch ?? link?.endedWatch;
-  if (!link || !watch || watch.startedAt !== d.startedAt) return "stale";
+  if (!link || !watch) return "stale";
+  // A watch turned off and on keeps what the last one knew of the checks, and will not find it again.
+  if (watch.startedAt !== d.startedAt && (d.ended || d.kind === "remarks")) return "stale";
   if (d.ended || d.kind === "remarks")
     return link.watch || watch.endedWithNews ? "current" : "stale";
   if (

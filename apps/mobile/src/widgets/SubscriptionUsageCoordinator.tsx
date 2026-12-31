@@ -1,15 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useLocale, useMessages } from "gt-react-native";
 import * as Linking from "expo-linking";
 import { useEffect, useEffectEvent } from "react";
 import { Platform } from "react-native";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { environmentCatalog } from "../connection/catalog";
-import { useFormattingLocale } from "../i18n/formattingLocale";
-import { useNowMinuteMs } from "../lib/clock";
-import { useAccountGlance } from "../state/accounts";
 import { environmentPresentations } from "../state/presentation";
 import { republishAgentActivityWidget } from "./publishAgentActivityWidget";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
@@ -21,6 +17,10 @@ import {
 import { useSubscriptionUsageWidgetInstalled } from "./subscriptionUsageWidgetPresence";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";
+import * as DateTime from "effect/DateTime";
+import { useFormattingLocale } from "../i18n/formattingLocale";
+import { useNowMinuteMs } from "../lib/clock";
+import { useAccountGlance } from "../state/accounts";
 
 // Isolate quota changes from the much busier thread/config presentation stream.
 // One atom per UI language, so a language switch republishes the widget's copy.

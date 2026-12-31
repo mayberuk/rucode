@@ -2,16 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  ChatAttachmentId,
   CommandId,
   EnvironmentId,
-  type LaunchFenceHold,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type { LaunchFenceHold } from "@t3tools/contracts/launchFence";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -31,6 +30,7 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { LaunchFence } from "../launchFence/LaunchFence.ts";
+import * as LaunchNotices from "../mcp/LaunchNotices.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
@@ -197,6 +197,7 @@ const withFence = Effect.fnUntraced(function* <A, E, R>(
   });
   const dependencies = Layer.mergeAll(
     node,
+    database,
     config,
     fence,
     projects,
@@ -230,6 +231,7 @@ const withFence = Effect.fnUntraced(function* <A, E, R>(
     Layer.mock(Repositories.SourceControlRepositoryService)({}),
     Layer.mock(HandoffImport.HandoffImport)({}),
     Layer.mock(ThreadImport.ThreadImportService)({}),
+    Layer.mock(LaunchNotices.LaunchNotices)({}),
   );
   const launchDependencies = ThreadLaunch.layer.pipe(Layer.provideMerge(dependencies));
   const mcp = OrchestratorMcp.layer.pipe(Layer.provideMerge(launchDependencies));

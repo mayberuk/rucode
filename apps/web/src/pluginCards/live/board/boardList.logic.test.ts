@@ -1,14 +1,13 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardId,
-  ThreadId,
   type PluginBoardCard,
   type PluginBoardState,
   type PluginClosedInitiative,
   type PluginLiveDecision,
   type PluginLiveInitiative,
   type PluginLiveState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

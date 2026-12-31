@@ -1,11 +1,9 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type QuestionInboxItem,
-  type QuestionInboxState,
-  type ReadyToTryItem,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  QuestionInboxItem,
+  QuestionInboxState,
+  ReadyToTryItem,
+} from "@t3tools/contracts/questionInbox";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

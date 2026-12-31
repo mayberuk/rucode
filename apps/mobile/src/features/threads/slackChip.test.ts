@@ -1,11 +1,10 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ComposerContextId,
-  EnvironmentId,
-  SlackChannelId,
-  ThreadId,
   type SlackContextRecord,
   type ThreadContextRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { describe, expect, it } from "vite-plus/test";
 
 import { slackChipUrl } from "./slackChip";

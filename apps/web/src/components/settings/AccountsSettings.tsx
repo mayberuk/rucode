@@ -5,12 +5,9 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AccountPoolError,
-  type AccountPoolEdit,
-  type AccountPoolKey,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AccountPoolError, type AccountPoolEdit } from "@t3tools/contracts/accountPools";
+import type { AccountPoolKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";

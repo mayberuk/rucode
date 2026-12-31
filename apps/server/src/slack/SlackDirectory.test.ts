@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { SlackChannelId, SlackError, SlackUserId } from "@t3tools/contracts";
+import { SlackChannelId, SlackError, SlackUserId } from "@t3tools/contracts/slack";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

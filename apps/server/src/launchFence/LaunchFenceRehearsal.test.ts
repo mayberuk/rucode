@@ -6,25 +6,26 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   AuthSessionId,
-  ChatAttachmentId,
   CommandId,
-  EnvironmentHttpApi,
   EnvironmentId,
   GuestMessageId,
   GuestShareId,
-  ScheduledTaskWebhookDeliveryId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ScheduledTaskId,
-  type ServerProvider,
   ThreadId,
-  type OrchestrationV2Run,
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  ScheduledTaskWebhookDeliveryId,
   type ScheduledTaskUpsertInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -44,7 +45,10 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import { HttpClient, HttpClientResponse, HttpRouter, HttpServer } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -74,6 +78,7 @@ import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as LaunchNotices from "../mcp/LaunchNotices.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
@@ -503,6 +508,7 @@ const makeServerUpdate = Effect.fnUntraced(function* (profile: Profile, supports
       Layer.mergeAll(
         ServerConfig.layer(profile.config),
         ManagedPolicy.layerTest(),
+        ServerSelfUpdate.layerRefusedUpdates,
         Layer.succeed(HostProcess.Platform, "linux"),
         Layer.succeed(HostProcess.Architecture, "x64"),
         Layer.succeed(HostProcess.HomeDirectory, profile.root),
@@ -1339,6 +1345,7 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
       plan: () => Effect.succeed(null),
       find: () => Effect.succeed(null),
     }),
+    Layer.mock(LaunchNotices.LaunchNotices)({}),
   );
   return Layer.mergeAll(
     ThreadImport.layer.pipe(

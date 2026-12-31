@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";

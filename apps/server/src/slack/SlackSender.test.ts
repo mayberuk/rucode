@@ -1,17 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  CLIENT_GUARDED_RPC_SCOPES,
   SlackChannelId,
   SlackError,
   type SlackErrorReason,
   SlackTeamId,
   SlackTs,
   SlackUserId,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";

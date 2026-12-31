@@ -1,13 +1,11 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type PluginAgentRun,
-  type PluginInitiativePartStatus,
-  type PluginLiveInitiative,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PluginAgentRun,
+  PluginInitiativePartStatus,
+  PluginLiveInitiative,
+} from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { expect, it, vi } from "vite-plus/test";
 
 import * as environments from "~/state/environments";

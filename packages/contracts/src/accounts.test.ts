@@ -2,7 +2,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { AccountRegistrySnapshot } from "./index.ts";
+import { AccountRegistrySnapshot } from "./accounts.ts";
 
 const decodeSnapshot = Schema.decodeUnknownSync(Schema.toCodecJson(AccountRegistrySnapshot));
 const account = {

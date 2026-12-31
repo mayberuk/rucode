@@ -1,18 +1,18 @@
 import {
-  AccountKey,
-  AccountPoolKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type AccountProvider,
-  type AccountSignInStatus,
   type AccountSwitchRecord,
   type AccountSwitchingSettings,
   type ThreadAccountMode,
-  type UsageAccountReading,
-  type UsageWindowForecast,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import {
+  AccountKey,
+  AccountPoolKey,
+  type AccountProvider,
+  type AccountSignInStatus,
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

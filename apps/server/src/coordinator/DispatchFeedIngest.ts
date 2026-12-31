@@ -1,11 +1,11 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DispatchRunView,
   NextExpectedEvent,
   ProgressMark,
   SourceHealth,
-  ThreadId,
   WaitingOn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { ownOpenDecisions, stageFromDispatch } from "@t3tools/shared/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";

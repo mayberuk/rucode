@@ -5,7 +5,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { AccountProvider, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import type { AccountProvider } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CircleCheckIcon, CopyIcon, ExternalLinkIcon, HourglassIcon } from "lucide-react";

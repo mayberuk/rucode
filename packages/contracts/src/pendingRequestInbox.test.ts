@@ -10,7 +10,7 @@ import {
   PendingInboxList,
   PendingInboxNotAnswerableError,
   PendingInboxNotFoundError,
-} from "./index.ts";
+} from "./pendingRequestInbox.ts";
 
 const answerCodec = Schema.toCodecJson(PendingInboxAnswer);
 const decodeAnswer = Schema.decodeUnknownSync(answerCodec);

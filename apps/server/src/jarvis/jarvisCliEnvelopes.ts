@@ -1,4 +1,4 @@
-import { JarvisCard } from "@t3tools/contracts";
+import { JarvisCard } from "@t3tools/contracts/jarvis";
 import * as Schema from "effect/Schema";
 
 export const JarvisInfoHeader = Schema.Struct({

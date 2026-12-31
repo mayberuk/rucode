@@ -1,4 +1,5 @@
-import { slackConversationKey, type EnvironmentId, type SlackRow } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { slackConversationKey, type SlackRow } from "@t3tools/contracts/slack";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 

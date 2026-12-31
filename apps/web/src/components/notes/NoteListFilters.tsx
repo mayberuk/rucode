@@ -1,4 +1,4 @@
-import type { NoteAuthorFilter, NotesListResult } from "@t3tools/contracts";
+import type { NoteAuthorFilter, NotesListResult } from "@t3tools/contracts/note";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 

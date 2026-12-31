@@ -3,7 +3,7 @@ import type {
   PluginAgentRun,
   PluginAgentRunsSoFar,
   PluginAgentTally,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 
 import type { DispatchLiveChild, DispatchLivePart } from "../sources/dispatchWaveSnapshot.ts";
 

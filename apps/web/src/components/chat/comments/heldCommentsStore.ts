@@ -1,4 +1,4 @@
-import type { AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { withAssistantCitationComment } from "@t3tools/shared/assistantCitations";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

@@ -1,11 +1,11 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   SlackChannelId,
   SlackError,
   SlackTs,
   SlackUserId,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 import { describe, expect, it } from "vite-plus/test";
 

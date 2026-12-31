@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   compareSlackTs,
   maxSlackTs,
   slackConversationKey,
-  type EnvironmentId,
   type SlackConversationRef,
   type SlackErrorReason,
   type SlackMessage,
   type SlackTs,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";

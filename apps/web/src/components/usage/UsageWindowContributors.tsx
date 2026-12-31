@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import type { EnvironmentId, UsageConsumer, UsageWindowForecast } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageConsumer, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import { formatPercent } from "@t3tools/shared/usageFormat";
 import { T, useGT, useLocale, useMessages } from "gt-react";

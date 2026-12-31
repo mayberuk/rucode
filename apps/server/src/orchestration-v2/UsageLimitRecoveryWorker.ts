@@ -1,20 +1,19 @@
+import { CommandId, MessageId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   isCompactionCommandMessage,
-  MessageId,
-  resolveProjectProviderInstanceEnabled,
-  RunId,
   type OrchestrationV2Command,
-  type ThreadId,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { isSwitchingProvider } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import type { AccountSwitchingSnapshot } from "../accounts/switching/AccountSwitchingState.ts";
 import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as DueHint from "../scheduling/DueHint.ts";

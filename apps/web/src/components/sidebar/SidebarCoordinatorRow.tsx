@@ -1,7 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { withoutCallCards } from "@t3tools/client-runtime/state/threads";
-import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { useLocation, useNavigate } from "@tanstack/react-router";

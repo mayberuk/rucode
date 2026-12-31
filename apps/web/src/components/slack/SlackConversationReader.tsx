@@ -1,14 +1,14 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   SLACK_DEFAULT_COMMAND,
   slackConversationKey,
   slackWebUrl,
-  type EnvironmentId,
   type SlackConversationRef,
   type SlackConversationSummary,
   type SlackMessage,
   type SlackPerson,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, part, plural } from "gt-react";
 import {

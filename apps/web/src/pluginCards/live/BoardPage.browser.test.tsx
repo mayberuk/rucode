@@ -1,20 +1,20 @@
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardError,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type PluginBranchPlan,
   type PluginDispatchSummary,
   type PluginInitiativeBoard,
   type PluginInitiativePart,
   type PluginInitiativeWave,
   type PluginLiveState,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { RouterProvider } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { createContext, use } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
@@ -653,7 +653,7 @@ it("groups running agents by catalog model and describes each seat and part on f
   (screen.getByRole("link", { name: "Board", exact: true }).element() as HTMLElement).focus();
   await userEvent.tab();
   expect(opus).toHaveFocus();
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await expect.element(tooltip.getByText("Agent", { exact: true })).toBeVisible();
   await expect
     .element(tooltip.getByText("Executor on Checkout retries", { exact: true }))

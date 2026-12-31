@@ -1,18 +1,20 @@
 import {
-  CoordinatorCall,
-  CoordinatorWatch,
-  Creation,
-  DispatchRunView,
   EnvironmentId,
-  GrantEntry,
   MessageId,
   ProjectId,
   RunAttemptId,
   RunId,
-  StandingOrder,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorCall,
+  CoordinatorWatch,
+  Creation,
+  DispatchRunView,
+  GrantEntry,
+  StandingOrder,
   WakeDigest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

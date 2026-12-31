@@ -1,4 +1,6 @@
-import type { CoordinatorThreadRecord, MessageId, QuestionInboxItem } from "@t3tools/contracts";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import type { QuestionInboxItem } from "@t3tools/contracts/questionInbox";
 import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 

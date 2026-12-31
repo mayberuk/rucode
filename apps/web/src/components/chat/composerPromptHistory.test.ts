@@ -1,10 +1,6 @@
-import {
-  ComposerContextId,
-  EnvironmentId,
-  ScheduledTaskId,
-  SlackChannelId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import {
   formatComposerContextReference,
   threadContextRecord,

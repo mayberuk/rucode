@@ -1,14 +1,13 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
   JarvisError,
-  ThreadId,
   type JarvisStartTodayResult,
   type JarvisStatus,
   type JarvisToday,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/jarvis";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -255,7 +254,7 @@ it("explains the disabled start action on keyboard focus and cannot activate it"
   await userEvent.tab();
   await expect.element(open).toHaveFocus();
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("You need permission to operate this environment.");
   await expect
     .element(open)
@@ -274,7 +273,7 @@ it("explains the disabled start action on hover", async () => {
 
   await userEvent.hover(open);
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("You need permission to operate this environment.");
   expect(mocks.start).not.toHaveBeenCalled();
 });

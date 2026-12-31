@@ -1,15 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import type { AccountPoolError } from "@t3tools/contracts/accountPools";
 import {
   AccountKey,
   AccountPoolKey,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type AccountPoolError,
   type AccountRegistryEntry,
   type AccountSignIn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

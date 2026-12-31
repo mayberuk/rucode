@@ -11,7 +11,7 @@ import type { LiveMapServer } from "@t3tools/client-runtime/state/live-map/state
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { sidebarStatusCountsAsWaiting } from "@t3tools/client-runtime/state/sidebar-profiles/status";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { EyeIcon, LaptopIcon } from "lucide-react";
 import { createContext, use, type ReactNode, useState, useSyncExternalStore } from "react";

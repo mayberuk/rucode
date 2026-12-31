@@ -15,7 +15,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runServicePreflight } from "../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import { databaseMigrationHead, recordedMigrations } from "./databaseMigrationHead.ts";
+import { accountsSchema } from "./ForkSchema/accounts.ts";
 import { coordinatorSchema } from "./ForkSchema/coordinator.ts";
+import rejudgeThreadOwners from "./ForkSchema/rejudgeThreadOwners.ts";
+import { scheduledTasksSchema } from "./ForkSchema/scheduledTasks.ts";
+import { sendLaterSchema } from "./ForkSchema/sendLater.ts";
+import { threadNewsSchema } from "./ForkSchema/threadNews.ts";
 import { slackLocalCopySchema } from "./ForkSchema/slackLocalCopy.ts";
 import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 import OrchestrationV2 from "./Migrations/055_OrchestrationV2.ts";
@@ -515,6 +520,112 @@ describe("fork ledger repair", () => {
       ]);
     }).pipe(Effect.provide(database())),
   );
+});
+
+const ACCOUNT_TABLES = [
+  "thread_owner_facts",
+  "thread_owner_causes",
+  "thread_owner_mode",
+  "thread_owner_unjudged",
+];
+const secondRun = [
+  "180_ThreadAccountOwner",
+  "181_ThreadAccountOwnerRejudge",
+  "182_ScheduledTaskCheckReportsBroken",
+  "183_AccountAsks",
+  "184_SendLater",
+  "185_ScheduledTaskChecks",
+  "186_ThreadNews",
+] as const;
+
+const seedSecondRun = (last: number) =>
+  Effect.gen(function* () {
+    yield* runMigrations({ toMigrationInclusive: 179 });
+    const [promptEditors, reportsBroken, ...checks] = scheduledTasksSchema;
+    const owners = accountsSchema.filter((object) =>
+      ["thread_owner_facts", "thread_owner_causes", "thread_owner_mode"].includes(object.name),
+    );
+    const steps = [
+      createObjects([...owners, promptEditors!]),
+      rejudgeThreadOwners,
+      createObjects([reportsBroken!]),
+      createObjects(accountsSchema.filter((object) => object.name === "account_asks")),
+      createObjects(sendLaterSchema),
+      createObjects(checks),
+      createObjects(threadNewsSchema),
+    ];
+    yield* Migrator.make({})({
+      loader: Migrator.fromRecord(
+        Object.fromEntries(
+          secondRun.slice(0, last - 179).map((name, index) => [name, steps[index]!]),
+        ),
+      ),
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO thread_owner_facts VALUES ('work', '{"roots":["company"]}'), ('home', '{"roots":["personal"]}')`;
+    yield* sql`INSERT INTO thread_owner_causes VALUES ('work', 'cause')`;
+    yield* sql`INSERT INTO thread_owner_mode VALUES (1, 'stop')`;
+    if (last >= 183) {
+      yield* sql`INSERT INTO account_asks VALUES ('a1', 't1', 'k', 'r', '{}', 'why', 5, 'open', NULL, 'now')`;
+    }
+    if (last >= 184) {
+      yield* sql`INSERT INTO send_later_messages VALUES ('m1', 't1', 2, 1, '{"text":"hi"}', NULL, NULL, 0)`;
+    }
+    if (last >= 185) {
+      yield* sql`INSERT INTO scheduled_task_checks VALUES ('m1', 'task', 'now', 5, 'compare', 'ok', NULL, NULL, '[]', NULL)`;
+    }
+    if (last >= 186) {
+      yield* sql`INSERT INTO thread_news VALUES (1, 't1', 'watch', 's', 'k', 'Merged', 'l', 'now', '{}', 'waiting', NULL, NULL, 0, 0, 0, NULL)`;
+    }
+  });
+
+describe("fork ledger repair from row 180", () => {
+  it.effect.each([181, 182, 183, 184, 185, 186].map((last) => ({ last })))(
+    "a ledger ending at $last keeps its rows and gets upstream's own migrations from 180",
+    ({ last }) =>
+      Effect.gen(function* () {
+        yield* seedSecondRun(last);
+        const tables = [
+          ...ACCOUNT_TABLES,
+          ...(last >= 183 ? ["account_asks"] : []),
+          ...(last >= 184 ? ["send_later_messages"] : []),
+          ...(last >= 185 ? ["scheduled_task_checks"] : []),
+          ...(last >= 186 ? ["thread_news"] : []),
+        ];
+        const before = yield* tableContents(tables);
+
+        assert.deepStrictEqual(yield* runMigrations(), manifestAbove(179));
+
+        assert.deepStrictEqual(yield* ledger, migrationManifest);
+        assert.deepStrictEqual(yield* tableContents(tables), before);
+        assert.isFalse(yield* hasPendingMigrations());
+      }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("judges owners again when the ledger ends before that step", () =>
+    Effect.gen(function* () {
+      yield* seedSecondRun(180);
+
+      yield* runMigrations();
+
+      const contents = yield* tableContents(["thread_owner_facts"]);
+      assert.deepStrictEqual(contents, {
+        thread_owner_facts: [{ thread_id: "work", facts_json: '{"roots":["company"]}' }],
+      });
+      assert.isFalse(yield* hasPendingMigrations());
+    }).pipe(Effect.provide(database())),
+  );
+
+  it("refuses a gap in the rows, and upstream rows mixed with them", () => {
+    const upstream179 = migrationManifest
+      .filter(([id]) => id <= 179)
+      .map(([id, name]) => ({ id, name }));
+    const owner = { id: 180, name: "ThreadAccountOwner" };
+    const checks = { id: 182, name: "ScheduledTaskCheckReportsBroken" };
+    assert.deepStrictEqual(reconciledForkHistory([...upstream179, owner]), upstream179);
+    assert.isNull(reconciledForkHistory([...upstream179, owner, checks]));
+    assert.isNull(reconciledForkHistory([...upstream179, owner, { id: 185, name: "Upstream" }]));
+  });
 });
 
 describe("reconciledForkHistory", () => {

@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DispatchInstructionEntry,
   DispatchInstructionGiveResult,
   DispatchInstructionKind,
   DispatchInstructionList,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/dispatchInstruction";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 

@@ -1,11 +1,11 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import {
-  PEER_LINK_USAGE_READ_ROUTE,
-  type UsageFleetRead,
-  type UsageMachineAnswer,
-  type UsageReach,
-  type UsageReadRequest,
-} from "@t3tools/contracts";
+import { PEER_LINK_USAGE_READ_ROUTE } from "@t3tools/contracts/peerLink";
+import type {
+  UsageFleetRead,
+  UsageMachineAnswer,
+  UsageReach,
+  UsageReadRequest,
+} from "@t3tools/contracts/usageLedger";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

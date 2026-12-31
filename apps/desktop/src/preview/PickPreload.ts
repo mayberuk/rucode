@@ -1,16 +1,15 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- This isolated Electron preload does not run inside an Effect runtime.
 import { ipcRenderer } from "electron";
 import {
-  loneModifierPress,
   matchesKeybindingShortcut,
   resolveEventKeys,
+  loneModifierPress,
 } from "@t3tools/shared/keybindingMatching";
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewAnnotationVoiceConfig,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewAnnotationVoiceState,
-  Iter8Intent,
   PickedElementPayload,
   PickedElementStackFrame,
   PreviewAnnotationPayload,
@@ -20,8 +19,7 @@ import type {
   PreviewAnnotationStrokeTarget,
   PreviewAnnotationStyleChange,
   PreviewAnnotationSubmission,
-} from "@t3tools/contracts";
-
+} from "@t3tools/contracts/ipc";
 import { createAnnotationIdSource } from "./AnnotationIds.ts";
 import { resolveAnnotationSubmission } from "./AnnotationKeyboard.ts";
 import {
@@ -32,7 +30,6 @@ import {
   type StrokeGeometry,
 } from "./AnnotationStroke.ts";
 import { previewAnnotationStyles } from "./AnnotationStyles.generated.ts";
-import { buildIter8Target } from "./Iter8Anchor.ts";
 import { pageWorld } from "./PageWorldBridge.ts";
 import { pickElementAtPoint } from "./PickTarget.ts";
 import { withoutPreviewAssetToken } from "./PreviewAssetUrl.ts";
@@ -58,6 +55,9 @@ import {
   START_PICK_CHANNEL,
   THUMB_PRESS_CHANNEL,
 } from "./GuestProtocol.ts";
+import type { Iter8Intent } from "@t3tools/contracts/iter8";
+import { buildIter8Target } from "./Iter8Anchor.ts";
+
 const OVERLAY_ATTRIBUTE = "data-t3code-annotation-ui";
 const INPUT_LAYER_ATTRIBUTE = "data-t3code-annotation-input";
 const Z_INDEX_OVERLAY = 2147483646;
@@ -1995,14 +1995,17 @@ function startAnnotation(
   const onKeyDown = (event: KeyboardEvent): void => {
     // Some browsers drop isComposing on an Escape the input method still owns.
     if (event.key === "Escape" && composingIn && composingIn === shadowRoot.activeElement) return;
+    const isComposing = event.isComposing || event.keyCode === 229;
     // Only the keyboard drives dictation; a page cannot synthesize the chord or Escape.
-    if (voice && event.isTrusted && !event.isComposing && event.keyCode !== 229) {
+    if (voice && event.isTrusted && !isComposing) {
       if (event.key === "Escape" && voiceBusy) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        voiceKeyCode = null;
-        pendingVoiceSubmission = null;
-        sendVoice("key", event);
+        if (!event.repeat) {
+          voiceKeyCode = null;
+          pendingVoiceSubmission = null;
+          sendVoice("key", event);
+        }
         return;
       }
       if (voiceAvailable && editor.style.display !== "none" && isDictationChord(event)) {
@@ -2014,13 +2017,20 @@ function startAnnotation(
       }
       if (event.code !== voiceKeyCode) interruptVoiceHold();
     }
-    if (event.key === "Escape" && !event.isComposing) {
+    const hasModifier =
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.getModifierState?.("AltGraph") === true;
+    if (event.key === "Escape" && !hasModifier && !isComposing) {
       event.preventDefault();
       event.stopPropagation();
-      teardown(true);
+      if (!event.repeat) teardown(true);
       return;
     }
     if (iter8 || shadowRoot.activeElement?.matches("input, textarea, select")) return;
+    if (isComposing || hasModifier) return;
     // Only a letter falls back to its physical key; Dvorak's "." on KeyE is not E.
     const keys = /^\p{L}$/u.test(event.key) ? resolveEventKeys(event) : new Set<string>();
     if (keys.has("v")) tool = "select";
@@ -2128,7 +2138,7 @@ function startAnnotation(
         : null;
     if (!submission) return;
     event.preventDefault();
-    submitAnnotation(iter8 ? "attach" : submission);
+    if (!event.repeat) submitAnnotation(iter8 ? "attach" : submission);
   };
 
   window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });

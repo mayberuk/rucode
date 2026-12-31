@@ -1,4 +1,5 @@
-import type { EnvironmentId, SlackRow } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SlackRow } from "@t3tools/contracts/slack";
 import { useGT, part, plural } from "gt-react";
 import { HashIcon, XIcon } from "lucide-react";
 import { memo } from "react";

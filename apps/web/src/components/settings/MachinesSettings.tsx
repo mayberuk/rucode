@@ -4,19 +4,22 @@ import {
   linkRequestFailureMessage,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
+import { ENVIRONMENT_MACHINE_KIND_LABELS } from "@t3tools/client-runtime/environment-identity";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
-  resolveEnvironmentMachineKind,
   type AuthMcpClientAccess,
-  type EnvironmentId,
-  type ExecutionEnvironmentPlatformOs,
-  type SameMachineServer,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ExecutionEnvironmentPlatformOs,
+  SameMachineServer,
+} from "@t3tools/contracts/environment";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { Link } from "@tanstack/react-router";
 import * as Result from "effect/Result";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { CheckIcon, ChevronDownIcon, EyeOffIcon, LinkIcon, ServerIcon } from "lucide-react";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { useContext, useRef, useState } from "react";
@@ -31,7 +34,7 @@ import { linkSameMachine, sameMachineAtom, sameMachineListAtom } from "~/state/s
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useCoordinatorFeed } from "../coordinator/useCoordinator";
-import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { LinkEnvironmentDialog } from "./LinkedEnvironmentsSettings";

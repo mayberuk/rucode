@@ -1,4 +1,4 @@
-import type { Note, NoteComesBackInput } from "@t3tools/contracts";
+import type { Note, NoteComesBackInput } from "@t3tools/contracts/note";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useRef, useState } from "react";

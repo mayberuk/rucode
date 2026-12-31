@@ -7,7 +7,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 class MemoryProbeError extends Schema.TaggedError<MemoryProbeError>()("MemoryProbeError", {
   probe: Schema.Literals(["project", "subagent"]),

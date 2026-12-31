@@ -1,4 +1,4 @@
-import type { HostJob, ModelMix, SourceHealth } from "@t3tools/contracts";
+import type { HostJob, ModelMix, SourceHealth } from "@t3tools/contracts/coordinator";
 import { useGT, useLocale } from "gt-react";
 import { ChevronRightIcon, CompassIcon, ServerIcon } from "lucide-react";
 

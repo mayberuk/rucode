@@ -1,4 +1,8 @@
-import type { DispatchFixFaultKind, DispatchFixLoop, DispatchFixTry } from "@t3tools/contracts";
+import type {
+  DispatchFixFaultKind,
+  DispatchFixLoop,
+  DispatchFixTry,
+} from "@t3tools/contracts/pluginCards";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The rules are synchronous, and a decision's folder must match the question list's.
 import * as NodePath from "node:path";
 

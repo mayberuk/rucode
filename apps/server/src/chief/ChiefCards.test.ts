@@ -13,18 +13,15 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ChiefService from "./ChiefService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
+import { CommandId, EnvironmentId, type MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefApplyReadyParameters,
   ChiefError,
-  CommandId,
-  EnvironmentId,
-  type MessageId,
-  type OrchestrationV2ThreadShell,
-  OrchestratorMcpFailure,
-  ThreadId,
   type ChiefAskParameters,
   type ChiefWorkRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

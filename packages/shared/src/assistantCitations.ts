@@ -4,7 +4,7 @@ import {
   ASSISTANT_CITATION_MAX_ID_LENGTH,
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   AssistantCitation,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assistantCitations";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -153,6 +153,34 @@ function trimAfterCitation(text: string): string {
   return lineBreak === -1 ? trimmed : text.slice(lineBreak + 1);
 }
 
+// Must match the quote and reference lines that expandAssistantCitationsForProvider writes.
+const EXPANDED_QUOTE =
+  /(?<=^|\n\n)(?:>[^\n]*\n)+> \u2014 your reply \(thread [^\n]*, message [^\n]*\)(?=\n\n|$)/g;
+
+/**
+ * agy runs a known slash command found anywhere in the prompt, so a word joiner keeps the ones
+ * in a quoted reply inert. Paths, URLs and the user's own comments stay as they are.
+ */
+export function neutralizeAssistantCitationSlashCommands(
+  prompt: string,
+  commandNames: ReadonlyArray<string>,
+): string {
+  const names = commandNames
+    .filter((name) => name.trim() !== "")
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"))
+    .join("|");
+  if (names === "") return prompt;
+  const commandName = String.raw`(?:${names})(?![\p{L}\p{N}/-]|[._][\p{L}\p{N}])`;
+  const pathChar = String.raw`[<>&\p{L}\p{N}\p{M}!#$%()*+,\-.:;=?@[\]_{}~]`;
+  // `src/[slug]/plan` and `[slug]/plan` are paths; `</b>/goal` and `/goal,/plan` are not.
+  const parentPath = String.raw`(?<!${pathChar}|/)(?:${pathChar})*(?:(?:(?<!<)/(?!>|${commandName})(?:${pathChar})*)+(?<![(\[{])|(?<!\\)[\p{L}\p{N}][)\]}_%-]+)`;
+  const command = new RegExp(
+    String.raw`/(?=${commandName})(?<=(?:&|(?<![\p{L}\p{N}/.\\]|\b[a-z]:|(?<!~)~))/)(?<!${parentPath}/)`,
+    "giu",
+  );
+  return prompt.replace(EXPANDED_QUOTE, (quote) => quote.replace(command, "/\u2060"));
+}
+
 export function expandAssistantCitationsForProvider(prompt: string): string {
   const matches = collectAssistantCitations(prompt);
   if (matches.length === 0) return prompt;
@@ -185,6 +213,11 @@ export function expandAssistantCitationsForProvider(prompt: string): string {
   const trailing = prompt.slice(cursor);
   if (trailing.trim()) parts.push(trimAfterCitation(trailing));
   return parts.join("\n\n");
+}
+
+/** What the user wrote in an expanded prompt: its citations keep their comments, not their quotes. */
+export function userTextOfExpandedCitations(prompt: string): string {
+  return prompt.replace(EXPANDED_QUOTE, "");
 }
 
 export type AssistantTextSelector = {

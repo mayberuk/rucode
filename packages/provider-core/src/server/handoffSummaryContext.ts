@@ -2,7 +2,7 @@ import {
   isCompactionCommandMessage,
   type OrchestrationV2HistoricalMessage,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
 

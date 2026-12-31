@@ -1,4 +1,4 @@
-import type { ReviewdeskQueueRow } from "@t3tools/contracts";
+import type { ReviewdeskQueueRow } from "@t3tools/contracts/pluginCards";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

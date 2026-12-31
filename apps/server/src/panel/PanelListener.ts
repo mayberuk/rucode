@@ -2,7 +2,8 @@
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { EnvironmentHttpApi, PENDING_PANEL_PATH } from "@t3tools/contracts";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { PENDING_PANEL_PATH } from "@t3tools/contracts/pendingRequestInbox";
 import { formatHostForUrl } from "@t3tools/shared/hostClassification";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

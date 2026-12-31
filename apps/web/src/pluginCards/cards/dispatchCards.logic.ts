@@ -6,7 +6,7 @@ import {
   type PluginCardAction,
   type PluginCheckState,
   type PluginStepState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { SlackError } from "@t3tools/contracts";
+import { SlackError } from "@t3tools/contracts/slack";
 import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

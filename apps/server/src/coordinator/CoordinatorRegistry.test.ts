@@ -1,22 +1,23 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
-  CoordinatorError,
   EnvironmentId,
   EventId,
-  JARVIS_THREAD_TAG,
   NodeId,
   ProviderTurnId,
   ProviderThreadId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  type DispatchRunView,
   MessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, type DispatchRunView } from "@t3tools/contracts/coordinator";
+import { JARVIS_THREAD_TAG } from "@t3tools/contracts/jarvis";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, describe, it } from "@effect/vitest";
 import { isRunFinished } from "@t3tools/shared/coordinator";
 import * as DateTime from "effect/DateTime";
@@ -884,8 +885,8 @@ it.effect("counts in spent every helper the usage ledger saw, and never less tha
       Stream.runDrain,
       Effect.forkScoped({ startImmediately: true }),
     );
-    yield* TestClock.adjust("1 minute");
-    yield* Fiber.join(raised);
+    // The first timed update may still be running when the clock moves, so later minutes follow.
+    yield* Effect.raceFirst(Fiber.join(raised), Effect.forever(TestClock.adjust("1 minute")));
     const spend = (yield* registry.record(worker)).spend.value;
     assert.deepStrictEqual([spend?.usd, spend?.driverUsd, spend?.helpersUsd], [18, 10, 8]);
     const own = (yield* registry.record(ThreadId.make("thread:helper"))).spend.value;

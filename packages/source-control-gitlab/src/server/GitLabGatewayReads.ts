@@ -9,7 +9,7 @@ import {
   type ProviderCheckLog,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import { VcsProcessExitError, type VcsError } from "@t3tools/contracts";
+import { VcsProcessExitError, type VcsError } from "@t3tools/contracts/vcs";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -487,6 +487,7 @@ const make = Effect.gen(function* () {
     ).pipe(
       Effect.catchTags({
         GitLabCliCommandError: (error) => summaryRowOnly(error._tag),
+        GitLabCliTimeoutError: (error) => summaryRowOnly(error._tag),
         GitLabMergeRequestReadError: (error) => summaryRowOnly(error._tag),
       }),
     );
@@ -679,6 +680,7 @@ const make = Effect.gen(function* () {
             }),
             Effect.catchTags({
               GitLabCliCommandError: (error) => Effect.succeed(missing(error.detail)),
+              GitLabCliTimeoutError: (error) => Effect.succeed(missing(error.detail)),
             }),
           );
         },

@@ -1,4 +1,4 @@
-import { ChiefError, type ChiefPushSubscribeInput } from "@t3tools/contracts";
+import { ChiefError, type ChiefPushSubscribeInput } from "@t3tools/contracts/chief";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";

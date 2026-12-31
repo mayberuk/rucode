@@ -1,4 +1,4 @@
-import type { PluginCardKind } from "@t3tools/contracts";
+import type { PluginCardKind } from "@t3tools/contracts/pluginCards";
 import type { ComponentType } from "react";
 
 import { cardRenderers } from "./cards";

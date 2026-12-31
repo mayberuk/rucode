@@ -1,12 +1,10 @@
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefTrackResult,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
   type Decision,
   type PieceRef,
   type PromiseLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";

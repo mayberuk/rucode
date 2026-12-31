@@ -1,11 +1,11 @@
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 import { slackEnvironment } from "../../state/slack";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readIssueListPreferences, writeIssueListPreferences } from "../issue/issueListPreferences";
 import {
   readPullRequestListPreferences,
@@ -41,10 +41,10 @@ function setup(state: Partial<typeof flags> = {}) {
   flags.slackEnvironmentId = state.slackEnvironmentId ?? null;
 }
 
-function footer(hiddenDecisionCount?: number, router = "/") {
+function footer(hiddenDecisionCount?: number, router = "/", width = 256) {
   return render(
     <SidebarProvider>
-      <div style={{ width: 256 }}>
+      <div style={{ width }}>
         <SidebarChromeFooter
           {...(hiddenDecisionCount === undefined ? {} : { hiddenDecisionCount })}
         />
@@ -92,6 +92,7 @@ describe("sidebar footer More menu", () => {
       "Notes",
       "Slack",
       "Machines",
+      "Wrapped 2026",
       "Board",
       "More",
     ]);
@@ -169,7 +170,7 @@ describe("sidebar footer More menu", () => {
     }
   });
 
-  it("keeps all seven footer items on one row within the sidebar with Jarvis and the largest Slack badge", async () => {
+  it("keeps all seven footer items on one row within the sidebar with Jarvis and the largest Slack badge, with Wrapped in More", async () => {
     setup({ slackEnvironmentId: "local", jarvisEnabled: true });
     using _unseenCount = vi.spyOn(slackEnvironment, "unseenCount").mockReturnValue(Atom.make(120));
     await using _screen = await footer(1);
@@ -191,6 +192,26 @@ describe("sidebar footer More menu", () => {
       expect(rect.left).toBeGreaterThanOrEqual(footerRect.left);
       expect(rect.right).toBeLessThanOrEqual(footerRect.right);
     }
+
+    await openMenu();
+    expect(menuItemNames()).toEqual([
+      "Needs you",
+      "Pull requests",
+      "Issues",
+      "Usage",
+      "Wrapped 2026",
+    ]);
+  });
+
+  it("keeps all seven footer items on one row in the narrowest sidebar", async () => {
+    setup({ jarvisEnabled: true });
+    // The 208px minimum less the sidebar's own border.
+    await using _screen = await footer(undefined, "/", 207);
+    await expect.element(page.getByRole("button", { name: "More", exact: true })).toBeVisible();
+
+    const tops = footerButtons().map((button) => button.getBoundingClientRect().top);
+    expect(tops).toHaveLength(7);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
   });
 
   it("opens from the keyboard, focuses the first item, and activates another with the arrow keys", async () => {

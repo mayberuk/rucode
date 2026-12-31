@@ -9,15 +9,11 @@ import {
   environmentConnectionAtom,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  CoordinatorThreadRecord,
-  EnvironmentId,
-  RemoteThread,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord, RemoteThread } from "@t3tools/contracts/coordinator";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";

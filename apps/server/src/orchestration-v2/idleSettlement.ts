@@ -1,4 +1,4 @@
-import { CommandId, type ThreadId } from "@t3tools/contracts";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -78,8 +78,8 @@ export function mayHaveOpenPullRequest(
 export function landedWithinQuietPeriod(
   pullRequest: {
     readonly state: "open" | "closed" | "merged";
-    readonly closedAt?: string | null;
-    readonly mergedAt?: string | null;
+    readonly closedAt?: string | null | undefined;
+    readonly mergedAt?: string | null | undefined;
   },
   nowMs: number,
 ): boolean {

@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A synchronous digest inside the per-line parser.
 import * as NodeCrypto from "node:crypto";
 
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import type {
   SelectedFields,
   TranscriptUsageFormat,

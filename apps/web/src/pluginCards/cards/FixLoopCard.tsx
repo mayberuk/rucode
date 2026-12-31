@@ -6,12 +6,12 @@ import {
   fixTryMinutes,
   type FixLoopView,
 } from "@t3tools/client-runtime/state/fix-loop";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   DispatchFixFaultKind,
   DispatchFixLoop,
   DispatchFixTry,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useLocale, useMessages, Var } from "gt-react";
 import {

@@ -1,5 +1,5 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   type GrantAction,
   type GrantEntry,
   GrantEntryId,
@@ -7,8 +7,7 @@ import {
   type GrantLimits,
   GrantRequest,
   GrantVerdict,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

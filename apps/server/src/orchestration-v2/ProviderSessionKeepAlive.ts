@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderRef } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderRef } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

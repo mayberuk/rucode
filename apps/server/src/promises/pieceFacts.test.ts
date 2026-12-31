@@ -1,4 +1,4 @@
-import type { PieceFacts } from "@t3tools/contracts";
+import type { PieceFacts } from "@t3tools/contracts/promises";
 import { assert, describe, it } from "@effect/vitest";
 
 import {

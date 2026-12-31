@@ -1,9 +1,8 @@
-import * as DateTime from "effect/DateTime";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, getLocale, msg } from "gt-react";
-
 import { DEFAULT_LOCALE } from "./i18n/locales";
 import type { MessageResolver } from "./i18n/messages";
+import * as DateTime from "effect/DateTime";
 
 function getTimestampFormatOptions(
   timestampFormat: TimestampFormat,
@@ -40,7 +39,7 @@ function resolveTimestampLocale(systemLocale: string | null | undefined): string
 
 function readHostSystemLocale(): string | null {
   if (typeof window === "undefined") return null;
-  return window.desktopBridge?.getSystemLocale() ?? null;
+  return window.desktopBridge?.getSystemLocale?.() ?? null;
 }
 
 const timestampLocale = resolveTimestampLocale(readHostSystemLocale());
@@ -365,53 +364,4 @@ export function formatElapsedDurationLabel(
 
   const days = Math.floor(hours / 24);
   return daysLabel(days, resolve);
-}
-
-/** Pass nowMs to match a parent-driven render tick. */
-export function formatExpiresInLabel(
-  isoDate: string,
-  nowMs: number = Date.now(),
-  resolve: MessageResolver = mSource,
-): string {
-  const date = parseTimestampDate(isoDate);
-  if (!date) return "";
-  const diffMs = date.getTime() - nowMs;
-  if (diffMs <= 0) return resolve(msg("Expired"));
-
-  const totalSeconds = Math.floor(diffMs / 1000);
-  if (totalSeconds < 5) return resolve(msg("Expires in a moment"));
-  const expiresIn = (parts: string[]) => resolve(msg`Expires in ${{ duration: parts.join(" ") }}`);
-  if (totalSeconds < 60) return expiresIn([secondsLabel(totalSeconds, resolve)]);
-
-  if (totalSeconds < 3600) {
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return seconds === 0
-      ? expiresIn([minutesLabel(minutes, resolve)])
-      : expiresIn([minutesLabel(minutes, resolve), secondsLabel(seconds, resolve)]);
-  }
-
-  if (totalSeconds < 86_400) {
-    const hours = Math.floor(totalSeconds / 3600);
-    const rem = totalSeconds % 3600;
-    const minutes = Math.floor(rem / 60);
-    const seconds = rem % 60;
-    const parts = [hoursLabel(hours, resolve)];
-    if (minutes > 0) parts.push(minutesLabel(minutes, resolve));
-    if (seconds > 0) parts.push(secondsLabel(seconds, resolve));
-    return expiresIn(parts);
-  }
-
-  const days = Math.floor(totalSeconds / 86_400);
-  const remAfterDays = totalSeconds % 86_400;
-  if (remAfterDays === 0) return expiresIn([daysLabel(days, resolve)]);
-  const hours = Math.floor(remAfterDays / 3600);
-  const rem = remAfterDays % 3600;
-  const minutes = Math.floor(rem / 60);
-  const seconds = rem % 60;
-  const parts = [daysLabel(days, resolve)];
-  if (hours > 0) parts.push(hoursLabel(hours, resolve));
-  if (minutes > 0) parts.push(minutesLabel(minutes, resolve));
-  if (seconds > 0) parts.push(secondsLabel(seconds, resolve));
-  return expiresIn(parts);
 }

@@ -1,4 +1,8 @@
-import type { DispatchRunChild, PluginCheckState, PluginStepState } from "@t3tools/contracts";
+import type {
+  DispatchRunChild,
+  PluginCheckState,
+  PluginStepState,
+} from "@t3tools/contracts/pluginCards";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 

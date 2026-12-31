@@ -1,12 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import {
-  CoordinatorError,
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -20,7 +15,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -107,11 +102,11 @@ const messageItem = (
   type: "user_message" | "assistant_message",
   createdBy: "user" | "agent",
   text: string | null,
-  sourceThreadId: ThreadId = coordinatorThread,
+  sourceThreadId?: ThreadId,
 ) => ({
   position,
-  visibility: "local" as const,
-  sourceThreadId,
+  // An agent's own read leaves out the source thread when it is the thread being read.
+  ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
   itemId: `item-${position}`,
   runId: null,
   messageId: null,

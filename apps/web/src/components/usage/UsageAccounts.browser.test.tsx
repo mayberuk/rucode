@@ -1,28 +1,30 @@
+import { DEFAULT_KEEP, type AccountPoolBook } from "@t3tools/contracts/accountPools";
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountSwitchingSettings,
+  type AccountSwitchRecord,
+} from "@t3tools/contracts/accountSwitching";
 import {
   AccountKey,
   AccountPoolKey,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_KEEP,
-  type AccountPoolBook,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
   type AccountColor,
-  type AccountSwitchingSettings,
-  type AccountSwitchRecord,
   type AccountIconName,
   type AccountRegistrySnapshot,
   type AccountSignInStatus,
-  type ServerProviderUsageLimits,
-  type UsageAccountReading,
-  type UsageActivityResult,
-  type UsageConsumer,
-  type UsageMachine,
-  type UsageWindowForecast,
-  type UsageWindowQuery,
-  type UsageWindowResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type {
+  UsageAccountReading,
+  UsageActivityResult,
+  UsageConsumer,
+  UsageMachine,
+  UsageWindowForecast,
+  UsageWindowQuery,
+  UsageWindowResult,
+} from "@t3tools/contracts/usageLedger";
 import type {
   AccountFleet,
   AccountFleetAccount,
@@ -31,7 +33,7 @@ import type {
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

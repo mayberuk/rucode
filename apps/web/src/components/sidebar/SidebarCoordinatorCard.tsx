@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { CoordinatorStage, CoordinatorThreadRecord, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorStage, CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { plural, part, useGT, useMessages } from "gt-react";
 import {

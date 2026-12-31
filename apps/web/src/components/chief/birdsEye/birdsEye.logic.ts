@@ -1,15 +1,8 @@
 import { comingUp, openQuestions } from "@t3tools/client-runtime/state/chief/view";
-import type {
-  ChiefCard,
-  ChiefComingUp,
-  ChiefDone,
-  ChiefFinished,
-  EnvironmentId,
-  ThreadId,
-  TimestampFormat,
-  UsageAccountReading,
-  UsageWindowForecast,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefComingUp, ChiefDone, ChiefFinished } from "@t3tools/contracts/chief";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import { paceRemainingPercent, remainingPercent } from "@t3tools/shared/usageLimits";
 import { blockingWindows, USAGE_STALE_AFTER_MINUTES } from "@t3tools/shared/usageInsights";

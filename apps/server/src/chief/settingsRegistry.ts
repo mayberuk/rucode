@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, ServerSettings } from "@t3tools/contracts";
+import { ClientSettingsSchema, ServerSettings } from "@t3tools/contracts/settings";
 
 export type SettingClass = "undoable" | "needs-you" | "irreversible";
 
@@ -78,7 +78,6 @@ export const SETTING_CLASSES = {
   deviceHosts: "needs-you",
   easDeviceHosts: "needs-you",
   simlockDeviceHosts: "needs-you",
-  simlockDeviceHostsEnabled: "needs-you",
   sidebarAutoSettleAfterDays: "needs-you",
   sidebarAutoSettleKeepPullRequests: "needs-you",
   sidebarAutoSettleOnMerge: "needs-you",
@@ -92,7 +91,6 @@ export const SETTING_CLASSES = {
   guestSharingEnabled: "needs-you",
   workflowsEnabled: "needs-you",
   reviewAskEnabled: "needs-you",
-  mcpGatewayEnabled: "needs-you",
   eagerMcpServers: "needs-you",
   dismissedMcpSignIns: "needs-you",
   disabledAgentMcpServers: "needs-you",

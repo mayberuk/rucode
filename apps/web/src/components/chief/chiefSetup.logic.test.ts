@@ -1,11 +1,8 @@
-import {
-  type AccountPoolBook,
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import { AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";

@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AccountKey, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
   attributeRecord,

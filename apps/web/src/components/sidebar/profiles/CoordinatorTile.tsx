@@ -1,6 +1,6 @@
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, OrbitIcon } from "lucide-react";

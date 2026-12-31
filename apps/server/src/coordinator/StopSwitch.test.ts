@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { type DispatchInstructionEntry, type Hold, ThreadId, RunId } from "@t3tools/contracts";
+import { ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { Hold } from "@t3tools/contracts/coordinator";
+import type { DispatchInstructionEntry } from "@t3tools/contracts/dispatchInstruction";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

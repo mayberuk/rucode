@@ -1,15 +1,12 @@
+import type { AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import { CommandId, MessageId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   IDLE_COMPACTION_TEXT,
   isCompactionCommandMessage,
-  MessageId,
-  resolveProjectProviderInstanceEnabled,
-  RunId,
-  type AccountSwitchRecord,
   type OrchestrationV2Run,
-  type ThreadId,
-  type UsageAccountReading,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

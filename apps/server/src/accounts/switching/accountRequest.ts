@@ -1,10 +1,10 @@
+import { threadAccountChoice } from "@t3tools/contracts/accountSwitching";
 import {
   type OrchestrationV2AppThread,
-  OrchestratorMcpFailure,
   personChoseThreadAccount,
-  type ProviderInstanceId,
-  threadAccountChoice,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as Brand from "effect/Brand";
 import * as Effect from "effect/Effect";
 

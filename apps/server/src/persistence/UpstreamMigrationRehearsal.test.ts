@@ -6,7 +6,8 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { LaunchFenceHeldError, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { LaunchFenceHeldError } from "@t3tools/contracts/launchFence";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -197,13 +198,19 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [177, "ProviderAutoUpdateReleases"],
   [178, "ScheduledTaskCreatedFrom"],
   [179, "ContextHandoffWindowIndex"],
-  [180, "ThreadAccountOwner"],
-  [181, "ThreadAccountOwnerRejudge"],
-  [182, "ScheduledTaskCheckReportsBroken"],
-  [183, "AccountAsks"],
-  [184, "SendLater"],
-  [185, "ScheduledTaskChecks"],
-  [186, "ThreadNews"],
+  [180, "ScopedMessageSearchThreadTriggers"],
+  [181, "RefreshEscapeSearchText"],
+  [182, "WorkflowStepMessage"],
+  [183, "DeletedThreadCleanupClaims"],
+  [184, "LatestAuthoredMessageIndex"],
+  [185, "FewerEventIndexWrites"],
+  [186, "ResumingMessageIndex"],
+  [187, "RunningNativeSubagentIndex"],
+  [188, "RefreshMultilineInlineCodeSearchText"],
+  [189, "SharedSessionSubagentIndexes"],
+  [190, "LaunchNotices"],
+  [191, "SubagentThreadIndex"],
+  [192, "RunInstanceExecutionOrder"],
 ];
 
 const FORK_TABLES = [
@@ -231,6 +238,7 @@ const FORK_TABLES = [
   "thread_owner_unjudged",
 ];
 
+const HEAD = 192;
 const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => index + 1);
 
 // Raw rows rather than ProjectionStore.apply, which writes this build's shape, not the old build's.
@@ -507,7 +515,7 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
   };
 });
 
-it.layer(NodeServices.layer)("migrations 121-186 under a held fence", (it) => {
+it.layer(NodeServices.layer)("upstream migrations from 121 under a held fence", (it) => {
   it.effect(
     "migrates an old thread, reads it back, then restores the old runtime and verified backup",
     () =>
@@ -515,7 +523,7 @@ it.layer(NodeServices.layer)("migrations 121-186 under a held fence", (it) => {
         const rehearsal = yield* migrateUnderHeldFence();
 
         assert.deepStrictEqual(rehearsal.applied, migrationsAfter120);
-        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(186));
+        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(HEAD));
         assert.deepStrictEqual(rehearsal.forkTables, FORK_TABLES);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.thread, expectedThread);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.runs, [expectedRun]);
@@ -575,7 +583,7 @@ it.layer(NodeServices.layer)("migrations 121-186 under a held fence", (it) => {
       assert.strictEqual(yield* Queue.size(children), 0);
       assert.strictEqual(yield* fileSha256(dbPath), databaseBeforeExit);
       assert.strictEqual(yield* walSha256, walBeforeExit);
-      assert.deepStrictEqual(headOf(dbPath), idsThrough(186));
+      assert.deepStrictEqual(headOf(dbPath), idsThrough(HEAD));
       assert.strictEqual(integrityOf(dbPath), "ok");
       assert.strictEqual(yield* fileSha256(backupPath), truncatedBackup);
       assert.isFalse(yield* fs.exists(path.join(backupDir, ".restore-pending")));

@@ -1,4 +1,4 @@
-import { MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { truncate } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

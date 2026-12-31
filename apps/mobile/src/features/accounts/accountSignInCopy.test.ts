@@ -1,5 +1,5 @@
 import type { GlancePool } from "@t3tools/client-runtime/state/account-glance";
-import { AccountKey, AccountPoolKey, type AccountLabel } from "@t3tools/contracts";
+import { AccountKey, AccountPoolKey, type AccountLabel } from "@t3tools/contracts/accounts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

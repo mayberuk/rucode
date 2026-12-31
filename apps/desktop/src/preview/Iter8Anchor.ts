@@ -3,7 +3,7 @@ import type {
   Iter8Intent,
   Iter8PickedTarget,
   Iter8Viewport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 
 // Selector shape, role, name and text mirror iter8's own overlay snapshot: iter8 re-anchors a
 // stored note by recomputing these and comparing them exactly, so any divergence loses the note.

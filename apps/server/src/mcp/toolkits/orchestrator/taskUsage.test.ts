@@ -1,11 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderTurnId,
-  RunAttemptId,
-  RunId,
-  type TurnTokenUsage,
-  type UsageCostSource,
-} from "@t3tools/contracts";
+import { ProviderTurnId, RunAttemptId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
+import type { UsageCostSource } from "@t3tools/contracts/usage";
 import * as Effect from "effect/Effect";
 
 import { taskUsage } from "./taskUsage.ts";

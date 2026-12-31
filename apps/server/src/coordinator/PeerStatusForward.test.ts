@@ -1,12 +1,14 @@
 import { assert, it } from "@effect/vitest";
-import { CoordinatorError, EnvironmentId, PeerReportResult, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, PeerReportResult } from "@t3tools/contracts/coordinator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
@@ -121,7 +123,11 @@ it.effect.each([
                 needs: retry ? "nothing" : "answer",
               });
               if (!retry && outcome === "offline")
-                return yield* PeerClient.transportFailure.unreachable("offline");
+                return yield* PeerClient.PeerTransportFailure.from({
+                  kind: "unreachable",
+                  label: "offline",
+                  urls: [],
+                });
               if (!retry && outcome === "timeout") return yield* Effect.never;
               if (!retry && reply !== undefined) return yield* peer.call(input);
               return { woke: !retry };

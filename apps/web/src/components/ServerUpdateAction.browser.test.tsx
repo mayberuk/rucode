@@ -1,21 +1,32 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AuthSessionState } from "@t3tools/contracts/auth";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type { ReactNode, ComponentProps } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act, render, type Screen } from "../../test/render";
+import { resetConfirmDialogForTests, confirmDialogsFor } from "~/confirmDialog";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  ServerUpdateAction,
+  ServerUpdatesAction,
+  type ServerUpdateTarget,
+  OutdatedServerUpdateAction,
+  ServerUpdateProgress,
+  ServerUpdateWaiting,
+  type ServerUpdateOutcome,
+  useServerUpdate,
+} from "./ServerUpdateAction";
 import {
   type ServerUpdateState,
   serverUpdateStateAtom,
 } from "@t3tools/client-runtime/state/server";
-import {
-  AuthSessionState,
-  type EnvironmentId,
-  ServerSelfUpdateError,
-  ThreadId,
-} from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
-import type { ComponentProps, ReactNode } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
-
-import { act, render, type Screen } from "../../test/render";
+import { ServerSelfUpdateError } from "@t3tools/contracts/server";
+import { useSystemComposerBanners } from "./chat/useSystemComposerBanners";
+import { ConfirmDialogHost } from "./ConfirmDialogHost";
 
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const testState = vi.hoisted(() => ({
@@ -118,21 +129,6 @@ vi.mock(import("./ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: testState.toast } };
 });
-
-import { confirmDialogsFor, resetConfirmDialogForTests } from "~/confirmDialog";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useSystemComposerBanners } from "./chat/useSystemComposerBanners";
-import { ConfirmDialogHost } from "./ConfirmDialogHost";
-import {
-  OutdatedServerUpdateAction,
-  ServerUpdateAction,
-  ServerUpdateProgress,
-  ServerUpdatesAction,
-  ServerUpdateWaiting,
-  type ServerUpdateOutcome,
-  type ServerUpdateTarget,
-  useServerUpdate,
-} from "./ServerUpdateAction";
 
 const decodeSessionState = Schema.decodeUnknownSync(AuthSessionState);
 

@@ -20,12 +20,9 @@ import type {
   GlancePool,
   GlanceWindow,
 } from "@t3tools/client-runtime/state/account-glance";
-import type {
-  AccountIconName,
-  EnvironmentId,
-  UsageAccountReading,
-  UsageWindowForecast,
-} from "@t3tools/contracts";
+import type { AccountIconName } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import { paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react-native";

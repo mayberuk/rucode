@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderRef } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderRef } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

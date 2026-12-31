@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
-import { PlanCheckState, PlanEstimate, PlanStartInput } from "./index.ts";
+import { PlanCheckState, PlanEstimate, PlanStartInput } from "./planCheck.ts";
 
 const descriptor = { v: 1, type: "plan-estimate" };
 const at = "2026-12-27T16:00:00.000Z";

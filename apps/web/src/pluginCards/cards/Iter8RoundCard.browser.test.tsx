@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  iter8OpenCardKey,
-  ThreadId,
-  TurnItemId,
-  type PluginCard,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { iter8OpenCardKey } from "@t3tools/contracts/iter8";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

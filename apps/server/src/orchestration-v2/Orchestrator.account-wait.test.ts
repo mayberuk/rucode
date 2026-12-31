@@ -1,21 +1,20 @@
 import { assert, it } from "@effect/vitest";
+import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS } from "@t3tools/contracts/accountSwitching";
+import { AccountKey } from "@t3tools/contracts/accounts";
 import {
-  AccountKey,
   CommandId,
   ContextTransferId,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -46,6 +45,7 @@ import {
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { lastQueuePosition } from "./QueuedRunOrder.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -224,8 +224,8 @@ it.effect(
           run.accountWait,
         ]),
         [
-          [send.messageId, "queued", 1, wait],
-          [later.messageId, "queued", 2, undefined],
+          [send.messageId, "queued", lastQueuePosition(1), wait],
+          [later.messageId, "queued", lastQueuePosition(2), undefined],
         ],
       );
       assert.deepEqual(yield* outbox.listByCommandId(later.commandId), []);
@@ -404,8 +404,8 @@ it.effect(
           run.accountWait,
         ]),
         [
-          [send.messageId, 2, wait],
-          [later.messageId, 1, undefined],
+          [send.messageId, lastQueuePosition(1), wait],
+          [later.messageId, lastQueuePosition(1) - 1, undefined],
         ],
       );
       decide({ _tag: "stay" });

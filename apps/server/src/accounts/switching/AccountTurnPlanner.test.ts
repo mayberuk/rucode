@@ -1,35 +1,40 @@
 import { afterEach, assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import {
+  type ThreadAccountChoice,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountSwitchingSettings,
+  type ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
 import {
   AccountKey,
-  type AccountPoolBook,
-  type ThreadAccountChoice,
-  type ServerProvider,
   AccountPoolKey,
+  type AccountRegistryEntry,
+  type AccountRegistrySnapshot,
+  type AccountSignIn,
+} from "@t3tools/contracts/accounts";
+import {
   CommandId,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
-  type AccountRegistryEntry,
-  type AccountRegistrySnapshot,
-  type AccountSignIn,
-  type AccountSwitchingSettings,
-  type ModelSelection,
-  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
   type ProviderInstanceEnvironment,
-  type ServerSettings as ServerSettingsValue,
-  type ThreadAccountMode,
-  type UsageAccountReading,
-  type UsageWindowForecast,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
+import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

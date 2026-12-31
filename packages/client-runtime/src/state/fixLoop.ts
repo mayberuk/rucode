@@ -1,11 +1,10 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DispatchFixLoop, DispatchFixTry } from "@t3tools/contracts/pluginCards";
 import {
   questionReachedAt,
-  type DispatchFixLoop,
-  type DispatchFixTry,
   type QuestionInboxItem,
   type QuestionInboxState,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/questionInbox";
 
 export type FixLoopMoment = DispatchFixLoop["state"] | "needs-you" | "gate-failed";
 

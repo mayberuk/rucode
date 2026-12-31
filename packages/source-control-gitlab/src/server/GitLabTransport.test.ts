@@ -1,11 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_SERVER_SETTINGS,
   VcsProcessExitError,
   VcsProcessSpawnError,
   type VcsProcessExitFailureKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
@@ -187,6 +187,7 @@ const methods: {
 } = {
   getViewerUsername: { program: "mcp-gateway", call: (t) => t.getViewerUsername(target) },
   listMergeRequests: { program: "mcp-gateway", call: (t) => t.listMergeRequests(list) },
+  getMergeRequestPreview: { program: "mcp-gateway", call: (t) => t.getMergeRequestPreview(target) },
   getMergeRequestDetail: { program: "mcp-gateway", call: (t) => t.getMergeRequestDetail(target) },
   getMergeRequestForWrite: { program: "glab", call: (t) => t.getMergeRequestForWrite(target) },
   readCheckLogs: {
@@ -221,6 +222,10 @@ const methods: {
   getFileRevisions: {
     program: "none",
     call: (t) => t.getFileRevisions({ ...target, paths: ["a.ts"] }),
+  },
+  getMergeTrainEntry: {
+    program: "glab",
+    call: (t) => t.getMergeTrainEntry({ ...target, targetBranch: "main" }),
   },
   listReactions: { program: "glab", call: (t) => t.listReactions(target) },
   getProjectMergeCapabilities: {

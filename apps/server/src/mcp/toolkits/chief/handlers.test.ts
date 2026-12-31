@@ -4,31 +4,31 @@ import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
-  CoordinatorCallId,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
-  StandingOrderId,
   ThreadId,
   MessageId,
   RunId,
   ScheduledTaskId,
-  type LoginReading,
-  type OrchestrationV2ConversationMessage,
-  type PromiseMode,
-  type ChiefCard,
-  type ChiefSnapshot,
-  type ReadyToTryItem,
+} from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import {
+  CoordinatorCallId,
+  StandingOrderId,
   type CoordinatorCall,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
-  type ListEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { LoginReading, PromiseMode, ListEvent } from "@t3tools/contracts/promises";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { makeMessage, makeRun } from "../../../../testkit/PersistenceFixtures.ts";
 import * as ChiefCards from "../../../chief/ChiefCards.ts";

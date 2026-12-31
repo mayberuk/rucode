@@ -1,3 +1,4 @@
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -8,27 +9,24 @@ import {
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
+import {
+  composerSearchQuery,
+  settleComposerSearch,
+} from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import type {
-  EnvironmentId,
-  IssueListEntry,
-  IssueListInput,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
-  ThreadId,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-
+import { matchesPullRequestQuery } from "@t3tools/shared/pullRequestComposerTrigger";
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
@@ -37,13 +35,9 @@ import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
 } from "@t3tools/client-runtime/providerSkills";
-import { NOTES_TRACKER } from "../issue/noteCapture.logic";
-import { noteDayKey } from "../notes/noteGrouping.logic";
 import { searchProviderSkills } from "../../providerSkillSearch";
-import { useNowMinute } from "~/hooks/useNowMinute";
-import { useProjects, useServerConfigs, useVisibleThreadShells } from "~/state/entities";
+import { useProjects, useVisibleThreadShells, useServerConfigs } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
-import { useIssueList, type IssueListTarget } from "~/state/issues";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
   pullRequestEnvironment,
@@ -52,14 +46,9 @@ import {
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
-import {
-  matchesPullRequestQuery,
-  rankPullRequestMatches,
-} from "../pullRequest/pullRequestList.logic";
+import { rankPullRequestMatches } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
-import { isMultiWordNoteQuery } from "./notePicker/noteMentionTrigger";
-import { noteQueryWords, noteTitleMatches } from "./notePicker/noteSearch";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -67,6 +56,12 @@ import {
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
+import type { IssueListEntry, IssueListInput } from "@t3tools/contracts/issue";
+import { NOTES_TRACKER } from "../issue/noteCapture.logic";
+import { noteDayKey } from "../notes/noteGrouping.logic";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { useIssueList, type IssueListTarget } from "~/state/issues";
+import { noteQueryWords, noteTitleMatches } from "./notePicker/noteSearch";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -79,6 +74,7 @@ const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const NOTE_COMMAND_DESCRIPTION = msg("Save a note");
 const FLAG_COMMAND_DESCRIPTION = msg("Flag something broken");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
+const WRAPPED_COMMAND_DESCRIPTION = msg("Open your RuCode Wrapped 2026");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 const COMPOSER_NOTE_RESULT_LIMIT = 5;
@@ -213,7 +209,8 @@ export function useComposerMenuItems({
   const [now] = useState(() => Date.now());
   const nowMinute = useNowMinute();
   const composerTriggerKind = composerTrigger?.kind ?? null;
-  const pathTriggerQuery = composerTrigger?.kind === "path" ? composerTrigger.query : "";
+  const pathTriggerQuery =
+    composerTrigger?.kind === "path" ? composerSearchQuery(composerTrigger) : "";
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
   const pullRequestTextQuery =
@@ -226,15 +223,13 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const multiWordNoteQuery = isMultiWordNoteQuery(composerTrigger);
-  const searchOtherMentions = isPathTrigger && !multiWordNoteQuery;
-  const environmentThreadShells = useVisibleThreadShells(searchOtherMentions);
+  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
-  useThreadSearch(
-    searchOtherMentions ? [environmentId, ...linkedEnvironments.keys()] : [],
-    searchOtherMentions ? pathTriggerQuery : "",
+  const { isPending: isThreadSearchPending } = useThreadSearch(
+    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    pathTriggerQuery,
     { titlesOnly: true },
   );
   // The user's machines feed `@` machine matches; the catalog summary is cheap and stable.
@@ -242,7 +237,7 @@ export function useComposerMenuItems({
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
   const serverConfigs = useServerConfigs();
-  const noteQuery = isPathTrigger ? pathTriggerQuery.trim() : "";
+  const noteQuery = composerTrigger?.kind === "path" ? composerTrigger.query.trim() : "";
   const noteSearchWord = composerNoteSearchWord(noteQuery);
   // The last settled word keeps the menu's notes on screen while the next keystrokes are typed.
   const debouncedNoteSearchWord = useDebouncedValue(noteSearchWord, 180);
@@ -263,11 +258,15 @@ export function useComposerMenuItems({
   const noteList = useIssueList(noteListTargets);
   const noteListPending =
     noteListTargets.length > 0 && noteList.isPending && noteList.answers.length === 0;
+  const noteWordPending =
+    noteListTargets.length > 0 &&
+    noteSearchWord !== "" &&
+    noteSearchWord !== debouncedNoteSearchWord;
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
-      cwd: searchOtherMentions ? gitCwd : null,
-      query: searchOtherMentions ? pathTriggerQuery : null,
+      cwd: isPathTrigger ? gitCwd : null,
+      query: isPathTrigger ? pathTriggerQuery : null,
     },
     messages,
   );
@@ -335,7 +334,7 @@ export function useComposerMenuItems({
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
 
-  const items = ((): ComposerCommandItem[] => {
+  const results = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       if (noteQuery === "" && noteListPending) return [];
@@ -348,7 +347,6 @@ export function useComposerMenuItems({
               now: new Date(`${nowMinute}:00Z`),
             })
           : [];
-      if (multiWordNoteQuery) return notes;
       return [
         ...matchComposerThreadItems(
           {
@@ -356,7 +354,7 @@ export function useComposerMenuItems({
             environmentId,
             linkedEnvironments,
             excludeThreadId: activeThreadId,
-            query: composerTrigger.query,
+            query: pathTriggerQuery,
             now,
             threadOpens,
           },
@@ -369,7 +367,7 @@ export function useComposerMenuItems({
                 environments: mentionableEnvironments,
                 linkedEnvironments,
                 environmentId,
-                query: composerTrigger.query,
+                query: pathTriggerQuery,
               },
               messages,
             )
@@ -378,21 +376,21 @@ export function useComposerMenuItems({
         ...matchComposerModelItems({
           instanceEntries: modelMentions.instanceEntries,
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
-          query: composerTrigger.query,
+          query: pathTriggerQuery,
         }),
         ...matchComposerProjectItems({
           projects,
           environmentId,
-          query: composerTrigger.query,
+          query: pathTriggerQuery,
         }).map((item) => ({
           ...item,
           pathKind: "directory" as const,
-          searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
+          searchTarget: { environmentId, cwd: gitCwd, query: pathTriggerQuery.trim() },
         })),
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
-          path: entry.path,
+          path: projectPanelPath(entry.path),
           pathKind: entry.kind,
           searchTarget: workspaceEntries.searchedTarget,
           label: basenameOfPath(entry.path).normalize("NFC"),
@@ -410,6 +408,13 @@ export function useComposerMenuItems({
           command: "model",
           label: "/model",
           description: messages(MODEL_COMMAND_DESCRIPTION),
+        },
+        {
+          id: "slash:wrapped",
+          type: "slash-command",
+          command: "wrapped",
+          label: "/wrapped",
+          description: messages(WRAPPED_COMMAND_DESCRIPTION),
         },
         ...(secretAvailable
           ? ([
@@ -618,12 +623,25 @@ export function useComposerMenuItems({
     }
     return [];
   })();
+  const settled = settleComposerSearch({
+    trigger: composerTrigger,
+    results,
+    isPending:
+      workspaceEntries.isPending || isThreadSearchPending || noteListPending || noteWordPending,
+  });
+  // A note matches its title's words in any order, which the shared name check would drop.
+  const notesPastSpace =
+    composerTrigger?.kind === "path" &&
+    /\s/u.test(composerTrigger.query) &&
+    results.some((item) => item.type === "note");
+  const items = notesPastSpace
+    ? results.filter((item) => item.type === "note" || settled.items.includes(item))
+    : settled.items;
+  const settledTrigger = notesPastSpace ? (settled.trigger ?? composerTrigger) : settled.trigger;
   const isLoading =
-    (searchOtherMentions && workspaceEntries.isPending) ||
+    (isPathTrigger && workspaceEntries.isPending) ||
     noteListPending ||
-    (noteListTargets.length > 0 &&
-      noteSearchWord !== "" &&
-      noteSearchWord !== debouncedNoteSearchWord) ||
+    noteWordPending ||
     ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&
@@ -656,5 +674,5 @@ export function useComposerMenuItems({
       : gt`No matching command.`;
   })();
 
-  return { items, isLoading, emptyState };
+  return { items, settledTrigger, isLoading, emptyState };
 }

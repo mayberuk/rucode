@@ -1,4 +1,4 @@
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "./state/presentation";
 import { isElectron } from "./env";

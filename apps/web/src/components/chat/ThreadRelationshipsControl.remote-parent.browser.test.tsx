@@ -1,8 +1,9 @@
-import { EnvironmentId, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
-
 import { render, type Screen } from "../../../test/render";
+import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
 const { read, toast } = vi.hoisted(() => ({
   read: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -52,7 +53,7 @@ vi.mock(import("../../state/orchestration"), async (original) => {
 });
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
-  useThreadProjection: () => null,
+  useThreadOutline: () => null,
   useThreadRelationshipShells: (ref: { threadId: ThreadId }) => [
     ref.threadId === handoffThreadId ? handoff : child,
   ],
@@ -67,8 +68,6 @@ vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: toast } };
 });
-
-import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
 const childPath = `/${childEnvironmentId}/${childThreadId}`;
 const parentPath = `/${parentEnvironmentId}/parent-thread`;

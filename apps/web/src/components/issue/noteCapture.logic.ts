@@ -1,8 +1,5 @@
-import {
-  ISSUE_CREATE_MAX_ATTACHMENTS,
-  type EnvironmentId,
-  type ProjectId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ISSUE_CREATE_MAX_ATTACHMENTS } from "@t3tools/contracts/issue";
 
 import type { AttachmentUploadState } from "~/lib/attachmentUploadState";
 

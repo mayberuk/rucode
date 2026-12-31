@@ -1,4 +1,5 @@
-import { type EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { mSource, msg } from "gt-react";
 
 import {

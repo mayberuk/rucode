@@ -18,7 +18,7 @@ import {
   SlackUserId,
   slackConversationKey,
   slackMessageKey,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

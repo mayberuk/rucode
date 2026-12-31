@@ -1,10 +1,12 @@
 import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
+} from "@t3tools/contracts/ipc";
+import type {
   SshLinkRoute,
   SshLinkRouteReason,
   SshLinkRoutesState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sshLinkRoutes";
 import * as SshAuth from "@t3tools/ssh/auth";
 import {
   baseSshArgs,
@@ -30,7 +32,8 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";

@@ -1,14 +1,13 @@
 import {
-  AccountKey,
   AccountPoolBook,
   type AccountPoolEdit,
   AccountPoolError,
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderInstanceId,
   type PoolBookAccount,
   type PoolBookPool,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountPools";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

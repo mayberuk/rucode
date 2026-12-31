@@ -1,28 +1,28 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CheckpointId,
-  CoordinatorDirectoryResult,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
-  OrchestratorMcpFailure,
   ProjectId,
-  ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-  type Fact,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { CoordinatorDirectoryResult, type Fact } from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { readFact } from "@t3tools/shared/coordinator";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";

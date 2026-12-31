@@ -1,11 +1,11 @@
 import {
   AccountKey,
   AccountPoolKey,
-  EnvironmentId,
-  ProviderInstanceId,
   type AccountReadBack,
   type AccountRegistryEntry,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

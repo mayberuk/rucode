@@ -1,4 +1,5 @@
-import type { DesktopSshEnvironmentTarget, SshLinkRoutesState } from "@t3tools/contracts";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import type { SshLinkRoutesState } from "@t3tools/contracts/sshLinkRoutes";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

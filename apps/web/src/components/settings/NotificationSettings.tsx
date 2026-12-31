@@ -1,24 +1,18 @@
-import { useAtomValue } from "@effect/atom-react";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type { ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { useGT, useMessages } from "gt-react";
+import { NOTIFICATION_MODE_LABELS } from "../../threadNotifications";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SettingsRow } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
+import { useNotificationMode } from "./useNotificationMode";
+import { useAtomValue } from "@effect/atom-react";
+import type { ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { useEffect, useState } from "react";
-
-import {
-  hasDesktopNotifications,
-  hasNotificationSound,
-  NOTIFICATION_MODE_LABELS,
-  unlockNotificationAudio,
-} from "../../threadNotifications";
 import { updateChief } from "../../rpc/chief";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useChief } from "../chief/useChief";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { IphoneSteps } from "./IphoneSteps";
-import { SettingsRow } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 
 export function NotificationSettings() {
   const state = useChief();
@@ -36,20 +30,13 @@ function ThreadNotificationSettings() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
-  const mode = useScopedSettings((settings) => settings.notificationMode);
-  const updateSettings = useUpdateScopedSettings();
-  const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
-  const [requesting, setRequesting] = useState(false);
-
-  const blocked = gt`Blocked. Allow notifications for RuCode in your browser or system settings, then try again.`;
+  const { mode, setMode, requesting, permissionMessage } = useNotificationMode();
 
   return (
     <SettingsRow
       {...searchableSetting("thread-notifications")}
       description={
-        (typeof Notification !== "undefined" && Notification.permission === "denied"
-          ? blocked
-          : permissionMessage) ??
+        permissionMessage ??
         gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while RuCode is open.`
       }
       control={
@@ -64,34 +51,7 @@ function ThreadNotificationSettings() {
               value !== "notifications-and-sound"
             )
               return;
-            setPermissionMessage(null);
-            if (hasNotificationSound(value)) unlockNotificationAudio();
-            if (hasDesktopNotifications(value)) {
-              if (typeof Notification === "undefined" || !window.isSecureContext) {
-                setPermissionMessage(
-                  gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`,
-                );
-                return;
-              }
-              setRequesting(true);
-              const permission = await settlePromise(() => Notification.requestPermission());
-              setRequesting(false);
-              if (permission._tag === "Failure") {
-                setPermissionMessage(
-                  gt`Notifications are unavailable in this browser. Sound only is still available.`,
-                );
-                return;
-              }
-              if (permission.value !== "granted") {
-                setPermissionMessage(
-                  permission.value === "denied"
-                    ? blocked
-                    : gt`Choose this option again to allow notifications. Sound only is still available.`,
-                );
-                return;
-              }
-            }
-            updateSettings({ notificationMode: value });
+            await setMode(value);
           }}
         >
           <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Thread notifications`}>

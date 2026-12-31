@@ -1,4 +1,4 @@
-import type { IssueDetail } from "@t3tools/contracts";
+import type { IssueDetail } from "@t3tools/contracts/issue";
 
 import type { NoteChipRef } from "~/lib/noteContext";
 import { useServerConfigs } from "~/state/entities";

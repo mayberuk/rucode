@@ -1,10 +1,10 @@
 import type {
   CoordinatorThreadRecord,
-  PluginLiveInitiative,
   SourceHealth,
-  ThreadPullRequestLink,
   WaitingOn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { PluginLiveInitiative } from "@t3tools/contracts/pluginCards";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
 
 import { sameData } from "../sameData.ts";

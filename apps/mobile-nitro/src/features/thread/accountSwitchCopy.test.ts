@@ -1,14 +1,12 @@
+import { AccountSwitchRecord, type ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
 import {
   AccountKey,
   AccountPoolKey,
-  AccountSwitchRecord,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
   type AccountRegistryEntry,
   type AccountRegistrySnapshot,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { mergeAccountFleet, type AccountFleet } from "@t3tools/shared/accountRegistry";
 import type {
   SwitchAnnouncement,

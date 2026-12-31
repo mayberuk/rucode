@@ -1,15 +1,14 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   NoteError,
-  ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
   type NoteMatch,
   type NotesSearchInput,
   type NotesSearchResult,
-  type OrchestrationThreadSearchMatch,
-  type ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts/threadSearch";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -249,8 +248,6 @@ describe("notes in Search", () => {
     {
       how: "Enter",
       choose: async () => {
-        // The first press takes hold of the top row, the second moves below it.
-        await userEvent.keyboard("{ArrowDown}");
         await userEvent.keyboard("{ArrowDown}");
         await expect.element(option(/Laptop copy/)).toHaveAttribute("data-active");
         await userEvent.keyboard("{Enter}");
@@ -404,8 +401,6 @@ describe("notes in Search", () => {
     await app.search("zebra", ["local", "laptop"]);
     await app.answer("local", "zebra", [match("a"), match("b")]);
     await expect.element(option(/^Note a/)).toBeVisible();
-    // The first press after typing takes hold of the top row.
-    await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(option(/^Note b ?Open/)).toHaveAttribute("data-active");
 

@@ -1,10 +1,7 @@
-import {
-  CoordinatorError,
-  EnvironmentAuthorizationError,
-  RuntimeRequestId,
-  type SidebarProfile,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import { DEFAULT_CLIENT_SETTINGS, type SidebarProfile } from "@t3tools/contracts/settings";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
