@@ -1048,6 +1048,64 @@ function serializeManifest(manifest: ThirdPartyLicenseManifest): string {
   return `${JSON.stringify(manifest)}\n`;
 }
 
+interface RecordedLicenseInputs {
+  readonly bundleName: string;
+  readonly configFile: string | null;
+  readonly packageManifests: ReadonlyArray<{ readonly bundle: string; readonly path: string }>;
+  readonly bundledModules: ReadonlyArray<string>;
+}
+
+/** Paths are stored relative to the record's folder, so another checkout can read them. */
+async function recordLicenseInputs(
+  recordFile: string,
+  options: ThirdPartyLicensesPluginOptions,
+  moduleIds: ReadonlyArray<string>,
+): Promise<void> {
+  const root = NodePath.dirname(NodePath.resolve(recordFile));
+  const relative = (path: string | URL) => NodePath.relative(root, asPath(path));
+  const bundledModules: string[] = [];
+  for (const moduleId of moduleIds) {
+    const filePath = moduleFilePath(moduleId);
+    if (filePath && (await fileExists(filePath))) bundledModules.push(relative(filePath));
+  }
+  const record: RecordedLicenseInputs = {
+    bundleName: options.bundleName,
+    configFile: options.configFile === undefined ? null : relative(options.configFile),
+    packageManifests: options.packageManifests.map(({ bundle, path }) => ({
+      bundle,
+      path: relative(path),
+    })),
+    bundledModules,
+  };
+  await NodeFSP.writeFile(recordFile, JSON.stringify(record));
+}
+
+/**
+ * Writes the license file again for a bundle built on another machine. Platform packages
+ * come from the installed tree, so the file differs by the OS that generates it.
+ */
+export async function regenerateThirdPartyLicenses(
+  recordFile: string,
+  outputFile: string,
+): Promise<void> {
+  const root = NodePath.dirname(NodePath.resolve(recordFile));
+  const record = JSON.parse(await NodeFSP.readFile(recordFile, "utf8")) as RecordedLicenseInputs;
+  const absolute = (path: string) => NodePath.resolve(root, path);
+  const bundledModuleIds = record.bundledModules.map(absolute);
+  // The generator skips a module it cannot find, which would drop its notice without a word.
+  await Promise.all(bundledModuleIds.map((moduleId) => NodeFSP.access(moduleId)));
+  const manifest = await generateThirdPartyLicenseManifest({
+    bundleName: record.bundleName,
+    bundledModuleIds,
+    packageManifests: record.packageManifests.map(({ bundle, path }) => ({
+      bundle,
+      path: absolute(path),
+    })),
+    ...(record.configFile === null ? {} : { configFile: absolute(record.configFile) }),
+  });
+  await NodeFSP.writeFile(outputFile, serializeManifest(manifest));
+}
+
 export function thirdPartyLicensesPlugin(options: ThirdPartyLicensesPluginOptions): Plugin {
   return {
     name: "t3code:third-party-licenses",
@@ -1080,9 +1138,12 @@ export function thirdPartyLicensesPlugin(options: ThirdPartyLicensesPluginOption
       });
     },
     async generateBundle(_outputOptions, bundle) {
+      const moduleIds = moduleIdsFromBundle(bundle);
+      const recordFile = process.env.T3CODE_LICENSE_INPUTS_FILE;
+      if (recordFile) await recordLicenseInputs(recordFile, options, moduleIds);
       const manifest = await generateThirdPartyLicenseManifest({
         packageManifests: options.packageManifests,
-        bundledModuleIds: moduleIdsFromBundle(bundle),
+        bundledModuleIds: moduleIds,
         bundleName: options.bundleName,
         ...(options.configFile !== undefined ? { configFile: options.configFile } : {}),
       });

@@ -84,11 +84,30 @@ jobs:
           cp .env.example .env
 
       - name: Build JS bundle
+        env:
+          T3CODE_LICENSE_INPUTS_FILE: ${{ github.workspace }}/third-party-license-inputs.json
         run: vp run build:desktop:bundle
 
       # CI's copy of this check can sit queued while a release publishes.
       - name: Verify preload bundle output
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
+      # Before branding: macOS packaging brands the web client itself. It drops these source maps
+      # too, but reads the server's, so those stay.
+      - name: Pack JS bundle for the macOS app
+        run: |
+          tar -cf "$RUNNER_TEMP/desktop-bundle.tar" \
+            --exclude='apps/server/dist/client/*.map' --exclude='apps/desktop/dist-electron/*.map' \
+            third-party-license-inputs.json apps/server/dist apps/desktop/dist-electron
+
+      - name: Upload JS bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-bundle
+          path: ${{ runner.temp }}/desktop-bundle.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 5
 
       - name: Apply web client branding
         run: node scripts/apply-web-brand-assets.ts production apps/server/dist/client
@@ -140,6 +159,10 @@ jobs:
     # build stages arm64 dependencies and binaries regardless of the host CPU.
     runs-on: macos-26-intel
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # Finds the Linux job's bundle in this run.
+      actions: read
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -172,8 +195,57 @@ jobs:
           node scripts/update-release-package-versions.ts "$VERSION"
           cp .env.example .env
 
-      - name: Build JS bundle
-        run: vp run build:desktop:bundle
+      # Polls instead of using `needs`, so this job installs while Linux builds.
+      - name: Fetch the Linux job's JS bundle
+        timeout-minutes: 20
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const run = { ...context.repo, run_id: context.runId, per_page: 100 };
+            const attempt_number = Number(process.env.GITHUB_RUN_ATTEMPT);
+            const producer = 'Build Linux x64 server archive';
+            for (;;) {
+              try {
+                const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, { ...run, attempt_number });
+                const job = jobs.find(({ name }) => name === producer);
+                const { data } = await github.rest.actions.listWorkflowRunArtifacts({ ...run, name: 'desktop-bundle' });
+                // An earlier attempt's bundle stays in the run and may carry another version.
+                const bundle = data.artifacts
+                  .filter(({ created_at }) => job?.started_at && created_at >= job.started_at)
+                  .sort((a, b) => b.id - a.id)[0];
+                if (bundle) {
+                  const { data: zip } = await github.rest.actions.downloadArtifact({
+                    ...context.repo,
+                    artifact_id: bundle.id,
+                    archive_format: 'zip',
+                    request: { signal: AbortSignal.timeout(120_000) },
+                  });
+                  const bytes = Buffer.from(zip);
+                  const digest = `sha256:${require('crypto').createHash('sha256').update(bytes).digest('hex')}`;
+                  if (digest !== bundle.digest) throw new Error(`desktop-bundle is ${digest}, expected ${bundle.digest}`);
+                  require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/desktop-bundle.zip`, bytes);
+                  return core.info(`Downloaded desktop-bundle ${bundle.id} (${digest}).`);
+                }
+                if (job?.conclusion) {
+                  return core.setFailed(`${producer} ended (${job.conclusion}) without desktop-bundle.`);
+                }
+              } catch (error) {
+                core.warning(`Could not fetch desktop-bundle: ${error.message}`);
+              }
+              await new Promise((resolve) => setTimeout(resolve, 5_000));
+            }
+
+      - name: Unpack JS bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -p "$RUNNER_TEMP/desktop-bundle.zip" desktop-bundle.tar | tar -xf -
+
+      # The one file that differs by build OS: it lists the installed platform packages.
+      - name: Write this Mac's third-party license file
+        run: |
+          node scripts/regenerate-third-party-licenses.ts \
+            third-party-license-inputs.json apps/server/dist/client/third-party-licenses.json
 
       # CI's copy of this check can sit queued while a release publishes.
       - name: Verify preload bundle output

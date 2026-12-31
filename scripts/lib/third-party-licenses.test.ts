@@ -4,9 +4,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { generateThirdPartyLicenseManifest } from "./third-party-licenses.js";
+import {
+  generateThirdPartyLicenseManifest,
+  regenerateThirdPartyLicenses,
+  thirdPartyLicensesPlugin,
+} from "./third-party-licenses.js";
 
 const tempDirectories: string[] = [];
 
@@ -125,6 +129,46 @@ describe("third-party license generation", () => {
       "demo-dependency",
       "other-dependency",
     ]);
+  });
+
+  it("writes the plugin's own file again from the recorded inputs", async () => {
+    const { appManifest, configFile, root } = await createFixture();
+    const bundled = NodePath.join(root, "node_modules", "bundled-only");
+    await writeJson(NodePath.join(bundled, "package.json"), {
+      name: "bundled-only",
+      version: "1.0.0",
+      license: "MIT",
+    });
+    await NodeFSP.writeFile(NodePath.join(bundled, "LICENSE"), "Bundled license\n", "utf8");
+    await NodeFSP.writeFile(NodePath.join(bundled, "index.js"), "export {};\n", "utf8");
+    const recordFile = NodePath.join(root, "inputs.json");
+    const outputFile = NodePath.join(root, "licenses.json");
+    vi.stubEnv("T3CODE_LICENSE_INPUTS_FILE", recordFile);
+
+    let emitted = "";
+    const plugin = thirdPartyLicensesPlugin({
+      bundleName: "web",
+      configFile,
+      packageManifests: [{ bundle: "web", path: appManifest }],
+    });
+    const generateBundle = plugin.generateBundle as unknown as (
+      this: { emitFile: (file: { source: string }) => void },
+      options: unknown,
+      bundle: unknown,
+    ) => Promise<void>;
+    await generateBundle.call(
+      { emitFile: (file) => (emitted = file.source) },
+      {},
+      { chunk: { type: "chunk", modules: { [NodePath.join(bundled, "index.js")]: {} } } },
+    );
+    vi.unstubAllEnvs();
+    await regenerateThirdPartyLicenses(recordFile, outputFile);
+
+    expect(emitted).toContain("Bundled license");
+    expect(await NodeFSP.readFile(outputFile, "utf8")).toBe(emitted);
+
+    await NodeFSP.rm(NodePath.join(bundled, "index.js"));
+    await expect(regenerateThirdPartyLicenses(recordFile, outputFile)).rejects.toThrow("ENOENT");
   });
 
   it("fails when a production package has no distributable notice text", async () => {
