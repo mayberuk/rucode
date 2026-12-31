@@ -28,6 +28,7 @@ const OWN_LINE_KINDS: ReadonlySet<string> = new Set([
   "gate-failing",
   "part-not-started",
   "driver-plan",
+  "nobody",
   WAIT_END_FACT,
   "wait-moved",
 ]);

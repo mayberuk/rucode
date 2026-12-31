@@ -294,7 +294,12 @@ export class WakeScheduler extends Context.Service<
 /** A chat that stands still with nothing to wake it; its alert goes into a running turn. */
 export const STOPPED_FACT = "stopped";
 /** The alerts that only say a chat stands still, which a snooze on that chat silences. */
-export const IDLE_FACTS: ReadonlySet<string> = new Set([STOPPED_FACT, "idle", "standstill"]);
+export const IDLE_FACTS: ReadonlySet<string> = new Set([
+  STOPPED_FACT,
+  "idle",
+  "standstill",
+  "nobody",
+]);
 /** How far back a question the coordinator was shown is looked for. */
 const RECENT_WAKES = 50;
 /** The batch survives a restart in one record under this id. */

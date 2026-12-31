@@ -56,6 +56,7 @@ import {
 } from "./WakeRules.ts";
 import {
   CacheWindowSource,
+  PersonActivity,
   WakeDelivery,
   WakeScheduler,
   layer as schedulerLayer,
@@ -385,6 +386,14 @@ const doubles = Layer.unwrap(
               : Effect.die(`window read for ${threadId}`),
         }),
       ),
+      Layer.succeed(PersonActivity, {
+        lastMessageAt: () => Effect.succeed(null),
+        snoozedUntil: (threadId) =>
+          Effect.map(Ref.get(rig.threadStates), (states) => {
+            const until = states.get(threadId)?.snoozedUntil;
+            return until == null ? null : Date.parse(until);
+          }),
+      }),
       Layer.succeed(
         WakeDelivery,
         WakeDelivery.of({
@@ -2183,6 +2192,23 @@ describe("dispatch runs", () => {
       yield* ticks(3);
       assert.deepStrictEqual(yield* standstill, [["nobody", worker]]);
       assert.lengthOf(yield* idleSaid, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a waiting alert that nobody works on a chat is dropped once it is snoozed", () =>
+    Effect.gen(function* () {
+      const { scheduler } = yield* begin;
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* ticks(1);
+      assert.deepStrictEqual(
+        (yield* scheduler.pending).map((item) => item.fact.text),
+        ["nobody has worked on this for at least 10 minutes"],
+      );
+
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(86_400) });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
     }).pipe(Effect.provide(testLayer)),
   );
 

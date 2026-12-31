@@ -1757,7 +1757,10 @@ const make = Effect.gen(function* () {
           ruleId,
           threadId,
           threadTitle: record.title,
-          fact: { kind: "driver-plan", text: truncate(detail, SUMMARY_MAX) },
+          fact: {
+            kind: what === "nobody" ? "nobody" : "driver-plan",
+            text: truncate(detail, SUMMARY_MAX),
+          },
           source: money ? "usage-pricing" : "rucode-events",
           observedAt: now,
           count: 1,
