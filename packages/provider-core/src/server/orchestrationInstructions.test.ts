@@ -25,17 +25,14 @@ describe("T3 orchestration instructions", () => {
       candidate.includes("`t3_thread_handoff`"),
     );
     assert.include(line, "Continuing this thread there: `t3_thread_handoff`");
-    assert.include(
-      line,
-      "A fresh thread from a handoff file, here or there: `t3_thread_fresh_handoff`",
-    );
+    assert.include(line, "Fresh thread from a handoff file, anywhere: `t3_thread_fresh_handoff`");
   });
 
   it("ask for a model on every delegate, with or without native subagents", () => {
     for (const nativeSubagents of [true, false]) {
       assert.include(
         t3CodeOrchestrationSections(nativeSubagents)[0],
-        "Every `delegate_task` names `target.model`, even your own, unless a listed delegate profile covers the child: then pass `target.profile` or `role` alone, no model.",
+        "Every `delegate_task` names `target.model`, even your own, unless a listed delegate profile covers it: then pass `target.profile` or `role` alone, no model.",
       );
     }
   });
