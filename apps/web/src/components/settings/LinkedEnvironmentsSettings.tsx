@@ -74,8 +74,6 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { useSearchableSetting } from "./settingsSearch";
 import { linkSameMachine } from "~/state/sameMachine";
 
-
-
 // Console log labels for the atom commands.
 const UNLINK_COMMAND_LABEL = "unlink environment";
 const LINK_COMMAND_LABEL = "link environment";
@@ -655,26 +653,14 @@ export function LinkEnvironmentDialog({
             )}
           </DialogTitle>
           <DialogDescription>
-<<<<<<< ours
             {sameMachine === undefined ? (
               <T>
                 Agents here can then launch, message and wait on threads there. It appears under
-                Authorized clients in that environment's Sharing & access, where it can be revoked.
+                Clients in that environment's Sharing & access, where it can be revoked.
               </T>
             ) : (
               <T>Get the pairing code from Sharing & access on that login.</T>
             )}
-||||||| base
-            <T>
-              Agents here can then launch, message and wait on threads there. It appears under
-              Authorized clients in that environment's Sharing & access, where it can be revoked.
-            </T>
-=======
-            <T>
-              Agents here can then launch, message and wait on threads there. It appears under
-              Clients in that environment's Sharing & access, where it can be revoked.
-            </T>
->>>>>>> theirs
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

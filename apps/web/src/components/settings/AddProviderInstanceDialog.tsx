@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -27,12 +26,12 @@ import {
   ProviderInstanceId,
   type ProviderInstanceEnvironmentVariable,
 } from "@t3tools/contracts/providerInstance";
-import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import * as Schema from "effect/Schema";
-import { T, useGT, useMessages, Var, msg } from "gt-react";
-import { AlertTriangleIcon, CheckIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
+import { T, useGT, useMessages, Var } from "gt-react";
+import { AlertTriangleIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+
 import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
@@ -41,14 +40,11 @@ import { cn } from "../../lib/utils";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
-import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
@@ -64,8 +60,6 @@ import { useSecretSources } from "./SecretSourceInput";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 import { ProviderOptionGrid } from "./ProviderOptionGrid";
-import type { MessageResolver } from "../../i18n/messages";
-
 
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
@@ -86,58 +80,6 @@ const ACP_COMMAND_FORM = pickAcpFields("commandPath");
 const ACP_ID_FORM = pickAcpFields("agentId");
 const ACP_ID_ADVANCED_FORM = pickAcpFields("commandPath", "authMethodId");
 
-<<<<<<< ours
-const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
-const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
-const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
-const DEFAULT_DRIVER_OPTION = providerClients.definitions[0]!;
-const DRIVER_OPTIONS = providerClients.definitions.filter(
-  (option) => option.driverKind !== ACP_REGISTRY_DRIVER_KIND,
-);
-const FEATURED_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured !== false);
-const MORE_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured === false);
-const EMPTY_CONFIG_DRAFT: Record<string, unknown> = {};
-function validateInstanceId(
-  id: string,
-  existing: ReadonlySet<string>,
-  resolve: MessageResolver,
-): string | null {
-  if (id.length === 0) return resolve(msg("Instance ID is required."));
-  if (id.length > 64) return resolve(msg("Instance ID must be 64 characters or fewer."));
-  if (!INSTANCE_ID_PATTERN.test(id)) {
-    return resolve(
-      msg("Instance ID must start with a letter and use only letters, digits, '-', or '_'."),
-    );
-  }
-  if (existing.has(id)) return resolve(msg`An instance named '${{ id }}' already exists.`);
-  return null;
-||||||| base
-
-const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
-const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
-const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
-const DEFAULT_DRIVER_OPTION = providerClients.definitions[0]!;
-const DRIVER_OPTIONS = providerClients.definitions.filter(
-  (option) => option.driverKind !== ACP_REGISTRY_DRIVER_KIND,
-);
-const FEATURED_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured !== false);
-const MORE_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured === false);
-const EMPTY_CONFIG_DRAFT: Record<string, unknown> = {};
-function validateInstanceId(
-  id: string,
-  existing: ReadonlySet<string>,
-  resolve: MessageResolver,
-): string | null {
-  if (id.length === 0) return resolve(msg("Instance ID is required."));
-  if (id.length > 64) return resolve(msg("Instance ID must be 64 characters or fewer."));
-  if (!INSTANCE_ID_PATTERN.test(id)) {
-    return resolve(
-      msg("Instance ID must start with a letter and use only letters, digits, '-', or '_'."),
-    );
-  }
-  if (existing.has(id)) return resolve(msg`An instance named '${{ id }}' already exists.`);
-  return null;
-=======
 /** What is being added: a built-in provider, or one of the three ways to add another agent. */
 type Choice =
   | { readonly kind: "provider"; readonly driver: ProviderDriverKind }
@@ -160,65 +102,8 @@ interface Draft {
   readonly instanceIdOverride: string | null;
   readonly config: Record<string, unknown> | undefined;
   readonly environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>;
->>>>>>> theirs
 }
 
-<<<<<<< ours
-||||||| base
-function ProviderOptionGrid({
-  options,
-  value,
-  disabled,
-  onValueChange,
-  ...labelProps
-}: {
-  readonly options: ReadonlyArray<ProviderClientDefinition>;
-  readonly value: ProviderDriverKind;
-  readonly disabled: boolean;
-  readonly onValueChange: (value: string) => void;
-  readonly "aria-label"?: string;
-  readonly "aria-labelledby"?: string;
-}) {
-  return (
-    <RadioGroup
-      {...labelProps}
-      disabled={disabled}
-      value={value}
-      onValueChange={onValueChange}
-      className="grid grid-cols-1 sm:grid-cols-2"
-    >
-      {options.map((option) => (
-        <RadioPrimitive.Root
-          key={option.driverKind}
-          value={option.driverKind}
-          className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-        >
-          <ProviderInstanceIcon
-            driverKind={option.driverKind}
-            displayName={option.label}
-            iconClassName="size-4"
-          />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {option.label}
-          </span>
-          <RadioPrimitive.Indicator
-            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-            aria-hidden
-          >
-            <CheckIcon className="size-3.5 shrink-0" />
-          </RadioPrimitive.Indicator>
-          {option.badgeLabel ? (
-            <Badge variant="warning" size="sm">
-              {option.badgeLabel}
-            </Badge>
-          ) : null}
-        </RadioPrimitive.Root>
-      ))}
-    </RadioGroup>
-  );
-}
-
-=======
 const newDraft = (choice: Choice): Draft => ({
   label: null,
   accentColor: "",
@@ -231,66 +116,6 @@ const newDraft = (choice: Choice): Draft => ({
         : undefined,
   environment: [],
 });
-
-function ProviderOptionGrid({
-  options,
-  added,
-  value,
-  disabled,
-  onValueChange,
-}: {
-  readonly options: ReadonlyArray<ProviderClientDefinition>;
-  readonly added: ReadonlySet<string>;
-  readonly value: ProviderDriverKind | null;
-  readonly disabled: boolean;
-  readonly onValueChange: (value: string) => void;
-}) {
-  const gt = useGT();
-  return (
-    <RadioGroup
-      aria-label={gt({ context: "wizard step" })`Provider`}
-      disabled={disabled}
-      value={value}
-      onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
-      }}
-      className="grid grid-cols-1 sm:grid-cols-2"
-    >
-      {options.map((option) => (
-        <RadioPrimitive.Root
-          key={option.driverKind}
-          value={option.driverKind}
-          className="relative flex min-h-11 cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-2 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-        >
-          <ProviderInstanceIcon
-            driverKind={option.driverKind}
-            displayName={option.label}
-            iconClassName="size-4"
-          />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {option.label}
-          </span>
-          {option.badgeLabel ? (
-            <Badge variant="warning" size="sm">
-              {option.badgeLabel}
-            </Badge>
-          ) : null}
-          {added.has(option.driverKind) ? (
-            <span className="text-xs text-muted-foreground">
-              {gt({ context: "provider is already set up" })`Added`}
-            </span>
-          ) : null}
-          <RadioPrimitive.Indicator
-            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-            aria-hidden
-          >
-            <CheckIcon className="size-3.5 shrink-0" />
-          </RadioPrimitive.Indicator>
-        </RadioPrimitive.Root>
-      ))}
-    </RadioGroup>
-  );
-}
 
 /** Codex runs on the CLI. The ChatGPT connection stays reachable, as the limited choice it is. */
 function CodexAccountChoice({
@@ -377,7 +202,6 @@ function AgentLinks({ agent }: { readonly agent: AcpRegistrySearchAgent }) {
   );
 }
 
->>>>>>> theirs
 interface AddProviderInstanceDialogProps {
   readonly open: boolean;
   readonly environmentId: EnvironmentId;
@@ -699,6 +523,7 @@ export function AddProviderInstanceDialog({
                 <div className="grid gap-6">
                   {options.length > 0 ? (
                     <ProviderOptionGrid
+                      aria-label={gt({ context: "wizard step" })`Provider`}
                       options={options}
                       added={addedDrivers}
                       value={selectedDriver}

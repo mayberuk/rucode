@@ -3,7 +3,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { mSource, msg } from "gt-react";
+import { mSource } from "gt-react";
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
 import {
   resolveDefaultProviderModelSelection,
@@ -14,7 +14,6 @@ import type { MessageResolver } from "../../i18n/messages";
 import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
 import type { AccountPoolKey, AccountProvider } from "@t3tools/contracts/accounts";
 import { poolResolver } from "@t3tools/shared/accountPoolBook";
-
 
 export interface DefaultModelSettingsPresentation {
   readonly selection: ModelSelection | null;
@@ -64,13 +63,6 @@ export function resolveDefaultModelSettingsPresentation(
     providerNote: null,
   };
 }
-<<<<<<< ours
-
-function providerNote(entry: ProviderInstanceEntry | undefined, resolve: MessageResolver): string {
-  if (!entry) return resolve(msg("This provider is not available on this environment."));
-  if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
-  return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
-}
 
 export function projectPoolOptions(
   book: AccountPoolBook,
@@ -101,12 +93,3 @@ export function accountPoolLabel(
     pools[index]?.settings.name ?? `${provider === "claudeAgent" ? "Claude" : "Codex"} ${index + 1}`
   );
 }
-||||||| base
-
-function providerNote(entry: ProviderInstanceEntry | undefined, resolve: MessageResolver): string {
-  if (!entry) return resolve(msg("This provider is not available on this environment."));
-  if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
-  return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
-}
-=======
->>>>>>> theirs

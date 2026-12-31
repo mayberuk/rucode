@@ -16,7 +16,6 @@ import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/scroll-area";
 import type { MessageResolver } from "../i18n/messages";
 
-
 type ConfirmationCopy = {
   readonly title: string;
   readonly description: string | null;
@@ -66,13 +65,9 @@ export function ConfirmDialogHost() {
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
-<<<<<<< ours
   const confirmLabel = (state.status === "idle" ? undefined : state.confirmLabel) ?? <T>Confirm</T>;
   const otherLabel = state.status === "idle" ? undefined : state.otherLabel;
-||||||| base
-=======
   const details = state.status === "idle" ? null : state.details;
->>>>>>> theirs
   const onCancel = () => queue.respond(state, false);
   const onConfirm = () => queue.respond(state, true);
 

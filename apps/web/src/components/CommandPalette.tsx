@@ -64,12 +64,61 @@ import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { AppWindowIcon, ArrowLeftIcon, BotIcon, BugIcon, ChartNoAxesColumnIcon, GiftIcon, CheckIcon, ChevronRightIcon, CornerLeftUpIcon, FileSearchIcon, FolderGit2Icon, FolderIcon, FolderPlusIcon, MessageSquareDashedIcon, LinkIcon, MessageSquareIcon, PaletteIcon, RotateCcwIcon, SettingsIcon, MonitorIcon, PinIcon, PinOffIcon, PlugIcon, SquarePenIcon, TextSearchIcon, UserPlusIcon, WorkflowIcon, CircleCheckIcon, CircleHelpIcon, ConciergeBellIcon, LayoutDashboardIcon, SlackIcon, SquareTerminalIcon, NotebookPenIcon, OrbitIcon, StickyNoteIcon, WaypointsIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  ArrowLeftIcon,
+  BotIcon,
+  BugIcon,
+  ChartNoAxesColumnIcon,
+  GiftIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CornerLeftUpIcon,
+  FileSearchIcon,
+  FolderGit2Icon,
+  FolderIcon,
+  FolderPlusIcon,
+  MessageSquareDashedIcon,
+  LinkIcon,
+  MessageSquareIcon,
+  PaletteIcon,
+  RotateCcwIcon,
+  SettingsIcon,
+  MonitorIcon,
+  PinIcon,
+  PinOffIcon,
+  PlugIcon,
+  SquarePenIcon,
+  TextSearchIcon,
+  UserPlusIcon,
+  WorkflowIcon,
+  CircleCheckIcon,
+  CircleHelpIcon,
+  ConciergeBellIcon,
+  LayoutDashboardIcon,
+  SlackIcon,
+  SquareTerminalIcon,
+  NotebookPenIcon,
+  OrbitIcon,
+  StickyNoteIcon,
+  WaypointsIcon,
+} from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
-import { useDeferredValue, useEffect, useId, useImperativeHandle, useReducer, useRef, useState, type KeyboardEvent, type RefObject, type ReactNode } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useReducer,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
@@ -151,7 +200,11 @@ import {
   resolveProjectPathForDispatch,
 } from "@t3tools/client-runtime/state/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
-import { getCommandPaletteReturnFocus, useCommandPalettePopupMount, useCommandPaletteStore, dispatchCommandPalette, useCommandPaletteMount } from "../commandPaletteStore";
+import {
+  getCommandPaletteReturnFocus,
+  useCommandPalettePopupMount,
+  useCommandPaletteStore,
+} from "../commandPaletteStore";
 import {
   ISSUES_PANEL_REF,
   PULL_REQUESTS_PANEL_REF,
@@ -174,7 +227,42 @@ import {
   resolveProjectPickerTarget,
   resolveWslProjectSelection,
 } from "../wslPaths";
-import { resolveCommandPaletteProject, ADDON_ICON_CLASS, browseInputEndPaddingClass, buildBrowseGroups, buildRootGroups, buildLinkedThreadActionItems, buildCommandPaletteRows, enumerateCommandPaletteItems, findHighlightedCommandPaletteItem, type CommandPaletteActionItem, type CommandPaletteOpenIntent, type CommandPaletteProject, type CommandPaletteReturnContext, type CommandPaletteSubmenuItem, type CommandPaletteView, filterCommandPaletteGroups, buildNestedSearchItems, filterPinnedBrowseEntries, getCommandPaletteInputPlaceholder, getCommandPaletteMode, ITEM_ICON_CLASS, RECENT_THREAD_LIMIT, createCommandPaletteSearchState, type CommandPaletteGroup, resolveAddProjectEntry, type AddProjectCloneFlow, type AddProjectEnvironmentOption, buildPaletteRemoteSourceReadiness, errorMessage, getEnvironmentBrowsePlatform, remoteProjectInputPlaceholder, reduceCommandPaletteSearchState, type SearchOverlayMode, buildChiefActionItem } from "./CommandPalette.logic";
+import {
+  resolveCommandPaletteProject,
+  ADDON_ICON_CLASS,
+  browseInputEndPaddingClass,
+  buildBrowseGroups,
+  buildRootGroups,
+  buildLinkedThreadActionItems,
+  buildCommandPaletteRows,
+  enumerateCommandPaletteItems,
+  findHighlightedCommandPaletteItem,
+  type CommandPaletteActionItem,
+  type CommandPaletteOpenIntent,
+  type CommandPaletteProject,
+  type CommandPaletteReturnContext,
+  type CommandPaletteSubmenuItem,
+  type CommandPaletteView,
+  filterCommandPaletteGroups,
+  buildNestedSearchItems,
+  filterPinnedBrowseEntries,
+  getCommandPaletteInputPlaceholder,
+  getCommandPaletteMode,
+  ITEM_ICON_CLASS,
+  RECENT_THREAD_LIMIT,
+  createCommandPaletteSearchState,
+  type CommandPaletteGroup,
+  resolveAddProjectEntry,
+  type AddProjectCloneFlow,
+  type AddProjectEnvironmentOption,
+  buildPaletteRemoteSourceReadiness,
+  errorMessage,
+  getEnvironmentBrowsePlatform,
+  remoteProjectInputPlaceholder,
+  reduceCommandPaletteSearchState,
+  type SearchOverlayMode,
+  buildChiefActionItem,
+} from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
 import {
@@ -223,11 +311,11 @@ import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog"
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { COPY_SHORTCUT, resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
-import { CommandDialogPopup, CommandFooterAction, CommandDialog } from "./ui/command";
+import { CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
-import { useComposerHandleContext, ComposerHandleContext } from "../composerHandleContext";
+import { useComposerHandleContext } from "../composerHandleContext";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
@@ -248,12 +336,8 @@ import { useJarvisEnabled } from "./jarvis/useJarvisToday";
 import { useCoordinatorHomes, useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import { useCommandPaletteNoteItems } from "./CommandPaletteNoteItems";
 import { useReviewAskPaletteItem } from "./reviewAsk/ReviewAskMenuItem";
-import { NoteCaptureDialogHost, openNoteCapture } from "~/components/issue/NoteCaptureDialog";
+import { openNoteCapture } from "~/components/issue/NoteCaptureDialog";
 import { notesSearchFromUrl } from "~/components/notes/notesSearch.logic";
-import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
-import type { ChatComposerHandle } from "./chat/ChatComposer";
-
-
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -295,119 +379,6 @@ function isRunningCustomFrontend(): boolean {
   return runningCustomFrontend;
 }
 
-<<<<<<< ours
-export function CommandPalette({ children }: { children: ReactNode }) {
-  useCommandPaletteMount();
-  const state = useCommandPaletteStore();
-  const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
-    dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
-  const composerHandleRef = useRef<ChatComposerHandle | null>(null);
-  const submenuEscapeRef = useRef<(() => boolean) | null>(null);
-
-  return (
-    <ComposerHandleContext value={composerHandleRef}>
-      <ThreadContextDragGhost />
-      <NoteCaptureDialogHost />
-      <CommandDialog
-        open={state.open}
-        onOpenChange={(open, eventDetails) => {
-          // Held Escape emits repeat keydowns; only a fresh press should step back or close.
-          if (!open && eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
-            eventDetails.cancel();
-            return;
-          }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
-            eventDetails.cancel();
-            dispatchCommandPalette({ _tag: "BackToCommand" });
-            return;
-          }
-          if (
-            !open &&
-            eventDetails.reason === "escape-key" &&
-            state.mode === "command" &&
-            submenuEscapeRef.current?.()
-          ) {
-            eventDetails.cancel();
-            return;
-          }
-          setOpen(open);
-        }}
-      >
-        <div className="contents" inert={state.open}>
-          {children}
-        </div>
-        <CommandPaletteDialog
-          mode={state.mode}
-          session={state.session}
-          openIntent={state.openIntent}
-          setOpen={setOpen}
-          openChildSearch={openChildSearch}
-          initialContext={state.restoredSearch}
-          submenuEscapeRef={submenuEscapeRef}
-        />
-      </CommandDialog>
-    </ComposerHandleContext>
-  );
-}
-
-||||||| base
-export function CommandPalette({ children }: { children: ReactNode }) {
-  useCommandPaletteMount();
-  const state = useCommandPaletteStore();
-  const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
-    dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
-  const composerHandleRef = useRef<ChatComposerHandle | null>(null);
-  const submenuEscapeRef = useRef<(() => boolean) | null>(null);
-
-  return (
-    <ComposerHandleContext value={composerHandleRef}>
-      <ThreadContextDragGhost />
-      <CommandDialog
-        open={state.open}
-        onOpenChange={(open, eventDetails) => {
-          // Held Escape emits repeat keydowns; only a fresh press should step back or close.
-          if (!open && eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
-            eventDetails.cancel();
-            return;
-          }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
-            eventDetails.cancel();
-            dispatchCommandPalette({ _tag: "BackToCommand" });
-            return;
-          }
-          if (
-            !open &&
-            eventDetails.reason === "escape-key" &&
-            state.mode === "command" &&
-            submenuEscapeRef.current?.()
-          ) {
-            eventDetails.cancel();
-            return;
-          }
-          setOpen(open);
-        }}
-      >
-        <div className="contents" inert={state.open}>
-          {children}
-        </div>
-        <CommandPaletteDialog
-          mode={state.mode}
-          session={state.session}
-          openIntent={state.openIntent}
-          setOpen={setOpen}
-          openChildSearch={openChildSearch}
-          initialContext={state.restoredSearch}
-          submenuEscapeRef={submenuEscapeRef}
-        />
-      </CommandDialog>
-    </ComposerHandleContext>
-  );
-}
-
-=======
->>>>>>> theirs
 function CommandPalettePopupMountMarker() {
   useCommandPalettePopupMount();
   return null;
@@ -3631,51 +3602,6 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-<<<<<<< ours
-    const firstItemValue = autoHighlightsFirstRow ? resultRows.itemValues[0] : undefined;
-    if (
-      event.key === "ArrowDown" &&
-      highlightClearedRef.current &&
-      firstItemValue &&
-      !event.nativeEvent.isComposing
-    ) {
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
-      event.preventDefault();
-      highlightClearedRef.current = false;
-      movedByKeyboardRef.current = true;
-      highlightItem(firstItemValue);
-      markSearchInteracted();
-      scrollCommandPaletteRowIntoView(
-        resultListRef.current,
-        resultRows.rowIndexByItemIndex[0] ?? 0,
-        true,
-      );
-      return;
-    }
-
-||||||| base
-    const firstItemValue = autoHighlightsFirstRow ? resultRows.itemValues[0] : undefined;
-    if (
-      event.key === "ArrowDown" &&
-      highlightClearedRef.current &&
-      firstItemValue &&
-      !event.nativeEvent.isComposing
-    ) {
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
-      event.preventDefault();
-      highlightClearedRef.current = false;
-      highlightItem(firstItemValue);
-      markSearchInteracted();
-      scrollCommandPaletteRowIntoView(
-        resultListRef.current,
-        resultRows.rowIndexByItemIndex[0] ?? 0,
-        true,
-      );
-      return;
-    }
-
-=======
->>>>>>> theirs
     // Virtualization may unmount the highlighted row; handle Enter directly instead of Base UI's click.
     if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       const rowsAreStale = deferredQuery !== query;

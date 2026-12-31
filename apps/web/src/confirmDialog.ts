@@ -2,7 +2,6 @@ import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contra
 import type { ReactNode } from "react";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 
-
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
@@ -12,13 +11,9 @@ type Confirmation = {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-<<<<<<< ours
   readonly confirmLabel: ConfirmDialogOptions["confirmLabel"];
   readonly otherLabel?: string | undefined;
-||||||| base
-=======
   readonly details: ReactNode;
->>>>>>> theirs
 };
 
 /** `"other"` is the destructive second choice of `requestChoiceDialog`. */
@@ -43,16 +38,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-<<<<<<< ours
     const { resolve: _resolve, ...confirmation } = next;
     publish({ status: "confirming", ...confirmation });
-||||||| base
-    const { message, variant, initialFocus } = next;
-    publish({ status: "confirming", message, variant, initialFocus });
-=======
-    const { message, variant, initialFocus, details } = next;
-    publish({ status: "confirming", message, variant, initialFocus, details });
->>>>>>> theirs
   }
 
   function reset() {
@@ -69,26 +56,19 @@ function createConfirmDialogQueue() {
         if (listeners.delete(listener) && listeners.size === 0) reset();
       };
     },
-<<<<<<< ours
-    request(message: string, options?: ConfirmDialogOptions & { readonly otherLabel?: string }) {
-||||||| base
-    request(message: string, options?: ConfirmDialogOptions) {
-=======
-    request(message: string, options?: ConfirmDialogRequestOptions) {
->>>>>>> theirs
+    request(
+      message: string,
+      options?: ConfirmDialogRequestOptions & { readonly otherLabel?: string },
+    ) {
       if (listeners.size === 0) return undefined;
       return new Promise<ConfirmDialogAnswer>((resolve) => {
         pending.push({
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
-<<<<<<< ours
           confirmLabel: options?.confirmLabel,
           otherLabel: options?.otherLabel,
-||||||| base
-=======
           details: options?.details,
->>>>>>> theirs
           resolve,
         });
         if (state.status === "idle") showNext();

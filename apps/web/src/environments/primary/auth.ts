@@ -24,8 +24,6 @@ import * as Cause from "effect/Cause";
 import { readSavedPrimary, rememberPrimarySession, SAVED_PRIMARY_TIMEOUT_MS } from "./savedPrimary";
 import { chunkLoadState } from "../../lib/chunkReloadGuard";
 
-
-
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
   "fetch-session-state",
   "exchange-bootstrap-credential",
@@ -172,24 +170,6 @@ function getDesktopBootstrapCredential(): string | null {
     : null;
 }
 
-<<<<<<< ours
-const requestSessionState = PrimaryEnvironmentHttpClient.pipe(
-  Effect.flatMap((client) => client.auth.session({ headers: {} })),
-);
-
-async function readSessionState<E>(
-  request: Effect.Effect<AuthSessionState, E, PrimaryEnvironmentHttpClient>,
-): Promise<AuthSessionState> {
-  try {
-    return await runPrimaryHttp(request);
-  } catch (error) {
-    throw PrimaryEnvironmentRequestError.fromCause({
-      operation: "fetch-session-state",
-      cause: error,
-    });
-  }
-||||||| base
-=======
 /** Asks once. Another device can revoke the desktop app's session; then the app signs in again. */
 export const requestSessionStateEffect = Effect.gen(function* () {
   const client = yield* PrimaryEnvironmentHttpClient;
@@ -207,45 +187,25 @@ export const requestSessionStateEffect = Effect.gen(function* () {
   return yield* request;
 });
 
-async function requestSessionState(): Promise<AuthSessionState> {
-  return runPrimaryHttp(requestSessionStateEffect);
->>>>>>> theirs
+async function readSessionState<E>(
+  request: Effect.Effect<AuthSessionState, E, PrimaryEnvironmentHttpClient>,
+): Promise<AuthSessionState> {
+  try {
+    return await runPrimaryHttp(request);
+  } catch (error) {
+    throw PrimaryEnvironmentRequestError.fromCause({
+      operation: "fetch-session-state",
+      cause: error,
+    });
+  }
 }
 
 export async function fetchSessionState(): Promise<AuthSessionState> {
-<<<<<<< ours
-  return retryTransientBootstrap(() => readSessionState(requestSessionState));
-||||||| base
-  return retryTransientBootstrap(async () => {
-    try {
-      return await runPrimaryHttp(
-        PrimaryEnvironmentHttpClient.pipe(
-          Effect.flatMap((client) => client.auth.session({ headers: {} })),
-        ),
-      );
-    } catch (error) {
-      throw PrimaryEnvironmentRequestError.fromCause({
-        operation: "fetch-session-state",
-        cause: error,
-      });
-    }
-  });
-=======
-  return retryTransientBootstrap(async () => {
-    try {
-      return await requestSessionState();
-    } catch (error) {
-      throw PrimaryEnvironmentRequestError.fromCause({
-        operation: "fetch-session-state",
-        cause: error,
-      });
-    }
-  });
->>>>>>> theirs
+  return retryTransientBootstrap(() => readSessionState(requestSessionStateEffect));
 }
 
 const readSessionStateWithin = (timeoutMs: number) =>
-  readSessionState(requestSessionState.pipe(Effect.timeout(timeoutMs)));
+  readSessionState(requestSessionStateEffect.pipe(Effect.timeout(timeoutMs)));
 
 function readHttpApiStatus(error: unknown): number | null {
   if (isEnvironmentHttpCommonError(error)) {

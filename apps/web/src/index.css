@@ -439,7 +439,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-<<<<<<< ours
 @utility fix-loop-live-label {
   color: color-mix(in srgb, var(--info-foreground) 80%, var(--foreground));
 }
@@ -447,8 +446,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 @utility plugin-card-edge {
   outline: 1px solid color-mix(in srgb, var(--border), var(--foreground) 14%);
   outline-offset: -1px;
-||||||| base
-=======
+}
+
 /* Electron 44.13.2+ crashes the window when a size container inside a content-visibility:auto row has
    its style update postponed to a layout that never reaches it (electron/electron#56405). Chromium
    does not postpone containers that set scroll-marker-group. The marker group itself stays hidden:
@@ -459,7 +458,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   &::scroll-marker-group {
     display: none;
   }
->>>>>>> theirs
 }
 
 /* Cut-off text runs in the direction of its first letter, so a right-to-left title keeps its
@@ -753,36 +751,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-<<<<<<< ours
-@keyframes live-tool-shine {
-  from {
-    background-position:
-      -4.5rem 0,
-      0 0;
-  }
-  to {
-    background-position:
-      calc(100% + 4.5rem) 0,
-      0 0;
-  }
-}
-
-@utility live-tool-shine {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    color: transparent;
-    background-image:
-      linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
-      linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
-    background-size:
-      4.5rem 100%,
-      100% 100%;
-    background-repeat: no-repeat;
-    background-clip: text;
-    animation: live-tool-shine 2.2s steps(30) infinite;
-    animation-play-state: var(--visible-animation-state, paused);
-  }
-}
-
 /* Command run cards: a call, a service logo or a header fact arrives once and settles. */
 @keyframes command-run-row-in {
   from {
@@ -868,38 +836,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-||||||| base
-@keyframes live-tool-shine {
-  from {
-    background-position:
-      -4.5rem 0,
-      0 0;
-  }
-  to {
-    background-position:
-      calc(100% + 4.5rem) 0,
-      0 0;
-  }
-}
-
-@utility live-tool-shine {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    color: transparent;
-    background-image:
-      linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
-      linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
-    background-size:
-      4.5rem 100%,
-      100% 100%;
-    background-repeat: no-repeat;
-    background-clip: text;
-    animation: live-tool-shine 2.2s steps(30) infinite;
-    animation-play-state: var(--visible-animation-state, paused);
-  }
-}
-
-=======
->>>>>>> theirs
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);

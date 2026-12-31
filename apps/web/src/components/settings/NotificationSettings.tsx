@@ -1,5 +1,5 @@
 import { useGT, useMessages } from "gt-react";
-import { NOTIFICATION_MODE_LABELS, hasDesktopNotifications, hasNotificationSound, unlockNotificationAudio } from "../../threadNotifications";
+import { NOTIFICATION_MODE_LABELS } from "../../threadNotifications";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -13,7 +13,6 @@ import { useChief } from "../chief/useChief";
 import { Button } from "../ui/button";
 import { IphoneSteps } from "./IphoneSteps";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-
 
 export function NotificationSettings() {
   const state = useChief();
@@ -33,15 +32,11 @@ function ThreadNotificationSettings() {
   const m = useMessages();
   const { mode, setMode, requesting, permissionMessage } = useNotificationMode();
 
-  const blocked = gt`Blocked. Allow notifications for RuCode in your browser or system settings, then try again.`;
-
   return (
     <SettingsRow
       {...searchableSetting("thread-notifications")}
       description={
-        (typeof Notification !== "undefined" && Notification.permission === "denied"
-          ? blocked
-          : permissionMessage) ??
+        permissionMessage ??
         gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while RuCode is open.`
       }
       control={
@@ -56,65 +51,7 @@ function ThreadNotificationSettings() {
               value !== "notifications-and-sound"
             )
               return;
-<<<<<<< ours
-            setPermissionMessage(null);
-            if (hasNotificationSound(value)) unlockNotificationAudio();
-            if (hasDesktopNotifications(value)) {
-              if (typeof Notification === "undefined" || !window.isSecureContext) {
-                setPermissionMessage(
-                  gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`,
-                );
-                return;
-              }
-              setRequesting(true);
-              const permission = await settlePromise(() => Notification.requestPermission());
-              setRequesting(false);
-              if (permission._tag === "Failure") {
-                setPermissionMessage(
-                  gt`Notifications are unavailable in this browser. Sound only is still available.`,
-                );
-                return;
-              }
-              if (permission.value !== "granted") {
-                setPermissionMessage(
-                  permission.value === "denied"
-                    ? blocked
-                    : gt`Choose this option again to allow notifications. Sound only is still available.`,
-                );
-                return;
-              }
-            }
-            updateSettings({ notificationMode: value });
-||||||| base
-            setPermissionMessage(null);
-            if (hasNotificationSound(value)) unlockNotificationAudio();
-            if (hasDesktopNotifications(value)) {
-              if (typeof Notification === "undefined" || !window.isSecureContext) {
-                setPermissionMessage(
-                  gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`,
-                );
-                return;
-              }
-              setRequesting(true);
-              const permission = await settlePromise(() => Notification.requestPermission());
-              setRequesting(false);
-              if (permission._tag === "Failure") {
-                setPermissionMessage(
-                  gt`Notifications are unavailable in this browser. Sound only is still available.`,
-                );
-                return;
-              }
-              if (permission.value !== "granted") {
-                setPermissionMessage(
-                  gt`Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.`,
-                );
-                return;
-              }
-            }
-            updateSettings({ notificationMode: value });
-=======
             await setMode(value);
->>>>>>> theirs
           }}
         >
           <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Thread notifications`}>

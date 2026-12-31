@@ -11,7 +11,6 @@ import { getMessages, msg } from "gt-react";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { announceKeydown } from "./keydownWatchers";
 
-
 /** Return `false` to let the next scope handle the event. */
 export type CommandHandler = (event: KeyboardEvent) => boolean | void;
 
@@ -99,18 +98,12 @@ function scopeCommand(
       readContext: () => ({ ...readFocusContext(event), ...options.context?.(), ...extraContext }),
     },
   );
-<<<<<<< ours
 }
 
 function scopeCommandHandler(scope: CommandScope, event: KeyboardEvent) {
   const command = scopeCommand(scope, event);
-  return command === null ? undefined : scope.commands[command];
-||||||| base
-  return command === null ? undefined : commands[command];
-=======
-  if (command === null || options.available?.(command) === false) return undefined;
-  return commands[command];
->>>>>>> theirs
+  if (command === null || scope.options.available?.(command) === false) return undefined;
+  return scope.commands[command];
 }
 
 function runScope(scope: CommandScope, event: KeyboardEvent): boolean {
@@ -197,7 +190,7 @@ function handlePrefixKeyDown(event: KeyboardEvent, view: Window): boolean {
         continue;
       }
       const action = scopeCommand(scope, event, { prefixActive: true });
-      if (action === null) continue;
+      if (action === null || scope.options.available?.(action) === false) continue;
       bound = true;
       const handler = scope.commands[action];
       if (handler !== undefined && handler(event) !== false) return true;

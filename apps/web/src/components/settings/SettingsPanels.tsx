@@ -148,7 +148,6 @@ import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
 import { PhoneQuietHours } from "./PhoneQuietHours";
 import { WorkspacesSettings } from "./WorkspacesSettings";
 
-
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
   paragraph: msg("Show finished paragraphs"),
@@ -980,7 +979,6 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-<<<<<<< ours
       <SettingsSection id="claude-terminal" title={gt`Claude Code`}>
         <SettingsRow
           serverScoped
@@ -1013,12 +1011,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="sidebar" title={gt`Sidebar`}>
-||||||| base
-      <SettingsSection id="sidebar" title={gt`Sidebar`}>
-=======
       <SettingsSection {...subsection("sidebar")}>
->>>>>>> theirs
         <SidebarNavigationSettings />
         <WorkspacesSettings environments={environments} isReady={isReady} />
         <SettingsRow

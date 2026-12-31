@@ -88,7 +88,6 @@ import { retainThreadFindForRoute } from "./components/chat/threadFindStore";
 import { startLinkAddressSync } from "./state/linkAddress";
 import { readThreadRouteTarget, subscribeThreadRouteTarget } from "./hooks/useThreadRouteTarget";
 
-
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
   const root = document.documentElement;
@@ -358,12 +357,8 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
-<<<<<<< ours
   startLinkAddressSync();
-||||||| base
-=======
   startFollowingWorkspaceDefaults();
->>>>>>> theirs
   startGitHubStarPromptSync();
   startAgentOpenedPreviews((host) => {
     if (router.state.status !== "idle" || isThreadPoppedOut(host)) return false;

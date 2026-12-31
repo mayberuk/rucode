@@ -62,7 +62,6 @@ import {
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 
-
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
@@ -70,13 +69,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/diffs",
   "/settings/snap-shot",
   "/settings/connections",
-<<<<<<< ours
-  // Access and Coordinators pick their environment on the page itself.
   "/settings/coordinators",
-||||||| base
-  // Access picks its environment on the page itself.
-=======
->>>>>>> theirs
   "/settings/access",
   "/settings/about",
   "/settings/open-source-licenses",

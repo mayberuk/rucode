@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import { mSource, type Msg } from "gt-react";
-import { filterAvailableSettingsSearchItems, getSettingsSearchTargetScope, isSettingsSearchScopeAvailable, movedSettingsPath, searchSettings, SETTINGS_NAV_LABELS, SETTINGS_SECTION_LABELS, type SettingsSearchItem, searchableSetting, settingsNavGroups } from "./settingsSearch";
-
+import {
+  filterAvailableSettingsSearchItems,
+  getSettingsSearchTargetScope,
+  isSettingsSearchScopeAvailable,
+  movedSettingsPath,
+  searchSettings,
+  SETTINGS_NAV_LABELS,
+  SETTINGS_SECTION_LABELS,
+  type SettingsSearchItem,
+  searchableSetting,
+  settingsNavGroups,
+} from "./settingsSearch";
 
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
@@ -70,27 +80,6 @@ describe("searchSettings", () => {
         to: "/settings/threads",
         scope: "environment-defaults",
       });
-    }
-  });
-
-<<<<<<< ours
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
-    for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
     }
   });
 
@@ -169,33 +158,10 @@ describe("searchSettings", () => {
       });
     }
     expect(searchSettings("mcp gateway").map((item) => item.id)).toEqual(
-      expect.arrayContaining(["mcp-gateway-beta", "slack"]),
+      expect.arrayContaining(["slack"]),
     );
   });
 
-||||||| base
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
-    for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
-    }
-  });
-
-=======
->>>>>>> theirs
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
     expect(ids("creation")).toEqual(
@@ -332,25 +298,11 @@ describe("searchSettings", () => {
       )
       .map((item) => item.id);
 
-<<<<<<< ours
     expect(blockedInAllScope).toEqual([
       "thread-facts-beta",
       "review-ask-beta",
       "reviewdesk-whose-turn",
-      "worktree-fast-checkout",
     ]);
-  });
-
-  it("keeps Slack settings outside project scope", () => {
-    const slack = getSettingsSearchTargetScope("slack")!;
-    expect(slack.scope).toBe("environment-defaults");
-    expect(isSettingsSearchScopeAvailable(slack.scope, "environment")).toBe(true);
-    expect(isSettingsSearchScopeAvailable(slack.scope, "all")).toBe(true);
-    expect(isSettingsSearchScopeAvailable(slack.scope, "project")).toBe(false);
-||||||| base
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
-=======
-    expect(blockedInAllScope).toEqual([]);
   });
 
   it("follows settings that left Labs and lists its hidden one only while shown", () => {
@@ -376,7 +328,14 @@ describe("searchSettings", () => {
       ).map((item) => item.id);
     expect(found(false)).toEqual([]);
     expect(found(true)).toEqual(["fold-background-updates"]);
->>>>>>> theirs
+  });
+
+  it("keeps Slack settings outside project scope", () => {
+    const slack = getSettingsSearchTargetScope("slack")!;
+    expect(slack.scope).toBe("environment-defaults");
+    expect(isSettingsSearchScopeAvailable(slack.scope, "environment")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(slack.scope, "all")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(slack.scope, "project")).toBe(false);
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {

@@ -37,7 +37,11 @@ import type {
   ServerRemoveKeybindingInput,
   ServerUpsertKeybindingInput,
 } from "@t3tools/contracts/server";
-import { mergeWithDefaultKeybindings, parseKeybindingWhenExpression, loneModifierPress } from "@t3tools/shared/keybindings";
+import {
+  mergeWithDefaultKeybindings,
+  parseKeybindingWhenExpression,
+  loneModifierPress,
+} from "@t3tools/shared/keybindings";
 import {
   keybindingIssueReason,
   removableKeybindingIssueTarget,
@@ -84,7 +88,30 @@ import {
 } from "../ui/select";
 import { Toggle } from "../ui/toggle";
 import { toastManager } from "../ui/toast";
-import { buildKeybindingRows, filterKeybindingRows, KEYBINDING_SOURCE_LABELS, buildKeybindingCommandOptions, buildWhenVariableOptions, commandLabel, commandMatchesQuery, DEFAULT_WHEN_VARIABLE, isKnownWhenVariable, keybindingConflictLabels, keybindingFromKeyboardEvent, parseWhenExpressionDraft, groupKeybindingRows, type KeybindingCommandOption, type KeybindingGroup, type KeybindingRow, type WhenVariableOption, unknownWhenVariables, whenAstToExpression, whenNodeRemoveLabel, isKeyRefusedAlone, keybindingRowShortcutLabel } from "./KeybindingsSettings.logic";
+import {
+  buildKeybindingRows,
+  filterKeybindingRows,
+  KEYBINDING_SOURCE_LABELS,
+  buildKeybindingCommandOptions,
+  buildWhenVariableOptions,
+  commandLabel,
+  commandMatchesQuery,
+  DEFAULT_WHEN_VARIABLE,
+  isKnownWhenVariable,
+  keybindingConflictLabels,
+  keybindingFromKeyboardEvent,
+  parseWhenExpressionDraft,
+  groupKeybindingRows,
+  type KeybindingCommandOption,
+  type KeybindingGroup,
+  type KeybindingRow,
+  type WhenVariableOption,
+  unknownWhenVariables,
+  whenAstToExpression,
+  whenNodeRemoveLabel,
+  isKeyRefusedAlone,
+  keybindingRowShortcutLabel,
+} from "./KeybindingsSettings.logic";
 import { KEYBINDING_ISSUES_ANCHOR_ID } from "../KeybindingsUpdateToast.logic";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -92,8 +119,6 @@ import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
-
-
 
 function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
   const parts = formatShortcutKeyParts(shortcut);
@@ -845,16 +870,8 @@ function useKeybindingRowEditor({
   const m = useMessages();
   const [draft, setDraft] = useReducer(keybindingRowDraftReducer, row, createKeybindingRowDraft);
   const pillRef = useRef<HTMLButtonElement>(null);
-<<<<<<< ours
   const { keyDraft, whenDraft, isRecording, isWhenDraftValid, refusedKey } = draft;
-  const whenDraftExpression = whenAstToExpression(whenDraft);
-||||||| base
-  const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
-  const whenDraftExpression = whenAstToExpression(whenDraft);
-=======
-  const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
   const whenDraftExpression = whenAstToExpression(omitUnsetWhenConditions(whenDraft));
->>>>>>> theirs
   const isDirty = keyDraft !== row.key || whenDraftExpression !== row.when;
   const conflictLabels = keybindingConflictLabels(
     allRows,
@@ -1273,16 +1290,8 @@ function useNewKeybindingDraft({
     isWhenDraftValid: true,
     refusedKey: null,
   });
-<<<<<<< ours
   const { keyDraft, whenDraft, isRecording, isWhenDraftValid, refusedKey } = draft;
-  const whenDraftExpression = whenAstToExpression(whenDraft);
-||||||| base
-  const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
-  const whenDraftExpression = whenAstToExpression(whenDraft);
-=======
-  const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
   const whenDraftExpression = whenAstToExpression(omitUnsetWhenConditions(whenDraft));
->>>>>>> theirs
   const conflictLabels = keybindingConflictLabels(
     allRows,
     {

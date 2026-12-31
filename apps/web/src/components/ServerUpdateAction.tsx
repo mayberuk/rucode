@@ -12,10 +12,23 @@ import type {
 } from "@t3tools/contracts/environment";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
-import { refusedUpdateReason, serverUpdateFailureText, splitMoreInfoLink, type ServerUpdateStage, type ServerUpdateState, runningWorkRefusal, serverUpdateStateAtom } from "@t3tools/client-runtime/state/server";
-import { isAtomCommandInterrupted, settlePromise, squashAtomCommandFailure, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import {
+  refusedUpdateReason,
+  serverUpdateFailureText,
+  splitMoreInfoLink,
+  type ServerUpdateStage,
+  type ServerUpdateState,
+  runningWorkRefusal,
+  serverUpdateStateAtom,
+} from "@t3tools/client-runtime/state/server";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import { CircleArrowUpIcon, XIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -36,7 +49,6 @@ import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { Link } from "@tanstack/react-router";
 import { offersIdleUpdate } from "./sidebar/updateEverything.logic";
-
 
 const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
   downloading: msg("Downloading…"),
@@ -90,7 +102,6 @@ function updateFailureMessage(error: unknown, m: M): string {
   return thrownErrorMessage(error, m) ?? m(msg("Server update failed."));
 }
 
-<<<<<<< ours
 interface IdleUpdateOffer {
   readonly serverLabel: string;
   /** Absent while the server already waits to install this version. */
@@ -174,8 +185,8 @@ async function sendConfirmingRunningWork<A>(
     return { result, declined: true };
   }
   return { result: await send({ force: true }), declined: false };
-||||||| base
-=======
+}
+
 /** Renders a server update error, turning a trailing `More info: https://...` into a link. */
 export function ServerUpdateErrorText({ message }: { readonly message: string }) {
   const { text, moreInfoUrl } = splitMoreInfoLink(message);
@@ -207,7 +218,6 @@ function serverUpdateErrorToast(title: string, message: string) {
     description: moreInfoUrl ? <ServerUpdateErrorText message={message} /> : message,
     ...(moreInfoUrl ? { data: { copyText: message } } : {}),
   };
->>>>>>> theirs
 }
 
 export interface ServerUpdateTarget {
@@ -413,8 +423,17 @@ export function ServerUpdateProgress({
         role="alert"
       >
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
-<<<<<<< ours
-        <span className="min-w-0 wrap-break-word">{serverUpdateFailureText(state, messages)}</span>
+        <span className="min-w-0 wrap-break-word">{text}</span>
+        {moreInfoUrl ? (
+          <a
+            href={moreInfoUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 underline underline-offset-2"
+          >
+            <T>More info</T>
+          </a>
+        ) : null}
         {state.heldByServer && canUpdate ? (
           <Button
             size="icon-xs"
@@ -425,28 +444,6 @@ export function ServerUpdateProgress({
           >
             <XIcon className="size-3.5" />
           </Button>
-||||||| base
-        <SharedTooltipTrigger
-          render={
-            <span className="min-w-0 truncate">{serverUpdateFailureText(state, messages)}</span>
-          }
-          label={serverUpdateFailureText(state, messages)}
-        />
-=======
-        <SharedTooltipTrigger
-          render={<span className="min-w-0 truncate">{text}</span>}
-          label={text}
-        />
-        {moreInfoUrl ? (
-          <a
-            href={moreInfoUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="shrink-0 underline underline-offset-2"
-          >
-            <T>More info</T>
-          </a>
->>>>>>> theirs
         ) : null}
       </div>
     );
@@ -779,29 +776,13 @@ export function OutdatedServerUpdateAction({
     }, m);
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
-<<<<<<< ours
       if (declined || isAtomCommandInterrupted(result)) return;
-      toastManager.add({
-        type: "error",
-        title: m(msg`${{ serverLabel }} update failed`),
-        description: updateFailureMessage(squashAtomCommandFailure(result), m),
-      });
-||||||| base
-      if (isAtomCommandInterrupted(result)) return;
-      toastManager.add({
-        type: "error",
-        title: m(msg`${{ serverLabel }} update failed`),
-        description: updateFailureMessage(squashAtomCommandFailure(result), m),
-      });
-=======
-      if (isAtomCommandInterrupted(result)) return;
       toastManager.add(
         serverUpdateErrorToast(
           m(msg`${{ serverLabel }} update failed`),
           updateFailureMessage(squashAtomCommandFailure(result), m),
         ),
       );
->>>>>>> theirs
       return;
     }
     toastManager.add({

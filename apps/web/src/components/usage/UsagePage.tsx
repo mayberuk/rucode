@@ -3,7 +3,6 @@ import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { CircleAlertIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
@@ -75,9 +74,19 @@ import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
 import { UsageAccountsView, type AccountsFrame } from "./UsageAccountsView";
 import { UsageAccountSwitches } from "./UsageRecentSwitches";
 import { parseUsageItemRef, type UsageView } from "./usageSearch";
-import { fixedWindowQueries, ledgerQuery, ledgerWindow, type LedgerWindow, type SelectedEnvironment } from "./usageSpend.logic";
-import { UnreadableEnvironments, UsageSpendView, useUsageSearch, type SpendFrame } from "./UsageSpendView";
-
+import {
+  fixedWindowQueries,
+  ledgerQuery,
+  ledgerWindow,
+  type LedgerWindow,
+  type SelectedEnvironment,
+} from "./usageSpend.logic";
+import {
+  UnreadableEnvironments,
+  UsageSpendView,
+  useUsageSearch,
+  type SpendFrame,
+} from "./UsageSpendView";
 
 function isUsageView(value: string | null | undefined): value is UsageView {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -314,26 +323,12 @@ export function UsagePage() {
     }
     const viewOption = METRIC_OPTIONS.find((option) => option.command === command);
     const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
-<<<<<<< ours
-    if (!viewOption && !periodOption) return;
-||||||| base
-    if (!metricOption && !periodOption) return;
-=======
-    if (!metricOption && (!periodOption || showingLimits)) return;
->>>>>>> theirs
+    if (!viewOption && (!periodOption || showingLimits)) return;
 
     event.preventDefault();
     event.stopPropagation();
-<<<<<<< ours
     if (viewOption) selectView(viewOption.value);
     if (periodOption && !showingLimits) selectWindow(periodOption.days);
-||||||| base
-    if (metricOption) selectMetric(metricOption.value);
-    if (periodOption && !showingLimits) selectWindow(periodOption.days);
-=======
-    if (metricOption) selectMetric(metricOption.value);
-    if (periodOption) selectWindow(periodOption.days);
->>>>>>> theirs
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window capture keydown listener for usage view, period, and close shortcuts
@@ -398,6 +393,16 @@ export function UsagePage() {
         (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
 
+  // Copilot has no entry until someone signs in to it.
+  const copilotSignedIn = [...presentationsWithProviders].some(([, presentation]) =>
+    (presentation.serverConfig?.providers ?? []).some(
+      (provider) => provider.driver === "githubCopilot" && provider.auth.status === "authenticated",
+    ),
+  );
+  const offeredProviders = PROVIDER_ORDER.filter(
+    (provider) => provider !== "githubCopilot" || copilotSignedIn,
+  );
+
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const viewOptionLabel = METRIC_OPTIONS.find((option) => option.value === view)?.label;
   const refreshButton = (
@@ -424,6 +429,7 @@ export function UsagePage() {
   );
   const providerFilter = (
     <UsageProviderFilter
+      offeredProviders={offeredProviders}
       hiddenProviders={hiddenProviders}
       onChange={(next) => updatePreferences({ hiddenProviders: next })}
     />
@@ -807,16 +813,18 @@ function UsageEnvironmentFilter({
 }
 
 function UsageProviderFilter({
+  offeredProviders,
   hiddenProviders,
   onChange,
 }: {
+  readonly offeredProviders: readonly UsageProviderKind[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly onChange: (hiddenProviders: readonly UsageProviderKind[]) => void;
 }) {
   const gt = useGT();
-  const visible = PROVIDER_ORDER.filter((provider) => !hiddenProviders.has(provider));
+  const visible = offeredProviders.filter((provider) => !hiddenProviders.has(provider));
   const label =
-    visible.length === PROVIDER_ORDER.length
+    visible.length === offeredProviders.length
       ? gt`All providers`
       : visible.length === 0
         ? gt`No providers`
@@ -848,7 +856,7 @@ function UsageProviderFilter({
           <T>All providers</T>
         </MenuCheckboxItem>
         <MenuSeparator />
-        {PROVIDER_ORDER.map((provider) => (
+        {offeredProviders.map((provider) => (
           <MenuCheckboxItem
             key={provider}
             checked={!hiddenProviders.has(provider)}
