@@ -668,6 +668,9 @@ describe("Chief's message box", () => {
     await chat.go(OTHER);
     await expect.element(agree).not.toBeInTheDocument();
     await chat.go(CHIEF);
+    // The chat already shows Spare's model, so picking it again only asks about the account.
+    await pickOnSpare();
+    await expect.element(agree).toBeVisible();
     await reload({ accountChoice: { _tag: "automatic" }, accountMode: { _tag: "automatic" } });
     await agree.click();
     await expect.element(agree).not.toBeInTheDocument();
