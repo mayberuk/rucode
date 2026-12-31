@@ -15259,25 +15259,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getWaitingThreadIds = Effect.fn("ProjectionStore.getWaitingThreadIds")(function* () {
       const rows = yield* sql<{ readonly thread_id: ThreadId }>`
-        SELECT thread_id
-        FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND archived_at IS NULL
+        SELECT t.thread_id
+        FROM orchestration_v2_projection_threads AS t
+        WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
           AND ${indexedField("$.settledOverride")} IS NOT 'settled'
           AND (
-            thread_id IN (
+            t.thread_id IN (
               -- Keep identical to migration 98's WHERE so this walks that index.
               SELECT thread_id FROM orchestration_v2_projection_provider_threads
               WHERE CASE WHEN json_valid(payload_json)
                 THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
                 ELSE 0 END
             )
-            OR thread_id IN (
+            OR t.thread_id IN (
               SELECT thread_id FROM orchestration_v2_projection_turn_items
                 INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
               WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
                 AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
             )
-            OR instr(payload_json, '"watch":{') > 0
+            OR instr(t.payload_json, '"watch":{') > 0
           )
       `;
       return rows.map((row) => row.thread_id);

@@ -2243,8 +2243,11 @@ const make = Effect.gen(function* () {
       if (Equal.equals(before, waits)) return;
       yield* orchestrator.dispatch({
         type: "thread.waits.sync",
+        // A refused id stays refused, so a retry over newer waits needs its own.
         commandId: CommandId.make(
-          `server:waits:${threadId}:${DateTime.toEpochMillis(now)}:${waits.map((wait) => wait.taskId).join(",")}`,
+          `server:waits:${threadId}:${DateTime.toEpochMillis(now)}:${[...before, ...waits]
+            .map((wait) => `${wait.taskId}@${wait.toldAt ?? wait.endsAt ?? wait.since}`)
+            .join(",")}`,
         ),
         threadId,
         before,
