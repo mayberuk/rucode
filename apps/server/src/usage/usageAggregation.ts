@@ -12,7 +12,6 @@ import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/us
 import { formatUsageDay } from "@t3tools/shared/usageFormat";
 import { lookupRate, priceUsageWithCacheSavings, type RateTable } from "./usagePricing.ts";
 
-
 function makeDayFormatter(timeZone: string): (timestampMs: number) => string | null {
   let format: Intl.DateTimeFormat;
   try {
@@ -127,9 +126,12 @@ export interface AggregateOptions<Origin = unknown> {
   readonly resolution?: UsageResolution;
   readonly sinceTimeMs?: number;
   readonly untilTimeMs?: number;
-<<<<<<< ours
   /** Runs once per counted record, after keyed copies merge, with its first copy's origin. */
   readonly onPriced?: (record: UsageRecord, costUsd: number, origin: Origin | undefined) => void;
+  /** Sessions RuCode ran, by the provider's own id. Claude's subagents carry their parent's. */
+  readonly t3Sessions?: ReadonlySet<string>;
+  /** Ids derived from what RuCode stores. They count only for their own provider's records. */
+  readonly t3ProviderSessions?: ReadonlyMap<UsageRecord["provider"], ReadonlySet<string>>;
 }
 
 type MappableRecord = Pick<UsageRecord, "model" | "rateModel"> & {
@@ -149,13 +151,6 @@ export function mapUsageRecordModel<R extends MappableRecord>(
       ? undefined
       : options.rateModel?.(record.provider, model);
   return (rateModel === undefined ? { ...rest, model } : { ...rest, model, rateModel }) as R;
-||||||| base
-=======
-  /** Sessions RuCode ran, by the provider's own id. Claude's subagents carry their parent's. */
-  readonly t3Sessions?: ReadonlySet<string>;
-  /** Ids derived from what RuCode stores. They count only for their own provider's records. */
-  readonly t3ProviderSessions?: ReadonlyMap<UsageRecord["provider"], ReadonlySet<string>>;
->>>>>>> theirs
 }
 
 export function usageTimestampFilter(
@@ -499,13 +494,9 @@ interface Contribution<Origin> {
   record: UsageRecord;
   /** Null when the first copy fell outside the window. */
   readonly bucket: MutableBucket | null;
-<<<<<<< ours
   readonly origin: Origin | undefined;
-||||||| base
-=======
   /** A fork copies records under its own session, so any copy RuCode ran counts for all. */
   ranByT3: boolean;
->>>>>>> theirs
 }
 
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
@@ -540,13 +531,12 @@ export class UsageAggregator<Origin = unknown> {
     }
   }
 
-<<<<<<< ours
-  add(input: UsageRecord, sourcePath?: string, origin?: Origin): boolean {
-||||||| base
-  add(input: UsageRecord, sourcePath?: string): boolean {
-=======
-  add(input: UsageRecord, sourcePath?: string, sessionId = input.sessionId): boolean {
->>>>>>> theirs
+  add(
+    input: UsageRecord,
+    sourcePath?: string,
+    sessionId = input.sessionId,
+    origin?: Origin,
+  ): boolean {
     if (!keepsUsageRecord(this.#options.modelFilter, input)) return false;
     const record = mapUsageRecordModel(input, this.#options);
     if (record.dedupeKey !== null) {
@@ -564,32 +554,19 @@ export class UsageAggregator<Origin = unknown> {
     }
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-<<<<<<< ours
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket, origin });
-||||||| base
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
-=======
     if (record.dedupeKey !== null) {
       this.#seen.set(record.dedupeKey, {
         record,
         bucket,
+        origin,
         ranByT3: this.#ranByT3(record.provider, sessionId),
       });
     }
->>>>>>> theirs
     if (bucket === null) return false;
     // Keyed usage is counted in finish(), once all its copies are merged.
-<<<<<<< ours
-    if (record.dedupeKey === null) this.#accumulate(bucket, record, origin);
-    if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
-||||||| base
-    if (record.dedupeKey === null) this.#accumulate(bucket, record);
-    if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
-=======
     if (record.dedupeKey === null)
-      this.#accumulate(bucket, record, this.#ranByT3(record.provider, sessionId));
+      this.#accumulate(bucket, record, this.#ranByT3(record.provider, sessionId), origin);
     if (sessionId.length > 0) bucket.sessions.add(sessionId);
->>>>>>> theirs
     return true;
   }
 
@@ -670,31 +647,6 @@ export class UsageAggregator<Origin = unknown> {
     return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
   }
 
-<<<<<<< ours
-  #accumulate(bucket: MutableBucket, record: UsageRecord, origin: Origin | undefined): void {
-    const costUsd = accumulateRecord(
-      bucket,
-      record,
-      this.#options.rates,
-      this.#options.priceOverrides,
-    );
-    this.#options.onPriced?.(record, costUsd, origin);
-||||||| base
-  #accumulate(bucket: MutableBucket, record: UsageRecord): void {
-    accumulateRecord(bucket, record, this.#options.rates, this.#options.priceOverrides);
-  }
-
-  // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
-  #mapModel(record: UsageRecord): UsageRecord {
-    const model = this.#options.modelAliases?.get(record.model);
-    if (model === undefined) return record;
-    const { rateModel: _rateModel, ...rest } = record;
-    const rateModel =
-      lookupRate(this.#options.rates, model) === null
-        ? this.#options.rateModel?.(record.provider, model)
-        : undefined;
-    return rateModel === undefined ? { ...rest, model } : { ...rest, model, rateModel };
-=======
   #ranByT3(provider: UsageRecord["provider"], sessionId: string): boolean {
     const { t3Sessions, t3ProviderSessions } = this.#options;
     return (
@@ -703,23 +655,20 @@ export class UsageAggregator<Origin = unknown> {
     );
   }
 
-  #accumulate(bucket: MutableBucket, record: UsageRecord, ranByT3: boolean): void {
-    const before = bucket.costUsd;
-    accumulateRecord(bucket, record, this.#options.rates, this.#options.priceOverrides);
-    if (ranByT3) bucket.t3CostUsd += bucket.costUsd - before;
-  }
-
-  // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
-  #mapModel(record: UsageRecord): UsageRecord {
-    const model = this.#options.modelAliases?.get(record.model);
-    if (model === undefined) return record;
-    const { rateModel: _rateModel, ...rest } = record;
-    const rateModel =
-      lookupRate(this.#options.rates, model) === null
-        ? this.#options.rateModel?.(record.provider, model)
-        : undefined;
-    return rateModel === undefined ? { ...rest, model } : { ...rest, model, rateModel };
->>>>>>> theirs
+  #accumulate(
+    bucket: MutableBucket,
+    record: UsageRecord,
+    ranByT3: boolean,
+    origin: Origin | undefined,
+  ): void {
+    const costUsd = accumulateRecord(
+      bucket,
+      record,
+      this.#options.rates,
+      this.#options.priceOverrides,
+    );
+    if (ranByT3) bucket.t3CostUsd += costUsd;
+    this.#options.onPriced?.(record, costUsd, origin);
   }
 
   // Time-ordered records usually reuse the previous bucket; avoid rebuilding its key.
@@ -770,16 +719,8 @@ export class UsageAggregator<Origin = unknown> {
   }
 
   finish(): AggregateResult {
-<<<<<<< ours
-    for (const { record, bucket, origin } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record, origin);
-||||||| base
-    for (const { record, bucket } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record);
-=======
-    for (const { record, bucket, ranByT3 } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record, ranByT3);
->>>>>>> theirs
+    for (const { record, bucket, origin, ranByT3 } of this.#seen.values()) {
+      if (bucket !== null) this.#accumulate(bucket, record, ranByT3, origin);
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];

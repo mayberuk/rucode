@@ -19,7 +19,10 @@ import {
   type VcsProcessExitFailureKind,
 } from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { parseGitRemoteHost, readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
+import {
+  parseGitRemoteHost,
+  readSourceControlHostSettings,
+} from "@t3tools/source-control-core/shared/definition";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import {
   decodeGitLabMergeRequestJson,
@@ -29,8 +32,6 @@ import {
 } from "./gitLabMergeRequests.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import { definition, type GitLabSettings, settings } from "../shared/definition.ts";
-
-
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const RESOURCE_NOT_FOUND = "GitLab project or resource not found.";
@@ -159,16 +160,10 @@ export class GitLabCliCommandError extends Schema.TaggedError<GitLabCliCommandEr
   { ...gitLabCliExecutionErrorContext, userFacingDetail: Schema.optional(Schema.String) },
 ) {
   get detail(): string {
-<<<<<<< ours
-    return `${programName(this.command)} command failed.`;
-||||||| base
-    return "GitLab CLI command failed.";
-=======
     // Use the classified failure, never the upstream text, which can include credentials.
     return isVcsProcessExitError(this.cause) && this.cause.failureKind === "not-found"
       ? RESOURCE_NOT_FOUND
-      : "GitLab CLI command failed.";
->>>>>>> theirs
+      : `${programName(this.command)} command failed.`;
   }
 
   override get message(): string {
@@ -578,7 +573,6 @@ export const hostOf = (value: string) =>
     .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
     .replace(/\/.*$/, "");
 
-<<<<<<< ours
 export const gitLabCommand = (environment: NodeJS.ProcessEnv, saved?: GitLabSettings): string =>
   (saved?.transport === "glab" ? "" : saved?.command) ||
   environment.T3CODE_GITLAB_COMMAND?.trim() ||
@@ -604,8 +598,6 @@ export const configuredGitLabCommand = (
   host: SourceControlHost.SourceControlHost["Service"],
   environment: NodeJS.ProcessEnv,
 ) => readGitLabSettings(host).pipe(Effect.map((saved) => gitLabCommand(environment, saved)));
-||||||| base
-=======
 const SavedLogin = Schema.NullishOr(Schema.Record(Schema.String, Schema.Unknown));
 const decodeSavedLogin = Schema.decodeUnknownEffect(SavedLogin);
 const decodeSavedLogins = Schema.decodeUnknownEffect(
@@ -620,7 +612,6 @@ const isLoggedIn = (login: typeof SavedLogin.Type) =>
     login?.use_keyring === true ||
     login?.use_keyring === "true",
   );
->>>>>>> theirs
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -717,13 +708,9 @@ export const make = Effect.gen(function* () {
       namedHosts.length > 0
         ? namedHosts.some((host) => hostOf(host) !== defaultGitLabHost)
         : hasEnvironmentToken(environment) && (yield* checkoutHasOtherHost(input.cwd));
-<<<<<<< ours
     const command = yield* configuredGitLabCommand(host, environment);
-||||||| base
-=======
     // The process error drops stderr, so note here which limit refused the request.
     let endpointOnly = false;
->>>>>>> theirs
     return yield* process
       .run({
         operation: "GitLabCli.execute",

@@ -22,7 +22,15 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
-import { memo, type ReactNode, useMemo, useRef, useState, useSyncExternalStore, Fragment } from "react";
+import {
+  memo,
+  type ReactNode,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  Fragment,
+} from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
@@ -52,7 +60,6 @@ import {
   refreshEnvironmentLimits,
 } from "./usageLimitsRefresh.ts";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-
 
 const PACE_LABEL = {
   ahead: msg("Ahead of pace"),
@@ -138,41 +145,24 @@ function AccountChip(props: { readonly email: string }) {
 const FILL = { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 /** Where the window would be at an even burn rate, with a card-colored gap so it reads on any fill. */
-<<<<<<< ours
-export function PaceTick(props: { readonly timeLeft: number | null; readonly inset?: number }) {
-||||||| base
-function PaceTick(props: { readonly timeLeft: number | null }) {
-=======
-function PaceTick(props: { readonly timeLeft: number | null; readonly notched?: boolean }) {
->>>>>>> theirs
+export function PaceTick(props: {
+  readonly timeLeft: number | null;
+  readonly inset?: number;
+  readonly notched?: boolean;
+}) {
   const theme = useTheme();
   const fraction = paceTickFraction(props.timeLeft);
   if (fraction === null) return null;
-<<<<<<< ours
   const inset = props.inset ?? 2;
-||||||| base
-=======
   const mark = (
     <View
       layout={{ width: 2, flex: 1 }}
       style={{ background: theme.foreground, cornerRadius: 1 }}
     />
   );
->>>>>>> theirs
   return (
     <View layout={{ ...FILL, flexDirection: "row" }} isUserInteractionEnabled={false}>
       {fraction > 0 ? <View layout={{ flex: fraction }} /> : null}
-<<<<<<< ours
-      <View
-        layout={{ width: 6, alignItems: "center", paddingTop: inset, paddingBottom: inset }}
-        style={{ background: theme.groupedCard }}
-      >
-||||||| base
-      <View
-        layout={{ width: 6, alignItems: "center", paddingTop: 2, paddingBottom: 2 }}
-        style={{ background: theme.groupedCard }}
-      >
-=======
       {props.notched ? (
         <View layout={{ width: 6, justifyContent: "space-between" }}>
           {[0, 1].map((edge) => (
@@ -186,9 +176,8 @@ function PaceTick(props: { readonly timeLeft: number | null; readonly notched?: 
           ))}
         </View>
       ) : (
->>>>>>> theirs
         <View
-          layout={{ width: 6, alignItems: "center", paddingTop: 2, paddingBottom: 2 }}
+          layout={{ width: 6, alignItems: "center", paddingTop: inset, paddingBottom: inset }}
           style={{ background: theme.groupedCard }}
         >
           {mark}

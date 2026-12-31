@@ -66,7 +66,6 @@ vi.mock("../../state/server", async () => {
   };
 });
 
-
 it.each([":", "$", ":range", ":timeout"])(
   "%s selects a skill without replacing a later selection",
   async (variant) => {
@@ -230,7 +229,6 @@ it("follows the selected command across edits only while it remains eligible", a
   act(() => root.unmount());
 });
 
-<<<<<<< ours
 it.each(["note", "flag"])("inserts /%s and a space", async (command) => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const onChangeDraftMessage = vi.fn();
@@ -260,8 +258,7 @@ it.each(["note", "flag"])("inserts /%s and a space", async (command) => {
   expect(onChangeDraftMessage.mock.calls).toEqual([[`/${command} `]]);
   act(() => root.unmount());
 });
-||||||| base
-=======
+
 it("keeps an active @ search open when text changes before selection catches up", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
@@ -365,7 +362,6 @@ it.each(["openrouter kimi", "moonshotai kimi", "kimi openrouter"])(
     act(() => root.unmount());
   },
 );
->>>>>>> theirs
 
 it("gates visible thread shell subscriptions until @ is typed and reflects live opens.score ranking", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

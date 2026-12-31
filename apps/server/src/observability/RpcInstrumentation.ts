@@ -9,7 +9,6 @@ import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "./Metrics.ts";
 
-
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
@@ -141,13 +140,9 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverListTextGeneratorModels]: "server",
   [WS_METHODS.serverPrepareTriage]: "server",
   [WS_METHODS.serverGetUsageSummary]: "server",
-<<<<<<< ours
   [WS_METHODS.usageRead]: "server",
   [WS_METHODS.switchingListSwitches]: "server",
-||||||| base
-=======
   [WS_METHODS.serverGetWrappedHistory]: "server",
->>>>>>> theirs
   [WS_METHODS.serverRefreshUsageRates]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",

@@ -64,7 +64,6 @@ import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import { makeFakeClaudeQueryRunner } from "../orchestration-v2/Adapters/ClaudeQueryFake.ts";
 
-
 const layerTestHttpClient = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make((request) =>
@@ -1320,10 +1319,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         const after = yield* instance!.snapshot.refresh;
         expect(after.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
         expect(after.auth.workspaceId).toBe("fake-org");
-<<<<<<< ours
         expect(after.auth.organizationName).toBe("Fake Org");
-||||||| base
-=======
 
         // A token is another account, so the saved login's resets are not its own.
         const fs = yield* FileSystem.FileSystem;
@@ -1337,7 +1333,6 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         const withToken = yield* instance!.snapshot.refresh;
         expect(withToken.usageLimits?.windows).not.toHaveLength(0);
         expect(withToken.usageLimits?.resetCredits).toBeUndefined();
->>>>>>> theirs
       }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 

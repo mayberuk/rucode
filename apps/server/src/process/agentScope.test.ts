@@ -30,8 +30,6 @@ import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import { findClaudeTaskProcesses, stopKeptAgentScope } from "./taskProcesses.ts";
 
-
-
 const GiB = 1024 ** 3;
 
 interface FakeUnit {
@@ -135,7 +133,6 @@ const withFakeSystemd = <A, E>(
       run: ({ command, args }) =>
         Effect.gen(function* () {
           calls.push(args);
-<<<<<<< ours
           expect(args[0]).toBe("--user");
           const binary =
             args[1] === "--scope"
@@ -144,8 +141,6 @@ const withFakeSystemd = <A, E>(
                 ? "journalctl"
                 : "systemctl";
           expect([binary, NodePath.join(bin, binary)]).toContain(command);
-||||||| base
-=======
           if (timingOutVerbs.has(args[1]!)) {
             return yield* new ProcessRunner.ProcessTimeoutError({
               command,
@@ -153,7 +148,6 @@ const withFakeSystemd = <A, E>(
               timeoutMs: 0,
             });
           }
->>>>>>> theirs
           if (!oomPolicy && args.some((arg) => arg.startsWith("--property=OOMPolicy="))) {
             return output("", 1);
           }
@@ -197,19 +191,11 @@ const withFakeSystemd = <A, E>(
                   `Slice=${state.slice ?? ""}\n`,
           );
         }).pipe(
-<<<<<<< ours
           Effect.tap(() =>
-            slow
+            slow && !bodyDone
               ? Queue.offer(slowCalls, undefined).pipe(Effect.andThen(Effect.sleep("1 second")))
               : Effect.void,
           ),
-||||||| base
-          Effect.tap(() => Deferred.succeed(firstCall, undefined)),
-          Effect.tap(() => (slow ? Effect.sleep("1 second") : Effect.void)),
-=======
-          Effect.tap(() => Deferred.succeed(firstCall, undefined)),
-          Effect.tap(() => (slow && !bodyDone ? Effect.sleep("1 second") : Effect.void)),
->>>>>>> theirs
           Effect.tap(() => Effect.sync(() => completed.push(args))),
         ),
     });

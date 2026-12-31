@@ -2,7 +2,6 @@ import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 
-
 /**
  * Where a link opens. apps/mobile's paths (Stack.tsx), mapped onto Nitro's tabs: threads and
  * workflow runs in Chats, pull requests and issues in PRs, settings pages in Settings.
@@ -10,12 +9,8 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 export type AppLink =
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
-<<<<<<< ours
   | { readonly kind: "needs-you" }
-||||||| base
-=======
   | { readonly kind: "wrapped" }
->>>>>>> theirs
   | { readonly kind: "workflows" }
   | { readonly kind: "workflow-run"; readonly environmentId: string; readonly runId: string }
   | { readonly kind: "new-chat"; readonly promptSearch?: string }
@@ -282,14 +277,10 @@ export function parseAppLink(href: string): AppLink | null {
       const promptSearch = promptLinkSearchFromQuery(query);
       return promptSearch ? { kind: "new-chat", promptSearch } : { kind: "new-chat" };
     }
-<<<<<<< ours
     case "needs-you":
       return segments.length === 1 ? { kind: "needs-you" } : null;
-||||||| base
-=======
     case "wrapped":
       return segments.length === 1 ? { kind: "wrapped" } : null;
->>>>>>> theirs
     case "workflows": {
       if (segments.length === 1) return { kind: "workflows" };
       const environmentId = decode(segments[1]);

@@ -438,12 +438,8 @@ const cleanupFixture = (
       remove: () => Effect.succeed({ removed: [], kept: [] }),
     };
     let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
-<<<<<<< ours
     let settleCommandId: string | null = "server:auto-settle:stored";
-||||||| base
-=======
     const notices: Array<{ threadId: ThreadId; message: string }> = [];
->>>>>>> theirs
     const threadCommands = yield* ThreadCommandExecutor.make;
     const activated = yield* Deferred.make<void>();
     const context = yield* Layer.build(StorageCleanup.layer).pipe(

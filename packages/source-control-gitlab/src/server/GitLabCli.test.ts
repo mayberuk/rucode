@@ -15,7 +15,6 @@ import * as PlatformError from "effect/PlatformError";
 import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts/settings";
 import { VcsProcessSpawnError } from "@t3tools/contracts/vcs";
 
-
 const mockedRun = vi.fn<SourceControlHost.SourceControlHost["Service"]["process"]["run"]>();
 const layer = it.layer(
   GitLabCli.layer.pipe(
@@ -378,7 +377,6 @@ layer("GitLabCli.layer", (it) => {
       }),
   );
 
-<<<<<<< ours
   const testHost = (saved: Record<string, string> = {}) =>
     TestSourceControlHost.layer({
       settings: { ...DEFAULT_SERVER_SETTINGS, sourceControlHosts: { gitlab: saved } },
@@ -536,8 +534,9 @@ layer("GitLabCli.layer", (it) => {
       assert.deepStrictEqual(spawned(), [command]);
       assert.strictEqual(error._tag, "GitLabCliUnavailableError");
       assert.deepInclude(error, { command: "glab", cause });
-||||||| base
-=======
+    }),
+  );
+
   it.effect.each([
     { saved: "with and without its port", exactToken: "exact", host: "gitlab.example.com:8080" },
     { saved: "without its port", exactToken: "", host: "gitlab.example.com" },
@@ -577,7 +576,6 @@ layer("GitLabCli.layer", (it) => {
       assert.deepStrictEqual(environments, [
         { GITLAB_HOST: host, GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
       ]);
->>>>>>> theirs
     }),
   );
 });

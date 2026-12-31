@@ -168,7 +168,12 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { environmentThreadDetails, sendMessage, environmentThreadShells, turnOffPlanMode } from "../../state/threads.ts";
+import {
+  environmentThreadDetails,
+  sendMessage,
+  environmentThreadShells,
+  turnOffPlanMode,
+} from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -231,8 +236,6 @@ import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { sendNoteCommand } from "./composerNote.ts";
 import { AccountSwitchBanner } from "./AccountSwitchBanner.tsx";
 import { ComposerAccountChip } from "./ComposerAccountChip.tsx";
-
-
 
 const noteEnvironment = createNoteEnvironmentAtoms(connectionAtomRuntime);
 
@@ -2000,7 +2003,6 @@ export const Composer = memo(function Composer(props: {
     <>
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
-<<<<<<< ours
       {props.onSend === undefined ? (
         <ComposerAccountChip
           threadRef={props.threadRef}
@@ -2009,12 +2011,7 @@ export const Composer = memo(function Composer(props: {
           height={BUTTON}
         />
       ) : null}
-      <ModelChip threadRef={props.threadRef} compact={!expanded} />
-||||||| base
-      <ModelChip threadRef={props.threadRef} compact={!expanded} />
-=======
       <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} />
->>>>>>> theirs
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton

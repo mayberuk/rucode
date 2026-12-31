@@ -114,7 +114,6 @@ import type {
   ThreadComment,
 } from "./pullRequestReviews.graphql.ts";
 
-
 interface ActorFields {
   readonly __typename?: string | undefined;
   readonly login?: string | null | undefined;
@@ -796,14 +795,10 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
               attemptId: check.id,
             }),
           ...(typeof check.isRequired === "boolean" ? { required: check.isRequired } : {}),
-<<<<<<< ours
           // An environment's protection rules hold the job until someone approves it.
           ...(check.status?.trim().toUpperCase() === "WAITING" ? { idle: true } : {}),
-||||||| base
-=======
           ...(check.placeholder ? { placeholder: true } : {}),
           ...(check.unreported ? { unreported: true } : {}),
->>>>>>> theirs
         },
         workflowName: trimmed(check.workflowName),
         at:

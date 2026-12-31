@@ -183,11 +183,14 @@ import {
   type SidebarRowToken,
 } from "@t3tools/client-runtime/thread-row-layout";
 import { questionInboxAtom } from "../../state/questionInbox";
-import { chiefRowHidesStatus, chiefRowShowsLabels, chiefThreadKey } from "../needs-you/needsYou.logic";
+import {
+  chiefRowHidesStatus,
+  chiefRowShowsLabels,
+  chiefThreadKey,
+} from "../needs-you/needsYou.logic";
 import { NeedsYouLabels } from "../needs-you/NeedsYouRows";
 import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import { dismissThreadQuestions } from "./dismissThreadQuestions";
-
 
 interface StatusLabel {
   // Null when the icon and timer carry the status on their own.
@@ -2438,27 +2441,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
       : rowAppearance.foregroundClassName;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
-<<<<<<< ours
     title: rowTitle,
-    titleClassName: cn(
-      "text-base",
-      !recede && "font-t3-medium",
-      titleColor,
-      isRegeneratingTitle && "opacity-55",
-    ),
-||||||| base
-    title: thread.title,
-    titleClassName: cn(
-      "text-base",
-      !recede && "font-t3-medium",
-      titleColor,
-      isRegeneratingTitle && "opacity-55",
-    ),
-=======
-    title: thread.title,
     // One weight in every state: a heavier selected or unread title can wrap and resize the row.
     titleClassName: cn("text-base", titleColor, isRegeneratingTitle && "opacity-55"),
->>>>>>> theirs
     project: props.project,
     projectDisplayName: props.projectDisplayName,
     projectIconFallbacks,
@@ -2953,45 +2938,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
   if (props.preview || selectionMode || !canUseMenu)
     return (
       <View style={swipeContainerStyle}>
-<<<<<<< ours
-        {rowContent(() => {})}
-        {chiefLabels}
-      </View>
-    );
-
-  const withMenu = (close: () => void) => (
-    <Menu
-      accessibilityLabel={rowAccessibilityLabel}
-      actions={
-        triageOnly
-          ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-          : menuActions
-      }
-      onPressAction={handleMenuAction}
-      shouldOpenOnLongPress
-    >
-      {rowContent(close)}
-    </Menu>
-  );
-||||||| base
-    return <View style={swipeContainerStyle}>{rowContent(() => {})}</View>;
-
-  const withMenu = (close: () => void) => (
-    <Menu
-      accessibilityLabel={rowAccessibilityLabel}
-      actions={
-        triageOnly
-          ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-          : menuActions
-      }
-      onPressAction={handleMenuAction}
-      shouldOpenOnLongPress
-    >
-      {rowContent(close)}
-    </Menu>
-  );
-=======
         {rowContent(() => {}, selectionMode ? undefined : rowAccessibility())}
+        {chiefLabels}
       </View>
     );
 
@@ -3013,7 +2961,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
       </Menu>
     );
   };
->>>>>>> theirs
   return (
     <View collapsable={false} onTouchStart={refreshSnoozeMinute}>
       {customSnoozeOpen && (

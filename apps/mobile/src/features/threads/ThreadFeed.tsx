@@ -429,7 +429,13 @@ import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useOpenThreadLink } from "./useOpenThreadLink";
-import { MarkdownImageAvailableWidthContext, ThreadMarkdownImage, ThreadMarkdownImageUnavailable, ThreadMarkdownImageView, ThreadDirectMarkdownImage } from "./ThreadMarkdownImage";
+import {
+  MarkdownImageAvailableWidthContext,
+  ThreadMarkdownImage,
+  ThreadMarkdownImageUnavailable,
+  ThreadMarkdownImageView,
+  ThreadDirectMarkdownImage,
+} from "./ThreadMarkdownImage";
 import { INLINE_SVG_DATA_URL } from "../../lib/svgDataUrl";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { openSettings } from "../settings/settings-navigation";
@@ -448,7 +454,6 @@ import { AccountSwitchDivider } from "./AccountSwitchDivider";
 import { savedNoteNoticeAtom } from "./noteCommand";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { slackChipUrl } from "./slackChip";
-
 
 // iOS interactive dismissal starts only once the finger reaches the keyboard, below the floating
 // composer, so a drag toward older messages dismisses it explicitly.
@@ -2744,18 +2749,12 @@ function renderFeedEntry(
     // Android does not reposition children after maxWidth clamps bubbles; definite width prevents wide-block overlap.
     const hasWideBlock = hasWideMarkdownBlock(renderedText, WIDE_MARKDOWN_BLOCK_OPTIONS);
     const showAssistantMeta =
-<<<<<<< ours
-      entry.terminalAssistant && message.runId !== props.unsettledTurnId && !message.streaming;
-    // The account divider already says what changed on a turn that moved accounts.
-||||||| base
-      entry.terminalAssistant && message.runId !== props.unsettledTurnId && !message.streaming;
-=======
       entry.terminalAssistant &&
       !feedReplyIsInProgress(message, {
         unsettledRunId: props.unsettledTurnId,
         runlessWorkActive: props.runlessWorkActive,
       });
->>>>>>> theirs
+    // The account divider already says what changed on a turn that moved accounts.
     const modelSwitch =
       message.projectedItem?.item.type === "user_message" && !entry.coveredByAccountSwitch
         ? message.projectedItem.item.modelSwitch

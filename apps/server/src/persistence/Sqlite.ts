@@ -10,13 +10,17 @@ import * as CliError from "effect/cli/CliError";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { checkMigrations, checkDatabaseFile, isDatabaseBusy, runMigrations, hasPendingMigrations } from "./Migrations.ts";
+import {
+  checkMigrations,
+  checkDatabaseFile,
+  isDatabaseBusy,
+  runMigrations,
+  hasPendingMigrations,
+} from "./Migrations.ts";
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import * as NodeSqlite from "node:sqlite";
-
 
 export const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
 
@@ -210,51 +214,7 @@ const makeLayerFromPath = <E, R>(
 
 export const layerFromPath = makeLayerFromPath(() => layerSetup);
 
-<<<<<<< ours
-// The pinned test runtime exposes these methods ahead of the installed Node types.
-interface InMemoryDatabase extends NodeSqlite.DatabaseSync {
-  serialize(): Uint8Array;
-  deserialize(image: Uint8Array): void;
-}
-
-let migratedImage: Uint8Array | undefined;
-
-export const layerMemory = Layer.unwrap(
-  Effect.sync(() => {
-    let databaseToCapture: InMemoryDatabase | undefined;
-    const client = NodeSqliteClient.layer({
-      filename: ":memory:",
-      openDatabase: () => {
-        const db = new NodeSqlite.DatabaseSync(":memory:") as InMemoryDatabase;
-        if (migratedImage === undefined) {
-          databaseToCapture = db;
-        } else {
-          try {
-            db.deserialize(migratedImage);
-          } catch (error) {
-            db.close();
-            throw error;
-          }
-        }
-        return db;
-      },
-    });
-    const setup = makeLayerSetup(runMigrations()).pipe(Layer.provideMerge(client));
-    return Layer.effectDiscard(
-      Effect.sync(() => {
-        if (databaseToCapture !== undefined) migratedImage = databaseToCapture.serialize();
-      }),
-    ).pipe(Layer.provideMerge(setup));
-  }),
-);
-||||||| base
-export const layerMemory = Layer.provideMerge(
-  layerSetup,
-  NodeSqliteClient.layer({ filename: ":memory:" }),
-);
-=======
 export const layerMemory = NodeSqliteClient.layerMemory(layerSetup);
->>>>>>> theirs
 
 const makeLayerConfig = <E, R>(
   fromPath: (dbPath: string) => Layer.Layer<SqlClient.SqlClient, E, R>,

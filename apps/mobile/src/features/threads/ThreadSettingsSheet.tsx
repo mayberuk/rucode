@@ -128,7 +128,6 @@ import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/prov
 import type { MessageResolver } from "../../i18n/messages";
 import { jarvisRuntimeIsReadOnly } from "../jarvis/jarvisEntry.logic";
 
-
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
   data: false,
@@ -321,16 +320,9 @@ type ThreadSettingsSessionProps = {
   readonly onClose: () => void;
   readonly restoreSelection?: (selection: ModelSelection) => ModelSelection;
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
-<<<<<<< ours
-  readonly runtimeMode: RuntimeMode;
-  readonly runtimeReadOnly?: boolean;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
-||||||| base
-  readonly runtimeMode: RuntimeMode;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
-=======
   /** Left out where only a model is chosen. */
   readonly runtimeMode?: RuntimeMode;
+  readonly runtimeReadOnly?: boolean;
   readonly onUpdateRuntimeMode?: (mode: RuntimeMode) => void;
   /** Lists only models that can write text such as titles. */
   readonly textGeneration?: boolean;
@@ -342,7 +334,6 @@ type NoModelChoice = {
   readonly label: string;
   readonly selected: boolean;
   readonly onSelect: () => void;
->>>>>>> theirs
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -359,14 +350,8 @@ type ThreadSettingsSessionValue = {
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
   readonly toggleFavorite: (option: ModelOption) => void;
-<<<<<<< ours
-  readonly runtimeMode: RuntimeMode;
-  readonly runtimeReadOnly: boolean;
-||||||| base
-  readonly runtimeMode: RuntimeMode;
-=======
   readonly runtimeMode: RuntimeMode | undefined;
->>>>>>> theirs
+  readonly runtimeReadOnly: boolean;
   readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
   readonly onUpdateRuntimeMode: ((mode: RuntimeMode) => void) | undefined;
   readonly noModel: NoModelChoice | undefined;
@@ -1028,77 +1013,33 @@ function ThreadSettingsOptionsItem(props: {
             </Animated.View>
           );
         })}
-<<<<<<< ours
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <OptionMenu
-            isLast
-            label={gt({ context: "agent permission mode setting" })`Runtime`}
-            value={(() => {
-              if (session.runtimeReadOnly) return gt`Read and propose`;
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            {...(session.runtimeReadOnly
-              ? {}
-              : {
-                  choices: session.runtimeModeChoices.map((choice) => ({
-                    id: choice.mode,
-                    label: m(choice.label),
-                    description: choice.disabledReason ?? m(choice.description),
-                    disabled: choice.disabledReason !== undefined,
-                    selected: choice.mode === session.runtimeMode,
-                    onPress: () => session.onUpdateRuntimeMode(choice.mode),
-                  })),
-                })}
-          />
-        </Animated.View>
-||||||| base
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <OptionMenu
-            isLast
-            label={gt({ context: "agent permission mode setting" })`Runtime`}
-            value={(() => {
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            choices={session.runtimeModeChoices.map((choice) => ({
-              id: choice.mode,
-              label: m(choice.label),
-              description: choice.disabledReason ?? m(choice.description),
-              disabled: choice.disabledReason !== undefined,
-              selected: choice.mode === session.runtimeMode,
-              onPress: () => session.onUpdateRuntimeMode(choice.mode),
-            }))}
-          />
-        </Animated.View>
-=======
         {session.runtimeMode === undefined ? null : (
           <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
             <OptionMenu
               isLast
               label={gt({ context: "agent permission mode setting" })`Runtime`}
               value={(() => {
+                if (session.runtimeReadOnly) return gt`Read and propose`;
                 const label = session.runtimeModeChoices.find(
                   (choice) => choice.mode === session.runtimeMode,
                 )?.label;
                 return label === undefined ? undefined : m(label);
               })()}
-              choices={session.runtimeModeChoices.map((choice) => ({
-                id: choice.mode,
-                label: m(choice.label),
-                description: choice.disabledReason ?? m(choice.description),
-                disabled: choice.disabledReason !== undefined,
-                selected: choice.mode === session.runtimeMode,
-                onPress: () => session.onUpdateRuntimeMode?.(choice.mode),
-              }))}
+              {...(session.runtimeReadOnly
+                ? {}
+                : {
+                    choices: session.runtimeModeChoices.map((choice) => ({
+                      id: choice.mode,
+                      label: m(choice.label),
+                      description: choice.disabledReason ?? m(choice.description),
+                      disabled: choice.disabledReason !== undefined,
+                      selected: choice.mode === session.runtimeMode,
+                      onPress: () => session.onUpdateRuntimeMode?.(choice.mode),
+                    })),
+                  })}
             />
           </Animated.View>
         )}
->>>>>>> theirs
       </Animated.View>
     </View>
   );

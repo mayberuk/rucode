@@ -121,7 +121,6 @@ import { type Theme, useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { useComposerLocalCommands } from "./composerLocalCommands.ts";
 
-
 // apps/mobile's useComposerPathSearch.
 const PATH_SEARCH_DEBOUNCE_MS = 200;
 const PATH_SEARCH_LIMIT = 20;
@@ -142,13 +141,16 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-<<<<<<< ours
-      readonly command: "side" | "btw" | "note" | "flag" | "clear" | "fork" | "usage" | "secret";
-||||||| base
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret";
-=======
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret" | "wrapped";
->>>>>>> theirs
+      readonly command:
+        | "side"
+        | "btw"
+        | "note"
+        | "flag"
+        | "clear"
+        | "fork"
+        | "usage-limits"
+        | "secret"
+        | "wrapped";
       readonly label: string;
       readonly description: string;
     }
@@ -327,13 +329,16 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-<<<<<<< ours
-    command: "side" | "btw" | "note" | "flag" | "clear" | "fork" | "usage" | "secret",
-||||||| base
-    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret",
-=======
-    command: "side" | "btw" | "clear" | "fork" | "usage-limits" | "secret" | "wrapped",
->>>>>>> theirs
+    command:
+      | "side"
+      | "btw"
+      | "note"
+      | "flag"
+      | "clear"
+      | "fork"
+      | "usage-limits"
+      | "secret"
+      | "wrapped",
     description: string,
   ) => {
     if (command.includes(query)) {

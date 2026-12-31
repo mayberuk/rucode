@@ -46,28 +46,6 @@ import {
 } from "./composerDrafts.ts";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 
-
-<<<<<<< ours
-const { registry, phaseAtoms, configAtoms, runAttachmentUploadCycle, uploadCacheFile, uiAlert } =
-  vi.hoisted(() => ({
-    registry: { current: undefined as unknown },
-    phaseAtoms: new Map<string, unknown>(),
-    configAtoms: new Map<string, unknown>(),
-    runAttachmentUploadCycle: vi.fn(),
-    uploadCacheFile: vi.fn(),
-    uiAlert: vi.fn(),
-  }));
-||||||| base
-const { registry, phaseAtoms, configAtoms, runAttachmentUploadCycle, uploadCacheFile } = vi.hoisted(
-  () => ({
-    registry: { current: undefined as unknown },
-    phaseAtoms: new Map<string, unknown>(),
-    configAtoms: new Map<string, unknown>(),
-    runAttachmentUploadCycle: vi.fn(),
-    uploadCacheFile: vi.fn(),
-  }),
-);
-=======
 const {
   registry,
   phaseAtoms,
@@ -76,6 +54,7 @@ const {
   uploadCacheFile,
   importAttachmentFiles,
   pickDocuments,
+  uiAlert,
 } = vi.hoisted(() => ({
   registry: { current: undefined as unknown },
   phaseAtoms: new Map<string, unknown>(),
@@ -84,8 +63,8 @@ const {
   uploadCacheFile: vi.fn(),
   importAttachmentFiles: vi.fn(),
   pickDocuments: vi.fn(),
+  uiAlert: vi.fn(),
 }));
->>>>>>> theirs
 
 vi.mock("app-t3uikit", () => ({
   T3UIKit: vi.fn(function () {
@@ -120,12 +99,8 @@ vi.mock("./registry.ts", () => ({
 vi.mock("./environments.ts", () => ({
   environmentCatalog: {},
   environmentPresentations: { connectionPhaseAtom: (id: string) => phaseAtoms.get(id) },
-<<<<<<< ours
   environmentShell: {},
-||||||| base
-=======
   environmentCatalog: { catalogValueAtom: Atom.make({ entries: new Map() }) },
->>>>>>> theirs
 }));
 vi.mock("./server.ts", () => ({
   environmentSession: {

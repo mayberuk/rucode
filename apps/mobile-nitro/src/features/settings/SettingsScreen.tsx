@@ -41,7 +41,6 @@ import { selectedSettingsRowId } from "./selectedSettingsRow.ts";
 import { filterSettingsSections } from "./settingsSearch.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
-
 type Navigation = StackNavigationProp<SettingsRoutes>;
 
 interface SettingsListRow {
@@ -546,20 +545,6 @@ function settingsSections(input: {
           title: m(msg("Labs")),
           terms: [
             msg({ context: "settings search keyword" })`beta`,
-<<<<<<< ours
-            msg({ context: "settings search keyword" })`boring sidebar`,
-            msg({ context: "settings search keyword" })`group by project`,
-            msg({ context: "settings search keyword" })`project folders`,
-            msg({ context: "settings search keyword" })`fast worktree checkout`,
-||||||| base
-            msg({ context: "settings search keyword" })`boring sidebar`,
-            msg({ context: "settings search keyword" })`group by project`,
-            msg({ context: "settings search keyword" })`project folders`,
-            msg({ context: "settings search keyword" })`linked environments`,
-            msg({ context: "settings search keyword" })`fast worktree checkout`,
-=======
-            msg({ context: "settings search keyword" })`linked environments`,
->>>>>>> theirs
             msg({ context: "settings search keyword" })`background compaction`,
             ...(input.hiddenSettings ? [msg("Fold background updates")] : []),
             msg("Delete old tool calls"),

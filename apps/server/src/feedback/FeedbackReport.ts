@@ -174,7 +174,6 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 thread show",
   "t3 thread handoff",
   "t3 thread configure",
-<<<<<<< ours
   "t3 note",
   "t3 note add",
   "t3 note close",
@@ -182,11 +181,8 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 note edit",
   "t3 note reopen",
   "t3 note list",
-||||||| base
-=======
   "t3 thread settle",
   "t3 thread unsettle",
->>>>>>> theirs
   "t3 usage",
   "t3 usage limits",
   "t3 usage tokens",

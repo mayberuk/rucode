@@ -109,7 +109,6 @@ import * as SourceControlRateLimit from "@t3tools/source-control-core/server/Sou
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import type { WithLocalChanges } from "../workspace/workspaceLease.ts";
 
-
 export interface GitActionProgressReporter {
   readonly publish: (event: GitActionProgressEvent) => Effect.Effect<void, never>;
 }
@@ -3790,9 +3789,13 @@ export const make = Effect.gen(function* () {
       });
       // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
       // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
-      return yield* fileSystem.realPath(
-        path.resolve(yield* fileSystem.realPath(checkout), result.stdout.replace(/\n$/, "")),
+      const resolved = path.resolve(
+        yield* fileSystem.realPath(checkout),
+        result.stdout.replace(/\n$/, ""),
       );
+      // Git records a worktree's repository in the letter case on disk; native realpath corrects
+      // a project path stored in another case.
+      return yield* Effect.promise(() => NodeFSP.realpath(resolved).catch(() => null));
     },
     Effect.orElseSucceed(() => null),
   );
@@ -3826,50 +3829,8 @@ export const make = Effect.gen(function* () {
       );
     }
     // Git keeps the path of a worktree that was moved by hand, and anything may be there now.
-<<<<<<< ours
     const own = yield* repositoryDirectory(cwd);
     if (own === null || own !== (yield* repositoryDirectory(worktree))) {
-||||||| base
-    const commonDir = Effect.fn("GitManager.worktreeOfBranch.commonDir")(
-      function* (checkout: string) {
-        const result = yield* gitCore.execute({
-          operation: "GitManager.worktreeOfBranch.commonDir",
-          cwd: checkout,
-          args: ["rev-parse", "--git-common-dir"],
-        });
-        // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
-        // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
-        return yield* fileSystem.realPath(
-          path.resolve(yield* fileSystem.realPath(checkout), result.stdout.replace(/\n$/, "")),
-        );
-      },
-      Effect.orElseSucceed(() => null),
-    );
-    const own = yield* commonDir(cwd);
-    if (own === null || own !== (yield* commonDir(worktree))) {
-=======
-    const commonDir = Effect.fn("GitManager.worktreeOfBranch.commonDir")(
-      function* (checkout: string) {
-        const result = yield* gitCore.execute({
-          operation: "GitManager.worktreeOfBranch.commonDir",
-          cwd: checkout,
-          args: ["rev-parse", "--git-common-dir"],
-        });
-        // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
-        // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
-        const resolved = path.resolve(
-          yield* fileSystem.realPath(checkout),
-          result.stdout.replace(/\n$/, ""),
-        );
-        // Git records a worktree's repository in the letter case on disk; native realpath corrects
-        // a project path stored in another case.
-        return yield* Effect.promise(() => NodeFSP.realpath(resolved).catch(() => null));
-      },
-      Effect.orElseSucceed(() => null),
-    );
-    const own = yield* commonDir(cwd);
-    if (own === null || own !== (yield* commonDir(worktree))) {
->>>>>>> theirs
       return yield* fail(
         "worktree-stale",
         `${worktree}, where Git lists ${branch}, is not a worktree of this repository now. Nothing was pushed. Run git worktree repair or prune, then try again.`,

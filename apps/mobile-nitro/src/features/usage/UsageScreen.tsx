@@ -60,7 +60,6 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { useRefreshAccounts } from "../../state/accounts.ts";
 import { UsageAccounts } from "./UsageAccounts.tsx";
 
-
 type UsageView = UsageChartMetric | "accounts";
 const TOKENS_LABEL = msg({ context: "usage view tab" })`Tokens`;
 const VIEW_OPTIONS = [
@@ -115,27 +114,11 @@ export function UsageScreen() {
     readonly days: number;
     readonly window: ReturnType<typeof makeWindow>;
   } | null>(null);
-<<<<<<< ours
   const showingAccounts = view === "accounts";
-||||||| base
-  const showingLimits = view === "limits";
-=======
-  const showingLimits = view === "limits";
   const accessPending = useAtomValue(usageAccessPendingAtom);
-  const loadsUsage = !showingLimits || accessPending;
->>>>>>> theirs
+  const loadsUsage = !showingAccounts || accessPending;
   const resolvedWindowSelection =
-<<<<<<< ours
-    !showingAccounts && windowSelection === null
-      ? { days: 30, window: makeWindow(30) }
-      : windowSelection;
-||||||| base
-    !showingLimits && windowSelection === null
-      ? { days: 30, window: makeWindow(30) }
-      : windowSelection;
-=======
     loadsUsage && windowSelection === null ? { days: 30, window: makeWindow(30) } : windowSelection;
->>>>>>> theirs
   const windowDays = resolvedWindowSelection?.days ?? 30;
   const window = resolvedWindowSelection?.window ?? null;
   const isPast24Hours = windowDays === 1;
@@ -148,11 +131,6 @@ export function UsageScreen() {
     window,
     selectedEnvironmentIds,
     hiddenProviders,
-<<<<<<< ours
-    !showingAccounts,
-||||||| base
-    !showingLimits,
-=======
     loadsUsage,
   );
   const accessPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap((environment) =>
@@ -162,7 +140,6 @@ export function UsageScreen() {
       instanceId,
       driver,
     })),
->>>>>>> theirs
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(selectedEnvironmentIds, isFocused && showingAccounts);
@@ -363,8 +340,9 @@ export function UsageScreen() {
 
   add("view", viewBlock);
 
-<<<<<<< ours
-  if (showingAccounts) {
+  if (accessPrompts.length > 0) {
+    add("access", <UsageAccessCard prompts={accessPrompts} />, JSON.stringify(accessPrompts));
+  } else if (showingAccounts) {
     add(
       "accounts",
       <UsageAccounts
@@ -373,15 +351,6 @@ export function UsageScreen() {
         selectedEnvironmentIds={selectedEnvironmentIds}
       />,
     );
-||||||| base
-  if (showingLimits) {
-    for (const block of limitBlocks) blocks.push(block);
-=======
-  if (accessPrompts.length > 0) {
-    add("access", <UsageAccessCard prompts={accessPrompts} />, JSON.stringify(accessPrompts));
-  } else if (showingLimits) {
-    for (const block of limitBlocks) blocks.push(block);
->>>>>>> theirs
   } else if (window !== null) {
     add(
       "window",

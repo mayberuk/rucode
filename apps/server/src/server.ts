@@ -323,7 +323,6 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
-<<<<<<< ours
 import * as ConfirmedLimits from "./usage/ledger/ConfirmedLimits.ts";
 import * as OtlpUsageReceiver from "./usage/ledger/OtlpUsageReceiver.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
@@ -332,10 +331,7 @@ import * as UsageLedgerIngest from "./usage/ledger/UsageLedgerIngest.ts";
 import * as UsageLedgerRecorder from "./usage/ledger/UsageLedgerRecorder.ts";
 import * as UsageLedgerStore from "./usage/ledger/UsageLedgerStore.ts";
 import * as UsageLimitSampler from "./usage/ledger/UsageLimitSampler.ts";
-||||||| base
-=======
 import * as WrappedService from "./wrapped/WrappedService.ts";
->>>>>>> theirs
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as AdoptedBackgroundWork from "./orchestration-v2/AdoptedBackgroundWork.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -1174,7 +1170,6 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       );
     }),
   ),
-<<<<<<< ours
 )
   .pipe(
     Layer.provide(layerQuestionHolds),
@@ -1183,66 +1178,6 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       AccountRegistry.layer({ convertOnStart: true }).pipe(
         Layer.provide(ProviderLoginIdentity.layer),
       ),
-||||||| base
-).pipe(
-  Layer.provideMerge(layerOrchestrationApplication),
-  // One hub, which the feeders above and the workflow store inside the runtime publish to.
-  Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
-  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
-  Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
-  ),
-  Layer.provideMerge(SecretCheck.layer),
-  Layer.provideMerge(SecretResolver.layer),
-  // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
-  Layer.provideMerge(layerServerSettings),
-  Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(layerGit),
-  Layer.provideMerge(layerVcs),
-  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
-  Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
-  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
-  Layer.provideMerge(ProviderRegistry.layer),
-  Layer.provideMerge(
-    ProviderInstanceRegistryHydration.layer.pipe(
-      Layer.provide(SqlitePersistence.layerConfig),
-      Layer.provide(layerNativeTelemetry),
-=======
-).pipe(
-  Layer.provideMerge(layerOrchestrationApplication),
-  // One hub, which the feeders above and the workflow store inside the runtime publish to.
-  Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
-  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
-  Layer.provideMerge(
-    Layer.mergeAll(
-      ProjectStore.layer,
-      ThreadSearch.layer,
-      PendingSettleScripts.layer,
-      WrappedService.layer,
-    ),
-  ),
-  Layer.provideMerge(SecretCheck.layer),
-  Layer.provideMerge(SecretResolver.layer),
-  // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
-  Layer.provideMerge(layerServerSettings),
-  Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(layerGit),
-  Layer.provideMerge(layerVcs),
-  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
-  Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
-  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
-  Layer.provideMerge(ProviderRegistry.layer),
-  Layer.provideMerge(
-    ProviderInstanceRegistryHydration.layer.pipe(
-      Layer.provide(SqlitePersistence.layerConfig),
-      Layer.provide(layerNativeTelemetry),
->>>>>>> theirs
     ),
   )
   .pipe(
@@ -1253,7 +1188,12 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
     // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
     Layer.provideMerge(
-      Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+      Layer.mergeAll(
+        ProjectStore.layer,
+        ThreadSearch.layer,
+        PendingSettleScripts.layer,
+        WrappedService.layer,
+      ),
     ),
     Layer.provideMerge(SecretCheck.layer),
     Layer.provideMerge(SecretResolver.layer),
@@ -1284,14 +1224,6 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         ProviderInstallationGate.layer,
         UsageLedgerRecorder.layer.pipe(Layer.provideMerge(UsageLedgerStore.layer)),
       ),
-<<<<<<< ours
-||||||| base
-      CodexInstallation.CodexInstallation.layer,
-      VendorCliInstallation.layer,
-=======
-      CodexInstallation.CodexInstallation.layer.pipe(Layer.provide(layerServerSettings)),
-      VendorCliInstallation.layer,
->>>>>>> theirs
     ),
     // Provider hydration builds the Claude runner, which reports agents to the same scanner the
     // terminal and preview layers share.
@@ -1301,7 +1233,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         AntigravityInstallation.AntigravityInstallation.layer.pipe(
           Layer.provide(layerServerSettings),
         ),
-        CodexInstallation.CodexInstallation.layer,
+        CodexInstallation.CodexInstallation.layer.pipe(Layer.provide(layerServerSettings)),
         VendorCliInstallation.layer,
       ),
     ),
@@ -1435,6 +1367,7 @@ export const layerServerSelfUpdate = ServerSelfUpdate.layer.pipe(
   Layer.provide(layerDesktopAppUpdate),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerRestartGuard),
+  Layer.provideMerge(ServerSelfUpdate.layerRefusedUpdates),
 );
 
 const layerMakeRoutes = Layer.mergeAll(
@@ -1590,24 +1523,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
-<<<<<<< ours
   Layer.provide(layerServerSelfUpdate),
-||||||| base
-  Layer.provide(
-    ServerSelfUpdate.layer.pipe(
-      Layer.provide(layerDesktopAppUpdate),
-      Layer.provide(ServerSecretStore.layer),
-    ),
-  ),
-=======
-  Layer.provide(
-    ServerSelfUpdate.layer.pipe(
-      Layer.provide(layerDesktopAppUpdate),
-      Layer.provide(ServerSecretStore.layer),
-      Layer.provideMerge(ServerSelfUpdate.layerRefusedUpdates),
-    ),
-  ),
->>>>>>> theirs
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
   Layer.provide(ServerHttp.layerBrowserApiCors),

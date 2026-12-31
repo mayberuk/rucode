@@ -2677,20 +2677,14 @@ export function decodeMergeRequestWatchFingerprintJson(
       jobCounts.map((count) => count ?? "").join("/"),
       bridges,
     ].join(" "),
-<<<<<<< ours
     // An approval is a system note, which the count and list above leave out. GitLab can write it
     // after the approval, so the newest system note has to count as well as the approvers.
     remarks: [
       mr.userNotesCount ?? "",
       newestEdit,
       ...(mr.activity?.nodes ?? []).flatMap((note) => note?.id ?? []),
-      ...(mr.approvedBy?.nodes ?? []).flatMap((user) => user?.username ?? []).toSorted(),
+      ...approvers,
     ].join(" "),
-||||||| base
-    remarks: [mr.userNotesCount ?? "", newestEdit].join(" "),
-=======
-    remarks: [mr.userNotesCount ?? "", newestEdit, ...approvers].join(" "),
->>>>>>> theirs
     // GraphQL never asks GitLab to recheck mergeability. The REST detail read does, but only for
     // viewers who can update the merge request, so only they keep detail reads going until it settles.
     coversDetail:

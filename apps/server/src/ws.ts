@@ -11,7 +11,18 @@ import {
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@t3tools/contracts/assets";
-import { authScopeResponse, AuthAccessStreamError, AuthOrchestrationOperateScope, AuthTerminalOperateScope, AuthProvidersManageScope, AuthSettingsWriteScope, EnvironmentAuthorizationError, type AuthAccessStreamEvent, type AuthEnvironmentScope, AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import {
+  authScopeResponse,
+  AuthAccessStreamError,
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+  type AuthAccessStreamEvent,
+  type AuthEnvironmentScope,
+  AuthSourceControlWriteScope,
+} from "@t3tools/contracts/auth";
 import {
   CommandId,
   AuthSessionId,
@@ -84,7 +95,10 @@ import {
 import { ProviderUploadFeedbackError } from "@t3tools/contracts/provider";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
-import type { UsageLimitSourceSnapshot, ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  UsageLimitSourceSnapshot,
+  ServerProviderUsageLimits,
+} from "@t3tools/contracts/providerUsageLimits";
 import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import {
   RelayClientInstallFailedError,
@@ -108,7 +122,14 @@ import {
   serverProviderDeltas,
   usageLimitSourceCheckStamps,
 } from "@t3tools/contracts/server";
-import { CLIENT_LABS_SETTING_KEYS, SERVER_SETTINGS_DEFAULTS_DIGEST, diffServerSettingsWire, encodeSparseServerSettings, type ServerSettings as ContractServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
+import {
+  CLIENT_LABS_SETTING_KEYS,
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
+  diffServerSettingsWire,
+  encodeSparseServerSettings,
+  type ServerSettings as ContractServerSettings,
+  ServerSettingsError,
+} from "@t3tools/contracts/settings";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import { WorkflowRequestError } from "@t3tools/contracts/workflow";
@@ -367,7 +388,11 @@ import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import type { AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
-import type { AccountKey, AccountRegistryEntry, AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import type {
+  AccountKey,
+  AccountRegistryEntry,
+  AccountRegistrySnapshot,
+} from "@t3tools/contracts/accounts";
 import { type KeptSummaryInput, QuestionInboxError } from "@t3tools/contracts/questionInbox";
 import { primaryPools } from "@t3tools/shared/accountPoolBook";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
@@ -404,8 +429,6 @@ import * as AccountPoolStore from "./accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as ProjectActionSuggestions from "./projectActions/ProjectActionSuggestions.ts";
 import * as ThreadRecapService from "./orchestration-v2/ThreadRecapService.ts";
-
-
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -3793,7 +3816,7 @@ export const layerWsRpc = (
                 Effect.orElseSucceed(() => null),
               );
         const usage = yield* UsageService.UsageService;
-<<<<<<< ours
+        const wrapped = yield* WrappedService.WrappedService;
         const usageFederation = yield* UsageFederation.UsageFederation;
         const accountSwitchLog = yield* AccountSwitchLog.AccountSwitchLog;
         const registry = yield* AccountRegistry.AccountRegistry;
@@ -3821,10 +3844,6 @@ export const layerWsRpc = (
           yield* confirmed.current.clear(accountKey, windows).pipe(Effect.ignore({ log: true }));
           if (Option.isSome(switching)) yield* switching.value.refresh("confirmedLimit");
         });
-||||||| base
-=======
-        const wrapped = yield* WrappedService.WrappedService;
->>>>>>> theirs
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =

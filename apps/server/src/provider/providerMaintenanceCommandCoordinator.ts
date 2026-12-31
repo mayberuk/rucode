@@ -15,7 +15,6 @@ import type {
   LocatedInstallation,
 } from "./ProviderInstallationGate.ts";
 
-
 export interface ProviderMaintenanceCommandCoordinatorShape<E> {
   readonly withCommandLock: <A, R>(input: {
     readonly targetKey: string;
@@ -39,30 +38,8 @@ const hash = (value: string) =>
 
 const machineLockFile = (lockKey: string) => NodePath.join(lockDirectory(), hash(lockKey));
 
-<<<<<<< ours
-// This login's other RuCode servers can run the same installation's updater; one replacing its own
-// files makes the other's spawn or capability check fail. Without a usable lock directory, run anyway.
-const withMachineLock = <A, E, R>(
-  lockKey: string,
-  run: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => {
-  const directory = lockDirectory();
-  const file = machineLockFile(lockKey);
-  const acquire = Effect.acquireRelease(
-||||||| base
-// Other RuCode servers on this machine can run the same installation's updater; one replacing its own
-// files makes the other's spawn or capability check fail. Without a usable lock directory, run anyway.
-const withMachineLock = <A, E, R>(
-  lockKey: string,
-  run: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => {
-  const directory = lockDirectory();
-  const file = machineLockFile(lockKey);
-  const acquire = Effect.acquireRelease(
-=======
 const acquireMachineLock = (lockKey: string) =>
   Effect.acquireRelease(
->>>>>>> theirs
     Effect.tryPromise({
       try: async () => {
         await NodeFSP.mkdir(lockDirectory(), { recursive: true });
@@ -89,7 +66,7 @@ const warnMachineLockUnusable = (lockKey: string, error: MachineLockError) =>
     cause: String(error.cause),
   });
 
-// Other RuCode servers on this machine can run the same installation's updater; one replacing its own
+// This login's other RuCode servers can run the same installation's updater; one replacing its own
 // files makes the other's spawn or capability check fail. Without a usable lock directory, run anyway.
 const withMachineLock = <A, E, R>(
   lockKey: string,

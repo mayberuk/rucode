@@ -1,12 +1,27 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
-import { defaultInstanceIdForDriver, ProviderInstanceId, type ProviderInstanceConfig, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import {
+  defaultInstanceIdForDriver,
+  ProviderInstanceId,
+  type ProviderInstanceConfig,
+  type ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import {
   providerInstanceConfigEnabledFlag,
   resolveProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts/settings";
-import { type UsageAccessRequest, type UsageProviderKind, type UsageSource, type UsagePricing, type UsageSummaryInput, USAGE_CONTRACT_VERSION, UsageSummary, UsageReadError, type UsageTokenTotals } from "@t3tools/contracts/usage";
+import {
+  type UsageAccessRequest,
+  type UsageProviderKind,
+  type UsageSource,
+  type UsagePricing,
+  type UsageSummaryInput,
+  USAGE_CONTRACT_VERSION,
+  UsageSummary,
+  UsageReadError,
+  type UsageTokenTotals,
+} from "@t3tools/contracts/usage";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -35,10 +50,32 @@ import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import type { ProviderUsageInstance, TranscriptUsageFormat, UsageRecord, UsageSpeed } from "@t3tools/provider-core/server/usage";
+import type {
+  ProviderUsageInstance,
+  TranscriptUsageFormat,
+  UsageRecord,
+  UsageSpeed,
+} from "@t3tools/provider-core/server/usage";
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";
-import { canonicalModelFilter, makeUsageDayFormatter, preAggregateFileRecords, resolveModelAliases, usageTimestampFilter, UsageAggregator, type PreAggregatedFileRollup, mapUsageRecordModel } from "./usageAggregation.ts";
-import { createOverrideRateTable, isUnlistedModel, parseRateTable, type RateTable, sameRateTable, priceUsage, type PricedUsage } from "./usagePricing.ts";
+import {
+  canonicalModelFilter,
+  makeUsageDayFormatter,
+  preAggregateFileRecords,
+  resolveModelAliases,
+  usageTimestampFilter,
+  UsageAggregator,
+  type PreAggregatedFileRollup,
+  mapUsageRecordModel,
+} from "./usageAggregation.ts";
+import {
+  createOverrideRateTable,
+  isUnlistedModel,
+  parseRateTable,
+  type RateTable,
+  sameRateTable,
+  priceUsage,
+  type PricedUsage,
+} from "./usagePricing.ts";
 import { piLaunchSessionDir } from "@t3tools/provider-pi/server/usage";
 import {
   DESKTOP_HOST_SCOPE_ENV,
@@ -63,10 +100,17 @@ import {
   type ScanCache,
 } from "./usageScanCache.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
-import { attributeSessionsToInitiatives, type TranscriptCwdCache, sessionIdFromTranscriptPath } from "./usageInitiativeAttribution.ts";
+import {
+  attributeSessionsToInitiatives,
+  type TranscriptCwdCache,
+  sessionIdFromTranscriptPath,
+} from "./usageInitiativeAttribution.ts";
 import { readUsageLimitSamples } from "./UsageLimitHistory.ts";
-import { estimateLimitWindows, LIMIT_ESTIMATE_SLOT_MS, type PricedSlot } from "./usageLimitEstimate.ts";
-
+import {
+  estimateLimitWindows,
+  LIMIT_ESTIMATE_SLOT_MS,
+  type PricedSlot,
+} from "./usageLimitEstimate.ts";
 
 const LITELLM_RATES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -2442,17 +2486,11 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
-<<<<<<< ours
     const estimateLimits = input.limitEstimate === true;
     const pricedSlots = new Map<string, PricedSlot>();
     const sessionTranscripts = new Map<string, string>();
-    const aggregator = new UsageAggregator<PricedOrigin>({
-||||||| base
-    const aggregator = new UsageAggregator({
-=======
     const t3SessionOptions = yield* readT3Sessions;
-    const aggregator = new UsageAggregator({
->>>>>>> theirs
+    const aggregator = new UsageAggregator<PricedOrigin>({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
@@ -2463,7 +2501,7 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: rateModelResolver,
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
-<<<<<<< ours
+      ...t3SessionOptions,
       ...(estimateLimits
         ? {
             onPriced: (record: UsageRecord, costUsd: number, origin: PricedOrigin | undefined) => {
@@ -2476,10 +2514,6 @@ export const make = Effect.gen(function* () {
             },
           }
         : {}),
-||||||| base
-=======
-      ...t3SessionOptions,
->>>>>>> theirs
     });
 
     let resolvedAny = false;
@@ -2633,12 +2667,8 @@ export const make = Effect.gen(function* () {
       // session spans days and models, so clients total this figure instead.
       const sessionIds = new Set<string>();
       let counted = false;
-<<<<<<< ours
       const estimateInstance = estimateLimits && provider === "claude" ? instanceId : undefined;
-||||||| base
-=======
       let previousClaude: readonly UsageRecord[] = [];
->>>>>>> theirs
 
       for (const file of filesByDir[index] ?? []) {
         const cached = activeCachedFiles.get(file);
@@ -2736,14 +2766,8 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-<<<<<<< ours
-          if (aggregator.add(usageRecord, dir, origin)) {
-||||||| base
-          if (aggregator.add(usageRecord, dir)) {
-=======
           const sessionId = file.cached?.sessionId ?? record.sessionId;
-          if (aggregator.add(usageRecord, dir, sessionId)) {
->>>>>>> theirs
+          if (aggregator.add(usageRecord, dir, sessionId, origin)) {
             counted = true;
             if (sessionId.length > 0) sessionIds.add(sessionId);
           }
@@ -2961,7 +2985,6 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-<<<<<<< ours
   const priceTokens = Effect.fn("UsageService.priceTokens")(function* (input: TokenPricingInput) {
     const settings = yield* readSettings;
     yield* loadSavedRates;
@@ -3031,16 +3054,12 @@ export const make = Effect.gen(function* () {
     readSummary,
     priceTokens,
     refreshRates,
+    readRates,
     transcriptSources,
     currentRates,
     resolveServiceTiers,
     awaitPersisted,
   } as const;
-||||||| base
-  return { readSummary, refreshRates, awaitPersisted } as const;
-=======
-  return { readSummary, refreshRates, readRates, awaitPersisted } as const;
->>>>>>> theirs
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

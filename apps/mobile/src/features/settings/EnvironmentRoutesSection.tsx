@@ -16,21 +16,18 @@ import {
 import { dropIndex, gapShift, type RowPlace } from "@t3tools/client-runtime/grouped-row-drag";
 import * as Haptics from "expo-haptics";
 import * as Option from "effect/Option";
-import { useGT, useMessages, T } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
+
 import { HoldDragRow } from "../../components/ui/HoldDragRow";
-import { ListActionRow, ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { environmentCatalog } from "../../connection/catalog";
 import { cn } from "../../lib/cn";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "./components/SettingsSection";
-import { AuthRequestsAnswerScope, sessionGrantsScope } from "@t3tools/contracts/auth";
-import { AUTH_SCOPE_OPTIONS, sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
-import { AppText as Text } from "../../components/ui/AppText";
-
 
 type Place = RowPlace<{ readonly group: string; readonly id: string }>;
 
@@ -97,121 +94,6 @@ export function EnvironmentRoutesSection(props: {
         order.length > 1 ? gt`Tried from top to bottom. Hold and drag to reorder.` : undefined
       }
     >
-<<<<<<< ours
-      <SettingsActionRow
-        icon="checkmark.circle"
-        label={gt`Your permissions`}
-        onPress={() => setPermissionsOpen((open) => !open)}
-      />
-      {permissionsOpen ? (
-        <View className="gap-2 px-4 py-3">
-          {activeRouteId !== null &&
-          sessionResult._tag !== "Failure" &&
-          !sessionResult.waiting &&
-          session?.authenticated ? (
-            <>
-              <Text className="text-sm text-foreground-muted">
-                <T>
-                  Applies to the route marked In use. Other routes may have different permissions
-                  and have not been checked.
-                </T>
-              </Text>
-              {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => {
-                const granted = sessionGrantsScope(session, scope);
-                if (scope === AuthRequestsAnswerScope && !granted) return null;
-                return (
-                  <Text key={scope} className="text-sm text-foreground">
-                    {granted
-                      ? gt`${{ scope: messages(title) }}: Allowed`
-                      : gt`${{ scope: messages(title) }}: Not granted`}
-                  </Text>
-                );
-              })}
-            </>
-          ) : (
-            <Text className="text-sm text-foreground-muted">
-              {sessionPermissionsUnavailableMessage(
-                {
-                  connected: activeRouteId !== null,
-                  failed: sessionResult._tag === "Failure",
-                  rejected:
-                    sessionResult._tag !== "Failure" &&
-                    !sessionResult.waiting &&
-                    session?.authenticated === false,
-                },
-                messages,
-              )}
-            </Text>
-          )}
-        </View>
-      ) : null}
-      {routes.map((route, index) => {
-        const id = connectionRouteId(route.target);
-        const lifted = drag === null ? 0 : (heights.get(drag.id) ?? 0);
-        const shift =
-          dragFrom === -1 || index === dragFrom
-            ? 0
-            : dragFrom < dragTo && index > dragFrom && index <= dragTo
-              ? -lifted
-              : dragFrom > dragTo && index < dragFrom && index >= dragTo
-                ? lifted
-                : 0;
-||||||| base
-      <SettingsActionRow
-        icon="checkmark.circle"
-        label={gt`Your permissions`}
-        onPress={() => setPermissionsOpen((open) => !open)}
-      />
-      {permissionsOpen ? (
-        <View className="gap-2 px-4 py-3">
-          {activeRouteId !== null &&
-          sessionResult._tag !== "Failure" &&
-          !sessionResult.waiting &&
-          session?.authenticated ? (
-            <>
-              <Text className="text-sm text-foreground-muted">
-                <T>
-                  Applies to the route marked In use. Other routes may have different permissions
-                  and have not been checked.
-                </T>
-              </Text>
-              {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => (
-                <Text key={scope} className="text-sm text-foreground">
-                  {sessionGrantsScope(session, scope)
-                    ? gt`${{ scope: messages(title) }}: Allowed`
-                    : gt`${{ scope: messages(title) }}: Not granted`}
-                </Text>
-              ))}
-            </>
-          ) : (
-            <Text className="text-sm text-foreground-muted">
-              {sessionPermissionsUnavailableMessage(
-                {
-                  connected: activeRouteId !== null,
-                  failed: sessionResult._tag === "Failure",
-                  rejected:
-                    sessionResult._tag !== "Failure" &&
-                    !sessionResult.waiting &&
-                    session?.authenticated === false,
-                },
-                messages,
-              )}
-            </Text>
-          )}
-        </View>
-      ) : null}
-      {routes.map((route, index) => {
-        const id = connectionRouteId(route.target);
-        const lifted = drag === null ? 0 : (heights.get(drag.id) ?? 0);
-        const shift =
-          dragFrom === -1 || index === dragFrom
-            ? 0
-            : dragFrom < dragTo && index > dragFrom && index <= dragTo
-              ? -lifted
-              : dragFrom > dragTo && index < dragFrom && index >= dragTo
-                ? lifted
-                : 0;
-=======
       {order.map((id, index) => {
         const route = byId.get(id);
         if (route === undefined) return null;
@@ -229,7 +111,6 @@ export function EnvironmentRoutesSection(props: {
           },
           m,
         );
->>>>>>> theirs
         return (
           <HoldDragRow
             key={id}

@@ -287,7 +287,6 @@ vi.mock("../lib/commandMetadata", () => ({
 vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError: vi.fn() }));
 
-
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
 beforeEach(() => {
@@ -922,7 +921,6 @@ describe("mobile task permissions", () => {
   });
 });
 
-<<<<<<< ours
 describe("mobile /note and /flag", () => {
   beforeEach(() => {
     state.grantedEnvironments.add("secondary");
@@ -1046,12 +1044,7 @@ describe("mobile /note and /flag", () => {
   });
 });
 
-describe("mobile handoff preview and submission", () => {
-||||||| base
-describe("mobile handoff preview and submission", () => {
-=======
 describe("mobile handoff submission", () => {
->>>>>>> theirs
   it("follows project enablement and provider availability for the selected destination", async () => {
     state.grantedEnvironments.add("secondary");
     const instanceId = ProviderInstanceId.make("antigravity");
