@@ -1178,6 +1178,18 @@ it("reopens a sheet at the line it was left on in a file past the first batch", 
   {
     await using _screen = await render(panel());
     let reportedScrollTop: number | null = null;
+    // One wait for the mount, both file batches and the positioning outruns its budget on a slow
+    // machine, so each is waited for by itself.
+    const scrollToEnd = () => (scroller().scrollTop = scroller().scrollHeight);
+    await vi.waitFor(() => expect(scroller()).not.toBeNull());
+    await vi.waitFor(() => {
+      scrollToEnd();
+      expect(document.querySelector('[aria-label="Loading diff…"]')).toBeNull();
+    });
+    await vi.waitFor(() => {
+      scrollToEnd();
+      expect(savedLine()).not.toBeNull();
+    });
     await vi.waitFor(() => {
       const element = scroller();
       element.onscroll = () => (reportedScrollTop = element.scrollTop);
