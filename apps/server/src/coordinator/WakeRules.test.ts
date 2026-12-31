@@ -2178,6 +2178,23 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a standstill met while its rule is snoozed is recorded once", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      yield* rules.snooze(person, "idle-nothing-to-wait-on", at(7200));
+      yield* put(gate(0, "failed", ["coverage"]));
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(0) });
+      yield* ticks(61);
+      const { lastFiredAt } = yield* firesOf(rules, "idle-nothing-to-wait-on");
+      assert.isNotNull(lastFiredAt);
+      yield* ticks(20);
+      assert.strictEqual(
+        (yield* firesOf(rules, "idle-nothing-to-wait-on")).lastFiredAt,
+        lastFiredAt,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a snoozed chat is not reported as left idle until its snooze ends", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;

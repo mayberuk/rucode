@@ -448,7 +448,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       { discard: true },
-    ).pipe(Effect.mapError(storeFailed));
+    );
 
   const flush = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
@@ -456,15 +456,23 @@ const make = Effect.gen(function* () {
     const startedMs = yield* Clock.currentTimeMillis;
     const wanted = yield* unsnoozed(pending, startedMs);
     if (wanted.length < pending.length) {
-      yield* forget(pending.filter((item) => !wanted.includes(item)));
+      const wakes = wanted.some(startsWake);
+      const since = wakes ? pendingSince : (wanted[0]?.observedAt ?? null);
+      // Saved together, or a restart could send the dropped alert and its rule fire it again.
+      yield* store
+        .inTransaction(
+          forget(pending.filter((item) => !wanted.includes(item))).pipe(
+            Effect.andThen(persistPending(wanted, since, wakes && urgent)),
+          ),
+        )
+        .pipe(Effect.mapError(storeFailed));
       pending = wanted;
       // What only rides along goes on waiting for something that starts a wake.
-      if (!pending.some(startsWake)) {
-        pendingSince = pending[0]?.observedAt ?? null;
+      if (!wakes) {
+        pendingSince = since;
         urgent = false;
         urgentAt = null;
         promisedAt = null;
-        yield* persistPending(pending, pendingSince, urgent).pipe(Effect.mapError(storeFailed));
         return;
       }
     }

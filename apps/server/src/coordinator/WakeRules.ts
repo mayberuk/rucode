@@ -439,6 +439,9 @@ const make = Effect.gen(function* () {
   const holdActive = (record: CoordinatorThreadRecord | null, nowMs: number) =>
     record?.hold != null && Date.parse(record.hold.until) > nowMs;
 
+  const ruleSnoozed = ({ snoozedUntil }: RuleState, nowMs: number) =>
+    snoozedUntil !== null && Date.parse(snoozedUntil) > nowMs;
+
   const recordFire = Effect.fn("WakeRules.recordFire")(function* (
     input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source" | "panelOnly" | "urgent">,
     recordId: string,
@@ -448,10 +451,9 @@ const make = Effect.gen(function* () {
   ) {
     const now = yield* nowIso;
     const { state, unreadableSince } = yield* readRuleState(input.ruleId);
-    const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
     const outcome = held
       ? "held"
-      : snoozed
+      : ruleSnoozed(state, nowMs)
         ? "snoozed"
         : input.panelOnly
           ? "panel"
@@ -498,7 +500,9 @@ const make = Effect.gen(function* () {
       input.onceKey === undefined
         ? `fire_${NodeCrypto.randomUUID()}`
         : onceRecordId(input.ruleId, input.onceKey);
-    const told = IDLE_FACTS.has(input.kind) ? toldOnce : firedOnce;
+    const { state } = yield* readRuleState(input.ruleId).pipe(Effect.mapError(storeFailed));
+    // While the rule itself is snoozed its record stands, or every check would write it again.
+    const told = IDLE_FACTS.has(input.kind) && !ruleSnoozed(state, nowMs) ? toldOnce : firedOnce;
     if (input.onceKey !== undefined) {
       if (Option.isSome(yield* told(input.ruleId, input.onceKey))) return;
     }
