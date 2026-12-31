@@ -92,6 +92,7 @@ describe("sidebar footer More menu", () => {
       "Notes",
       "Slack",
       "Machines",
+      "Wrapped 2026",
       "Board",
       "More",
     ]);
@@ -169,7 +170,7 @@ describe("sidebar footer More menu", () => {
     }
   });
 
-  it("keeps all seven footer items on one row within the sidebar with Jarvis and the largest Slack badge", async () => {
+  it("keeps all seven footer items on one row within the sidebar with Jarvis and the largest Slack badge, with Wrapped in More", async () => {
     setup({ slackEnvironmentId: "local", jarvisEnabled: true });
     using _unseenCount = vi.spyOn(slackEnvironment, "unseenCount").mockReturnValue(Atom.make(120));
     await using _screen = await footer(1);
@@ -191,6 +192,15 @@ describe("sidebar footer More menu", () => {
       expect(rect.left).toBeGreaterThanOrEqual(footerRect.left);
       expect(rect.right).toBeLessThanOrEqual(footerRect.right);
     }
+
+    await openMenu();
+    expect(menuItemNames()).toEqual([
+      "Needs you",
+      "Pull requests",
+      "Issues",
+      "Usage",
+      "Wrapped 2026",
+    ]);
   });
 
   it("opens from the keyboard, focuses the first item, and activates another with the arrow keys", async () => {

@@ -385,10 +385,20 @@ const SidebarJarvisItem = memo(function SidebarJarvisItem({
   );
 });
 
+function WrappedUnopenedDot() {
+  return (
+    <span
+      aria-hidden
+      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+    />
+  );
+}
+
 const SidebarMoreMenu = memo(function SidebarMoreMenu({
   pullRequestsVisible,
   issuesVisible,
   usageVisible,
+  wrapped,
   onNeedsYou,
   onPullRequests,
   onIssues,
@@ -397,6 +407,8 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
   pullRequestsVisible: boolean;
   issuesVisible: boolean;
   usageVisible: boolean;
+  /** Set when the row has no room for Wrapped. */
+  wrapped: { readonly unopened: boolean; readonly onOpen: () => void } | null;
   onNeedsYou: () => void;
   onPullRequests: () => void;
   onIssues: () => void;
@@ -418,6 +430,7 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
           }
         >
           <EllipsisIcon />
+          {wrapped?.unopened ? <WrappedUnopenedDot /> : null}
         </SharedTooltipTrigger>
         <MenuPopup side="top" align="end">
           <MenuItem onClick={onNeedsYou}>
@@ -440,6 +453,15 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
             <MenuItem onClick={onUsage}>
               <ChartNoAxesColumnIcon />
               {gt`Usage`}
+            </MenuItem>
+          ) : null}
+          {wrapped ? (
+            <MenuItem onClick={wrapped.onOpen}>
+              <GiftIcon />
+              {gt`Wrapped 2026`}
+              {wrapped.unopened ? (
+                <span aria-hidden className="ms-auto size-2 rounded-full bg-primary" />
+              ) : null}
             </MenuItem>
           ) : null}
         </MenuPopup>
@@ -467,6 +489,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();
+  // Eight items and a Slack count do not fit one row at the default sidebar width.
+  const wrappedInMore = useJarvisEnabled();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -560,21 +584,18 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             }
             onClick={onToggleMachines}
           />
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
+          {wrappedInMore ? null : (
+            <SidebarUtilityItem
+              icon={
+                <>
+                  <GiftIcon />
+                  {isWrappedUnopened ? <WrappedUnopenedDot /> : null}
+                </>
+              }
+              label={gt`Wrapped 2026`}
+              onClick={handleWrappedClick}
+            />
+          )}
           <SidebarJarvisItem closeMobileSidebar={closeMobileSidebar} />
           <SidebarBoardItem
             closeMobileSidebar={closeMobileSidebar}
@@ -584,6 +605,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             pullRequestsVisible={pullRequestsSupported && !hiddenEntries.includes("pullRequests")}
             issuesVisible={issuesSupported && !hiddenEntries.includes("issues")}
             usageVisible={!hiddenEntries.includes("usage")}
+            wrapped={
+              wrappedInMore ? { unopened: isWrappedUnopened, onOpen: handleWrappedClick } : null
+            }
             onNeedsYou={handleNeedsYouClick}
             onPullRequests={handlePullRequestsClick}
             onIssues={handleIssuesClick}
