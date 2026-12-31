@@ -18201,6 +18201,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       ),
                     );
                   });
+            // A marker that dies after `attachTurn` would leave the turn active for good.
+            if (userMessage !== null) yield* turnInput.onPromptHandoff ?? Effect.void;
             if (userMessage !== null && !turnInput.resume) {
               yield* attachTurn;
               yield* offerUserMessage;
@@ -19631,6 +19633,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             ),
           reportsSteerAcceptance: true,
+          marksPromptHandoff: true,
           steerTurn,
           mcpApps: {
             listTools: Effect.fn("ClaudeAdapter.listMcpTools")(function* ({

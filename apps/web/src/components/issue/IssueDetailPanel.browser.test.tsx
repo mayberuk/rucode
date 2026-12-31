@@ -501,8 +501,6 @@ describe("IssueDetailPanel notes", () => {
       .element(screen.getByRole("heading", { name: "Draft the migration" }))
       .toBeVisible();
 
-    await screen.getByRole("button", { name: "Attachments" }).click();
-
     await expect.element(screen.getByText("trace.log")).toBeVisible();
     await expect.element(screen.getByText("2.00 KB")).toBeVisible();
     await expect.element(screen.getByText("shot.png")).toBeVisible();
@@ -512,7 +510,6 @@ describe("IssueDetailPanel notes", () => {
 
   it("says so when a note has no attachments", async () => {
     await using screen = await renderNote("open-note");
-    await screen.getByRole("button", { name: "Attachments" }).click();
     await expect.element(screen.getByText("No attachments.")).toBeVisible();
   });
 });

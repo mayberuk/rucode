@@ -1211,6 +1211,8 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   startedModes: Schema.optional(
     Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
   ),
+  /** `pending` proves the provider was never given the prompt. Absent proves nothing. */
+  promptHandoff: Schema.optional(Schema.Literals(["pending", "sent"])),
 });
 export type OrchestrationV2RunAttempt = typeof OrchestrationV2RunAttempt.Type;
 

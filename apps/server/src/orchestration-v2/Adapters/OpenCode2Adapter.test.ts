@@ -760,6 +760,31 @@ const setMcpSession = (
   });
 
 it.layer(testLayer)("OpenCode2 adapter", (it) => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const sent: Array<unknown> = [];
+      const { thread } = yield* openResumed([...promptSeq(), execOk()], {
+        onPrompt: (input) => sent.push(input),
+      });
+      const dead = yield* thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent, 0);
+      let sentAtMarker: number | undefined;
+      const turn = yield* thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent.length;
+        }),
+      });
+      yield* turn.awaitTerminal();
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent, 1);
+    }),
+  );
+
   it.effect("switches model and variant when changed", () =>
     Effect.gen(function* () {
       const { thread } = yield* openResumed([

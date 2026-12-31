@@ -437,6 +437,24 @@ const nativeSessionMissesKeptTurns = (
   );
 };
 
+const markingPromptHandoff = (
+  session: ProviderAdapter.ProviderAdapterSessionRuntime,
+  onPromptHandoff: Effect.Effect<void>,
+): ProviderAdapter.ProviderAdapterSessionRuntime => {
+  if (!session.marksPromptHandoff) return session;
+  const { resumeTurn, compactThread } = session;
+  return {
+    ...session,
+    startTurn: (input) => session.startTurn({ ...input, onPromptHandoff }),
+    ...(resumeTurn === undefined
+      ? {}
+      : { resumeTurn: (input) => resumeTurn({ ...input, onPromptHandoff }) }),
+    ...(compactThread === undefined
+      ? {}
+      : { compactThread: (input) => compactThread({ ...input, onPromptHandoff }) }),
+  };
+};
+
 /** Missing execution records cannot be repaired by retrying a start. */
 export class ProviderTurnStartRunStateMissingError extends Schema.TaggedError<ProviderTurnStartRunStateMissingError>()(
   "ProviderTurnStartRunStateMissingError",
@@ -3333,8 +3351,10 @@ export const layer: Layer.Layer<
         status: "running",
         startedAt: run.startedAt ?? now,
       };
+      const { promptHandoff: _earlierHandoff, ...unhandedAttempt } = attempt;
       const runningAttempt: OrchestrationV2RunAttempt = {
-        ...attempt,
+        ...unhandedAttempt,
+        ...(session.marksPromptHandoff ? { promptHandoff: "pending" as const } : {}),
         ...(runningProviderThread.nativeThreadRef?.nativeId == null
           ? {}
           : { nativeThreadId: runningProviderThread.nativeThreadRef.nativeId }),
@@ -3502,6 +3522,36 @@ export const layer: Layer.Layer<
       if (!runningWrite.committed) {
         return;
       }
+      let currentAttempt = runningAttempt;
+      // Cached: a retry mid-turn must not write this snapshot over newer attempt fields.
+      const markPromptHandoff = yield* Effect.cached(
+        Effect.gen(function* () {
+          const occurredAt = yield* DateTime.now;
+          const written = yield* eventSink.writeIfRunCurrent({
+            threadId: projection.thread.id,
+            runId: run.id,
+            activeAttemptId: attempt.id,
+            expectedStatus: "running",
+            events: [
+              {
+                id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+                type: "run-attempt.updated",
+                threadId: projection.thread.id,
+                runId: run.id,
+                nodeId: attempt.rootNodeId,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt,
+                payload: { ...currentAttempt, promptHandoff: "sent" },
+              },
+            ],
+          });
+          // Restart recovery may resend a prompt it has no record of.
+          if (!written.committed) {
+            return yield* Effect.die("The run moved on before its prompt was sent.");
+          }
+        }).pipe(Effect.orDie),
+      );
+      const handoffSession = markingPromptHandoff(session, markPromptHandoff);
       // Delegated (app_owned) children run their own runs; getTurnStartContext selects only routable provider-native routes.
       const { routableSubagents } = projection;
       const persistHandoff = Effect.fn("ProviderTurnStartService.persist")(function* (
@@ -3566,7 +3616,7 @@ export const layer: Layer.Layer<
               ),
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start = compact ? handoffSession.compactThread! : handoffSession.startTurn;
           const activeSideChatHandoff = sideChatHandoffForThread(targetThread);
           const pendingSideChatHandoff =
             activeSideChatHandoff === undefined
@@ -3617,7 +3667,10 @@ export const layer: Layer.Layer<
           const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
-              ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
+              ? (handoffSession.resumeTurn?.({
+                  ...resumeInput,
+                  messageId: resumeMessage.messageId,
+                }) ??
                 Effect.fail(
                   new ProviderAdapter.ProviderResumeUnsupportedError({
                     driver: session.driver,
@@ -3780,7 +3833,7 @@ export const layer: Layer.Layer<
                   {
                     type: "run-attempt.updated" as const,
                     payload: {
-                      ...runningAttempt,
+                      ...currentAttempt,
                       nativeThreadId: replacement.nativeThreadRef.nativeId,
                     },
                   },
@@ -3803,6 +3856,10 @@ export const layer: Layer.Layer<
             ],
           });
           if (!recoveryWrite.committed) return undefined;
+          currentAttempt = {
+            ...currentAttempt,
+            nativeThreadId: replacement.nativeThreadRef.nativeId,
+          };
           resumeFellBack = true;
           effectiveHandoffs = withRecoveryHandoff(handoff);
           deliveryTarget = {
@@ -3827,8 +3884,8 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+        ? makeDeliverySession(handoffSession, startWithHandoffs)
+        : handoffSession;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

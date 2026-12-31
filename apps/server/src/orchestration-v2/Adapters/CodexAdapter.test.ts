@@ -745,6 +745,51 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
 });
 
 describe("CodexAdapter session lifecycle & initialize", () => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openCodexHarness({ scenario: "handoff-turn" });
+      const sent = () => controller.requests().filter((request) => request.method === "turn/start");
+      const dead = yield* thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent(), 0);
+      let sentAtMarker: number | undefined;
+      yield* thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent().length;
+        }),
+      });
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent(), 1);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("sends no compaction when the hand-off marker dies, then compacts", () =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openCodexHarness({ scenario: "handoff-compaction" });
+      const sent = () =>
+        controller.requests().filter((request) => request.method === "thread/compact/start");
+      const dead = yield* thread
+        .compact("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent(), 0);
+      let sentAtMarker: number | undefined;
+      yield* thread.compact("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent().length;
+        }),
+      });
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent(), 1);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("keeps the shared Windows job alive only while a thread's shell worker remains", () =>
     Effect.gen(function* () {
       const workers = yield* Ref.make<ReadonlyArray<string>>([]);

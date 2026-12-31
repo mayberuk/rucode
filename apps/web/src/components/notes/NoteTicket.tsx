@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  IssueTrackerKind,
   type EnvironmentId,
   type Note,
   type NoteAnswerInput,
@@ -13,25 +12,24 @@ import { useGT } from "gt-react";
 import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { useAssetUrls } from "~/assets/assetUrls";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button, InlineButton } from "~/components/ui/button";
+import { NoteTitleText } from "~/components/issue/NoteTitleText";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { useProjects, useThreadShell } from "~/state/entities";
+import { useThreadShell } from "~/state/entities";
 
 import { NoteAnswers } from "./NoteAnswers";
-import { noteAttachmentResource } from "./noteAttachmentAsset";
+import { NoteAttachments } from "./NoteAttachments";
 import { NoteKindBadge, NoteKindMenu } from "./NoteKindMenu";
-import { NoteImageStrip } from "./NoteImageStrip";
 import { NoteReminderMenu, type NoteReminder } from "./NoteReminderMenu";
 import { NoteStatusMark, useNoteStatusLabel } from "./NoteStatusMark";
-import { noteButtons, noteProjectId, type NoteButton } from "./noteTicket.logic";
+import { noteButtons, type NoteButton } from "./noteTicket.logic";
 
 export interface NoteTicketActions {
   setKind?: (kind: NoteKind) => void;
@@ -47,7 +45,6 @@ export interface NoteTicketActions {
 }
 
 const HIGHLIGHT_MS = 1_000;
-const NOTES_TRACKER = IssueTrackerKind.make("notes");
 
 /** The buttons that only show something, which never set `pending`. */
 const OPENING: ReadonlyArray<NoteButton> = ["openThread", "openBuilt"];
@@ -153,7 +150,7 @@ export function NoteTicket(props: {
       )}
     >
       <h2 tabIndex={-1} className="text-pretty font-semibold text-lg outline-none">
-        {note.title}
+        <NoteTitleText title={note.title} noteKey={note.key} />
       </h2>
 
       <div
@@ -226,7 +223,9 @@ export function NoteTicket(props: {
             {note.said}
           </blockquote>
         )}
-        <NoteImages note={note} environmentId={environmentId} />
+        <div className="mt-2 empty:hidden">
+          <NoteAttachments note={note} environmentId={environmentId} readOnly={readOnly} />
+        </div>
         <div className="mt-2 flex flex-wrap items-center gap-2.5 text-muted-foreground text-xs">
           {note.source === null ? null : (
             <SourceButton source={note.source} said={note.said} actions={actions} />
@@ -318,7 +317,7 @@ export function NoteTicket(props: {
     </div>
   );
   return (
-    <article className="flex h-full min-h-0 flex-col text-foreground">
+    <article data-note-files-scope className="flex h-full min-h-0 flex-col text-foreground">
       {fade ? (
         <ScrollArea observeContent scrollFade>
           {body}
@@ -403,41 +402,6 @@ function Repeat(props: { repeat: Note["also"][number]; actions: NoteTicketAction
         )}
       </div>
       {shown ? <p className="mt-1 whitespace-pre-wrap">{text}</p> : null}
-    </div>
-  );
-}
-
-function NoteImages(props: { note: Note; environmentId: EnvironmentId }) {
-  const { attachments } = props.note;
-  const projectId = noteProjectId(useProjects(), props.environmentId);
-  const images =
-    projectId === undefined ? [] : attachments.filter((file) => file.mimeType.startsWith("image/"));
-  const urls = useAssetUrls(
-    props.environmentId,
-    images.map((file) =>
-      noteAttachmentResource(
-        {
-          projectId: projectId!,
-          tracker: NOTES_TRACKER,
-          host: "notes",
-          scope: "notes",
-          key: file.key,
-        },
-        file.name,
-      ),
-    ),
-  );
-  if (attachments.length === 0) return null;
-  return (
-    <div className="mt-2">
-      <NoteImageStrip
-        items={attachments.map((file) => ({
-          id: `${file.key}/${file.name}`,
-          name: file.name,
-          src: urls[images.indexOf(file)] ?? null,
-          status: "ready",
-        }))}
-      />
     </div>
   );
 }

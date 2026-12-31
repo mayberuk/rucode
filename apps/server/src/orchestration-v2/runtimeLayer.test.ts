@@ -4876,7 +4876,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
               runId: run.id,
               nodeId: rootNode.id,
               occurredAt: startedAt,
-              payload: { ...attempt, status: "running", startedAt },
+              payload: { ...attempt, status: "running", startedAt, promptHandoff: "pending" },
             },
             {
               id: EventId.make(`${threadId}:running:node`),

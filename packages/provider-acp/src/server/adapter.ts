@@ -11910,6 +11910,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               pendingPromptSteers: [],
               completedPreSteerStep: null,
             };
+            // A marker that dies after the turn is installed would leave it active for good.
+            if (!isContinuationTurn) yield* turnInput.onPromptHandoff ?? Effect.void;
             const carryover = yield* Ref.getAndSet(carryoverSubagents, null);
             let rehydratedCarryoverSubagents: ReadonlyArray<ActiveAcpSubagent> = [];
             if (carryover !== null && carryover.sessionId === requestedSessionId) {
@@ -12771,6 +12773,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ),
           ),
           startTurn,
+          marksPromptHandoff: true,
           ...(compactsContext
             ? {
                 compactThread: Effect.fn("AcpAdapter.compactThread")(function* (

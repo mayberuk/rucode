@@ -231,6 +231,17 @@ export const ReadIssueResult = Schema.Struct({
   updatedAt: Schema.String,
   closedAt: Schema.NullOr(Schema.String),
   body: Schema.String,
+  /** Absent where the tracker keeps no files, or a linked machine is older. */
+  attachments: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        mimeType: Schema.String,
+        sizeBytes: Schema.Number,
+        path: Schema.String,
+      }),
+    ),
+  ),
   comments: Schema.Array(
     Schema.Struct({
       id: Schema.String,

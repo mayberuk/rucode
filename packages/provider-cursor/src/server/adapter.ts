@@ -3241,6 +3241,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];
+              yield* turnInput.onPromptHandoff ?? Effect.void;
               const sdkRun = yield* agent.session
                 .send({
                   message,
@@ -3657,6 +3658,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               ),
           ),
           startTurn,
+          marksPromptHandoff: true,
           resumeTurn: (input) => startTurn(ProviderAdapter.resumeTurnInput(input)),
           compactThread: (turnInput) =>
             startTurn({

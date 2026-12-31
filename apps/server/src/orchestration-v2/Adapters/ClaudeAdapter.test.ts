@@ -1753,6 +1753,29 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const startWith = (text: string, opts: { onPromptHandoff: Effect.Effect<void> }) =>
+        h
+          .buildTurnInput(text)
+          .pipe(Effect.flatMap((input) => h.runtime.startTurn({ ...input, ...opts })));
+      const dead = yield* startWith("First.", {
+        onPromptHandoff: Effect.die("The run moved on."),
+      }).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(h.claude.offers(), 0);
+      let sentAtMarker: number | undefined;
+      yield* startWith("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = h.claude.offers().length;
+        }),
+      });
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(h.claude.offers(), 1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("opens an approval-required plan thread without launch argument grants", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({

@@ -2135,6 +2135,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         if (continuation) return;
         yield* Effect.gen(function* () {
           if (compact) {
+            yield* turnInput.onPromptHandoff ?? Effect.void;
             // The turn's terminal reports a declined compaction; only a broken host fails the command.
             const declined = yield* request("session/compact", {}, true, nativeId).pipe(
               Effect.flatMap((value) => decode(MuseCompactResult, value)),
@@ -2154,6 +2155,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
+            yield* turnInput.onPromptHandoff ?? Effect.void;
             const result = yield* request(
               "turn/start",
               {
@@ -2286,6 +2288,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                 }),
             ),
           ),
+        marksPromptHandoff: true,
         startTurn: (args) =>
           start(args).pipe(
             commands.withPermits(1),
