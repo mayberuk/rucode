@@ -1,11 +1,25 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CommandId, EventId, MessageId, ProjectId, ThreadId, TurnItemId, ProviderTurnId, RunAttemptId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  ProviderTurnId,
+  RunAttemptId,
+} from "@t3tools/contracts/baseSchemas";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { type PullRequestComment, type PullRequestDetail, PullRequestOperationError, type PullRequestCheck } from "@t3tools/contracts/pullRequest";
+import {
+  type PullRequestComment,
+  type PullRequestDetail,
+  PullRequestOperationError,
+  type PullRequestCheck,
+} from "@t3tools/contracts/pullRequest";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
@@ -38,12 +52,14 @@ import * as SourceControlRateLimit from "@t3tools/source-control-core/server/Sou
 import { driver as gitLabDriver } from "@t3tools/source-control-gitlab/server/driver";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as SqlClient from "effect/sql/SqlClient";
-import { backgroundWorkHoldsCompletion, pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkHoldsCompletion,
+  pullRequestWatchTaskId,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ThreadNews from "./ThreadNews.ts";
-
 
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -89,12 +105,8 @@ const layerTest = Layer.mergeAll(
   ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   layerProjectionReplayTest,
-<<<<<<< ours
   layerDatabase,
-||||||| base
-=======
   AgentPullRequestEnds.layer,
->>>>>>> theirs
 ).pipe(Layer.provide(NodeCrypto.layer));
 
 const layerWatchSource = (
@@ -395,7 +407,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         ...started,
         headSha: "abc123",
         failedChecks: ["lint"],
-        failedAttemptIds: ["7"],
+        failedRuns: ["7"],
         wakes: 1,
       };
       yield* orchestrator.dispatch({
@@ -463,7 +475,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         watching: true,
       });
       assert.isTrue((yield* watchOf)?.checksPending);
-      assert.deepEqual((yield* watchOf)?.failedAttemptIds, ["7"]);
+      assert.deepEqual((yield* watchOf)?.failedRuns, ["7"]);
     }),
   );
 
@@ -1382,6 +1394,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         assert.lengthOf(woken, 1);
         assert.include(woken[0]!.notification?.summary ?? "", "failed");
 
+        yield* answerNews(threadId);
         // A failed retry outside the first page leaves the fingerprint unchanged.
         checks = [{ ...lint, attemptId: "CR_8", url: null }];
         yield* TestClock.adjust("12 minutes");
@@ -1744,11 +1757,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     return { threadId, key, watch, snapshotSyncedAt };
   });
 
-<<<<<<< ours
-  const watchChat = (number: number) =>
-||||||| base
-  it.effect("combines new approvals behind a busy turn only for the same watched head", () =>
-=======
   // regression: #68065 one slow host held the wakes of every other thread until the pass ended
   it.effect("wakes a thread while another thread's pull request is still being read", () =>
     Effect.gen(function* () {
@@ -1839,8 +1847,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
-  it.effect("batches approvals and failures separately per watched head", () =>
->>>>>>> theirs
+  const watchChat = (number: number) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const sql = yield* SqlClient.SqlClient;
@@ -1901,17 +1908,8 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
             NodeServices.layer,
             NodeCrypto.layer,
             layerWatchSource({
-<<<<<<< ours
               // A changed fingerprint makes the next sweep read, as a host's would.
               watchFingerprint: () =>
-||||||| base
-              watchFingerprint: () => Effect.succeed({ status: headSha, remarks: "" }),
-              detail: () =>
-=======
-              watchFingerprint: () =>
-                Effect.succeed({ status: JSON.stringify([headSha, checks]), remarks: "" }),
-              detail: () =>
->>>>>>> theirs
                 Effect.sync(() => ({
                   status: `${host.state} ${host.checks} ${host.mergeability} ${JSON.stringify(host.jobs)}`,
                   remarks: String(host.comments.length),
@@ -1984,7 +1982,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       const activeRun = Effect.map(records, ({ runs }) =>
         runs.findLast((run) => run.completedAt === null),
       );
-<<<<<<< ours
       /** The provider accepts the running turn's prompt. */
       const takeTurn = Effect.gen(function* () {
         const run = (yield* activeRun)!;
@@ -2627,6 +2624,29 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
+  it.effect("names only the latest attempt of a job that failed again behind a busy turn", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(70);
+      const lint = (id: number) => ({
+        ...job("lint", "failure"),
+        attemptId: `CR_${id}`,
+        url: `https://github.com/acme/app/actions/runs/1/job/${id}`,
+      });
+      yield* chat.busy;
+      for (const id of [3, 4]) {
+        chat.host.jobs = [lint(id), { ...job("test", "failure"), attemptId: "CR_2" }];
+        yield* chat.sweeps(1);
+      }
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+      const text = yield* chat.text;
+      assert.include(text, "/job/4");
+      assert.notInclude(text, "/job/3");
+      assert.include(text, "test");
+    }),
+  );
+
   it.effect("a merge and comments first seen in the same read survive a busy chat", () =>
     Effect.gen(function* () {
       const chat = yield* watchChat(58);
@@ -2917,97 +2937,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       assert.isDefined(link?.watch);
       assert.isDefined(link?.pushedAt);
       assert.isUndefined(link?.snapshot?.headSha);
-||||||| base
-      assert.include(pending[0]!.text, "Build");
-      assert.notInclude(pending[0]!.text, "Preview");
-      assert.include(pending[1]!.text, "Test");
-      assert.include(pending[1]!.text, "Preview");
-      assert.notInclude(pending[1]!.text, "Build");
-
-      checks = Array.from({ length: 28 }, (_, index) => approval(`Job ${index}`));
-      yield* reactor.sweep;
-      const batched = yield* notices;
-      assert.lengthOf(batched, 2);
-      assert.include(batched[1]!.text, "and 20 more");
-
-      headSha = "bbbbbbbbbb";
-      checks = [approval("Deploy")];
-      yield* reactor.sweep;
-      const pushed = yield* notices;
-      assert.lengthOf(pushed, 3);
-      assert.include(pushed[2]!.text, "Deploy");
-      assert.notInclude(pushed[2]!.text, "Preview");
-    }),
-  );
-
-=======
-      assert.include(pending[0]!.text, "Build");
-      assert.notInclude(pending[0]!.text, "Preview");
-      assert.include(pending[1]!.text, "Test");
-      assert.include(pending[1]!.text, "Preview");
-      assert.notInclude(pending[1]!.text, "Build");
-
-      checks = Array.from({ length: 28 }, (_, index) => approval(`Job ${index}`));
-      yield* reactor.sweep;
-      const batched = yield* notices;
-      assert.lengthOf(batched, 2);
-      assert.include(batched[1]!.text, "and 20 more");
-
-      headSha = "bbbbbbbbbb";
-      checks = [approval("Deploy")];
-      yield* reactor.sweep;
-      const pushed = yield* notices;
-      assert.lengthOf(pushed, 3);
-      assert.include(pushed[2]!.text, "Deploy");
-      assert.notInclude(pushed[2]!.text, "Preview");
-
-      const failure = (name: string, attemptId: string) => ({
-        name,
-        status: "failure" as const,
-        description: null,
-        attemptId,
-        url: `https://github.com/o/r/actions/runs/1/job/${attemptId}`,
-      });
-      const pendingJob = { ...approval("Deploy"), status: "pending" as const };
-      checks = [failure("Lint", "1"), pendingJob];
-      yield* reactor.sweep;
-      checks = [failure("Lint", "1"), failure("Test", "2"), pendingJob];
-      yield* reactor.sweep;
-      const red = yield* notices;
-      assert.lengthOf(red, 4);
-      assert.deepEqual(red.slice(0, 3), pushed);
-      assert.include(red[3]!.text, "/job/1");
-      assert.include(red[3]!.text, "/job/2");
-
-      const others = [
-        { ...approval("Lint"), status: "failure" as const, url: "https://ci.example/lint" },
-        ...Array.from({ length: 9 }, (_, i) => failure(`Job ${i}`, String(60 + i))),
-      ];
-      checks = [...others, failure("Lint", "3"), failure("Test", "2"), pendingJob];
-      yield* reactor.sweep;
-      checks = [...others, failure("Lint", "4"), failure("Test", "2"), pendingJob];
-      yield* reactor.sweep;
-      // The final read must keep the recent retry above the cutoff even in host order.
-      checks = [...others, failure("Lint", "4"), { ...pendingJob, status: "success" }];
-      yield* reactor.sweep;
-      const retried = yield* notices;
-      assert.lengthOf(retried, 4);
-      assert.include(retried[3]!.text, "1 passed, 11 still failing");
-      assert.include(retried[3]!.text, "/job/4");
-      assert.include(retried[3]!.text, "/job/68");
-      assert.notInclude(retried[3]!.text, "https://ci.example/lint");
-      assert.include(retried[3]!.text, "and 1 more");
-      assert.notInclude(retried[3]!.text, "/job/3");
-      assert.notInclude(retried[3]!.text, "/job/2");
-
-      headSha = "cccccccccc";
-      checks = [failure("Deploy", "5")];
-      yield* reactor.sweep;
-      const next = yield* notices;
-      assert.lengthOf(next, 5);
-      assert.include(next[4]!.text, "/job/5");
-      assert.notInclude(next[4]!.text, "/job/4");
->>>>>>> theirs
     }),
   );
 
@@ -3185,7 +3114,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         yield* reactor.sweep;
         status = "failure";
         yield* reactor.sweep;
-        assert.deepEqual(yield* lintNotices, ["queued"]);
+        assert.deepEqual(yield* lintNotices, []);
         yield* send("later");
         if (mode === "turned off and on") {
           for (const watching of [false, true]) {
@@ -3227,6 +3156,9 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           Stream.take(1),
           Stream.runDrain,
         );
+        yield* reactor.sweep;
+        assert.deepEqual(yield* lintNotices, []);
+        yield* answerNews(threadId);
         yield* reactor.sweep;
         assert.lengthOf(yield* lintNotices, 1);
       }),
@@ -3350,7 +3282,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       }),
   );
 
-<<<<<<< ours
   // regression: a failed job in a child pipeline woke the agent only when the whole child ended
   it.effect("wakes for a child pipeline's first failed job, then once more with all of them", () =>
     Effect.gen(function* () {
@@ -3633,8 +3564,9 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       assert.lengthOf(afterPush, 3);
       assert.include(afterPush[2], "Checks failed on bbbbbbb:");
       assert.include(afterPush[2], "/-/jobs/13");
-||||||| base
-=======
+    }),
+  );
+
   it.effect("keeps an agent's own merge known until the read that ends its watch silently", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3719,7 +3651,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       assert.isUndefined(yield* watchOf);
       const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
       assert.deepEqual(messages, []);
->>>>>>> theirs
     }),
   );
 });

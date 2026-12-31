@@ -38,6 +38,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -131,9 +132,11 @@ export interface EnvironmentOptions {
   readonly projects?: ReadonlyArray<Project>;
   /** Holds each turn open until this completes. */
   readonly holdTurn?: Effect.Effect<void>;
-  /** While positive, an import reply is lost after the import ran there, and it counts down. */
+  /** While positive, an import reply, a refusal included, is lost after the import ran there, and it counts down. */
   readonly lostImportReplies?: Ref.Ref<number> | undefined;
   readonly stopBeforeContinuation?: boolean;
+  /** An import argument the other machine is too old to know. */
+  readonly unknownImportArgument?: string;
   /** Runs before the first move is packaged, so a test can act mid-move. */
   readonly pauseFirstPack?: Effect.Effect<void>;
   /**
@@ -211,6 +214,27 @@ const seedProjects = (projects: ReadonlyArray<Project>) =>
             updatedAt: project.updatedAt,
           },
         }),
+      );
+      yield* Effect.forEach(
+        projects.filter((project) => project.archivedAt != null),
+        (project, index) =>
+          store.apply({
+            sequence: projects.length + index + 1,
+            eventId: EventId.make(`archive-project:${project.id}`),
+            aggregateKind: "project",
+            aggregateId: project.id,
+            occurredAt: project.updatedAt,
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.meta-updated",
+            payload: {
+              projectId: project.id,
+              archivedAt: project.archivedAt,
+              updatedAt: project.updatedAt,
+            },
+          }),
       );
     }),
   ).pipe(Layer.provide(ProjectStore.layer));
@@ -428,6 +452,7 @@ export function makeThreadHandoffHarness() {
     lost: Ref.Ref<number>,
     firstFailure?: OrchestratorMcpFailure,
     stopBeforeContinuation = false,
+    unknownArgument?: string,
   ) =>
     Layer.effect(
       PeerForwarding.PeerForwarding,
@@ -455,6 +480,18 @@ export function makeThreadHandoffHarness() {
               firstFailure = undefined;
               return Effect.fail(failure);
             }
+            if (
+              unknownArgument !== undefined &&
+              tool.name === "t3_thread_import" &&
+              Predicate.hasProperty(input, unknownArgument)
+            ) {
+              return Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: `Invalid parameters for tool 't3_thread_import': Unknown argument "${unknownArgument}". Accepted arguments: source, messages.`,
+                }),
+              );
+            }
             const send =
               stopBeforeContinuation &&
               tool.name === "t3_thread_import" &&
@@ -472,6 +509,7 @@ export function makeThreadHandoffHarness() {
                   )
                 : peer.call(scope, tool, environmentId, input);
             return send.pipe(
+              Effect.result,
               Effect.tap(() =>
                 tool.name === "t3_thread_import"
                   ? Ref.getAndUpdate(lost, (count) => Math.max(0, count - 1)).pipe(
@@ -488,6 +526,7 @@ export function makeThreadHandoffHarness() {
                     )
                   : Effect.void,
               ),
+              Effect.flatMap(Effect.fromResult),
             );
           },
         });
@@ -744,12 +783,13 @@ export function makeThreadHandoffHarness() {
             );
       const here = yield* ThreadHandoff.layer.pipe(
         Layer.provideMerge(
-          options.lostImportReplies === undefined
+          options.lostImportReplies === undefined && options.unknownImportArgument === undefined
             ? PeerForwarding.layer
             : layerLosingImportReplies(
-                options.lostImportReplies,
+                options.lostImportReplies ?? Ref.makeUnsafe(0),
                 options.firstImportFailure,
                 options.stopBeforeContinuation,
+                options.unknownImportArgument,
               ),
         ),
         Layer.provide(

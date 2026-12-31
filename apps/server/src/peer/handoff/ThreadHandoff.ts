@@ -7,8 +7,23 @@ import {
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
-import { isCompactionCommandMessage, isMovedThreadId, linkOriginIsFenced, ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES, type OrchestrationV2AppThread, type OrchestrationV2ThreadHandoff, type OrchestrationV2TurnItem, type ThreadGroup } from "@t3tools/contracts/orchestrationV2";
-import { ORCHESTRATOR_MCP_TITLE_MAX_LENGTH, OrchestratorMcpFailure, type OrchestratorMcpImportedMessage, type OrchestratorMcpImportedSender, type OrchestratorMcpThreadImportInput, threadMoveMessageId } from "@t3tools/contracts/orchestratorMcp";
+import {
+  isCompactionCommandMessage,
+  isMovedThreadId,
+  linkOriginIsFenced,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ThreadHandoff,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATOR_MCP_TITLE_MAX_LENGTH,
+  OrchestratorMcpFailure,
+  type OrchestratorMcpImportedMessage,
+  type OrchestratorMcpImportedSender,
+  type OrchestratorMcpThreadImportInput,
+  threadMoveMessageId,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ThreadHandoffError, PEER_LINK_USAGE_READ_ROUTE } from "@t3tools/contracts/peerLink";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ThreadHandoffOption, ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
@@ -36,7 +51,12 @@ import { type ProjectListRow, ProjectToolkit } from "../../mcp/toolkits/project/
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
 import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
-import { importedThreadId, DEFAULT_CONTINUATION, DEFAULT_CONVERSATION_CONTINUATION, REFUSED_BEFORE_WRITE } from "../../orchestration-v2/ThreadImportService.ts";
+import {
+  importedThreadId,
+  DEFAULT_CONTINUATION,
+  DEFAULT_CONVERSATION_CONTINUATION,
+  REFUSED_BEFORE_WRITE,
+} from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
@@ -61,7 +81,6 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as AccountPoolStore from "../../accounts/pools/AccountPoolStore.ts";
 import { dispatchInitiativesRoot } from "../../pluginCards/dispatch/liveRegistry.ts";
 import { liveDispatchRunIn } from "./checkoutInUse.ts";
-
 
 const LFS_DOWNLOAD_GUIDANCE =
   "Tell the user the files are still pointers. Download only from an LFS endpoint already trusted on this machine. If the endpoint is unverified, ask the user to approve it first. A moved .lfsconfig is not a trusted source.";
@@ -209,17 +228,12 @@ const fromRemote = (cause: OrchestratorMcpFailure) =>
       ? "Update RuCode on the other machine before moving a No project thread."
       : refusesArgument(cause, "subagentBranches")
         ? "Update RuCode on the other machine before moving a thread with subagent branches."
-<<<<<<< ours
         : refusesArgument(cause, "news")
           ? "Update RuCode on the other machine before moving a thread with pending news."
-||||||| base
-        : cause.message,
-=======
-        : // A lost transport's message ends in retry advice for an agent; a user reads this one.
-          isPeerTransportFailure(cause)
-          ? cause.diagnosis
->>>>>>> theirs
-          : cause.message,
+          : // A lost transport's message ends in retry advice for an agent; a user reads this one.
+            isPeerTransportFailure(cause)
+            ? cause.diagnosis
+            : cause.message,
     cause,
   });
 
@@ -963,7 +977,7 @@ const make = Effect.gen(function* () {
     const source = { environmentId: hereId, threadId, handoffId: handoff.handoffId };
     const attempt = Effect.gen(function* () {
       const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
-      const continuationPrompt = (scratch: Departing["sentScratch"]) => {
+      const continuationPrompt = (scratch: Departing["sentScratch"], notice = "") => {
         const continuation =
           handoff.continuationPrompt ??
           (!saved && !recovery.upload && scratch === undefined
@@ -976,7 +990,8 @@ const make = Effect.gen(function* () {
             : recovery.upload?.extras.some((extra) => extra.commit !== null && extra.lfs)
               ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
               : "";
-        return continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice;
+        const notices = lfsNotice + notice;
+        return continuation.slice(0, 120_000 - notices.length) + notices;
       };
       const lookup =
         handoff.confirmingImport && !handoff.sentAccount && !replaceBundle
@@ -999,7 +1014,7 @@ const make = Effect.gen(function* () {
                   },
                 }
               : { scratch: "confirm-only" }),
-            title: thread.title,
+            title: importTitle(thread.title),
             modelSelection: thread.modelSelection,
             runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
             interactionMode: thread.interactionMode,
@@ -1185,7 +1200,6 @@ const make = Effect.gen(function* () {
       const subagentBranches = extras.flatMap(({ branch, commit }) =>
         commit === null ? [] : [{ branch, commit }],
       );
-<<<<<<< ours
       const news = yield* projections.newsForMove(threadId, thread.pullRequests ?? []).pipe(
         Effect.mapError(
           (cause) =>
@@ -1195,39 +1209,11 @@ const make = Effect.gen(function* () {
               cause,
             }),
         ),
-||||||| base
-      const continuation =
-        handoff.continuationPrompt ??
-        (bundle === undefined && scratch === undefined
-          ? "This thread was moved here with its conversation. Continue where it left off."
-          : DEFAULT_CONTINUATION);
-      const lfsNotice = saved
-        ? ` If the moved checkout or its subagent branches contain Git LFS pointers, follow this guidance. ${LFS_DOWNLOAD_GUIDANCE}`
-        : recovery.upload?.lfs
-          ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-          : extras.some((extra) => extra.commit !== null && extra.lfs)
-            ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-            : "";
-=======
-      const continuation =
-        handoff.continuationPrompt ??
-        (bundle === undefined && scratch === undefined
-          ? "This thread was moved here with its conversation. Continue where it left off."
-          : DEFAULT_CONTINUATION);
-      const lfsNotice = saved
-        ? ` If the moved checkout or its subagent branches contain Git LFS pointers, follow this guidance. ${LFS_DOWNLOAD_GUIDANCE}`
-        : recovery.upload?.lfs
-          ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-          : extras.some((extra) => extra.commit !== null && extra.lfs)
-            ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-            : "";
-      const promptWith = (notice: string) =>
-        continuation.slice(0, 120_000 - notice.length) + notice;
+      );
       const messagesToMove = yield* conversation(
         threadId,
         handoff,
         subagentReports(subagents, extras),
->>>>>>> theirs
       );
       const importArgs = {
         ...(news && { news }),
@@ -1238,25 +1224,12 @@ const make = Effect.gen(function* () {
         modelSelection: thread.modelSelection,
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
-<<<<<<< ours
-        messages: yield* conversation(threadId, subagentReports(subagents, extras)),
-        continuationPrompt: continuationPrompt(scratch),
-||||||| base
-        messages: yield* conversation(threadId, subagentReports(subagents, extras)),
-        continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
-=======
         messages: messagesToMove(true),
-        continuationPrompt: promptWith(lfsNotice),
->>>>>>> theirs
+        continuationPrompt: continuationPrompt(scratch),
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
-<<<<<<< ours
       const missCode = account ? "handoff_not_imported" : "thread_not_found";
-      const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
-||||||| base
-      const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
-=======
       const optional: Pick<OrchestratorMcpThreadImportInput, "group" | "pin" | "messageContext"> = {
         ...(thread.group ? { group: thread.group } : {}),
         ...(thread.pinnedAt
@@ -1265,7 +1238,6 @@ const make = Effect.gen(function* () {
         ...(importArgs.messages.some((message) => message.context) ? { messageContext: true } : {}),
       };
       const importWith = (args: typeof importArgs & typeof optional) =>
->>>>>>> theirs
         Effect.suspend(() =>
           forwarding
             .call(
@@ -1276,76 +1248,40 @@ const make = Effect.gen(function* () {
             )
             .pipe(Effect.mapError((failure) => (account ? failure : provenMiss(failure)))),
         );
-<<<<<<< ours
       const sendImport = Effect.gen(function* () {
-        const args: typeof importArgs & { group?: ThreadGroup } = {
+        const args: typeof importArgs & {
+          -readonly [K in keyof typeof optional]: (typeof optional)[K];
+        } = {
           ...importArgs,
-          ...(thread.group && { group: thread.group }),
+          ...optional,
         };
         while (true) {
           const reply = yield* Effect.result(importWith(args));
           if (reply._tag === "Success") return reply.success;
           const error = reply.failure;
-          if (refusesArgument(error, "subagentBranches")) return yield* error;
-          const omitGroup = args.group && refusesArgument(error, "group");
-          const omitNews = args.news && refusesArgument(error, "news");
-          if ((!omitGroup && !omitNews) || (omitNews && args.news?.waiting.length))
+          const refused = (["group", "pin", "messageContext", "news"] as const).filter(
+            (name) => args[name] !== undefined && refusesArgument(error, name),
+          );
+          if (
+            refused.length === 0 ||
+            refusesArgument(error, "subagentBranches") ||
+            (refused.includes("news") && args.news?.waiting.length)
+          )
             return yield* error;
-          if (omitGroup) delete args.group;
-          if (omitNews) delete args.news;
+          for (const name of refused) delete args[name];
+          if (refused.includes("messageContext")) {
+            args.messages = messagesToMove(false);
+            args.continuationPrompt = continuationPrompt(scratch, CONTEXT_LEFT_NOTICE);
+          }
         }
       });
-||||||| base
-      const group = thread.group;
-      const sendImport = group
-        ? importWith({ ...importArgs, group }).pipe(
-            Effect.catchIf(
-              (error) =>
-                refusesArgument(error, "group") && !refusesArgument(error, "subagentBranches"),
-              () => importWith(importArgs),
-            ),
-          )
-        : importWith(importArgs);
-=======
-      const sendImport = importWith({ ...importArgs, ...optional }).pipe(
-        Effect.catchIf(
-          (error) =>
-            (refusesArgument(error, "group") ||
-              refusesArgument(error, "pin") ||
-              refusesArgument(error, "messageContext")) &&
-            !refusesArgument(error, "subagentBranches"),
-          (error) => {
-            const { group, pin, messageContext } = optional;
-            return importWith({
-              ...importArgs,
-              ...(group && !refusesArgument(error, "group") ? { group } : {}),
-              ...(pin && !refusesArgument(error, "pin") ? { pin } : {}),
-              ...(refusesArgument(error, "messageContext")
-                ? {
-                    messages: messagesToMove(false),
-                    continuationPrompt: promptWith(lfsNotice + CONTEXT_LEFT_NOTICE),
-                  }
-                : messageContext
-                  ? { messageContext }
-                  : {}),
-            });
-          },
-        ),
-      );
->>>>>>> theirs
       // Older importers treated a failed shell lookup as absence. Their workspace
       // refusals need an independent read of this exact move before releasing the source.
       const importThere = sendImport.pipe(
         Effect.catchIf(
           (failure) =>
-<<<<<<< ours
             account === undefined &&
-            handoff.confirmingImport === true &&
-||||||| base
-            handoff.confirmingImport === true &&
-=======
             mayHaveLanded &&
->>>>>>> theirs
             failure.code === "invalid_request" &&
             !ALREADY_IMPORTED_REFUSAL.test(failure.message),
           (failure) =>
@@ -1462,39 +1398,11 @@ const make = Effect.gen(function* () {
         replaceBundle = true;
         return yield* fromRemote(reply.failure);
       }
-<<<<<<< ours
-      if (reply.failure.code !== "orchestration_error") {
-        // On retry even a peer's invalid_request can precede the import lookup.
-        uncertain =
-          ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
-          (handoff.confirmingImport === true && reply.failure.code !== missCode);
-        return yield* fromRemote(reply.failure);
-      }
-      uncertain = true;
-      return yield* importThere.pipe(
-        Effect.mapError((retry) => {
-          if (retry.code !== "handoff_not_imported") return fromRemote(reply.failure);
-          uncertain = false;
-          return fromRemote(retry);
-        }),
-      );
-||||||| base
-      if (reply.failure.code !== "orchestration_error") {
-        // On retry even a peer's invalid_request can precede the import lookup.
-        uncertain =
-          ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
-          (handoff.confirmingImport === true && reply.failure.code !== "thread_not_found");
-        return yield* fromRemote(reply.failure);
-      }
-      uncertain = true;
-      return yield* importThere.pipe(Effect.mapError(() => fromRemote(reply.failure)));
-=======
       // On retry even a peer's invalid_request can precede the import lookup.
       uncertain =
         ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
-        (mayHaveLanded && reply.failure.code !== "thread_not_found");
+        (mayHaveLanded && reply.failure.code !== missCode);
       return yield* fromRemote(reply.failure);
->>>>>>> theirs
     }).pipe(Effect.scoped, Effect.result);
     let result = yield* attempt;
     // Replace once per sweep. On the initial send the next sweep must read the persisted fence.

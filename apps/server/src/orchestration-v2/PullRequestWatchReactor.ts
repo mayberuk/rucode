@@ -1,5 +1,8 @@
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import { isOrchestrationV2WorkActive, type ThreadNewsItem } from "@t3tools/contracts/orchestrationV2";
+import {
+  isOrchestrationV2WorkActive,
+  type ThreadNewsItem,
+} from "@t3tools/contracts/orchestrationV2";
 import type {
   PullRequestComment,
   PullRequestDetail,
@@ -49,10 +52,16 @@ import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
-import { evaluatePullRequestWatch, PULL_REQUEST_WATCH_NO_CHECKS_MS, pullRequestWatchEndMessage, PUSH_GRACE_MS, PULL_REQUEST_WATCH_QUIET_CHECKS_MS, pullRequestWatchNews } from "./pullRequestWatch.ts";
+import {
+  evaluatePullRequestWatch,
+  PULL_REQUEST_WATCH_NO_CHECKS_MS,
+  pullRequestWatchEndMessage,
+  PUSH_GRACE_MS,
+  PULL_REQUEST_WATCH_QUIET_CHECKS_MS,
+  pullRequestWatchNews,
+} from "./pullRequestWatch.ts";
 import * as DateTime from "effect/DateTime";
 import * as ThreadNews from "./ThreadNews.ts";
-
 
 /**
  * The pull requests a `pull_request_merge` call merges, or undefined for any other tool or an
@@ -246,7 +255,7 @@ function planRead(
       last.status !== fingerprint.status ||
       (fingerprint.checksTruncated === true &&
         now - last.detailAt >= QUIET_REREAD_MS &&
-        group.targets.some(({ watch }) => watch.failedAttemptIds !== undefined)) ||
+        group.targets.some(({ watch }) => watch.failedChecks.length > 0)) ||
       (last.inFlight && fingerprint.coversDetail !== true),
     activity,
   };
@@ -269,7 +278,6 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.rebaseRound === right.rebaseRound &&
     left.failedRuns?.join("\n") === right.failedRuns?.join("\n") &&
     left.failedChecks.join("\n") === right.failedChecks.join("\n") &&
-    (left.failedAttemptIds ?? []).join("\n") === (right.failedAttemptIds ?? []).join("\n") &&
     left.passed === right.passed &&
     left.passedChecks.join("\n") === right.passedChecks.join("\n") &&
     (left.owedChecks ?? []).join("\n") === (right.owedChecks ?? []).join("\n") &&
@@ -286,14 +294,10 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
     left.checksPending === right.checksPending &&
-<<<<<<< ours
     left.quietChecks?.since === right.quietChecks?.since &&
     left.quietChecks?.told === right.quietChecks?.told &&
     left.quietChecks?.checks.join("\n") === right.quietChecks?.checks.join("\n") &&
-||||||| base
-=======
     left.checksExpected === right.checksExpected &&
->>>>>>> theirs
     left.until === right.until
   );
 }
@@ -608,16 +612,18 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       const [first, ...rest] = held.get(threadId) ?? [];
       held.delete(threadId);
       if (first === undefined) return Effect.void;
-      return rest.length === 0
-        ? sendOne(first)
-        : // A watch that ended or moved during the pass fails the whole command; each then
-          // goes on its own, as the orchestrator decides for it alone.
-          sendTogether([first, ...rest]).pipe(
-            Effect.catchCauseIf(
-              (cause) => !Cause.hasInterruptsOnly(cause),
-              () => Effect.forEach([first, ...rest], sendOne, { discard: true }),
-            ),
-          );
+      const sent =
+        rest.length === 0
+          ? sendOne(first)
+          : // A watch that ended or moved during the pass fails the whole command; each then
+            // goes on its own, as the orchestrator decides for it alone.
+            sendTogether([first, ...rest]).pipe(
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                () => Effect.forEach([first, ...rest], sendOne, { discard: true }),
+              ),
+            );
+      return Effect.andThen(sent, delivery.drain(first.target.thread.id));
     });
 
   /** Sends a thread's held wakes once the last group it watches is read, whatever others wait on. */
@@ -652,25 +658,19 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     comments: readonly ThreadNewsItem[] = [],
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
-<<<<<<< ours
     const endedAt = detail.state === "merged" ? detail.mergedAt : detail.closedAt;
     // Linking finished work starts a watch before anything knows it is finished.
     const endedBeforeFirstRead =
       target.watch.awaitingBaseline === "all" &&
       endedAt != null &&
       Date.parse(endedAt) < Date.parse(target.watch.startedAt);
-    return endedByAgent(target) || endedBeforeFirstRead
-||||||| base
-    return endedByAgent(target)
-=======
     const agentCommands = agentEndsOf(target);
     // The agent needs no wake for a merge or close it made itself. Anything ending later, as a
     // `--auto` merge does, is news.
     const endedByAgent = agentCommands.some(({ succeeded }) => succeeded);
     // A running command can still fail because someone else ended it first. Its end reads again.
-    if (!endedByAgent && agentCommands.length > 0) return Effect.void;
-    return endedByAgent
->>>>>>> theirs
+    if (!endedByAgent && !endedBeforeFirstRead && agentCommands.length > 0) return Effect.void;
+    return endedByAgent || endedBeforeFirstRead
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
       : Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) =>

@@ -159,45 +159,52 @@ const blockCheckouts = (b: Environment, root: string) =>
     yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
   });
 
-it.live("a move refused because the worktree is unavailable releases the source thread", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { root, laptopRepo, boxRepo } = yield* makeRepos;
-      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: turns });
-      const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured: turns });
-      yield* link(a, b, "full-access");
-      yield* seedThread(a, laptopRepo);
-      yield* blockCheckouts(b, root);
+it.live.each([{ lost: 0 }, { lost: 1 }])(
+  "a move refused because the worktree is unavailable releases the source thread after $lost lost import replies",
+  ({ lost }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured: turns });
+        const a = yield* makeEnvironment(laptop, {
+          root,
+          repo: laptopRepo,
+          captured: turns,
+          lostImportReplies: yield* Ref.make(lost),
+        });
+        yield* link(a, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        yield* blockCheckouts(b, root);
 
-      const failed = yield* a.handoff
-        .start({ threadId, environmentId: box.environmentId })
-        .pipe(Effect.flip);
-      expect(failed.message).toContain("A checkout already sits where this one would go.");
-      const here = yield* a.orchestrator.getThreadProjection(threadId);
-      expect(here.thread.handoff).toMatchObject({ state: "failed" });
-      // A move that will not happen keeps nothing for a return.
-      expect(yield* git(laptopRepo, ["for-each-ref", "refs/t3code/"])).toBe("");
-      // Released: the thread takes turns here again.
-      yield* a.orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:send:after-failure"),
-        threadId,
-        messageId: MessageId.make("message:after-failure"),
-        text: "Keep going here then.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-      });
-      // Nothing was created on the box.
-      expect(
-        (yield* b.orchestrator.getShellSnapshot()).threads.filter((shell) =>
-          shell.title.includes("Flaky"),
-        ),
-      ).toEqual([]);
-    }),
-  ).pipe(Effect.provide(layerTestHost)),
+        const failed = yield* a.handoff
+          .start({ threadId, environmentId: box.environmentId })
+          .pipe(Effect.flip);
+        expect(failed.message).toContain("A checkout already sits where this one would go.");
+        const here = yield* a.orchestrator.getThreadProjection(threadId);
+        expect(here.thread.handoff).toMatchObject({ state: "failed" });
+        // A move that will not happen keeps nothing for a return.
+        expect(yield* git(laptopRepo, ["for-each-ref", "refs/t3code/"])).toBe("");
+        // Released: the thread takes turns here again.
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:send:after-failure"),
+          threadId,
+          messageId: MessageId.make("message:after-failure"),
+          text: "Keep going here then.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        // Nothing was created on the box.
+        expect(
+          (yield* b.orchestrator.getShellSnapshot()).threads.filter((shell) =>
+            shell.title.includes("Flaky"),
+          ),
+        ).toEqual([]);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 /** What a server finds on restart after dying between sending an import and hearing back. */

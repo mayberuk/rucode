@@ -81,12 +81,23 @@ export const make = Effect.gen(function* () {
     }
     if (thread.busy) return;
     const ready = rows.filter((row) => row.state === "waiting" && row.nextTry <= now);
-    const stale = ready.filter((row) => relevance(row.item, links) === "stale");
+    // Each finished list names every check, so only the newest one waiting is worth telling.
+    const lastFinished = new Map(
+      rows.flatMap((row) =>
+        row.state === "waiting" && row.item.detail.kind === "checks-finished"
+          ? [[row.item.subject, row.id] as const]
+          : [],
+      ),
+    );
+    const isStale = (row: (typeof rows)[number]) =>
+      relevance(row.item, links) === "stale" ||
+      (row.item.detail.kind === "checks-finished" && lastFinished.get(row.item.subject) !== row.id);
+    const stale = ready.filter(isStale);
     if (stale.length)
       yield* sql`UPDATE thread_news SET state='dropped',finished_at=${now}
       WHERE id IN (SELECT value FROM json_each(${encodeRowIds(stale.map((row) => row.id))}))`;
     if (thread.stopped) return;
-    let batch = ready.filter((row) => relevance(row.item, links) === "current");
+    let batch = ready.filter((row) => !isStale(row) && relevance(row.item, links) === "current");
     if (!batch.length) return;
     while (
       batch.length > 1 &&

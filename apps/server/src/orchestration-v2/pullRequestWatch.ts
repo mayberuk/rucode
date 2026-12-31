@@ -1,5 +1,8 @@
-import { graphemePrefix } from "@t3tools/shared/graphemes";
-import type { OrchestrationV2Notification, OrchestrationV2ThreadProjection, ThreadNewsItem } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Notification,
+  OrchestrationV2ThreadProjection,
+  ThreadNewsItem,
+} from "@t3tools/contracts/orchestrationV2";
 import type {
   PullRequestCheck,
   PullRequestComment,
@@ -9,7 +12,11 @@ import type {
   ThreadPullRequestLink,
   ThreadPullRequestWatch,
 } from "@t3tools/contracts/threadPullRequest";
-import { threadPullRequestKeysEqual, threadPullRequestsOf, threadPullRequestKeyOf } from "../sourceControl/threadPullRequests.ts";
+import {
+  threadPullRequestKeysEqual,
+  threadPullRequestsOf,
+  threadPullRequestKeyOf,
+} from "../sourceControl/threadPullRequests.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps evaluatePullRequestWatch pure.
 import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
@@ -60,51 +67,54 @@ export interface PullRequestWatchReport {
   readonly exhausted: boolean;
 }
 
-const checkIdentity = (check: PullRequestCheck) => check.url ?? check.name;
+const checkIdentity = (check: PullRequestCheck) => check.attemptId ?? check.url ?? check.name;
 
 const isFailedCheck = (check: PullRequestCheck) =>
   check.status === "failure" || check.status === "cancelled";
 
-// The watch stores failures newest first. A later checks-finished notice can replace a
-// queued retry, so keep that order across reads even when the host lists the retry last.
-function orderedFailures(
+// A known failure keeps the identity it was stored under: waiting news refers to it, and older
+// watches saved a URL where an attempt ID is now known.
+function matchFailures(
   checks: ReadonlyArray<PullRequestCheck>,
   names: readonly string[],
-  attemptIds: ReadonlyArray<string | null> | undefined,
+  runs: readonly string[] | undefined,
 ) {
-  const previous = new Map<string, { nameIndex: number; attempts: Map<string, number> }>();
-  names.forEach((name, index) => {
-    let entry = previous.get(name);
-    if (!entry) {
-      entry = { nameIndex: index, attempts: new Map() };
-      previous.set(name, entry);
-    }
-    const id = attemptIds?.[index];
-    // A name-only status can share its display name with a more recent check run.
-    if (id === null) entry.nameIndex = index;
-    else if (id !== undefined) entry.attempts.set(id, index);
-  });
-
-  const newlyFailed: PullRequestCheck[] = [];
-  const retained: Array<{ check: PullRequestCheck; index: number }> = [];
-  for (const check of checks) {
-    if (!isFailedCheck(check)) continue;
-    const prior = previous.get(check.name);
-    // Older watches and some hosts identify failures by name alone.
-    const index =
-      prior && check.attemptId !== undefined && prior.attempts.size > 0
-        ? prior.attempts.get(check.attemptId)
-        : prior?.nameIndex;
-    if (index === undefined) newlyFailed.push(check);
-    else retained.push({ check, index });
+  const failing = checks.filter(isFailedCheck);
+  const known = new Map<PullRequestCheck, number>();
+  for (const check of failing) {
+    const index = names.findIndex(
+      (name, at) =>
+        name === check.name &&
+        (runs === undefined ||
+          runs[at] === check.attemptId ||
+          runs[at] === (check.url ?? check.name)),
+    );
+    if (index !== -1) known.set(check, index);
   }
-  retained.sort((a, b) => a.index - b.index);
-  return { newlyFailed, failed: [...newlyFailed, ...retained.map(({ check }) => check)] };
+  // Beside checks with attempt IDs, one without is a status, whose URL can change without a retry.
+  if (checks.some((check) => check.attemptId !== undefined)) {
+    for (const check of failing) {
+      if (check.attemptId !== undefined || known.has(check)) continue;
+      const taken = new Set(known.values());
+      const index = names.findIndex((name, at) => name === check.name && !taken.has(at));
+      if (index !== -1) known.set(check, index);
+    }
+  }
+  const newlyFailed = failing.filter((check) => !known.has(check));
+  const retained = [...known].sort(([, a], [, b]) => a - b);
+  // Newest first, so a capped list keeps the latest retry even when the host lists it last.
+  return {
+    newlyFailed,
+    failed: [...newlyFailed, ...retained.map(([check]) => check)],
+    failedRunIds: [
+      ...newlyFailed.map(checkIdentity),
+      ...retained.map(([check, index]) => runs?.[index] ?? checkIdentity(check)),
+    ],
+  };
 }
 
 // A GitHub Actions job's URL extends its workflow run's URL; their names need not match.
 const workflowRunOf = (url: string | null) => url?.match(/^.*\/actions\/runs\/\d+/)?.[0] ?? null;
-<<<<<<< ours
 // A running CI job ends, if only by timing out. An idle one or another system's check, such as a
 // review bot's, may stay pending forever, so waiting for one could hold a failure back for good.
 const isRunningCiJob = (check: PullRequestCheck) =>
@@ -112,10 +122,6 @@ const isRunningCiJob = (check: PullRequestCheck) =>
   check.idle !== true &&
   check.url !== null &&
   (workflowRunOf(check.url) !== null || /\/-\/(?:jobs|pipelines)\/\d+/.test(check.url));
-const approvalKey = (check: PullRequestCheck) => workflowRunOf(check.url) ?? check.name;
-||||||| base
-const approvalKey = (check: PullRequestCheck) => workflowRunOf(check.url) ?? check.name;
-=======
 const isRunJob = (check: PullRequestCheck) => /\/actions\/runs\/\d+\/job/.test(check.url ?? "");
 // A fork approval holds a whole run. An environment holds one job, and a run can have several.
 // Older versions saved the bare run URL for both.
@@ -124,7 +130,6 @@ const approvalKey = (check: PullRequestCheck) => {
   if (run === null) return check.name;
   return isRunJob(check) ? `${run} ${check.name}` : `${run}/`;
 };
->>>>>>> theirs
 
 const runningReview = Schema.Struct({
   status: Schema.Literal("running"),
@@ -280,33 +285,33 @@ export function evaluatePullRequestWatch(
 
   // Hosts can return no checks on read failure; preserve prior state.
   let failedChecks = headMoved ? [] : watch.failedChecks;
-  let failedAttemptIds = headMoved ? undefined : watch.failedAttemptIds;
+  let failedRuns = headMoved ? undefined : watch.failedRuns;
   let passed = headMoved ? false : watch.passed;
   let passedChecks = headMoved ? [] : watch.passedChecks;
   let owedChecks = headMoved ? [] : (watch.owedChecks ?? []);
   const owedBefore = owedChecks;
   let heldFailures = headMoved ? undefined : watch.heldFailures;
   let awaitingApproval = headMoved ? [] : (watch.awaitingApproval ?? []);
+  // A watch with rounds told of the holds it saved, bare run URLs included. Those keep their key,
+  // so the same hold is not told again and its waiting news still finds it.
+  const toldRuns = new Set(watch.approvalRounds === undefined ? [] : awaitingApproval);
+  const holdKey = (check: PullRequestCheck) => {
+    const run = workflowRunOf(check.url);
+    return run !== null && toldRuns.has(run) ? run : approvalKey(check);
+  };
   // A watch with no answer (saved before the field, or since a push) waits only while the clock
   // below runs.
   let checksPending = headMoved ? false : (watch.checksPending ?? watch.checksAwaitedSince != null);
   // An unavailable approval read cannot establish success or that no checks exist.
   const unread = detail.checks.some((check) => check.placeholder === true);
   const checks = detail.checks.filter((check) => check.placeholder !== true);
-  const { failed, newlyFailed } = orderedFailures(checks, failedChecks, failedAttemptIds);
+  const { failed, newlyFailed, failedRunIds } = matchFailures(checks, failedChecks, failedRuns);
   const held = checks.filter((check) => check.status === "action-required");
   const unfinished = checks.filter((check) => check.status === "pending" || held.includes(check));
   const newlyAwaiting: PullRequestCheck[] = [];
   // What passed before a hold is not news on the first read, or when an older version saw it.
   let passedEarlier = watch.headSha === null && held.length > 0;
   const failedBefore = failedChecks;
-<<<<<<< ours
-  let failedRuns = headMoved ? [] : watch.failedRuns;
-  const newlyFailed = failed.filter((check) =>
-    failedRuns === undefined
-      ? !failedBefore.includes(check.name)
-      : !failedRuns.includes(checkIdentity(check)),
-  );
   const checksRound =
     (watch.checksRound ?? 0) +
     Number(
@@ -315,10 +320,6 @@ export function evaluatePullRequestWatch(
         !unread &&
         failedBefore.some((name) => !failed.some((check) => check.name === name)),
     );
-||||||| base
-  const newlyFailed = failed.filter((check) => !failedBefore.includes(check.name));
-=======
->>>>>>> theirs
   let toldFailed = false;
   if (checks.length > 0) {
     // A run awaiting approval waits on a person, like a review, so only running checks count.
@@ -329,13 +330,13 @@ export function evaluatePullRequestWatch(
     // The baseline hides failures from before the watch, but CI running at the start can fail
     // before the first read.
     const ciRunning = checks.some(isRunningCiJob);
-    const held = heldFailures ?? [];
+    const heldNames = heldFailures ?? [];
     const untold = failed.filter(
-      (check) => newlyFailed.includes(check) || held.includes(check.name),
+      (check) => newlyFailed.includes(check) || heldNames.includes(check.name),
     );
     if (untold.length > 0 && (!checksBaseline || watch.checksPending === true)) {
       if (heldFailures !== undefined && ciRunning) {
-        heldFailures = [...new Set([...held, ...untold.map((check) => check.name)])];
+        heldFailures = [...new Set([...heldNames, ...untold.map((check) => check.name)])];
       } else {
         toldFailed = true;
         changes.push({
@@ -347,19 +348,12 @@ export function evaluatePullRequestWatch(
       }
     }
     failedChecks = failed.map((check) => check.name);
-<<<<<<< ours
-    failedRuns = failed.map(checkIdentity);
-||||||| base
-=======
-    failedAttemptIds = failed.some((check) => check.attemptId !== undefined)
-      ? failed.map((check) => check.attemptId ?? null)
-      : undefined;
->>>>>>> theirs
+    failedRuns = failedRunIds;
 
     // Even the first read can find blocked CI. Runs on one head can appear in separate reads.
     const awaitingNow = new Set<string>();
     for (const check of held) {
-      const key = approvalKey(check);
+      const key = holdKey(check);
       if (awaitingNow.has(key)) continue;
       awaitingNow.add(key);
       // v0.1.17 saved a bare run URL even when it silently recorded the initial hold.
@@ -406,7 +400,7 @@ export function evaluatePullRequestWatch(
   const gate = required.length > 0 ? required : checks.filter((check) => !held.includes(check));
   const apart = checks
     .filter((check) => required.length === 0 || (check.required !== true && isRunJob(check)))
-    .map(approvalKey);
+    .map(holdKey);
   const passedNow =
     gate.length > 0 &&
     awaitingApproval.every((key) => apart.includes(key)) &&
@@ -633,7 +627,6 @@ export function evaluatePullRequestWatch(
       startedAt: watch.startedAt,
       headSha,
       failedChecks,
-<<<<<<< ours
       ...(failedRuns !== undefined && { failedRuns }),
       checksRound,
       quietRound:
@@ -642,10 +635,6 @@ export function evaluatePullRequestWatch(
       approvalRounds,
       conflictRound: (watch.conflictRound ?? 0) + Number(toldConflict && !conflicting),
       rebaseRound: (watch.rebaseRound ?? 0) + Number(toldRebase && rebaseRequired === false),
-||||||| base
-=======
-      ...(failedAttemptIds && { failedAttemptIds }),
->>>>>>> theirs
       passed,
       passedChecks,
       owedChecks,
@@ -665,116 +654,14 @@ export function evaluatePullRequestWatch(
         }),
       checksAwaitedSince,
       checksPending,
-<<<<<<< ours
       ...(quietChecks !== undefined && { quietChecks }),
-||||||| base
-=======
       ...(checksExpected && { checksExpected }),
->>>>>>> theirs
       ...(watch.until !== undefined && { until: watch.until }),
     },
     exhausted: commentsOnly && wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT,
   };
 }
 
-<<<<<<< ours
-function listed<T>(
-  items: ReadonlyArray<T>,
-  line: (item: T) => string,
-  limit = LISTED_ITEMS,
-): Array<string> {
-  const lines = items.slice(0, limit).map(line);
-  if (items.length > limit) lines.push(`  - and ${items.length - limit} more`);
-||||||| base
-// GitHub renders these, so in a remark's prose they are presentation, not what the reviewer said.
-// Lowercase only: `Promise<T>` is a type argument.
-const TAG_NAMES =
-  "a|abbr|b|blockquote|br|caption|cite|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|ul|var";
-// A code span comes first so its tags stay literal; it cannot cross a blank line. A tag stops at
-// the next `<`, which keeps unclosed openers from rescanning the rest of the body.
-const PROSE_MARKUP = new RegExp(
-  "(?<!`)(?<ticks>`+)(?!`)(?:(?!\\n[ \\t\\r]*\\n)[\\s\\S])*?(?<!`)\\k<ticks>(?!`)" +
-    `|<(?<closing>/?)(?<name>${TAG_NAMES})(?=[\\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>`,
-  "g",
-);
-
-function withoutTags(prose: string): string {
-  // An opener glued to an identifier is a type argument (`Vec<code>`); it and its closer stay.
-  const kept = new Map<string, number>();
-  let text = "";
-  let from = 0;
-  for (const match of prose.matchAll(PROSE_MARKUP)) {
-    const name = match.groups?.name;
-    if (name === undefined) continue;
-    const held = kept.get(name) ?? 0;
-    if (match.groups?.closing === "/") {
-      if (held > 0) {
-        kept.set(name, held - 1);
-        continue;
-      }
-    } else if (/\w/.test(prose.charAt(match.index - 1))) {
-      kept.set(name, held + 1);
-      continue;
-    }
-    text += `${prose.slice(from, match.index)} `;
-    from = match.index + match[0].length;
-  }
-  return text + prose.slice(from);
-}
-
-// Drops HTML tags from Markdown prose. Fenced and indented code blocks pass through untouched.
-function withoutMarkup(body: string): string {
-  const parts: Array<string> = [];
-  let prose: Array<string> = [];
-  let fence: string | undefined;
-  let afterText = false;
-  const code = (line: string) => {
-    if (prose.length > 0) parts.push(withoutTags(prose.join("\n")));
-    prose = [];
-    parts.push(line);
-    afterText = false;
-  };
-  for (const line of body.split("\n")) {
-    if (fence !== undefined) {
-      const closer = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1];
-      if (
-        closer !== undefined &&
-        closer.charAt(0) === fence.charAt(0) &&
-        closer.length >= fence.length
-      ) {
-        fence = undefined;
-      }
-      code(line);
-      continue;
-    }
-    const opener = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/.exec(line);
-    if (opener?.[1] !== undefined && !(opener[1].startsWith("`") && opener[2]?.includes("`"))) {
-      fence = opener[1];
-      code(line);
-    } else if (!afterText && /^(?: {4}| {0,3}\t)\s*\S/.test(line)) {
-      // Indented code needs a blank line before it; after text the indent is a continuation.
-      code(line);
-    } else {
-      prose.push(line);
-      afterText = line.trim() !== "";
-    }
-  }
-  if (prose.length > 0) parts.push(withoutTags(prose.join("\n")));
-  return parts.join("\n");
-}
-
-function snippet(body: string): string {
-  const text = withoutMarkup(body.replaceAll(/<!--[\s\S]*?-->/g, " "))
-    .replaceAll(/\s+/g, " ")
-    .trim();
-  if (text.length <= SNIPPET_LENGTH) return text;
-  return `${graphemePrefix(text, SNIPPET_LENGTH - 3)}...`;
-}
-
-function listed<T>(items: ReadonlyArray<T>, line: (item: T) => string): Array<string> {
-  const lines = items.slice(0, LISTED_ITEMS).map(line);
-  if (items.length > LISTED_ITEMS) lines.push(`  - and ${items.length - LISTED_ITEMS} more`);
-=======
 /**
  * Whether the watch is sure to wake its thread: running checks whose end is news, or a merge the
  * agent waits for. Stricter than holding the thread, since a watch can stop holding silently, as
@@ -794,98 +681,18 @@ export function pullRequestWatchWillWake(
   }
   const owed = (watch.owedChecks ?? []).length > 0;
   const failed = watch.failedChecks.length > 0;
-  return watch.passed || watch.passedChecks.length > 0 ? owed && !failed : owed || !failed;
+  return watch.passed || watch.passedChecks.length > 0
+    ? owed && !failed
+    : owed || !failed || watch.heldFailures !== undefined;
 }
 
-// GitHub renders these, so in a remark's prose they are presentation, not what the reviewer said.
-// Lowercase only: `Promise<T>` is a type argument.
-const TAG_NAMES =
-  "a|abbr|b|blockquote|br|caption|cite|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|ul|var";
-// A code span comes first so its tags stay literal; it cannot cross a blank line. A tag stops at
-// the next `<`, which keeps unclosed openers from rescanning the rest of the body.
-const PROSE_MARKUP = new RegExp(
-  "(?<!`)(?<ticks>`+)(?!`)(?:(?!\\n[ \\t\\r]*\\n)[\\s\\S])*?(?<!`)\\k<ticks>(?!`)" +
-    `|<(?<closing>/?)(?<name>${TAG_NAMES})(?=[\\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>`,
-  "g",
-);
-
-function withoutTags(prose: string): string {
-  // An opener glued to an identifier is a type argument (`Vec<code>`); it and its closer stay.
-  const kept = new Map<string, number>();
-  let text = "";
-  let from = 0;
-  for (const match of prose.matchAll(PROSE_MARKUP)) {
-    const name = match.groups?.name;
-    if (name === undefined) continue;
-    const held = kept.get(name) ?? 0;
-    if (match.groups?.closing === "/") {
-      if (held > 0) {
-        kept.set(name, held - 1);
-        continue;
-      }
-    } else if (/\w/.test(prose.charAt(match.index - 1))) {
-      kept.set(name, held + 1);
-      continue;
-    }
-    text += `${prose.slice(from, match.index)} `;
-    from = match.index + match[0].length;
-  }
-  return text + prose.slice(from);
-}
-
-// Drops HTML tags from Markdown prose. Fenced and indented code blocks pass through untouched.
-function withoutMarkup(body: string): string {
-  const parts: Array<string> = [];
-  let prose: Array<string> = [];
-  let fence: string | undefined;
-  let afterText = false;
-  const code = (line: string) => {
-    if (prose.length > 0) parts.push(withoutTags(prose.join("\n")));
-    prose = [];
-    parts.push(line);
-    afterText = false;
-  };
-  for (const line of body.split("\n")) {
-    if (fence !== undefined) {
-      const closer = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1];
-      if (
-        closer !== undefined &&
-        closer.charAt(0) === fence.charAt(0) &&
-        closer.length >= fence.length
-      ) {
-        fence = undefined;
-      }
-      code(line);
-      continue;
-    }
-    const opener = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/.exec(line);
-    if (opener?.[1] !== undefined && !(opener[1].startsWith("`") && opener[2]?.includes("`"))) {
-      fence = opener[1];
-      code(line);
-    } else if (!afterText && /^(?: {4}| {0,3}\t)\s*\S/.test(line)) {
-      // Indented code needs a blank line before it; after text the indent is a continuation.
-      code(line);
-    } else {
-      prose.push(line);
-      afterText = line.trim() !== "";
-    }
-  }
-  if (prose.length > 0) parts.push(withoutTags(prose.join("\n")));
-  return parts.join("\n");
-}
-
-function snippet(body: string): string {
-  const text = withoutMarkup(body.replaceAll(/<!--[\s\S]*?-->/g, " "))
-    .replaceAll(/\s+/g, " ")
-    .trim();
-  if (text.length <= SNIPPET_LENGTH) return text;
-  return `${graphemePrefix(text, SNIPPET_LENGTH - 3)}...`;
-}
-
-function listed<T>(items: ReadonlyArray<T>, line: (item: T) => string): Array<string> {
-  const lines = items.slice(0, LISTED_ITEMS).map(line);
-  if (items.length > LISTED_ITEMS) lines.push(`  - and ${items.length - LISTED_ITEMS} more`);
->>>>>>> theirs
+function listed<T>(
+  items: ReadonlyArray<T>,
+  line: (item: T) => string,
+  limit = LISTED_ITEMS,
+): Array<string> {
+  const lines = items.slice(0, limit).map(line);
+  if (items.length > limit) lines.push(`  - and ${items.length - limit} more`);
   return lines;
 }
 
@@ -1066,19 +873,25 @@ export function pullRequestWatchNews(
 ): ThreadNewsItem[] {
   const { next, exhausted } = report;
   const { headSha, startedAt } = next;
+  const commit = headSha === null ? "" : ` on ${headSha.slice(0, 7)}`;
+  const holdOf = (check: PullRequestCheck) =>
+    next.approvalRounds?.active.find(
+      ({ key }) => key === approvalKey(check) || key === workflowRunOf(check.url),
+    ) ?? { key: approvalKey(check), round: undefined };
   const rows: ThreadNewsItem[] = [];
   const add = (
     change: PullRequestWatchChange,
     identity: unknown,
     check?: string,
     round?: number,
+    extraLines: readonly string[] = [],
   ) => {
     const { kind } = change;
     const remark = kind === "remarks" ? change.remarks[0] : undefined;
-    const lines = changeLines(change, {
-      baseBranch: detail.baseBranch,
-      commit: headSha === null ? "" : ` on ${headSha.slice(0, 7)}`,
-    });
+    const lines = [
+      ...changeLines(change, { baseBranch: detail.baseBranch, commit }),
+      ...extraLines,
+    ];
     rows.push({
       subject: threadPullRequestKeyOf(link),
       happeningKey: JSON.stringify([
@@ -1119,23 +932,16 @@ export function pullRequestWatchNews(
           add({ ...change, remarks: [remark] }, [remark.id, remark.editedAt]);
         break;
       case "checks-failed":
-        for (const check of change.failed)
-          add(
-            { ...change, failed: [check] },
-            checkIdentity(check),
-            checkIdentity(check),
-            next.checksRound,
-          );
+        for (const check of change.failed) {
+          const run =
+            next.failedRuns?.[report.currentFailures.indexOf(check)] ?? checkIdentity(check);
+          add({ ...change, failed: [check] }, run, run, next.checksRound);
+        }
         break;
       case "checks-awaiting-approval":
         for (const check of change.checks) {
-          const key = approvalKey(check);
-          add(
-            { ...change, checks: [check] },
-            key,
-            key,
-            next.approvalRounds?.active.find((entry) => entry.key === key)?.round,
-          );
+          const { key, round } = holdOf(check);
+          add({ ...change, checks: [check] }, key, key, round);
         }
         break;
       case "conflicting":
@@ -1147,14 +953,20 @@ export function pullRequestWatchNews(
       case "merge-queue-removed":
         add(change, next.mergeQueueRemovalId);
         break;
-      case "checks-passed":
+      case "checks-passed": {
+        // A hold told earlier gets no second row, so the pass itself says it still stands.
+        const stillHeld = report.changes
+          .flatMap((other) => (other.kind === "checks-awaiting-approval" ? other.checks : []))
+          .filter((check) => link.watch?.awaitingApproval?.includes(holdOf(check).key));
         add(
           change,
           [change.required, change.count, detail.checks.map(checkIdentity).toSorted()],
           undefined,
           next.checksRound,
+          stillHeld.length > 0 ? approvalLines(approvalBatch(stillHeld), commit) : [],
         );
         break;
+      }
       case "checks-stuck":
         add(change, change.pending.map(checkIdentity).toSorted(), undefined, next.quietRound);
         break;
@@ -1224,7 +1036,6 @@ export function combineQueuedCheckNotice(
   }
 }
 
-<<<<<<< ours
 export function pullRequestWatchMessage(items: readonly ThreadNewsItem[], uncertain = false) {
   const sections: PullRequestWatchWake[] = [];
   for (const group of Map.groupBy(items, (item) => item.subject).values()) {
@@ -1264,97 +1075,6 @@ export function pullRequestWatchMessage(items: readonly ThreadNewsItem[], uncert
   }
   const wake = combinePullRequestWatchWakes([sections[0]!, ...sections.slice(1)]);
   return uncertain ? { ...wake, text: `You may have had this already.\n\n${wake.text}` } : wake;
-||||||| base
-export function pullRequestWatchMessage(input: {
-  readonly number: number;
-  readonly url: string;
-  readonly baseBranch: string;
-  readonly headSha: string | null;
-  readonly report: PullRequestWatchReport;
-}): { readonly text: string; readonly notification: OrchestrationV2Notification } {
-  const { changes, exhausted } = input.report;
-  const context = {
-    baseBranch: input.baseBranch,
-    commit: input.headSha === null ? "" : ` on ${input.headSha.slice(0, 7)}`,
-  };
-  const only = changes.length === 1 ? changes[0] : undefined;
-  const approvals =
-    only?.kind === "checks-awaiting-approval" ? approvalBatch(only.checks) : undefined;
-  const lines = approvals
-    ? approvalLines(approvals, context.commit)
-    : changes.flatMap((change) => changeLines(change, context));
-  const failed = changes.some(
-    (change) =>
-      change.kind === "checks-failed" ||
-      change.kind === "checks-finished" ||
-      change.kind === "conflicting" ||
-      change.kind === "needs-rebase" ||
-      change.kind === "merge-queue-removed",
-  );
-  const summary = changes.map((change) => SUMMARY[change.kind]);
-  if (exhausted) summary.push("stopped watching");
-  return {
-    text: watchText(input.number, input.url, lines, exhausted),
-    notification: {
-      source: { kind: "monitor", ...(approvals && { approvalBatch: approvals }) },
-      outcome: failed
-        ? "failed"
-        : changes.every((change) => change.kind === "checks-passed")
-          ? "completed"
-          : "updated",
-      summary: `#${input.number}: ${summary.join(", ")}`,
-    },
-  };
-=======
-export function pullRequestWatchMessage(input: {
-  readonly number: number;
-  readonly url: string;
-  readonly baseBranch: string;
-  readonly headSha: string | null;
-  readonly report: PullRequestWatchReport;
-}): { readonly text: string; readonly notification: OrchestrationV2Notification } {
-  const { changes, exhausted } = input.report;
-  const context = {
-    baseBranch: input.baseBranch,
-    commit: input.headSha === null ? "" : ` on ${input.headSha.slice(0, 7)}`,
-  };
-  const only = changes.length === 1 ? changes[0] : undefined;
-  const approvals =
-    only?.kind === "checks-awaiting-approval" ? approvalBatch(only.checks) : undefined;
-  const failureBatch = changes.every(
-    (change) => change.kind === "checks-failed" || change.kind === "checks-finished",
-  );
-  const lines =
-    only?.kind === "checks-failed"
-      ? changeLines({ kind: "checks-failed", failed: input.report.currentFailures }, context)
-      : changes.flatMap((change) => changeLines(change, context));
-  const failed = changes.some(
-    (change) =>
-      change.kind === "checks-failed" ||
-      change.kind === "checks-finished" ||
-      change.kind === "conflicting" ||
-      change.kind === "needs-rebase" ||
-      change.kind === "merge-queue-removed",
-  );
-  const summary = changes.map((change) => SUMMARY[change.kind]);
-  if (exhausted) summary.push("stopped watching");
-  return {
-    text: watchText(input.number, input.url, lines, exhausted),
-    notification: {
-      source: {
-        kind: "monitor",
-        ...(approvals && { approvalBatch: approvals }),
-        ...(failureBatch && { failureBatch: true as const }),
-      },
-      outcome: failed
-        ? "failed"
-        : changes.every((change) => change.kind === "checks-passed")
-          ? "completed"
-          : "updated",
-      summary: `#${input.number}: ${summary.join(", ")}`,
-    },
-  };
->>>>>>> theirs
 }
 
 /**

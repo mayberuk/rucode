@@ -3,8 +3,12 @@ import { type PullRequestCheck, PullRequestComment } from "@t3tools/contracts/pu
 import { ThreadPullRequestWatch } from "@t3tools/contracts/threadPullRequest";
 import { assert, describe, it } from "@effect/vitest";
 import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptSuggestion";
-import { PULL_REQUEST_WATCH_WAKE_LIMIT, evaluatePullRequestWatch as evaluate, pullRequestWatchMessage, pullRequestWatchNews } from "./pullRequestWatch.ts";
-
+import {
+  PULL_REQUEST_WATCH_WAKE_LIMIT,
+  evaluatePullRequestWatch as evaluate,
+  pullRequestWatchMessage,
+  pullRequestWatchNews,
+} from "./pullRequestWatch.ts";
 
 // These cases read the head once or at one moment, so the no-checks notice never comes due.
 const evaluatePullRequestWatch = (
@@ -710,7 +714,7 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(onlyIdle.changes, [{ kind: "checks-failed", failed: [unit] }]);
 
     const settled = read(lint, unit, job("e2e", "success"), check("CodeRabbit", "success"));
-    const finished = { kind: "checks-finished" as const, passed: 2, failing: [lint, unit] };
+    const finished = { kind: "checks-finished" as const, passed: 2, failing: [unit, lint] };
     for (const before of [second, onlyBot]) {
       const end = evaluatePullRequestWatch(before.next, settled, noRemarks);
       assert.deepEqual(end.changes, [finished]);
@@ -726,7 +730,7 @@ describe("evaluatePullRequestWatch", () => {
       noRemarks,
     );
     assert.deepEqual(optional.changes, [
-      { kind: "checks-finished", passed: 1, failing: [lint, unit] },
+      { kind: "checks-finished", passed: 1, failing: [unit, lint] },
     ]);
   });
 
@@ -1195,6 +1199,55 @@ The guide gains a section called Failed checks.
     );
   });
 
+  it("keeps news told under a URL told once attempt IDs are known, and still tells a retry", () => {
+    const failure = (id: number) => ({
+      ...check("test", "failure"),
+      attemptId: `CR_${id}`,
+      url: `${run(1)}/job/${id}`,
+    });
+    const saved = watch({
+      headSha: "aaaaaaaaaa",
+      failedChecks: ["test"],
+      failedRuns: [`${run(1)}/job/7`],
+    });
+    const read = evaluatePullRequestWatch(saved, detail({ checks: [failure(7)] }), noRemarks);
+    assert.deepEqual(read.changes, []);
+    // News still waiting under the old identity must find its failure.
+    assert.deepEqual(read.next.failedRuns, saved.failedRuns);
+    const retried = detail({ checks: [failure(8)] });
+    const retry = evaluatePullRequestWatch(read.next, retried, noRemarks);
+    assert.deepEqual(retry.changes, [{ kind: "checks-failed", failed: [failure(8)] }]);
+    assert.deepEqual(retry.next.failedRuns, ["CR_8"]);
+  });
+
+  it("tells a hold saved under its bare run URL once, and a later pass says it still stands", () => {
+    const deploy = { ...check("deploy", "action-required"), url: `${run(1)}/job/7` };
+    const saved = watch({
+      headSha: "aaaaaaaaaa",
+      awaitingApproval: [run(1)],
+      approvalRounds: { next: 0, active: [{ key: run(1), round: 0 }] },
+    });
+    const required = { ...check("test", "pending"), required: true };
+    const waiting = evaluatePullRequestWatch(
+      saved,
+      detail({ checks: [deploy, required] }),
+      noRemarks,
+    );
+    assert.deepEqual(waiting.changes, []);
+    assert.deepEqual(waiting.next.approvalRounds, saved.approvalRounds);
+
+    const checks = [deploy, { ...required, status: "success" as const }];
+    const passed = evaluatePullRequestWatch(waiting.next, detail({ checks }), noRemarks);
+    const [pass] = pullRequestWatchNews(
+      { ...link, watch: waiting.next },
+      passed,
+      { baseBranch: "main", checks },
+      STARTED,
+    );
+    assert.equal(pass?.detail.kind, "checks-passed");
+    assert.include(pass?.sentence, "waiting for approval");
+  });
+
   it("reports a conflict once, until the branch is clean again", () => {
     const conflicting = detail({ mergeability: "conflicting" });
     const first = evaluatePullRequestWatch(watch(), conflicting, noRemarks);
@@ -1340,12 +1393,12 @@ The guide gains a section called Failed checks.
 
 describe("pullRequestWatchMessage", () => {
   it("is never offered back as a Tab suggestion", () => {
-<<<<<<< ours
     const { text } = pullRequestWatchMessage(
       pullRequestWatchNews(
         { ...link, number: 42 },
         {
           changes: [{ kind: "checks-passed", count: 8, required: true }],
+          currentFailures: [],
           next: watch(),
           exhausted: false,
         },
@@ -1353,32 +1406,6 @@ describe("pullRequestWatchMessage", () => {
         STARTED,
       ),
     );
-||||||| base
-    const { text } = pullRequestWatchMessage({
-      number: 42,
-      url: "https://github.com/acme/app/pull/42",
-      baseBranch: "main",
-      headSha: "0123456789abcdef",
-      report: {
-        changes: [{ kind: "checks-passed", count: 8, required: true }],
-        next: watch(),
-        exhausted: false,
-      },
-    });
-=======
-    const { text } = pullRequestWatchMessage({
-      number: 42,
-      url: "https://github.com/acme/app/pull/42",
-      baseBranch: "main",
-      headSha: "0123456789abcdef",
-      report: {
-        changes: [{ kind: "checks-passed", count: 8, required: true }],
-        currentFailures: [],
-        next: watch(),
-        exhausted: false,
-      },
-    });
->>>>>>> theirs
     const turn = {
       message: {
         messageId: MessageId.make("message:watch"),

@@ -92,6 +92,7 @@ export const ThreadPullRequestWatch = Schema.Struct({
   headSha: Schema.NullOr(TrimmedNonEmptyString),
   failedChecks: Schema.Array(TrimmedNonEmptyString),
   endedWithNews: Schema.optional(Schema.Literal(true)),
+  /** In failedChecks order: the attempt ID, else the URL, else the name each failure was told under. */
   failedRuns: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   checksRound: Schema.optional(NonNegativeInt),
   quietRound: Schema.optional(NonNegativeInt),
@@ -103,8 +104,6 @@ export const ThreadPullRequestWatch = Schema.Struct({
   ),
   conflictRound: Schema.optional(NonNegativeInt),
   rebaseRound: Schema.optional(NonNegativeInt),
-  /** Attempt IDs in failedChecks order, when the host identifies individual attempts. */
-  failedAttemptIds: Schema.optional(Schema.Array(Schema.NullOr(TrimmedNonEmptyString))),
   passed: Schema.Boolean,
   passedChecks: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
