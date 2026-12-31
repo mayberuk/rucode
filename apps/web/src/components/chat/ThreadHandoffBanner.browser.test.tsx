@@ -160,7 +160,9 @@ it("shows one more when the fourth path crosses the inline limit", async () => {
   const count = screen.getByRole("button", { name: "and 1 more", exact: true });
   const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await count.hover();
-  await expect.element(tooltip.getByRole("listitem", { includeHidden: true }).nth(3)).toHaveTextContent("d");
+  await expect
+    .element(tooltip.getByRole("listitem", { includeHidden: true }).nth(3))
+    .toHaveTextContent("d");
   await expect.element(count).toHaveAttribute("aria-describedby", tooltip.element().id);
 });
 
