@@ -237,11 +237,11 @@ it("renders every note image in a note-only draft in order, with a badge and no 
     await vi.waitFor(() =>
       expect(tile(name).element().querySelector("img")?.naturalWidth).toBe(32),
     );
-    expect(assets).toHaveBeenCalledWith({
+    expect(assets.mock.calls.map(([input]) => input)).toContainEqual({
       resource: { ...issueRef, _tag: "issue-attachment", name },
     });
   }
-  expect(readDetail.mock.calls).toEqual([[issueRef]]);
+  expect(readDetail.mock.calls.map(([input]) => input)).toEqual([issueRef]);
 
   using _timers = fakeTimers();
   await hoverChip();

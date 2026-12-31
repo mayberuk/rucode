@@ -186,7 +186,7 @@ describe("SidebarUpdatePill install", () => {
     });
     await using screen = await render(
       <>
-        <SidebarUpdatePill />
+        {pill}
         <ConfirmDialogHost />
       </>,
     );
@@ -223,9 +223,9 @@ describe("SidebarUpdatePill install", () => {
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", 6],
-    ["the manual update notice and Update everything", "manual", 7],
-  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    ["one update button", "up-to-date", []],
+    ["the manual update notice and Update everything", "manual", ["Manual update required"]],
+  ] as const)("keeps every button inside with %s", async (_, status, notices) => {
     await page.viewport(1280, 800);
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
@@ -238,7 +238,19 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     const last = screen.getByRole("button", { name: "Update everything" });
     await expect.element(last).toBeVisible();
     const footer = last.element().closest('[data-sidebar="footer"]')!;
-    expect(footer.querySelectorAll("button")).toHaveLength(count);
+    expect(
+      Array.from(footer.querySelectorAll("button"), (button) => button.getAttribute("aria-label")),
+    ).toEqual([
+      "Settings",
+      "Notes",
+      "Slack",
+      "Machines",
+      "Wrapped 2026",
+      "Board",
+      "More",
+      ...notices,
+      "Update everything",
+    ]);
     expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       footer.getBoundingClientRect().right,
     );

@@ -248,8 +248,6 @@ describe("notes in Search", () => {
     {
       how: "Enter",
       choose: async () => {
-        // The first press takes hold of the top row, the second moves below it.
-        await userEvent.keyboard("{ArrowDown}");
         await userEvent.keyboard("{ArrowDown}");
         await expect.element(option(/Laptop copy/)).toHaveAttribute("data-active");
         await userEvent.keyboard("{Enter}");
@@ -403,8 +401,6 @@ describe("notes in Search", () => {
     await app.search("zebra", ["local", "laptop"]);
     await app.answer("local", "zebra", [match("a"), match("b")]);
     await expect.element(option(/^Note a/)).toBeVisible();
-    // The first press after typing takes hold of the top row.
-    await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(option(/^Note b ?Open/)).toHaveAttribute("data-active");
 

@@ -208,6 +208,7 @@ it("lists Accounts under Agents after Providers and opens it", async () => {
   expect(sections).toEqual([
     ["/settings/providers", "Providers"],
     ["/settings/accounts", "Accounts"],
+    ["/settings/tools", "Tools"],
     ["/settings/threads", "Threads"],
     ["/settings/browser", "Browser"],
     ["/settings/devices", "Devices"],
