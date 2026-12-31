@@ -1,5 +1,6 @@
 import type { ReviewdeskQueueRow } from "@t3tools/contracts/pluginCards";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -74,7 +75,10 @@ export type QueueMineRead =
   | { readonly _tag: "failed"; readonly readAt: string };
 
 const PROGRAM = "reviewdesk";
-const reported = new Set<"missing" | "unsupported">();
+export const ReportedOutcomes = Context.Reference<Set<"missing" | "unsupported">>(
+  "server/pluginCards/reviewdesk/ReportedOutcomes",
+  { defaultValue: () => new Set() },
+);
 
 const warn = (
   outcome: "missing" | "unsupported" | "timed-out" | "failed",
@@ -85,6 +89,7 @@ const warnOnce = Effect.fnUntraced(function* (
   outcome: "missing" | "unsupported",
   exitCode: number | null,
 ) {
+  const reported = yield* ReportedOutcomes;
   if (reported.has(outcome)) return;
   reported.add(outcome);
   yield* warn(outcome, exitCode);
