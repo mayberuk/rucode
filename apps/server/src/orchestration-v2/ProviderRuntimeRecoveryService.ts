@@ -624,13 +624,9 @@ export const make = Effect.gen(function* () {
       const retryableMessageIds = new Set(
         queuedMessages.filter(isPersonPrompt).map((message) => message.id),
       );
-      const wasHandedOver = (run: OrchestrationV2ThreadProjection["runs"][number]) =>
-        stored.attempts.some(
-          (attempt) => attempt.runId === run.id && attempt.promptHandoff === "sent",
-        );
       const neverHandedOver = (run: OrchestrationV2ThreadProjection["runs"][number]) => {
         const attempts = stored.attempts.filter((attempt) => attempt.runId === run.id);
-        if (wasHandedOver(run)) return false;
+        if (attempts.some((attempt) => attempt.promptHandoff === "sent")) return false;
         return (
           attempts.some(
             (attempt) => attempt.id === run.activeAttemptId && attempt.promptHandoff === "pending",
@@ -658,7 +654,7 @@ export const make = Effect.gen(function* () {
       const heldMessageIds = new Set([
         ...retryableMessageIds,
         ...unstartedRuns
-          .filter((run) => unreviewedMessageIds.has(run.userMessageId) && wasHandedOver(run))
+          .filter((run) => unreviewedMessageIds.has(run.userMessageId) && !neverHandedOver(run))
           .map((run) => run.userMessageId),
       ]);
       const resendCandidates = continueAfterRestart
@@ -673,7 +669,7 @@ export const make = Effect.gen(function* () {
                 pendingRequests.length === 0
               );
             }
-            return unreviewedMessageIds.has(run.userMessageId) && !wasHandedOver(run);
+            return unreviewedMessageIds.has(run.userMessageId) && neverHandedOver(run);
           })
         : [];
       const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];

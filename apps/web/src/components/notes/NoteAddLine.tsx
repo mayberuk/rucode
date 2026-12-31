@@ -24,6 +24,7 @@ import {
   startAttachmentUpload,
   useAttachmentUploadStore,
 } from "~/lib/attachmentUploadQueue";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 import { noteEnvironment } from "~/state/notes";
 
@@ -103,10 +104,13 @@ export function NoteAddLine(props: {
   return (
     <div
       className="flex flex-col gap-2"
-      // Preventing the default is what keeps an open ticket from also taking the files.
+      // Preventing the default keeps an open ticket from also taking the files.
       onPaste={(event) => {
         if (event.clipboardData.files.length === 0) return;
-        event.preventDefault();
+        // Words copied with a picture, as spreadsheet cells are, still belong in the line.
+        const keepsWords =
+          event.clipboardData.types.includes("text/plain") && isEditableFocused(event.target);
+        if (!keepsWords) event.preventDefault();
         const { files, folders } = splitTransferredFiles(event.clipboardData);
         addFiles(files);
         if (folders.length > 0) refuseFolders();

@@ -1148,6 +1148,32 @@ describe("adding a line", () => {
     expect(addLine().element().closest("form")!.querySelectorAll("img")).toHaveLength(1);
   });
 
+  it("leaves words copied with a picture to the add line, not the open note", async () => {
+    using uploads = takeUploads();
+    await using _notes = await openNotes(noteAddress("open-two"), [makeNote("open-two")]);
+    await expect.element(ticketHeading("Title of open-two")).toBeVisible();
+    const data = twoFiles();
+    data.setData("text/plain", "a cell");
+    const paste = new ClipboardEvent("paste", {
+      clipboardData: data,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(() => void addLine().element().dispatchEvent(paste));
+
+    expect(paste.defaultPrevented).toBe(false);
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    await expect.poll(() => uploads.requested.mock.calls).toHaveLength(2);
+    expect(ticket().getByRole("button", { name: "Remove crash.log" }).elements()).toHaveLength(0);
+
+    let claimed: boolean | undefined;
+    document.body.addEventListener("paste", (event) => (claimed = event.defaultPrevented), {
+      once: true,
+    });
+    await hand(page.getByRole("button", { name: "Attach files" }).element(), "paste", data);
+    expect(claimed).toBe(true);
+  });
+
   it("keeps his words and reads the list again when the server never says", async () => {
     await using notes = await openNotes("/notes", [makeNote("waiting")]);
     await expect.element(title("waiting")).toBeVisible();
