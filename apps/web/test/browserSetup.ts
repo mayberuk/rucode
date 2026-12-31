@@ -32,7 +32,14 @@ await Promise.all(
 
 // A file's tests share one module graph, so the app atom registry, the zustand stores and web
 // storage keep what the last test put there. Random order then changes what each test starts with.
+// Each is registered when a test file imports it: importing here would beat that file's vi.mock.
 const storeResets = vi.hoisted(() => new Set<() => void>());
+const atomResets = vi.hoisted(() => new Set<() => void>());
+vi.mock("../src/rpc/atomRegistry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/rpc/atomRegistry")>();
+  atomResets.add(() => actual.appAtomRegistry.reset());
+  return actual;
+});
 vi.mock("zustand", async (importOriginal) => {
   const actual = await importOriginal<typeof import("zustand")>();
   type Store = Pick<StoreApi<unknown>, "setState" | "getInitialState">;
@@ -51,9 +58,8 @@ vi.mock("zustand", async (importOriginal) => {
   };
 });
 
-const { appAtomRegistry } = await import("../src/rpc/atomRegistry");
 beforeEach(() => {
-  appAtomRegistry.reset();
+  for (const reset of atomResets) reset();
   for (const reset of storeResets) reset();
   // After the stores: a persisted one writes to storage when it is reset.
   localStorage.clear();
