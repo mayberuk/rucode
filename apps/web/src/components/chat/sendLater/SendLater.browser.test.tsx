@@ -142,7 +142,7 @@ it("says why a message is held and sends it on request", async () => {
   await vi.waitFor(() => expect(sent).toEqual([{ messageId }]));
 });
 
-it("never reads more time left than there is, part way through a minute", async () => {
+it("reads time left rounded up to the next full minute, part way through a minute", async () => {
   const at = NOW + 30_000;
   const waiting = (id: string, secondsLeft: number): SendLaterMessage => ({
     messageId: MessageId.make(id),
