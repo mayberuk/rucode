@@ -44,6 +44,11 @@ only apply the RuCode rename because the rebrand script reapplies it after every
 request. See the
 [Adoption exceptions table](rucode-features.md#adoption-exceptions).
 
+The gate also fails when RuCode adds a numbered database migration or changes the schema outside
+`persistence/ForkSchema/`. The migrator runs only ids above the highest recorded one, so a fork
+migration that takes a number upstream uses later makes upstream's step be skipped
+([no-migration rule](../internals/legacy-orchestration-migration.md#rucodes-no-migration-rule)).
+
 ## Ready to sync
 
 Start a sync from a commit whose `adoptionGate.ts --json` report has status `pass`, whose

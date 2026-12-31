@@ -10,6 +10,7 @@ import {
   parseGuards,
   type GuardEntry,
 } from "./guards.ts";
+import { forkMigrationProblems } from "./migrationGuard.ts";
 import {
   DEFAULT_REGISTER,
   diffPaths,
@@ -245,6 +246,16 @@ function guardItems(input: {
   return items;
 }
 
+function migrationItems(top: string, upstreamPin: string): GateItem[] {
+  const problems = forkMigrationProblems({ top, upstreamPin });
+  if (problems === undefined) return [];
+  return [
+    problems.length === 0
+      ? { id: "migrations", status: "pass", detail: "database migrations are upstream's own" }
+      : { id: "migrations", status: "fail", detail: problems.map(singleLine).join("; ") },
+  ];
+}
+
 export function evaluateGate(input: {
   cwd: string;
   upstream: string;
@@ -306,6 +317,7 @@ export function evaluateGate(input: {
       items.push({ ...item, ...exceptionResult(top, owner.feature, path, exceptions) });
     }
   }
+  items.push(...migrationItems(top, upstreamPin));
   items.push(...guardItems({ top, base, headText, baseText }));
   return {
     head,
@@ -321,6 +333,7 @@ const USAGE = `Usage:
   node .agents/skills/upstream-sync/scripts/adoptionGate.ts --help
 
 --register defaults to ${DEFAULT_REGISTER} under the repository top.
+The migrations item fails when RuCode adds a database step outside persistence/ForkSchema.
 A register with a Required behaviours section also gets a guards item (and guards-dropped for retired rows).
 Exit codes: 0 passed, 1 git failed, 2 invalid input, 3 checklist failed.`;
 
