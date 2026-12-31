@@ -58,6 +58,25 @@ const positionOf = (run: OrchestrationV2Run): number => run.queuePosition ?? run
 const byQueuePosition = (left: OrchestrationV2Run, right: OrchestrationV2Run): number =>
   positionOf(left) - positionOf(right) || left.ordinal - right.ordinal;
 
+/**
+ * Older servers and restart recovery number a queue from 1, which would leave a returning steer
+ * behind the runs queued after it. Returns those runs with sort keys, in the same order.
+ */
+export function rekeyRunsAfterSteer(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  afterRunOrdinal: number,
+): ReadonlyArray<OrchestrationV2Run> {
+  const later = runs
+    .filter((run) => run.status === "queued" && run.ordinal > afterRunOrdinal)
+    .toSorted(byQueuePosition);
+  if (later.some((run) => positionOf(run) >= QUEUE_GAP)) return [];
+  const ordinals = later.map((run) => run.ordinal).toSorted((left, right) => left - right);
+  return later.map((run, index) => ({
+    ...run,
+    queuePosition: lastQueuePosition(ordinals[index]!),
+  }));
+}
+
 /** Moves a run in front of `next` (`"first"` for the front, `undefined` for the end). Returns changed runs. */
 export function moveQueuedRun(
   runs: ReadonlyArray<OrchestrationV2Run>,

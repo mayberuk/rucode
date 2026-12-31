@@ -1,7 +1,12 @@
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import {
+  lastQueuePosition,
+  queuedRunsInDeliveryOrder,
+  rekeyRunsAfterSteer,
+  steerQueuePosition,
+} from "./QueuedRunOrder.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(`2026-01-01T${time}Z`);
 const delegatedCompletion = {
@@ -210,4 +215,42 @@ describe("queued run delivery order", () => {
       "run:waiting",
     ]);
   });
+
+  it.each([
+    ["numbered from 1", 1, 2, 3, ["before", "steer", "moved up", "after"]],
+    ["never numbered", null, null, null, ["before", "steer", "after", "moved up"]],
+    [
+      "keyed since the update",
+      lastQueuePosition(2),
+      lastQueuePosition(3) - 1,
+      lastQueuePosition(3),
+      ["before", "steer", "moved up", "after"],
+    ],
+  ])(
+    "puts a returning steer between the messages sent before and after it when those are %s",
+    (_, before, movedUp, after, expected) => {
+      const queued = (id: string, ordinal: number, queuePosition: number | null) => ({
+        id,
+        ordinal,
+        queuePosition,
+        requestedAt: at("10:00:00"),
+        status: "queued",
+        userMessageId: id,
+      });
+      // The steer went out after run 2 was queued, and runs 3 and 4 were queued after it.
+      const runs = [
+        queued("before", 2, before),
+        queued("after", 3, after),
+        queued("moved up", 4, movedUp),
+      ] as never as Parameters<typeof rekeyRunsAfterSteer>[0];
+      const steer = queued("steer", 5, steerQueuePosition(2, 1_000_100)) as never;
+      const rekeyed = new Map(rekeyRunsAfterSteer(runs, 2).map((run) => [run.id, run]));
+      expect(
+        queuedRunsInDeliveryOrder({
+          messages: [],
+          runs: [...runs.map((run) => rekeyed.get(run.id) ?? run), steer],
+        }).map((run) => run.id),
+      ).toEqual(expected);
+    },
+  );
 });

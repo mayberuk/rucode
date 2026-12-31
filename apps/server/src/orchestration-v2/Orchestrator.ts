@@ -317,6 +317,7 @@ import {
   lastQueuePosition,
   moveQueuedRun,
   queuedRunsInDeliveryOrder,
+  rekeyRunsAfterSteer,
   steerQueuePosition,
   wakeEndsQueuedWait,
 } from "./QueuedRunOrder.ts";
@@ -12425,9 +12426,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       const moved =
-        command.usageLimitContinuationOfRunId === undefined
-          ? []
-          : moveQueuedRun([...projection.runs, run], run, "first");
+        command.usageLimitContinuationOfRunId !== undefined
+          ? moveQueuedRun([...projection.runs, run], run, "first")
+          : command.steerFollowUpAfterRunOrdinal !== undefined && promotedRun?.queuePosition == null
+            ? rekeyRunsAfterSteer(projection.runs, command.steerFollowUpAfterRunOrdinal)
+            : [];
       yield* emitEvent({
         type: "run.created",
         threadId: command.threadId,
