@@ -1,4 +1,17 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon, GiftIcon, BotIcon, CircleHelpIcon, EllipsisIcon, LayoutDashboardIcon, NotebookTextIcon, ServerIcon, SlackIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+  GiftIcon,
+  BotIcon,
+  CircleHelpIcon,
+  EllipsisIcon,
+  LayoutDashboardIcon,
+  NotebookTextIcon,
+  ServerIcon,
+  SlackIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT, plural, part } from "gt-react";
 import { memo } from "react";
@@ -17,7 +30,12 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported, useConnectedEnvironmentIds, useEnvironmentIdentities } from "../../state/environments";
+import {
+  useIssuesSupported,
+  usePullRequestsSupported,
+  useConnectedEnvironmentIds,
+  useEnvironmentIdentities,
+} from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -57,7 +75,6 @@ import { notesSearchFromUrl } from "../notes/notesSearch.logic";
 import { useSlackPageEnvironmentId } from "../slack/page/useSlackPageEnvironmentId";
 import { useJarvisEnabled } from "../jarvis/useJarvisToday";
 import { SidebarMachineLines, useSidebarMachines } from "./SidebarMachineLines";
-
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -241,14 +258,8 @@ function SidebarUtilityItem({
   expanded?: boolean;
 }) {
   return (
-<<<<<<< ours
-    <SidebarMenuItem className="-me-1 shrink-0">
-||||||| base
-    <SidebarMenuItem className="shrink-0">
-=======
     // Shrinks only when the footer row runs out of room.
-    <SidebarMenuItem className="min-w-0 *:max-w-full">
->>>>>>> theirs
+    <SidebarMenuItem className="-me-1 min-w-0 *:max-w-full">
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton
@@ -539,7 +550,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
               onClick={handleNotesClick}
             />
           ) : null}
-<<<<<<< ours
           <SidebarSlackItem closeMobileSidebar={closeMobileSidebar} />
           <SidebarUtilityItem
             icon={<ServerIcon />}
@@ -550,21 +560,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             }
             onClick={onToggleMachines}
           />
-          <SidebarJarvisItem closeMobileSidebar={closeMobileSidebar} />
-          <SidebarBoardItem
-            closeMobileSidebar={closeMobileSidebar}
-            hiddenDecisionCount={hiddenDecisionCount}
-          />
-          <SidebarMoreMenu
-            pullRequestsVisible={pullRequestsSupported && !hiddenEntries.includes("pullRequests")}
-            issuesVisible={issuesSupported && !hiddenEntries.includes("issues")}
-            usageVisible={!hiddenEntries.includes("usage")}
-            onNeedsYou={handleNeedsYouClick}
-            onPullRequests={handlePullRequestsClick}
-            onIssues={handleIssuesClick}
-            onUsage={handleUsageClick}
-||||||| base
-=======
           <SidebarUtilityItem
             icon={
               <>
@@ -579,7 +574,20 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             }
             label={gt`Wrapped 2026`}
             onClick={handleWrappedClick}
->>>>>>> theirs
+          />
+          <SidebarJarvisItem closeMobileSidebar={closeMobileSidebar} />
+          <SidebarBoardItem
+            closeMobileSidebar={closeMobileSidebar}
+            hiddenDecisionCount={hiddenDecisionCount}
+          />
+          <SidebarMoreMenu
+            pullRequestsVisible={pullRequestsSupported && !hiddenEntries.includes("pullRequests")}
+            issuesVisible={issuesSupported && !hiddenEntries.includes("issues")}
+            usageVisible={!hiddenEntries.includes("usage")}
+            onNeedsYou={handleNeedsYouClick}
+            onPullRequests={handlePullRequestsClick}
+            onIssues={handleIssuesClick}
+            onUsage={handleUsageClick}
           />
         </>
       )}

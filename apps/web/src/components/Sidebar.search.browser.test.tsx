@@ -5,12 +5,16 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import * as primaryAuth from "~/environments/primary/auth";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
-import { ENVIRONMENT_ID, installFakeEnvironment, threadWithHistory, type FakeDriver, answerRpc } from "../../test/fakeEnvironment";
+import {
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  threadWithHistory,
+  type FakeDriver,
+  answerRpc,
+} from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
-
-
 
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock("~/components/ThreadRouteView", () => ({ ThreadRouteView: () => null }));
@@ -83,7 +87,6 @@ it("keeps the search query and results after opening a result", async () => {
   expect(useSearchQueryHistoryStore.getState().queries[0]).toBe("search-second");
 });
 
-<<<<<<< ours
 it.each([
   {
     outcome: "fails",
@@ -101,8 +104,8 @@ it.each([
   await using _app = app;
   await userEvent.fill(search, `no thread ${outcome}`);
   await expect.element(page.getByText(message, { exact: true })).toBeVisible();
-||||||| base
-=======
+});
+
 it("finds threads by the project group's name their rows show", async () => {
   const repositoryIdentity = {
     canonicalKey: "github.com/acme/render",
@@ -124,7 +127,6 @@ it("finds threads by the project group's name their rows show", async () => {
   await using _app = app;
   await userEvent.fill(search, "acme");
   await expect.element(results.getByRole("option")).toHaveLength(2);
->>>>>>> theirs
 });
 
 it("reopens and clears recent searches", async () => {

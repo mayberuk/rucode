@@ -28,7 +28,6 @@ import {
 } from "@t3tools/client-runtime/provider-update-all";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
 
-
 export interface UpdateEverythingMachine extends UpdatableMachine {
   readonly serverConfig: {
     readonly environment: ServerConfig["environment"];
@@ -129,21 +128,13 @@ export function collectServerUpdateTargets(
     }
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-<<<<<<< ours
-    const unavailable = unavailableReason(machine, resolve, targetVersion);
-    if (config === null || unavailable !== null) {
-      skip(unavailable ?? resolve(msg("not connected")));
-      continue;
-    }
-||||||| base
-    const unavailable = unavailableReason(machine, resolve);
-    if (config === null || unavailable !== null) {
-      skip(unavailable ?? resolve(msg("not connected")));
-      continue;
-    }
-=======
-    const reason = serverUpdateSkipReason(machine, targetVersion, resolve);
->>>>>>> theirs
+    // A server already waiting for this release installs it on its own once idle.
+    const waits =
+      machine.updateState.status === "waiting" &&
+      machine.updateState.targetVersion === targetVersion;
+    const reason =
+      serverUpdateSkipReason(machine, targetVersion, resolve) ??
+      (waits ? resolve(msg("updates when idle")) : null);
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     if (config === null || selfUpdate === null || reason !== null) {
       skip(reason ?? resolve(msg("not connected")));
@@ -175,61 +166,7 @@ export function collectServerUpdateTargets(
     };
     targets.push(target);
   }
-<<<<<<< ours
-  return { targets, skipped };
-}
-
-function unavailableReason(
-  machine: UpdateEverythingMachine,
-  resolve: MessageResolver,
-  targetVersion?: string,
-): string | null {
-  if (machine.turnedOff === true) {
-    return resolve(
-      msg({ context: "why a server update was skipped: its saved connection is off" })`turned off`,
-    );
-  }
-  if (!machine.connected) return machine.connectionError ?? resolve(msg("not connected"));
-  if (machine.serverConfig === null)
-    return resolve(
-      msg({
-        context: "why a server update was skipped: its settings have not arrived yet",
-      })`still loading`,
-    );
-  if (!machine.canMaintain) return resolve(msg("no permission"));
-  if (machine.updateState.status === "running") return resolve(msg("already updating"));
-  if (
-    machine.updateState.status === "waiting" &&
-    machine.updateState.targetVersion === targetVersion
-  )
-    return resolve(msg("updates when idle"));
-  return null;
-||||||| base
-  return { targets, skipped };
-}
-
-function unavailableReason(
-  machine: UpdateEverythingMachine,
-  resolve: MessageResolver,
-): string | null {
-  if (machine.turnedOff === true) {
-    return resolve(
-      msg({ context: "why a server update was skipped: its saved connection is off" })`turned off`,
-    );
-  }
-  if (!machine.connected) return machine.connectionError ?? resolve(msg("not connected"));
-  if (machine.serverConfig === null)
-    return resolve(
-      msg({
-        context: "why a server update was skipped: its settings have not arrived yet",
-      })`still loading`,
-    );
-  if (!machine.canMaintain) return resolve(msg("no permission"));
-  if (machine.updateState.status === "running") return resolve(msg("already updating"));
-  return null;
-=======
   return { targets, skipped, hasRefusal };
->>>>>>> theirs
 }
 
 /** The latest release on the track a fleet switches to, as npm reports it. */

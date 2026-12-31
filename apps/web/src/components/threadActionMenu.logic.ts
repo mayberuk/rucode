@@ -7,7 +7,6 @@ import type { MessageResolver } from "../i18n/messages";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 
-
 export type CoordinatorMenuId = "coordinate-thread" | "stop-coordinating";
 
 export type ThreadActionMenuId =
@@ -550,19 +549,6 @@ function lockForReadOnly(
   });
 }
 
-<<<<<<< ours
-/**
- * The sidebar row menu: text only, in five groups (operator items, status, edit and organize,
- * transfer and copy, remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
- * header and command palette, and project settings and filters stay in the project controls.
- */
-||||||| base
-/**
- * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
- * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
- * header and command palette, and project settings and filters stay in the project controls.
- */
-=======
 function newThreadOnBranchItem(branch: string, resolve: MessageResolver) {
   return {
     id: "new-thread-on-branch" as const,
@@ -570,8 +556,11 @@ function newThreadOnBranchItem(branch: string, resolve: MessageResolver) {
   };
 }
 
-/** The sidebar row menu uses text only. Project settings and filters live in the project controls. */
->>>>>>> theirs
+/**
+ * The sidebar row menu: text only, in five groups (operator items, status, edit and organize,
+ * transfer and copy, remove). Header-only actions such as Auto-settle stay in the thread header
+ * and command palette, and project settings and filters stay in the project controls.
+ */
 export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
   resolve: MessageResolver = mSource,

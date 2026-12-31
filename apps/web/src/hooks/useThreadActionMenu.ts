@@ -22,7 +22,17 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg, useGT } from "gt-react";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
-import { buildThreadActionMenuItems, canMarkLatestRunUnread, isThreadTriageAction, threadActionRequiresOperate, type ThreadActionMenuId, type ThreadActionMenuState, coordinatorMenuState, isTopLevelThread, type ChiefMenuId } from "../components/threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  canMarkLatestRunUnread,
+  isThreadTriageAction,
+  threadActionRequiresOperate,
+  type ThreadActionMenuId,
+  type ThreadActionMenuState,
+  coordinatorMenuState,
+  isTopLevelThread,
+  type ChiefMenuId,
+} from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -42,7 +52,11 @@ import {
   readProjects,
   readThreadShell,
 } from "../state/entities";
-import { usePrimaryEnvironmentId, readEnvironment, readEnvironmentProviders } from "../state/environments";
+import {
+  usePrimaryEnvironmentId,
+  readEnvironment,
+  readEnvironmentProviders,
+} from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
 import {
@@ -59,7 +73,10 @@ import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 import { dismissibleQuestionCount } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
-import { useCoordinatorFeed, useCoordinatorThreadIds } from "../components/coordinator/useCoordinator";
+import {
+  useCoordinatorFeed,
+  useCoordinatorThreadIds,
+} from "../components/coordinator/useCoordinator";
 import { readLinkOrigin } from "../state/linkAddress";
 import { readChiefSwitchedOff, updateChief } from "../rpc/chief";
 import { overseeThread, releaseThread } from "../rpc/coordinator";
@@ -72,7 +89,6 @@ import { isClaudeThread } from "../components/cliSession.logic";
 import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
 import { useContinueInTerminal } from "./useContinueInTerminal";
 
-
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
     stackedThreadToast({
@@ -83,7 +99,6 @@ function failureToast(title: string, error: unknown, m: M) {
   );
 }
 
-<<<<<<< ours
 const readChiefId = (environmentId: EnvironmentId) =>
   readEnvironment(environmentId)?.serverConfig?.settings.chiefThreadId ?? null;
 
@@ -172,8 +187,8 @@ export function useChiefMenu() {
   };
 
   return { readState, run };
-||||||| base
-=======
+}
+
 export async function newThreadOnBranch(
   thread: EnvironmentThreadShell,
   handleNewThread: NewThreadHandler,
@@ -191,7 +206,6 @@ export async function newThreadOnBranch(
   if (result._tag === "Failure") {
     failureToast(m(msg("Could not create thread")), squashAtomCommandFailure(result), m);
   }
->>>>>>> theirs
 }
 
 export function useThreadActionMenu(input: {

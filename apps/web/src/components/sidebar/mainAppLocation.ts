@@ -3,8 +3,10 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import type { ThreadRouteTarget } from "../../threadRoutes";
 import { PENDING_PANEL_PATH } from "@t3tools/contracts/pendingRequestInbox";
-import { readThreadRouteTarget, subscribeThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
-
+import {
+  readThreadRouteTarget,
+  subscribeThreadRouteTarget,
+} from "../../hooks/useThreadRouteTarget";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -19,13 +21,7 @@ export function isAppModalPage(pathname: string) {
 export function isSidebarUtilityPage(pathname: string) {
   return (
     pathname.startsWith("/projects/") ||
-<<<<<<< ours
-    /^\/(pull-requests|issues|notes|workflows|slack|board)\/?$/.test(pathname)
-||||||| base
-    pathname.startsWith("/projects/") || /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
-=======
-    /^\/(pull-requests|issues|workflows|wrapped)\/?$/.test(pathname)
->>>>>>> theirs
+    /^\/(pull-requests|issues|notes|workflows|slack|board|wrapped)\/?$/.test(pathname)
   );
 }
 

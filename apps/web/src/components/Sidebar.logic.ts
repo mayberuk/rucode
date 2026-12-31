@@ -3,9 +3,23 @@ import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent, isLeftToCoordinator, withoutCallCards, type CoordinatedThreadFields } from "@t3tools/client-runtime/state/threads";
+import {
+  isShownUnderParent,
+  isLeftToCoordinator,
+  withoutCallCards,
+  type CoordinatedThreadFields,
+} from "@t3tools/client-runtime/state/threads";
 import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
-import { hasUnseenCompletion, resolveThreadListRowStatus, resolveThreadListStatus, type ThreadListStatusInput, waitsOnlyOnUserAction, shouldRecedeThreadListRow, type ThreadListStatus, type ThreadUnseenCompletionInput } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
+  type ThreadListStatusInput,
+  waitsOnlyOnUserAction,
+  shouldRecedeThreadListRow,
+  type ThreadListStatus,
+  type ThreadUnseenCompletionInput,
+} from "@t3tools/client-runtime/state/thread-status";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
@@ -22,7 +36,12 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
-import { effectiveSnoozed, hasUnseenPermissionDenial, type ThreadSnoozeShell, hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  effectiveSnoozed,
+  hasUnseenPermissionDenial,
+  type ThreadSnoozeShell,
+  hasUnseenRunFailure,
+} from "@t3tools/client-runtime/state/thread-settled";
 import {
   activeOrderKeyAt,
   getThreadSortTimestamp,
@@ -51,7 +70,10 @@ import {
   isRecentThreadSwitcherOpen,
   subscribeToRecentThreadSwitcherOpen,
 } from "./recentThreads/recentThreadVisitsStore";
-import { sidebarStatusCountsAsWaiting, type SidebarThreadStatus } from "@t3tools/client-runtime/state/sidebar-profiles/status";
+import {
+  sidebarStatusCountsAsWaiting,
+  type SidebarThreadStatus,
+} from "@t3tools/client-runtime/state/sidebar-profiles/status";
 
 export { sidebarStatusCountsAsWaiting, type SidebarThreadStatus };
 
@@ -890,22 +912,14 @@ type ThreadStatusInput = Pick<
   source?:
     | Pick<
         SidebarThreadSummary["source"],
-<<<<<<< ours
-        "pendingBackgroundTasks" | "pendingRuntimeRequest" | "latestRunQuiet"
-||||||| base
-    | Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest" | "latestRunQuiet">
-=======
-        "pendingRuntimeRequest" | "latestRunQuiet" | "lastResultAt" | "latestRunPermissionDenied"
->>>>>>> theirs
+        | "pendingBackgroundTasks"
+        | "pendingRuntimeRequest"
+        | "latestRunQuiet"
+        | "lastResultAt"
+        | "latestRunPermissionDenied"
       >
     | undefined;
-<<<<<<< ours
-  blockedOnThreadWait?: boolean | undefined;
   messageHeld?: SidebarThreadSummary["messageHeld"] | undefined;
-||||||| base
-  blockedOnThreadWait?: boolean | undefined;
-=======
->>>>>>> theirs
 };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
@@ -1406,27 +1420,11 @@ export function resolveThreadStatusPill(input: {
     pulse: false,
   };
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-<<<<<<< ours
     const run = withoutCallCards(thread);
     if (run !== null && hasUnseenRunFailure(run)) {
-      return resolveThreadStatusPill({ thread: { ...run, messageHeld: undefined } });
+      return resolveThreadStatusPill({ thread: { ...run, messageHeld: undefined }, goal });
     }
-    return {
-      label: waitsOnlyOnUserAction(thread) ? msg("Needs you") : msg("Awaiting Input"),
-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
-      pulse: false,
-    };
-||||||| base
-    return {
-      label: waitsOnlyOnUserAction(thread) ? msg("Needs you") : msg("Awaiting Input"),
-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
-      pulse: false,
-    };
-=======
     return waitsOnlyOnUserAction(thread) ? needsYou : { ...needsYou, label: msg("Awaiting Input") };
->>>>>>> theirs
   }
 
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
@@ -1485,7 +1483,6 @@ export function resolveThreadStatusPill(input: {
   };
   if (status === "waiting") return waiting;
 
-<<<<<<< ours
   const backgroundWorkHolds = backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
   if (thread.messageHeld && !backgroundWorkHolds) {
     return {
@@ -1496,14 +1493,8 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  // A failed run goes to the inbox even while background work holds the thread.
-  if (hasUnseenRunFailure(thread)) {
-||||||| base
-  // A failed run goes to the inbox even while background work holds the thread.
-  if (hasUnseenRunFailure(thread)) {
-=======
-  if (status === "failed") {
->>>>>>> theirs
+  // A held message hides the run's own status, so look past it for an unseen failure.
+  if (status === "failed" || (status === "held" && hasUnseenRunFailure(thread))) {
     return {
       label: msg("Failed"),
       colorClass: "text-red-600 dark:text-red-300/90",
@@ -1512,15 +1503,9 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-<<<<<<< ours
-  if (backgroundWorkHolds) return waiting;
-||||||| base
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
-=======
   if (hasUnseenPermissionDenial(thread)) return needsYou;
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
->>>>>>> theirs
+  if (backgroundWorkHolds) return waiting;
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&

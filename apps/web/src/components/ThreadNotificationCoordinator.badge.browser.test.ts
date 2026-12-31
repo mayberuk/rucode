@@ -11,13 +11,16 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeTimers, stubGlobal } from "../../test/render";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
-import { selectActiveRightPanelSurface, useRightPanelStore, selectThreadPanelOpen } from "../rightPanelStore";
+import {
+  selectActiveRightPanelSurface,
+  useRightPanelStore,
+  selectThreadPanelOpen,
+} from "../rightPanelStore";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 import { getMessages } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import { chiefRoutingAtom } from "../threadNotifications";
-
 
 const state = vi.hoisted(() => ({
   mode: "notifications",
@@ -118,7 +121,6 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   unlockNotificationAudio: state.unlock,
   setNotificationBadge: state.badge,
 }));
-
 
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
@@ -361,7 +363,6 @@ it.each(["hasPendingApprovals"] as const)(
   },
 );
 
-<<<<<<< ours
 it("notifies a newer question, and stays quiet about the older one once the newer is answered", async () => {
   await using app = setup();
   app.start();
@@ -379,80 +380,6 @@ it("notifies a newer question, and stays quiet about the older one once the newe
   expect(TestNotification.sent).toHaveLength(2);
 });
 
-it.each([false])(
-  "presents one completion when a monitor ends with a final wake (disconnected: %s)",
-  async (disconnect) => {
-    await using app = setup();
-    using _timers = fakeTimers();
-    state.mode = "notifications-and-sound";
-    app.start();
-    const watching = (
-      turnId: string,
-      turnState: string,
-      completedAt: string | null,
-      latestRunBackgroundWake: boolean,
-      pendingBackgroundTasks: ReadonlyArray<{ taskId: string; kind: "monitor" }>,
-    ) => ({
-      status: "live",
-      snapshot: Option.some({
-        threads: [
-          {
-            ...toV2ThreadShell({
-              ...thread,
-              latestTurn: { turnId, state: turnState, completedAt },
-            }),
-            latestRunBackgroundWake,
-            pendingBackgroundTasks,
-          },
-        ],
-      }),
-    });
-    const monitor = [{ taskId: "watch", kind: "monitor" as const }];
-    const titles = () => TestNotification.sent.map(({ title }) => title);
-    state.shells.set(
-      "one",
-      watching("turn", "completed", "2026-09-13T07:00:01.000Z", false, monitor),
-    );
-    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-    expect(titles()).toEqual(["Thread completed"]);
-||||||| base
-it.each([false])(
-  "presents one completion when a monitor ends with a final wake (disconnected: %s)",
-  async (disconnect) => {
-    await using app = setup();
-    using _timers = fakeTimers();
-    state.mode = "notifications-and-sound";
-    app.start();
-    const watching = (
-      turnId: string,
-      turnState: string,
-      completedAt: string | null,
-      latestRunBackgroundWake: boolean,
-      pendingBackgroundTasks: ReadonlyArray<{ taskId: string; kind: "monitor" }>,
-    ) => ({
-      status: "live",
-      snapshot: Option.some({
-        threads: [
-          {
-            ...toV2ThreadShell({
-              ...thread,
-              latestTurn: { turnId, state: turnState, completedAt },
-            }),
-            latestRunBackgroundWake,
-            pendingBackgroundTasks,
-          },
-        ],
-      }),
-    });
-    const monitor = [{ taskId: "watch", kind: "monitor" as const }];
-    const titles = () => TestNotification.sent.map(({ title }) => title);
-    state.shells.set(
-      "one",
-      watching("turn", "completed", "2026-09-13T07:00:01.000Z", false, monitor),
-    );
-    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-    expect(titles()).toEqual(["Thread completed"]);
-=======
 it("uses native Windows completion notifications without a persistent browser banner", async () => {
   await using app = setup();
   const show = vi.fn<(notification: DesktopThreadNotification) => Promise<boolean>>(
@@ -516,7 +443,6 @@ it("uses native Windows completion notifications without a persistent browser ba
     "thread:side-chat",
   );
   expect(state.badge).toHaveBeenLastCalledWith(0);
->>>>>>> theirs
 
   const retained = { ...shown, id: "36dd0c75-70bf-4123-a79f-53444c5b3ab7" };
   emit!({ type: "restore", notifications: [retained] });

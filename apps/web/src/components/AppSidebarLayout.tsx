@@ -68,10 +68,8 @@ import {
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
-import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { readThreadRouteRef } from "../hooks/useThreadRouteTarget";
-
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -141,19 +139,11 @@ function isKeybindingCaptureTarget(event: KeyboardEvent) {
 }
 
 function readRoutePanelsOpen(router: AnyRouter) {
-<<<<<<< ours
   const routeThreadRef = readThreadRouteRef(router);
-  if (!routeThreadRef) return { terminalOpen: false, previewOpen: false, rightPanelOpen: false };
-||||||| base
-  const routeThreadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
-  if (!routeThreadRef) return { terminalOpen: false, previewOpen: false, rightPanelOpen: false };
-=======
-  const routeThreadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
   if (!routeThreadRef) {
     const rightPanelOpen = isRightPanelOpen(readPagePanelRef(router.state.location.pathname));
     return { terminalOpen: false, previewOpen: false, rightPanelOpen };
   }
->>>>>>> theirs
   return {
     terminalOpen: selectThreadTerminalUiState(
       useTerminalUiStateStore.getState().terminalUiStateByThreadKey,

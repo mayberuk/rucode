@@ -33,7 +33,11 @@ import { registerCommands } from "../../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
 import { environmentThreadShells } from "../../state/threads";
-import { buildDraftThreadRouteParams, buildThreadRouteParams, resolveThreadRouteRef, resolveThreadRouteTarget, resolveActiveThreadRouteRef } from "../../threadRoutes";
+import {
+  buildDraftThreadRouteParams,
+  buildThreadRouteParams,
+  resolveThreadRouteTarget,
+} from "../../threadRoutes";
 import { textDirection } from "~/textDirection";
 import { useUiStateStore } from "../../uiStateStore";
 import { useProjectLookups } from "../CommandPaletteLookups";
@@ -66,7 +70,6 @@ import {
   setRecentThreadSwitcherOpen,
 } from "./recentThreadVisitsStore";
 import { readThreadRouteRef } from "../../hooks/useThreadRouteTarget";
-
 
 const SHOW_DELAY_MS = 200;
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
@@ -138,15 +141,9 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     ]);
   };
 
-<<<<<<< ours
   const routeThreadRef = () => readThreadRouteRef(router, registry);
-||||||| base
-  const routeThreadRef = () => resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
-=======
-  const routeThreadRef = () => resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
   const readShortcutContext = () =>
     threadShortcutContext(routeThreadRef() ?? readPagePanelRef(router.state.location.pathname));
->>>>>>> theirs
 
   const navigateTo = (key: string) => {
     const draftId = draftIdOf(key);
@@ -245,18 +242,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     const disposers = [
       // onBeforeLoad counts a visit before its route resolves and still fires after redirects like /settings.
       router.subscribe("onBeforeLoad", ({ toLocation }) =>
-<<<<<<< ours
-        recordVisit(
-          resolveActiveThreadRouteRef(
-            resolveThreadRouteTarget(router.matchRoutes(toLocation).at(-1)?.params ?? {}),
-            null,
-          ),
-        ),
-||||||| base
-        recordVisit(resolveThreadRouteRef(router.matchRoutes(toLocation).at(-1)?.params ?? {})),
-=======
         recordVisit(locationVisitKey(toLocation)),
->>>>>>> theirs
       ),
       registerCommands(
         {

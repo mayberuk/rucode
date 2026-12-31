@@ -19,7 +19,11 @@ import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/ba
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_CLIENT_SETTINGS, type ServerSettings, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type ServerSettings,
+  DEFAULT_SERVER_SETTINGS,
+} from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -36,10 +40,23 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget, readThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
-import { readEnvironmentServerConfigLoaded, readThreadShell, useProjects, useQuietThreadShells, useServerConfigEnvironmentIds, useThreadShell } from "../state/entities";
+import {
+  readEnvironmentServerConfigLoaded,
+  readThreadShell,
+  useProjects,
+  useQuietThreadShells,
+  useServerConfigEnvironmentIds,
+  useThreadShell,
+} from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
-import { useEnvironmentIdentities, readEnvironmentProviders, useConnectedEnvironmentIds, useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  useEnvironmentIdentities,
+  readEnvironmentProviders,
+  useConnectedEnvironmentIds,
+  useEnvironment,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -53,13 +70,22 @@ import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { SidebarProvider } from "./ui/sidebar";
 import { threadFamilies } from "../state/threads";
 import type { ChiefSnapshot } from "@t3tools/contracts/chief";
-import type { CoordinatorProfile, CoordinatorSnapshot, CoordinatorThreadRecord, Fact } from "@t3tools/contracts/coordinator";
+import type {
+  CoordinatorProfile,
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  Fact,
+} from "@t3tools/contracts/coordinator";
 import type { LocalApi } from "@t3tools/contracts/ipc";
 import type { PluginThreadCards } from "@t3tools/contracts/pluginCards";
 import { Atom } from "effect/reactivity";
 import { RegistryContext } from "@effect/atom-react";
 import { Route as needsYouRoute } from "../routes/_chat.needs-you";
-import { useDispatchDecisionCounts, useDispatchDecisionThreadKeys, useThreadCliSession } from "../pluginCards/live/liveAtoms";
+import {
+  useDispatchDecisionCounts,
+  useDispatchDecisionThreadKeys,
+  useThreadCliSession,
+} from "../pluginCards/live/liveAtoms";
 import { usePluginThreadCards } from "../pluginCards/core/usePluginCards";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -67,7 +93,6 @@ import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { toastManager } from "./ui/toast";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -387,7 +412,6 @@ it("offers a way back when the environment filter hides every thread", async () 
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
 });
 
-<<<<<<< ours
 describe("sidebar empty state", () => {
   const sidebar = () => (
     <SidebarProvider>
@@ -429,8 +453,8 @@ describe("sidebar empty state", () => {
     await screen.getByRole("button", { name: "Show all projects" }).click();
     await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   });
-||||||| base
-=======
+});
+
 // regression: #33251 opening a thread outside the project filter reset it to All projects
 it("keeps unrelated projects filtered out when a thread outside the filter opens", async () => {
   using stack = new DisposableStack();
@@ -472,7 +496,6 @@ it("keeps unrelated projects filtered out when a thread outside the filter opens
   await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarProjectScopeKeys).not.toEqual([]);
   await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
->>>>>>> theirs
 });
 
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
@@ -1968,7 +1991,6 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-<<<<<<< ours
     await expect.element(screen.getByText(busy.title)).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: /^Working\s*\d+$/ }))
@@ -1978,39 +2000,6 @@ describe("sidebar thread card layout", () => {
       .flatMap((key) => [before, busy, after].filter((thread) => key.endsWith(thread.id)))
       .map((thread) => thread.id);
     expect(rowIds).toEqual([before.id, busy.id, after.id]);
-||||||| base
-    const heading = (section: string) =>
-      screen.container.querySelector<HTMLButtonElement>(
-        `button[data-sidebar-row="group:${section}:shared-group"]`,
-      )!;
-    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(heading("snoozed"));
-    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
-    expect(heading("active").getAttribute("aria-expanded")).toBe("true");
-=======
-    const heading = (section: string) =>
-      screen.container.querySelector<HTMLButtonElement>(
-        `button[data-sidebar-row="group:${section}:shared-group"]`,
-      )!;
-    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(heading("snoozed"));
-    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
-    expect(heading("active").getAttribute("aria-expanded")).toBe("true");
-
-    // A bulk delete must spare selected rows the heading hides.
-    const selection = useThreadSelectionStore.getState();
-    stack.defer(() => selection.clearSelection());
-    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
-    for (const id of ["active-1", "snoozed-1"]) {
-      await userEvent.click(screen.getByText(id, { exact: true }), { modifiers: [modifier] });
-    }
-    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
-    await userEvent.click(heading("snoozed"));
-    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
-    await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
-    await userEvent.keyboard("{Escape}");
->>>>>>> theirs
   });
 });
 
@@ -3068,6 +3057,20 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+
+    // A bulk delete must spare selected rows the heading hides.
+    const selection = useThreadSelectionStore.getState();
+    stack.defer(() => selection.clearSelection());
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    for (const id of ["active-1", "snoozed-1"]) {
+      await userEvent.click(screen.getByText(id, { exact: true }), { modifiers: [modifier] });
+    }
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
+    await userEvent.click(heading("snoozed"));
+    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
+    await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   });
 });
 

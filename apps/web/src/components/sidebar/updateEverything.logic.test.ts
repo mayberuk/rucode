@@ -2,8 +2,21 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
-import { collectChannelSwitchTargets, localSwitchBlockReason, collectServerUpdateTargets, describeUpdateCapsule, finishMachineProviders, machineProviderFailure, resolveUpdateRunMachineStatus, resolveFleetTargetVersion, resolveRestoredRetry, runUpdateEverything, type UpdateEverythingMachine, type UpdateRunMachine, collectRestartingMachines } from "./updateEverything.logic";
-
+import {
+  collectChannelSwitchTargets,
+  localSwitchBlockReason,
+  collectServerUpdateTargets,
+  describeUpdateCapsule,
+  finishMachineProviders,
+  machineProviderFailure,
+  resolveUpdateRunMachineStatus,
+  resolveFleetTargetVersion,
+  resolveRestoredRetry,
+  runUpdateEverything,
+  type UpdateEverythingMachine,
+  type UpdateRunMachine,
+  collectRestartingMachines,
+} from "./updateEverything.logic";
 
 function machine(
   id: string,
@@ -52,7 +65,6 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
   };
 }
 
-<<<<<<< ours
 describe("collectRestartingMachines", () => {
   it("says a server asks next only when its own question can offer to wait", () => {
     const base = machine("devbox", "0.1.16", "boot-service");
@@ -83,8 +95,7 @@ describe("collectRestartingMachines", () => {
     expect(asksNext({ ...waits, hostedByThisApp: true }, { installsLocal: true })).toEqual([false]);
   });
 });
-||||||| base
-=======
+
 function refusing(
   base: UpdateEverythingMachine,
   ...targetVersions: string[]
@@ -100,7 +111,6 @@ function refusing(
     },
   };
 }
->>>>>>> theirs
 
 describe("resolveFleetTargetVersion", () => {
   it("moves servers to a newer release on this app's track only", () => {
@@ -157,12 +167,8 @@ describe("collectServerUpdateTargets", () => {
     expect(targets.map((target) => [target.serverLabel, target.targetVersion])).toEqual([
       ["service", "0.0.50"],
       ["other-desktop", "0.0.50"],
-<<<<<<< ours
       ["waits-for-0.0.45", "0.0.50"],
-||||||| base
-=======
       ["refused-other-release", "0.0.50"],
->>>>>>> theirs
     ]);
     expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
       ["nightly-service", "on the nightly channel"],
@@ -285,10 +291,7 @@ describe("collectChannelSwitchTargets", () => {
       ],
       ["old-desktop", "change the update track on that machine"],
       ["behind-desktop", "update RuCode on that machine"],
-      [
-        "no-nightly",
-        "Example Corp manages RuCode updates. Only stable releases can be installed.",
-      ],
+      ["no-nightly", "Example Corp manages RuCode updates. Only stable releases can be installed."],
     ]);
   });
 });

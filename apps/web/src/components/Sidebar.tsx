@@ -82,13 +82,34 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { resolveListedAncestorThreadRef, unloadedOlderSettledCount } from "@t3tools/client-runtime/state/threads";
+import {
+  resolveListedAncestorThreadRef,
+  unloadedOlderSettledCount,
+} from "@t3tools/client-runtime/state/threads";
 import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefCallback } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type RefCallback,
+} from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
-import { isAtomCommandInterrupted, settlePromise, squashAtomCommandFailure, type AtomCommandResult, selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+  selectEnvironmentQueryData,
+} from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../env";
 import {
   resolveShortcutCommand,
@@ -98,7 +119,6 @@ import {
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
@@ -175,11 +195,49 @@ import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHand
 import { buildThreadRouteParams, resolveActiveThreadRouteRef } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
-import { cn } from "~/lib/utils";
-import { buildDraftActionMenuItems, buildGroupMenuItems, buildSidebarThreadMenuItems, canMarkLatestRunUnread, joinMenuGroups, isThreadTriageAction, threadActionRequiresOperate, coordinatorMenuState } from "./threadActionMenu.logic";
+import { cn, isMacPlatform } from "~/lib/utils";
+import {
+  buildDraftActionMenuItems,
+  buildGroupMenuItems,
+  buildSidebarThreadMenuItems,
+  canMarkLatestRunUnread,
+  joinMenuGroups,
+  isThreadTriageAction,
+  threadActionRequiresOperate,
+  coordinatorMenuState,
+} from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
-import { applySidebarThreadDrop, groupSidebarThreadsByProject, sidebarFolderExpansionKeys, buildBulkTitleRegenerationContextMenuItem, buildBulkUnpinContextMenuItem, deleteSelectedThreadEntries, isSidebarNestedLinkClick, isTrailingDoubleClick, orderItemsByPreferredIds, planSidebarGroupMove, planSidebarThreadDrop, resolveAdjacentThreadId, resolveSidebarSweepKeys, resolveSidebarDropTarget, resolveSidebarDropVerb, resolveSidebarReorderableThreadKeys, shouldCreateNewThreadInCurrentProject, resolveScopedNewThreadProjectRef, shouldNavigateAfterThreadPark, sidebarListItemId, sidebarThreadKeyAtY, useSnoozeWakeClock, threadShortcutContext, useThreadJumpHintsVisible, type SidebarListItem, type SidebarSection, countUncarriedSidebarDecisions, resolveSidebarDecisionRowKeys } from "./Sidebar.logic";
+import {
+  applySidebarThreadDrop,
+  groupSidebarThreadsByProject,
+  sidebarFolderExpansionKeys,
+  buildBulkTitleRegenerationContextMenuItem,
+  buildBulkUnpinContextMenuItem,
+  deleteSelectedThreadEntries,
+  isSidebarNestedLinkClick,
+  isTrailingDoubleClick,
+  orderItemsByPreferredIds,
+  planSidebarGroupMove,
+  planSidebarThreadDrop,
+  resolveAdjacentThreadId,
+  resolveSidebarSweepKeys,
+  resolveSidebarDropTarget,
+  resolveSidebarDropVerb,
+  resolveSidebarReorderableThreadKeys,
+  shouldCreateNewThreadInCurrentProject,
+  resolveScopedNewThreadProjectRef,
+  shouldNavigateAfterThreadPark,
+  sidebarListItemId,
+  sidebarThreadKeyAtY,
+  useSnoozeWakeClock,
+  threadShortcutContext,
+  useThreadJumpHintsVisible,
+  type SidebarListItem,
+  type SidebarSection,
+  countUncarriedSidebarDecisions,
+  resolveSidebarDecisionRowKeys,
+} from "./Sidebar.logic";
 import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
@@ -221,7 +279,11 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { SidebarThreadHeader, SidebarWorkspaceEmpty, SidebarWorkspaceSwitcher } from "./sidebar/SidebarThreadHeader";
+import {
+  SidebarThreadHeader,
+  SidebarWorkspaceEmpty,
+  SidebarWorkspaceSwitcher,
+} from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -259,22 +321,37 @@ import {
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
 import { dismissibleQuestionCount } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import { useDispatchDecisionCounts, useDispatchDecisionThreadKeys } from "../pluginCards/live/liveAtoms";
+import {
+  useDispatchDecisionCounts,
+  useDispatchDecisionThreadKeys,
+} from "../pluginCards/live/liveAtoms";
 import { readLinkOrigin } from "../state/linkAddress";
 import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { useAtomCommand } from "../state/use-atom-command";
 import { openInstructionDialog } from "./chat/instruction/InstructionDialogHost";
-import { coordinatedRowSection, coordinatedThreadLists, useCoordinatorRowEnvironmentIds, useExpandedCoordinators } from "./sidebar/coordinatedThreads";
-import { coordinatedThreadsRowId, SidebarCoordinatorListItem, SidebarCoordinatorRow } from "./sidebar/SidebarCoordinatorRow";
+import {
+  coordinatedRowSection,
+  coordinatedThreadLists,
+  useCoordinatorRowEnvironmentIds,
+  useExpandedCoordinators,
+} from "./sidebar/coordinatedThreads";
+import {
+  coordinatedThreadsRowId,
+  SidebarCoordinatorListItem,
+  SidebarCoordinatorRow,
+} from "./sidebar/SidebarCoordinatorRow";
 import { readCoordinatorFeed, useCoordinatorThreadIds } from "./coordinator/useCoordinator";
-import { isWorkspaceMoveId, joinSidebarDock, useWorkspaceArrangement, useWorkspaceSections } from "./sidebar/profiles/useWorkspaceArrangement";
+import {
+  isWorkspaceMoveId,
+  joinSidebarDock,
+  useWorkspaceArrangement,
+  useWorkspaceSections,
+} from "./sidebar/profiles/useWorkspaceArrangement";
 import { WorkspaceList, type WorkspaceRowDetails } from "./sidebar/profiles/WorkspaceList";
 import { chiefServersAtom, readThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { ChiefSidebarRow } from "./chief/ChiefSidebarRow";
 import { useChiefOn } from "./chief/useChief";
 import { earlierJarvisThreadKeys } from "./sidebar/jarvisSidebar.logic";
-
-
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -1728,6 +1805,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
+    renamingRow:
+      renamingThreadKey === null ? null : { key: renamingThreadKey, section: renamingSection },
     threads: listedThreads,
     coordinatorThreadIds,
     coordinatorThreads,
@@ -1791,56 +1870,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleCoordinatedThreads,
     pinnedKeys,
     activeKeys,
-<<<<<<< ours
     decisionRowKeys,
     uncarriedDecisionCount,
     earlierJarvisThreadKeys: earlierJarvisSettledKeys,
     waitingRows,
     settledGroups,
   } = useWorkspaceSections(sidebarThreads, workspaceRows, workspace.recordOf);
-||||||| base
-  } = useSidebarThreads({
-    projectScopeKey,
-    scopedProjectKeys,
-    serverConfigs,
-    connectedEnvironmentIds,
-    optimisticDrop,
-    threads: listedThreads,
-    delegatedUnderParent,
-    routeRowThreadKey,
-    departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
-  });
-=======
-  } = useSidebarThreads({
-    projectScopeKey,
-    scopedProjectKeys,
-    serverConfigs,
-    connectedEnvironmentIds,
-    optimisticDrop,
-    renamingRow:
-      renamingThreadKey === null ? null : { key: renamingThreadKey, section: renamingSection },
-    threads: listedThreads,
-    delegatedUnderParent,
-    routeRowThreadKey,
-    departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
-  });
->>>>>>> theirs
 
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
@@ -2457,7 +2492,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   };
 
-<<<<<<< ours
   const attachWorkspaceFrame = (node: HTMLDivElement) => {
     setWorkspaceFrame(node);
     const separate = joinSidebarDock(node);
@@ -2475,39 +2509,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   };
 
-  // Folder rows drag out to the composer or onto another project's folder. Folders and workspaces
-  // own their order, so nothing sorts in the list. A coordinator orders its own threads too.
-  const ownsOrder = projectFolders !== null || workspace.active !== null;
-||||||| base
   // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so nothing sorts in the list.
-=======
-  // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so only Pinned sorts in the list.
->>>>>>> theirs
+  // order, so only Pinned sorts in the list. Workspaces own theirs too, so nothing sorts there.
+  // A coordinator orders its own threads.
+  const ownsOrder = workspace.active !== null;
   const isContextDrag =
-<<<<<<< ours
     ownsOrder ||
-||||||| base
-    projectFolders !== null ||
-=======
     (projectFolders !== null && dragState?.activeSection !== "pinned") ||
->>>>>>> theirs
     dragState?.contextDrag === true ||
-<<<<<<< ours
     dragState?.activeSection === "working" ||
     (dragState !== null && coordinatedRowKeys.has(dragState.activeKey));
-  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
-||||||| base
-    dragState?.activeSection === "working";
-  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
-=======
-    dragState?.activeSection === "working";
   // Over a folder that takes the thread, the lifted row goes home so it does not cover the folder.
   // The section labels stay, or the folder would move away from the pointer.
   const rowsAtRest = isContextDrag || dragState?.overFolder === true;
   const dragTargetSection = rowsAtRest ? null : (dragState?.targetSection ?? null);
->>>>>>> theirs
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
@@ -2838,18 +2853,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // dnd-kit compensates for the headers above the lifted row once, on pickup.
     dragScrollRef.current =
       viewport &&
-<<<<<<< ours
       !ownsOrder &&
+      (projectFolders === null || activeSection === "pinned") &&
       activeSection !== "working" &&
       !draggedGroup &&
       !coordinatedRowKeys.has(activeKey)
-||||||| base
-      viewport && projectFolders === null && activeSection !== "working" && !draggedGroup
-=======
-      (projectFolders === null || activeSection === "pinned") &&
-      activeSection !== "working" &&
-      !draggedGroup
->>>>>>> theirs
         ? {
             viewport,
             top: viewport.scrollTop,
@@ -3273,12 +3281,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
-<<<<<<< ours
     if (ownsOrder) return;
-||||||| base
-    if (projectFolders !== null) return;
-=======
->>>>>>> theirs
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
@@ -4424,19 +4427,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
-<<<<<<< ours
-            <div className="pt-1.5">
-              <ChiefSidebarRow />
-            </div>
-            {workspace.active === null ? null : (
-              <SidebarWorkspaceSwitcher
-                items={workspace.switcherItems}
-                activeId={workspace.active.id}
-                switchTo={workspace.switchTo}
-              />
-            )}
-||||||| base
-=======
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger
@@ -4465,7 +4455,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </SharedTooltipTrigger>
               </div>
             ) : null}
->>>>>>> theirs
+            <div className="pt-1.5">
+              <ChiefSidebarRow />
+            </div>
+            {workspace.active === null ? null : (
+              <SidebarWorkspaceSwitcher
+                items={workspace.switcherItems}
+                activeId={workspace.active.id}
+                switchTo={workspace.switchTo}
+              />
+            )}
           </SidebarGroup>
         }
       >
