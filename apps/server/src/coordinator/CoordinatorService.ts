@@ -67,7 +67,10 @@ import {
 } from "@t3tools/shared/coordinator";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkHoldsCompletion,
+  pullRequestWatchTaskId,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -2579,6 +2582,10 @@ export const inputsLayer = Layer.effect(
             WHERE thread_id = ${threadId} AND enabled = 1 AND next_run_at IS NOT NULL
             LIMIT 1
           `;
+          // What passed its end time already woke the chat once, so it no longer counts.
+          const pending =
+            (yield* projections.getThreadShell(threadId))?.pendingBackgroundTasks ?? [];
+          const overdue = pending.filter((task) => task.overdue);
           const said = messages.at(-1)?.text.replace(/\s+/g, " ").trim() ?? "";
           return {
             resultDelivered:
@@ -2589,10 +2596,21 @@ export const inputsLayer = Layer.effect(
               (delivery !== undefined && delivery !== "disposed") ||
               scheduled !== undefined ||
               (thread.openQuestions?.length ?? 0) > 0 ||
-              (thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
+              (thread.pullRequests ?? []).some(
+                (link) =>
+                  link.watch !== undefined &&
+                  !overdue.some((task) => task.taskId === pullRequestWatchTaskId(link)),
+              ) ||
               (yield* helpersOf(threadId)).some(
                 (task) =>
-                  isOrchestrationV2WorkActive(task.status) ||
+                  (isOrchestrationV2WorkActive(task.status) &&
+                    !overdue.some(
+                      (late) =>
+                        late.taskId === task.nativeTaskRef?.nativeId ||
+                        (late.kind === "subagent" &&
+                          late.childThreadId !== undefined &&
+                          late.childThreadId === task.childThreadId),
+                    )) ||
                   resultOwed(task.completionDelivery?.state),
               ),
             lastWords:
@@ -2648,7 +2666,7 @@ export const inputsLayer = Layer.effect(
           return {
             turnRunning: shell.activeRunId !== null,
             backgroundTasks: backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []),
-            commandRunning: (shell.pendingBackgroundTasks?.length ?? 0) > 0,
+            commandRunning: (shell.pendingBackgroundTasks ?? []).some((task) => !task.overdue),
             lastRunEndedAt: endedAt == null ? null : DateTime.formatIso(endedAt),
             settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
           };

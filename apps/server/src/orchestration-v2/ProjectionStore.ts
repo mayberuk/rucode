@@ -1151,6 +1151,11 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
   >;
+  /** Open threads that may wait on background work, a helper or a watched pull request. */
+  readonly getWaitingThreadIds: () => Effect.Effect<
+    ReadonlyArray<ThreadId>,
+    ProjectionStoreV2Error
+  >;
   /** Open questions on delegated children, archived ones included. A coordinator's cards are left out. */
   readonly getSubagentOpenQuestions: () => Effect.Effect<
     ReadonlyArray<{ readonly threadId: ThreadId; readonly key: string }>,
@@ -2164,6 +2169,7 @@ const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   snoozedAt: fields.snoozedAt,
   lastSnoozeWakeAt: fields.lastSnoozeWakeAt,
   possibleQuestionAt: fields.possibleQuestionAt,
+  waits: fields.waits,
 }));
 const decodeSweepThread = Schema.decodeUnknownEffect(Schema.fromJsonString(SweepThread));
 
@@ -2805,6 +2811,7 @@ export function threadShellFromProjection(
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
     pullRequests: projection.thread.pullRequests,
+    waits: projection.thread.waits,
   });
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun,
@@ -14132,6 +14139,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     activeProviderThreadId: thread.activeProviderThreadId,
                     hasActiveRun: false,
                     pullRequests: thread.pullRequests,
+                    waits: thread.waits,
                   }),
                 } satisfies ProjectionSettlementCandidate;
               }),
@@ -14384,6 +14392,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             activeProviderThreadId: thread.activeProviderThreadId,
             hasActiveRun: row.active_run_id !== null,
             pullRequests: thread.pullRequests,
+            waits: thread.waits,
           }),
         ];
         const standing = questionStanding(
@@ -15248,6 +15257,32 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows.map((row) => row.thread_id);
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getWaitingThreadIds = Effect.fn("ProjectionStore.getWaitingThreadIds")(function* () {
+      const rows = yield* sql<{ readonly thread_id: ThreadId }>`
+        SELECT t.thread_id
+        FROM orchestration_v2_projection_threads AS t
+        WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND ${indexedField("$.settledOverride")} IS NOT 'settled'
+          AND (
+            t.thread_id IN (
+              -- Keep identical to migration 98's WHERE so this walks that index.
+              SELECT thread_id FROM orchestration_v2_projection_provider_threads
+              WHERE CASE WHEN json_valid(payload_json)
+                THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
+                ELSE 0 END
+            )
+            OR t.thread_id IN (
+              SELECT thread_id FROM orchestration_v2_projection_turn_items
+                INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
+              WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
+                AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
+            )
+            OR instr(t.payload_json, '"watch":{') > 0
+          )
+      `;
+      return rows.map((row) => row.thread_id);
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getSubagentOpenQuestions = Effect.fn("ProjectionStore.getSubagentOpenQuestions")(
       function* () {
         // The text search comes first, so only the few threads that match are parsed.
@@ -15445,6 +15480,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadTitles: readOnReader(getThreadTitles),
       hasPersonMessage: readOnReader(hasPersonMessage),
       getCoordinationMarkedThreadIds: readOnReader(getCoordinationMarkedThreadIds),
+      getWaitingThreadIds: readOnReader(getWaitingThreadIds),
       getSubagentOpenQuestions: readOnReader(getSubagentOpenQuestions),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),

@@ -158,6 +158,7 @@ import {
   derivePendingBackgroundWork,
   hasPendingBackgroundSubagent,
   pendingBackgroundTurnItems,
+  pullRequestWatchTaskId,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1008,6 +1009,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.question.dismiss":
     case "thread.questions.record":
     case "thread.coordination.sync":
+    case "thread.waits.sync":
     case "checkpoint.rollback":
     case "checkpoint.rollback.fail":
     case "thread.background-work.settle":
@@ -6122,6 +6124,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause:
             "The pull request watch ended, its thread settled or a push replaced its head while it was read.",
+        });
+      }
+      // News starts the wait for more news over, or this wake's own turn would end as overdue.
+      const news = new Set(
+        wake === undefined
+          ? []
+          : entries.flatMap(({ link }) =>
+              link === undefined ? [] : [pullRequestWatchTaskId(link)],
+            ),
+      );
+      const waits = (thread.waits ?? []).filter(
+        (wait) => wait.toldAt === undefined || !news.has(wait.taskId),
+      );
+      if (waits.length !== (thread.waits ?? []).length) {
+        // Before the link events, because this payload still holds the old links.
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, waits },
         });
       }
       for (const { entry } of entries) {
@@ -15904,6 +15929,59 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchThreadWaitsSync = Effect.fn("Orchestrator.dispatchThreadWaitsSync")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.waits.sync" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { thread } = yield* loadProjectionForCommand(command, []);
+    const { before, waits, wake } = command;
+    if (
+      !Equal.equals(thread.waits ?? [], before) ||
+      thread.deletedAt !== null ||
+      (wake !== undefined &&
+        (thread.archivedAt !== null ||
+          thread.settledOverride === "settled" ||
+          thread.settledAt !== null ||
+          thread.handoff?.state === "departing" ||
+          thread.handoff?.state === "departed"))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The thread's waits changed or the thread closed while they were read.",
+      });
+    }
+    if (!Equal.equals(before, waits)) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: yield* DateTime.now,
+        payload: { ...thread, waits },
+      });
+    }
+    if (wake === undefined) return;
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        messageId: wake.messageId,
+        text: wake.text,
+        notification: wake.notification,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      events,
+      effects,
+    );
+  });
+
   const dispatchThreadQuestionDismiss = Effect.fn("Orchestrator.dispatchThreadQuestionDismiss")(
     function* (
       command: Extract<
@@ -21067,6 +21145,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.coordination.sync":
         yield* dispatchThreadCoordinationSync(command, events);
         break;
+      case "thread.waits.sync":
+        yield* dispatchThreadWaitsSync(command, events, effects);
+        break;
       case "thread.question.dismiss":
         yield* dispatchThreadQuestionDismiss(command, command.questionKey, events);
         break;
@@ -21540,6 +21621,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.visit" ||
           command.type === "thread.questions.record" ||
           command.type === "thread.coordination.sync" ||
+          command.type === "thread.waits.sync" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
           command.type === "thread.pull-request-watch.checks-reopen" ||
           // Stopping an unlinked or already-stopped watch, or repeating an active watch, changes nothing.

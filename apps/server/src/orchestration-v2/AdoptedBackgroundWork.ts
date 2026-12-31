@@ -41,7 +41,7 @@ import {
   readSliceControlGroup,
   stopKeptAgentScope,
 } from "../process/taskProcesses.ts";
-import { claudeTaskOutputRoot } from "./Adapters/ClaudeTaskOutputTail.ts";
+import { claudeTaskOutputRoot, locateClaudeTaskOutput } from "./Adapters/ClaudeTaskOutputTail.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -62,6 +62,8 @@ export interface TaskProcessFinderShape {
   readonly stopScope: (unit: string) => Effect.Effect<void>;
   /** The end of a task's output file, enough for the wake's last lines. */
   readonly readOutputTail: (outputPath: string) => Effect.Effect<string>;
+  /** Where a running task writes; undefined when this host has no such file. */
+  readonly outputPath?: (sessionId: string, taskId: string) => Effect.Effect<string | undefined>;
 }
 
 const findsNothing: TaskProcessFinderShape = {
@@ -137,6 +139,13 @@ export const layerTaskProcessFinder = Layer.effect(
       stopScope: (unit) =>
         withHost(stopKeptAgentScope(unit)).pipe(
           Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner }),
+        ),
+      outputPath: (sessionId, taskId) =>
+        withHost(
+          locateClaudeTaskOutput({ root: taskRoot, sessionId, taskId }).pipe(
+            Effect.map(Option.getOrUndefined),
+            Effect.provideService(Path.Path, path),
+          ),
         ),
       readOutputTail: (outputPath) =>
         withHost(
