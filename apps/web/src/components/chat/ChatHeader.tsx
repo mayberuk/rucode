@@ -5,7 +5,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   resolveProjectDisplayTitle,
@@ -36,6 +36,8 @@ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
+import { BirdsEyeButton } from "../chief/birdsEye/BirdsEyeButton";
+import { useBirdsEyeStore } from "../chief/birdsEye/birdsEyeStore";
 import { useIsChiefThread } from "../chief/ChiefSidePanel";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
 import { OpenMapButton } from "../liveMap/OpenMapButton";
@@ -124,6 +126,10 @@ export const ChatHeader = memo(function ChatHeader({
   );
   const isChief = useIsChiefThread(activeThreadEnvironmentId, activeThreadId) && isServerThread;
   const coordinatorName = coordinatorHome && (coordinatorHome.profile?.name ?? gt`Coordinator`);
+  // Set while the chat has the Bird's-eye view, whose button takes the thread details toggle's room.
+  const birdsEye = useBirdsEyeStore(
+    (state) => state.hosts[scopedThreadKey(activeThreadRef)] !== undefined,
+  );
   const roleName = isChief ? gt`Chief` : coordinatorName;
   const RoleIcon = isChief ? ConciergeBellIcon : OrbitIcon;
   const environment = useEnvironment(activeThreadEnvironmentId);
@@ -318,7 +324,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "@container/thread-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? (birdsEye ? "pr-0" : "pr-10") : birdsEye ? "pr-16 max-sm:pr-18" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -513,6 +519,7 @@ export const ChatHeader = memo(function ChatHeader({
       {/* Not in a pop-out: the button would move the main window, not this one. */}
       {isChief && onNewThreadInProject !== undefined ? <OpenMapButton /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {birdsEye ? <BirdsEyeButton threadRef={activeThreadRef} /> : null}
     </div>
   );
 });

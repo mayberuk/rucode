@@ -77,6 +77,13 @@ export function useChiefOn(): boolean {
   return useAtomValue(chiefStateAtom, ({ chief }) => chief?.profile.on === true && chief.connected);
 }
 
+export function useBirdsEyeOn(): boolean {
+  return useAtomValue(
+    chiefStateAtom,
+    ({ chief }) => chief !== null && (chief.profile.birdsEye ?? true),
+  );
+}
+
 /** Chief itself, while `useChiefOn` holds. */
 export function useReachableChief(): ResolvedChief | null {
   return useAtomValue(chiefStateAtom, ({ chief }) =>

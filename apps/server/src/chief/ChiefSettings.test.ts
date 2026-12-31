@@ -34,6 +34,7 @@ import * as Services from "./services.ts";
 
 const at = "2026-12-28T09:00:00.000Z";
 const there = EnvironmentId.make("there");
+const chat = { kind: "thread", environmentId: OWN_ENVIRONMENT, id: "asking-chat" } as const;
 const why = "Less to look at";
 const ASK_FIRST = "Ask first. This one needs a yes.";
 const SWITCHED_OFF = "Changing settings is switched off.";
@@ -528,8 +529,7 @@ it.effect("does not take a yes for a copied card, even with identical words", ()
     const w = yield* world();
     const real = yield* w.askFor("guestSharingEnabled", true);
     yield* w.cards.withdraw({ cardId: real.id, why: "Rewriting it" });
-    const { workspaceId, from, short, text, options, irreversible, refs, always, askAgainAt } =
-      real;
+    const { workspaceId, from, short, text, options, irreversible, always, askAgainAt } = real;
     const copy = {
       kind: "confirm" as const,
       workspaceId,
@@ -541,7 +541,7 @@ it.effect("does not take a yes for a copied card, even with identical words", ()
       otherwise: null,
       askAgainAt,
       irreversible,
-      refs,
+      refs: [chat],
       always,
     };
     const [yes, no] = options;
@@ -574,6 +574,7 @@ it.effect.each(['{"enabled":true}', '{"enabled":true,"dryRun":true}'])(
       const forged = yield* w.cards.ask({
         ...copy,
         kind: "confirm",
+        refs: [chat],
         text: real.text.replace(/New: .+$/, `New: ${value}`),
       });
       yield* w.answer(forged, "yes");
