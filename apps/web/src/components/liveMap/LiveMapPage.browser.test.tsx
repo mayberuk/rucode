@@ -424,7 +424,7 @@ describe("the live map", () => {
       const leave = () => act(() => app.router.navigate({ to: "/needs-you", hash: READY_HASH }));
 
       const header = () => document.querySelector<HTMLElement>("[data-chat-header]");
-      await expect.poll(() => header()?.textContent).toBe("Chief");
+      await expect.poll(() => header()?.textContent).toBe("ChiefBird's-eye view");
       await page.elementLocator(header()!).getByRole("button", { name: "Open map" }).click();
       await onMap();
 
